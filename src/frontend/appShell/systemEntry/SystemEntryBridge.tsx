@@ -11,6 +11,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
+import { AppState } from 'react-native';
 
 import { isAccountRoute, useAccount } from '@/frontend/appShell/account';
 import { chatHref, createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -52,8 +53,10 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const [pendingShare, setPendingShare] = useState<PendingSystemShare>();
+  const [reclaimPaused, setReclaimPaused] = useState(false);
   // The phase prevents same-pass deliveries and double taps before React commits state.
   const phase = useRef<'idle' | 'choosing' | 'leaving'>('idle');
+  const activeShareIdRef = useRef<string | undefined>(undefined);
   const settledIdRef = useRef<string | undefined>(undefined);
   const mountedRef = useRef(true);
   const hasEnteredDestination = useRef(false);
@@ -72,11 +75,27 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   }, []);
 
   useEffect(() => {
+    if (!reclaimPaused) return;
+    const clearPause = () => setReclaimPaused(false);
+    const stopPending = module.subscribePending(clearPause);
+    const foreground = AppState.addEventListener('change', (state) => {
+      if (state === 'active') clearPause();
+    });
+    return () => {
+      stopPending();
+      foreground.remove();
+    };
+  }, [module, reclaimPaused]);
+
+  useEffect(() => {
     if (isDestination) {
       hasEnteredDestination.current = true;
     } else if (hasEnteredDestination.current && accountReady) {
       hasEnteredDestination.current = false;
       phase.current = 'idle';
+      if (activeShareIdRef.current === pendingShare?.id) {
+        activeShareIdRef.current = undefined;
+      }
       setPendingShare(undefined);
       if (pendingShare && settledIdRef.current !== pendingShare.id) {
         settledIdRef.current = pendingShare.id;
@@ -92,6 +111,8 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
       return false;
     phase.current = 'choosing';
     settledIdRef.current = undefined;
+    activeShareIdRef.current = share.id;
+    setReclaimPaused(false);
     setPendingShare(share);
     router.push('/share-destination');
     return true;
@@ -100,19 +121,34 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   const select = useCallback(
     (destination: ShareDestination) => {
       if (!pendingShare || phase.current !== 'choosing') return;
+      const targetShareId = pendingShare.id;
       phase.current = 'leaving';
-      settledIdRef.current = pendingShare.id;
+      settledIdRef.current = targetShareId;
       void (async () => {
         try {
-          const action = await module.accept(pendingShare.id);
-          if (!mountedRef.current) return;
+          const action = await module.accept(targetShareId);
+          if (
+            !mountedRef.current ||
+            activeShareIdRef.current !== targetShareId ||
+            !isDestinationRef.current
+          ) {
+            return;
+          }
           const composerHandoff = createChatComposerHandoff({
             attachments: action.files.map(toShareAttachment),
             draft: action.text,
           });
           router.dismissTo(chatHref({ ...destination, composerHandoff }));
         } catch {
-          if (!mountedRef.current) return;
+          if (!mountedRef.current || activeShareIdRef.current !== targetShareId) {
+            return;
+          }
+          activeShareIdRef.current = undefined;
+          hasEnteredDestination.current = false;
+          phase.current = 'idle';
+          settledIdRef.current = undefined;
+          setReclaimPaused(true);
+          setPendingShare(undefined);
           toast.show({ label: t('systemEntry.failed'), variant: 'danger' });
           if (isDestinationRef.current) {
             if (router.canGoBack()) router.back();
@@ -132,7 +168,9 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   }, [router]);
   const startupShareCheck = useSystemEntryClaims({
     deliver,
-    isReady: Boolean(accountReady && navigation?.key && !pendingShare && !isDestination),
+    isReady: Boolean(
+      accountReady && navigation?.key && !pendingShare && !isDestination && !reclaimPaused,
+    ),
     module,
     onFailure: () => toast.show({ label: t('systemEntry.failed'), variant: 'danger' }),
   });

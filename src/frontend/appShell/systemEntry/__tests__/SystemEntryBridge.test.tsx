@@ -1,4 +1,5 @@
 import { useLayoutEffect } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { createChatComposerHandoff } from '@/frontend/appShell/navigation/chat';
@@ -28,6 +29,8 @@ jest.mock('expo-router', () => ({
 const mockToastShow = jest.fn();
 const mockAccept = jest.fn<Promise<SystemAction>, [string]>();
 const mockDiscard = jest.fn<Promise<void>, [string]>(async () => {});
+const mockPendingListeners = new Set<() => void>();
+const appStateListeners = new Set<(state: AppStateStatus) => void>();
 
 jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
@@ -37,6 +40,10 @@ jest.mock('@/frontend/data', () => ({
   useBackendModule: () => ({
     accept: (id: string) => mockAccept(id),
     discard: (id: string) => mockDiscard(id),
+    subscribePending(listener: () => void) {
+      mockPendingListeners.add(listener);
+      return () => mockPendingListeners.delete(listener);
+    },
   }),
 }));
 jest.mock('@/frontend/appShell/account', () => ({
@@ -116,6 +123,12 @@ function deliver(share: PendingSystemShare) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPendingListeners.clear();
+  appStateListeners.clear();
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  });
   mockAccept.mockResolvedValue(shareAction('Shared text'));
   mockDiscard.mockResolvedValue(undefined);
   mockPathname = '/';
@@ -266,7 +279,7 @@ it.each(['close', 'system back'])(
   },
 );
 
-it('reports an error and closes without discarding when accept fails', async () => {
+it('pauses reclaim after accept failure until foreground/pending, including when covered by login', async () => {
   mockAccept.mockRejectedValueOnce(new Error('disk full'));
   render();
   deliver(pendingShare('share-fail'));
@@ -280,7 +293,50 @@ it('reports an error and closes without discarding when accept fails', async () 
   render();
   expect(mockDiscard).not.toHaveBeenCalled();
   expect(destination.isPending).toBe(false);
+  expect(claimsProps().isReady).toBe(false);
+
+  act(() => appStateListeners.forEach((listener) => listener('active')));
   expect(claimsProps().isReady).toBe(true);
+
+  mockAccept.mockRejectedValueOnce(new Error('disk full'));
+  deliver(pendingShare('share-login-fail'));
+  enterDestination();
+  mockNeedsSignIn = true;
+  mockPathname = '/login';
+  render();
+  await act(async () => destination.select({ kind: 'draft', agentId: 'chosen-agent' }));
+  expect(mockRouter.back).toHaveBeenCalledTimes(1);
+  expect(destination.isPending).toBe(false);
+  mockNeedsSignIn = false;
+  enterDestination();
+  mockPathname = '/';
+  render();
+  expect(claimsProps().isReady).toBe(false);
+});
+
+it('ignores a stale accept resolution if user already left and opened a newer share', async () => {
+  let resolveFirst!: (action: SystemAction) => void;
+  mockAccept.mockImplementationOnce(
+    () =>
+      new Promise<SystemAction>((resolve) => {
+        resolveFirst = resolve;
+      }),
+  );
+  render();
+  deliver(pendingShare('share-a'));
+  enterDestination();
+  act(() => destination.select({ kind: 'draft', agentId: 'agent-a' }));
+
+  mockPathname = '/';
+  render();
+  expect(mockDiscard).not.toHaveBeenCalled();
+  expect(deliver(pendingShare('share-b'))).toBe(true);
+  enterDestination();
+
+  await act(async () => resolveFirst(shareAction('late a')));
+  expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+  expect(mockDiscard).not.toHaveBeenCalled();
+  expect(destination.isPending).toBe(true);
 });
 
 it('declines delivery until root navigation is ready', () => {
