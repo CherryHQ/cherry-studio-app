@@ -666,4 +666,71 @@ describe('conversation citation scope', () => {
       plainText: 'Only [2] literal and [1] cited.',
     });
   });
+
+  test('withholds incomplete trailing citation tokens while streaming so output remains prefix-monotonic', () => {
+    const source = { id: 'src-1', title: 'Doc', url: 'https://example.com' };
+    const stream = (text: string, isStreaming = true) =>
+      resolveMessageCitations(
+        [{ type: 'text', state: isStreaming ? 'streaming' : 'done', text }],
+        [source],
+        'display',
+        undefined,
+        isStreaming,
+      ).textByPartIndex.get(0)?.markdown;
+
+    const snapshots = [
+      stream('Result [c'),
+      stream('Result [cite:'),
+      stream('Result [cite:src-1'),
+      stream('Result [cite:src-1]'),
+    ];
+    expect(snapshots).toEqual([
+      'Result ',
+      'Result ',
+      'Result ',
+      'Result [❶](cite:https%3A%2F%2Fexample.com)',
+    ]);
+    for (let i = 1; i < snapshots.length; i++) {
+      expect(snapshots[i]!.startsWith(snapshots[i - 1]!)).toBe(true);
+    }
+
+    // Provider private-use citation tokens are also withheld until closed.
+    expect(stream('Result \uE200cite\uE202src-1')).toBe('Result ');
+    expect(stream('Result \uE200cite\uE202src-1\uE201')).toBe(
+      'Result [❶](cite:https%3A%2F%2Fexample.com)',
+    );
+
+    // Native numeric citation markers are withheld while streaming when native sources exist.
+    const nativeParts = (text: string, isStreaming = true): CherryMessagePart[] => [
+      { type: 'source-url', sourceId: 'citation-0', url: 'https://example.com' },
+      { type: 'text', state: isStreaming ? 'streaming' : 'done', text },
+    ];
+    expect(
+      resolveMessageCitations(
+        nativeParts('Claim [1'),
+        [],
+        'display',
+        undefined,
+        true,
+      ).textByPartIndex.get(1)?.markdown,
+    ).toBe('Claim ');
+    expect(
+      resolveMessageCitations(
+        nativeParts('Claim [1]'),
+        [],
+        'display',
+        undefined,
+        true,
+      ).textByPartIndex.get(1)?.markdown,
+    ).toBe('Claim [❶](cite:https%3A%2F%2Fexample.com)');
+
+    // Code spans keep literal text untouched, while text after a closed code block still withholds
+    // an incomplete trailing citation even when the block contained an odd backtick; settled
+    // messages preserve unclosed text verbatim.
+    expect(stream('Code `[cite:src-1')).toBe('Code `[cite:src-1');
+    expect(stream('```ts\nconst raw = `open\n```\nClaim [cite:src-1')).toBe(
+      '```ts\nconst raw = `open\n```\nClaim ',
+    );
+    expect(stream('Literal [cite:src-1', false)).toBe('Literal [cite:src-1');
+  });
 });

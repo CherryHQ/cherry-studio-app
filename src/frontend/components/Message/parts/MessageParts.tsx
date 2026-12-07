@@ -38,11 +38,20 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     () => omitGeneratedImageReferences(message.data.parts ?? []),
     [message.data.parts],
   );
+  const isSettled = message.status !== 'pending';
+  const isStreaming = !isSettled;
   // Parts keep their identity across renders (see the projection cache), so the
   // resolved text and source-number map stay stable for their consumers too.
   const citations = useMemo(
-    () => resolveMessageCitations(parts, message.data.citationSources),
-    [parts, message.data.citationSources],
+    () =>
+      resolveMessageCitations(
+        parts,
+        message.data.citationSources,
+        'display',
+        undefined,
+        isStreaming,
+      ),
+    [isStreaming, message.data.citationSources, parts],
   );
 
   const { boundaries, body, files, process } = partitionMessageParts(parts);
@@ -51,8 +60,6 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     key: getMessagePartKey(message, part, index),
     part,
   }));
-  const isSettled = message.status !== 'pending';
-  const isStreaming = !isSettled;
   const hasContent = boundaries.length > 0 || body.length > 0 || process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;

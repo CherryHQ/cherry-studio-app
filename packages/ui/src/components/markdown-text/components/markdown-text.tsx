@@ -415,6 +415,11 @@ function ThemedMarkdownContent({
     [isStreaming, normalizedMarkdown, renderMermaid],
   );
 
+  // On iPad, EnrichedMarkdown's native streaming fade-in (120Hz CADisplayLink text-storage
+  // alpha mutations and stale-height two-pass measurement) causes continuous flicker during
+  // streaming. Keep Streamdown's remend repair active without native streaming animation.
+  const enableNativeStreamingAnimation = !(Platform.OS === 'ios' && Platform.isPad);
+
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.
   const renderMarkdown = (markdown: string, key: string, isTail: boolean) => (
@@ -427,12 +432,14 @@ function ThemedMarkdownContent({
       markdownStyle={markdownStyle}
       md4cFlags={MD4C_FLAGS}
       onLinkPress={handleLinkPress}
-      selectable={selectable}
+      selectable={
+        enableNativeStreamingAnimation ? selectable : selectable && !(isStreaming && isTail)
+      }
       // iOS derives the translucent highlight and handles from one opaque tint.
       selectionColor={Platform.OS === 'ios' ? mutedForeground : secondary}
       selectionHandleColor={mutedForeground}
       selectionMenuConfig={selectionMenuConfig}
-      streamingAnimation={isStreaming && isTail}
+      streamingAnimation={enableNativeStreamingAnimation && isStreaming && isTail}
     />
   );
 

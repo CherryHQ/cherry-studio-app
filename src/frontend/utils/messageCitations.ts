@@ -83,6 +83,7 @@ export function resolveMessageCitations(
   additionalSources: readonly CitationSource[] = [],
   format: 'display' | 'export' = 'display',
   preferredNumbers?: ReadonlyMap<string, number>,
+  isStreaming = false,
 ): ResolvedMessageCitations {
   const sourceById = collectCitationSources(parts, additionalSources);
   if (sourceById.size === 0) {
@@ -146,7 +147,11 @@ export function resolveMessageCitations(
           }),
       );
 
-    const text = part.text;
+    const rawText = part.text;
+    const text =
+      isStreaming && part.state !== 'done'
+        ? trimStreamingCitationTail(rawText, nativeByNumber.size > 0)
+        : rawText;
     if (nativeByNumber.size === 0 && !hasCitationMarker(text)) {
       textByPartIndex.set(index, { markdown: text, plainText: text });
       return;
@@ -460,6 +465,92 @@ function getCachedScopedSourceUrlCitations(parts: readonly CherryMessagePart[]) 
 
 function hasCitationMarker(text: string): boolean {
   return text.includes('[cite:') || text.includes('\uE200cite\uE202');
+}
+
+const STREAMING_CITATION_TAIL =
+  /(?:\[(?:c(?:i(?:t(?:e(?::[^\]\r\n]*)?)?)?)?)?|\uE200(?:c(?:i(?:t(?:e(?:\uE202[^\uE201\r\n]*)?)?)?)?)?)$/;
+const STREAMING_CITATION_TAIL_WITH_NUMERIC =
+  /(?:\[(?:c(?:i(?:t(?:e(?::[^\]\r\n]*)?)?)?)?|\d{1,3})?|\uE200(?:c(?:i(?:t(?:e(?:\uE202[^\uE201\r\n]*)?)?)?)?)?)$/;
+
+/**
+ * Withholds an incomplete trailing citation token outside code while streaming
+ * so raw `[cite:...` never flickers and resolved Markdown stays append-only.
+ */
+function trimStreamingCitationTail(source: string, includeNumeric: boolean): string {
+  const match = (
+    includeNumeric ? STREAMING_CITATION_TAIL_WITH_NUMERIC : STREAMING_CITATION_TAIL
+  ).exec(source);
+  if (!match) return source;
+
+  const candidateStart = match.index;
+  // Do not withhold an escaped bracket such as a LaTeX `\[` delimiter.
+  let backslashes = 0;
+  for (let i = candidateStart - 1; i >= 0 && source.charCodeAt(i) === 92; i -= 1) {
+    backslashes += 1;
+  }
+  if (backslashes % 2 === 1) return source;
+
+  // Check whether the tail sits inside an open fenced code block or unclosed inline code span.
+  let fence: { character: string; count: number } | undefined;
+  let lastParagraphStart = 0;
+  let offset = 0;
+  for (const line of source.split(/(?<=\n)/)) {
+    const content = line
+      .replace(/^( {0,3}>[ \t]?)+/, '')
+      .replace(/^ {0,3}(?:[-+*]|\d+[.)])[ \t]+/, '');
+    const delimiter = /^ {0,3}(`{3,}|~{3,})/.exec(content);
+    if (fence) {
+      if (
+        delimiter &&
+        delimiter[1][0] === fence.character &&
+        delimiter[1].length >= fence.count &&
+        content.slice(delimiter[0].length).trim() === ''
+      ) {
+        fence = undefined;
+        lastParagraphStart = offset + line.length;
+      }
+    } else if (delimiter) {
+      fence = { character: delimiter[1][0], count: delimiter[1].length };
+    } else if (/^[ \t]*\r?\n$/.test(line)) {
+      lastParagraphStart = offset + line.length;
+    }
+    offset += line.length;
+  }
+  if (fence) return source;
+
+  let index = lastParagraphStart;
+  while (index < candidateStart) {
+    if (source.charCodeAt(index) === 92) {
+      index += 2;
+      continue;
+    }
+    if (source[index] === '`') {
+      let end = index + 1;
+      while (end < candidateStart && source[end] === '`') end += 1;
+      const runLength = end - index;
+      let search = end;
+      let closed = false;
+      while (search < candidateStart) {
+        if (source[search] === '`') {
+          let closeEnd = search + 1;
+          while (closeEnd < candidateStart && source[closeEnd] === '`') closeEnd += 1;
+          if (closeEnd - search === runLength) {
+            index = closeEnd;
+            closed = true;
+            break;
+          }
+          search = closeEnd;
+        } else {
+          search += 1;
+        }
+      }
+      if (!closed) return source;
+      continue;
+    }
+    index += 1;
+  }
+
+  return source.slice(0, candidateStart);
 }
 
 function splitNamedCitationIds(value: string): string[] {

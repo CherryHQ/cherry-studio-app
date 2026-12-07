@@ -1,8 +1,8 @@
 diff --git a/lib/module/StreamdownText.js b/lib/module/StreamdownText.js
-index e2fb54a4610a719d178146e887dd2beb6916a913..ac05c757b760cce68e77078cfb41797ec8da9df8 100644
+index e2fb54a..513cfc5 100644
 --- a/lib/module/StreamdownText.js
 +++ b/lib/module/StreamdownText.js
-@@ -17,7 +17,8 @@ export function StreamdownText({
+@@ -17,15 +17,17 @@ export function StreamdownText({
  }) {
    const {
      processedMarkdown,
@@ -12,19 +12,23 @@ index e2fb54a4610a719d178146e887dd2beb6916a913..ac05c757b760cce68e77078cfb41797e
    } = useStreamdownMarkdown(markdown, {
      remendConfig
    });
-@@ -26,6 +27,6 @@ export function StreamdownText({
++  const isActivelyStreaming = enrichedMarkdownProps.streamingAnimation ?? true;
+   return /*#__PURE__*/_jsx(EnrichedMarkdownText, {
+     markdown: processedMarkdown,
      streamingAnimation: true,
-     selectable: !isStreaming && selectable,
+-    selectable: !isStreaming && selectable,
++    selectable: !isStreaming && !isActivelyStreaming && selectable,
      ...enrichedMarkdownProps
 -  });
 +  }, generation);
  }
  //# sourceMappingURL=StreamdownText.js.map
+\ No newline at end of file
 diff --git a/lib/module/hooks/useStreamdownMarkdown.js b/lib/module/hooks/useStreamdownMarkdown.js
-index e54951f1ecc5f9da3eea1d048fbc48e095f15360..f4e0f803aa6980c898a8f531015be736a14057b8 100644
+index e54951f..cc44416 100644
 --- a/lib/module/hooks/useStreamdownMarkdown.js
 +++ b/lib/module/hooks/useStreamdownMarkdown.js
-@@ -2,28 +2,72 @@
+@@ -2,28 +2,105 @@
  
  import { useState, useEffect, useRef } from 'react';
  import { processRemendInWorklet } from "../worklets/remendWorklet.js";
@@ -33,17 +37,46 @@ index e54951f1ecc5f9da3eea1d048fbc48e095f15360..f4e0f803aa6980c898a8f531015be736
 -  const [isStreaming, setIsStreaming] = useState(false);
 -  const versionRef = useRef(0);
 +
++function sharesStreamPrefix(previous, next) {
++  if (previous === '') return true;
++  if (next === '') return false;
++  if (next.startsWith(previous) || previous.startsWith(next)) return true;
++  let common = 0;
++  const limit = Math.min(previous.length, next.length);
++  while (common < limit && previous.charCodeAt(common) === next.charCodeAt(common)) {
++    common += 1;
++  }
++  return common > 0;
++}
++
 +export function useStreamdownMarkdown(
 +  markdown,
 +  options
 +) {
 +  const config = options?.remendConfig;
-+  const [source, setSource] = useState({ markdown, config, generation: 0 });
++  const [source, setSource] = useState({
++    markdown,
++    config,
++    generation: 0,
++    version: 0,
++    minVersion: 0,
++  });
 +  // Track the raw source, before remend inserts temporary closing delimiters.
-+  // Reset during render so a replacement never commits into the old native view.
++  // Keep one native view across in-place streaming revisions and prefix trims
++  // (e.g. citation resolution or completed fence splits) so content does not
++  // flash blank, while still remounting on clears or unrelated replacements.
 +  if (source.markdown !== markdown || source.config !== config) {
-+    const continuesStream = source.config === config && markdown.startsWith(source.markdown);
-+    setSource({ markdown, config, generation: source.generation + (continuesStream ? 0 : 1) });
++    const nextVersion = source.version + 1;
++    const sameConfig = source.config === config;
++    const appendsStream = sameConfig && markdown.startsWith(source.markdown);
++    const continuesStream = sameConfig && sharesStreamPrefix(source.markdown, markdown);
++    setSource({
++      markdown,
++      config,
++      generation: source.generation + (continuesStream ? 0 : 1),
++      version: nextVersion,
++      minVersion: appendsStream ? source.minVersion : nextVersion,
++    });
 +  }
 +  const [processed, setProcessed] = useState({
 +    input: '',
@@ -69,10 +102,14 @@ index e54951f1ecc5f9da3eea1d048fbc48e095f15360..f4e0f803aa6980c898a8f531015be736
 +      processRemendInWorklet(request.markdown, (text) => {
 +        if (!active) return;
 +        inFlight = false;
-+        // Publish completed work within the same raw-source generation, even
-+        // when remend changed the suffix. Never resurrect an earlier generation.
++        // Publish completed work within the same raw-source generation and
++        // after any non-append revision boundary. Never resurrect earlier work.
 +        const current = latest.current;
-+        if (current?.generation === request.generation) {
++        if (
++          current &&
++          current.generation === request.generation &&
++          request.version >= current.minVersion
++        ) {
 +          setProcessed({ input: request.markdown, generation: request.generation, text });
 +        }
 +        processNext();
@@ -119,7 +156,7 @@ index e54951f1ecc5f9da3eea1d048fbc48e095f15360..f4e0f803aa6980c898a8f531015be736
 -//# sourceMappingURL=useStreamdownMarkdown.js.map
 \ No newline at end of file
 diff --git a/lib/module/worklets/remendWorklet.js b/lib/module/worklets/remendWorklet.js
-index 11691d90fbbe58ffa084a988bf95f936692e7e22..2b7c2f58a96736c811bd80f1b8f3046956b5f8ee 100644
+index 11691d9..2b7c2f5 100644
 --- a/lib/module/worklets/remendWorklet.js
 +++ b/lib/module/worklets/remendWorklet.js
 @@ -23,7 +23,13 @@ export function processRemendInWorklet(markdown, onComplete, config) {
@@ -138,7 +175,7 @@ index 11691d90fbbe58ffa084a988bf95f936692e7e22..2b7c2f58a96736c811bd80f1b8f30469
    });
  }
 diff --git a/lib/typescript/src/hooks/useStreamdownMarkdown.d.ts b/lib/typescript/src/hooks/useStreamdownMarkdown.d.ts
-index 228e73e84cfee4ce356164b17d248753e3379f31..99d7560ae568733599f64ffe061b0d91e313786f 100644
+index 228e73e..63554b8 100644
 --- a/lib/typescript/src/hooks/useStreamdownMarkdown.d.ts
 +++ b/lib/typescript/src/hooks/useStreamdownMarkdown.d.ts
 @@ -5,6 +5,7 @@ interface UseStreamdownMarkdownOptions {
@@ -150,10 +187,10 @@ index 228e73e84cfee4ce356164b17d248753e3379f31..99d7560ae568733599f64ffe061b0d91
  export declare function useStreamdownMarkdown(markdown: string, options?: UseStreamdownMarkdownOptions): UseStreamdownMarkdownResult;
  export {};
 diff --git a/src/StreamdownText.tsx b/src/StreamdownText.tsx
-index 7d5ad61d0a50098fb09b46ebb698bcb9edb46b57..2afd5922618f40ebe2b490cb1f4d976ea892c3b2 100644
+index 7d5ad61..ccd8bb9 100644
 --- a/src/StreamdownText.tsx
 +++ b/src/StreamdownText.tsx
-@@ -14,12 +14,13 @@ export function StreamdownText({
+@@ -14,15 +14,17 @@ export function StreamdownText({
    selectable = true,
    ...enrichedMarkdownProps
  }: StreamdownTextProps) {
@@ -161,26 +198,49 @@ index 7d5ad61d0a50098fb09b46ebb698bcb9edb46b57..2afd5922618f40ebe2b490cb1f4d976e
 +  const { processedMarkdown, isStreaming, generation } = useStreamdownMarkdown(markdown, {
      remendConfig,
    });
++  const isActivelyStreaming = enrichedMarkdownProps.streamingAnimation ?? true;
  
    return (
      <EnrichedMarkdownText
 +      key={generation}
        markdown={processedMarkdown}
        streamingAnimation
-       selectable={!isStreaming && selectable}
+-      selectable={!isStreaming && selectable}
++      selectable={!isStreaming && !isActivelyStreaming && selectable}
+       {...enrichedMarkdownProps}
+     />
+   );
 diff --git a/src/hooks/useStreamdownMarkdown.ts b/src/hooks/useStreamdownMarkdown.ts
-index 23a36aa52daa1e7baecf07e29cb49961401b8224..29c7c656b4e2da970125b57e60f7a1f06c89764f 100644
+index 23a36aa..2aec3a5 100644
 --- a/src/hooks/useStreamdownMarkdown.ts
 +++ b/src/hooks/useStreamdownMarkdown.ts
-@@ -9,37 +9,76 @@ interface UseStreamdownMarkdownOptions {
+@@ -9,37 +9,115 @@ interface UseStreamdownMarkdownOptions {
  interface UseStreamdownMarkdownResult {
    processedMarkdown: string;
    isStreaming: boolean;
 +  generation: number;
++}
++
++type Request = {
++  markdown: string;
++  config?: RemendOptions;
++  generation: number;
++  version: number;
++  minVersion: number;
++};
++
++function sharesStreamPrefix(previous: string, next: string): boolean {
++  if (previous === '') return true;
++  if (next === '') return false;
++  if (next.startsWith(previous) || previous.startsWith(next)) return true;
++  let common = 0;
++  const limit = Math.min(previous.length, next.length);
++  while (common < limit && previous.charCodeAt(common) === next.charCodeAt(common)) {
++    common += 1;
++  }
++  return common > 0;
  }
  
-+type Request = { markdown: string; config?: RemendOptions; generation: number };
-+
  export function useStreamdownMarkdown(
    markdown: string,
    options?: UseStreamdownMarkdownOptions
@@ -189,12 +249,29 @@ index 23a36aa52daa1e7baecf07e29cb49961401b8224..29c7c656b4e2da970125b57e60f7a1f0
 -  const [isStreaming, setIsStreaming] = useState(false);
 -  const versionRef = useRef(0);
 +  const config = options?.remendConfig;
-+  const [source, setSource] = useState<Request>({ markdown, config, generation: 0 });
++  const [source, setSource] = useState<Request>({
++    markdown,
++    config,
++    generation: 0,
++    version: 0,
++    minVersion: 0,
++  });
 +  // Track the raw source, before remend inserts temporary closing delimiters.
-+  // Reset during render so a replacement never commits into the old native view.
++  // Keep one native view across in-place streaming revisions and prefix trims
++  // (e.g. citation resolution or completed fence splits) so content does not
++  // flash blank, while still remounting on clears or unrelated replacements.
 +  if (source.markdown !== markdown || source.config !== config) {
-+    const continuesStream = source.config === config && markdown.startsWith(source.markdown);
-+    setSource({ markdown, config, generation: source.generation + (continuesStream ? 0 : 1) });
++    const nextVersion = source.version + 1;
++    const sameConfig = source.config === config;
++    const appendsStream = sameConfig && markdown.startsWith(source.markdown);
++    const continuesStream = sameConfig && sharesStreamPrefix(source.markdown, markdown);
++    setSource({
++      markdown,
++      config,
++      generation: source.generation + (continuesStream ? 0 : 1),
++      version: nextVersion,
++      minVersion: appendsStream ? source.minVersion : nextVersion,
++    });
 +  }
 +  const [processed, setProcessed] = useState({
 +    input: '',
@@ -231,10 +308,14 @@ index 23a36aa52daa1e7baecf07e29cb49961401b8224..29c7c656b4e2da970125b57e60f7a1f0
 +      processRemendInWorklet(request.markdown, (text) => {
 +        if (!active) return;
 +        inFlight = false;
-+        // Publish completed work within the same raw-source generation, even
-+        // when remend changed the suffix. Never resurrect an earlier generation.
++        // Publish completed work within the same raw-source generation and
++        // after any non-append revision boundary. Never resurrect earlier work.
 +        const current = latest.current;
-+        if (current?.generation === request.generation) {
++        if (
++          current &&
++          current.generation === request.generation &&
++          request.version >= current.minVersion
++        ) {
 +          setProcessed({ input: request.markdown, generation: request.generation, text });
          }
 -      },
@@ -273,7 +354,7 @@ index 23a36aa52daa1e7baecf07e29cb49961401b8224..29c7c656b4e2da970125b57e60f7a1f0
 +  };
  }
 diff --git a/src/worklets/remendWorklet.ts b/src/worklets/remendWorklet.ts
-index 0f879457581621c3e5fb69aca801aac11773d16e..cd0508e95ade2bb5df9e022d974e2d590828f04a 100644
+index 0f87945..cd0508e 100644
 --- a/src/worklets/remendWorklet.ts
 +++ b/src/worklets/remendWorklet.ts
 @@ -32,7 +32,14 @@ export function processRemendInWorklet(

@@ -142,4 +142,47 @@ describe('streamdown processing patch', () => {
     finish();
     expect(displayed()).toBe('repaired:ab');
   });
+
+  test('keeps the native view mounted without flashing blank on in-place streaming revisions and prefix trims', () => {
+    update('Intro [cite:abc');
+    finish(); // Discard initial "a"
+    finish();
+    const native = renderer.root.findByType('NativeMarkdown');
+    expect(displayed()).toBe('repaired:Intro [cite:abc');
+
+    // A mid-stream citation resolution rewrites the tail while sharing the leading prefix.
+    update('Intro [cite:abc123');
+    update('Intro [❶](cite:https%3A%2F%2Fexample.com)');
+    expect(renderer.root.findByType('NativeMarkdown')).toBe(native);
+    expect(displayed()).toBe('repaired:Intro [cite:abc');
+
+    // The stale worklet started before the rewrite must be discarded without clearing text.
+    finish();
+    expect(displayed()).toBe('repaired:Intro [cite:abc');
+    finish();
+    expect(renderer.root.findByType('NativeMarkdown')).toBe(native);
+    expect(displayed()).toBe('repaired:Intro [❶](cite:https%3A%2F%2Fexample.com)');
+
+    // A prefix trim (e.g. when a completed Mermaid fence splits off) also keeps the native view mounted.
+    update('Intro ');
+    expect(renderer.root.findByType('NativeMarkdown')).toBe(native);
+    expect(displayed()).toBe('repaired:Intro [❶](cite:https%3A%2F%2Fexample.com)');
+    finish();
+    expect(displayed()).toBe('repaired:Intro ');
+  });
+
+  test('keeps selectable false while native streaming animation is active and enables it once settled', () => {
+    expect(renderer.root.findByType('NativeMarkdown').props.selectable).toBe(false);
+    finish();
+    expect(displayed()).toBe('repaired:a');
+    // Do not flap selectable back to true between streaming chunks.
+    expect(renderer.root.findByType('NativeMarkdown').props.selectable).toBe(false);
+
+    update('ab', true);
+    finish();
+    expect(renderer.root.findByType('NativeMarkdown').props.selectable).toBe(false);
+
+    update('ab', false);
+    expect(renderer.root.findByType('NativeMarkdown').props.selectable).toBe(true);
+  });
 });

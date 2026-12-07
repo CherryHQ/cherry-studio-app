@@ -1,4 +1,5 @@
 import { createElement, memo, type ReactElement } from 'react';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
@@ -363,6 +364,51 @@ describe('MarkdownText', () => {
     ]);
     expect(renderer.root.findByType('MermaidDiagram').props.source).toBe('flowchart LR\nA --> B\n');
     act(() => renderer.unmount());
+  });
+
+  test('disables native streamingAnimation on iPad while preserving Streamdown repair and settled selectability', () => {
+    const originalOS = Object.getOwnPropertyDescriptor(Platform, 'OS');
+    const originalIsPad = Object.getOwnPropertyDescriptor(Platform, 'isPad');
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'ios' });
+    Object.defineProperty(Platform, 'isPad', { configurable: true, value: true });
+    try {
+      const renderer = render(
+        <MarkdownText
+          fontSizeStep={0}
+          isStreaming
+          markdown="Hello **world"
+          onLinkPress={jest.fn()}
+        />,
+      );
+      const streamed = renderer.root.findByType('StreamdownText');
+      expect(streamed.props.streamingAnimation).toBe(false);
+      expect(streamed.props.selectable).toBe(false);
+
+      act(() => {
+        renderer.update(
+          <MarkdownText
+            fontSizeStep={0}
+            isStreaming={false}
+            markdown="Hello **world**"
+            onLinkPress={jest.fn()}
+          />,
+        );
+      });
+      const settled = renderer.root.findByType('StreamdownText');
+      expect(settled).toBe(streamed);
+      expect(settled.props.streamingAnimation).toBe(false);
+      expect(settled.props.selectable).toBe(true);
+      act(() => renderer.unmount());
+    } finally {
+      if (originalOS) {
+        Object.defineProperty(Platform, 'OS', originalOS);
+      }
+      if (originalIsPad) {
+        Object.defineProperty(Platform, 'isPad', originalIsPad);
+      } else {
+        delete (Platform as { isPad?: boolean }).isPad;
+      }
+    }
   });
 });
 

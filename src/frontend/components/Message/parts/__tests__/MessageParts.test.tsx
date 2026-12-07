@@ -592,6 +592,36 @@ describe('MessageParts', () => {
       ]);
     },
   );
+  test('withholds incomplete trailing citation tokens while streaming and reveals them once settled', () => {
+    const source = makeSourcePart();
+    const pendingMessage: MessageListItem = {
+      ...makeMessage('pending'),
+      data: {
+        parts: [source, { type: 'text', state: 'streaming', text: 'Answer [cite:source-1' }],
+      },
+    };
+    const renderer = render(<MessageParts message={pendingMessage} />);
+    const streamingRenderer = renderer.root.findByType('MessagePartRenderer' as never);
+    expect(streamingRenderer.props.resolvedText?.markdown).toBe('Answer ');
+
+    act(() => {
+      renderer.update(
+        <MessageParts
+          message={{
+            ...pendingMessage,
+            status: 'success',
+            data: {
+              parts: [source, { type: 'text', state: 'done', text: 'Answer [cite:source-1' }],
+            },
+          }}
+        />,
+      );
+    });
+    expect(
+      renderer.root.findByType('MessagePartRenderer' as never).props.resolvedText?.markdown,
+    ).toBe('Answer [cite:source-1');
+    act(() => renderer.unmount());
+  });
 });
 
 function makeFilePart(fileEntryId: string, filename: string, mediaType = 'text/markdown') {
