@@ -174,15 +174,29 @@ function isTerminalMessage(message: AgentMessageView): boolean {
   return message.status !== 'pending' && message.status !== 'streaming';
 }
 
+function isRuntimeStorageError(state: AgentSessionChatState): boolean {
+  return (
+    state.status === 'error' &&
+    state.error instanceof AgentProtocolError &&
+    state.error.view.code === 'EXECUTION_UNAVAILABLE'
+  );
+}
+
 export class AgentSessionChatClient {
   readonly toolInputPreviews = new ToolInputPreviewStore();
   private readonly sessions = new Map<string, SessionEntry>();
+  private readonly unsubscribeRuntimeRecovered: () => void;
   private isObservationPaused = false;
 
   constructor(
     private readonly protocol: AgentProtocol,
     private readonly options: AgentSessionChatClientOptions = {},
-  ) {}
+  ) {
+    this.unsubscribeRuntimeRecovered =
+      this.protocol.subscribeRuntimeRecovered?.(() => {
+        this.handleRuntimeRecovered();
+      }) ?? (() => {});
+  }
 
   isHostAccepting = (): boolean => this.protocol.isAccepting?.() ?? true;
 
@@ -585,12 +599,29 @@ export class AgentSessionChatClient {
   }
 
   dispose(): void {
+    this.unsubscribeRuntimeRecovered();
     for (const entry of this.sessions.values()) {
       this.stopObservation(entry);
       entry.listeners.clear();
     }
     this.sessions.clear();
     this.toolInputPreviews.clear();
+  }
+
+  private handleRuntimeRecovered(): void {
+    if (this.isObservationPaused) {
+      return;
+    }
+    for (const [sessionId, entry] of this.sessions) {
+      if (
+        entry.listeners.size > 0 &&
+        !entry.observation &&
+        !entry.observationPromise &&
+        isRuntimeStorageError(entry.state)
+      ) {
+        void this.refresh(sessionId).catch(() => undefined);
+      }
+    }
   }
 
   private getEntry(sessionId: string): SessionEntry {

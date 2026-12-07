@@ -4698,6 +4698,47 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('notifies host recovery subscribers when resumeSuspended succeeds and stays silent when reopen fails', async () => {
+    const state = fixture({ shouldRecoverStorage: () => false });
+    await state.reserve('running');
+    await state.host.initialize();
+    const onRecovered = jest.fn();
+    const unsubscribeRecovered = state.host.subscribeRuntimeRecovered(onRecovered);
+    const failed = new Promise<AgentEvent>((resolve) => {
+      void state.host
+        .observeSession(state.sessionId, (event) => {
+          if (event.type === 'runtime.failed') resolve(event);
+        })
+        .then((obs) => {
+          state.execution()!.onFailure!({
+            code: 'runtime_storage_failed',
+            message: 'Background storage failure',
+            retryable: true,
+          });
+          // Simulate AgentSessionChatClient unsubscribing on runtime.failed.
+          void failed.then(() => obs.unsubscribe());
+        });
+    });
+
+    try {
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
+      expect(onRecovered).not.toHaveBeenCalled();
+
+      jest
+        .spyOn(state.conversations, 'initialize')
+        .mockRejectedValueOnce(new Error('Still unavailable'));
+      await expect(state.host.resumeSuspended()).rejects.toThrow('Still unavailable');
+      expect(onRecovered).not.toHaveBeenCalled();
+
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+      expect(onRecovered).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribeRecovered();
+      await state.host.close();
+    }
+  });
+
   test('records a failed recovery even when the durable database cannot open', async () => {
     const { traces, records } = createTraceRecorder();
     const state = fixture({

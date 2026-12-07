@@ -5,12 +5,18 @@ import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { AgentSessionChatState } from '../../runtime/AgentSessionChatClient';
 import { LocalRuntimeStatus } from '../LocalRuntimeStatus';
 
+type MockAction = { children?: unknown; onPress?: () => void };
+
 let mockState: AgentSessionChatState;
-let mockPrimaryAction: unknown;
+let mockPrimaryAction: MockAction | undefined;
+let mockSecondaryAction: MockAction | undefined;
 let mockStateVersion = 0;
+const mockRefresh = jest.fn(() => Promise.resolve());
+const mockStartNewChat = jest.fn(() => Promise.resolve());
+const mockOpenFeedback = jest.fn(() => Promise.resolve());
 const mockStateListeners = new Set<() => void>();
 jest.mock('../../runtime', () => ({
-  useAgentChatClient: () => ({ client: { refresh: jest.fn() } }),
+  useAgentChatClient: () => ({ client: { refresh: mockRefresh } }),
   useAgentRuntimeStatus: () => {
     const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
     useSyncExternalStore(
@@ -32,13 +38,28 @@ jest.mock('../../runtime', () => ({
   },
   useAgentSessionState: () => mockState,
 }));
+jest.mock('@/frontend/appShell/navigation/chat', () => ({
+  useStartNewChat: () => mockStartNewChat,
+}));
+jest.mock('@/frontend/appShell/feedback', () => ({
+  useFeedbackActions: () => ({ openFeedback: mockOpenFeedback }),
+}));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text } = jest.requireActual('react-native');
   return {
     ContentState: {
-      Error: ({ title, primaryAction }: { title: string; primaryAction?: unknown }) => {
+      Error: ({
+        title,
+        primaryAction,
+        secondaryAction,
+      }: {
+        title: string;
+        primaryAction?: MockAction;
+        secondaryAction?: MockAction;
+      }) => {
         mockPrimaryAction = primaryAction;
+        mockSecondaryAction = secondaryAction;
         return <Text>{title}</Text>;
       },
     },
@@ -58,7 +79,9 @@ async function render() {
 }
 
 beforeEach(() => {
+  jest.clearAllMocks();
   mockPrimaryAction = undefined;
+  mockSecondaryAction = undefined;
   mockState = {
     activeTurn: null,
     queuedInputs: [],
@@ -126,7 +149,7 @@ test('runtime recovery replaces transient notices', async () => {
   expect(mockPrimaryAction).toBeDefined();
 });
 
-test('explains isolated session data without offering an ineffective refresh loop', async () => {
+test('offers starting a new chat and reporting diagnostics for isolated session recovery failures without calling refresh', async () => {
   mockState.status = 'error';
   mockState.error = new AgentProtocolError({
     code: 'SESSION_RECOVERY_FAILED',
@@ -138,10 +161,23 @@ test('explains isolated session data without offering an ineffective refresh loo
 
   expect(text()).toContain('chat.runtime.sessionRecoveryFailed');
   expect(text()).not.toContain('private validation details');
-  expect(mockPrimaryAction).toBeUndefined();
+  expect(mockPrimaryAction?.children).toBe('navigation.newChat');
+  mockPrimaryAction?.onPress?.();
+  expect(mockStartNewChat).toHaveBeenCalledTimes(1);
+  expect(mockRefresh).not.toHaveBeenCalled();
+
+  expect(mockSecondaryAction?.children).toBe('diagnosis.feedback');
+  mockSecondaryAction?.onPress?.();
+  expect(mockOpenFeedback).toHaveBeenCalledWith(
+    expect.objectContaining({
+      executionSource: 'local',
+      feature: 'chat',
+      sessionId: expect.any(String),
+    }),
+  );
 });
 
-test('shows existing inline status without a retry action after automatic recovery fails', async () => {
+test('offers retry and diagnostic report actions when local storage is unavailable', async () => {
   mockState.status = 'error';
   mockState.error = new AgentProtocolError({
     code: 'EXECUTION_UNAVAILABLE',
@@ -152,7 +188,19 @@ test('shows existing inline status without a retry action after automatic recove
   await render();
 
   expect(text()).toContain('chat.runtime.sessionUnavailable');
-  expect(mockPrimaryAction).toBeUndefined();
+  expect(mockPrimaryAction?.children).toBe('common.retry');
+  mockPrimaryAction?.onPress?.();
+  expect(mockRefresh).toHaveBeenCalledWith('session');
+
+  expect(mockSecondaryAction?.children).toBe('diagnosis.feedback');
+  mockSecondaryAction?.onPress?.();
+  expect(mockOpenFeedback).toHaveBeenCalledWith(
+    expect.objectContaining({
+      executionSource: 'local',
+      feature: 'chat',
+      sessionId: expect.any(String),
+    }),
+  );
 });
 
 test('a paused execution takes precedence over retry and compaction until it resumes', async () => {

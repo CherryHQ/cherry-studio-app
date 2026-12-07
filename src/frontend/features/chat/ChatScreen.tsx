@@ -96,13 +96,16 @@ function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
+  const [lastSessionId] = usePersistCache('chat.last_session_id');
 
   const target: ChatTarget | undefined =
     route.status === 'ready'
       ? route.target
-      : route.status === 'empty' && lastAgentId
-        ? { kind: 'draft', agentId: lastAgentId }
-        : undefined;
+      : route.status === 'empty' && lastSessionId
+        ? { kind: 'session', sessionId: lastSessionId }
+        : route.status === 'empty' && lastAgentId
+          ? { kind: 'draft', agentId: lastAgentId }
+          : undefined;
 
   if (!target) {
     return <ChatRouteResolver />;
@@ -283,11 +286,13 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const hasComposer =
     !isPreview && Boolean(agent.agent) && (isSessionAvailable || isNewAgentAvailable);
   const activeAgentId = hasComposer && !agent.error ? agent.agent?.id : undefined;
-  // Both drafts and existing chats select the next launch's Agent; previews never do.
+  // Persist the active Agent and Session so process recreation returns here; previews never do.
   useFocusEffect(
     useCallback(() => {
-      if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
-    }, [activeAgentId]),
+      if (!activeAgentId) return;
+      cacheService.setPersist('chat.last_agent_id', activeAgentId);
+      cacheService.setPersist('chat.last_session_id', sessionId ?? null);
+    }, [activeAgentId, sessionId]),
   );
   const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
@@ -407,7 +412,11 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
     : 0;
 
-  if (sessionId && session.error && isNotFoundError(session.error)) {
+  if (
+    sessionId &&
+    ((session.error && isNotFoundError(session.error)) ||
+      (session.data && agent.error && isNotFoundError(agent.error)))
+  ) {
     return <ChatRouteResolver />;
   }
 

@@ -287,6 +287,7 @@ export class DurableAgentHost implements AgentProtocol {
   private accepting = false;
   private publishedAccepting = false;
   private readonly acceptingListeners = new Set<() => void>();
+  private readonly recoveryListeners = new Set<() => void>();
   private closing: Promise<void> | undefined;
   private suspension: Promise<void> | undefined;
   private resuming: Promise<void> | undefined;
@@ -328,6 +329,23 @@ export class DurableAgentHost implements AgentProtocol {
     return () => {
       this.acceptingListeners.delete(listener);
     };
+  }
+
+  subscribeRuntimeRecovered(listener: () => void): () => void {
+    this.recoveryListeners.add(listener);
+    return () => {
+      this.recoveryListeners.delete(listener);
+    };
+  }
+
+  private notifyRuntimeRecovered() {
+    for (const listener of this.recoveryListeners) {
+      try {
+        listener();
+      } catch (error) {
+        logger.warn('Agent listener failed', error as Error, { operation: 'agent.recovered' });
+      }
+    }
   }
 
   private publishAccepting() {
@@ -740,6 +758,7 @@ export class DurableAgentHost implements AgentProtocol {
       this.preparing.clear();
       this.listeners.clear();
       this.acceptingListeners.clear();
+      this.recoveryListeners.clear();
       this.screenSuppressedRequests.clear();
       this.executionLease?.release();
       this.executionLease = undefined;
@@ -812,6 +831,7 @@ export class DurableAgentHost implements AgentProtocol {
         if (operation?.kind === 'storage-failed') return;
         if (!operation?.cancelled && this.accepting) {
           this.publishRuntimeEvent({ type: 'runtime.recovered' });
+          this.notifyRuntimeRecovered();
           return;
         }
       }
@@ -887,6 +907,7 @@ export class DurableAgentHost implements AgentProtocol {
           // A follow-up reopen for the same incident still shares its storage retry budget.
           if (!overlapsStorageRecovery) this.storageRecovery = 'idle';
           this.publishRuntimeEvent({ type: 'runtime.recovered' });
+          this.notifyRuntimeRecovered();
         }
       } catch (error) {
         if (this.autoReopen === operation) this.autoReopen = undefined;
@@ -1119,7 +1140,10 @@ export class DurableAgentHost implements AgentProtocol {
       this.publishAccepting();
       try {
         await this.initialize();
-        if (resetStorageRecovery && this.accepting) this.storageRecovery = 'idle';
+        if (resetStorageRecovery && this.accepting) {
+          this.storageRecovery = 'idle';
+          this.notifyRuntimeRecovered();
+        }
       } catch (error) {
         this.suspended = true;
         this.publishAccepting();

@@ -1694,4 +1694,77 @@ describe('AgentSessionChatClient', () => {
     });
     expect(client['sessions'].size).toBe(0);
   });
+
+  test('clears stale runtime.failed banner and resubscribes when foreground host recovery succeeds', async () => {
+    let publish!: (event: AgentEvent) => void;
+    const recoveryListeners = new Set<() => void>();
+    const refreshed = deferred<void>();
+    let observeCount = 0;
+    const protocol: AgentProtocol = {
+      ...protocolWithObservation(async (_id, listener) => {
+        observeCount += 1;
+        publish = listener;
+        if (observeCount === 2) refreshed.resolve();
+        return { snapshot: snapshot(), unsubscribe: jest.fn() };
+      }),
+      subscribeRuntimeRecovered: (listener) => {
+        recoveryListeners.add(listener);
+        return () => recoveryListeners.delete(listener);
+      },
+    };
+    const client = new AgentSessionChatClient(protocol);
+    const unsubscribe = client.subscribe('session-1', () => {});
+    try {
+      await client.observe('session-1');
+      publish({ type: 'runtime.failed', retryable: false });
+      expect(client.getState('session-1')).toMatchObject({
+        status: 'error',
+        error: { view: { code: 'EXECUTION_UNAVAILABLE', retryable: false } },
+      });
+
+      for (const listener of recoveryListeners) listener();
+      await refreshed.promise;
+      await Promise.resolve();
+
+      expect(protocol.observeSession).toHaveBeenCalledTimes(2);
+      expect(client.getState('session-1')).toMatchObject({
+        status: 'ready',
+      });
+      expect(client.getState('session-1').error).toBeUndefined();
+    } finally {
+      unsubscribe();
+      client.dispose();
+    }
+    expect(recoveryListeners.size).toBe(0);
+  });
+
+  test('does not refresh isolated SESSION_RECOVERY_FAILED sessions or paused observations on host recovery', async () => {
+    const recoveryListeners = new Set<() => void>();
+    const protocol: AgentProtocol = {
+      ...protocolWithObservation(async () => {
+        throw new AgentProtocolError({
+          code: 'SESSION_RECOVERY_FAILED',
+          message: 'isolated',
+          retryable: false,
+        });
+      }),
+      subscribeRuntimeRecovered: (listener) => {
+        recoveryListeners.add(listener);
+        return () => recoveryListeners.delete(listener);
+      },
+    };
+    const client = new AgentSessionChatClient(protocol);
+    const unsubscribe = client.subscribe('session-1', () => {});
+    try {
+      await expect(client.observe('session-1')).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED' },
+      });
+      for (const listener of recoveryListeners) listener();
+      await Promise.resolve();
+      expect(protocol.observeSession).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
+      client.dispose();
+    }
+  });
 });
