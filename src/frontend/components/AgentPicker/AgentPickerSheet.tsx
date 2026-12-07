@@ -36,6 +36,7 @@ export type AgentPickerSheetProps = {
   open: boolean;
   testID?: string;
   title?: string;
+  unavailableModelLabel?: string;
 };
 
 export function AgentPickerSheet({
@@ -51,6 +52,7 @@ export function AgentPickerSheet({
   open,
   testID = 'agent-picker',
   title,
+  unavailableModelLabel,
 }: AgentPickerSheetProps) {
   const { t } = useTranslation();
   const { items: agents, isError, isLoading, refetch } = catalog;
@@ -155,6 +157,7 @@ export function AgentPickerSheet({
                 onEdit={editAgent}
                 onSelect={selectAgent}
                 selected={agent.id === currentAgentId}
+                unavailableModelLabel={unavailableModelLabel}
               />
             ))}
           </View>
@@ -178,11 +181,13 @@ function AgentPickerRowView({
   onEdit,
   onSelect,
   selected,
+  unavailableModelLabel,
 }: {
   agent: AgentPickerItem;
   onEdit?: (agentId: string) => void;
   onSelect: (agentId: string) => void;
   selected: boolean;
+  unavailableModelLabel?: string;
 }) {
   const { t } = useTranslation();
   const accessibilityLabel = useManagedLabel(agent.name);
@@ -215,7 +220,10 @@ function AgentPickerRowView({
           </View>
           {agent.modelName || agent.configuration !== 'unknown' ? (
             <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {agent.modelName ?? t('agent.model.none')}
+              {agent.modelName ??
+                (agent.configuration === 'unavailable' && unavailableModelLabel
+                  ? unavailableModelLabel
+                  : t('agent.model.none'))}
             </Text>
           ) : null}
         </View>
