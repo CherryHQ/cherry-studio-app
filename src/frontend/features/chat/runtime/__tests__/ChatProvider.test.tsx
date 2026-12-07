@@ -178,6 +178,7 @@ describe('ChatProvider Draft handoff', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     cacheService.setPersist('chat.interrupted_session_id', null);
+    cacheService.setPersist('chat.minimal_web_search_sessions', {});
     chatControls = undefined;
     draftHandoff = undefined;
     imageResult = undefined;
@@ -445,6 +446,30 @@ describe('ChatProvider Draft handoff', () => {
     });
 
     expect(draftHandoff).toBeUndefined();
+  });
+
+  it('keeps draft web search opt-in with its admitted session and restores it independently', async () => {
+    act(() => {
+      renderer = create(<Harness />);
+    });
+    const send = () => currentControls().sendMessage({ parts: [{ text: 'Hello', type: 'text' }] });
+    expect(currentControls().webSearch.get()).toBe(false);
+    currentControls().webSearch.set(true);
+    await act(send);
+    const { sessionId } = mockStartSession.mock.calls[0][0];
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.objectContaining({ webSearchEnabled: true }),
+    );
+
+    act(() => renderer!.update(<Harness sessionId="other" />));
+    expect(currentControls().webSearch.get()).toBe(false);
+    act(() => renderer!.update(<Harness sessionId={sessionId} />));
+    expect(currentControls().webSearch.get()).toBe(true);
+    currentControls().webSearch.set(false);
+    await act(send);
+    expect(mockSubmitMessage.mock.calls[0][0]).not.toHaveProperty('webSearchEnabled');
+    act(() => renderer!.update(<Harness composerKey={2} />));
+    expect(currentControls().webSearch.get()).toBe(false);
   });
 
   it.each([undefined, 'session-1'])(

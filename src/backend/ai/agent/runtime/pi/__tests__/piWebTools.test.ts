@@ -23,6 +23,37 @@ const tool = (name: string, approval: RuntimeTool['approval'] = 'auto'): Runtime
 });
 const tools = [tool('web_search'), tool('web_fetch')];
 
+test('suppresses implicit Sonar search when minimal mode did not route search to it', () => {
+  const body = { model: 'sonar' };
+  expect(
+    applyPiWebTools(body, 'perplexity', {
+      search: 'none',
+      fetch: 'none',
+      suppressImplicitSearch: true,
+    }),
+  ).toEqual({ ...body, disable_search: true });
+  expect(
+    applyPiWebTools(body, 'perplexity', {
+      search: 'server',
+      fetch: 'none',
+      suppressImplicitSearch: true,
+    }),
+  ).toBe(body);
+  expect(applyPiWebTools(body, 'perplexity', { search: 'none', fetch: 'none' })).toBe(body);
+});
+
+test('minimal mode keeps search when the model cannot mix it with the page reader', () => {
+  const localFetch = { ...policy, modelTools: 'fallback' as const, clientSearchAvailable: false };
+  expect(
+    resolvePiWebToolRoutes(
+      localFetch,
+      { search: true, fetch: false, functionToolMixing: false },
+      [tool('web_fetch')],
+      true,
+    ),
+  ).toEqual({ search: 'server', fetch: 'none' });
+});
+
 test.each(['deepseek-chat', 'deepseek-messages', 'deepseek-responses'] as const)(
   'declares only the permitted DeepSeek web capability for %s',
   (dialect) => {

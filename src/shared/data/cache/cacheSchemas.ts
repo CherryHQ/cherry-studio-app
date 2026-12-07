@@ -116,6 +116,7 @@ export type PersistCacheSchema = {
   'chat.interrupted_session_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
+  'chat.minimal_web_search_sessions': Record<string, true>;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
   // tests for the generic mechanism, independent of any real consumer.
   'internal.persist_probe': number;
@@ -133,6 +134,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'chat.last_agent_id': null,
   'chat.interrupted_session_id': null,
   'chat.reasoning_efforts': {},
+  'chat.minimal_web_search_sessions': {},
   'internal.persist_probe': 0,
 };
 

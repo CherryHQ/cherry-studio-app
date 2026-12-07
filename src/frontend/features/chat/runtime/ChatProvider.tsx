@@ -48,6 +48,11 @@ import {
 } from './AgentSessionChatClient';
 import { ChatComposers, type ComposerSeed, type PendingChatSend } from './ChatComposers';
 import { localImageResult } from './localImageResult';
+import {
+  getSessionWebSearch,
+  setSessionWebSearch,
+  subscribeSessionWebSearch,
+} from './sessionWebSearch';
 
 type AgentChatSendInput = AgentSubmitMessageInput & {
   agentId?: string;
@@ -157,6 +162,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
   const [client] = useState(
     () =>
       new AgentSessionChatClient(agent, {
+        getSessionWebSearch,
         onSessionChanged,
         onTranscriptChanged: (sessionId) => {
           void queryClient.invalidateQueries({
@@ -198,6 +204,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
           agentId,
           ...(sessionModelId ? { sessionModelId } : {}),
         });
+        if (submission.webSearchEnabled) setSessionWebSearch(session.id, true);
         if (isCurrent()) {
           cacheService.setPersist('chat.last_agent_id', agentId);
           cacheService.setPersist('chat.interrupted_session_id', session.id);
@@ -341,6 +348,17 @@ export function useAgentChatControls(
     owner.composerKey === composerKey && owner.sessionId === sessionId ? owner : resolveComposer();
   if (currentOwner !== owner) setOwner(currentOwner);
   const { composer } = currentOwner;
+  const webSearch = useMemo(
+    () =>
+      sessionId
+        ? {
+            get: () => getSessionWebSearch(sessionId),
+            set: (enabled: boolean) => setSessionWebSearch(sessionId, enabled),
+            subscribe: subscribeSessionWebSearch,
+          }
+        : composer.webSearch,
+    [composer, sessionId],
+  );
   const mountedComposer = useRef<typeof composer | null>(composer);
   useLayoutEffect(() => composer.mount(), [composer]);
   useLayoutEffect(() => composers.attach(sessionId, composer), [composers, sessionId, composer]);
@@ -418,6 +436,7 @@ export function useAgentChatControls(
         mountedComposer.current === composer && sendEpoch === getLocalDraftNavigationEpoch();
       const request = {
         ...message,
+        ...(webSearch.get() ? { webSearchEnabled: true } : {}),
         sessionId: sessionId ?? uuidv7(),
         userMessageId: uuidv7(),
         assistantMessageId: uuidv7(),
@@ -479,6 +498,7 @@ export function useAgentChatControls(
       workspaceFolderId,
       sshDraftId,
       ssh,
+      webSearch,
     ],
   );
   const editMessage = useCallback(
@@ -535,6 +555,7 @@ export function useAgentChatControls(
       editMessage,
       isBusy,
       sendMessage: send,
+      webSearch,
     }),
     [
       canSend,
@@ -547,6 +568,7 @@ export function useAgentChatControls(
       isBusy,
       pendingSend,
       send,
+      webSearch,
     ],
   );
 }

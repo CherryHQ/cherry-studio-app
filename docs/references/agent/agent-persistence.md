@@ -47,21 +47,21 @@ the selected branch into a new Session ([Agent Protocol](./agent-protocol.md#bra
 Out of scope: broader Pi provider coverage. Mobile Skill persistence and
 loading are documented in [Agent Skills](./agent-skills.md).
 The Host projects Agent-specific MCP bindings into each Runtime snapshot.
-Built-in tool availability resolves per turn and needs no per-Agent switches or Session persistence.
+Built-in tool availability resolves per turn from application settings, model support and the
+explicit web selection in minimal mode.
 The retired `disabled_capabilities` JSON column remains for storage compatibility; current Data API
 reads project it as an empty array, and create/update inputs no longer accept it.
 
 The Agent's `mode` is either `standard` (the creation and migration default) or
-`minimal`. Minimal mode supports text chat, direct images and provider-native web tools: the Host
-skips application tools, Skills, MCP discovery and plugin guides, rejects new document attachments
-and image generation,
-and uses a compact application prompt. Approval, Skill and MCP binding preferences stay
-stored when modes change, so switching back to standard restores them. Mode changes apply to
-subsequent turns; existing transcript content remains part of the conversation history.
-Provider-native web search and page reading follow the shared web policy in either mode. They
-remain available when the shared web policy and selected provider endpoint support them. Minimal
-mode never falls back to application-owned external web services. Mode selection does not bypass
-the shared web policy.
+`minimal`. Minimal mode supports text chat, direct images and optional web search. The composer
+starts with search off for each new draft, and the phone saves the selection for the session after
+the first send. With search on, the Host offers only configured web search and page reading through
+the shared policy for model-native and application-provided web tools. The Host skips all other
+tool discovery, Skills, MCP bindings and plugin guides. The durable runtime saves each turn's
+configuration so an interrupted request can resume with its original web selection.
+Minimal mode rejects new document attachments and image generation and uses a compact application
+prompt. Approval, Skill and MCP binding preferences stay stored when modes change, so switching
+back to standard restores them. Mode changes apply to subsequent turns and preserve the transcript.
 
 ## Current limitations
 

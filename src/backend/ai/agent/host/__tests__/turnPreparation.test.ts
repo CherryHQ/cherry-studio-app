@@ -1062,7 +1062,7 @@ describe('turn preparation', () => {
   });
 
   test.each(['preferred', 'fallback', 'disabled'] as const)(
-    'freezes the web policy independently of Agent mode (%s)',
+    'freezes the web policy in standard mode and only with minimal-mode opt-in (%s)',
     async (modelTools) => {
       const harness = createHarness();
       const policy = {
@@ -1071,17 +1071,115 @@ describe('turn preparation', () => {
         clientFetchAvailable: false,
       };
       harness.dependencies.webTools = async () => policy;
-      const prepare = async () =>
-        (await prepareTurn(harness.dependencies, textInput(), new AbortController().signal))
-          .webTools;
+      const prepare = (webSearchEnabled?: boolean) =>
+        prepareTurn(
+          harness.dependencies,
+          { ...textInput(), webSearchEnabled },
+          new AbortController().signal,
+        );
 
-      expect(await prepare()).toEqual(policy);
+      expect((await prepare()).webTools).toEqual(policy);
       harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
-      expect(await prepare()).toEqual(policy);
-      harness.getAgent.mockResolvedValue({ ...AGENT });
-      expect(await prepare()).toEqual(policy);
+      expect((await prepare(true)).webTools).toEqual(policy);
+      expect((await prepare(false)).webTools).toBeUndefined();
+      expect((await prepare()).webTools).toBeUndefined();
     },
   );
+
+  test.each(['existing', 'initial', 'durable'] as const)(
+    'mounts only the web catalog for an opted-in minimal %s turn',
+    async (kind) => {
+      const harness = createHarness();
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+      const web = [tool('web_search', 'auto'), tool('web_fetch', 'auto')];
+      const getWebTools = jest.fn(async () => web);
+      const resolveSkills = jest.fn();
+      harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+      harness.dependencies.skills = { resolve: resolveSkills };
+      harness.dependencies.webTools = async () => ({
+        modelTools: 'preferred',
+        clientSearchAvailable: true,
+        clientFetchAvailable: true,
+      });
+      const signal = new AbortController().signal;
+      const input = { ...textInput(), webSearchEnabled: true };
+      const plan =
+        kind === 'initial'
+          ? await prepareInitialTurn(harness.dependencies, { ...input, agentId: AGENT_ID }, signal)
+          : kind === 'durable'
+            ? await prepareDurableTurn(harness.dependencies, input, [], signal)
+            : await prepareTurn(harness.dependencies, input, signal);
+      expect(plan.tools.map(({ providerName }) => providerName)).toEqual([
+        'web_search',
+        'web_fetch',
+      ]);
+      expect(plan.minimalModeWebSearch).toBe(true);
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(plan.skills.scope.entries).toEqual([]);
+      expect(harness.getSystemTools).not.toHaveBeenCalled();
+      expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
+      expect(resolveSkills).not.toHaveBeenCalled();
+
+      const off = await prepareTurn(
+        harness.dependencies,
+        { ...input, webSearchEnabled: false },
+        signal,
+      );
+      expect(off.tools).toEqual([]);
+      expect(off.webTools).toBeUndefined();
+      expect(getWebTools).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test('allows the native web route without mounting functions on non-tool-calling models', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    harness.preflightModel.mockResolvedValue({
+      contextWindow: 128_000,
+      inputModalities: ['text'],
+      maxInputTokens: 120_000,
+      maxOutputTokens: 8_000,
+      supportsTools: false,
+    });
+    const getWebTools = jest.fn();
+    harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+    harness.dependencies.webTools = async () => ({
+      modelTools: 'preferred',
+      clientSearchAvailable: true,
+      clientFetchAvailable: true,
+    });
+    const plan = await prepareTurn(
+      harness.dependencies,
+      { ...textInput(), webSearchEnabled: true },
+      new AbortController().signal,
+    );
+    expect(plan.webTools?.modelTools).toBe('preferred');
+    expect(plan.tools).toEqual([]);
+    expect(getWebTools).not.toHaveBeenCalled();
+  });
+
+  test('does not queue an opted-out minimal turn under an active web-enabled configuration', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const configuration = {
+      ...ACTIVE_CONFIGURATION,
+      minimalModeWebSearch: true,
+      tools: [tool('web_search', 'auto')],
+    };
+    const signal = new AbortController().signal;
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], configuration, signal),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        { ...textInput(), webSearchEnabled: true },
+        [],
+        configuration,
+        signal,
+      ),
+    ).resolves.toMatchObject({ tools: configuration.tools, minimalModeWebSearch: true });
+  });
 
   test('stops at session admission when the session does not exist', async () => {
     const harness = createHarness();

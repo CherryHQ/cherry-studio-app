@@ -57,6 +57,8 @@ export const AgentSubmitMessageInputSchema = z.strictObject({
   /** The model selected for this submission, independent of pending preference writes. */
   modelId: UniqueModelIdSchema.optional(),
   additionalReplies: AgentAdditionalRepliesSchema.optional(),
+  /** Explicit opt-in to the web toolset for this minimal-mode turn. */
+  webSearchEnabled: z.boolean().optional(),
   /** Per-turn only; this value is never persisted back to the Agent. */
   reasoningEffort: ReasoningEffortOptionSchema.optional(),
   /** The model whose controls supplied the effort, if it was selected by the composer. */
@@ -85,6 +87,7 @@ export const AgentStartSessionInputSchema = z.strictObject({
   /** First reply's model, which can differ from the Session's own choice. */
   modelId: UniqueModelIdSchema.optional(),
   additionalReplies: AgentAdditionalRepliesSchema.optional(),
+  webSearchEnabled: z.boolean().optional(),
   /** Per-turn only; this value is never persisted back to the Agent. */
   reasoningEffort: ReasoningEffortOptionSchema.optional(),
   reasoningEffortModelId: UniqueModelIdSchema.optional(),
@@ -132,6 +135,7 @@ export type AgentSelectMessageInput = z.infer<typeof AgentSelectMessageInputSche
 export const AgentRetryMessageInputSchema = z.strictObject({
   sessionId: z.string().min(1),
   messageId: z.string().min(1),
+  webSearchEnabled: z.boolean().optional(),
   /** Answers with this model instead of the original one, always as a sibling answer. */
   modelId: UniqueModelIdSchema.optional(),
 });
@@ -149,6 +153,7 @@ export const AgentEditUserMessageInputSchema = z.strictObject({
   /** Optional override for this edit while a conversation model selection is being saved. */
   modelId: UniqueModelIdSchema.optional(),
   additionalReplies: AgentAdditionalRepliesSchema.optional(),
+  webSearchEnabled: z.boolean().optional(),
   /** Per-turn only; this value is never persisted back to the Agent. */
   reasoningEffort: ReasoningEffortOptionSchema.optional(),
   reasoningEffortModelId: UniqueModelIdSchema.optional(),

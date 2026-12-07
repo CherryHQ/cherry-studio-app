@@ -590,6 +590,27 @@ describe('createSystemCapabilitySource', () => {
   });
 
   test.each([
+    [true, true, ['web_search', 'web_fetch']],
+    [true, false, ['web_search']],
+    [false, true, ['web_fetch']],
+    [false, false, []],
+  ] as const)(
+    'builds the web-only catalog from service readiness (%s, %s)',
+    async (search, fetch, expected) => {
+      const source = createSystemCapabilitySource(SERVICES);
+      const tools = await source.getWebTools!({
+        modelTools: 'preferred',
+        clientSearchAvailable: search,
+        clientFetchAvailable: fetch,
+      });
+      expect(capabilityIds(tools)).toEqual(expected);
+      expect(tools.every(({ effect, approval }) => effect === 'read' && approval === 'auto')).toBe(
+        true,
+      );
+    },
+  );
+
+  test.each([
     ['default', {}, ['web:exa', 'web:jina']],
     [
       'custom',

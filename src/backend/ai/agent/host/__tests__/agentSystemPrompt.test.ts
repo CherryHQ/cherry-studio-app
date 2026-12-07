@@ -77,10 +77,8 @@ describe('buildAgentSystemPrompt', () => {
     });
     expect(prompt).toContain('minimal mode');
     expect(prompt).toContain('images supplied by the user');
-    expect(prompt).toContain(
-      "model provider's native web search and page reading may be available",
-    );
-    expect(prompt).toContain('Application tools, Skills and plugins are unavailable');
+    expect(prompt).toContain('Web search and page reading are off for this turn.');
+    expect(prompt).toContain('Skills, plugins and other application tools are unavailable');
     expect(prompt).toContain('Answer as soon as you have enough to answer well');
     expect(prompt).not.toContain('The current local date');
     expect(prompt).toContain('`zh-CN`');
@@ -100,6 +98,21 @@ describe('buildAgentSystemPrompt', () => {
     }
     expect(prompt).not.toContain('Plugin guide body.');
     expect(prompt).not.toContain('Discovery failed.');
+  });
+
+  test('minimal mode adds only web research and citations guidance when enabled', () => {
+    const prompt = buildAgentSystemPrompt({
+      mode: 'minimal',
+      webSearchEnabled: true,
+      agentInstructions: '',
+      appLanguage: 'en-US',
+      tools: [tool('web_search'), tool('run_js'), mcpTool()],
+    });
+    expect(prompt).toContain('## Web Research');
+    expect(prompt).toContain('## Web Citations');
+    expect(prompt).not.toContain('are off for this turn');
+    expect(prompt).not.toContain('## JavaScript Sandbox');
+    expect(prompt).not.toContain('## Plugin Guides');
   });
 
   test('explains discovery failures even when no MCP tool reached the turn catalog', () => {

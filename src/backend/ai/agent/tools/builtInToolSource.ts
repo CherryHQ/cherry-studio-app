@@ -16,6 +16,7 @@
  */
 
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
 import { Platform } from 'react-native';
 
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
@@ -50,7 +51,7 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { TurnToolResources } from '../resources/managedFileResolver';
 import { managedFileResolver } from '../resources/managedFileResolver';
-import type { RuntimeModel, RuntimeTool } from '../runtime';
+import type { RuntimeModel, RuntimeTool, RuntimeWebTools } from '../runtime';
 import {
   createAgentConfigurationTools,
   type AgentConfigurationAccess,
@@ -118,6 +119,8 @@ export type BuiltInToolScope = {
 export type { TurnFileScope, TurnToolResources } from '../resources/managedFileResolver';
 
 export type SystemCapabilitySource = {
+  /** The minimal-mode catalog never discovers or instantiates other tool families. */
+  getWebTools?(policy: RuntimeWebTools): Promise<readonly RuntimeTool[]>;
   /** The tools this turn may use; empty when the model cannot call any. */
   getTools(input: {
     workspaceFolderId?: string | null;
@@ -176,6 +179,20 @@ export function createSystemCapabilitySource(
   overrides: Partial<SystemCapabilitySourceDependencies> = {},
 ): SystemCapabilitySource {
   return {
+    async getWebTools({ clientSearchAvailable, clientFetchAvailable }) {
+      const webSearch = overrides.webSearch ?? services.webSearch;
+      const [searchKeywords, fetchUrls] = await Promise.all([
+        clientSearchAvailable ? webSearch.resolveServiceIdentity?.('searchKeywords') : null,
+        clientFetchAvailable ? webSearch.resolveServiceIdentity?.('fetchUrls') : null,
+      ]);
+      return createWebTools({ webSearch, serviceIdentities: { searchKeywords, fetchUrls } })
+        .filter(
+          ({ providerName }) =>
+            (providerName === WEB_SEARCH_TOOL_NAME && clientSearchAvailable) ||
+            (providerName === WEB_FETCH_TOOL_NAME && clientFetchAvailable),
+        )
+        .map((tool) => ({ ...tool, effect: 'read' }));
+    },
     async getTools({
       workspaceFolderId,
       sessionId,

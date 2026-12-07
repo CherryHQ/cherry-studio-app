@@ -27,6 +27,7 @@ export type ComposerSeed = {
 /** A local conversation owns its input and the message awaiting durable admission. */
 class ChatComposer {
   readonly draft: ComposerDraft;
+  readonly webSearch = createComposerValue(false);
   readonly quote = createComposerValue<QuoteState>({ fields: {}, isBusy: false });
   readonly submission = createComposerValue<ChatSubmission | undefined>(undefined);
   handoffToken?: string;

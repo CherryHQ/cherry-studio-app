@@ -186,7 +186,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     Promise<readonly { lane: RuntimeLane; revision: number }[]>
   >();
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
-  /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
+  /** Per-request native web routes, including explicit opt-outs for implicit-search endpoints. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
   private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
@@ -516,6 +516,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
         : {}),
       ...(stored.compaction ? { compaction: { ...stored.compaction } } : {}),
+      ...(stored.minimalModeWebSearch !== undefined
+        ? { minimalModeWebSearch: stored.minimalModeWebSearch }
+        : {}),
       ...(stored.webTools ? { webTools: { ...stored.webTools } } : {}),
     };
   }
@@ -1088,7 +1091,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       acceptsImages:
         this.models.getModel(configuration.model, configuration.kind)?.input.includes('image') ??
         false,
-      ...(this.codemodeSandbox && configuration.kind !== 'image'
+      ...(this.codemodeSandbox &&
+      configuration.kind !== 'image' &&
+      configuration.minimalModeWebSearch === undefined
         ? {
             codemode: createCodemodeExtension({
               sandbox: this.codemodeSandbox,
@@ -1284,11 +1289,17 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
             this.webRequests.delete(signal);
             const nativeGroup = routes.nativeFailureGroup ?? PI_WEB_FAILURE_GROUP;
-            if (
+            const canUseNative =
               nativeWeb &&
-              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
-            )
+              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context));
+            if (configuration.minimalModeWebSearch !== undefined) {
+              this.webRequests.set(signal, {
+                ...(canUseNative ? routes : { search: 'none', fetch: 'none' }),
+                suppressImplicitSearch: true,
+              });
+            } else if (canUseNative) {
               this.webRequests.set(signal, routes);
+            }
           },
           planOverflowCompaction: (message) =>
             planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
@@ -1339,7 +1350,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       version: 2,
       tools: input.tools.map(piToolBlueprint),
       ...(input.webTools
-        ? { webRoutes: resolvePiWebToolRoutes(input.webTools, native, input.tools) }
+        ? {
+            webRoutes: resolvePiWebToolRoutes(
+              input.webTools,
+              native,
+              input.tools,
+              input.minimalModeWebSearch === true,
+            ),
+          }
         : {}),
     });
   }

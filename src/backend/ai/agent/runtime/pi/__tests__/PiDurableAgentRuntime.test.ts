@@ -5746,7 +5746,8 @@ describe('Native web tools', () => {
     });
     return { ...state, payloads, fetch };
   }
-  const toolNames = (payload: Payload) => payload.tools.map((tool) => tool.name ?? tool.type);
+  const toolNames = (payload: Payload) =>
+    (payload.tools ?? []).map((tool) => tool.name ?? tool.type);
   const anthropicResponse = (blocks: Record<string, unknown>[], reason = 'end_turn') =>
     sse([
       {
@@ -5778,6 +5779,67 @@ describe('Native web tools', () => {
     functionToolMixing: true,
     dialect: 'anthropic',
   };
+
+  test.each([true, false])(
+    'minimal web opt-in (%s) controls native definitions on the provider request',
+    async (enabled) => {
+      const state = nativeFixture([sse([...item(0, answer), completed])]);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: {
+            ...seed.configuration,
+            minimalModeWebSearch: enabled,
+            tools: [],
+            ...(enabled ? { webTools: configuration.webTools } : {}),
+          },
+        });
+        await submitAndWait(runtime, input('minimal'));
+        expect(toolNames(state.payloads[0]!)).toEqual(enabled ? ['web_search'] : []);
+        expect((await runtime.configuration(lane)).minimalModeWebSearch).toBe(enabled);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test('minimal opt-in with no supported or configured web routes still sends a text request', async () => {
+    const state = nativeFixture([sse([...item(0, answer), completed])], {
+      search: false,
+      fetch: false,
+      functionToolMixing: false,
+    });
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: {
+          ...seed.configuration,
+          minimalModeWebSearch: true,
+          tools: [],
+          webTools: {
+            modelTools: 'preferred',
+            clientSearchAvailable: false,
+            clientFetchAvailable: false,
+          },
+        },
+      });
+      await submitAndWait(runtime, input('unsupported'));
+      expect(state.payloads[0]?.input).toContainEqual(
+        expect.objectContaining({
+          role: 'developer',
+          content: expect.stringContaining('unavailable for this turn'),
+        }),
+      );
+      expect(toolNames(state.payloads[0]!)).toEqual([]);
+      expect((await runtime.message(lane, 'answer-unsupported'))?.turn.status).toBe('completed');
+    } finally {
+      await runtime.close();
+    }
+  });
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],
