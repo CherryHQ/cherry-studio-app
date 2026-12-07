@@ -427,20 +427,25 @@ describe('Pi serialized request limit', () => {
 
   const model: Model<Api> = { ...wire, api: 'openai-responses', reasoning: true };
 
-  test('sends queued and later follow-ups after the provider rejects a historical PDF', async () => {
+  const pdfFailures = [
+    { errorCode: 'attachment_model_unsupported', pdfData: 'JVBERg==' },
+    { errorCode: 'attachment_unavailable', pdfData: undefined },
+  ];
+
+  test.each(pdfFailures)('recovers after PDF $errorCode', async ({ errorCode, pdfData }) => {
     const started = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     const queuedSettled = Promise.withResolvers<void>();
     const sent: string[] = [];
-    const readPdf = jest.fn(async () => 'JVBERg==');
+    const readPdf = jest.fn(async () => {
+      started.resolve();
+      await release.promise;
+      return pdfData;
+    });
     const stream = await responses(
       async (_url, init) => {
         const body = String(init?.body);
         sent.push(body);
-        if (sent.length === 1) {
-          started.resolve();
-          await release.promise;
-        }
         if (body.includes('"type":"input_file"')) {
           return rejected(400, 'invalid_value', "Invalid value: 'input_file'.");
         }
@@ -506,17 +511,18 @@ describe('Pi serialized request limit', () => {
       release.resolve();
       expect(await first).toMatchObject({
         status: 'failed',
-        error: { code: 'attachment_model_unsupported' },
+        error: { code: errorCode },
       });
       await queuedSettled.promise;
       expect((await runtime.message(lane, 'answer-queued'))?.turn.status).toBe('completed');
       expect((await submitAndWait(runtime, 'Later question')).status).toBe('completed');
 
-      expect(sent).toHaveLength(3);
-      expect(sent[0]).toContain('"type":"input_file"');
-      expect(sent[1]).toContain('Queued question');
-      expect(sent[2]).toContain('Later question');
-      for (const body of sent.slice(1)) {
+      expect(sent).toHaveLength(pdfData ? 3 : 2);
+      if (pdfData) expect(sent[0]).toContain('"type":"input_file"');
+      const followUps = sent.slice(-2);
+      expect(followUps[0]).toContain('Queued question');
+      expect(followUps[1]).toContain('Later question');
+      for (const body of followUps) {
         expect(body).toContain('Read report');
         expect(body).not.toContain('"type":"input_file"');
         expect(body).not.toContain('data:application/pdf;base64,');

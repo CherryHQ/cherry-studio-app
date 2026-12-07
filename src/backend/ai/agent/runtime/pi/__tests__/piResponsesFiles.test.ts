@@ -5,7 +5,7 @@ import { MAX_INLINE_PDF_BASE64_LENGTH } from '@/shared/utils/fileAttachmentPolic
 
 import type { PiProviderDocument } from '../piProviderDocument';
 import { preparePiResponsesFiles } from '../piResponsesFiles';
-import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
+import { emptyAssistantMessage } from '../piStreamEvents';
 
 const assistant = emptyAssistantMessage({
   api: 'openai-responses',
@@ -96,42 +96,6 @@ describe('Pi Responses PDF preparation', () => {
       MAX_INLINE_PDF_BASE64_LENGTH / 2 - 2,
       undefined,
     );
-  });
-
-  test('keeps a rejected historical PDF as text when the failed assistant is in the context', async () => {
-    const rejected = providerErrorEvent(assistant, {
-      code: 'attachment_model_unsupported',
-      message: 'Unsupported input_file',
-    }).error;
-    const readPdf = jest.fn(async () => 'JVBERg==');
-    const prepared = preparePiResponsesFiles(
-      normalizeContext({ messages: [pdf('rejected.pdf'), rejected, pdf('new.pdf')] }),
-      readPdf,
-    )!;
-    const input = [0, 2].map((index) => ({
-      role: 'user',
-      content: [inputText(prepared.context.messages[index]!)],
-    }));
-
-    await expect(prepared.apply({ input })).resolves.toEqual({
-      input: [
-        {
-          role: 'user',
-          content: [{ type: 'input_text', text: 'Attached PDF: rejected.pdf' }],
-        },
-        {
-          role: 'user',
-          content: [
-            {
-              type: 'input_file',
-              filename: 'new.pdf',
-              file_data: 'data:application/pdf;base64,JVBERg==',
-            },
-          ],
-        },
-      ],
-    });
-    expect(readPdf).toHaveBeenCalledTimes(1);
   });
 
   test('surfaces a current read error as an unavailable attachment', async () => {

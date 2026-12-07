@@ -28,8 +28,10 @@ export function isPiResponsesFileRejection(message: Message): boolean {
   return (
     message.role === 'assistant' &&
     message.stopReason === 'error' &&
-    message.diagnostics?.some(({ error }) => error?.code === 'attachment_model_unsupported') ===
-      true
+    message.diagnostics?.some(
+      ({ error }) =>
+        error?.code === 'attachment_model_unsupported' || error?.code === 'attachment_unavailable',
+    ) === true
   );
 }
 
@@ -46,12 +48,10 @@ export function preparePiResponsesFiles(
   const lastBoundary = context.messages.findLastIndex(
     (message) => message.role === 'assistant' || message.role === 'toolResult',
   );
-  const lastRejection = context.messages.findLastIndex(isPiResponsesFileRejection);
   const references = new Map<string, { reference: PdfReference; text: string; current: boolean }>();
   let nonce: string | undefined;
   const messages = context.messages.map((message, index) => {
-    if (index < lastRejection || message.role !== 'user' || !Array.isArray(message.content))
-      return message;
+    if (message.role !== 'user' || !Array.isArray(message.content)) return message;
     const content = message.content.map((part) => {
       if (part.type !== 'text') return part;
       const metadata = PiProviderDocumentSchema.safeParse(
