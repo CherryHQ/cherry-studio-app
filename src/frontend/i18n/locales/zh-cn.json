@@ -876,6 +876,7 @@
   "cloud.alipay.renewal": "续费：{{price}}",
   "cloud.alipay.renewalTerms": "自动续费协议",
   "cloud.alipay.serviceTerms": "服务协议",
+  "cloud.alipay.subscriptionActiveOrConfirming": "当前账号已有生效中的订阅，或有一笔购买仍在确认中。请前往网页账号中心查看最新状态。",
   "cloud.alipay.subscriptionAlreadyActive": "当前账号已有生效中的订阅，可在网页账号中心查看详情。",
   "cloud.alipay.supportOrder": "联系客服时请提供订单 ID：{{purchaseId}}",
   "cloud.alipay.webContinuationHint": "请登录同一个 Cloud 账号，继续处理这笔订单。",

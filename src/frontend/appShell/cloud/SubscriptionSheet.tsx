@@ -40,6 +40,8 @@ type SubscriptionSheetProps = {
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
+  selectedPlanId?: string;
+  onSelectPlan?: (planId: string) => void;
   account: Pick<AccountState, 'isSignedIn' | 'isEnterprise' | 'isBusy'>;
   actionProps?:
     | SubscriptionSheetActionProps
@@ -56,6 +58,8 @@ export function SubscriptionSheet({
   onClose,
   request,
   summary,
+  selectedPlanId: controlledPlanId,
+  onSelectPlan,
   account,
   actionProps: providedActions,
   onSignIn,
@@ -72,7 +76,8 @@ export function SubscriptionSheet({
   const { activePlan, availablePaidPlans, featuredAvailablePlan, includedModels, isSubscribed } =
     summary;
   const preferredPlanId = request?.planId ?? featuredAvailablePlan?.id;
-  const selectedPlanId = selection?.request === request ? selection.id : preferredPlanId;
+  const selectedPlanId =
+    controlledPlanId ?? (selection?.request === request ? selection.id : preferredPlanId);
   const selectedPlan =
     availablePaidPlans.find((plan) => plan.id === selectedPlanId) ??
     featuredAvailablePlan ??
@@ -170,7 +175,10 @@ export function SubscriptionSheet({
                   accessibilityState={{ selected: isSelected }}
                   className={`min-h-9 min-w-0 flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-60 ${isSelected ? 'bg-card' : ''}`}
                   key={plan.id}
-                  onPress={() => setSelection({ request, id: plan.id })}
+                  onPress={() => {
+                    setSelection({ request, id: plan.id });
+                    onSelectPlan?.(plan.id);
+                  }}
                 >
                   <Text
                     className={`text-center text-sm font-medium ${isSelected ? 'text-foreground' : 'text-muted-foreground'}`}

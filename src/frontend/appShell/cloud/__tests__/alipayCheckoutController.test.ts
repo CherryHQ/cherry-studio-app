@@ -18,6 +18,8 @@ import {
 } from '../alipayPendingPurchaseStore';
 
 const scope = { apiOrigin: 'https://cloud.example', accountId: 'account' };
+const plusScope = { ...scope, planId: 'plus' };
+const proScope = { ...scope, planId: 'pro' };
 const flowId = 'c087cbbc-6d64-422b-9cf3-52089d3c1d0b';
 const deepLink = 'alipays://pay?a=%2f+b&x=1&x=2#original';
 const quote = CloudAlipayQuoteSchema.parse({
@@ -273,6 +275,7 @@ test('handles asynchronous creation, transient reads, and Retry-After while trac
   await expect(controller.submitPurchase(submit)).resolves.toEqual({
     status: 'paid',
     purchaseId: 'replacement',
+    planId: 'plus',
   });
   expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase']]);
   expect(cloud.getAlipayPurchase.mock.calls).toEqual([
@@ -344,6 +347,7 @@ test('does not expose pay or cancel actions while Cloud is verifying payment', a
   expect(outcome).toEqual({
     status: 'confirming_timeout',
     purchaseId: 'purchase',
+    planId: 'plus',
     canCancel: false,
     canOpenAlipay: false,
     canContinueOnWeb: false,
@@ -378,6 +382,76 @@ test('attaches an existing purchase from a quote conflict without creating an or
   expect(cloud.createAlipayPurchase).not.toHaveBeenCalled();
   expect(openAlipayUrl).not.toHaveBeenCalled();
 });
+
+test('uses the conflict order’s server-confirmed plan and removes its legacy duplicate', async () => {
+  const { cloud, controller } = setup();
+  writePendingAlipayPurchase(scope, { purchaseId: 'purchase', updatedAt: 1 });
+  await expect(
+    controller.resolveFailure(
+      purchaseConflict({ purchase_id: 'purchase' }),
+      { scope: proScope },
+      { planId: 'pro', flowId },
+    ),
+  ).resolves.toMatchObject({ status: 'awaiting_payment', purchaseId: 'purchase', planId: 'plus' });
+
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledWith('purchase');
+  expect(readPendingAlipayPurchase(plusScope)).toEqual({
+    purchaseId: 'purchase',
+    planId: 'plus',
+    updatedAt: 42,
+  });
+  expect(readPendingAlipayPurchase(scope)).toEqual(readPendingAlipayPurchase(plusScope));
+  expect(readPendingAlipayPurchase(proScope)).toBeUndefined();
+});
+
+test.each([
+  { error: { status: 404, code: 'ALIPAY_PURCHASE_NOT_FOUND' }, status: 'not_found' },
+  { error: purchaseConflict({ reason: 'active_subscription' }), status: 'already_active' },
+  { error: { status: 503, code: 'CLOUD_SERVICE_UNAVAILABLE' }, status: 'confirming_timeout' },
+])(
+  'does not assign a conflict order to the selected plan after $status',
+  async ({ error, status }) => {
+    const { cloud, controller } = setup();
+    cloud.checkAlipayPurchase.mockRejectedValue(error);
+    cloud.getAlipayPurchase.mockRejectedValue(error);
+    await expect(
+      controller.resolveFailure(
+        purchaseConflict({ purchase_id: 'unknown-owner' }),
+        { scope: proScope },
+        { planId: 'pro', flowId },
+      ),
+    ).resolves.toMatchObject({ status, purchaseId: 'unknown-owner' });
+    expect(readPendingAlipayPurchase(scope)).toBeUndefined();
+    expect(readPendingAlipayPurchase(plusScope)).toBeUndefined();
+    expect(readPendingAlipayPurchase(proScope)).toBeUndefined();
+  },
+);
+
+test.each(['awaiting_payment', 'exception'])(
+  'creates Pro while Plus has a %s order',
+  async (status) => {
+    resumeFixture();
+    const { cloud, controller } = setup();
+    cloud.checkAlipayPurchase.mockResolvedValue({ ...purchase, status });
+    cloud.createAlipayPurchase.mockResolvedValue({
+      ...purchase,
+      purchase_id: 'order-pro',
+      plan_id: 'pro',
+    });
+
+    await expect(controller.submitPurchase({ ...submit, planId: 'pro' })).resolves.toMatchObject({
+      status: 'awaiting_return',
+      purchaseId: 'order-pro',
+      planId: 'pro',
+    });
+    expect(cloud.createAlipayPurchase).toHaveBeenCalledWith(
+      expect.objectContaining({ planId: 'pro' }),
+    );
+    expect(cloud.checkAlipayPurchase).not.toHaveBeenCalled();
+    expect(readPendingAlipayPurchase(plusScope)?.purchaseId).toBe('purchase');
+    expect(readPendingAlipayPurchase(proScope)?.purchaseId).toBe('order-pro');
+  },
+);
 
 test.each([
   { kind: 'network' },
@@ -427,12 +501,28 @@ test('tracks existing orders in create conflict error details', async () => {
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('existing');
 });
 
+test('moves an uncertain create result when the server confirms a different owner plan', async () => {
+  const { cloud, controller } = setup();
+  cloud.createAlipayPurchase.mockRejectedValueOnce({
+    status: 503,
+    code: 'CLOUD_SERVICE_UNAVAILABLE',
+    details: { purchase_id: 'purchase' },
+  });
+  await expect(controller.submitPurchase({ ...submit, planId: 'pro' })).resolves.toMatchObject({
+    status: 'awaiting_payment',
+    planId: 'plus',
+    purchaseId: 'purchase',
+  });
+  expect(readPendingAlipayPurchase(plusScope)?.purchaseId).toBe('purchase');
+  expect(readPendingAlipayPurchase(proScope)).toBeUndefined();
+});
+
 test.each(['entitlement_active', 'active_subscription', 'paid_period_active'])(
   'returns already_active for %s from create, re-quote, check and refresh',
   async (reason) => {
     const { cloud, controller } = setup();
     const error = purchaseConflict({ reason, purchase_id: 'purchase' });
-    const expected = { status: 'already_active', purchaseId: 'purchase', reason };
+    const expected = { status: 'already_active', purchaseId: 'purchase', planId: 'plus', reason };
     cloud.createAlipayPurchase.mockRejectedValueOnce(error);
     await expect(controller.submitPurchase(submit)).resolves.toEqual(expected);
 
@@ -467,12 +557,14 @@ test('returns actionable quote expiry and contact verification outcomes', async 
   await expect(controller.submitPurchase(submit)).resolves.toEqual({
     status: 'contact_required',
     purchaseId: 'purchase',
+    planId: 'plus',
   });
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
   cloud.checkAlipayPurchase.mockRejectedValueOnce({ status: 409, code: 'ALIPAY_CONTACT_REQUIRED' });
   await expect(controller.recoverPendingPurchase(operation)).resolves.toEqual({
     status: 'contact_required',
     purchaseId: 'purchase',
+    planId: 'plus',
   });
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
 });
@@ -535,6 +627,7 @@ test('cancels an unpaid order and reports a missing order without clearing other
   await expect(controller.recoverPendingPurchase(operation)).resolves.toEqual({
     status: 'not_found',
     purchaseId: 'purchase',
+    planId: 'plus',
   });
   expect(readPendingAlipayPurchase(scope)).toBeUndefined();
   expect(readPendingAlipayPurchase(otherScope)?.purchaseId).toBe('unrelated');
@@ -551,6 +644,7 @@ test('keeps the order ID for exception support and channel mismatch feedback', a
     status: 'channel_mismatch',
     supportRequired: true,
     purchaseId: 'purchase',
+    planId: 'plus',
   });
   expect(readPendingAlipayPurchase(scope)?.purchaseId).toBe('purchase');
   cloud.checkAlipayPurchase.mockResolvedValueOnce({
@@ -601,8 +695,36 @@ test('preserves permitted cancellation and support for a reserved order through 
     supportRequired: true,
   });
   expect(onUpdate).toHaveBeenLastCalledWith(
-    expect.objectContaining({ status: 'confirming', supportRequired: true }),
+    expect.objectContaining({
+      status: 'confirming',
+      isPolling: true,
+      canCancel: true,
+      supportRequired: true,
+    }),
   );
+});
+
+test.each([
+  { canRefresh: true, status: 'link_expired' },
+  { canRefresh: false, status: 'terminal' },
+])('handles closed orders with can_refresh=$canRefresh', async ({ canRefresh, status }) => {
+  resumeFixture();
+  const { cloud, controller, sleep } = setup();
+  cloud.checkAlipayPurchase.mockResolvedValue({
+    ...purchase,
+    status: 'closed',
+    reason: 'channel_terminal_unpaid',
+    can_refresh: canRefresh,
+  });
+  const outcome = await controller.recoverPendingPurchase({ ...operation, scope: plusScope });
+  expect(outcome).toMatchObject({ status, purchaseId: 'purchase', planId: 'plus' });
+  if (canRefresh) {
+    expect(outcome.canRefresh).toBe(true);
+    expect(readPendingAlipayPurchase(plusScope)?.purchaseId).toBe('purchase');
+  } else {
+    expect(readPendingAlipayPurchase(plusScope)).toBeUndefined();
+  }
+  expect(sleep).not.toHaveBeenCalled();
 });
 
 test('reads only structured error diagnostics', () => {

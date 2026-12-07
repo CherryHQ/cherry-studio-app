@@ -886,6 +886,7 @@
   "cloud.alipay.renewal": "Ανανέωση: {{price}}",
   "cloud.alipay.renewalTerms": "Όροι αυτόματης ανανέωσης",
   "cloud.alipay.serviceTerms": "Όροι παροχής υπηρεσιών",
+  "cloud.alipay.subscriptionActiveOrConfirming": "Αυτός ο λογαριασμός διαθέτει ήδη ενεργή συνδρομή ή μια αγορά που επιβεβαιώνεται ακόμη. Ελέγξτε το κέντρο λογαριασμού για την πιο πρόσφατη κατάσταση.",
   "cloud.alipay.subscriptionAlreadyActive": "Αυτός ο λογαριασμός έχει ήδη ενεργή συνδρομή. Δείτε τις λεπτομέρειες στο κέντρο λογαριασμού.",
   "cloud.alipay.supportOrder": "Δώστε στην υποστήριξη αυτό το αναγνωριστικό παραγγελίας: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Συνδεθείτε στον ίδιο λογαριασμό Cloud για να συνεχίσετε αυτή την παραγγελία.",

@@ -886,6 +886,7 @@
   "cloud.alipay.renewal": "Renewal: {{price}}",
   "cloud.alipay.renewalTerms": "Automatic renewal terms",
   "cloud.alipay.serviceTerms": "Service terms",
+  "cloud.alipay.subscriptionActiveOrConfirming": "This account already has an active subscription or a purchase still being confirmed. Check your account center for the latest status.",
   "cloud.alipay.subscriptionAlreadyActive": "This account already has an active subscription. Check your account center for details.",
   "cloud.alipay.supportOrder": "Give support this order ID: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Sign in to the same Cloud account to continue this order.",

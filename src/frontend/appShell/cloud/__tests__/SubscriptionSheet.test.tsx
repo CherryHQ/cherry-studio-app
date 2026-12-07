@@ -499,7 +499,8 @@ test('uses the mapped Play base plan when multiple offers share a product ID', a
   expect(mockStore.native.finishTransaction).not.toHaveBeenCalled();
 });
 
-const alipayScope = { apiOrigin: 'https://cloud.example', accountId: 'account' };
+const alipayScope = { apiOrigin: 'https://cloud.example', accountId: 'account', planId: 'plus' };
+const alipayProScope = { ...alipayScope, planId: 'pro' };
 const alipayQuote = CloudAlipayQuoteSchema.parse({
   first_cycle_amount_fen: 4905,
   recurring_amount_fen: 6950,
@@ -534,7 +535,7 @@ function simulateAppReturn() {
   };
 }
 
-function setupAlipayHost({ web = false } = {}) {
+function setupAlipayHost({ web = false, withPro = false } = {}) {
   setupHost('google_play');
   jest.mocked(openAlipayAppUrl).mockReset().mockResolvedValue('opened');
   jest.mocked(openSystemBrowserUrl).mockReset().mockResolvedValue(undefined);
@@ -545,7 +546,7 @@ function setupAlipayHost({ web = false } = {}) {
     distributionChannel: 'production-apk',
     plans: {
       measured_at: '2026-01-01T00:00:00Z',
-      available_plans: [plusPlan],
+      available_plans: withPro ? [plusPlan, proPlan] : [plusPlan],
       entitlements: [],
     },
     billing: {
@@ -570,9 +571,17 @@ function setupAlipayHost({ web = false } = {}) {
     createAlipayPurchase: jest.fn().mockResolvedValue(alipayPurchase),
     getAlipayPurchase: jest.fn().mockResolvedValue(alipayPurchase),
     checkAlipayPurchase: jest.fn().mockResolvedValue({ ...alipayPurchase, status: 'closed' }),
+    refreshAlipayPurchase: jest.fn().mockResolvedValue(alipayPurchase),
+    cancelAlipayPurchase: jest.fn().mockResolvedValue({ ...alipayPurchase, status: 'closed' }),
   };
   Object.assign(mockStore.cloud, endpoints);
   return endpoints;
+}
+
+function findButton(root: ReactTestRenderer['root'], label: string) {
+  return root.findAll(
+    (node) => node.props.children === label && typeof node.props.onPress === 'function',
+  )[0];
 }
 
 test('keeps web Alipay primary and opens the plan quote from the secondary app action', async () => {
@@ -631,14 +640,16 @@ test('makes app Alipay primary and requests fresh consent on quote expiry', asyn
   expect(openAlipayAppUrl).not.toHaveBeenCalled();
 });
 
-test('recovers an existing order from the initial quote conflict and offers its actions immediately', async () => {
-  const cloud = setupAlipayHost();
+test('checks a conflicting Plus order after opening it from a Pro quote', async () => {
+  const cloud = setupAlipayHost({ withPro: true });
+  const returnToApp = simulateAppReturn();
+  openSubscriptionSheet({ source: 'settings', planId: 'pro' });
   cloud.getAlipayQuote.mockRejectedValueOnce({
     status: 409,
     code: 'ALIPAY_PURCHASE_CONFLICT',
     details: { purchase_id: 'purchase' },
   });
-  cloud.checkAlipayPurchase.mockResolvedValueOnce(alipayPurchase);
+  cloud.checkAlipayPurchase.mockResolvedValueOnce({ ...alipayPurchase, plan_id: 'plus' });
   const root = await renderHost();
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
@@ -651,18 +662,29 @@ test('recovers an existing order from the initial quote conflict and offers its 
   expect(readPendingAlipayPurchase(alipayScope)).toMatchObject({
     purchaseId: 'purchase',
     planId: 'plus',
-    flowId: cloud.getAlipayQuote.mock.calls[0][1],
   });
+  expect(readPendingAlipayPurchase(alipayProScope)).toBeUndefined();
+
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-open' }).props.onPress());
+  expect(cloud.getAlipayPurchase).toHaveBeenCalledWith('purchase');
+  expect(openAlipayAppUrl).toHaveBeenCalledWith(alipayPurchase.alipay_launch_link);
+  await act(async () => returnToApp());
+  expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase'], ['purchase']]);
+  expect(readPendingAlipayPurchase(alipayScope)).toBeUndefined();
 });
 
-test.each([true, false])(
-  'waits for the account refresh after a quote conflict (paid entitlement: %s)',
-  async (entitlementActive) => {
+test.each([
+  { entitlementActive: true, reason: 'active_subscription' },
+  { entitlementActive: false, reason: 'active_subscription' },
+  { entitlementActive: false, reason: 'entitlement_active' },
+])(
+  'waits for the account refresh after $reason (paid entitlement: $entitlementActive)',
+  async ({ entitlementActive, reason }) => {
     const cloud = setupAlipayHost();
     cloud.getAlipayQuote.mockRejectedValueOnce({
       status: 409,
       code: 'ALIPAY_PURCHASE_CONFLICT',
-      details: { reason: 'active_subscription' },
+      details: { reason },
     });
     const refresh = Promise.withResolvers<void>();
     mockStore.cloud.refreshProvider.mockReturnValueOnce(refresh.promise);
@@ -689,11 +711,16 @@ test.each([true, false])(
     expect(labels).not.toContain(en['cloud.billing.purchaseSuccess']);
     if (entitlementActive) {
       expect(labels).not.toContain(en['cloud.alipay.subscriptionAlreadyActive']);
+      expect(labels).not.toContain(en['cloud.alipay.subscriptionActiveOrConfirming']);
       expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
         en['cloud.sheet.manageSubscription'],
       );
     } else {
-      expect(labels).toContain(en['cloud.alipay.subscriptionAlreadyActive']);
+      const key =
+        reason === 'entitlement_active'
+          ? 'cloud.alipay.subscriptionAlreadyActive'
+          : 'cloud.alipay.subscriptionActiveOrConfirming';
+      expect(labels).toContain(en[key]);
       const openAccount = root.findAll(
         (node) =>
           node.props.children === en['cloud.alipay.openAccountCenter'] &&
@@ -704,6 +731,113 @@ test.each([true, false])(
     }
   },
 );
+
+test.each([
+  { status: 'awaiting_payment', label: en['cloud.alipay.awaitingPayment'] },
+  { status: 'exception', label: en['cloud.alipay.orderException'] },
+])('quotes and submits Pro independently of a $status Plus order', async ({ status, label }) => {
+  const cloud = setupAlipayHost({ withPro: true });
+  writePendingAlipayPurchase(alipayScope, { purchaseId: 'purchase', updatedAt: 1 });
+  cloud.checkAlipayPurchase.mockResolvedValue({ ...alipayPurchase, status, plan_id: 'plus' });
+  cloud.createAlipayPurchase.mockResolvedValue({
+    ...alipayPurchase,
+    purchase_id: 'pro-order',
+    plan_id: 'pro',
+  });
+  const root = await renderHost();
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(label);
+
+  await act(async () =>
+    root
+      .findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' })
+      .props.onPress(),
+  );
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).not.toContain(label);
+  const upgrade = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(upgrade.props.disabled).toBe(false);
+  await act(async () => upgrade.props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('pro', expect.any(String));
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(cloud.createAlipayPurchase).toHaveBeenCalledWith(
+    expect.objectContaining({ planId: 'pro' }),
+  );
+  expect(readPendingAlipayPurchase(alipayProScope)?.purchaseId).toBe('pro-order');
+  expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+  expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase']]);
+
+  await act(async () =>
+    root
+      .findByProps({ accessibilityLabel: 'Cherry Plus', accessibilityRole: 'tab' })
+      .props.onPress(),
+  );
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(label);
+  expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase'], ['purchase']]);
+  expect(root.findByProps({ testID: 'alipay-checkout-check' }).props.disabled).toBe(false);
+});
+
+test('opens directly to Pro without recovering a pending Plus order', async () => {
+  const cloud = setupAlipayHost({ withPro: true });
+  writePendingAlipayPurchase(alipayScope, { purchaseId: 'purchase', updatedAt: 1 });
+  openSubscriptionSheet({ source: 'settings', planId: 'pro' });
+  const root = await renderHost();
+
+  expect(cloud.checkAlipayPurchase).not.toHaveBeenCalled();
+  const pro = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
+  expect(pro.props.accessibilityState.selected).toBe(true);
+  const upgrade = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(upgrade.props.disabled).toBe(false);
+  await act(async () => upgrade.props.onPress());
+  expect(cloud.getAlipayQuote).toHaveBeenCalledWith('pro', expect.any(String));
+  expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+});
+
+test('keeps the Plus order when switching tabs interrupts its status lookup', async () => {
+  const cloud = setupAlipayHost({ withPro: true });
+  writePendingAlipayPurchase(alipayScope, { purchaseId: 'purchase', updatedAt: 1 });
+  const plusLookup = Promise.withResolvers<typeof alipayPurchase>();
+  cloud.checkAlipayPurchase.mockReturnValueOnce(plusLookup.promise);
+  const root = await renderHost();
+  expect(cloud.checkAlipayPurchase.mock.calls).toEqual([['purchase']]);
+
+  await act(async () =>
+    root
+      .findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' })
+      .props.onPress(),
+  );
+  await act(async () => plusLookup.resolve({ ...alipayPurchase, status: 'paid' }));
+  expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+  expect(mockStore.cloud.refreshProvider).not.toHaveBeenCalled();
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
+});
+
+test('can refresh a closed order when Cloud marks its link refreshable', async () => {
+  const cloud = setupAlipayHost();
+  writePendingAlipayPurchase(alipayScope, { purchaseId: 'purchase', updatedAt: 1 });
+  cloud.checkAlipayPurchase.mockResolvedValue({
+    ...alipayPurchase,
+    status: 'closed',
+    reason: 'channel_terminal_unpaid',
+    can_refresh: true,
+    support_required: true,
+  });
+  const root = await renderHost();
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
+    expect.arrayContaining([
+      en['cloud.alipay.linkExpired'],
+      'Give support this order ID: purchase',
+    ]),
+  );
+  expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+  expect(root.findByProps({ testID: 'alipay-checkout-check' }).props.disabled).toBe(false);
+  const refresh = findButton(root, en['cloud.alipay.refreshLink']);
+  expect(refresh.props.disabled).toBe(false);
+  await act(async () => refresh.props.onPress());
+  expect(cloud.refreshAlipayPurchase).toHaveBeenCalledWith('purchase');
+  expect(openAlipayAppUrl).toHaveBeenCalledWith(alipayPurchase.alipay_launch_link);
+});
 
 test('hands off contact verification to the same origin and checks the order on return', async () => {
   const cloud = setupAlipayHost();
@@ -805,14 +939,16 @@ test('switches recovery scope when the same account moves to another API origin'
   );
 });
 
-test.each(['session', 'failed', 'unavailable'] as const)(
-  'opens the web checkout or the account fallback (%s)',
+test.each(['session', 'rate-limited', 'missing'] as const)(
+  'opens only a signed checkout session from Continue on web (%s)',
   async (result) => {
     const cloud = setupAlipayHost({ web: true });
     const sessionUrl = `${alipayScope.apiOrigin}/checkout?app_checkout=fixture%2f+&x=1&x=2`;
     const createWebCheckout = jest.fn().mockResolvedValue({ url: sessionUrl, provider: 'alipay' });
-    if (result === 'failed') createWebCheckout.mockRejectedValueOnce(new Error('Unavailable'));
-    if (result !== 'unavailable') Object.assign(mockStore.cloud, { createWebCheckout });
+    if (result === 'rate-limited') {
+      createWebCheckout.mockRejectedValueOnce({ status: 429, code: 'RATE_LIMITED' });
+    }
+    if (result !== 'missing') Object.assign(mockStore.cloud, { createWebCheckout });
     cloud.createAlipayPurchase.mockResolvedValueOnce({
       ...alipayPurchase,
       alipay_launch_link: undefined,
@@ -825,16 +961,33 @@ test.each(['session', 'failed', 'unavailable'] as const)(
       root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
     );
     await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
-    const continueOnWeb = root.findAll(
-      (node) =>
-        node.props.children === en['cloud.alipay.continueOnWeb'] &&
-        typeof node.props.onPress === 'function',
-    )[0];
-    await act(async () => continueOnWeb.props.onPress());
-    if (result !== 'unavailable') expect(createWebCheckout).toHaveBeenCalledWith('plus');
-    expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([
-      [result === 'session' ? sessionUrl : `${alipayScope.apiOrigin}/account`],
-    ]);
+    await act(async () => findButton(root, en['cloud.alipay.continueOnWeb']).props.onPress());
+    if (result !== 'session') {
+      expect(openSystemBrowserUrl).not.toHaveBeenCalled();
+      expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+      const error =
+        en[
+          result === 'rate-limited'
+            ? 'cloud.billing.errorRateLimited'
+            : 'cloud.billing.checkoutFailed'
+        ];
+      expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(error);
+      const retry = findButton(root, en['cloud.alipay.continueOnWeb']);
+      const account = findButton(root, en['cloud.alipay.openAccountCenter']);
+      expect(retry.props.disabled).toBe(false);
+      expect(account.props.disabled).toBe(false);
+      await act(async () => account.props.onPress());
+      expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([
+        [`${alipayScope.apiOrigin}/account`],
+      ]);
+
+      Object.assign(mockStore.cloud, { createWebCheckout });
+      jest.mocked(openSystemBrowserUrl).mockClear();
+      await act(async () => retry.props.onPress());
+      expect(root.findAllByType(Text).map(({ props }) => props.children)).not.toContain(error);
+    }
+    expect(createWebCheckout).toHaveBeenLastCalledWith('plus');
+    expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([[sessionUrl]]);
     expect(openAlipayAppUrl).not.toHaveBeenCalled();
     expect(cloud.createAlipayPurchase).toHaveBeenCalledTimes(1);
     expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
@@ -848,6 +1001,14 @@ test.each(['app', 'web'] as const)(
     try {
       const isWeb = surface === 'web';
       const cloud = setupAlipayHost({ web: isWeb });
+      if (isWeb) {
+        Object.assign(mockStore.cloud, {
+          createWebCheckout: jest.fn().mockResolvedValue({
+            url: `${alipayScope.apiOrigin}/checkout?app_checkout=fixture`,
+            provider: 'alipay',
+          }),
+        });
+      }
       const returnToApp = simulateAppReturn();
       const payable = isWeb ? { ...alipayPurchase, alipay_launch_link: undefined } : alipayPurchase;
       writePendingAlipayPurchase(alipayScope, {
@@ -900,6 +1061,51 @@ test.each(['app', 'web'] as const)(
     }
   },
 );
+
+test('cancels a reserved order during confirmation and ignores the interrupted status response', async () => {
+  jest.useFakeTimers();
+  try {
+    const cloud = setupAlipayHost();
+    writePendingAlipayPurchase(alipayScope, { purchaseId: 'purchase', updatedAt: 1 });
+    cloud.checkAlipayPurchase.mockResolvedValue({
+      ...alipayPurchase,
+      status: 'reserved',
+      can_cancel: true,
+    });
+    const poll = Promise.withResolvers<typeof alipayPurchase>();
+    const cancel = Promise.withResolvers<typeof alipayPurchase>();
+    cloud.getAlipayPurchase.mockReturnValueOnce(poll.promise);
+    cloud.cancelAlipayPurchase.mockReturnValueOnce(cancel.promise);
+    const root = await renderHost();
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(2_000);
+    });
+    expect(cloud.getAlipayPurchase.mock.calls).toEqual([['purchase']]);
+    expect(root.findByProps({ testID: 'alipay-checkout-check' }).props.disabled).toBe(true);
+
+    const cancelOrder = findButton(root, en['cloud.alipay.cancelOrder']);
+    expect(cancelOrder.props.disabled).toBe(false);
+    await act(async () => {
+      cancelOrder.props.onPress();
+      cancelOrder.props.onPress();
+    });
+    expect(cloud.cancelAlipayPurchase.mock.calls).toEqual([['purchase']]);
+    expect(findButton(root, en['cloud.alipay.cancelOrder'])).toBeUndefined();
+    expect(root.findByProps({ testID: 'alipay-checkout-check' }).props.disabled).toBe(true);
+
+    await act(async () => poll.resolve({ ...alipayPurchase, status: 'paid' }));
+    expect(readPendingAlipayPurchase(alipayScope)?.purchaseId).toBe('purchase');
+    expect(mockStore.cloud.refreshProvider).not.toHaveBeenCalled();
+    await act(async () => cancel.resolve({ ...alipayPurchase, status: 'closed' }));
+    expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(
+      en['cloud.alipay.orderClosed'],
+    );
+    expect(readPendingAlipayPurchase(alipayScope)).toBeUndefined();
+    expect(cloud.getAlipayPurchase).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 test('locks back into confirming when a background poll sees recovery_pending', async () => {
   jest.useFakeTimers();

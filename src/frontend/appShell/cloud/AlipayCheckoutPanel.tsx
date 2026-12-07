@@ -128,6 +128,7 @@ export function AlipayCheckoutPanel({
   canConfirm,
   canContinueOnWeb,
   errorLabel,
+  webContinueErrorLabel,
   onConfirm,
   onPurchaseAction,
   onOpenAccountCenter,
@@ -141,6 +142,7 @@ export function AlipayCheckoutPanel({
   canConfirm: boolean;
   canContinueOnWeb: boolean;
   errorLabel?: string;
+  webContinueErrorLabel?: string;
   onConfirm: (accepted: boolean) => void;
   onPurchaseAction: (action: 'check' | 'open' | 'refresh' | 'cancel', purchaseId?: string) => void;
   onOpenAccountCenter: () => void;
@@ -185,8 +187,13 @@ export function AlipayCheckoutPanel({
     status === 'contact_required' ||
     status === 'paid' ||
     status === 'already_active' ||
-    outcome.supportRequired;
-  const message = errorLabel ?? t(OUTCOME_KEYS[status]);
+    outcome.supportRequired ||
+    Boolean(webContinueErrorLabel);
+  const message =
+    errorLabel ??
+    (status === 'already_active' && outcome.reason !== 'entitlement_active'
+      ? t('cloud.alipay.subscriptionActiveOrConfirming')
+      : t(OUTCOME_KEYS[status]));
 
   return (
     <View className="gap-2.5 rounded-2xl border border-border bg-card p-3">
@@ -199,6 +206,11 @@ export function AlipayCheckoutPanel({
       {outcome.supportRequired && purchaseId ? (
         <Text className="text-sm text-muted-foreground" selectable>
           {t('cloud.alipay.supportOrder', { purchaseId })}
+        </Text>
+      ) : null}
+      {webContinueErrorLabel ? (
+        <Text accessibilityLiveRegion="polite" className="text-sm text-destructive">
+          {webContinueErrorLabel}
         </Text>
       ) : null}
       {showWebContinuation ? (
@@ -250,7 +262,7 @@ export function AlipayCheckoutPanel({
         ) : null}
         {!onSignIn && outcome.canCancel ? (
           <Button
-            disabled={busy}
+            disabled={busy && !(status === 'confirming' && outcome.isPolling)}
             onPress={() => onPurchaseAction('cancel', purchaseId)}
             size="sm"
             variant="outline"

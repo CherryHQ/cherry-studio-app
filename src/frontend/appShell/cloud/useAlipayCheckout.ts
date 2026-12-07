@@ -27,6 +27,7 @@ type ActiveCheckout = {
   scopeKey: string;
   abort: AbortController;
   canLaunch: boolean;
+  canCancel: boolean;
   returned: boolean;
   background: boolean;
 };
@@ -40,47 +41,70 @@ export type AlipayCheckoutView =
       outcome: AlipayCheckoutOutcome;
       planId?: string;
       retryQuote?: AlipayQuoteSelection;
+      webContinueErrorCode?: string;
     };
 
 export function useAlipayCheckout({
   cloud,
   apiOrigin,
   accountId,
+  planId,
   sheetOpen,
   canStart,
 }: {
   cloud: CloudModule;
   apiOrigin: string | undefined;
   accountId: string | undefined;
+  planId: string | undefined;
   sheetOpen: boolean;
   canStart: boolean;
 }) {
-  const scope = apiOrigin && accountId ? { apiOrigin, accountId } : undefined;
-  const scopeKey = scope ? JSON.stringify([scope.apiOrigin, scope.accountId]) : undefined;
+  const scope = apiOrigin && accountId ? { apiOrigin, accountId, planId } : undefined;
+  const scopeKey = scope
+    ? JSON.stringify([scope.apiOrigin, scope.accountId, planId ?? null])
+    : undefined;
   const [state, setState] = useState<{
     scopeKey: string;
     busy: boolean;
     view: AlipayCheckoutView;
   }>();
+  if (state && state.scopeKey !== scopeKey) setState(undefined);
   const view = state?.scopeKey === scopeKey ? state?.view : undefined;
   const busy = state?.scopeKey === scopeKey && Boolean(state?.busy);
   const active = useRef<ActiveCheckout | undefined>(undefined);
-  const launchedExternal = useRef<string | undefined>(undefined);
+  const launchedExternal = useRef<{ scopeKey: string; planId?: string; purchaseId?: string }>(
+    undefined,
+  );
   const controller = createAlipayCheckoutController({ cloud });
 
   function run(
     initial: AlipayCheckoutView,
     operation: (operation: CheckoutOperation) => Promise<AlipayCheckoutView>,
-    canLaunch = false,
+    {
+      canLaunch = false,
+      preemptIfCancellable = false,
+      targetScope = scope,
+    }: {
+      canLaunch?: boolean;
+      preemptIfCancellable?: boolean;
+      targetScope?: AlipayPendingPurchaseScope;
+    } = {},
   ) {
-    if (!scope || !scopeKey) return;
-    if (active.current?.scopeKey === scopeKey && !active.current.background) return;
-    active.current?.abort.abort();
+    if (!targetScope || !scopeKey) return;
+    const running = active.current;
+    if (
+      running?.scopeKey === scopeKey &&
+      !running.background &&
+      !(preemptIfCancellable && running.canCancel)
+    )
+      return;
+    running?.abort.abort();
     if (canLaunch) launchedExternal.current = undefined;
     const current: ActiveCheckout = {
       scopeKey,
       abort: new AbortController(),
       canLaunch,
+      canCancel: false,
       returned: false,
       background: false,
     };
@@ -90,15 +114,17 @@ export function useAlipayCheckout({
     const onUpdate = (outcome: AlipayCheckoutOutcome) => {
       if (signal.aborted || active.current !== current) return;
       current.background = outcome.status !== 'confirming';
+      current.canCancel = Boolean(outcome.canCancel);
       setState({ scopeKey, busy: !current.background, view: { type: 'outcome', outcome } });
     };
-    void operation({ scope, signal, onUpdate })
+    void operation({ scope: targetScope, signal, onUpdate })
       .catch(
         (error: unknown): AlipayCheckoutView => ({
           type: 'outcome',
           outcome: {
             status: 'unavailable',
-            purchaseId: readPendingAlipayPurchase(scope)?.purchaseId,
+            purchaseId: readPendingAlipayPurchase(targetScope)?.purchaseId,
+            planId: targetScope.planId,
             code: readAlipayHttpError(error).code,
           },
         }),
@@ -116,11 +142,16 @@ export function useAlipayCheckout({
         }
         setState({ scopeKey, busy: false, view: next });
         if (next.type === 'outcome' && next.outcome.status === 'awaiting_return') {
-          launchedExternal.current = scopeKey;
+          launchedExternal.current = {
+            scopeKey,
+            planId: next.outcome.planId ?? targetScope.planId,
+            purchaseId: next.outcome.purchaseId,
+          };
         }
-        if (current.returned && launchedExternal.current === scopeKey) {
+        const launched = launchedExternal.current;
+        if (current.returned && launched?.scopeKey === scopeKey) {
           launchedExternal.current = undefined;
-          purchaseAction('check', undefined, 'foreground_return');
+          purchaseAction('check', launched.purchaseId, 'foreground_return', launched.planId);
         }
       });
   }
@@ -132,10 +163,11 @@ export function useAlipayCheckout({
   ): Promise<AlipayCheckoutView> {
     const { planId } = selection;
     const { scope, signal } = operation;
-    const pending = readPendingAlipayPurchase(scope);
+    const planOperation = { ...operation, scope: { ...scope, planId } };
+    const pending = readPendingAlipayPurchase(planOperation.scope);
     if (pending) {
       const outcome = await controller.recoverPendingPurchase({
-        ...operation,
+        ...planOperation,
         purchaseId: pending.purchaseId,
       });
       return { type: 'outcome', outcome, planId };
@@ -148,11 +180,11 @@ export function useAlipayCheckout({
       signal.throwIfAborted();
       return { type: 'quote', quote, selection: quotedSelection };
     } catch (error) {
-      const outcome = await controller.resolveFailure(error, operation, quotedSelection);
+      const outcome = await controller.resolveFailure(error, planOperation, quotedSelection);
       return {
         type: 'outcome',
         outcome,
-        planId,
+        planId: outcome.purchaseId ? outcome.planId : planId,
         retryQuote:
           retryUnknown && outcome.status === 'unavailable' && !outcome.purchaseId
             ? quotedSelection
@@ -189,11 +221,11 @@ export function useAlipayCheckout({
         return {
           type: 'outcome',
           outcome,
-          planId: selection.planId,
+          planId: outcome.purchaseId ? outcome.planId : selection.planId,
           retryQuote: outcome.status === 'create_unknown' ? selection : undefined,
         };
       },
-      true,
+      { canLaunch: true },
     );
   }
 
@@ -201,13 +233,28 @@ export function useAlipayCheckout({
     action: 'check' | 'open' | 'refresh' | 'cancel',
     purchaseId?: string,
     mode: 'lookup' | 'foreground_return' = 'lookup',
+    actionPlanId?: string,
   ) {
     if (!scope) return;
-    const pending = readPendingAlipayPurchase(scope);
-    if (!pending || (purchaseId && pending.purchaseId !== purchaseId)) return;
-    const id = pending.purchaseId;
+    const outcomeView =
+      purchaseId && view?.type === 'outcome' && view.outcome.purchaseId === purchaseId
+        ? view
+        : undefined;
+    const targetScope = {
+      ...scope,
+      planId:
+        actionPlanId ?? (outcomeView ? (outcomeView.outcome.planId ?? outcomeView.planId) : planId),
+    };
+    const pending = readPendingAlipayPurchase(targetScope);
+    // A conflict lookup may time out before the server confirms the order's plan.
+    const unscopedCheck = action === 'check' && !targetScope.planId && Boolean(outcomeView);
+    const id = purchaseId ?? pending?.purchaseId;
+    if (!id || (pending?.purchaseId !== id && !unscopedCheck)) return;
     run(
-      { type: 'outcome', outcome: { status: 'confirming', purchaseId: id } },
+      {
+        type: 'outcome',
+        outcome: { status: 'confirming', purchaseId: id, planId: targetScope.planId },
+      },
       async (context) => {
         const operation = { ...context, purchaseId: id };
         const outcome =
@@ -220,7 +267,11 @@ export function useAlipayCheckout({
                 : await controller.cancelPurchase(operation);
         return { type: 'outcome', outcome };
       },
-      action === 'open' || action === 'refresh',
+      {
+        canLaunch: action === 'open' || action === 'refresh',
+        preemptIfCancellable: action === 'cancel',
+        targetScope,
+      },
     );
   }
 
@@ -230,9 +281,13 @@ export function useAlipayCheckout({
       if (returningToApp && current.canLaunch) current.returned = true;
       return;
     }
-    const externalReturn = returningToApp && launchedExternal.current === scopeKey;
-    if (externalReturn) launchedExternal.current = undefined;
-    purchaseAction('check', undefined, externalReturn ? 'foreground_return' : 'lookup');
+    const launched = launchedExternal.current;
+    if (returningToApp && launched && launched.scopeKey === scopeKey) {
+      launchedExternal.current = undefined;
+      purchaseAction('check', launched.purchaseId, 'foreground_return', launched.planId);
+    } else {
+      purchaseAction('check');
+    }
   });
   useEffect(() => {
     if (!scopeKey) return;
@@ -245,7 +300,7 @@ export function useAlipayCheckout({
     });
     return () => {
       listener.remove();
-      if (launchedExternal.current === scopeKey) launchedExternal.current = undefined;
+      if (launchedExternal.current?.scopeKey === scopeKey) launchedExternal.current = undefined;
       if (active.current?.scopeKey === scopeKey) {
         active.current.abort.abort();
         active.current = undefined;
@@ -268,7 +323,11 @@ export function useAlipayCheckout({
       current.abort.abort();
       active.current = undefined;
     }
-    if (readPendingAlipayPurchase(scope) || (view?.type === 'outcome' && view.retryQuote)) {
+    const outcomeScope =
+      view?.type === 'outcome'
+        ? { ...scope, planId: view.outcome.planId ?? view.planId ?? planId }
+        : scope;
+    if (readPendingAlipayPurchase(outcomeScope) || (view?.type === 'outcome' && view.retryQuote)) {
       if (stoppedBackground && view?.type === 'outcome' && view.outcome.isPolling) {
         setState({
           scopeKey,
@@ -289,20 +348,35 @@ export function useAlipayCheckout({
 
   function continueOnWeb() {
     if (view?.type !== 'outcome' || !scope || !scopeKey) return;
-    const pending = readPendingAlipayPurchase(scope);
+    const targetScope = { ...scope, planId: view.outcome.planId ?? view.planId ?? planId };
+    const pending = readPendingAlipayPurchase(targetScope);
     if (!pending || pending.purchaseId !== view.outcome.purchaseId) return;
     run(
       view,
-      async ({ scope, signal }) => {
-        const planId = pending.planId ?? view.planId;
-        const session = await cloud.createWebCheckout?.(planId).catch(() => undefined);
-        signal.throwIfAborted();
-        await openSystemBrowserUrl(session?.url ?? `${scope.apiOrigin}/account`);
-        signal.throwIfAborted();
-        launchedExternal.current = scopeKey;
-        return { ...view, outcome: { ...view.outcome, isPolling: false } };
+      async ({ signal }) => {
+        const resolvedPlanId = pending.planId ?? targetScope.planId;
+        const next = { ...view, outcome: { ...view.outcome, isPolling: false } };
+        try {
+          const session = await cloud.createWebCheckout?.(resolvedPlanId);
+          signal.throwIfAborted();
+          if (!session?.url) return { ...next, webContinueErrorCode: 'CLOUD_SERVICE_UNAVAILABLE' };
+          await openSystemBrowserUrl(session.url);
+          signal.throwIfAborted();
+          launchedExternal.current = {
+            scopeKey,
+            planId: resolvedPlanId,
+            purchaseId: pending.purchaseId,
+          };
+          return { ...next, webContinueErrorCode: undefined };
+        } catch (error) {
+          signal.throwIfAborted();
+          return {
+            ...next,
+            webContinueErrorCode: readAlipayHttpError(error).code ?? 'CLOUD_SERVICE_UNAVAILABLE',
+          };
+        }
       },
-      true,
+      { canLaunch: true, targetScope },
     );
   }
 

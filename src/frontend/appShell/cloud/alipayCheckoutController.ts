@@ -12,6 +12,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import {
   type AlipayPendingPurchaseRecord,
   type AlipayPendingPurchaseScope,
+  clearMatchingPendingAlipayPurchase,
   clearPendingAlipayPurchase,
   readPendingAlipayPurchase,
   writePendingAlipayPurchase,
@@ -56,6 +57,7 @@ export type AlipayCheckoutOutcome = Readonly<{
     | 'create_unknown'
     | 'unavailable';
   purchaseId?: string;
+  planId?: string;
   reason?: string;
   isPolling?: boolean;
   supportRequired?: boolean;
@@ -74,6 +76,7 @@ type PurchaseContext = {
 };
 type PurchaseOperation = PurchaseContext & { purchaseId: string };
 type RecoveryOperation = PurchaseOperation & {
+  metadata?: PurchaseMetadata;
   skipCheck?: boolean;
   mode?: 'lookup' | 'foreground_return';
 };
@@ -83,6 +86,36 @@ type SubmitOperation = PurchaseContext &
     quote: CloudAlipayQuote;
     agreementsAccepted: boolean;
   };
+
+function resolvePlanId(
+  purchase?: CloudAlipayPurchase,
+  metadata?: PurchaseMetadata,
+  scope?: AlipayPendingPurchaseScope,
+): string | undefined {
+  return purchase?.plan_id ?? metadata?.planId ?? scope?.planId;
+}
+
+function scopeForPlan(
+  { apiOrigin, accountId }: AlipayPendingPurchaseScope,
+  planId?: string,
+): AlipayPendingPurchaseScope {
+  return planId ? { apiOrigin, accountId, planId } : { apiOrigin, accountId };
+}
+
+function clearPending(scope: AlipayPendingPurchaseScope, purchaseId?: string): void {
+  if (!purchaseId) {
+    clearPendingAlipayPurchase(scope);
+    return;
+  }
+  clearMatchingPendingAlipayPurchase(scope, purchaseId);
+  if (scope.planId) clearMatchingPendingAlipayPurchase(scopeForPlan(scope), purchaseId);
+}
+
+function scopeForPendingPurchase(scope: AlipayPendingPurchaseScope, purchaseId: string) {
+  if (scope.planId) return scope;
+  const pending = readPendingAlipayPurchase(scope);
+  return scopeForPlan(scope, pending?.purchaseId === purchaseId ? pending.planId : undefined);
+}
 
 export function formatCnyFen(fen: number): string {
   const remainder = fen % 100;
@@ -229,22 +262,60 @@ export function createAlipayCheckoutController({
     purchaseId: string,
     metadata?: PurchaseMetadata,
   ) {
-    const previous = readPendingAlipayPurchase(scope);
-    writePendingAlipayPurchase(scope, {
+    const targetScope = scopeForPlan(scope, metadata?.planId ?? scope.planId);
+    const previous = readPendingAlipayPurchase(targetScope);
+    const matching = previous?.purchaseId === purchaseId ? previous : undefined;
+    writePendingAlipayPurchase(targetScope, {
       purchaseId,
-      planId: metadata?.planId ?? previous?.planId,
-      flowId: metadata?.flowId ?? previous?.flowId,
+      planId: targetScope.planId ?? matching?.planId,
+      flowId: metadata?.flowId ?? matching?.flowId,
       updatedAt: now(),
     });
+    if (targetScope.planId) {
+      clearMatchingPendingAlipayPurchase(scopeForPlan(scope), purchaseId);
+    }
+  }
+
+  function trackPurchase(
+    purchase: CloudAlipayPurchase,
+    scope: AlipayPendingPurchaseScope,
+    metadata?: PurchaseMetadata,
+  ) {
+    const planId = resolvePlanId(purchase, metadata, scope);
+    const ownerScope = scopeForPlan(scope, planId);
+    const replacement = purchase.status === 'paid' ? undefined : replacementId(purchase);
+    const purchaseId = replacement ?? purchase.purchase_id;
+    if (
+      purchase.status !== 'paid' &&
+      (replacement ||
+        purchaseNeedsVerification(purchase) ||
+        !isAlipayTerminalStatus(purchase.status) ||
+        purchase.can_refresh)
+    ) {
+      const previous =
+        readPendingAlipayPurchase(scope) ??
+        (scope.planId ? readPendingAlipayPurchase(scopeForPlan(scope)) : undefined);
+      const flowId =
+        (metadata?.planId === planId ? metadata?.flowId : undefined) ??
+        (previous?.purchaseId === purchase.purchase_id ? previous.flowId : undefined);
+      remember(ownerScope, purchaseId, { flowId });
+      if (planId && replacement) {
+        clearMatchingPendingAlipayPurchase(scopeForPlan(scope), purchase.purchase_id);
+      }
+    }
+    if (scope.planId && scope.planId !== planId) {
+      clearMatchingPendingAlipayPurchase(scope, purchase.purchase_id);
+    }
+    return { scope: ownerScope, purchaseId };
   }
 
   async function paid(
     scope: AlipayPendingPurchaseScope,
     purchaseId?: string,
   ): Promise<AlipayCheckoutOutcome> {
-    clearPendingAlipayPurchase(scope);
+    clearPending(scope, purchaseId);
     await refreshCloudBillingAccount(cloud).catch(() => {});
-    return { status: 'paid', purchaseId };
+    return { status: 'paid', purchaseId, planId: scope.planId };
   }
 
   async function failure(
@@ -254,26 +325,33 @@ export function createAlipayCheckoutController({
   ): Promise<AlipayCheckoutOutcome> {
     const http = readAlipayHttpError(error);
     const { status, code, reason } = http;
+    const planId = resolvePlanId(undefined, metadata, scope);
+    const targetScope = scopeForPlan(scope, planId);
     if (isPurchaseConflict(http) && isAlipayActiveConflictReason(reason)) {
-      clearPendingAlipayPurchase(scope);
+      clearPending(targetScope, purchaseId ?? http.purchaseId);
       await refreshCloudBillingAccount(cloud).catch(() => {});
-      return { status: 'already_active', purchaseId: http.purchaseId ?? purchaseId, reason };
+      return {
+        status: 'already_active',
+        purchaseId: http.purchaseId ?? purchaseId,
+        planId,
+        reason,
+      };
     }
     if (status === 404 && code === 'ALIPAY_PURCHASE_NOT_FOUND') {
-      clearPendingAlipayPurchase(scope);
-      return { status: 'not_found', purchaseId };
+      clearPending(targetScope, purchaseId ?? http.purchaseId);
+      return { status: 'not_found', purchaseId, planId };
     }
     if (status === 409) {
       if (code === 'ALIPAY_CONTACT_REQUIRED') {
         const id = http.purchaseId ?? purchaseId;
-        if (id) remember(scope, id, metadata);
-        return { status: 'contact_required', purchaseId: id };
+        if (id) remember(targetScope, id, metadata);
+        return { status: 'contact_required', purchaseId: id, planId };
       }
       if (code === 'ALIPAY_PURCHASE_CHANNEL_MISMATCH')
-        return { status: 'channel_mismatch', purchaseId, supportRequired: true };
+        return { status: 'channel_mismatch', purchaseId, planId, supportRequired: true };
       if (code === 'ALIPAY_QUOTE_EXPIRED') return { status: 'quote_expired' };
     }
-    return { status: 'unavailable', purchaseId, code };
+    return { status: 'unavailable', purchaseId, planId, code };
   }
 
   async function purchaseOutcome(
@@ -283,16 +361,19 @@ export function createAlipayCheckoutController({
   ): Promise<AlipayCheckoutOutcome> {
     const { scope, signal } = operation;
     const purchaseId = purchase.purchase_id;
+    const planId = resolvePlanId(purchase, undefined, scope);
+    const ownerScope = scopeForPlan(scope, planId);
     const supportRequired = purchaseSupportRequired(purchase);
     const actions = purchaseActions(purchase);
-    const details = { purchaseId, supportRequired, ...actions };
-    if (purchase.status === 'paid') return paid(scope, purchaseId);
+    const details = { purchaseId, planId, supportRequired, ...actions };
+    if (purchase.status === 'paid') return paid(ownerScope, purchaseId);
     if (purchaseNeedsVerification(purchase) || replacementId(purchase)) {
       return { status: 'confirming', ...details };
     }
     if (isAlipayTerminalStatus(purchase.status)) {
-      clearPendingAlipayPurchase(scope);
-      return { status: 'terminal', purchaseId, supportRequired };
+      if (actions.canRefresh) return { status: 'link_expired', ...details };
+      clearPending(ownerScope, purchaseId);
+      return { status: 'terminal', purchaseId, planId, supportRequired };
     }
     if (purchase.status === 'exception') return { status: 'exception', ...details };
     if (purchase.status === 'awaiting_payment') {
@@ -316,14 +397,16 @@ export function createAlipayCheckoutController({
     scope,
     purchaseId,
     signal,
+    metadata,
     skipCheck,
     mode = 'lookup',
     onUpdate,
   }: RecoveryOperation): Promise<AlipayCheckoutOutcome> {
     signal?.throwIfAborted();
+    let ownerScope = scopeForPendingPurchase(scope, purchaseId);
     const get = cloud.getAlipayPurchase;
     const firstRead = skipCheck ? get : cloud.checkAlipayPurchase;
-    if (!get || !firstRead) return { status: 'unavailable', purchaseId };
+    if (!get || !firstRead) return { status: 'unavailable', purchaseId, planId: ownerScope.planId };
 
     const foregroundReturn = mode === 'foreground_return';
     let lastUpdate: AlipayCheckoutOutcome | undefined;
@@ -335,7 +418,7 @@ export function createAlipayCheckoutController({
     const complete = (outcome: AlipayCheckoutOutcome) =>
       foregroundReturn ? { ...outcome, isPolling: false } : outcome;
 
-    publish({ status: 'confirming', purchaseId });
+    publish({ status: 'confirming', purchaseId, planId: ownerScope.planId });
     const deadline = now() + ALIPAY_POLL_MAX_DURATION_MS;
     let waited = 0;
     let currentId = purchaseId;
@@ -349,15 +432,14 @@ export function createAlipayCheckoutController({
         purchase = await read.call(cloud, currentId);
         signal?.throwIfAborted();
         const replacement = replacementId(purchase);
-        const nextId = (purchase.status !== 'paid' && replacement) || purchase.purchase_id;
-        if (
-          nextId !== currentId ||
-          (purchase.plan_id && purchase.plan_id !== readPendingAlipayPurchase(scope)?.planId)
-        ) {
-          remember(scope, nextId, { planId: purchase.plan_id });
-        }
-        currentId = nextId;
-        const outcome = await purchaseOutcome(purchase, { scope, purchaseId: currentId, signal });
+        const tracked = trackPurchase(
+          purchase,
+          ownerScope,
+          !ownerScope.planId || metadata?.planId === ownerScope.planId ? metadata : undefined,
+        );
+        ownerScope = tracked.scope;
+        currentId = tracked.purchaseId;
+        const outcome = await purchaseOutcome(purchase, { ...tracked, signal });
         signal?.throwIfAborted();
         const keepPolling =
           (outcome.status === 'confirming' &&
@@ -383,12 +465,13 @@ export function createAlipayCheckoutController({
         ) {
           if (http.purchaseId !== currentId) {
             currentId = http.purchaseId;
-            remember(scope, currentId);
+            ownerScope = scopeForPlan(scope);
+            metadata = undefined;
           }
           purchase = undefined;
-          publish({ status: 'confirming', purchaseId: currentId });
+          publish({ status: 'confirming', purchaseId: currentId, planId: ownerScope.planId });
         } else if (!isUncertainResponse(http)) {
-          return complete(await failure(error, { scope, purchaseId: currentId }));
+          return complete(await failure(error, { scope: ownerScope, purchaseId: currentId }));
         }
       }
       read = get;
@@ -405,6 +488,7 @@ export function createAlipayCheckoutController({
     return complete({
       status: 'confirming_timeout',
       purchaseId: currentId,
+      planId: ownerScope.planId,
       ...(purchase?.purchase_id === currentId && {
         supportRequired: purchaseSupportRequired(purchase),
         ...purchaseActions(purchase),
@@ -429,19 +513,15 @@ export function createAlipayCheckoutController({
     const { scope, signal } = operation;
     signal?.throwIfAborted();
     const replacement = replacementId(purchase);
-    const purchaseId = replacement ?? purchase.purchase_id;
-    remember(scope, purchaseId, {
-      ...options.metadata,
-      planId: purchase.plan_id ?? options.metadata?.planId,
-    });
+    const tracked = trackPurchase(purchase, scope, options.metadata);
     if (
       purchase.status !== 'paid' &&
       (replacement ||
         purchaseNeedsVerification(purchase) ||
         isAlipayInProgressStatus(purchase.status))
     )
-      return recoverPendingPurchase({ ...operation, purchaseId });
-    return purchaseOutcome(purchase, { scope, signal, purchaseId }, options.launch);
+      return recoverPendingPurchase({ ...operation, ...tracked });
+    return purchaseOutcome(purchase, { ...tracked, signal }, options.launch);
   }
 
   async function recoverConflict(
@@ -456,8 +536,14 @@ export function createAlipayCheckoutController({
     if (isAlipayActiveConflictReason(http.reason)) return failure(error, operation);
     const { purchaseId } = http;
     if (!purchaseId) return undefined;
-    remember(scope, purchaseId, metadata);
-    return recoverPendingPurchase({ ...operation, purchaseId, mode: 'lookup' });
+    // A conflict can identify an order from another plan. Confirm ownership before storing it.
+    return recoverPendingPurchase({
+      ...operation,
+      scope: scopeForPlan(scope),
+      purchaseId,
+      metadata,
+      mode: 'lookup',
+    });
   }
 
   async function resolveFailure(
@@ -479,12 +565,15 @@ export function createAlipayCheckoutController({
   }: SubmitOperation): Promise<AlipayCheckoutOutcome> {
     if (!agreementsAccepted || !hasValidAlipayAgreements(quote))
       return { status: 'agreements_required' };
-    const { scope, signal } = operation;
+    const { signal } = operation;
+    const planScope = scopeForPlan(operation.scope, planId);
+    const scopedOperation = { ...operation, scope: planScope };
     signal?.throwIfAborted();
     if (!cloud.createAlipayPurchase) return { status: 'unavailable' };
 
-    const pending = readPendingAlipayPurchase(scope);
-    if (pending) return recoverPendingPurchase({ ...operation, purchaseId: pending.purchaseId });
+    const pending = readPendingAlipayPurchase(planScope);
+    if (pending)
+      return recoverPendingPurchase({ ...scopedOperation, purchaseId: pending.purchaseId });
     const metadata = { planId, flowId: flowId ?? quote.flow_id };
 
     let purchase: CloudAlipayPurchase;
@@ -499,37 +588,38 @@ export function createAlipayCheckoutController({
       signal?.throwIfAborted();
       const http = readAlipayHttpError(error);
       if (http.purchaseId && isUncertainResponse(http)) {
-        remember(scope, http.purchaseId, metadata);
-        return recoverPendingPurchase({ ...operation, purchaseId: http.purchaseId });
+        remember(planScope, http.purchaseId, metadata);
+        return recoverPendingPurchase({ ...scopedOperation, purchaseId: http.purchaseId });
       }
       if (isUncertainResponse(http) || error instanceof TypeError) {
         try {
           await cloud.getAlipayQuote?.(planId, metadata.flowId);
           signal?.throwIfAborted();
         } catch (quoteError) {
-          const recovered = await recoverConflict(quoteError, operation, metadata);
+          const recovered = await recoverConflict(quoteError, scopedOperation, metadata);
           if (recovered) return recovered;
         }
         return { status: 'create_unknown' };
       }
-      return resolveFailure(error, operation, metadata);
+      return resolveFailure(error, scopedOperation, metadata);
     }
-    return handlePurchase(purchase, operation, { launch: true, metadata });
+    return handlePurchase(purchase, scopedOperation, { launch: true, metadata });
   }
 
   async function updatePurchase(
     action: 'open' | 'refresh' | 'cancel',
-    operation: PurchaseOperation,
+    { scope, purchaseId, signal, onUpdate }: PurchaseOperation,
   ): Promise<AlipayCheckoutOutcome> {
-    const { purchaseId, signal } = operation;
     signal?.throwIfAborted();
+    const ownerScope = scopeForPendingPurchase(scope, purchaseId);
+    const operation = { scope: ownerScope, purchaseId, signal, onUpdate };
     const request =
       action === 'open'
         ? cloud.getAlipayPurchase
         : action === 'refresh'
           ? cloud.refreshAlipayPurchase
           : cloud.cancelAlipayPurchase;
-    if (!request) return { status: 'unavailable', purchaseId };
+    if (!request) return { status: 'unavailable', purchaseId, planId: ownerScope.planId };
 
     let purchase: CloudAlipayPurchase;
     try {
@@ -548,9 +638,9 @@ export function createAlipayCheckoutController({
     signal?.throwIfAborted();
     const replacement = replacementId(purchase);
     if (action === 'refresh' && replacement && purchase.status !== 'paid') {
-      remember(operation.scope, replacement, { planId: purchase.plan_id });
+      const tracked = trackPurchase(purchase, operation.scope);
       // Resolve the replacement explicitly before opening any payment link.
-      return updatePurchase('open', { ...operation, purchaseId: replacement });
+      return updatePurchase('open', { ...operation, ...tracked });
     }
     return handlePurchase(purchase, operation, { launch: action !== 'cancel' });
   }

@@ -906,6 +906,7 @@
   "cloud.alipay.renewal": "Продление: {{price}}",
   "cloud.alipay.renewalTerms": "Условия автоматического продления",
   "cloud.alipay.serviceTerms": "Условия обслуживания",
+  "cloud.alipay.subscriptionActiveOrConfirming": "У этого аккаунта уже есть активная подписка или покупка, которая всё ещё подтверждается. Проверьте актуальный статус в центре аккаунта.",
   "cloud.alipay.subscriptionAlreadyActive": "В этом аккаунте уже есть активная подписка. Подробности доступны в личном кабинете.",
   "cloud.alipay.supportOrder": "Сообщите службе поддержки ID заказа: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Войдите в тот же аккаунт Cloud, чтобы продолжить оформление этого заказа.",

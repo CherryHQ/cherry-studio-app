@@ -876,6 +876,7 @@
   "cloud.alipay.renewal": "更新時：{{price}}",
   "cloud.alipay.renewalTerms": "自動更新規約",
   "cloud.alipay.serviceTerms": "サービス利用規約",
+  "cloud.alipay.subscriptionActiveOrConfirming": "このアカウントには有効なサブスクリプション、または確認中の購入があります。最新状況はアカウントセンターでご確認ください。",
   "cloud.alipay.subscriptionAlreadyActive": "このアカウントにはすでに有効なサブスクリプションがあります。詳しくはアカウントセンターをご確認ください。",
   "cloud.alipay.supportOrder": "サポートにこの注文 ID をお伝えください：{{purchaseId}}",
   "cloud.alipay.webContinuationHint": "同じ Cloud アカウントでログインし、この注文を続けてください。",

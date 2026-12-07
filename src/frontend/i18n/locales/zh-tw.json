@@ -876,6 +876,7 @@
   "cloud.alipay.renewal": "續訂：{{price}}",
   "cloud.alipay.renewalTerms": "自動續訂條款",
   "cloud.alipay.serviceTerms": "服務條款",
+  "cloud.alipay.subscriptionActiveOrConfirming": "目前帳號已有生效中的訂閱，或有一筆購買仍在確認中。請前往網頁帳號中心查看最新狀態。",
   "cloud.alipay.subscriptionAlreadyActive": "目前帳號已有生效中的訂閱，可在網頁帳號中心查看詳情。",
   "cloud.alipay.supportOrder": "聯絡客服時請提供訂單 ID：{{purchaseId}}",
   "cloud.alipay.webContinuationHint": "請登入同一個 Cloud 帳號，以繼續處理這筆訂單。",

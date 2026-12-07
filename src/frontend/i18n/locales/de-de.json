@@ -886,6 +886,7 @@
   "cloud.alipay.renewal": "Verlängerung: {{price}}",
   "cloud.alipay.renewalTerms": "Bedingungen für die automatische Verlängerung",
   "cloud.alipay.serviceTerms": "Nutzungsbedingungen",
+  "cloud.alipay.subscriptionActiveOrConfirming": "Dieses Konto hat bereits ein aktives Abonnement oder einen Kauf, der noch bestätigt wird. Den aktuellen Status findest du im Kontocenter.",
   "cloud.alipay.subscriptionAlreadyActive": "Für dieses Konto besteht bereits ein aktives Abonnement. Details findest du in der Kontoverwaltung.",
   "cloud.alipay.supportOrder": "Gib dem Support diese Bestell-ID an: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Melde dich mit demselben Cloud-Konto an, um diese Bestellung fortzusetzen.",

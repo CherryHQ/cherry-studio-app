@@ -876,6 +876,7 @@
   "cloud.alipay.renewal": "Gia hạn: {{price}}",
   "cloud.alipay.renewalTerms": "Điều khoản tự động gia hạn",
   "cloud.alipay.serviceTerms": "Điều khoản dịch vụ",
+  "cloud.alipay.subscriptionActiveOrConfirming": "Tài khoản này đã có gói đăng ký đang hoạt động hoặc giao dịch mua vẫn đang được xác nhận. Hãy kiểm tra trung tâm tài khoản để xem trạng thái mới nhất.",
   "cloud.alipay.subscriptionAlreadyActive": "Tài khoản này đã có gói đăng ký đang hoạt động. Xem chi tiết trong Trung tâm tài khoản.",
   "cloud.alipay.supportOrder": "Cung cấp mã đơn hàng này cho bộ phận hỗ trợ: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Đăng nhập vào cùng tài khoản Cloud để tiếp tục đơn hàng này.",

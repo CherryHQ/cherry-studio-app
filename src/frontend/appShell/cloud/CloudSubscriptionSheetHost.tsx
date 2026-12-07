@@ -95,6 +95,13 @@ export function CloudSubscriptionSheetHost() {
   const { isEnterprise, isSignedIn } = account;
   const { kind, run } = useAsyncAction<BillingAction>({ mode: 'drop' });
   const pendingReturnRef = useRef(false);
+  const [selectedPlanState, setSelectedPlanState] = useState<{
+    request: typeof sheet.request;
+    id: string;
+  }>();
+  if (selectedPlanState && (!sheet.open || selectedPlanState.request !== sheet.request)) {
+    setSelectedPlanState(undefined);
+  }
 
   useEffect(() => {
     if (isEnterprise || !isSignedIn) {
@@ -147,10 +154,23 @@ export function CloudSubscriptionSheetHost() {
     cloud.checkAlipayPurchase &&
     cloud.getAlipayPurchase,
   );
+  const summary = selectCloudSubscriptionSummary(cloudState, {
+    isEnterprise,
+    requestedModelId: sheet.request?.modelId,
+  });
+  const preferredPlanId = sheet.request?.planId ?? summary.featuredAvailablePlan?.id;
+  const currentSelectionId =
+    selectedPlanState?.request === sheet.request ? selectedPlanState.id : preferredPlanId;
+  const selectedPlan =
+    summary.availablePaidPlans.find((plan) => plan.id === currentSelectionId) ??
+    summary.featuredAvailablePlan ??
+    summary.availablePaidPlans[0];
+  const activePlanId = summary.isSubscribed ? summary.activePlan?.id : selectedPlan?.id;
   const alipay = useAlipayCheckout({
     cloud,
     apiOrigin: alipayOrigin,
     accountId,
+    planId: activePlanId,
     sheetOpen: sheet.open,
     canStart: canStartAlipay,
   });
@@ -211,11 +231,6 @@ export function CloudSubscriptionSheetHost() {
       cancelled = true;
     };
   }, [storeProductsKey]);
-
-  const summary = selectCloudSubscriptionSummary(cloudState, {
-    isEnterprise,
-    requestedModelId: sheet.request?.modelId,
-  });
 
   function createCheckoutAdapter() {
     return createCloudBillingCheckoutAdapter({
@@ -311,6 +326,14 @@ export function CloudSubscriptionSheetHost() {
     if (alipayView) {
       const outcome = alipayView.type === 'outcome' ? alipayView.outcome : undefined;
       const errorKey = billingErrorKey(outcome?.code);
+      const webContinueErrorCode =
+        alipayView.type === 'outcome' ? alipayView.webContinueErrorCode : undefined;
+      const webContinueErrorKey =
+        webContinueErrorCode === 'CLOUD_SERVICE_UNAVAILABLE'
+          ? 'cloud.billing.checkoutFailed'
+          : webContinueErrorCode
+            ? (billingErrorKey(webContinueErrorCode) ?? 'cloud.billing.checkoutFailed')
+            : undefined;
       return {
         checkoutPanel: (
           <AlipayCheckoutPanel
@@ -337,6 +360,7 @@ export function CloudSubscriptionSheetHost() {
             }}
             onSignIn={cloudState.accountIssue === 'reauth_required' ? openReSignIn : undefined}
             view={alipayView}
+            webContinueErrorLabel={webContinueErrorKey ? t(webContinueErrorKey) : undefined}
           />
         ),
       };
@@ -460,12 +484,14 @@ export function CloudSubscriptionSheetHost() {
           account={account}
           actionProps={resolveActions}
           onClose={closeSheet}
+          onSelectPlan={(id) => setSelectedPlanState({ request: sheet.request, id })}
           onSignIn={() => {
             closeSubscriptionSheet();
             router.push(accountSignInHref('/settings'));
           }}
           open={sheet.open}
           request={sheet.request}
+          selectedPlanId={selectedPlan?.id}
           summary={summary}
         />
       )}

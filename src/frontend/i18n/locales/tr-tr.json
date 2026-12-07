@@ -886,6 +886,7 @@
   "cloud.alipay.renewal": "Yenileme: {{price}}",
   "cloud.alipay.renewalTerms": "Otomatik yenileme koşulları",
   "cloud.alipay.serviceTerms": "Hizmet koşulları",
+  "cloud.alipay.subscriptionActiveOrConfirming": "Bu hesapta zaten etkin bir abonelik veya hâlâ onaylanmakta olan bir satın alma var. En güncel durum için hesap merkezinizi kontrol edin.",
   "cloud.alipay.subscriptionAlreadyActive": "Bu hesapta zaten etkin bir abonelik var. Ayrıntılar için hesap merkezine bakın.",
   "cloud.alipay.supportOrder": "Destek ekibine bu sipariş kimliğini iletin: {{purchaseId}}",
   "cloud.alipay.webContinuationHint": "Bu siparişe devam etmek için aynı Cloud hesabıyla oturum açın.",
