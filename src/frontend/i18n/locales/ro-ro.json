@@ -1311,6 +1311,7 @@
   "modelPicker.providerMarker": "Furnizor",
   "modelPicker.searchPlaceholder": "Căutați modele",
   "modelPicker.title": "Selectați modelul",
+  "modelPicker.unsupportedVertexImage": "Alege un model de imagini Gemini sau un model de generare Imagen cu un endpoint Vertex AI.",
   "models.all": "Toate",
   "models.badge.free": "gratuit",
   "models.capability.free": "Gratuit",

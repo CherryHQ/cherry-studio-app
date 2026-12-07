@@ -1,3 +1,4 @@
+import { getVertexImageModelMetadata, isVertexProvider } from '@cherrystudio/ai-runtime/provider';
 import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
@@ -23,9 +24,11 @@ import {
   createUniqueModelId,
   type EndpointType,
   type Model,
+  MODALITY,
   parseUniqueModelId,
   type UniqueModelId,
 } from '@/shared/data/types/model';
+import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from './managedResources';
@@ -92,6 +95,7 @@ export type ReconcileProviderModelsResult = {
 export type ModelInputWithoutOrderKey = Omit<InsertUserModelRow, 'orderKey'>;
 type UpdateField = keyof UpdateModelDto;
 type ModelProviderConfig = {
+  authType?: Provider['authType'] | null;
   defaultChatEndpoint?: EndpointType | null;
   presetProviderId?: string | null;
 };
@@ -99,6 +103,9 @@ type ModelProviderConfig = {
 const modelSelection = sqliteSelection(getTableColumns(userModelTable));
 const decodeModelRow = createSqliteRowDecoder(userModelTable);
 const providerConfigColumns = {
+  authType: sql<
+    Provider['authType'] | null
+  >`json_extract(${userProviderTable.authConfig}, '$.type')`,
   providerId: userProviderTable.providerId,
   presetProviderId: userProviderTable.presetProviderId,
   defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
@@ -217,7 +224,25 @@ function resolveLegacyMimoApiModelId(
 function materializeStoredModel(row: UserModelRow, providerConfig?: ModelProviderConfig): Model {
   const baseline = createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
-  return applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId);
+  return projectVertexImageModel(
+    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId),
+    providerConfig,
+  );
+}
+
+function projectVertexImageModel(model: Model, providerConfig?: ModelProviderConfig): Model {
+  if (model.outputModalities?.length && !model.outputModalities.includes(MODALITY.IMAGE))
+    return model;
+  if (
+    !isVertexProvider({
+      id: model.providerId,
+      authType: providerConfig?.authType ?? undefined,
+      presetProviderId: providerConfig?.presetProviderId ?? undefined,
+    })
+  )
+    return model;
+  const metadata = getVertexImageModelMetadata(model.apiModelId ?? model.modelId, model);
+  return metadata ? { ...model, ...metadata } : model;
 }
 
 function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProviderConfig): Model {
@@ -237,12 +262,15 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     ? (registryBaseline ?? createCustomModel(row.providerId, row.modelId))
     : createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
-  const model = applyStoredFields(
-    baseline,
-    row,
-    legacyMimoApiModelId
-      ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
-      : row.modelId,
+  const model = projectVertexImageModel(
+    applyStoredFields(
+      baseline,
+      row,
+      legacyMimoApiModelId
+        ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
+        : row.modelId,
+    ),
+    providerConfig,
   );
 
   if (!row.presetModelId && registryBaseline) {
@@ -396,6 +424,7 @@ async function assertModelEndpointWrites(
   const providerIds = Array.from(new Set(writesToValidate.map((write) => write.providerId)));
   const providers = await tx
     .select({
+      authConfig: userProviderTable.authConfig,
       defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
       endpointConfigs: userProviderTable.endpointConfigs,
       presetProviderId: userProviderTable.presetProviderId,
@@ -412,6 +441,7 @@ async function assertModelEndpointWrites(
     }
     if (provider.presetProviderId === null) {
       assertCustomProviderModelEndpointTypes({
+        authType: provider.authConfig?.type,
         defaultChatEndpoint: provider.defaultChatEndpoint,
         endpointConfigs: provider.endpointConfigs,
         endpointTypes: write.endpointTypes ?? [],
@@ -486,7 +516,9 @@ export class ModelService {
 
   async resolveRegistryModels(providerId: string, modelIds: string[]): Promise<Model[]> {
     const config = (await this.getProviderConfigs([providerId])).get(providerId);
-    return providerRegistryService.resolveModels(providerId, modelIds, config);
+    return providerRegistryService
+      .resolveModels(providerId, modelIds, config)
+      .map((model) => projectVertexImageModel(model, config));
   }
 
   async list(query: ModelListQuery = {}): Promise<Model[]> {

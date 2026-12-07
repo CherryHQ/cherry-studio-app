@@ -598,6 +598,39 @@ describe('resolved SDK configuration', () => {
   });
 
   it.each([
+    { authOverrides: { project: '' }, reason: 'invalid-service-account' },
+    { authOverrides: { location: '' }, reason: 'invalid-service-account' },
+    { authOverrides: { credentials: {} }, reason: 'invalid-service-account' },
+    {
+      authOverrides: {},
+      baseUrl: 'https://relay.example/v1/projects/wrong-project/locations/us-central1',
+      reason: 'invalid-endpoint',
+    },
+  ])(
+    'reports $reason before minting tokens for a Vertex image',
+    async ({ authOverrides, baseUrl, reason }) => {
+      const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const provider = createProvider({
+        id: 'google-vertex',
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: { [endpoint]: { baseUrl } },
+      });
+      const model = createModel(provider.id, 'gemini-3-pro-image');
+      const auth = createVertexAuthConfig();
+      const runtime = {
+        ...createRuntime(undefined, { ...auth, ...authOverrides } as AuthConfig),
+        getVertexAccessToken: jest.fn(),
+      };
+      await expect(
+        resolveProviderAiSdkConfig(provider, model, runtime, { modality: 'image' }),
+      ).rejects.toMatchObject({ reason });
+      expect(runtime.getVertexAccessToken).not.toHaveBeenCalled();
+      expect(runtime.resolveApiKey).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
     [undefined, 'https://proxy.example.com/relay/gemini/v1beta'],
     ['https://gemini.example.com/custom/v1beta', 'https://gemini.example.com/custom/v1beta'],
   ])('routes AiHubMix Gemini images with Gemini override %s', async (override, expectedBaseURL) => {

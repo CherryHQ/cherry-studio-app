@@ -1281,6 +1281,7 @@
   "modelPicker.providerMarker": "Nhà cung cấp",
   "modelPicker.searchPlaceholder": "Tìm kiếm mô hình",
   "modelPicker.title": "Chọn mẫu",
+  "modelPicker.unsupportedVertexImage": "Chọn mô hình hình ảnh Gemini hoặc mô hình tạo ảnh Imagen dùng điểm cuối Vertex AI.",
   "models.all": "Tất cả",
   "models.badge.free": "miễn phí",
   "models.capability.free": "Libre",

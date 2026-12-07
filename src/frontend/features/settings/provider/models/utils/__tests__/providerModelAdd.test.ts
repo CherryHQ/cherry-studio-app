@@ -60,6 +60,54 @@ describe('provider model add helpers', () => {
     });
   });
 
+  test.each([
+    ['vertex', 'gemini-3-pro-image', [MODALITY.TEXT, MODALITY.IMAGE]],
+    ['google-vertex', 'imagen-4.0-generate-001', [MODALITY.TEXT]],
+    [
+      'custom-account',
+      'publishers/google/models/gemini-2.5-flash-image',
+      [MODALITY.TEXT, MODALITY.IMAGE],
+    ],
+  ])(
+    'adds a native image model under %s with a credential-derived address',
+    (id, modelId, inputModalities) => {
+      const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const vertex = provider({
+        id,
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: { [endpoint]: { adapterFamily: 'google-vertex' } },
+      });
+      expect(getProviderModelAddEndpointOptions(vertex).map(({ id }) => id)).toContain(endpoint);
+      const baseline = {
+        ...model(modelId),
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        inputModalities,
+        outputModalities: [MODALITY.IMAGE],
+      };
+      const result = build({ modelId, endpointType: endpoint }, baseline, vertex);
+      expect(result.errors).toEqual({});
+      expect(result.input).toMatchObject({
+        providerId: id,
+        modelId,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        endpointTypes: [endpoint],
+        inputModalities,
+        outputModalities: [MODALITY.IMAGE],
+      });
+      expect(
+        build(
+          {
+            modelId,
+            endpointType: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+          },
+          baseline,
+          vertex,
+        ).errors.endpointType,
+      ).toBe('modelPicker.unsupportedVertexImage');
+    },
+  );
+
   test('preserves catalog name, group, hidden capabilities and routing by omission', () => {
     const baseline = catalogModel('custom-model', {
       name: 'Catalog name',

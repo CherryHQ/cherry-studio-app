@@ -1,8 +1,31 @@
 import { describe, expect, it } from 'vitest';
 
-import { normalizeVertexCredentials, resolveVertexUrls } from '../vertex';
+import { normalizeVertexCredentials, resolveVertexImageModel, resolveVertexUrls } from '../vertex';
 
 describe('Vertex connection facts', () => {
+  it.each([
+    ['gemini-2-5-flash-image', 'gemini-2.5-flash-image', 'gemini'],
+    ['models/gemini-3-pro-image', 'gemini-3-pro-image', 'gemini'],
+    ['google/gemini-nano-banana-2-1', 'gemini-nano-banana-2.1', 'gemini'],
+    [
+      'projects/old/locations/us-central1/publishers/google/models/imagen-4.0-fast-generate-001',
+      'imagen-4.0-fast-generate-001',
+      'imagen',
+    ],
+  ])('resolves %s to its Google publisher model ID', (input, modelId, family) => {
+    expect(resolveVertexImageModel(input)).toEqual({ modelId, family });
+  });
+
+  it.each([
+    'gemini-2.5-flash',
+    'gemini-embedding-001',
+    'publishers/other/models/gemini-3-pro-image',
+    'imagen-4.0-upscale-preview',
+    'imagen-3.0-capability-001',
+    'gemini-3-pro-image:predict',
+  ])('does not select an image-generation route for %s', (modelId) => {
+    expect(resolveVertexImageModel(modelId)).toBeUndefined();
+  });
   it('normalizes either persisted credential shape without accepting non-string secrets', () => {
     expect(
       normalizeVertexCredentials({ client_email: ' svc@example.com ', private_key: ' key ' }),

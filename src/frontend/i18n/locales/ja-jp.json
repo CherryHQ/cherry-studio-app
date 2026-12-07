@@ -1281,6 +1281,7 @@
   "modelPicker.providerMarker": "プロバイダー",
   "modelPicker.searchPlaceholder": "検索モデル",
   "modelPicker.title": "モデルを選択してください",
+  "modelPicker.unsupportedVertexImage": "Vertex AI エンドポイントを使用する Gemini の画像モデルまたは Imagen の生成モデルを選択してください。",
   "models.all": "すべて",
   "models.badge.free": "無料",
   "models.capability.free": "無料",

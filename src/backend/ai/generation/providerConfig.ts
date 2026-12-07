@@ -18,15 +18,19 @@ import {
   formatOllamaApiHost,
   getBaseUrl,
   isVertexMaasModelId,
+  isVertexProvider,
   isWithTrailingSharp,
   normalizeVertexCredentials,
   type ProviderConfig,
   registerProviderExtensions,
   resolveProviderVariant,
+  resolveVertexImageModel,
+  resolveVertexUrls,
   type ResolvedEndpoint,
   routeToEndpoint,
   shouldAppendProviderApiVersion,
   stripArkUnsupportedIncludes,
+  supportsVertexImageEndpoint,
   transformZhipuRequestBody,
   withoutTrailingApiVersion,
 } from '@cherrystudio/ai-runtime/provider';
@@ -44,12 +48,15 @@ import type {
   ProviderService,
   ResolvedProviderApiKey,
 } from '@/backend/data/services/ProviderService';
+import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { CLOUD_PROVIDER_ID, CloudAccessError } from '@/shared/contracts/cloud';
+import { ProviderSetupError } from '@/shared/contracts/providers';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
 import type { EndpointType, Model } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import { isImageGenerationModel } from '@/shared/utils/modelPurpose';
+import { VertexAuthFieldsSchema } from '@/shared/utils/vertexAuth';
 
 // Config dispatch reads the extension registry before Agent construction.
 registerProviderExtensions();
@@ -65,6 +72,7 @@ interface ProviderConfigRuntime {
   fetch?: typeof globalThis.fetch;
   getAuthConfig(providerId: string): Promise<AuthConfig | null>;
   resolveApiKey(providerId: string, override?: string): Promise<ResolvedProviderApiKey>;
+  getVertexAccessToken?: VertexAuthClient['getAccessToken'];
 }
 
 interface BuilderContext {
@@ -91,6 +99,7 @@ interface ResolveProviderAiSdkConfigOptions {
   resolvedConnection?: ResolvedProviderConnection;
   resolvedEndpoint?: ResolvedEndpoint;
   sessionId?: string;
+  signal?: AbortSignal;
 }
 
 export interface ResolvedProviderAiSdkConfig {
@@ -104,6 +113,8 @@ export interface ResolveAiSdkServingInput {
   providerService: Pick<ProviderService, 'getAuthConfig' | 'resolveApiKey'>;
   apiKeyOverride?: string;
   modality?: BuilderContext['modality'];
+  vertexAuth?: Pick<VertexAuthClient, 'getAccessToken'>;
+  signal?: AbortSignal;
   /** Pass the connection when the caller already resolved it to validate the request. */
   connection?: ResolvedProviderConnection;
 }
@@ -187,6 +198,8 @@ export async function resolveAiSdkServing({
   providerService,
   apiKeyOverride,
   modality,
+  vertexAuth,
+  signal,
   connection = resolveProviderConnection(provider, model),
 }: ResolveAiSdkServingInput): Promise<ResolvedAiSdkServing> {
   const requestId = Crypto.randomUUID();
@@ -196,12 +209,20 @@ export async function resolveAiSdkServing({
     {
       getAuthConfig: (providerId) => providerService.getAuthConfig(providerId),
       resolveApiKey: (providerId, override) => providerService.resolveApiKey(providerId, override),
+      getVertexAccessToken: vertexAuth?.getAccessToken.bind(vertexAuth),
     },
-    { apiKeyOverride, modality, resolvedConnection: connection, sessionId: requestId },
+    { apiKeyOverride, modality, resolvedConnection: connection, sessionId: requestId, signal },
   );
+  const vertexImage =
+    modality === 'image' && isVertexProvider(provider)
+      ? resolveVertexImageModel(model.apiModelId ?? model.modelId)
+      : undefined;
+  const wireModelId = vertexImage?.modelId ?? connection.wireModelId;
   return {
-    connection,
-    sdkConfig: { ...config, modelId: connection.wireModelId },
+    connection: vertexImage
+      ? { ...connection, wireModelId, endpointType: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT }
+      : connection,
+    sdkConfig: { ...config, modelId: wireModelId },
     credentialReceipt,
     requestId,
   };
@@ -218,6 +239,20 @@ export async function resolveProviderAiSdkConfig(
     resolveProviderConnection(provider, model, { resolvedEndpoint: options?.resolvedEndpoint });
   const connection = resolvedConnection;
   const { endpointType, baseUrl } = connection;
+
+  if (options?.modality === 'image' && isVertexProvider(provider)) {
+    if (
+      !resolveVertexImageModel(model.apiModelId ?? model.modelId) ||
+      !supportsVertexImageEndpoint(provider, model.endpointTypes?.[0])
+    ) {
+      throw new Error(
+        'Vertex image generation requires a supported Google publisher model and endpoint.',
+      );
+    }
+    const googleBaseUrl =
+      provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl ?? '';
+    return buildVertexImageConfig(provider.id, googleBaseUrl, connection.headers, runtime, options);
+  }
 
   if (provider.id === CLOUD_PROVIDER_ID) {
     if (
@@ -623,6 +658,56 @@ async function buildVertexConfig(ctx: BuilderContext): Promise<ResolvedProviderC
 
   return {
     config,
+    credentialReceipt: { attribution: 'auth', method: 'iam-gcp' },
+  };
+}
+
+async function buildVertexImageConfig(
+  providerId: string,
+  baseUrl: string,
+  headers: Record<string, string>,
+  runtime: ProviderConfigRuntime,
+  options: ResolveProviderAiSdkConfigOptions,
+): Promise<ResolvedProviderConfigBuild> {
+  if (options.apiKeyOverride !== undefined) {
+    throw new Error(
+      'Vertex image generation uses a service account and cannot use an API-key override.',
+    );
+  }
+  const auth = await runtime.getAuthConfig(providerId);
+  if (auth?.type !== 'iam-gcp') throw new ProviderSetupError('invalid-service-account');
+  const credentials = normalizeVertexCredentials(auth.credentials);
+  const fields = VertexAuthFieldsSchema.safeParse({
+    project: auth.project,
+    location: auth.location,
+    clientEmail: credentials.clientEmail,
+    privateKey: credentials.privateKey,
+  });
+  if (!fields.success) throw new ProviderSetupError('invalid-service-account');
+  const { project, location, clientEmail, privateKey } = fields.data;
+  let resourceUrl: string;
+  try {
+    ({ resourceUrl } = resolveVertexUrls(baseUrl, project, location));
+  } catch {
+    throw new ProviderSetupError('invalid-endpoint');
+  }
+  if (!runtime.getVertexAccessToken) throw new Error('Vertex authentication is unavailable.');
+  const accessToken = await runtime.getVertexAccessToken(
+    { providerId, projectId: project, serviceAccount: { clientEmail, privateKey } },
+    options.signal,
+  );
+  return {
+    config: {
+      providerId: 'google-vertex',
+      providerSettings: {
+        accessToken,
+        baseURL: `${resourceUrl}/publishers/google`,
+        project,
+        location,
+        headers,
+        fetch: runtime.fetch,
+      },
+    },
     credentialReceipt: { attribution: 'auth', method: 'iam-gcp' },
   };
 }

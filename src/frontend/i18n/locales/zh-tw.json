@@ -1281,6 +1281,7 @@
   "modelPicker.providerMarker": "供應商",
   "modelPicker.searchPlaceholder": "搜索模型",
   "modelPicker.title": "選擇模型",
+  "modelPicker.unsupportedVertexImage": "請選擇使用 Vertex AI 端點的 Gemini 圖像模型或 Imagen 圖像生成模型。",
   "models.all": "全部",
   "models.badge.free": "免費",
   "models.capability.free": "免費",

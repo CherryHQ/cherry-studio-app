@@ -1409,6 +1409,38 @@ describe('listModels — vertexFetcher (per-publisher pagination)', () => {
     expect(aiSdkGetFromApiMock).not.toHaveBeenCalled();
   });
 
+  it('discovers native Gemini and Imagen image models without classifying text Gemini as drawing', async () => {
+    aiSdkGetFromApiMock.mockResolvedValue({
+      value: {
+        publisherModels: [
+          { name: 'publishers/google/models/gemini-3-pro-image' },
+          { name: 'publishers/google/models/imagen-4.0-generate-001' },
+          { name: 'publishers/google/models/gemini-2.5-flash' },
+          { name: 'publishers/google/models/imagen-4.0-upscale-preview' },
+        ],
+      },
+    });
+
+    const models = await listModels(makeVertexProvider());
+    expect(models.map((model) => model.apiModelId)).toEqual([
+      'gemini-3-pro-image',
+      'imagen-4.0-generate-001',
+      'gemini-2.5-flash',
+    ]);
+    expect(models[0]).toMatchObject({
+      capabilities: ['image-generation'],
+      endpointTypes: [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT],
+      inputModalities: ['text', 'image'],
+      outputModalities: ['image'],
+    });
+    expect(models[1]).toMatchObject({
+      capabilities: ['image-generation'],
+      inputModalities: ['text'],
+      outputModalities: ['image'],
+    });
+    expect(models[2]?.capabilities).toEqual([]);
+  });
+
   it('passes cancellation to the shared token exchange', async () => {
     const controller = new AbortController();
     const cancelled = Object.assign(new Error('cancelled'), { name: 'AbortError' });
