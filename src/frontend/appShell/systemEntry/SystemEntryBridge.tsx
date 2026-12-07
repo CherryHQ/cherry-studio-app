@@ -55,10 +55,8 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   const [pendingShare, setPendingShare] = useState<PendingSystemShare>();
   const [reclaimPaused, setReclaimPaused] = useState(false);
   // The phase prevents same-pass deliveries and double taps before React commits state.
-  const phase = useRef<'idle' | 'choosing' | 'leaving'>('idle');
+  const phase = useRef<'idle' | 'choosing' | 'accepting' | 'cancelling'>('idle');
   const activeShareIdRef = useRef<string | undefined>(undefined);
-  const settledIdRef = useRef<string | undefined>(undefined);
-  const mountedRef = useRef(true);
   const hasEnteredDestination = useRef(false);
   const isDestination = pathname === '/share-destination';
   const isDestinationRef = useRef(isDestination);
@@ -68,9 +66,8 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
   }, [isDestination]);
 
   useEffect(() => {
-    mountedRef.current = true;
     return () => {
-      mountedRef.current = false;
+      activeShareIdRef.current = undefined;
     };
   }, []);
 
@@ -91,17 +88,15 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     if (isDestination) {
       hasEnteredDestination.current = true;
     } else if (hasEnteredDestination.current && accountReady) {
+      const shouldDiscard = phase.current !== 'accepting';
       hasEnteredDestination.current = false;
       phase.current = 'idle';
       if (activeShareIdRef.current === pendingShare?.id) {
         activeShareIdRef.current = undefined;
       }
       setPendingShare(undefined);
-      if (pendingShare && settledIdRef.current !== pendingShare.id) {
-        settledIdRef.current = pendingShare.id;
+      if (pendingShare && shouldDiscard) {
         void module.discard(pendingShare.id).catch(() => {});
-      } else {
-        settledIdRef.current = undefined;
       }
     }
   }, [accountReady, isDestination, module, pendingShare]);
@@ -110,7 +105,6 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     if (!accountReady || !navigation?.key || phase.current !== 'idle' || isDestination)
       return false;
     phase.current = 'choosing';
-    settledIdRef.current = undefined;
     activeShareIdRef.current = share.id;
     setReclaimPaused(false);
     setPendingShare(share);
@@ -122,16 +116,11 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
     (destination: ShareDestination) => {
       if (!pendingShare || phase.current !== 'choosing') return;
       const targetShareId = pendingShare.id;
-      phase.current = 'leaving';
-      settledIdRef.current = targetShareId;
+      phase.current = 'accepting';
       void (async () => {
         try {
           const action = await module.accept(targetShareId);
-          if (
-            !mountedRef.current ||
-            activeShareIdRef.current !== targetShareId ||
-            !isDestinationRef.current
-          ) {
+          if (activeShareIdRef.current !== targetShareId || !isDestinationRef.current) {
             return;
           }
           const composerHandoff = createChatComposerHandoff({
@@ -140,13 +129,12 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
           });
           router.dismissTo(chatHref({ ...destination, composerHandoff }));
         } catch {
-          if (!mountedRef.current || activeShareIdRef.current !== targetShareId) {
+          if (activeShareIdRef.current !== targetShareId) {
             return;
           }
           activeShareIdRef.current = undefined;
           hasEnteredDestination.current = false;
           phase.current = 'idle';
-          settledIdRef.current = undefined;
           setReclaimPaused(true);
           setPendingShare(undefined);
           toast.show({ label: t('systemEntry.failed'), variant: 'danger' });
@@ -162,7 +150,7 @@ export function SystemEntryBridge({ children }: PropsWithChildren) {
 
   const cancel = useCallback(() => {
     if (phase.current !== 'choosing') return;
-    phase.current = 'leaving';
+    phase.current = 'cancelling';
     if (router.canGoBack()) router.back();
     else router.replace('/');
   }, [router]);
