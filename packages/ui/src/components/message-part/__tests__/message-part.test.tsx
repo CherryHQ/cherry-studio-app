@@ -442,7 +442,7 @@ describe('MessagePart', () => {
     expect(statusTextNode!.findByType(DynamicElapsed)).toBeDefined();
   });
 
-  it('preserves reading an open run when it first enters the completed process', () => {
+  it('opens an uncontrolled completed process by default and lets the reader toggle it', () => {
     act(() => {
       renderer = create(
         <MessagePart.Process
@@ -457,6 +457,47 @@ describe('MessagePart', () => {
     });
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
     act(() => renderer!.root.findByProps({ testID: 'process-trigger' }).props.onPress());
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
+    act(() => renderer!.root.findByProps({ testID: 'process-trigger' }).props.onPress());
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
+  });
+
+  it('requests controlled process changes and waits for the parent to update expanded', () => {
+    const onDisclosureToggle = jest.fn();
+    const onExpandedChange = jest.fn();
+    const renderProcess = (expanded: boolean) => (
+      <MessagePart.Process
+        defaultExpanded
+        expanded={expanded}
+        onDisclosureToggle={onDisclosureToggle}
+        onExpandedChange={onExpandedChange}
+        state="complete"
+        testID="process"
+        title="Thinking process"
+      >
+        <Text>Tool history</Text>
+      </MessagePart.Process>
+    );
+
+    act(() => {
+      renderer = create(renderProcess(false));
+    });
+    const trigger = findPressableByTestId(renderer!, 'process-trigger');
+    expect(trigger.props.accessibilityState.expanded).toBe(false);
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
+    act(() => trigger.props.onPress());
+    expect(onDisclosureToggle).toHaveBeenCalledTimes(1);
+    expect(onExpandedChange).toHaveBeenNthCalledWith(1, true);
+    expect(trigger.props.accessibilityState.expanded).toBe(false);
+
+    act(() => renderer!.update(renderProcess(true)));
+    expect(trigger.props.accessibilityState.expanded).toBe(true);
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
+    act(() => trigger.props.onPress());
+    expect(onDisclosureToggle).toHaveBeenCalledTimes(2);
+    expect(onExpandedChange).toHaveBeenNthCalledWith(2, false);
+    expect(trigger.props.accessibilityState.expanded).toBe(true);
+    act(() => renderer!.update(renderProcess(false)));
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
   });
 

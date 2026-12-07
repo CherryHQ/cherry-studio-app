@@ -2,6 +2,7 @@ import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { ShimmerText } from '../shimmer-text';
 
@@ -33,7 +34,7 @@ jest.mock('expo-linear-gradient', () => {
 });
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: (className: string) => ({ color: `resolved:${className}` }),
+  useResolveClassNames: jest.fn((className: string) => ({ color: `resolved:${className}` })),
 }));
 
 jest.mock('heroui-native/utils', () => ({
@@ -86,6 +87,7 @@ describe('ShimmerText', () => {
     mockCancelAnimation.mockClear();
     mockWithRepeat.mockClear();
     mockWithTiming.mockClear();
+    jest.mocked(useResolveClassNames).mockClear();
   });
 
   afterEach(() => {
@@ -134,7 +136,11 @@ describe('ShimmerText', () => {
       numberOfLines: 1,
     });
     expect(gradient.props).toMatchObject({
-      colors: ['transparent', 'resolved:text-foreground', 'transparent'],
+      colors: [
+        'resolved:text-foreground/0',
+        'resolved:text-foreground',
+        'resolved:text-foreground/0',
+      ],
       locations: [0, 0.5, 1],
     });
     expect(mockWithTiming).toHaveBeenCalledWith(100, {
@@ -142,6 +148,10 @@ describe('ShimmerText', () => {
       easing: 'linear',
     });
     expect(mockWithRepeat).toHaveBeenCalledWith(100, -1, false);
+
+    act(() => renderer!.update(<ShimmerText active={false}>Generating image</ShimmerText>));
+    expect(renderer!.root.findAllByType(LinearGradient)).toHaveLength(0);
+    expect(mockCancelAnimation).toHaveBeenCalledTimes(1);
   });
 
   it.each([
@@ -159,8 +169,10 @@ describe('ShimmerText', () => {
     });
 
     expect(renderer!.root.findAllByType(MaskedView)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(LinearGradient)).toHaveLength(0);
     expect(baseText.props.className).toBe('text-foreground');
+    expect(useResolveClassNames).not.toHaveBeenCalled();
     expect(mockWithTiming).not.toHaveBeenCalled();
-    expect(mockCancelAnimation).toHaveBeenCalled();
+    expect(mockCancelAnimation).not.toHaveBeenCalled();
   });
 });

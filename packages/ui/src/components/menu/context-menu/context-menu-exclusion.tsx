@@ -6,17 +6,31 @@ type ExcludeTouch = (event: GestureResponderEvent) => void;
 export const ContextMenuExclusionContext = createContext<ExcludeTouch | null>(null);
 
 /** A child-owned interaction region inside a context menu. */
-export function ContextMenuExclusion({ onTouchStart, ...props }: ViewProps) {
+export function ContextMenuExclusion({ children, onTouchStart, ...props }: ViewProps) {
   const excludeTouch = use(ContextMenuExclusionContext);
+
+  if (!excludeTouch) {
+    if (onTouchStart === undefined && !Object.values(props).some((value) => value !== undefined)) {
+      return <>{children}</>;
+    }
+
+    return (
+      <View {...props} onTouchStart={onTouchStart}>
+        {children}
+      </View>
+    );
+  }
 
   return (
     <View
       {...props}
       onTouchStart={(event) => {
-        excludeTouch?.(event);
+        excludeTouch(event);
         onTouchStart?.(event);
       }}
-    />
+    >
+      {children}
+    </View>
   );
 }
 

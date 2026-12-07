@@ -1,5 +1,4 @@
 import { View } from 'react-native';
-import { callback } from 'react-native-nitro-modules';
 
 import type { ContextMenuProps } from '../menu.types';
 import { NativeCherryMenuView, useNativeMenu } from '../use-native-menu';
@@ -24,7 +23,7 @@ function ContextMenuRoot({ children, items }: ContextMenuProps) {
       <View collapsable={false} onTouchStart={touch.onTouchStart}>
         <NativeCherryMenuView
           items={touch.isTouchExcluded ? EMPTY_NATIVE_ITEMS : nativeItems}
-          onAction={callback(onAction)}
+          onAction={onAction}
           trigger="longPress"
         >
           {children}

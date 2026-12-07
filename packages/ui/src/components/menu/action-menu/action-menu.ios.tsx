@@ -1,6 +1,5 @@
 import type { ReactElement } from 'react';
 import type { ViewProps } from 'react-native';
-import { callback } from 'react-native-nitro-modules';
 
 import type { ActionMenuProps } from '../menu.types';
 import { NativeCherryMenuView, useNativeMenu } from '../use-native-menu';
@@ -23,7 +22,7 @@ export function ActionMenu({ children, items }: ActionMenuProps) {
   }
 
   return (
-    <NativeCherryMenuView items={nativeItems} onAction={callback(onAction)} trigger="tap">
+    <NativeCherryMenuView items={nativeItems} onAction={onAction} trigger="tap">
       {children}
     </NativeCherryMenuView>
   );
