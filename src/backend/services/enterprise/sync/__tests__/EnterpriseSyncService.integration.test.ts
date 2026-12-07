@@ -1,6 +1,8 @@
 import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
+import { strToU8, zipSync } from 'fflate';
+
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import {
   agentGlobalSkillTable,
@@ -16,6 +18,7 @@ import { PreferenceService } from '@/backend/data/PreferenceService';
 import { createTestDb, type TestDb } from '@/backend/data/services/__tests__/_testDb';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { HttpError } from '@/backend/services/http';
+import type { SkillPackageFiles } from '@/backend/services/skill';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 
 import { EnterpriseSyncService } from '../EnterpriseSyncService';
@@ -26,7 +29,7 @@ const mockApi = {
   downloadLibraryItem: jest.fn(),
 };
 const mockSkillStorage = {
-  stage: jest.fn(async () => 'staging'),
+  stage: jest.fn(async (_files: SkillPackageFiles) => 'staging'),
   publish: jest.fn(async () => {}),
   discardStaging: jest.fn(),
 };
@@ -36,12 +39,11 @@ jest.mock('../../enterpriseApi', () => ({ createEnterpriseApi: () => mockApi }))
 // Package validation has its own byte-level suites; this suite owns publication and its lifetime.
 jest.mock('@/backend/services/skill', () => ({
   skillStorage: {
-    stage: () => mockSkillStorage.stage(),
+    stage: (files: SkillPackageFiles) => mockSkillStorage.stage(files),
     publish: () => mockSkillStorage.publish(),
     discardStaging: (handle: string) => mockSkillStorage.discardStaging(handle),
   },
-  SKILL_ARCHIVE_MAX_BYTES: 1024,
-  readSkillArchive: jest.fn(),
+  ...jest.requireActual('@/backend/services/skill/skillArchive'),
   deriveSkillProfile: () => ({ declaredTools: [] }),
   validateSkillPackage: () => ({
     ok: true,
@@ -292,6 +294,32 @@ describe('EnterpriseSyncService persistence and lifetime', () => {
     ]);
     await service.sync();
     expect(mockApi.downloadLibraryItem).toHaveBeenCalledTimes(1);
+  });
+
+  it('installs an enterprise ZIP with a highly compressible 2 MiB attachment', async () => {
+    jest.useRealTimers();
+    const attachment = new Uint8Array(2 * 1024 * 1024);
+    const archive = zipSync({
+      'research/SKILL.md': strToU8('---\nname: research\ndescription: Research\n---\nRead.'),
+      'research/reference.bin': attachment,
+    });
+    mockApi.getConfiguration.mockResolvedValue({ ...configuration, agents: [{ id: 1 }] });
+    mockApi.downloadLibraryItem.mockResolvedValue({
+      data: archive.buffer,
+      contentType: 'application/zip',
+    });
+    await service.sync();
+
+    expect(mockApi.downloadLibraryItem).toHaveBeenCalledWith(
+      7,
+      32 * 1024 * 1024,
+      expect.anything(),
+    );
+    const files = mockSkillStorage.stage.mock.calls[0]?.[0];
+    expect(Buffer.compare(files!.get('reference.bin')!, attachment)).toBe(0);
+    expect(await db.database.select().from(agentGlobalSkillTable)).toMatchObject([
+      { managedRemoteId: '7' },
+    ]);
   });
 
   it('skips a Skill package the role may not download without refusing the session', async () => {

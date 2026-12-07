@@ -30,14 +30,6 @@ jest.mock('@cherrystudio/app-icons/icons/arrow-down', () => {
   };
 });
 
-jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({
-    backgroundColor: 'rgba(120, 120, 120, 0.24)',
-    borderColor: 'rgba(160, 160, 160, 0.3)',
-    borderWidth: 1,
-  }),
-}));
-
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
 
@@ -93,10 +85,7 @@ describe('ScrollToBottomButton', () => {
       className: 'border border-border bg-card',
       cornerRadius: 18,
       interactive: true,
-      style: [
-        { alignItems: 'center', height: 36, justifyContent: 'center', width: 36 },
-        { borderColor: 'rgba(160, 160, 160, 0.3)', borderWidth: 1 },
-      ],
+      style: { alignItems: 'center', height: 36, justifyContent: 'center', width: 36 },
     });
     expect(renderer!.root.findByType('SurfaceFrame').props.tintColor).toBeUndefined();
 

@@ -9,10 +9,11 @@ import java.util.UUID
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Explicitly accepted shares may survive a process restart. */
+/** Staged shares may survive a process restart. */
 internal object SystemEntryStore {
   private val lock = Any()
-  private val claimed = mutableSetOf<String>()
+  // A share is reserved while the receiver is launching Cherry or a consumer is importing it.
+  private val reserved = mutableSetOf<String>()
   private val listeners = mutableSetOf<() -> Unit>()
   private const val TTL_MS = 24 * 60 * 60 * 1000L
   private const val MAX_FILE_BYTES = 25 * 1024 * 1024L
@@ -61,8 +62,10 @@ internal object SystemEntryStore {
       if (isCancelled()) throw InterruptedException()
       val value = JSONObject().put("version", 1).put("id", id).put("createdAt", System.currentTimeMillis())
         .put("kind", "share.receive").put("text", text).put("files", files)
-      synchronized(lock) { write(File(directory, "entry.json"), value) }
-      notifyPending()
+      synchronized(lock) {
+        write(File(directory, "entry.json"), value)
+        reserved.add(id)
+      }
       return id
     } catch (error: Exception) {
       directory.deleteRecursively()
@@ -70,22 +73,30 @@ internal object SystemEntryStore {
     }
   }
 
+  fun publishShare(id: String) {
+    val observers = synchronized(lock) {
+      reserved.remove(id)
+      listeners.toList()
+    }
+    observers.forEach { it() }
+  }
+
   fun claimNext(context: Context): Map<String, Any?>? = synchronized(lock) {
     cleanExpired(context)
     val queued = entries(context).listFiles()?.filter { it.isDirectory }?.sortedBy { it.lastModified() }
       ?.firstNotNullOfOrNull { directory ->
-        if (claimed.contains(directory.name)) null else readEntry(directory)
+        if (reserved.contains(directory.name)) null else readEntry(directory)
       }
     if (queued == null) return@synchronized null
-    claimed.add(queued.getString("id"))
+    reserved.add(queued.getString("id"))
     queued.toMap()
   }
 
-  fun release(id: String) = synchronized(lock) { claimed.remove(id); Unit }
+  fun release(id: String) = synchronized(lock) { reserved.remove(id); Unit }
 
   fun complete(context: Context, id: String) = synchronized(lock) {
     requireIdentifier(id)
-    claimed.remove(id)
+    reserved.remove(id)
     File(entries(context), id).deleteRecursively()
     Unit
   }
@@ -121,7 +132,7 @@ internal object SystemEntryStore {
   private fun cleanExpired(context: Context) {
     val now = System.currentTimeMillis()
     entries(context).listFiles()?.forEach { directory ->
-      if (directory.isDirectory && !claimed.contains(directory.name)) {
+      if (directory.isDirectory && !reserved.contains(directory.name)) {
         val createdAt = readEntry(directory)?.optLong("createdAt") ?: directory.lastModified()
         if (createdAt <= 0 || now - createdAt > TTL_MS || createdAt > now + 60_000) directory.deleteRecursively()
       }
@@ -136,8 +147,6 @@ internal object SystemEntryStore {
     try { output.write(value.toString().toByteArray(Charsets.UTF_8)); atomic.finishWrite(output) }
     catch (error: Exception) { atomic.failWrite(output); throw error }
   }
-
-  private fun notifyPending() { synchronized(lock) { listeners.toList() }.forEach { it() } }
 }
 
 internal fun JSONObject.toMap(): Map<String, Any?> = keys().asSequence().associateWith { key ->

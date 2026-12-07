@@ -25,16 +25,16 @@ import type {
 } from './remoteContracts';
 
 export function remoteConversationFailure(error: unknown): ConversationFailure {
-  const failure = classifyRemoteFailure(error);
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
     const message =
       'detail' in error && typeof error.detail === 'string' ? error.detail : undefined;
-    if (message) return { ...failure, detail: { code: error.code, message } };
+    if (message)
+      return { ...classifyRemoteFailure(error, message), detail: { code: error.code, message } };
   }
-  return failure;
+  return classifyRemoteFailure(error);
 }
 
-function classifyRemoteFailure(error: unknown): ConversationFailure {
+function classifyRemoteFailure(error: unknown, message?: string): ConversationFailure {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
     case 'INVALID_ATTACHMENT':
@@ -43,6 +43,8 @@ function classifyRemoteFailure(error: unknown): ConversationFailure {
     case 'UPLOAD_CANCELLED':
       return { code: 'cancelled', retry: 'none' };
     case 'TARGET_UNAVAILABLE':
+      if (message && /^Agent\b.+\bhas no model configured\.?$/i.test(message))
+        return { code: 'agent-model-required', retry: 'revise-input' };
       return { code: 'target-unavailable', retry: 'revise-input' };
     case 'MODEL_UNAVAILABLE':
       return { code: 'model-unavailable', retry: 'revise-input' };

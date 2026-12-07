@@ -77,6 +77,7 @@ export function useManagedComposerAttachments(
                 ...(!workspaceSessionId && workspaceFolderId
                   ? { folderId: workspaceFolderId }
                   : {}),
+                ...('crop' in source && source.crop ? { crop: source.crop } : {}),
                 mediaType: source.mediaType,
                 name: source.name,
                 uri: source.uri,

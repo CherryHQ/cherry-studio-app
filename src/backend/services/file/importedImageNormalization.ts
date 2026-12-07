@@ -1,6 +1,7 @@
 import { File } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
+import type { ImageEditInput } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { imageMediaTypeFromExtension, isImageFileExtension } from '@/shared/utils/imageFileTypes';
 
@@ -12,7 +13,7 @@ const logger = loggerService.withContext('importedImageNormalization');
  */
 export const IMPORTED_IMAGE_MAX_BYTES = 2_330_168;
 /** Vision models downscale beyond roughly this edge, so larger pixels only cost upload time. */
-const MAX_DIMENSION = 2048;
+export const IMPORTED_IMAGE_MAX_DIMENSION = 2048;
 const MAX_ATTEMPTS = 5;
 
 // PNG ignores encoder quality, so an oversized PNG can only shrink as a JPEG.
@@ -35,6 +36,12 @@ export type NormalizedImportedImage = {
 // Even bounded images retain pixels during encoding; a multi-photo pick must not hold several at once.
 let queue: Promise<unknown> = Promise.resolve();
 
+function enqueueImageWork<T>(work: () => Promise<T>): Promise<T> {
+  const run = queue.then(work);
+  queue = run.catch(() => undefined);
+  return run;
+}
+
 /**
  * Bounds an imported still image to what a model request can carry, once, before it becomes a
  * managed file. Returns undefined when the source already fits or cannot be re-encoded; import
@@ -45,9 +52,18 @@ export function normalizeImportedImage(input: {
   name?: string;
   uri: string;
 }): Promise<NormalizedImportedImage | undefined> {
-  const run = queue.then(() => normalize(input));
-  queue = run.catch(() => undefined);
-  return run;
+  return enqueueImageWork(() => normalize(input));
+}
+
+/**
+ * Decodes a camera photo within memory-safe bounds, applies the normalized crop rectangle,
+ * and encodes a single bounded JPEG ready for managed storage.
+ */
+export function cropImportedImage(
+  uri: string,
+  crop: ImageEditInput['crop'],
+): Promise<{ uri: string; release(): void }> {
+  return enqueueImageWork(() => cropAndEncode(uri, crop));
 }
 
 /** Above this size, an image embedded in a document is re-encoded; most photos land well below it. */
@@ -63,9 +79,7 @@ export function prepareEmbeddedImage(input: {
   name: string;
   uri: string;
 }): Promise<NormalizedImportedImage | undefined> {
-  const run = queue.then(() => prepareEmbedded(input));
-  queue = run.catch(() => undefined);
-  return run;
+  return enqueueImageWork(() => prepareEmbedded(input));
 }
 
 async function prepareEmbedded(input: {
@@ -134,62 +148,134 @@ async function normalize(input: {
   }
 }
 
-async function encodeWithinLimit(
+type ManipulatedSourceImage = Awaited<
+  ReturnType<ReturnType<typeof ImageManipulator.manipulate>['renderAsync']>
+>;
+type CropRect = { originX: number; originY: number; width: number; height: number };
+
+async function cropAndEncode(
   uri: string,
-  format: SaveFormat,
-  maxBytes: number,
-): Promise<string | undefined> {
+  crop: ImageEditInput['crop'],
+): Promise<{ uri: string; release(): void }> {
+  const decodeMaxDimension = Math.min(
+    IMPORTED_IMAGE_MAX_DIMENSION * 2,
+    Math.max(
+      IMPORTED_IMAGE_MAX_DIMENSION,
+      Math.ceil(IMPORTED_IMAGE_MAX_DIMENSION / Math.min(crop.width, crop.height)),
+    ),
+  );
   const sourceContext = ImageManipulator.manipulate(uri, {
-    maxHeight: MAX_DIMENSION,
-    maxWidth: MAX_DIMENSION,
+    maxHeight: decodeMaxDimension,
+    maxWidth: decodeMaxDimension,
   });
-  let sourceImage: Awaited<ReturnType<typeof sourceContext.renderAsync>> | undefined;
+  let sourceImage: ManipulatedSourceImage | undefined;
   try {
     sourceImage = await sourceContext.renderAsync();
     const { width, height } = sourceImage;
     if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-      return undefined;
+      throw new Error('Cannot decode image for cropping.');
     }
-    let scale = Math.min(1, MAX_DIMENSION / Math.max(width, height));
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-      // Reuse the bounded source pixels, never an already lossy derivative.
-      const context = ImageManipulator.manipulate(sourceImage);
-      let rendered: Awaited<ReturnType<typeof context.renderAsync>> | undefined;
-      let encoded: File | undefined;
-      let isAccepted = false;
-      try {
-        context.resize({
-          height: Math.max(1, Math.round(height * scale)),
-          width: Math.max(1, Math.round(width * scale)),
-        });
-        rendered = await context.renderAsync();
-        const saved = await rendered.saveAsync({
-          compress: Math.max(0.6, 0.85 - attempt * 0.05),
-          format,
-        });
-        encoded = new File(saved.uri);
-        const size = encoded.size;
-        if (!Number.isSafeInteger(size) || size <= 0) return undefined;
-        if (size <= maxBytes) {
-          isAccepted = true;
-          return encoded.uri;
-        }
-        scale *= Math.min(0.8, Math.sqrt(maxBytes / size) * 0.9);
-      } finally {
-        rendered?.release();
-        context.release();
-        if (!isAccepted && encoded?.exists) encoded.delete();
-      }
+    const originX = Math.max(0, Math.min(width - 1, Math.round(crop.x * width)));
+    const originY = Math.max(0, Math.min(height - 1, Math.round(crop.y * height)));
+    const right = Math.min(width, Math.max(originX + 1, Math.round((crop.x + crop.width) * width)));
+    const bottom = Math.min(
+      height,
+      Math.max(originY + 1, Math.round((crop.y + crop.height) * height)),
+    );
+    const encodedUri = await encodeSourceWithinLimit(
+      sourceImage,
+      SaveFormat.JPEG,
+      IMPORTED_IMAGE_MAX_BYTES,
+      { originX, originY, width: right - originX, height: bottom - originY },
+    );
+    if (!encodedUri) {
+      throw new Error('Cannot render cropped image.');
     }
-    return undefined;
+    return {
+      uri: encodedUri,
+      release() {
+        const file = new File(encodedUri);
+        if (file.exists) file.delete();
+      },
+    };
   } finally {
     sourceImage?.release();
     sourceContext.release();
   }
 }
 
+async function encodeWithinLimit(
+  uri: string,
+  format: SaveFormat,
+  maxBytes: number,
+): Promise<string | undefined> {
+  const sourceContext = ImageManipulator.manipulate(uri, {
+    maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
+    maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
+  });
+  let sourceImage: ManipulatedSourceImage | undefined;
+  try {
+    sourceImage = await sourceContext.renderAsync();
+    return await encodeSourceWithinLimit(sourceImage, format, maxBytes);
+  } finally {
+    sourceImage?.release();
+    sourceContext.release();
+  }
+}
+
+async function encodeSourceWithinLimit(
+  sourceImage: ManipulatedSourceImage,
+  format: SaveFormat,
+  maxBytes: number,
+  cropRect?: CropRect,
+): Promise<string | undefined> {
+  const { width, height } = sourceImage;
+  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
+    return undefined;
+  }
+  const targetWidth = cropRect?.width ?? width;
+  const targetHeight = cropRect?.height ?? height;
+  let scale = Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
+  for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    // Reuse the bounded source pixels, never an already lossy derivative.
+    const context = ImageManipulator.manipulate(sourceImage);
+    let rendered: Awaited<ReturnType<typeof context.renderAsync>> | undefined;
+    let encoded: File | undefined;
+    let isAccepted = false;
+    try {
+      if (cropRect) {
+        context.crop(cropRect);
+      }
+      if (!cropRect || scale < 1) {
+        context.resize({
+          height: Math.max(1, Math.round(targetHeight * scale)),
+          width: Math.max(1, Math.round(targetWidth * scale)),
+        });
+      }
+      rendered = await context.renderAsync();
+      const saved = await rendered.saveAsync({
+        compress: Math.max(0.6, 0.85 - attempt * 0.05),
+        format,
+      });
+      encoded = new File(saved.uri);
+      const size = encoded.size;
+      if (!Number.isSafeInteger(size) || size <= 0) return undefined;
+      if (size <= maxBytes) {
+        isAccepted = true;
+        return encoded.uri;
+      }
+      scale *= Math.min(0.8, Math.sqrt(maxBytes / size) * 0.9);
+    } finally {
+      rendered?.release();
+      context.release();
+      if (!isAccepted && encoded?.exists) encoded.delete();
+    }
+  }
+  return undefined;
+}
+
 /** The stored name must agree with the encoded bytes, or the on-disk suffix lies about them. */
-function withExtension(name: string, extension: string): string {
+export function withExtension(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
   // A bare name borrows its suffix from the encoded file during filename projection.
   if (dot <= 0) return name;

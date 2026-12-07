@@ -41,6 +41,13 @@ describe('Surface', () => {
     ],
     ['rounded', 'default', 'bg-card rounded-2xl', 16, 'resolved:bg-card'],
     ['pill', 'chrome', 'bg-card/95 border border-border rounded-full', 9999, undefined],
+    [
+      'card',
+      'popover',
+      'border border-border-subtle bg-popover shadow-md rounded-3xl',
+      24,
+      undefined,
+    ],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
     (shape, tone, className, cornerRadius, tintColor) => {
@@ -62,6 +69,23 @@ describe('Surface', () => {
       expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
     },
   );
+
+  it('forwards optional className and style to SurfaceFrame', () => {
+    act(() => {
+      renderer = create(
+        <Surface className="h-11 w-9" shape="rounded" style={{ opacity: 0.9 }} tone="popover">
+          <View testID="content" />
+        </Surface>,
+      );
+    });
+
+    expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
+      className: 'border border-border-subtle bg-popover shadow-md rounded-2xl h-11 w-9',
+      cornerRadius: 16,
+      style: { opacity: 0.9 },
+      tintColor: undefined,
+    });
+  });
 
   it('defaults to the rounded card surface', () => {
     act(() => {

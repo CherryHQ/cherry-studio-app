@@ -8,7 +8,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
@@ -317,7 +316,7 @@ function FilePickerFileRow({
         importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
       >
-        {item.uri && isComposerImageMediaType(item.entry.mediaType) && !item.previewUri ? (
+        {item.isPreviewLoading ? (
           <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
         ) : (
           <LoadedFileEntryPreview

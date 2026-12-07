@@ -1,4 +1,5 @@
 import {
+  cropImportedImage,
   discardNormalizedImage,
   IMPORTED_IMAGE_MAX_BYTES,
   normalizeImportedImage,
@@ -49,10 +50,10 @@ const { ImageManipulator } = jest.requireMock<{
 const SOURCE = 'file:///picker/IMG_0001.png';
 const MIB = 1024 * 1024;
 
-function renderer(sizes: number[]) {
-  const source = { width: 4000, height: 3000, release: jest.fn() };
+function renderer(sizes: number[], dimensions = { width: 4000, height: 3000 }) {
+  const source = { ...dimensions, release: jest.fn() };
   const sourceContext = { renderAsync: async () => source, release: jest.fn() };
-  const contexts: { resize: jest.Mock; release: jest.Mock }[] = [];
+  const contexts: { crop: jest.Mock; resize: jest.Mock; release: jest.Mock }[] = [];
   const outputs: { saveAsync: jest.Mock; release: jest.Mock }[] = [];
   ImageManipulator.manipulate
     .mockImplementation(() => {
@@ -65,7 +66,12 @@ function renderer(sizes: number[]) {
           return { uri };
         }),
       };
-      const context = { resize: jest.fn(), release: jest.fn(), renderAsync: async () => output };
+      const context = {
+        crop: jest.fn(),
+        resize: jest.fn(),
+        release: jest.fn(),
+        renderAsync: async () => output,
+      };
       contexts.push(context);
       outputs.push(output);
       return context;
@@ -178,5 +184,71 @@ test('discards the temporary encoded file', async () => {
   renderer([700_000]);
   const normalized = await normalizeImportedImage({ mediaType: 'image/jpeg', uri: SOURCE });
   discardNormalizedImage(normalized!);
+  expect([...testState.files.keys()]).toEqual([SOURCE]);
+});
+
+test('cropImportedImage bounds decode resolution, crops pixels, and releases temp file', async () => {
+  const native = renderer([500_000], { width: 2048, height: 1536 });
+  const cropped = await cropImportedImage(SOURCE, { x: 0, y: 0, width: 1, height: 1 });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
+    maxWidth: 2048,
+    maxHeight: 2048,
+  });
+  expect(native.contexts[0]?.crop).toHaveBeenCalledWith({
+    originX: 0,
+    originY: 0,
+    width: 2048,
+    height: 1536,
+  });
+  expect(native.contexts[0]?.resize).not.toHaveBeenCalled();
+  expect(cropped.uri).toBe('file:///cache/encoded-0.jpg');
+  cropped.release();
+  expect([...testState.files.keys()]).toEqual([SOURCE]);
+});
+
+test('cropImportedImage preserves resolution for wide 1:1 crops, caps at 4096, and resizes > 2048px', async () => {
+  const native = renderer([500_000], { width: 4096, height: 3072 });
+  await cropImportedImage(SOURCE, { x: 0.125, y: 0.25, width: 0.75, height: 0.75 });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
+    maxWidth: 2731,
+    maxHeight: 2731,
+  });
+  expect(native.contexts[0]?.crop).toHaveBeenCalledWith({
+    originX: 512,
+    originY: 768,
+    width: 3072,
+    height: 2304,
+  });
+  expect(native.contexts[0]?.resize).toHaveBeenCalledWith({ width: 2048, height: 1536 });
+
+  jest.clearAllMocks();
+  renderer([500_000], { width: 3641, height: 2048 });
+  await cropImportedImage(SOURCE, { x: 0.21875, y: 0, width: 0.5625, height: 1 });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
+    maxWidth: 3641,
+    maxHeight: 3641,
+  });
+
+  jest.clearAllMocks();
+  renderer([500_000], { width: 4096, height: 3072 });
+  await cropImportedImage(SOURCE, { x: 0.25, y: 0.25, width: 0.1, height: 0.1 });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, SOURCE, {
+    maxWidth: 4096,
+    maxHeight: 4096,
+  });
+});
+
+test('cropImportedImage throws when decoding returns invalid dimensions or render misses', async () => {
+  const invalid = renderer([500_000], { width: 0, height: 100 });
+  await expect(cropImportedImage(SOURCE, { x: 0, y: 0, width: 1, height: 1 })).rejects.toThrow(
+    'Cannot decode image for cropping.',
+  );
+  expect(invalid.source.release).toHaveBeenCalledTimes(1);
+  expect(invalid.sourceContext.release).toHaveBeenCalledTimes(1);
+
+  renderer([3 * MIB], { width: 2048, height: 1536 });
+  await expect(cropImportedImage(SOURCE, { x: 0, y: 0, width: 1, height: 1 })).rejects.toThrow(
+    'Cannot render cropped image.',
+  );
   expect([...testState.files.keys()]).toEqual([SOURCE]);
 });

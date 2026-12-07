@@ -10,6 +10,7 @@ import type {
   AgentRef,
   CatalogCursor,
   ConversationAction,
+  ConversationFailure,
   OperationOutcome,
   QueryScope,
   WorkspaceRef,
@@ -41,6 +42,11 @@ import {
 
 const isUndelivered = (start: RemoteStartOperation) =>
   (start.status === 'rejected' || start.status === 'interrupted') && !start.sessionId;
+
+const AGENT_MODEL_REQUIRED = {
+  code: 'agent-model-required',
+  retry: 'revise-input',
+} as const satisfies ConversationFailure;
 
 function modelParam(model?: RemoteModelSelection) {
   return model ? { model: { providerId: model.providerId, modelId: model.modelId } } : {};
@@ -266,6 +272,14 @@ export function createRemoteConversationSource(
         let cachedPendingStart:
           | { id: string; value: ReturnType<typeof pendingSubmission> }
           | undefined;
+        const assertDraft = () => {
+          assertSource();
+          if (retired) throw new ConversationReadError({ code: 'retired', retry: 'none' });
+        };
+        const agentModelFailure = (model?: RemoteModelSelection, sessionId?: string) =>
+          !sessionId && input.agentConfiguration === 'unavailable' && !model
+            ? AGENT_MODEL_REQUIRED
+            : undefined;
         const submit = async (
           target: {
             agentId: string;
@@ -274,13 +288,22 @@ export function createRemoteConversationSource(
           },
           value: ConversationInput,
           replaceStartId?: string,
+          stagedSessionId?: string,
         ): Promise<OperationOutcome<Submission>> => {
           try {
-            assertSource();
-            if (retired) throw new ConversationReadError({ code: 'retired', retry: 'none' });
+            assertDraft();
             if (!target.workspace)
               throw new ConversationReadError({ code: 'invalid-input', retry: 'revise-input' });
             const preparedInput = remoteInput(value);
+            if (!replaceStartId) {
+              // A text-only start never reuses the attachment session.
+              const sessionId = preparedInput.attachments?.length ? stagedSessionId : undefined;
+              const failure = agentModelFailure(target.model, sessionId);
+              if (failure) {
+                for (const listener of catalogListeners) listener('agents');
+                return { state: 'rejected', failure };
+              }
+            }
             pending = true;
             state.set(snapshot());
             return outcome(
@@ -322,6 +345,11 @@ export function createRemoteConversationSource(
           };
           const unsupportedModel =
             !!target.model && !staged?.sessionId && sourceState.sessionModelSelection === false;
+          const stagedSessionId = sourceState.preupload ? staged?.sessionId : undefined;
+          const modelFailure = agentModelFailure(target.model, stagedSessionId);
+          const modelAvailability = modelFailure
+            ? { state: 'disabled' as const, reason: modelFailure.code }
+            : { state: 'enabled' as const };
           const ready: ConversationAction<ConversationInput, Submission>['availability'] =
             availability.state === 'disabled'
               ? availability
@@ -330,16 +358,18 @@ export function createRemoteConversationSource(
                 : availability;
           const start: ConversationAction<ConversationInput, Submission> = {
             availability:
-              ready.state === 'enabled' && !target.workspace
-                ? { state: 'disabled', reason: 'workspace-required' }
-                : ready.state === 'enabled' && unsupportedModel
-                  ? {
-                      state: 'disabled',
-                      reason:
-                        staged && !staged.canReviseModel ? 'synchronizing' : 'model-unavailable',
-                    }
-                  : ready,
-            execute: (value) => submit(target, value),
+              ready.state === 'disabled'
+                ? ready
+                : !target.workspace
+                  ? { state: 'disabled', reason: 'workspace-required' }
+                  : unsupportedModel
+                    ? {
+                        state: 'disabled',
+                        reason:
+                          staged && !staged.canReviseModel ? 'synchronizing' : 'model-unavailable',
+                      }
+                    : modelAvailability,
+            execute: (value) => submit(target, value, undefined, stagedSessionId),
           };
           // A start that failed after its route left surfaces on the next draft instead of vanishing.
           const failed =
@@ -394,12 +424,16 @@ export function createRemoteConversationSource(
             cachedPendingStart = undefined;
           }
           const pendingStart = cachedPendingStart?.value;
-          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) =>
+          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) => {
+            assertDraft();
+            const failure = agentModelFailure(model, stagedSessionId);
+            if (failure) throw new ConversationReadError(failure);
             remote.stageAttachments!(
               attachmentKey,
               { agentId, workspace: target.workspace!, ...modelParam(model) },
               files,
             );
+          };
           const upload = sourceState.upload;
           return {
             inputPolicy: {
@@ -413,6 +447,7 @@ export function createRemoteConversationSource(
               sourceState.preupload &&
               remote.stageAttachments
                 ? {
+                    availability: modelAvailability,
                     draft: staged,
                     stage: (files) => stage(files, target.model),
                     ...(staged?.canReviseModel && {

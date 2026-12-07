@@ -149,24 +149,28 @@ function fixture(scope = 'scope', binding = 'binding') {
 }
 const address = { source: { kind: 'desktop' as const, connectionId: 'pc' }, sessionId: 's' };
 
-it('sends a follow-up to the verified task session once the desktop reports it idle', async () => {
+it('independently admits send and cancel when the desktop provides both targets', async () => {
   const test = fixture();
   const request = signal();
   const handle = await test.source.openTaskSession('task', address, request);
   expect(test.remote.tasks.readSession).toHaveBeenCalledWith('task', address.sessionId, request);
   const release = handle.activate();
   const input = { parts: [{ type: 'text' as const, text: 'Explain this result' }] };
+  const executions = [{ id: 'run', state: 'running' as const, cancelTarget: 'cancel-run' }];
   test.publish({
     ...test.snapshot,
-    executions: [{ id: 'run', state: 'running' }],
+    executions,
     sendTarget: undefined,
   });
   const busy = handle.state.getSnapshot().actions.send!;
   expect(busy.availability).toEqual({ state: 'disabled', reason: 'busy' });
+  expect(handle.state.getSnapshot().executions[0]?.cancel?.availability.state).toBe('enabled');
   await expect(busy.execute(input)).resolves.toMatchObject({ state: 'rejected' });
   expect(test.remote.send).not.toHaveBeenCalled();
-  test.publish({ ...test.snapshot, sendTarget: 'task-session-idle' });
-  const send = handle.state.getSnapshot().actions.send!;
+  test.publish({ ...test.snapshot, executions, sendTarget: 'task-session-idle' });
+  const ready = handle.state.getSnapshot();
+  const send = ready.actions.send!;
+  expect(ready.executions[0]?.cancel?.availability.state).toBe('enabled');
   expect(send.availability.state).toBe('enabled');
   await expect(send.execute(input)).resolves.toMatchObject({ state: 'pending' });
   expect(test.remote.send).toHaveBeenCalledWith(
@@ -665,7 +669,7 @@ it.each(['TARGET_UNAVAILABLE', 'MODEL_UNAVAILABLE'])(
     const workspace = (await source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
       .ref;
     const draft = await source.catalog.prepareDraft(
-      { agent, workspace, draftId: 'new-draft' as DraftId },
+      { agent, agentConfiguration: 'unavailable', workspace, draftId: 'new-draft' as DraftId },
       signal(),
     );
     const undelivered = draft.state.getSnapshot().undelivered!;
@@ -814,7 +818,7 @@ it('keeps a rejected send as the Session undelivered message with its explanatio
   handle.activate();
   test.publish();
   const failure = {
-    code: 'target-unavailable',
+    code: 'agent-model-required',
     detail: { code: 'TARGET_UNAVAILABLE', message: 'Agent has no model configured' },
   };
   expect(
@@ -1566,5 +1570,149 @@ it('does not cache incomplete history rows so partial content recovery updates i
   ).toBe(true);
   secondWindow.dispose();
   handle.dispose();
+  test.source.dispose();
+});
+
+test.each(['refresh', 'session model'] as const)(
+  'defers attachment staging and first send until an Agent model is available via %s',
+  async (recovery) => {
+    const test = fixture();
+    test.remote.stageAttachments = jest.fn();
+    test.setState({
+      status: 'ready',
+      attachments: true,
+      preupload: true,
+      sessionModelSelection: true,
+    });
+    jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
+      items: [{ id: 'empty', name: 'Agent', model: null }],
+    });
+    const { catalog } = test.source;
+    const [agent] = (await catalog.listAgents(undefined, signal())).items;
+    const [workspace] = (await catalog.listWorkspaces!(agent.ref, undefined, signal())).items;
+    const target = { agent: agent.ref, workspace: workspace.ref, draftId: 'no-model' as DraftId };
+    const file = {
+      fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+      name: 'image.png',
+      mediaType: 'image/png',
+    };
+    const input = {
+      parts: [
+        { type: 'text' as const, text: 'hello' },
+        {
+          type: 'file' as const,
+          fileEntryId: file.fileEntryId,
+          filename: file.name,
+          mediaType: file.mediaType,
+        },
+      ],
+    };
+    const draft = await catalog.prepareDraft(
+      { ...target, agentConfiguration: agent.configuration },
+      signal(),
+    );
+    const blocked = draft.state.getSnapshot();
+    expect(() => blocked.attachmentPreparation!.stage([file])).toThrow('agent-model-required');
+    expect(test.remote.stageAttachments).not.toHaveBeenCalled();
+    const required = { state: 'disabled', reason: 'agent-model-required' };
+    expect(blocked.attachmentPreparation!.availability).toEqual(required);
+    expect(blocked.start.availability).toEqual(required);
+    const changed = jest.fn();
+    const unsubscribe = catalog.subscribe!(changed);
+    await expect(blocked.start.execute(input)).resolves.toEqual({
+      state: 'rejected',
+      failure: { code: 'agent-model-required', retry: 'revise-input' },
+    });
+    expect(changed).toHaveBeenCalledWith('agents');
+    unsubscribe();
+    expect(test.remote.start).not.toHaveBeenCalled();
+    draft.dispose();
+
+    const model = { providerId: 'openai', modelId: 'gpt-5' };
+    let configuration = agent.configuration;
+    if (recovery === 'refresh') {
+      jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
+        items: [{ id: agent.id, name: agent.name, model: { ...model, name: 'GPT-5' } }],
+      });
+      const [refreshed] = (await catalog.listAgents(undefined, signal())).items;
+      expect(refreshed.ref).toBe(agent.ref);
+      configuration = refreshed.configuration;
+    }
+    const selection = recovery === 'session model' ? model : undefined;
+    const recovered = await catalog.prepareDraft(
+      { ...target, agentConfiguration: configuration, model: selection },
+      signal(),
+    );
+    const ready = recovered.state.getSnapshot();
+    expect(ready.attachmentPreparation!.availability).toEqual({ state: 'enabled' });
+    expect(ready.start.availability).toEqual({ state: 'enabled' });
+    ready.attachmentPreparation!.stage([file]);
+    const remoteTarget = {
+      agentId: agent.id,
+      workspace: { kind: 'registered', id: workspace.id },
+      ...(selection && { model: selection }),
+    };
+    expect(test.remote.stageAttachments).toHaveBeenCalledWith('draft:no-model', remoteTarget, [
+      file,
+    ]);
+    await expect(ready.start.execute(input)).resolves.toMatchObject({ state: 'pending' });
+    expect(test.remote.start).toHaveBeenCalledWith({
+      ...remoteTarget,
+      draftId: target.draftId,
+      text: 'hello',
+      attachments: [file],
+    });
+    test.source.dispose();
+  },
+);
+
+test('requires a model for a text-only start even when attachments have a precreated session', async () => {
+  const test = fixture();
+  test.remote.stageAttachments = jest.fn();
+  const { catalog } = test.source;
+  const [agent] = (await catalog.listAgents(undefined, signal())).items;
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  test.setState({
+    status: 'ready',
+    preupload: true,
+    attachments: true,
+    attachmentDrafts: [
+      {
+        key: 'draft:d',
+        id: 'selection',
+        sessionId: 'precreated',
+        draftTarget: { agentId: agent.id, workspace: { kind: 'registered', id: 'w' } },
+        items: [{ ...file, attachmentId: 'f', sent: 1, total: 1, state: 'ready' }],
+      },
+    ],
+  });
+  const draft = await catalog.prepareDraft(
+    { agent: agent.ref, agentConfiguration: 'unavailable', draftId: 'd' as DraftId },
+    signal(),
+  );
+  const { start } = draft.state.getSnapshot();
+  expect(start.availability.state).toBe('enabled');
+  await expect(start.execute({ parts: [{ type: 'text', text: 'hello' }] })).resolves.toMatchObject({
+    state: 'rejected',
+    failure: { code: 'agent-model-required' },
+  });
+  expect(test.remote.start).not.toHaveBeenCalled();
+  await expect(
+    start.execute({
+      parts: [
+        {
+          type: 'file',
+          fileEntryId: file.fileEntryId,
+          filename: file.name,
+          mediaType: file.mediaType,
+        },
+      ],
+    }),
+  ).resolves.toMatchObject({ state: 'pending' });
+  expect(test.remote.start).toHaveBeenCalledWith(expect.objectContaining({ attachments: [file] }));
   test.source.dispose();
 });

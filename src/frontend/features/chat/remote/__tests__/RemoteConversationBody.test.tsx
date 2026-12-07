@@ -6,6 +6,7 @@ import type {
 import type { OperationId, PendingRemoteSubmission } from '@/frontend/appShell/conversation/remote';
 
 import {
+  hasRemoteDraftAgentsError,
   isPendingRemoteSubmissionVisible,
   matchesRemoteWorkspace,
 } from '../RemoteConversationBody';
@@ -104,6 +105,15 @@ describe('matchesRemoteWorkspace', () => {
     expect(matchesRemoteWorkspace(repoA, repoA)).toBe(true);
     expect(matchesRemoteWorkspace(repoA, repoB)).toBe(false);
     expect(matchesRemoteWorkspace(repoA, undefined)).toBe(false);
+  });
+});
+
+describe('hasRemoteDraftAgentsError', () => {
+  it('only blocks draft rendering when agents query errors without a cached resolved agent', () => {
+    expect(hasRemoteDraftAgentsError(false, true, false)).toBe(true);
+    expect(hasRemoteDraftAgentsError(false, true, true)).toBe(false);
+    expect(hasRemoteDraftAgentsError(true, true, false)).toBe(false);
+    expect(hasRemoteDraftAgentsError(false, false, false)).toBe(false);
   });
 });
 

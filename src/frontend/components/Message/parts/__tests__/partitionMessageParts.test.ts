@@ -382,6 +382,48 @@ describe('partitionMessageParts', () => {
     expect(single.process).toHaveLength(1);
     expect(single.body).toHaveLength(0);
   });
+
+  test('keeps consecutive trailing answer text blocks in body instead of folding the earlier answer into process', () => {
+    const firstReport = text('Task 1 completed successfully.');
+    const followUpReport = text('Background build finished with 0 errors.');
+    const { body, process } = partitionMessageParts([
+      reasoning('checking'),
+      tool('bash'),
+      firstReport,
+      followUpReport,
+    ]);
+
+    expect(process.map(({ index }) => index)).toEqual([0, 1]);
+    expect(body.map(({ index, part }) => [index, part])).toEqual([
+      [2, firstReport],
+      [3, followUpReport],
+    ]);
+  });
+
+  test('keeps trailing answer text blocks separated by step-start or sources in body', () => {
+    const firstReport = text('Initial answer');
+    const stepStart: CherryMessagePart = { type: 'step-start' };
+    const citation: CherryMessagePart = {
+      sourceId: 'src-1',
+      title: 'Docs',
+      type: 'source-url',
+      url: 'https://cherry-ai.com',
+    };
+    const followUpReport = text('Build report');
+    const { body, process } = partitionMessageParts([
+      tool('bash'),
+      firstReport,
+      stepStart,
+      citation,
+      followUpReport,
+    ]);
+
+    expect(process.map(({ index }) => index)).toEqual([0]);
+    expect(body.map(({ index, part }) => [index, part])).toEqual([
+      [1, firstReport],
+      [4, followUpReport],
+    ]);
+  });
 });
 
 function reasoning(value: string): CherryMessagePart {

@@ -46,6 +46,7 @@ import { useBackendModule } from '@/frontend/data';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
+import { ChatTabBarMinimizeGuard } from '../components/ChatTabBarMinimizeGuard';
 import {
   ChatComposerClearance,
   ChatWorkspace,
@@ -288,7 +289,7 @@ export function RemoteConversationBody({
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
   const draft = useConversationDraft(
-    agent?.ref,
+    agent,
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,
@@ -313,7 +314,7 @@ export function RemoteConversationBody({
   const inputAllowsAttachments =
     (existing ? snapshot.actions.inputPolicy : draft.state?.inputPolicy)?.attachments === true;
   const supportsAttachments = inputAllowsAttachments && Boolean(preparation);
-  const hasAgentsError = !existing && agents.isError;
+  const hasAgentsError = hasRemoteDraftAgentsError(existing, agents.isError, Boolean(agent));
   const hasNoAgents = !existing && agents.isSuccess && !agents.items.length;
   const hasComposer = !isPreview && !opened.error && !hasAgentsError && !hasNoAgents;
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
@@ -347,6 +348,16 @@ export function RemoteConversationBody({
           initialDraft={() => readRemoteDraft(draftKey)}
           isFocused={isFocused}
         >
+          {!isSheet ? (
+            <ChatTabBarMinimizeGuard
+              locked={
+                !hasComposer ||
+                messages.length === 0 ||
+                availability.state !== 'enabled' ||
+                Boolean(existing ? snapshot.undelivered : draft.state?.undelivered)
+              }
+            />
+          ) : null}
           <ComposerDropArea enabled={hasComposer && supportsAttachments}>
             <FullScreenLayerHost>
               {/* Native background taps yield to scrolling and excluded message content. */}
@@ -422,9 +433,7 @@ export function RemoteConversationBody({
                 <ConversationInteractionHost
                   composerDockProps={{
                     backgroundClassName:
-                      isSheet || (isLiquidGlassAvailable && dockClearance > 0)
-                        ? undefined
-                        : 'bg-chat-background',
+                      isSheet || isLiquidGlassAvailable ? undefined : 'bg-chat-background',
                     ...(isSheet
                       ? { extraBottomOffset: 0, keyboardTracking: sheetKeyboardTracking }
                       : {}),
@@ -435,7 +444,7 @@ export function RemoteConversationBody({
                   sessionId={target.sessionId}
                   snapshot={snapshot}
                 >
-                  <View>
+                  <View pointerEvents="box-none">
                     {isSheet ? (
                       <View
                         className="absolute -inset-x-4 top-6 bg-background dark:bg-popover"
@@ -472,4 +481,13 @@ export function RemoteConversationBody({
       </ChatShareSelectionProvider>
     </ChatScreenFrame>
   );
+}
+
+/** Keep cached resolved Agents usable on drafts even when a subsequent catalog refresh fails. */
+export function hasRemoteDraftAgentsError(
+  existing: boolean,
+  isError: boolean,
+  hasResolvedAgent: boolean,
+) {
+  return !existing && isError && !hasResolvedAgent;
 }

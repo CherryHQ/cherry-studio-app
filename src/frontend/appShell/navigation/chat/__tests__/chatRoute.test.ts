@@ -116,6 +116,19 @@ describe('shared chat route contract', () => {
     expect(chatRouteParams(source).selectionHandoff).toBeUndefined();
   });
 
+  test('round-trips a draftId only with its draft and rejects malformed identities', () => {
+    const draftId = '00000000-0000-7000-8000-000000000003';
+    const target = { kind: 'draft' as const, agentId: 'agent-1', draftId };
+    expect(parseChatRoute(chatRouteParams(target))).toEqual({ status: 'ready', target });
+    expect(chatReturnToHref(target)).toBe(`/?agentId=agent-1&draftId=${draftId}`);
+    expect(chatRouteParams({ kind: 'session', sessionId: 'session-1' }).draftId).toBeUndefined();
+    expect(parseChatRoute({ sessionId: 'session-1', draftId })).toEqual({
+      status: 'ready',
+      target: { kind: 'session', sessionId: 'session-1' },
+    });
+    expect(parseChatRoute({ agentId: 'agent-1', draftId: 'invalid' }).status).toBe('invalid');
+  });
+
   test.each([undefined, '', '{', 'null', '[]', '{"sessionId": 123}', '{"draft": "private"}'])(
     'rejects an invalid preview source: %s',
     (source) => {

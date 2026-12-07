@@ -1,10 +1,11 @@
-import type { HttpClient } from '@/backend/services/http';
+import { HttpError, type HttpClient } from '@/backend/services/http';
 
+import { SKILL_FILE_MAX_BYTES } from '../skillPackage';
 import { createGithubSkillSource } from '../skillSources';
 
 jest.mock('@/backend/services/http', () => ({
   createHttpClient: jest.fn(),
-  isHttpError: () => false,
+  ...jest.requireActual('@/backend/services/http'),
 }));
 
 const SHA = 'a'.repeat(40);
@@ -35,5 +36,26 @@ describe('GitHub Skill source', () => {
       name: 'notes',
       description: 'Skill from owner/repo',
     });
+  });
+  it('preserves the file path and configured byte limit when GitHub stops a download', async () => {
+    const api = { request: async () => ({ data: { sha: SHA } }) } as unknown as HttpClient;
+    const raw = {
+      request: jest.fn().mockRejectedValue(
+        new HttpError('Response too large', {
+          kind: 'invalid_response',
+          code: 'RESPONSE_TOO_LARGE',
+        }),
+      ),
+    };
+    const source = createGithubSkillSource({ api, raw: raw as unknown as HttpClient });
+    await expect(source.resolveUrl(URL)).rejects.toMatchObject({
+      code: 'package-too-large',
+      details: { subject: 'skills/notes/SKILL.md', limit: SKILL_FILE_MAX_BYTES, unit: 'bytes' },
+    });
+    expect(raw.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        maxResponseBytes: SKILL_FILE_MAX_BYTES,
+      }),
+    );
   });
 });

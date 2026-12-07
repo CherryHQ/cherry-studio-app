@@ -1,4 +1,5 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { loggerService } from '@logger';
 import * as MediaLibrary from 'expo-media-library';
 import { useCallback, useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -6,6 +7,18 @@ import { AppState } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { canRequestDevicePermission, canUseDevicePermission } from '@/shared/contracts';
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+
+const logger = loggerService.withContext('SaveImageToPhotos', { operation: 'saveToPhotos' });
+const SAVE_FAILED = 'Failed to save image to Photos';
+
+function photoSaveErrorMetadata(error: unknown) {
+  const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
+  return {
+    code: diagnosticIdentifier(typeof code === 'number' ? String(code) : code),
+    name: error instanceof Error ? diagnosticIdentifier(error.name) : undefined,
+  };
+}
 
 /** Shared add-only Photos permission flow for generated and managed images. */
 export function useSaveImageToPhotos({ uri }: { uri: string }) {
@@ -32,36 +45,43 @@ export function useSaveImagesToPhotos() {
     async (read: ReadImages) => {
       if (saving.current || !mounted.current) return;
       const controller = new AbortController();
+      const { signal } = controller;
       saving.current = controller;
+      let phase: 'prepare' | 'create_asset' = 'prepare';
       try {
         // A system permission promise can settle before the foreground event arrives.
         if (AppState.currentState !== 'active') {
-          await new Promise<void>((resolve, reject) => {
-            const abort = () => {
+          await new Promise<void>((resolve) => {
+            const finish = () => {
               subscription.remove();
-              reject(controller.signal.reason);
+              signal.removeEventListener('abort', finish);
+              resolve();
             };
             const subscription = AppState.addEventListener('change', (state) => {
-              if (state !== 'active') return;
-              subscription.remove();
-              controller.signal.removeEventListener('abort', abort);
-              resolve();
+              if (state === 'active') finish();
             });
-            controller.signal.addEventListener('abort', abort, { once: true });
+            signal.addEventListener('abort', finish, { once: true });
           });
         }
-        controller.signal.throwIfAborted();
-        const images = await read(controller.signal);
-        if (images === null) return;
-        for (const image of images) {
-          controller.signal.throwIfAborted();
-          await MediaLibrary.Asset.create(image.uri);
-        }
-        controller.signal.throwIfAborted();
-        toast.show({ label: t('imageActions.saved'), variant: 'success' });
-      } catch {
-        if (!controller.signal.aborted)
+        if (signal.aborted) return;
+        const images = await read(signal);
+        if (images === null || signal.aborted) return;
+        if (images.length === 0) {
+          logger.error(SAVE_FAILED, { phase, code: 'empty-images' });
           toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+          return;
+        }
+        phase = 'create_asset';
+        for (const { uri } of images) {
+          await MediaLibrary.Asset.create(uri);
+          if (signal.aborted) return;
+        }
+        toast.show({ label: t('imageActions.saved'), variant: 'success' });
+      } catch (error) {
+        logger.error(SAVE_FAILED, { phase, ...photoSaveErrorMetadata(error) });
+        if (!signal.aborted) {
+          toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       } finally {
         if (saving.current === controller) saving.current = undefined;
       }
@@ -74,8 +94,11 @@ export function useSaveImagesToPhotos() {
       confirmLabel: t('settings.permissions.openSystemSettings'),
       description: t('imageActions.savePermissionDenied'),
       onConfirm: () =>
-        permissions.openSystemSettings('photos').catch(() => {
-          toast.show({ label: t('imageActions.openSettingsFailed'), variant: 'danger' });
+        permissions.openSystemSettings('photos').catch((error) => {
+          logger.warn(SAVE_FAILED, { phase: 'open_settings', ...photoSaveErrorMetadata(error) });
+          if (mounted.current) {
+            toast.show({ label: t('imageActions.openSettingsFailed'), variant: 'danger' });
+          }
         }),
       title: t('settings.permissions.accessRequired'),
     });
@@ -95,8 +118,14 @@ export function useSaveImagesToPhotos() {
         } else {
           toast.show({ label: t('imageActions.saveAccessDenied'), variant: 'danger' });
         }
-      } catch {
-        if (mounted.current) toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+      } catch (error) {
+        logger.error(SAVE_FAILED, {
+          phase: 'permission_request',
+          ...photoSaveErrorMetadata(error),
+        });
+        if (mounted.current) {
+          toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       }
     },
     [permissions, saveToPhotos, showOpenSettingsAlert, t, toast],
@@ -123,10 +152,14 @@ export function useSaveImagesToPhotos() {
         } else if (permission?.state === 'denied') {
           showOpenSettingsAlert();
         } else {
+          logger.warn(SAVE_FAILED, { phase: 'download', code: permission?.state });
           toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
         }
-      } catch {
-        if (mounted.current) toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+      } catch (error) {
+        logger.error(SAVE_FAILED, { phase: 'download', ...photoSaveErrorMetadata(error) });
+        if (mounted.current) {
+          toast.show({ label: t('imageActions.saveFailed'), variant: 'danger' });
+        }
       }
     },
     [alert, permissions, requestPhotoAccessAndSave, saveToPhotos, showOpenSettingsAlert, t, toast],

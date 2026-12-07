@@ -678,9 +678,22 @@ export class AgentSessionChatClient {
 
   private applyEvent(entry: SessionEntry, event: AgentEvent): void {
     switch (event.type) {
-      case 'queue.updated':
-        this.updateState(entry, { ...entry.state, queuedInputs: event.inputs });
+      case 'queue.updated': {
+        // An unplaced steer can return from the live transcript to the ordinary queue.
+        const change: Partial<AgentSessionChatState> = { queuedInputs: event.inputs };
+        let removed = false;
+        for (const input of event.inputs) {
+          for (const id of [input.userMessage.id, input.assistantMessageId]) {
+            if (!entry.liveMessages.delete(id)) continue;
+            this.toolInputPreviews.clearMessage(id);
+            if (entry.state.enteringUserMessageId === id) change.enteringUserMessageId = undefined;
+            removed = true;
+          }
+        }
+        if (removed) this.commitLiveMessages(entry, change);
+        else this.updateState(entry, { ...entry.state, ...change });
         return;
+      }
       case 'context.updated':
         this.updateState(entry, { ...entry.state, contextStatus: event.status });
         return;
@@ -698,9 +711,12 @@ export class AgentSessionChatClient {
           pendingQuestion: null,
           status: 'error',
           error: new AgentProtocolError({
-            code: 'EXECUTION_UNAVAILABLE',
-            message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: event.retryable ?? true,
+            code:
+              event.reason === 'session-isolated'
+                ? 'SESSION_RECOVERY_FAILED'
+                : 'EXECUTION_UNAVAILABLE',
+            message: 'Agent runtime observation failed.',
+            retryable: event.reason === undefined,
           }),
         });
         return;

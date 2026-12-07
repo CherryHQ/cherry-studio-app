@@ -9,6 +9,11 @@ export type SystemSharedFile = {
   uri: string;
 };
 
+export type PendingSystemShare = {
+  kind: 'share.receive';
+  id: string;
+};
+
 export type SystemAction = {
   kind: 'share.receive';
   text: string;
@@ -21,8 +26,17 @@ export interface SystemEntryModule {
   isReceiving(): boolean;
   subscribeReceiving(listener: () => void): () => void;
   /**
-   * Claims one staged share. Attachments are imported into the library and the native staging
-   * copy is released before it resolves, so the caller owns nothing that needs releasing.
+   * Reserves one staged share without importing its attachments yet. Callers settle it via
+   * `accept(id)` or `discard(id)`.
    */
-  claimNext(): Promise<SystemAction | null>;
+  claimNext(): Promise<PendingSystemShare | null>;
+  /**
+   * Imports the reserved share's attachments into the library and releases its native staging
+   * copy before resolving. On failure, native staging is released back so it may be retried.
+   */
+  accept(id: string): Promise<SystemAction>;
+  /**
+   * Completes and discards the reserved share's native staging copy without importing attachments.
+   */
+  discard(id: string): Promise<void>;
 }

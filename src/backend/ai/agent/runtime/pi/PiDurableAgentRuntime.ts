@@ -58,7 +58,12 @@ import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
-import { PiCompactionError, summarizePiCompaction } from './piCompaction';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
+  PiCompactionError,
+  planPiOverflowCompaction,
+  summarizePiCompaction,
+} from './piCompaction';
 import { cherryClientIdentity, createPiDurableModels, piDurableModelKey } from './piDurableModels';
 import { PiDurableObserver } from './PiDurableObserver';
 import {
@@ -183,6 +188,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
   /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
+  private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
@@ -193,7 +199,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
+    options?: { readonly maxRequestPayloadBytes?: number },
   ) {
+    this.maxRequestPayloadBytes =
+      options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -227,6 +236,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (providerId, signal) =>
         Promise.resolve(this.requirePorts().traceModel?.(this.executionOwner(providerId, signal))),
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
+      this.maxRequestPayloadBytes,
     );
   }
 
@@ -611,7 +621,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission): Promise<RuntimeDurableTurn> {
+  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission) {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     const configuration = this.requireConfiguration(key);
@@ -634,14 +644,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         }
       : assembled.prompt;
     const metadata = piSubmissionMetadata(input, tools);
-    const submission = await runtime.submit(
+    const { selection } = await runtime.admitInput(
       key,
-      { type: 'input', requestId: input.requestId, content: prompt.content, whenBusy: 'followUp' },
+      {
+        type: 'input',
+        requestId: input.requestId,
+        content: prompt.content,
+        whenBusy: 'followUp',
+      },
       metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
-    const record = await submission.status(BACKGROUND_CONTEXT);
-    return this.project(lane, record, metadata);
+    const record = (await runtime.inputRecord(key, input.requestId))!;
+    const turn = await this.project(lane, record, await runtime.submissionMetadata(record));
+    return { ...turn, ...(selection ? { queueSelection: selection } : {}) };
   }
 
   async observe(lane: RuntimeLane, listener: (event: RuntimeConversationEvent) => void) {
@@ -779,7 +795,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const latest = (await this.history(lane, { limit: 1 })).turns[0];
     if (latest?.status !== 'completed' || !input.parts.length) return undefined;
     // A background summary prepared with the old answer must not land after the edit.
-    await runtime.stop(key);
+    await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
@@ -880,8 +896,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
+  async stop(lane: RuntimeLane, requestId: string) {
+    await this.requireRuntime().stop(laneKey(lane), requestId);
+  }
+
   async abort(lane: RuntimeLane) {
-    await this.requireRuntime().stop(laneKey(lane));
+    await this.requireRuntime().abort(laneKey(lane));
   }
 
   async compactContext(lane: RuntimeLane, signal: AbortSignal) {
@@ -896,7 +916,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return;
-    await runtime.stop(key);
+    await runtime.abort(key);
     // Try to attribute usage before retiring the copy's input metadata. The outbox spans all lanes.
     await this.drainUsage().catch((error) => {
       logger.warn('Pi usage drain failed before working-copy retirement', {
@@ -920,8 +940,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ? ('not-found' as const)
         : result;
   }
-  async steer(lane: RuntimeLane, requestId: string) {
-    return this.requireRuntime().steerInput(laneKey(lane), requestId);
+  async steer(lane: RuntimeLane, requestId: string, onStarting?: (requestId: string) => void) {
+    return this.requireRuntime().steerInput(
+      laneKey(lane),
+      requestId,
+      BACKGROUND_CONTEXT,
+      onStarting,
+    );
   }
   async inputParents(lane: RuntimeLane, userMessageIds: readonly string[]) {
     try {
@@ -1235,6 +1260,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   sessionId: providerSessionId,
                   signal,
                   instructions,
+                  maxPayloadBytes: this.maxRequestPayloadBytes,
                 },
               );
               return summary ? { kind: 'summary', summary } : { kind: 'failure', failure };
@@ -1264,6 +1290,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             )
               this.webRequests.set(signal, routes);
           },
+          planOverflowCompaction: (message) =>
+            planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
         }),
       ],
     };
