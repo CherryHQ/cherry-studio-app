@@ -1,34 +1,26 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { cacheService } from '@/frontend/data/CacheService';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 
 import { ChatScreen } from '../ChatScreen';
 
 const mockShareApi = { get: jest.fn() };
-let mockLastAgentId: string | null = null;
-let mockLastSessionId: string | null = null;
-const mockSetPersist = jest.fn();
-const mockUseRestoreChatRoute = jest.fn(() => ({
-  restoreState: { status: 'loading' as const },
-  retry: jest.fn(),
+const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
+  mockRouteParams = { ...mockRouteParams, ...params };
+  notifyTestStore();
+});
+const mockQueryClient = { getQueryData: jest.fn(), setQueryData: jest.fn() };
+jest.mock('@tanstack/react-query', () => ({
+  ...jest.requireActual('@tanstack/react-query'),
+  useQueryClient: () => mockQueryClient,
 }));
 jest.mock('@/frontend/data', () => ({
   useApiClient: () => mockShareApi,
   useBackendModule: () => ({ getTarget: () => null }),
-  usePersistCache: (key: string) => [
-    key === 'chat.last_session_id' ? mockLastSessionId : mockLastAgentId,
-    jest.fn(),
-  ],
+  usePersistCache: jest.requireActual('@/frontend/data/hooks/useCache').usePersistCache,
+  useQuery: () => ({ data: { items: [] } }),
   queryKeys: { agentSessions: { messages: (id: string) => ['agentSessions', id, 'messages'] } },
-}));
-jest.mock('@/frontend/data/CacheService', () => ({
-  cacheService: {
-    setPersist: (...args: unknown[]) => mockSetPersist(...args),
-  },
-}));
-jest.mock('@/frontend/appShell/navigation/chat', () => ({
-  ...jest.requireActual('@/frontend/appShell/navigation/chat'),
-  useRestoreChatRoute: () => mockUseRestoreChatRoute(),
 }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
@@ -58,9 +50,10 @@ let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
 let mockComposerProviderMountCount: number;
-let mockRouteParams: { agentId?: string; sessionId?: string };
+let mockRouteParams: { agentId?: string; sessionId?: string; messageId?: string };
 let mockSessionData: { agentId: string; id: string } | undefined;
 let mockSessionError: Error | undefined;
+let mockAgentError: Error | undefined;
 let mockSessionIsLoading: boolean;
 let mockDockClearance = 0;
 let mockLiquidGlass = false;
@@ -197,21 +190,26 @@ jest.mock('expo-router', () => ({
   },
   useIsPreview: () => false,
   useIsFocused: () => true,
-  useLocalSearchParams: () => mockRouteParams,
+  useLocalSearchParams: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    useSyncExternalStore(subscribeTestStore, getTestStoreVersion);
+    return mockRouteParams;
+  },
+  useNavigation: () => ({ setParams: mockSetParams }),
   useRouter: () => ({ push: jest.fn() }),
 }));
 
 jest.mock('@/frontend/appShell/header', () => ({ MainHeader: () => null }));
 
 jest.mock('@/frontend/hooks/agent', () => ({
-  useAgentApiById: (agentId: string | undefined) => ({
-    agent: agentId === 'agent-1' ? { id: 'agent-1' } : undefined,
-    isLoading: false,
-  }),
-  useAgentSession: () => ({
-    data: mockSessionData,
-    error: mockSessionError,
-    isLoading: mockSessionIsLoading,
+  useAgentApiById: (agentId: string | undefined) => {
+    const agent = agentId === 'agent-1' ? { id: 'agent-1' } : undefined;
+    return { agent, error: mockAgentError, query: { data: agent, error: mockAgentError } };
+  },
+  useAgentSession: (sessionId: string | undefined) => ({
+    data: sessionId === mockSessionData?.id ? mockSessionData : undefined,
+    error: sessionId === 'session-1' ? mockSessionError : undefined,
+    isLoading: Boolean(sessionId) && mockSessionIsLoading,
     refetch: mockSessionRefetch,
   }),
 }));
@@ -268,6 +266,8 @@ jest.mock('@/frontend/hooks/file', () => ({
   useFileWorkspace: () => ({ folderId: null }),
 }));
 
+jest.mock('../components/FileWorkspaceSheet', () => ({ FileWorkspaceSheet: () => null }));
+
 jest.mock('../components/LocalRuntimeStatus', () => ({ LocalRuntimeStatus: () => null }));
 
 jest.mock('../components/ChatInput', () => ({
@@ -286,6 +286,7 @@ jest.mock('../components/ChatRouteResolver', () => ({
 
 jest.mock('../components/ChatWorkspace', () => ({
   AssistantMessageUsage: () => null,
+  ChatComposerClearance: ({ children }: { children?: React.ReactNode }) => children,
   ChatDraftState: () => null,
   ChatEmptyState: () => null,
   ChatWorkspace: (props: Record<string, unknown>) => {
@@ -322,10 +323,11 @@ describe('ChatScreen composer dock wiring', () => {
     mockComposerProviderInstance = undefined;
     mockComposerProviderMountCount = 0;
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
-    mockLastAgentId = null;
-    mockLastSessionId = null;
+    cacheService.setPersist('chat.last_agent_id', null);
+    cacheService.setPersist('chat.last_session_id', null);
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
     mockSessionError = undefined;
+    mockAgentError = undefined;
     mockSessionIsLoading = false;
     mockDockClearance = 0;
     mockLiquidGlass = false;
@@ -415,7 +417,10 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockDismissInput).not.toHaveBeenCalled();
   });
 
-  it('resolves a draft when the requested Session is missing', () => {
+  it('clears a remembered Session confirmed missing and restores the last available draft', () => {
+    mockRouteParams = {};
+    cacheService.setPersist('chat.last_agent_id', 'agent-1');
+    cacheService.setPersist('chat.last_session_id', 'session-1');
     mockSessionData = undefined;
     mockSessionError = DataApiErrorFactory.notFound('AgentSession', 'session-1');
 
@@ -423,8 +428,57 @@ describe('ChatScreen composer dock wiring', () => {
       renderer = create(<ChatScreen />);
     });
 
-    expect(mockRouteResolverRendered).toBe(true);
+    expect(mockSetParams).toHaveBeenCalledWith(
+      expect.objectContaining({ agentId: 'agent-1', sessionId: undefined }),
+    );
+    expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
+    expect(cacheService.getPersist('chat.last_session_id')).toBeNull();
+  });
+
+  it('keeps the remembered Session after a temporary session detail failure', () => {
+    mockRouteParams = {};
+    cacheService.setPersist('chat.last_session_id', 'session-1');
+    mockSessionData = undefined;
+    mockSessionError = new Error('Database unavailable');
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteResolverRendered).toBe(false);
+    expect(mockRouteParams.sessionId).toBe('session-1');
+    expect(cacheService.getPersist('chat.last_session_id')).toBe('session-1');
+  });
+
+  it('returns to a different remembered Session when the requested Session is missing', () => {
+    cacheService.setPersist('chat.last_session_id', 'session-2');
+    mockSessionData = { agentId: 'agent-1', id: 'session-2' };
+    mockSessionError = DataApiErrorFactory.notFound('AgentSession', 'session-1');
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockRouteParams.sessionId).toBe('session-2');
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-2' });
+    expect(cacheService.getPersist('chat.last_session_id')).toBe('session-2');
+  });
+
+  it('keeps search history readable after the owning Agent is deleted', () => {
+    mockRouteParams = { sessionId: 'session-1', messageId: 'saved-message' };
+    mockSessionData = { agentId: 'deleted-agent', id: 'session-1' };
+    mockAgentError = DataApiErrorFactory.notFound('Agent', 'deleted-agent');
+    mockMessages = [{ display: { id: 'saved-message', role: 'user' } }];
+
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockRouteResolverRendered).toBe(false);
+    expect(chatWorkspaceProps).toMatchObject({ sessionId: 'session-1', messages: mockMessages });
     expect(chatInputProps).toBeUndefined();
+    expect(cacheService.getPersist('chat.last_session_id')).toBe('session-1');
   });
 
   it('isolates a new Draft composer from the established Session composer', () => {
@@ -458,7 +512,7 @@ describe('ChatScreen composer dock wiring', () => {
 
   it('mounts the cached draft route immediately without unmounting when params finish syncing', () => {
     mockRouteParams = {};
-    mockLastAgentId = 'agent-1';
+    cacheService.setPersist('chat.last_agent_id', 'agent-1');
     mockSessionData = undefined;
 
     act(() => {
@@ -466,23 +520,19 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(mockRouteResolverRendered).toBe(false);
-    expect(mockUseRestoreChatRoute).toHaveBeenCalledTimes(1);
+
     expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: undefined });
     expect(mockComposerProviderInstance).toBe(1);
 
-    mockRouteParams = { agentId: 'agent-1' };
-    act(() => {
-      renderer?.update(<ChatScreen />);
-    });
-
+    expect(mockRouteParams.agentId).toBe('agent-1');
     expect(mockComposerProviderInstance).toBe(1);
     expect(mockComposerProviderMountCount).toBe(1);
   });
 
   it('mounts the cached session route immediately without unmounting when params finish syncing', () => {
     mockRouteParams = {};
-    mockLastAgentId = 'agent-1';
-    mockLastSessionId = 'session-1';
+    cacheService.setPersist('chat.last_agent_id', 'agent-1');
+    cacheService.setPersist('chat.last_session_id', 'session-1');
     mockSessionData = { agentId: 'agent-1', id: 'session-1' };
 
     act(() => {
@@ -490,15 +540,11 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(mockRouteResolverRendered).toBe(false);
-    expect(mockUseRestoreChatRoute).toHaveBeenCalledTimes(1);
+
     expect(chatInputProps).toMatchObject({ agentId: 'agent-1', sessionId: 'session-1' });
     expect(mockComposerProviderInstance).toBe(1);
 
-    mockRouteParams = { sessionId: 'session-1' };
-    act(() => {
-      renderer?.update(<ChatScreen />);
-    });
-
+    expect(mockRouteParams.sessionId).toBe('session-1');
     expect(mockComposerProviderInstance).toBe(1);
     expect(mockComposerProviderMountCount).toBe(1);
   });
@@ -511,23 +557,22 @@ describe('ChatScreen composer dock wiring', () => {
       renderer = create(<ChatScreen />);
     });
 
-    expect(mockSetPersist).toHaveBeenCalledWith('chat.last_agent_id', 'agent-1');
-    expect(mockSetPersist).toHaveBeenCalledWith('chat.last_session_id', 'session-1');
+    expect(cacheService.getPersist('chat.last_agent_id')).toBe('agent-1');
+    expect(cacheService.getPersist('chat.last_session_id')).toBe('session-1');
 
-    mockSetPersist.mockClear();
     mockRouteParams = { agentId: 'agent-1' };
     mockSessionData = undefined;
     act(() => {
       renderer?.update(<ChatScreen />);
     });
 
-    expect(mockSetPersist).toHaveBeenCalledWith('chat.last_agent_id', 'agent-1');
-    expect(mockSetPersist).toHaveBeenCalledWith('chat.last_session_id', null);
+    expect(cacheService.getPersist('chat.last_agent_id')).toBe('agent-1');
+    expect(cacheService.getPersist('chat.last_session_id')).toBeNull();
   });
 
   it('falls back to ChatRouteResolver when route is empty and no last agent is cached', () => {
     mockRouteParams = {};
-    mockLastAgentId = null;
+    cacheService.setPersist('chat.last_agent_id', null);
     mockSessionData = undefined;
 
     act(() => {
@@ -535,7 +580,7 @@ describe('ChatScreen composer dock wiring', () => {
     });
 
     expect(mockRouteResolverRendered).toBe(true);
-    expect(mockUseRestoreChatRoute).not.toHaveBeenCalled();
+    expect(mockSetParams).not.toHaveBeenCalled();
   });
 
   test.each([

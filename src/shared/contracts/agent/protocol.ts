@@ -41,8 +41,6 @@ export interface AgentProtocol {
   /** Whether the host can admit a submission, including by reopening a suspended generation. */
   isAccepting(): boolean;
   subscribeAccepting(listener: () => void): () => void;
-  /** Fires when a suspended runtime generation reopens and resumes accepting work. */
-  subscribeRuntimeRecovered?(listener: () => void): () => void;
 
   /** Read one full reasoning phase on demand, from the active runtime or saved transcript. */
   readReasoning(input: AgentReadReasoningInput): Promise<AgentReasoningDetail>;

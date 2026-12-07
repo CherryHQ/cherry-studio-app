@@ -3,35 +3,34 @@ import { useNavigation } from 'expo-router';
 import { useEffect } from 'react';
 
 import { queryKeys, usePersistCache, useQuery } from '@/frontend/data';
-import { useAgentApiById } from '@/frontend/hooks/agent';
+import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 
-import { isMissingChatAgent, isMissingChatSession, resolveChatRestoreState } from './chatRestore';
-import { chatRouteParams } from './chatRoute';
+import {
+  type ChatRestoreState,
+  isMissingChatAgent,
+  isMissingChatSession,
+  resolveChatRestoreState,
+} from './chatRestore';
+import { chatRouteParams, type ParsedChatRoute } from './chatRoute';
 
-/** Looks up the saved entry and installs a valid chat route on the mounted stack. */
-export function useRestoreChatRoute() {
-  // Screen-scoped rather than `router.setParams`: the root router drops actions until the stack
-  // registers in an effect, which runs after this one when the agents are already cached, as
-  // when the account gate opens over a mounted app.
+/** Resolves the mounted route and shares its session detail with the transcript screen. */
+export function useRestoreChatRoute(route: ParsedChatRoute) {
+  // The root router drops setParams until the stack registers in its own effect.
   const navigation = useNavigation<{
     setParams(params: ReturnType<typeof chatRouteParams>): void;
   }>();
   const queryClient = useQueryClient();
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
   const [lastSessionId, setLastSessionId] = usePersistCache('chat.last_session_id');
-  const lastSession = useQuery('/agent-sessions/:id', {
-    enabled: Boolean(lastSessionId),
-    params: { id: lastSessionId ?? '' },
-    retry: (failures, error) => failures < 1 && !isMissingChatSession(error),
-  });
-  const isSessionMissing = Boolean(lastSessionId) && isMissingChatSession(lastSession.error);
-  const sessionAgentId = lastSessionId && !isSessionMissing ? lastSession.data?.agentId : undefined;
-  const { query: sessionAgent } = useAgentApiById(sessionAgentId, {
-    retry: (failures, error) => failures < 1 && !isMissingChatAgent(error),
-  });
-  const isSessionAgentMissing = Boolean(sessionAgentId) && isMissingChatAgent(sessionAgent.error);
-  const needsDraft = !lastSessionId || isSessionMissing || isSessionAgentMissing;
-  // Share the detail read with the composer that mounts once the route is resolved.
+  const requested = route.status === 'ready' ? route.target : undefined;
+  const sessionId =
+    requested?.kind === 'draft' ? undefined : (requested?.sessionId ?? lastSessionId ?? undefined);
+  const session = useAgentSession(sessionId);
+  const missingSessionId = isMissingChatSession(session.error) ? sessionId : undefined;
+  const shouldRestore = !requested || Boolean(missingSessionId);
+  const rememberedSessionId = lastSessionId === missingSessionId ? null : lastSessionId;
+  const needsDraft = shouldRestore && !rememberedSessionId;
+
   const { query: lastAgent } = useAgentApiById(
     needsDraft ? (lastAgentId ?? undefined) : undefined,
     {
@@ -39,79 +38,61 @@ export function useRestoreChatRoute() {
     },
   );
   const needsFallback = needsDraft && (!lastAgentId || isMissingChatAgent(lastAgent.error));
-  const agents = useQuery('/agents', {
-    enabled: needsFallback,
-    query: { limit: 1 },
-  });
-  const restoreState = resolveChatRestoreState({
-    agents: {
-      error: agents.error,
-      isLoading: agents.isPending,
-      items: agents.data?.items ?? [],
-    },
-    lastAgent:
-      !needsDraft || needsFallback
-        ? undefined
-        : {
-            error: lastAgent.error,
-            isLoading: lastAgent.isPending,
-            items: lastAgent.data ? [lastAgent.data] : [],
-          },
-    lastSession:
-      !lastSessionId || isSessionMissing
-        ? undefined
-        : {
-            error: lastSession.error,
-            isLoading: lastSession.isPending,
-            item: lastSession.data,
-          },
-    sessionAgent: !sessionAgentId
-      ? undefined
-      : {
-          error: sessionAgent.error,
-          isLoading: sessionAgent.isPending,
-          items: sessionAgent.data ? [sessionAgent.data] : [],
+  const agents = useQuery('/agents', { enabled: needsFallback, query: { limit: 1 } });
+  const restoreState: ChatRestoreState = rememberedSessionId
+    ? { status: 'ready', target: { kind: 'session', sessionId: rememberedSessionId } }
+    : resolveChatRestoreState({
+        agents: {
+          error: agents.error,
+          isLoading: agents.isPending,
+          items: agents.data?.items ?? [],
         },
-  });
+        lastAgent: needsFallback
+          ? undefined
+          : {
+              error: lastAgent.error,
+              isLoading: lastAgent.isPending,
+              items: lastAgent.data ? [lastAgent.data] : [],
+            },
+      });
+  const restored = restoreState.status === 'ready' ? restoreState.target : undefined;
 
   useEffect(() => {
-    if (restoreState.status === 'empty') {
-      if (lastSessionId) setLastSessionId(null);
-      return;
+    if (missingSessionId) {
+      setLastSessionId((current) => (current === missingSessionId ? null : current));
     }
-    if (restoreState.status !== 'ready') {
-      return;
-    }
+    if (!shouldRestore || !restored) return;
 
-    if (restoreState.target.kind === 'draft') {
-      if (lastSessionId) setLastSessionId(null);
-      const fallbackAgent = agents.data?.items[0];
-      if (needsFallback && fallbackAgent && fallbackAgent.id === restoreState.target.agentId) {
-        const detailKey = queryKeys.agents.detail(fallbackAgent.id);
-        if (queryClient.getQueryData(detailKey) === undefined) {
-          queryClient.setQueryData(detailKey, fallbackAgent);
-        }
+    const fallbackAgent = needsFallback ? agents.data?.items[0] : undefined;
+    if (fallbackAgent) {
+      const detailKey = queryKeys.agents.detail(fallbackAgent.id);
+      if (queryClient.getQueryData(detailKey) === undefined) {
+        queryClient.setQueryData(detailKey, fallbackAgent);
       }
     }
-    navigation.setParams(chatRouteParams(restoreState.target));
+    navigation.setParams(chatRouteParams(restored));
   }, [
     agents.data?.items,
-    lastSessionId,
+    missingSessionId,
     navigation,
     needsFallback,
     queryClient,
-    restoreState,
+    restored,
     setLastSessionId,
+    shouldRestore,
   ]);
 
+  // Keep the content mounted while the initial params are installed.
+  const target =
+    route.status === 'empty' && !missingSessionId
+      ? (restored ?? (lastAgentId ? { kind: 'draft' as const, agentId: lastAgentId } : undefined))
+      : shouldRestore
+        ? undefined
+        : requested;
   return {
+    target,
+    session,
     restoreState,
-    retry: () => {
-      if (!needsDraft) {
-        void (lastSession.error ? lastSession : sessionAgent).refetch();
-        return;
-      }
-      void (needsFallback ? agents : lastAgent).refetch();
-    },
+    retry: () => void (needsFallback ? agents : lastAgent).refetch(),
   };
 }

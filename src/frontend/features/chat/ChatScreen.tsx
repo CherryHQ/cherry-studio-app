@@ -31,14 +31,13 @@ import {
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
-import { queryKeys, useApiClient, useBackendModule, usePersistCache } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
-import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
+import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
-import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
 import { ChatHeader } from './components/ChatHeader';
@@ -88,35 +87,13 @@ export function ChatScreen() {
   );
 }
 
-function ChatRouteParamSync() {
-  useRestoreChatRoute();
-  return null;
-}
-
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
-  const route = parseChatRoute(params);
-  const [lastAgentId] = usePersistCache('chat.last_agent_id');
-  const [lastSessionId] = usePersistCache('chat.last_session_id');
-
-  const target: ChatTarget | undefined =
-    route.status === 'ready'
-      ? route.target
-      : route.status === 'empty' && lastSessionId
-        ? { kind: 'session', sessionId: lastSessionId }
-        : route.status === 'empty' && lastAgentId
-          ? { kind: 'draft', agentId: lastAgentId }
-          : undefined;
-
-  if (!target) {
-    return <ChatRouteResolver />;
-  }
-
-  return (
-    <>
-      {route.status === 'empty' ? <ChatRouteParamSync /> : null}
-      <ResolvedChatContent target={target} />
-    </>
+  const { target, session, restoreState, retry } = useRestoreChatRoute(parseChatRoute(params));
+  return target ? (
+    <ResolvedChatContent target={target} session={session} />
+  ) : (
+    <ChatRouteResolver restoreState={restoreState} retry={retry} />
   );
 }
 
@@ -138,7 +115,13 @@ function ChatComposerDropArea({
   return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
 }
 
-function ResolvedChatContent({ target }: { target: ChatTarget }) {
+function ResolvedChatContent({
+  target,
+  session,
+}: {
+  target: ChatTarget;
+  session: ReturnType<typeof useRestoreChatRoute>['session'];
+}) {
   const { t } = useTranslation();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
@@ -154,7 +137,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   );
   const draftHandoff = useAgentChatDraftHandoff(sessionId);
   const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const session = useAgentSession(sessionId);
   const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
@@ -291,15 +273,19 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const isNewAgentAvailable =
     !sessionId && Boolean(agentId) && !agent.error && (agent.isLoading || Boolean(agent.agent));
   const hasComposer =
-    !isPreview && Boolean(agent.agent) && (isSessionAvailable || isNewAgentAvailable);
-  const activeAgentId = hasComposer && !agent.error ? agent.agent?.id : undefined;
-  // Persist the active Agent and Session so process recreation returns here; previews never do.
+    !isPreview &&
+    !agent.error &&
+    Boolean(agent.agent) &&
+    (isSessionAvailable || isNewAgentAvailable);
+  const activeAgentId = hasComposer ? agent.agent?.id : undefined;
+  const activeSessionId = !isPreview && session.data && !session.error ? sessionId : undefined;
   useFocusEffect(
     useCallback(() => {
-      if (!activeAgentId) return;
-      cacheService.setPersist('chat.last_agent_id', activeAgentId);
-      cacheService.setPersist('chat.last_session_id', sessionId ?? null);
-    }, [activeAgentId, sessionId]),
+      if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
+      if (activeSessionId || (!sessionId && activeAgentId)) {
+        cacheService.setPersist('chat.last_session_id', activeSessionId ?? null);
+      }
+    }, [activeAgentId, activeSessionId, sessionId]),
   );
   const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
@@ -419,14 +405,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const keyboardOffset = hasComposer
     ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
     : 0;
-
-  if (
-    sessionId &&
-    ((session.error && isNotFoundError(session.error)) ||
-      (session.data && agent.error && isNotFoundError(agent.error)))
-  ) {
-    return <ChatRouteResolver />;
-  }
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
@@ -586,8 +564,4 @@ function getHandoffDraft(
 function SessionReadReceipt({ sessionId }: { sessionId: string }) {
   useSessionReadReceipt(sessionId);
   return null;
-}
-
-function isNotFoundError(error: Error) {
-  return error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND;
 }

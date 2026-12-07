@@ -140,68 +140,59 @@ test('waiting for compaction outranks retry, and retry outranks an earlier compa
   expect(text()).toContain('chat.compaction.failed');
 });
 
-test('runtime recovery replaces transient notices', async () => {
-  mockState.activeTurn = activeTurn(true);
-  mockState.status = 'error';
-  await render();
-  expect(text()).toContain('chat.runtime.failed');
-  expect(text()).not.toContain('chat.runtime.retrying');
-  expect(mockPrimaryAction).toBeDefined();
-});
-
-test('offers starting a new chat and reporting diagnostics for isolated session recovery failures without calling refresh', async () => {
-  mockState.status = 'error';
-  mockState.error = new AgentProtocolError({
-    code: 'SESSION_RECOVERY_FAILED',
-    message: 'private validation details',
-    retryable: false,
-  });
-
-  await render();
-
-  expect(text()).toContain('chat.runtime.sessionRecoveryFailed');
-  expect(text()).not.toContain('private validation details');
-  expect(mockPrimaryAction?.children).toBe('navigation.newChat');
-  mockPrimaryAction?.onPress?.();
-  expect(mockStartNewChat).toHaveBeenCalledTimes(1);
-  expect(mockRefresh).not.toHaveBeenCalled();
-
-  expect(mockSecondaryAction?.children).toBe('diagnosis.feedback');
-  mockSecondaryAction?.onPress?.();
-  expect(mockOpenFeedback).toHaveBeenCalledWith(
-    expect.objectContaining({
-      executionSource: 'local',
-      feature: 'chat',
-      sessionId: expect.any(String),
-    }),
-  );
-});
-
-test('offers retry and diagnostic report actions when local storage is unavailable', async () => {
-  mockState.status = 'error';
-  mockState.error = new AgentProtocolError({
+test.each([
+  {
+    title: 'chat.runtime.failed',
     code: 'EXECUTION_UNAVAILABLE',
-    message: 'private storage details',
+    retryable: true,
+    actions: ['common.retry'],
+  },
+  {
+    title: 'chat.runtime.sessionRecoveryFailed',
+    code: 'SESSION_RECOVERY_FAILED',
     retryable: false,
-  });
+    actions: ['navigation.newChat', 'diagnosis.feedback'],
+  },
+  {
+    title: 'chat.runtime.sessionUnavailable',
+    code: 'EXECUTION_UNAVAILABLE',
+    retryable: false,
+    actions: ['diagnosis.feedback'],
+  },
+] as const)(
+  'renders $title with the available recovery actions',
+  async ({ title, code, retryable, actions }) => {
+    mockState.activeTurn = activeTurn(true);
+    mockState.status = 'error';
+    mockState.error = new AgentProtocolError({
+      code,
+      message: 'private storage details',
+      retryable,
+    });
 
-  await render();
+    await render();
 
-  expect(text()).toContain('chat.runtime.sessionUnavailable');
-  expect(mockPrimaryAction?.children).toBe('common.retry');
-  mockPrimaryAction?.onPress?.();
-  expect(mockRefresh).toHaveBeenCalledWith('session');
+    expect(text()).toContain(title);
+    expect(text()).not.toContain('private storage details');
+    expect(text()).not.toContain('chat.runtime.retrying');
+    const buttons = [mockPrimaryAction, mockSecondaryAction].filter(Boolean);
+    expect(buttons.map((action) => action?.children)).toEqual(actions);
 
-  expect(mockSecondaryAction?.children).toBe('diagnosis.feedback');
-  mockSecondaryAction?.onPress?.();
-  expect(mockOpenFeedback).toHaveBeenCalledWith(
-    expect.objectContaining({
-      executionSource: 'local',
-      feature: 'chat',
-      sessionId: expect.any(String),
-    }),
-  );
-});
+    for (const action of buttons) action?.onPress?.();
+    if (retryable) {
+      expect(mockRefresh).toHaveBeenCalledWith('session');
+      expect(mockOpenFeedback).not.toHaveBeenCalled();
+    } else {
+      expect(mockRefresh).not.toHaveBeenCalled();
+      expect(mockOpenFeedback).toHaveBeenCalledWith({
+        executionSource: 'local',
+        feature: 'chat',
+        sessionId: expect.any(String),
+      });
+    }
+    expect(mockStartNewChat).toHaveBeenCalledTimes(code === 'SESSION_RECOVERY_FAILED' ? 1 : 0);
+  },
+);
 
 test('a paused execution takes precedence over retry and compaction until it resumes', async () => {
   mockState.activeTurn = { ...activeTurn(true)!, isPaused: true };

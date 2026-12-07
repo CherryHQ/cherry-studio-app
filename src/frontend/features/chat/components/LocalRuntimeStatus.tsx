@@ -18,14 +18,6 @@ function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionI
   const { openFeedback } = useFeedbackActions();
   const protocolError = error instanceof AgentProtocolError ? error.view : undefined;
   const recoveryFailed = protocolError?.code === 'SESSION_RECOVERY_FAILED';
-  const storageUnavailable =
-    protocolError?.code === 'EXECUTION_UNAVAILABLE' && protocolError.retryable === false;
-  const retryAction = {
-    children: t('common.retry'),
-    onPress: () => {
-      void client.refresh(sessionId).catch(() => {});
-    },
-  };
   const reportAction = {
     children: t('diagnosis.feedback'),
     onPress: () => {
@@ -37,15 +29,18 @@ function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionI
     },
   };
 
+  if (protocolError?.code === 'EXECUTION_UNAVAILABLE' && !protocolError.retryable) {
+    return (
+      <ContentState.Error
+        title={t('chat.runtime.sessionUnavailable')}
+        primaryAction={reportAction}
+      />
+    );
+  }
+
   return (
     <ContentState.Error
-      title={t(
-        recoveryFailed
-          ? 'chat.runtime.sessionRecoveryFailed'
-          : storageUnavailable
-            ? 'chat.runtime.sessionUnavailable'
-            : 'chat.runtime.failed',
-      )}
+      title={t(recoveryFailed ? 'chat.runtime.sessionRecoveryFailed' : 'chat.runtime.failed')}
       primaryAction={
         recoveryFailed
           ? {
@@ -54,9 +49,14 @@ function LocalRuntimeErrorState({ error, sessionId }: { error: unknown; sessionI
                 void startNewChat();
               },
             }
-          : retryAction
+          : {
+              children: t('common.retry'),
+              onPress: () => {
+                void client.refresh(sessionId).catch(() => {});
+              },
+            }
       }
-      secondaryAction={recoveryFailed || storageUnavailable ? reportAction : undefined}
+      secondaryAction={recoveryFailed ? reportAction : undefined}
     />
   );
 }
@@ -69,7 +69,9 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
 }) {
   const { t } = useTranslation();
   const state = useAgentRuntimeStatus(sessionId);
-  const failed = state.status === 'error';
+  const failed =
+    state.status === 'error' &&
+    !(state.error instanceof AgentProtocolError && state.error.view.code === 'AGENT_NOT_FOUND');
   const notice = state.isPaused
     ? t('chat.runtime.paused')
     : state.contextStatus === 'compacting'

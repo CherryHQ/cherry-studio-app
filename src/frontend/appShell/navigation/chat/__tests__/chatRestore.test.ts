@@ -1,6 +1,6 @@
 import { DataApiErrorFactory, ErrorCode } from '@/shared/data/api/errors';
 
-import { isMissingChatAgent, isMissingChatSession, resolveChatRestoreState } from '../chatRestore';
+import { isMissingChatAgent, resolveChatRestoreState } from '../chatRestore';
 
 describe('shared chat restore target', () => {
   test('only a missing Agent permits fallback from the detail query', () => {
@@ -9,100 +9,6 @@ describe('shared chat restore target', () => {
       isMissingChatAgent(DataApiErrorFactory.create(ErrorCode.NOT_FOUND, 'Missing route')),
     ).toBe(false);
     expect(isMissingChatAgent(new Error('Database unavailable'))).toBe(false);
-  });
-
-  test('only a missing AgentSession permits fallback from the session detail query', () => {
-    expect(isMissingChatSession(DataApiErrorFactory.notFound('AgentSession', 'removed'))).toBe(
-      true,
-    );
-    expect(isMissingChatSession(DataApiErrorFactory.notFound('Agent', 'removed'))).toBe(false);
-    expect(isMissingChatSession(new Error('Database unavailable'))).toBe(false);
-  });
-
-  test('restores the remembered Session when both the Session and its Agent exist', () => {
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: true, items: [] },
-        lastAgent: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastSession: { isLoading: false, item: { agentId: 'agent-2', id: 'session-9' } },
-        sessionAgent: { isLoading: false, items: [{ id: 'agent-2' }] },
-      }),
-    ).toEqual({
-      status: 'ready',
-      target: { kind: 'session', sessionId: 'session-9' },
-    });
-  });
-
-  test('waits while the remembered Session or its owning Agent is loading', () => {
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastAgent: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastSession: { isLoading: true },
-      }),
-    ).toEqual({ status: 'loading' });
-
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastAgent: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastSession: { isLoading: false, item: { agentId: 'agent-2', id: 'session-9' } },
-        sessionAgent: { isLoading: true, items: [] },
-      }),
-    ).toEqual({ status: 'loading' });
-  });
-
-  test('falls back cleanly to a draft when the remembered Session no longer exists', () => {
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastAgent: { isLoading: false, items: [{ id: 'agent-2' }] },
-        lastSession: {
-          error: DataApiErrorFactory.notFound('AgentSession', 'deleted-session'),
-          isLoading: false,
-        },
-      }),
-    ).toEqual({
-      status: 'ready',
-      target: { agentId: 'agent-2', kind: 'draft' },
-    });
-  });
-
-  test('falls back cleanly to a draft when the remembered Session belongs to a deleted Agent', () => {
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastAgent: { isLoading: false, items: [] },
-        lastSession: { isLoading: false, item: { agentId: 'deleted-agent', id: 'session-9' } },
-        sessionAgent: {
-          error: DataApiErrorFactory.notFound('Agent', 'deleted-agent'),
-          isLoading: false,
-          items: [],
-        },
-      }),
-    ).toEqual({
-      status: 'ready',
-      target: { agentId: 'agent-1', kind: 'draft' },
-    });
-  });
-
-  test('reports unexpected Session or Session-Agent lookup failures instead of opening a draft', () => {
-    const sessionError = new Error('Session DB unavailable');
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastSession: { error: sessionError, isLoading: false },
-      }),
-    ).toEqual({ error: sessionError, status: 'error' });
-
-    const agentError = new Error('Agent DB unavailable');
-    expect(
-      resolveChatRestoreState({
-        agents: { isLoading: false, items: [{ id: 'agent-1' }] },
-        lastSession: { isLoading: false, item: { agentId: 'agent-2', id: 'session-9' } },
-        sessionAgent: { error: agentError, isLoading: false, items: [] },
-      }),
-    ).toEqual({ error: agentError, status: 'error' });
   });
 
   test('restores the Agent found by ID even when it is outside the first 500 list entries', () => {
