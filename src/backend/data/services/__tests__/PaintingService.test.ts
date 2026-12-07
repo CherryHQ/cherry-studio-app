@@ -237,6 +237,55 @@ describe('PaintingService integration', () => {
     expect(readPaintingFiles(sqlite, 'painting-pending')).toEqual({ input: [], output: [] });
   });
 
+  it('rejects empty outputFileIds when updating outputs of an existing painting', async () => {
+    insertPainting(sqlite, 'painting-empty-outputs', 'a0', 1);
+
+    await expect(service.replaceOutputs('painting-empty-outputs', [])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+
+    await expect(service.getById('painting-empty-outputs')).resolves.toMatchObject({
+      files: { input: [], output: [] },
+      status: null,
+    });
+  });
+
+  it('rejects trashed file entries in assertFileEntriesExistTx on output and receipt writes', async () => {
+    insertPainting(sqlite, 'painting-trashed-ref', 'a0', 1);
+    insertFile(sqlite, 'trashed-file', 1);
+    sqlite.prepare('UPDATE file_entry SET deleted_at = 50 WHERE id = ?').run('trashed-file');
+
+    await expect(
+      service.replaceOutputs('painting-trashed-ref', ['trashed-file' as FileEntryId]),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      service.createTx(database, {
+        inputFileIds: ['trashed-file' as FileEntryId],
+        modelId: 'model-1',
+        prompt: 'draw',
+        providerId: 'provider',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('rejects missing boardId in createTx with NOT_FOUND before inserting creation', async () => {
+    const { insertWithOrderKey } = jest.requireMock('../utils/orderKey') as {
+      insertWithOrderKey: jest.Mock;
+    };
+    insertWithOrderKey.mockClear();
+
+    await expect(
+      service.createTx(database, {
+        boardId: 'missing-board',
+        modelId: 'model-1',
+        prompt: 'draw',
+        providerId: 'provider',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    expect(insertWithOrderKey).not.toHaveBeenCalled();
+  });
+
   it('rejects an expired attempt after the receipt has been reused', async () => {
     insertPainting(sqlite, 'painting-retry', 'a0', 1);
     insertFile(sqlite, 'stale-output', 1);
@@ -525,6 +574,49 @@ describe('PaintingService integration', () => {
     await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'succeeded' });
 
     await expect(service.markTerminalStatus('missing-id', 'failed')).resolves.toBeUndefined();
+  });
+
+  it('fences stale terminal status and output writes after resetForRetryTx advances updatedAt', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      insertPainting(sqlite, 'painting-fenced', 'a0', 1000, { input: [], output: [] });
+      insertFile(sqlite, 'stale-out-fenced', 1000);
+      insertFile(sqlite, 'fresh-out-fenced', 1000);
+      const staleUpdatedAt = new Date(1000).toISOString();
+
+      const retried = await service.resetForRetryTx(database, 'painting-fenced', {
+        inputFileIds: [],
+        modelId: 'model-2',
+        prompt: 'retry prompt',
+        providerId: 'provider',
+      });
+      expect(Date.parse(retried.updatedAt)).toBe(1001);
+
+      await service.markTerminalStatus('painting-fenced', 'canceled', staleUpdatedAt);
+      await expect(service.getById('painting-fenced')).resolves.toMatchObject({ status: null });
+
+      await expect(
+        service.replaceOutputs(
+          'painting-fenced',
+          ['stale-out-fenced' as FileEntryId],
+          undefined,
+          staleUpdatedAt,
+        ),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+      const succeeded = await service.replaceOutputs(
+        'painting-fenced',
+        ['fresh-out-fenced' as FileEntryId],
+        undefined,
+        retried.updatedAt,
+      );
+      expect(succeeded).toMatchObject({
+        files: { input: [], output: ['fresh-out-fenced'] },
+        status: 'succeeded',
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('refuses to reuse a receipt that already holds outputs', async () => {

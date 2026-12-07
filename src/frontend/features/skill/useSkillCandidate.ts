@@ -5,12 +5,12 @@ import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule } from '@/frontend/data';
-import { SkillsError, type SkillInspection } from '@/shared/contracts/skills';
-
-import { skillErrorCode } from './skillErrorCode';
+import { formatSkillErrorToast, toSkillErrorSummary } from '@/frontend/utils/skillFeedback';
+import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
 
 export function useSkillCandidate(candidateId: string, url: string) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const router = useRouter();
   const { toast } = useToast();
   const skills = useBackendModule('skills');
@@ -29,7 +29,8 @@ export function useSkillCandidate(candidateId: string, url: string) {
           return await skills.inspect(id, signal);
         } catch (error) {
           signal.throwIfAborted();
-          if (!sourceUrl || skillErrorCode(error) !== 'candidate-expired') throw error;
+          if (!sourceUrl || !isSkillsError(error) || error.code !== 'candidate-expired')
+            throw error;
           recheckId.current = id;
         }
       }
@@ -66,8 +67,9 @@ export function useSkillCandidate(candidateId: string, url: string) {
       toast.show({ label: t('skills.toast.installed'), variant: 'success' });
       router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
     } catch (error) {
-      const code = skillErrorCode(error);
-      toast.show({ label: t(`skills.error.${code}`), variant: 'danger' });
+      const summary = toSkillErrorSummary(error);
+      toast.show({ label: formatSkillErrorToast(summary, t, language), variant: 'danger' });
+      const { code } = summary;
       if (code === 'candidate-expired' || code === 'package-invalid') {
         await recheck();
       } else if (code === 'already-installed') {

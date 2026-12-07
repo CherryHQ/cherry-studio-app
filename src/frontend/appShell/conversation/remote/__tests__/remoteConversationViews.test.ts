@@ -312,17 +312,29 @@ it('ends streaming for each completed text part and reuses unchanged part projec
   expect(settled.display.data.parts?.[2]).toMatchObject({ state: 'done' });
 });
 
-it('preserves known admission failure details instead of flattening them to internal', () => {
-  expect(
-    remoteConversationFailure({
-      code: 'TARGET_UNAVAILABLE',
-      detail: 'Agent has no model configured',
-    }),
-  ).toEqual({
-    code: 'target-unavailable',
-    retry: 'revise-input',
-    detail: { code: 'TARGET_UNAVAILABLE', message: 'Agent has no model configured' },
-  });
+it.each(['Agent has no model configured', 'Agent 3835ba1a has no model configured.'])(
+  'normalizes the known missing-model refusal and preserves its detail (%s)',
+  (message) => {
+    expect(remoteConversationFailure({ code: 'TARGET_UNAVAILABLE', detail: message })).toEqual({
+      code: 'agent-model-required',
+      retry: 'revise-input',
+      detail: { code: 'TARGET_UNAVAILABLE', message },
+    });
+  },
+);
+
+it.each(['No model server is reachable', 'The model is not selected for this workspace'])(
+  'preserves other target failures (%s)',
+  (message) => {
+    expect(remoteConversationFailure({ code: 'TARGET_UNAVAILABLE', detail: message })).toEqual({
+      code: 'target-unavailable',
+      retry: 'revise-input',
+      detail: { code: 'TARGET_UNAVAILABLE', message },
+    });
+  },
+);
+
+it('keeps unclassified implementation errors private', () => {
   expect(remoteConversationFailure(new Error('private implementation error'))).toEqual({
     code: 'internal',
     retry: 'none',

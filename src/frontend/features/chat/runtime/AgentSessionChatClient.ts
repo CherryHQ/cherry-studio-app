@@ -711,9 +711,12 @@ export class AgentSessionChatClient {
           pendingQuestion: null,
           status: 'error',
           error: new AgentProtocolError({
-            code: 'EXECUTION_UNAVAILABLE',
-            message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: event.retryable ?? true,
+            code:
+              event.reason === 'session-isolated'
+                ? 'SESSION_RECOVERY_FAILED'
+                : 'EXECUTION_UNAVAILABLE',
+            message: 'Agent runtime observation failed.',
+            retryable: event.reason === undefined,
           }),
         });
         return;

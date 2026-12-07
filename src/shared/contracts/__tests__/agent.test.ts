@@ -65,7 +65,8 @@ test('transient context and runtime events round-trip without diagnostic payload
     },
     { type: 'context.usage.updated', usages: [] },
     { type: 'runtime.failed' },
-    { type: 'runtime.failed', retryable: false },
+    { type: 'runtime.failed', reason: 'session-isolated' },
+    { type: 'runtime.failed', reason: 'storage-unavailable' },
     { type: 'runtime.recovered' },
   ])
     expect(AgentEventSchema.parse(roundTrip(event))).toEqual(event);

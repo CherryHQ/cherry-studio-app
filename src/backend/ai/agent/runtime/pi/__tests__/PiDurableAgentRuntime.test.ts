@@ -4257,6 +4257,107 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('both payload compactions after a tool round retain the current question, call and result', async () => {
+    const state = fixture();
+    const execute = jest.fn(async () => ({ value: 'tool output to keep', artifacts: [] }));
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'lookup' },
+      providerName: 'lookup',
+      displayName: 'Lookup',
+      description: 'Read a value.',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute,
+    };
+    state.ports.resolveTool = async () => tool;
+    const resolve = state.dependencies.resolveModel;
+    const requests: TranscriptContext[] = [];
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolve(...args)),
+      streamFn: (_model, context) => {
+        requests.push(context);
+        const stream = new AssistantMessageEventStream();
+        const text = JSON.stringify(context.messages);
+        const reply = emptyAssistantMessage(wire);
+        if (text.includes('Write a conversation summary')) {
+          const summary = text.includes('Earlier context compacted')
+            ? 'All history compacted'
+            : 'Earlier context compacted';
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...reply,
+              stopReason: 'stop',
+              content: [{ type: 'text', text: summary }],
+            },
+          });
+        } else if (text.includes('Question current-tool') && !text.includes('current-call')) {
+          stream.push({
+            type: 'done',
+            reason: 'toolUse',
+            message: {
+              ...reply,
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'current-call', name: 'lookup', arguments: {} }],
+            },
+          });
+        } else if (
+          text.includes('tool output to keep') &&
+          !text.includes('All history compacted')
+        ) {
+          stream.push(
+            providerErrorEvent(reply, {
+              statusCode: 413,
+              code: 'request_too_large',
+              message: '413 Request too large',
+            }),
+          );
+        } else {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: { ...reply, stopReason: 'stop', content: [{ type: 'text', text: 'Done' }] },
+          });
+        }
+        stream.end();
+        return stream;
+      },
+    });
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [tool] },
+      });
+      await submitAndWait(runtime, input('older-history'));
+      await submitAndWait(runtime, input('recent-history'));
+      await submitAndWait(runtime, input('current-tool'));
+      expect(execute).toHaveBeenCalledTimes(1);
+      const summaries = requests
+        .map(({ messages }) => JSON.stringify(messages))
+        .filter((message) => message.includes('Write a conversation summary'));
+      expect(summaries).toHaveLength(2);
+      for (const summary of summaries) {
+        expect(summary).not.toMatch(/Question current-tool|current-call|tool output to keep/);
+      }
+      const rebuilt = requests.at(-1)!.messages;
+      expect(JSON.stringify(rebuilt)).toContain('Question current-tool');
+      expect(JSON.stringify(rebuilt)).toContain('All history compacted');
+      const resultIndex = rebuilt.findIndex(
+        (message) => message.role === 'toolResult' && message.toolCallId === 'current-call',
+      );
+      expect(resultIndex).toBeGreaterThan(0);
+      expect(rebuilt[resultIndex - 1]).toMatchObject({
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'current-call' }],
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test('stopping a streamed partial settles the task and preserves the answer across reopen', async () => {
     const state = fixture();
     const resolveModel = state.dependencies.resolveModel;

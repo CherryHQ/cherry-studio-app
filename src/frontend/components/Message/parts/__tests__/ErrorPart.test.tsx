@@ -106,7 +106,6 @@ describe('ErrorPart', () => {
     ],
     [{ reasonCode: 'quota', context: { providerId: 'removed' } }, 'quota', 'quota'],
     [{ reasonCode: 'model_not_found' }, 'modelNotFound', 'modelNotFound'],
-    [{ reasonCode: 'payload_too_large' }, 'payloadTooLarge', 'payloadTooLarge'],
     [
       { reasonCode: 'network', source: { layer: 'provider', code: 'stream_disconnected' } },
       'streamInterrupted',
@@ -135,6 +134,29 @@ describe('ErrorPart', () => {
     const props = renderer.root.findByType('MessagePartError').props;
     expect(props.title).toBe(`chat.errorPart.reason.${title}`);
     expect(props.message).toBe(`chat.errorPart.message.${message}`);
+  });
+
+  test.each([
+    ['HTTP 413 Payload Too Large', undefined, 'payloadTooLarge'],
+    ['413 image_too_large', undefined, 'attachmentTooLarge'],
+    ['HTTP 413', '{"error":{"code":"file_too_large"}}', 'attachmentTooLarge'],
+  ])('renders a concise terminal message for %s', (message, responseBody, messageKey) => {
+    const renderer = render(
+      <ErrorPart
+        part={errorPart({
+          code: 'EXECUTION_FAILED',
+          message,
+          reasonCode: 'payload_too_large',
+          retryable: true,
+          context: { statusCode: 413, ...(responseBody === undefined ? {} : { responseBody }) },
+        })}
+      />,
+    );
+    const props = renderer.root.findByType('MessagePartError').props;
+    expect(props.title).toBe('chat.errorPart.reason.payloadTooLarge');
+    expect(props.message).toBe(`chat.errorPart.message.${messageKey}`);
+    expect(props.actions).toBeUndefined();
+    expect(renderer.root.findAllByType('Button')).toHaveLength(0);
   });
 
   test.each([true, false])(

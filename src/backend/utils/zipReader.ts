@@ -26,7 +26,7 @@ export type ZipEntry = {
 
 export type ZipDirectory = {
   /** File entries in archive order. */
-  entries: ZipEntry[];
+  entries: readonly ZipEntry[];
   /** Offset of the central directory, which ends the entry data. */
   start: number;
 };
@@ -49,6 +49,8 @@ export type ZipDirectoryOptions = ZipFormatOptions & {
   maxExpandedBytes: number;
   /** Accept entries ending in `/` as directories; otherwise the name reaches `checkRecord` as is. */
   allowDirectories?: boolean;
+  /** Validate the physical ranges of every record before allowing selective extraction. */
+  checkLocalRanges?: boolean;
   /** Path, collision and per-entry rules in directory order. Throw to reject the archive. */
   checkRecord(record: ZipRecord): void;
   /** Skip a malformed record with readable boundaries, even if its name cannot be decoded. */
@@ -70,6 +72,9 @@ export type ZipExtractOptions = ZipFormatOptions & {
 
 const END_RECORD_MAX_BYTES = 22 + 0xffff;
 const CHUNK_BYTES = 64 * 1024;
+// A DEFLATE match emits at most 258 bytes for at least two bits. Small pushes bound
+// decoder output before the size check, including a pending match or stored block.
+const DEFLATE_PUSH_BYTES = 512;
 const UNIX_TYPE_MASK = 0o170000;
 const UNIX_DIRECTORY = 0o040000;
 const UNIX_FILE = 0o100000;
@@ -127,6 +132,7 @@ export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions
     throw invalid();
 
   const entries = new Map<string, ZipEntry>();
+  const localEntries = options.checkLocalRanges ? ([] as ZipEntry[]) : undefined;
   let expanded = 0;
   let position = start;
   for (let index = 0; index < count; index++) {
@@ -159,7 +165,7 @@ export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions
       entrySize === 0xffffffff ||
       compressedSize === 0xffffffff ||
       (unixType !== 0 && unixType !== (directory ? UNIX_DIRECTORY : UNIX_FILE)) ||
-      (!directory && offset + 30 > start)
+      ((!directory || localEntries) && offset + 30 > start)
     ) {
       skipInvalid(name);
       continue;
@@ -170,26 +176,51 @@ export function readZipDirectory(source: ZipSource, options: ZipDirectoryOptions
       directory,
       size: entrySize,
     });
-    if (!directory) {
-      if (entries.has(name)) {
-        skipInvalid(name);
-        continue;
-      }
-      entries.set(name, {
-        name,
-        size: entrySize,
-        compressedSize,
-        compression,
-        flags,
-        crc32: header.getUint32(16, true),
-        offset,
-      });
-      expanded += entrySize;
-      if (expanded > options.maxExpandedBytes) throw options.tooLarge();
+    const entry = {
+      name,
+      size: entrySize,
+      compressedSize,
+      compression,
+      flags,
+      crc32: header.getUint32(16, true),
+      offset,
+    };
+    localEntries?.push(entry);
+    if (directory) continue;
+    if (entries.has(name)) {
+      skipInvalid(name);
+      continue;
     }
+    entries.set(name, entry);
+    expanded += entrySize;
+    if (expanded > options.maxExpandedBytes) throw options.tooLarge();
   }
   if (position !== directoryEnd) throw invalid();
-  return { entries: [...entries.values()].sort((a, b) => a.offset - b.offset), start };
+  const ordered = (localEntries ?? [...entries.values()]).sort((a, b) => a.offset - b.offset);
+  if (localEntries) {
+    for (const [index, entry] of ordered.entries()) {
+      const header = viewOf(readExact(source, entry.offset, 30, invalid));
+      let end = localDataStart(entry, header) + entry.compressedSize;
+      const nextOffset = ordered[index + 1]?.offset ?? start;
+      if (entry.flags & 8) {
+        // Descriptors occupy 12 bytes, with an optional four-byte signature. When the
+        // CRC equals that signature, the two size fields identify the unsigned form.
+        if (end + 12 > nextOffset) throw invalid();
+        const descriptor = viewOf(readExact(source, end, 12, invalid));
+        const signed =
+          descriptor.getUint32(0, true) === 0x08074b50 &&
+          (entry.crc32 !== 0x08074b50 ||
+            descriptor.getUint32(4, true) !== entry.compressedSize ||
+            descriptor.getUint32(8, true) !== entry.size);
+        end += signed ? 16 : 12;
+      }
+      if (end > nextOffset) throw invalid();
+    }
+  }
+  return {
+    entries: localEntries ? ordered.filter((entry) => entries.has(entry.name)) : ordered,
+    start,
+  };
 }
 
 /** Cross-checks each local header against the directory, then streams its expanded bytes. */
@@ -238,6 +269,10 @@ export async function extractZipEntries(
   if (options.contiguous && cursor !== start) throw invalid();
 }
 
+function localDataStart(entry: ZipEntry, header: DataView) {
+  return entry.offset + 30 + header.getUint16(26, true) + header.getUint16(28, true);
+}
+
 function readZipEntryRange(
   source: ZipSource,
   entry: ZipEntry,
@@ -255,7 +290,7 @@ function readZipEntryRange(
     options.decodeName(readExact(source, entry.offset + 30, nameLength, invalid)) !== entry.name
   )
     throw invalid();
-  const dataStart = entry.offset + 30 + nameLength + header.getUint16(28, true);
+  const dataStart = localDataStart(entry, header);
   const dataEnd = dataStart + entry.compressedSize;
   if (
     dataEnd > directoryStart ||
@@ -330,7 +365,19 @@ async function extractZipEntry(
         invalid,
       );
       position += chunk.byteLength;
-      push(chunk, position === range.end);
+      if (inflate) {
+        let lastYield = written;
+        for (let offset = 0; offset < chunk.length; offset += DEFLATE_PUSH_BYTES) {
+          const end = offset + DEFLATE_PUSH_BYTES;
+          push(chunk.subarray(offset, end), position === range.end && end >= chunk.length);
+          if (written - lastYield >= CHUNK_BYTES) {
+            lastYield = written;
+            await yieldToRuntime();
+          }
+        }
+      } else {
+        push(chunk, position === range.end);
+      }
       options.onRead?.(position);
       await yieldToRuntime();
     }

@@ -76,6 +76,7 @@ function createSubject() {
     jobs: {
       cancelGenerate: jest.fn(async () => undefined),
       enqueueGenerateTx: jest.fn(async () => ({ id: 'job-1' })),
+      findActiveForPaintingTx: jest.fn(async () => null),
       findActiveGenerateTx: jest.fn(async () => null),
     },
     paintings: {
@@ -96,15 +97,28 @@ const generationInput = {
   prompt: ' draw ',
 };
 
-function signatureFor(paintingId: string | null = null, boardId: string | null = null) {
+function signatureFor(
+  paintingId: string | null = null,
+  boardId: string | null = null,
+  extra: {
+    annotations?: unknown;
+    brief?: string | null;
+    kind?: string;
+    slots?: Record<string, unknown> | null;
+  } = {},
+) {
   return JSON.stringify({
+    annotations: extra.annotations ?? null,
     boardId,
+    brief: extra.brief ?? null,
     images: [inputFileId],
+    kind: extra.kind ?? 'image',
     mode: 'edit',
     modelId,
     paintingId,
     paramValues: {},
     prompt: 'draw',
+    slots: extra.slots ?? null,
   });
 }
 
@@ -139,6 +153,7 @@ describe('createPaintingsModule', () => {
         paintingId: 'painting-1',
         paramValues: {},
         prompt: 'draw',
+        receiptUpdatedAt: '2026-01-01T00:00:00.000Z',
       },
       { idempotencyKey: expectedSignature },
     );
@@ -219,8 +234,40 @@ describe('createPaintingsModule', () => {
     });
     expect(dependencies.jobs.findActiveGenerateTx).toHaveBeenCalledWith(
       tx,
-      signatureFor(null, 'board-1'),
+      signatureFor(null, 'board-1', { brief: 'Make the hat red' }),
     );
+  });
+
+  it('rejects retrying a paintingId that already has an active job under another signature', async () => {
+    const { backend, dependencies } = createSubject();
+    jest.mocked(dependencies.jobs.findActiveForPaintingTx).mockResolvedValue({
+      id: 'job-running',
+      input: { paintingId: 'painting-7', boardId: 'board-1' },
+    });
+
+    await expect(
+      backend.startGeneration({ ...generationInput, paintingId: 'painting-7' }),
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+    expect(dependencies.jobs.findActiveForPaintingTx).toHaveBeenCalledWith(tx, 'painting-7');
+    expect(dependencies.paintings.resetForRetryTx).not.toHaveBeenCalled();
+    expect(dependencies.jobs.enqueueGenerateTx).not.toHaveBeenCalled();
+  });
+
+  it('produces distinct idempotency signatures for distinct kind or slots', async () => {
+    const { backend, dependencies } = createSubject();
+
+    await backend.startGeneration(generationInput);
+    await backend.startGeneration({ ...generationInput, kind: 'video' });
+    await backend.startGeneration({
+      ...generationInput,
+      slots: { firstFrame: inputFileId },
+    });
+
+    const keys = jest
+      .mocked(dependencies.jobs.findActiveGenerateTx)
+      .mock.calls.map(([, idempotencyKey]) => idempotencyKey);
+    expect(new Set(keys).size).toBe(3);
   });
 
   it('keeps a retry and a fresh generation on distinct idempotency keys', async () => {

@@ -81,11 +81,6 @@ export const PaintingBoardSummarySchema = z.strictObject({
 
 export type PaintingBoardSummary = z.infer<typeof PaintingBoardSummarySchema>;
 
-export type Creation = Painting;
-export type CreationBoard = PaintingBoard;
-export type CreationBoardSummary = PaintingBoardSummary;
-export type CreationFiles = PaintingFiles;
-
 export const PAINTING_BOARD_RECENT_LIMIT = 4;
 
 export type UpdatePaintingBoardDto = {

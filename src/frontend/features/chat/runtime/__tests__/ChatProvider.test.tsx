@@ -2,6 +2,7 @@ import { Component, type ReactNode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { invalidateLocalDraftHandoffs } from '@/frontend/appShell/navigation/chat';
+import { cacheService } from '@/frontend/data/CacheService';
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -176,6 +177,7 @@ describe('ChatProvider Draft handoff', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    cacheService.setPersist('chat.interrupted_session_id', null);
     chatControls = undefined;
     draftHandoff = undefined;
     imageResult = undefined;
@@ -401,6 +403,9 @@ describe('ChatProvider Draft handoff', () => {
   });
 
   it('publishes the admitted Draft to the destination Session for one render', async () => {
+    mockSetParams.mockImplementationOnce(({ sessionId }) => {
+      expect(cacheService.getPersist('chat.interrupted_session_id')).toBe(sessionId);
+    });
     act(() => {
       renderer = create(<Harness />);
     });
@@ -419,6 +424,7 @@ describe('ChatProvider Draft handoff', () => {
       sessionModelId: 'provider::selected',
     });
     expect(mockSetParams).toHaveBeenCalledWith({ agentId: undefined, sessionId });
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe(sessionId);
     const pending = currentControls().pendingSend;
 
     act(() => {
@@ -1069,6 +1075,7 @@ describe('ChatProvider Draft handoff', () => {
 
     // Simulates tapping "New session" in the sidebar before React commits the new draft route.
     invalidateLocalDraftHandoffs();
+    cacheService.setPersist('chat.interrupted_session_id', 'different-session');
 
     await act(async () => {
       pendingStart.resolve({ id: 'created-session-1' });
@@ -1077,6 +1084,7 @@ describe('ChatProvider Draft handoff', () => {
 
     expect(mockSetParams).not.toHaveBeenCalled();
     expect(mockReplace).not.toHaveBeenCalled();
+    expect(cacheService.getPersist('chat.interrupted_session_id')).toBe('different-session');
     expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ['agent-sessions'] });
   });
 });

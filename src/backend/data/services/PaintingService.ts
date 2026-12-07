@@ -1,4 +1,4 @@
-import { and, eq, getTableColumns, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, eq, getTableColumns, inArray, isNull, lt, or, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import type { Database } from '@/backend/data/db/DbService';
@@ -9,6 +9,7 @@ import {
   type CreationRow,
   creationTable,
   fileEntryTable,
+  monotonicUpdateTimestamp,
 } from '@/backend/data/db/schemas';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { CursorPaginationResponse } from '@/shared/data/api/types';
@@ -211,7 +212,20 @@ export class PaintingService {
       input.inputFileIds ?? [],
       input.slots,
     );
-    const boardId = input.boardId ?? (await createBoardTx(tx, input.brief || input.prompt)).id;
+    let boardId: string;
+    if (input.boardId) {
+      const [existingBoard] = await tx
+        .select({ id: creationBoardTable.id })
+        .from(creationBoardTable)
+        .where(eq(creationBoardTable.id, input.boardId))
+        .limit(1);
+      if (!existingBoard) {
+        throw DataApiErrorFactory.notFound('PaintingBoard', input.boardId);
+      }
+      boardId = existingBoard.id;
+    } else {
+      boardId = (await createBoardTx(tx, input.brief || input.prompt)).id;
+    }
     const inserted = (await insertWithOrderKey(
       tx,
       creationTable,
@@ -234,14 +248,10 @@ export class PaintingService {
       },
       { pkColumn: creationTable.id, position: 'first' },
     )) as CreationRow;
-    const [board] = await tx
+    await tx
       .update(creationBoardTable)
       .set({ focusCreationId: inserted.id, updatedAt: Date.now() })
-      .where(eq(creationBoardTable.id, boardId))
-      .returning({ id: creationBoardTable.id });
-    if (!board) {
-      throw DataApiErrorFactory.notFound('PaintingBoard', boardId);
-    }
+      .where(eq(creationBoardTable.id, boardId));
 
     return rowToPainting(inserted);
   }
@@ -304,7 +314,7 @@ export class PaintingService {
         prompt: input.prompt,
         providerId: input.providerId,
         status: null,
-        updatedAt: now,
+        updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt),
       })
       .where(eq(creationTable.id, id))
       .returning();
@@ -320,26 +330,46 @@ export class PaintingService {
     id: string,
     outputFileIds: readonly FileEntryId[],
     signal?: AbortSignal,
+    expectedUpdatedAt?: string,
   ): Promise<Painting> {
     return this.dbService.withWriteTx(async (tx) => {
       signal?.throwIfAborted();
       const [painting] = await tx
-        .select({ files: creationTable.files, id: creationTable.id })
+        .select({
+          files: creationTable.files,
+          id: creationTable.id,
+          updatedAt: creationTable.updatedAt,
+        })
         .from(creationTable)
         .where(eq(creationTable.id, id))
         .limit(1);
       if (!painting) {
         throw DataApiErrorFactory.notFound('Painting', id);
       }
+      if (expectedUpdatedAt !== undefined) {
+        const expectedUpdatedAtMs = Date.parse(expectedUpdatedAt);
+        if (!Number.isFinite(expectedUpdatedAtMs) || painting.updatedAt !== expectedUpdatedAtMs) {
+          throw DataApiErrorFactory.conflict(
+            'Painting receipt was superseded by a newer attempt',
+            'Painting',
+          );
+        }
+      }
 
       const outputs = await assertFileEntriesExistTx(tx, outputFileIds);
+      if (outputs.length === 0) {
+        throw DataApiErrorFactory.validation(
+          { outputFileIds: ['At least one output file is required'] },
+          `Painting ${id} requires at least one output file`,
+        );
+      }
       signal?.throwIfAborted();
       const [updated] = await tx
         .update(creationTable)
         .set({
           files: { ...parsePaintingFiles(painting.files), output: outputs },
           status: 'succeeded',
-          updatedAt: Date.now(),
+          updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt),
         })
         .where(eq(creationTable.id, id))
         .returning();
@@ -351,17 +381,29 @@ export class PaintingService {
 
   /**
    * Records a terminal outcome (`failed` or `canceled`) when an attempt ends
-   * without outputs. Leaves already-succeeded or missing rows untouched.
+   * without outputs. Leaves already-succeeded, superseded, or missing rows untouched.
    */
-  async markTerminalStatus(id: string, status: 'failed' | 'canceled'): Promise<void> {
+  async markTerminalStatus(
+    id: string,
+    status: 'failed' | 'canceled',
+    expectedUpdatedAt?: string,
+  ): Promise<void> {
+    const expectedUpdatedAtMs =
+      expectedUpdatedAt !== undefined ? Date.parse(expectedUpdatedAt) : undefined;
+    if (expectedUpdatedAt !== undefined && !Number.isFinite(expectedUpdatedAtMs)) {
+      return;
+    }
     await this.dbService.withWriteTx(async (tx) => {
       await tx
         .update(creationTable)
-        .set({ status, updatedAt: Date.now() })
+        .set({ status, updatedAt: monotonicUpdateTimestamp(creationTable.updatedAt) })
         .where(
           and(
             eq(creationTable.id, id),
             sql`CASE WHEN ${validCreationOutputsSql} THEN json_array_length(${creationTable.files}, '$.output') ELSE 0 END = 0`,
+            ...(expectedUpdatedAtMs !== undefined
+              ? [eq(creationTable.updatedAt, expectedUpdatedAtMs)]
+              : []),
           ),
         );
     });
@@ -535,13 +577,13 @@ async function validateFilesAndSlotsTx(
   const inputFileIds = [...new Set(rawInputFileIds)];
   const slots = normalizeMediaSlots(rawSlots);
   const slotFileIds = [slots?.firstFrame, slots?.lastFrame].filter(
-    (id): id is FileEntryId => typeof id === 'string' && id.length > 0,
+    (id): id is FileEntryId => id !== undefined,
   );
   await assertFileEntriesExistTx(tx, [...inputFileIds, ...slotFileIds]);
   return { inputFileIds, ...(slots ? { slots } : {}) };
 }
 
-/** Deduplicates the ids and fails the write if any of them has no `file_entry` row. */
+/** Deduplicates the ids and fails the write if any of them has no active `file_entry` row. */
 async function assertFileEntriesExistTx(
   tx: Database,
   fileEntryIds: readonly FileEntryId[],
@@ -554,7 +596,7 @@ async function assertFileEntriesExistTx(
   const existing = await tx
     .select({ id: fileEntryTable.id })
     .from(fileEntryTable)
-    .where(inArray(fileEntryTable.id, uniqueIds));
+    .where(and(inArray(fileEntryTable.id, uniqueIds), isNull(fileEntryTable.deletedAt)));
   if (existing.length !== uniqueIds.length) {
     throw DataApiErrorFactory.notFound('FileEntry', 'one or more painting files');
   }
@@ -567,11 +609,6 @@ function normalizeModelId(providerId: string, modelId: string | null | undefined
     return null;
   }
   return isUniqueModelId(modelId) ? modelId : createUniqueModelId(providerId, modelId);
-}
-
-function safeTimestampToISO(value: Date | number): string {
-  const numeric = value instanceof Date ? value.getTime() : value;
-  return Number.isFinite(numeric) ? timestampToISO(numeric) : timestampToISO(0);
 }
 
 function parseJsonObject(raw: unknown): Record<string, unknown> | null {
@@ -628,11 +665,11 @@ function parseCreationAnnotations(
 
 function rowToBoard(row: CreationBoardRow): PaintingBoard {
   return {
-    createdAt: safeTimestampToISO(row.createdAt),
+    createdAt: timestampToISO(row.createdAt),
     focusPaintingId: row.focusCreationId,
     id: row.id,
     title: row.title,
-    updatedAt: safeTimestampToISO(row.updatedAt),
+    updatedAt: timestampToISO(row.updatedAt),
   };
 }
 
@@ -644,7 +681,7 @@ function rowToPainting(row: RawCreationRow): Painting {
     canvasW: row.canvasW ?? null,
     canvasX: row.canvasX ?? null,
     canvasY: row.canvasY ?? null,
-    createdAt: safeTimestampToISO(row.createdAt),
+    createdAt: timestampToISO(row.createdAt),
     files: parsePaintingFiles(row.files),
     groupId: row.groupId ?? null,
     id: row.id,
@@ -656,7 +693,7 @@ function rowToPainting(row: RawCreationRow): Painting {
     prompt: row.prompt,
     providerId: row.providerId,
     status: row.status ?? null,
-    updatedAt: safeTimestampToISO(row.updatedAt),
+    updatedAt: timestampToISO(row.updatedAt),
   };
 }
 

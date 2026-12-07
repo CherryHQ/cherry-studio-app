@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
   aiFailureReasonTitleKey,
@@ -88,6 +89,21 @@ export function AiFailureMessage({
         : code === 'cloud_activation_required'
           ? 'cloud.activationRequired'
           : undefined;
+  const failureMessageKey = isOversizedAiAttachment({
+    code,
+    message: data.message ?? '',
+    responseBody:
+      context &&
+      typeof context === 'object' &&
+      'responseBody' in context &&
+      typeof context.responseBody === 'string'
+        ? context.responseBody
+        : undefined,
+  })
+    ? 'chat.errorPart.message.attachmentTooLarge'
+    : isAiFailureReason(reasonCode)
+      ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
+      : undefined;
   const message = streamingRequired
     ? t('chat.errorPart.message.streamingRequired')
     : cloudMessage
@@ -104,9 +120,7 @@ export function AiFailureMessage({
                   ? 'chat.errorPart.message.streamInterrupted'
                   : providerName
                     ? 'chat.errorPart.message.providerQuota'
-                    : ((isAiFailureReason(reasonCode)
-                        ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
-                        : undefined) ??
+                    : (failureMessageKey ??
                       (retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message')),
           { provider: providerName },
         ));
