@@ -482,6 +482,15 @@ export class ProviderRegistryService {
     );
   }
 
+  resolvePresetEndpointBaseUrl(
+    provider: Pick<ReasoningProviderContext, 'id' | 'presetProviderId'>,
+    endpointType: EndpointType,
+  ): { presetId: string; baseUrl: string } | undefined {
+    const preset = this.findProfileProvider(provider);
+    const baseUrl = preset?.endpointConfigs?.[endpointType]?.baseUrl;
+    return preset && baseUrl ? { presetId: preset.id, baseUrl } : undefined;
+  }
+
   /** Native tool facts stay in the trusted bundled catalog, never unsigned model data. */
   resolveServerTools(
     provider: Pick<ReasoningProviderContext, 'id' | 'presetProviderId'>,

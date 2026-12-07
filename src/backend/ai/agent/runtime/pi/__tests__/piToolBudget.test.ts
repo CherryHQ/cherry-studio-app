@@ -49,13 +49,18 @@ describe('Pi persisted tool failures', () => {
       );
       const reopened = await harness.conversation(conversation.id, BACKGROUND_CONTEXT);
       await reopened!.commit(async (tx) => {
-        (await tx.doc(PiToolBudget, conversation.id)).failedGroups.push('files');
+        const budget = await tx.doc(PiToolBudget, conversation.id);
+        budget.failedGroups.push('files');
+        budget.webFailureGroups = ['web', 'web:exa'];
+        budget.webFailureGroupsInputId = legacyState.inputId;
       }, BACKGROUND_CONTEXT);
       await harness.close(BACKGROUND_CONTEXT);
       harness = await Harness.open(storage, options, BACKGROUND_CONTEXT);
       expect(await harness.snapshot(PiToolBudget, conversation.id, BACKGROUND_CONTEXT)).toEqual({
         ...legacyState,
         failedGroups: ['web', 'files'],
+        webFailureGroups: ['web', 'web:exa'],
+        webFailureGroupsInputId: legacyState.inputId,
       });
     } finally {
       await harness.close(BACKGROUND_CONTEXT);

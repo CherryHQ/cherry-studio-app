@@ -33,7 +33,7 @@ import type { PiRuntimeDependencies } from './piModelTypes';
 import { resolvePiConversationOutputBudget } from './piOutputReservation';
 import { providerErrorEvent } from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
-import { applyPiWebTools, type PiWebToolRoutes } from './piWebTools';
+import { applyPiWebTools, PI_WEB_FAILURE_GROUP, type PiWebToolRoutes } from './piWebTools';
 
 /** Options are resolved per invocation, including compaction and recovered requests. */
 type PiRequestConfiguration = (
@@ -155,10 +155,15 @@ export function createPiDurableModels(
           // The stored route is intersected with the credentials this request actually resolved.
           const configured = webRoutes?.(options?.signal);
           const native = resolved.nativeWebTools;
-          const routes: PiWebToolRoutes = {
-            search: configured?.search === 'server' && native?.search ? 'server' : 'none',
-            fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
-          };
+          const nativeDrifted =
+            configured?.nativeFailureGroup !== undefined &&
+            (native?.failureGroup ?? PI_WEB_FAILURE_GROUP) !== configured.nativeFailureGroup;
+          const routes: PiWebToolRoutes = nativeDrifted
+            ? { search: 'none', fetch: 'none' }
+            : {
+                search: configured?.search === 'server' && native?.search ? 'server' : 'none',
+                fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
+              };
           const safetyDialect = resolved.deepseekSafetyCheck
             ? resolved.model.api === 'anthropic-messages'
               ? 'deepseek-messages'
@@ -175,6 +180,7 @@ export function createPiDurableModels(
               ? new PiWebResponse(
                   newCitePrefix(() => globalThis.crypto.randomUUID()),
                   observationDialect,
+                  native?.failureGroup,
                 )
               : undefined;
           const createStream = async (continuedContent?: JsonObject[]) => {
