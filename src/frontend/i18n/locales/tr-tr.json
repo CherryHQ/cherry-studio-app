@@ -2255,6 +2255,8 @@
   "settings.keepScreenOn.title": "Üretim sırasında ekranı açık tut",
   "settings.language.saveFailed": "Uygulama dili kaydedilemedi. Tekrar deneyin.",
   "settings.language.system": "Sistem dilini kullan",
+  "settings.mathRendering.saveFailed": "Matematik formülü oluşturma ayarı kaydedilemedi. Lütfen tekrar deneyin.",
+  "settings.mathRendering.title": "Matematik formülü oluşturma",
   "settings.mcp.addServer": "Sunucu ekle",
   "settings.mcp.defaultName": "MCP Sunucusu",
   "settings.mcp.delete.message": "\"{{name}}\" silindikten sonra bağlantı ayarları kurtarılamaz.",

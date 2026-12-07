@@ -13,6 +13,7 @@ import { useSettingPreferences } from '../hooks/useSettingPreferences';
 import { FONT_SIZE_STEP_LABEL_KEYS } from '../utils/fontSizeOptions';
 import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSetting';
 import { EnterToSendSetting } from './components/EnterToSendSetting';
+import { MathRenderingSetting } from './components/MathRenderingSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
 import { ThemePreviewSelector } from './components/ThemePreviewSelector';
@@ -99,6 +100,7 @@ export default function AppearanceSettingsScreen() {
           <MultiModelCardsSetting />
           <SessionBranchTreeSetting />
           <AutoCollapseProcessSetting />
+          <MathRenderingSetting />
         </Section>
       </SettingsScrollPage>
       <OptionPickerBottomSheet

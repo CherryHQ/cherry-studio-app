@@ -364,6 +364,33 @@ describe('MarkdownText', () => {
     expect(renderer.root.findByType('MermaidDiagram').props.source).toBe('flowchart LR\nA --> B\n');
     act(() => renderer.unmount());
   });
+
+  test('disables native latexMath parsing and delimiter normalization when mathEnabled is false', () => {
+    const raw = String.raw`Inline \(x\) and $x^2$ and l $\text{＋$}`;
+    const renderer = render(
+      <MarkdownText fontSizeStep={0} markdown={raw} mathEnabled={false} onLinkPress={jest.fn()} />,
+    );
+    const node = renderer.root.findByType('EnrichedMarkdownText');
+    expect(node.props.md4cFlags).toEqual({
+      latexMath: false,
+      superscript: true,
+      underline: false,
+    });
+    expect(node.props.markdown).toBe(raw);
+
+    act(() => {
+      renderer.update(
+        <MarkdownText fontSizeStep={0} markdown={raw} mathEnabled onLinkPress={jest.fn()} />,
+      );
+    });
+    expect(node.props.md4cFlags).toEqual({
+      latexMath: true,
+      superscript: true,
+      underline: false,
+    });
+    expect(node.props.markdown).toBe('Inline $x$ and $x^2$ and l ＋');
+    act(() => renderer.unmount());
+  });
 });
 
 function MermaidDiagram(props: { source: string }) {

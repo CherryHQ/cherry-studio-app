@@ -2233,6 +2233,8 @@
   "settings.keepScreenOn.title": "Giữ màn hình sáng trong khi tạo nội dung",
   "settings.language.saveFailed": "Không thể lưu ngôn ngữ ứng dụng. Hãy thử lại.",
   "settings.language.system": "Theo ngôn ngữ hệ thống",
+  "settings.mathRendering.saveFailed": "Không thể lưu cài đặt hiển thị công thức toán học. Vui lòng thử lại.",
+  "settings.mathRendering.title": "Hiển thị công thức toán học",
   "settings.mcp.addServer": "Thêm máy chủ",
   "settings.mcp.defaultName": "Máy chủ MCP",
   "settings.mcp.delete.message": "Sau khi xóa \"{{name}}\", không thể khôi phục cài đặt kết nối của nó.",

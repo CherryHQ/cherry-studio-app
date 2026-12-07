@@ -207,4 +207,61 @@ Done.`),
     expect(normalizeLatexDelimiters('\\(x\\ \\)')).toBe('$x\\ $');
     expect(normalizeLatexDelimiters('\\(x\\\\ \\)')).toBe('$x\\\\$');
   });
+
+  test('degrades clearly malformed inline LaTeX fragments to readable plain text', () => {
+    expect(normalizeLatexDelimiters(String.raw`l $\text{＋$}`)).toBe('l ＋');
+    expect(normalizeLatexDelimiters(String.raw`l $\text{+$`)).toBe('l +');
+    expect(normalizeLatexDelimiters(String.raw`其中$\text{中文$}`)).toBe('其中中文');
+    expect(normalizeLatexDelimiters(String.raw`l $\text{＋} 表示加`)).toBe('l ＋ 表示加');
+    expect(normalizeLatexDelimiters(String.raw`质量 $\mathrm{kg$}`)).toBe('质量 kg');
+    expect(normalizeLatexDelimiters(String.raw`注意 $\textbf{重点$}`)).toBe('注意 重点');
+    expect(normalizeLatexDelimiters(String.raw`a $\text{foo} + \text{bar$}`)).toBe('a foo + bar');
+    expect(normalizeLatexDelimiters(String.raw`比例 $\text{50\%$}`)).toBe('比例 50%');
+    expect(normalizeLatexDelimiters(String.raw`多余 $\text{a}}$`)).toBe('多余 a');
+    expect(normalizeLatexDelimiters(String.raw`Costs $5 and $\text{＋$}`)).toBe('Costs $5 and ＋');
+    expect(normalizeLatexDelimiters(String.raw`Costs $5,$\text{＋$}`)).toBe('Costs $5,＋');
+  });
+
+  test.each([
+    String.raw`设$\text{＋}$表示加`,
+    String.raw`$\text{a} + \text{b}$`,
+    String.raw`$\frac{1}{2}$ and $$\sum_{i=1}^n x_i$$`,
+    String.raw`$$\text{＋}$$`,
+    String.raw`$\text{a\}b}$`,
+    String.raw`Use \$5 and \$\text{＋$}`,
+    String.raw`Price is $100 or $5 to $10`,
+    '`$\\text{＋$}`',
+    '```tex\n$\\text{＋$}\n```',
+    String.raw`$x$\text{a}`,
+  ])('preserves valid LaTeX, code, escaped dollars, and currency: %s', (markdown) => {
+    expect(normalizeLatexDelimiters(markdown)).toBe(markdown);
+  });
+
+  test.each([
+    ['swapped closing brace and dollar', String.raw`l $\text{＋$}`, 'l ＋'],
+    ['missing closing brace before dollar', String.raw`l $\text{+$ and more`, 'l + and more'],
+    [
+      'unpaired opening dollar at paragraph end',
+      String.raw`l $\text{＋} 表示加` + '\n\nNext',
+      'l ＋ 表示加\n\nNext',
+    ],
+    ['unpaired opening dollar withheld until settled', String.raw`l $\text{＋} 表示加`, 'l '],
+    [
+      'valid CJK-adjacent inline math',
+      String.raw`设$\text{＋}$表示加`,
+      String.raw`设$\text{＋}$表示加`,
+    ],
+    [
+      'currency followed by malformed fragment',
+      String.raw`Costs $5 and $\text{＋$}`,
+      'Costs $5 and ＋',
+    ],
+    [
+      'code span followed by malformed fragment',
+      'Use `$\\text{＋$}` and $\\text{＋$}',
+      'Use `$\\text{＋$}` and ＋',
+    ],
+  ])('streams malformed and valid inline math append-only (%s)', (_name, markdown, expected) => {
+    expect(expectAppendOnly(markdown)).toBe(expected);
+  });
 });

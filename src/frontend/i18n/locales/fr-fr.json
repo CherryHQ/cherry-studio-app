@@ -2277,6 +2277,8 @@
   "settings.keepScreenOn.title": "Garder l’écran allumé pendant la génération",
   "settings.language.saveFailed": "Impossible d’enregistrer la langue de l’application. Réessayez.",
   "settings.language.system": "Langue du système",
+  "settings.mathRendering.saveFailed": "Impossible d’enregistrer le paramètre de rendu des formules mathématiques. Réessayez.",
+  "settings.mathRendering.title": "Rendu des formules mathématiques",
   "settings.mcp.addServer": "Ajouter un serveur",
   "settings.mcp.defaultName": "Serveur MCP",
   "settings.mcp.delete.message": "Après avoir supprimé « {{name}} », ses paramètres de connexion ne peuvent pas être récupérés.",

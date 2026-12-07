@@ -2255,6 +2255,8 @@
   "settings.keepScreenOn.title": "Bildschirm während der Generierung eingeschaltet lassen",
   "settings.language.saveFailed": "Die App-Sprache konnte nicht gespeichert werden. Versuchen Sie es erneut.",
   "settings.language.system": "Systemsprache verwenden",
+  "settings.mathRendering.saveFailed": "Die Einstellung zur Darstellung mathematischer Formeln konnte nicht gespeichert werden. Bitte erneut versuchen.",
+  "settings.mathRendering.title": "Darstellung mathematischer Formeln",
   "settings.mcp.addServer": "Server hinzufügen",
   "settings.mcp.defaultName": "MCP-Server",
   "settings.mcp.delete.message": "Nach dem Löschen von „{{name}}“ können seine Verbindungseinstellungen nicht wiederhergestellt werden.",

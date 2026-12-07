@@ -2277,6 +2277,8 @@
   "settings.keepScreenOn.title": "Manter o ecrã ligado durante a geração",
   "settings.language.saveFailed": "Não foi possível guardar o idioma da aplicação. Tente novamente.",
   "settings.language.system": "Idioma do sistema",
+  "settings.mathRendering.saveFailed": "Não foi possível guardar a definição de renderização de fórmulas matemáticas. Tente novamente.",
+  "settings.mathRendering.title": "Renderização de fórmulas matemáticas",
   "settings.mcp.addServer": "Adicionar servidor",
   "settings.mcp.defaultName": "Servidor MCP",
   "settings.mcp.delete.message": "Após a eliminação de \"{{name}}\", as suas definições de ligação não poderão ser recuperadas.",

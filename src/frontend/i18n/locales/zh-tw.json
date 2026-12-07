@@ -2233,6 +2233,8 @@
   "settings.keepScreenOn.title": "生成時保持螢幕常亮",
   "settings.language.saveFailed": "無法儲存應用語言，請重試。",
   "settings.language.system": "跟隨系統",
+  "settings.mathRendering.saveFailed": "無法儲存數學公式渲染設定，請重試。",
+  "settings.mathRendering.title": "數學公式渲染",
   "settings.mcp.addServer": "添加服務器",
   "settings.mcp.defaultName": "MCP 伺服器",
   "settings.mcp.delete.message": "刪除“{{name}}”後，其連接配置將無法恢復。",

@@ -2299,6 +2299,8 @@
   "settings.keepScreenOn.title": "Не выключать экран во время генерации",
   "settings.language.saveFailed": "Не удалось сохранить язык приложения. Попробуйте еще раз.",
   "settings.language.system": "Язык системы",
+  "settings.mathRendering.saveFailed": "Не удалось сохранить настройку отображения математических формул. Повторите попытку.",
+  "settings.mathRendering.title": "Отображение математических формул",
   "settings.mcp.addServer": "Добавить сервер",
   "settings.mcp.defaultName": "MCP сервер",
   "settings.mcp.delete.message": "После удаления «{{name}}» его настройки подключения невозможно восстановить.",

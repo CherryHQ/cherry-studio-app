@@ -2255,6 +2255,8 @@
   "settings.keepScreenOn.title": "Διατήρηση της οθόνης ενεργής κατά τη δημιουργία",
   "settings.language.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της γλώσσας της εφαρμογής. Προσπαθήστε ξανά.",
   "settings.language.system": "Γλώσσα συστήματος",
+  "settings.mathRendering.saveFailed": "Δεν ήταν δυνατή η αποθήκευση της ρύθμισης απόδοσης μαθηματικών τύπων. Δοκιμάστε ξανά.",
+  "settings.mathRendering.title": "Απόδοση μαθηματικών τύπων",
   "settings.mcp.addServer": "Προσθήκη διακομιστή",
   "settings.mcp.defaultName": "Διακομιστής MCP",
   "settings.mcp.delete.message": "Μετά τη διαγραφή του \"{{name}}\", οι ρυθμίσεις σύνδεσής του δεν μπορούν να ανακτηθούν.",

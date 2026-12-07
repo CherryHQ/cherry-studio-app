@@ -17,6 +17,7 @@ type MarkdownTextProps = {
   fontSizeStep?: FontSizeStep;
   isStreaming?: boolean;
   markdown: string;
+  mathEnabled?: boolean;
   selectable?: boolean;
   selectionAction?: MarkdownSelectionAction;
 };
@@ -25,10 +26,12 @@ export function MarkdownText({
   fontSizeStep,
   isStreaming = false,
   markdown,
+  mathEnabled,
   selectable = true,
   selectionAction,
 }: MarkdownTextProps) {
   const [storedFontSizeStep] = usePreference('ui.font_size_step');
+  const [storedMathEnabled] = usePreference('chat.math_rendering.enabled');
   const { t } = useTranslation();
   // The renderer presents its own copy menus natively, so it needs the labels up
   // front rather than reporting a press back to product code.
@@ -43,6 +46,7 @@ export function MarkdownText({
       fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? storedFontSizeStep)}
       isStreaming={isStreaming}
       markdown={markdown}
+      mathEnabled={mathEnabled ?? storedMathEnabled}
       onLinkPress={handleLinkPress}
       renderMermaid={renderMermaid}
       selectable={selectable}

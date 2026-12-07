@@ -2255,6 +2255,8 @@
   "settings.keepScreenOn.title": "Keep screen on during generation",
   "settings.language.saveFailed": "Could not save the app language. Try again.",
   "settings.language.system": "Follow system",
+  "settings.mathRendering.saveFailed": "Couldn’t save the math formula rendering setting. Please try again.",
+  "settings.mathRendering.title": "Math formula rendering",
   "settings.mcp.addServer": "Add server",
   "settings.mcp.defaultName": "MCP Server",
   "settings.mcp.delete.message": "After deleting \"{{name}}\", its connection settings cannot be recovered.",
