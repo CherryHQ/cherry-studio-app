@@ -1,4 +1,10 @@
-import { QueryClient, QueryClientProvider, QueryObserver, useQuery } from '@tanstack/react-query';
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+} from '@tanstack/react-query';
 import { Image as ExpoImage } from 'expo-image';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -310,6 +316,68 @@ it('coalesces transcript invalidations with immediate turn-settle refreshes', as
     resolveActive(['new persisted']);
   } finally {
     releaseCompleted();
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
+
+it('does not let pagination fetches within the coalescing window suppress committed transcript invalidations', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const key = [path, { limit: 12 }];
+  client.setQueryData(key, {
+    pageParams: [undefined],
+    pages: [{ items: ['head-v1'], nextCursor: 'cursor-1' }],
+  });
+  const queryFn = jest.fn(async ({ pageParam }: { pageParam?: string }) =>
+    pageParam === 'cursor-1'
+      ? { items: ['older-page'], nextCursor: undefined }
+      : { items: ['head-v2-translated'], nextCursor: 'cursor-1' },
+  );
+  const observer = new InfiniteQueryObserver(client, {
+    getNextPageParam: (lastPage: { nextCursor?: string }) => lastPage.nextCursor,
+    initialPageParam: undefined as string | undefined,
+    queryFn,
+    queryKey: key,
+  });
+  const release = observer.subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+
+    changed([path]);
+    await act(async () => {
+      await observer.fetchNextPage();
+    });
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(queryFn).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData<{ pages: { items: string[] }[] }>(key)?.pages[0].items).toEqual([
+      'head-v2-translated',
+    ]);
+  } finally {
     release();
     await act(async () => renderer?.unmount());
     client.clear();

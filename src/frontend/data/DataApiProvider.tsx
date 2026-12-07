@@ -19,7 +19,7 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
       if (!refreshedTranscripts.size || event.type !== 'updated') return;
       if (
         event.action.type === 'invalidate' ||
-        event.action.type === 'fetch' ||
+        (event.action.type === 'fetch' && !event.action.meta?.fetchMore) ||
         (event.action.type === 'success' && event.action.manual)
       ) {
         const {
@@ -53,8 +53,12 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
             const path = String(resource);
             const refreshed = transcripts.get(path);
             if (refreshed) {
-              // ChatProvider invalidates as soon as the last answer settles.
-              return state.fetchStatus !== 'fetching' && !refreshed.has(queryHash);
+              // ChatProvider invalidates as soon as the last answer settles, while pagination
+              // fetches (`fetchMore`) only append/prepend pages and must not suppress a committed refresh.
+              return (
+                (state.fetchStatus !== 'fetching' || Boolean(state.fetchMeta?.fetchMore)) &&
+                !refreshed.has(queryHash)
+              );
             }
             return (
               changed.has(path) ||
