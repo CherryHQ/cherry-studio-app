@@ -49,6 +49,25 @@ test('the lockfile registers the exact native patch', () => {
   );
 });
 
+test('restricts the iOS link-tap recognizer to link touches so single taps move the caret', () => {
+  const ios = read('ios/input/EnrichedMarkdownTextInput.mm');
+  expect(ios).toContain('UITapGestureRecognizer *_linkTapGestureRecognizer;');
+  expect(ios).toContain('linkTap.cancelsTouchesInView = NO;');
+  expect(ios).toContain('linkTap.delaysTouchesBegan = NO;');
+  expect(ios).toContain('linkTap.delaysTouchesEnded = NO;');
+  expect(ios).toContain('_linkTapGestureRecognizer = linkTap;');
+  expect(ios).toContain('- (nullable ENRMFormattingRange *)linkRangeAtPoint:(CGPoint)point');
+  expect(ios).toMatch(
+    /-\s*\(BOOL\)gestureRecognizer:\(UIGestureRecognizer \*\)recognizer shouldReceiveTouch:\(UITouch \*\)touch[\s\S]*?return \[self linkRangeAtPoint:\[touch locationInView:_textView\]\] != nil;/,
+  );
+  expect(ios).toMatch(
+    /-\s*\(BOOL\)gestureRecognizerShouldBegin:\(UIGestureRecognizer \*\)recognizer[\s\S]*?return \[self linkRangeAtPoint:\[recognizer locationInView:_textView\]\] != nil;/,
+  );
+  expect(ios).toMatch(
+    /shouldRecognizeSimultaneouslyWithGestureRecognizer:\(UIGestureRecognizer \*\)other[\s\S]*?isKindOfClass:\[UIPanGestureRecognizer class\][\s\S]*?isKindOfClass:\[UILongPressGestureRecognizer class\][\s\S]*?\[other\.view isDescendantOfView:_textView\]/,
+  );
+});
+
 test('delivers line-clipped selection bounds for wrapped input links', () => {
   const android = read(
     'android/src/main/java/com/swmansion/enriched/markdown/input/EnrichedMarkdownTextInputView.kt',
