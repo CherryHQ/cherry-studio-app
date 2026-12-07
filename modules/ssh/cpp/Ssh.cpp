@@ -716,20 +716,23 @@ std::string run(const std::string &id, Options options, const Output &output) {
             methods = libssh2_userauth_list(conn.session, options.username.data(), static_cast<unsigned>(options.username.size()));
             return methods || libssh2_userauth_authenticated(conn.session) ? 0 : libssh2_session_last_errno(conn.session);
           });
-          if (result == 0 && methods) authMethods = methods;
+          if (result != 0 || !methods) return false;
+          authMethods = methods;
+          return true;
         };
         const auto supportsAuthMethod = [&](const std::string &method) {
           return ("," + authMethods + ",").find("," + method + ",") != std::string::npos;
         };
-        listMethods();
+        bool methodsAdvertised = listMethods();
         int authenticated = libssh2_userauth_authenticated(conn.session) ? 0 : LIBSSH2_ERROR_AUTHENTICATION_FAILED;
-        // An unsupported empty-password request can consume a server-side attempt
-        // before a keyboard-interactive challenge is reached.
-        if (authenticated != 0 &&
-            (!options.privateKey.empty() || !options.password.empty() || supportsAuthMethod("password"))) {
+        const bool hasCredential = !options.privateKey.empty() || !options.password.empty();
+        const auto authenticateWithPassword = [&] {
+          return libssh2_userauth_password_ex(conn.session, options.username.data(), static_cast<unsigned>(options.username.size()), options.password.data(), static_cast<unsigned>(options.password.size()), nullptr);
+        };
+        if (authenticated != 0 && hasCredential) {
           authenticated = retry(conn, state, connectionDeadline, [&] {
             return options.privateKey.empty()
-              ? libssh2_userauth_password_ex(conn.session, options.username.data(), static_cast<unsigned>(options.username.size()), options.password.data(), static_cast<unsigned>(options.password.size()), nullptr)
+              ? authenticateWithPassword()
               : libssh2_userauth_publickey_frommemory(conn.session, options.username.data(), options.username.size(), nullptr, 0, options.privateKey.data(), options.privateKey.size(), options.passphrase.c_str());
           });
           if (authenticated != 0) listMethods();
@@ -746,7 +749,14 @@ std::string run(const std::string &id, Options options, const Output &output) {
           } catch (...) { *libssh2_session_abstract(conn.session) = nullptr; throw; }
           *libssh2_session_abstract(conn.session) = nullptr;
           if (!auth.error.empty()) throw Failure(auth.error);
+          if (authenticated != 0 && !hasCredential) {
+            methodsAdvertised = listMethods();
+            if (libssh2_userauth_authenticated(conn.session)) authenticated = 0;
+          }
         }
+        // An empty-password attempt can exhaust the server's limit before it prompts.
+        if (authenticated != 0 && !hasCredential && methodsAdvertised && supportsAuthMethod("password"))
+          authenticated = retry(conn, state, connectionDeadline, authenticateWithPassword);
         if (authenticated != 0 || !libssh2_userauth_authenticated(conn.session)) throw Failure("authentication");
         libssh2_keepalive_config(conn.session, 1, 15);
       }

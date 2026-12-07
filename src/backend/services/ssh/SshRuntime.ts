@@ -333,13 +333,16 @@ export class SshRuntime extends BaseService implements SshModule {
         old.isEnabled === profile.isEnabled &&
         (old.aiPermissions.read !== aiPermissions.read ||
           old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
-      const reference = credential || !old ? randomUUID() : old.credentialReference;
+      const clearsStoredCredential = Boolean(
+        old && old.authMethod !== 'none' && profile.authMethod === 'none',
+      );
+      const reference =
+        credential || !old || clearsStoredCredential ? randomUUID() : old.credentialReference;
       if (previous && !isPermissionsOnlyEdit) {
         this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
       let result: SshProfile;
-      let removedSecret: string | null = null;
       try {
         if (credential) {
           await SecureStore.setItemAsync(
@@ -347,15 +350,6 @@ export class SshRuntime extends BaseService implements SshModule {
             JSON.stringify(credential),
             STORAGE_OPTIONS,
           );
-        } else if (old && old.authMethod !== 'none' && profile.authMethod === 'none') {
-          // Complete the deletion before saving the new mode. Keep the prior value
-          // in memory so a failed profile write can restore it.
-          const key = secretKey(reference);
-          const saved = await SecureStore.getItemAsync(key, STORAGE_OPTIONS);
-          if (saved !== null) {
-            await SecureStore.deleteItemAsync(key, STORAGE_OPTIONS);
-            removedSecret = saved;
-          }
         }
         this.assertActive();
         result = await this.profiles.save(
@@ -373,22 +367,14 @@ export class SshRuntime extends BaseService implements SshModule {
         );
       } catch (error) {
         if (credential) await this.removeSecret(reference);
-        if (removedSecret !== null) {
-          await SecureStore.setItemAsync(
-            secretKey(reference),
-            removedSecret,
-            STORAGE_OPTIONS,
-          ).catch(() => {
-            throw new SshError('storage');
-          });
-        }
         throw error instanceof SshError ? error : new SshError('storage');
       }
       if (isPermissionsOnlyEdit) {
         this.invalidate(result.id, result);
         getSshNative()?.closePool(poolKey(result));
       }
-      if (credential && old) await this.removeSecret(old.credentialReference);
+      if ((credential || clearsStoredCredential) && old)
+        await this.removeSecret(old.credentialReference);
       this.changed();
       return result;
     });

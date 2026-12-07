@@ -151,15 +151,27 @@ test.each([
   { authMethod: 'password', password: 'test-only-password' },
   { authMethod: 'privateKey', privateKey: 'test-only-key', passphrase: 'test-only-passphrase' },
 ] as const)(
-  'deletes the stored $authMethod credential when switching to none',
+  'saves a new reference before deleting the stored $authMethod credential when switching to none',
   async (credential) => {
     const profile = await runtime.save({
       profile: { ...input.profile, authMethod: credential.authMethod },
       credential,
     });
-    expect(secrets.size).toBe(1);
+    const { credentialReference: oldReference } = await profiles.getRow(profile);
+    const oldKey = jest.mocked(SecureStore.setItemAsync).mock.lastCall![0];
+    const deleteItem = jest.mocked(SecureStore.deleteItemAsync);
+
     const updated = await runtime.save({ ...noneInput, previous: profile });
-    expect(updated).toMatchObject({ id: profile.id, authMethod: 'none' });
+
+    const row = await profiles.getRow(updated);
+    expect(row).toMatchObject({ id: profile.id, authMethod: 'none' });
+    expect(row.credentialReference).not.toBe(oldReference);
+    expect(deleteItem).toHaveBeenCalledTimes(1);
+    expect(deleteItem).toHaveBeenCalledWith(oldKey, { keychainAccessible: 'device-only' });
+    expect(profileStorage.set.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      deleteItem.mock.invocationCallOrder[0]!,
+    );
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
     expect(secrets.size).toBe(0);
     expect(native.closePool).toHaveBeenCalledWith(`${profile.id}:${profile.revision}`);
     await expect(runtime.save({ profile: input.profile, previous: updated })).rejects.toMatchObject(
@@ -170,19 +182,24 @@ test.each([
   },
 );
 
-test('keeps the previous profile when deleting its credential fails', async () => {
+test('keeps the saved none profile when deleting the old credential fails', async () => {
   const profile = await runtime.save(input);
+  const { credentialReference: oldReference } = await profiles.getRow(profile);
   const oldSecrets = new Map(secrets);
   jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keychain unavailable'));
-  await expect(runtime.save({ ...noneInput, previous: profile })).rejects.toMatchObject({
-    code: 'storage',
-  });
+
+  const updated = await runtime.save({ ...noneInput, previous: profile });
+
+  const row = await profiles.getRow(updated);
+  expect(row).toMatchObject({ id: profile.id, authMethod: 'none' });
+  expect(row.credentialReference).not.toBe(oldReference);
+  expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
   expect(secrets).toEqual(oldSecrets);
-  expect(await profiles.list()).toEqual([profile]);
 });
 
-test('restores the old credential if persisting the switch to none fails', async () => {
+test('keeps the previous profile and credential if persisting the switch to none fails', async () => {
   const profile = await runtime.save(input);
+  const oldRow = await profiles.getRow(profile);
   const oldSecrets = new Map(secrets);
   profileStorage.set.mockImplementationOnce(() => {
     throw new Error('disk full');
@@ -190,8 +207,9 @@ test('restores the old credential if persisting the switch to none fails', async
   await expect(runtime.save({ ...noneInput, previous: profile })).rejects.toMatchObject({
     code: 'storage',
   });
+  expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
   expect(secrets).toEqual(oldSecrets);
-  expect(await profiles.list()).toEqual([profile]);
+  await expect(profiles.getRow(profile)).resolves.toEqual(oldRow);
 });
 
 test('executes commands and SFTP with none authentication without accessing SecureStore', async () => {
