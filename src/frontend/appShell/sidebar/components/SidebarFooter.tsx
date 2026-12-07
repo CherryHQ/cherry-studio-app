@@ -1,6 +1,5 @@
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
-import { Spinner } from '@cherrystudio/ui/components';
-import { pressMotion } from '@cherrystudio/ui/motion';
+import { Spinner, Surface } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, Text, View } from 'react-native';
@@ -17,10 +16,6 @@ import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { SidebarProfileButton } from './SidebarProfileButton';
-
-const selectionPillClassName =
-  'items-center justify-center overflow-hidden rounded-full border border-border bg-card dark:bg-sidebar-accent';
-const pressedPillStyle = { opacity: 0.6, transform: [{ scale: pressMotion.subtleScale }] };
 
 // Floats over the session list while the body owns enough bottom padding to
 // keep its final row reachable.
@@ -109,50 +104,56 @@ export function SidebarFooter({
           pointerEvents={isSelecting ? 'auto' : 'none'}
           style={selectionStyle}
         >
-          <Pressable
-            accessibilityLabel={t('common.cancel')}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: isDeleting }}
-            className={selectionPillClassName}
-            disabled={isDeleting}
-            onPress={selection.exit}
-            style={({ pressed }) => ({
-              height: appSidebar.dockHeight,
-              paddingHorizontal: 20,
-              ...(isDeleting ? { opacity: 0.4 } : pressed ? pressedPillStyle : undefined),
-            })}
-            testID="sidebar-cancel-selection"
-          >
-            <Text className="font-medium text-[15px] text-sidebar-foreground">
-              {t('common.cancel')}
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityLabel={
-              isDeleting
-                ? t('session.selection.deleting')
-                : t('session.selection.deleteAction', { count: selectedCount })
-            }
-            accessibilityRole="button"
-            accessibilityState={{ busy: isDeleting, disabled: deleteDisabled }}
-            className={selectionPillClassName}
-            disabled={deleteDisabled}
-            onPress={selection.requestDelete}
-            style={({ pressed }) => ({
-              height: appSidebar.dockHeight,
-              width: appSidebar.dockHeight,
-              ...(pressed && !deleteDisabled ? pressedPillStyle : undefined),
-            })}
-            testID="sidebar-delete-selected"
-          >
-            {isDeleting ? (
-              <Spinner size="sm" />
-            ) : (
-              <TrashIcon
-                className={selectedCount ? 'size-5 text-error' : 'size-5 text-muted-foreground'}
-              />
-            )}
-          </Pressable>
+          <Surface interactive shape="pill">
+            <Pressable
+              accessibilityLabel={t('common.cancel')}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: isDeleting }}
+              disabled={isDeleting}
+              onPress={selection.exit}
+              style={({ pressed }) => ({
+                alignItems: 'center',
+                height: appSidebar.dockHeight,
+                justifyContent: 'center',
+                opacity: isDeleting ? 0.4 : pressed ? 0.6 : 1,
+                paddingHorizontal: 20,
+              })}
+              testID="sidebar-cancel-selection"
+            >
+              <Text className="font-medium text-[15px] text-sidebar-foreground">
+                {t('common.cancel')}
+              </Text>
+            </Pressable>
+          </Surface>
+          <Surface interactive shape="circle">
+            <Pressable
+              accessibilityLabel={
+                isDeleting
+                  ? t('session.selection.deleting')
+                  : t('session.selection.deleteAction', { count: selectedCount })
+              }
+              accessibilityRole="button"
+              accessibilityState={{ busy: isDeleting, disabled: deleteDisabled }}
+              disabled={deleteDisabled}
+              onPress={selection.requestDelete}
+              style={({ pressed }) => ({
+                alignItems: 'center',
+                height: appSidebar.dockHeight,
+                justifyContent: 'center',
+                opacity: pressed && !deleteDisabled ? 0.6 : 1,
+                width: appSidebar.dockHeight,
+              })}
+              testID="sidebar-delete-selected"
+            >
+              {isDeleting ? (
+                <Spinner size="sm" />
+              ) : (
+                <TrashIcon
+                  className={selectedCount ? 'size-5 text-error' : 'size-5 text-muted-foreground'}
+                />
+              )}
+            </Pressable>
+          </Surface>
         </Animated.View>
       </View>
     </View>
