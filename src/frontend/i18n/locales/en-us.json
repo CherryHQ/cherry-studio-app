@@ -482,6 +482,7 @@
   "chat.errorPart.interrupted.message": "This reply was interrupted. Send the message again.",
   "chat.errorPart.interrupted.title": "Reply interrupted",
   "chat.errorPart.message": "The reply could not be completed.",
+  "chat.errorPart.message.attachmentTooLarge": "Reduce the size of the attachment or remove it.",
   "chat.errorPart.message.auth": "Check the API key in provider settings, then try again.",
   "chat.errorPart.message.contextLength": "Start a new conversation, remove attachments, or check the provider's context limit before retrying.",
   "chat.errorPart.message.modelNotFound": "Check the provider’s model settings or choose another model, then try again.",

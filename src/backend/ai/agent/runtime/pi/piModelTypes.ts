@@ -24,6 +24,7 @@ export type PiStreamFn = (
   context: TranscriptContext,
   options?: SimpleStreamOptions & {
     trace?: TraceSpan;
+    maxPayloadBytes?: number;
     reportFetchFailure?: (error: unknown) => void;
   },
 ) => AssistantMessageEventStream | Promise<AssistantMessageEventStream>;

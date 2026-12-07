@@ -488,6 +488,7 @@
   "chat.errorPart.interrupted.message": "Этот ответ был прерван. Отправьте сообщение ещё раз.",
   "chat.errorPart.interrupted.title": "Ответ прерван",
   "chat.errorPart.message": "Не удалось завершить ответ.",
+  "chat.errorPart.message.attachmentTooLarge": "Уменьшите размер вложения или удалите его.",
   "chat.errorPart.message.auth": "Проверьте ключ API в настройках провайдера, затем повторите попытку.",
   "chat.errorPart.message.contextLength": "Начните новый разговор, удалите вложения или проверьте ограничение контекста у поставщика, прежде чем повторить попытку.",
   "chat.errorPart.message.modelNotFound": "Проверьте настройки модели у поставщика или выберите другую модель и попробуйте снова.",

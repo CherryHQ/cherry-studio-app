@@ -485,6 +485,7 @@
   "chat.errorPart.interrupted.message": "Esta resposta foi interrompida. Envie a mensagem novamente.",
   "chat.errorPart.interrupted.title": "Resposta interrompida",
   "chat.errorPart.message": "A resposta não pôde ser concluída.",
+  "chat.errorPart.message.attachmentTooLarge": "Reduza o tamanho do anexo ou remova-o.",
   "chat.errorPart.message.auth": "Verifique a chave API nas definições do fornecedor e tente novamente.",
   "chat.errorPart.message.contextLength": "Inicie uma nova conversa, remova anexos ou verifique o limite de contexto do fornecedor antes de tentar novamente.",
   "chat.errorPart.message.modelNotFound": "Verifique as definições do modelo no fornecedor ou escolha outro modelo e tente novamente.",

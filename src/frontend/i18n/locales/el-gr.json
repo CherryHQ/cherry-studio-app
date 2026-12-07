@@ -482,6 +482,7 @@
   "chat.errorPart.interrupted.message": "Αυτή η απάντηση διακόπηκε. Στείλτε ξανά το μήνυμα.",
   "chat.errorPart.interrupted.title": "Η απάντηση διεκόπη",
   "chat.errorPart.message": "Η απάντηση δεν μπόρεσε να ολοκληρωθεί.",
+  "chat.errorPart.message.attachmentTooLarge": "Μειώστε το μέγεθος του συνημμένου ή αφαιρέστε το.",
   "chat.errorPart.message.auth": "Ελέγξτε το κλειδί API στις ρυθμίσεις παρόχου και δοκιμάστε ξανά.",
   "chat.errorPart.message.contextLength": "Ξεκινήστε μια νέα συνομιλία, αφαιρέστε συνημμένα ή ελέγξτε το όριο συμφραζομένων του παρόχου πριν δοκιμάσετε ξανά.",
   "chat.errorPart.message.modelNotFound": "Ελέγξτε τις ρυθμίσεις του μοντέλου στον πάροχο ή επιλέξτε άλλο μοντέλο και δοκιμάστε ξανά.",

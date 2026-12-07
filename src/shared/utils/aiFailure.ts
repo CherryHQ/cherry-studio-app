@@ -102,7 +102,6 @@ const CODE_REASONS: Readonly<Partial<Record<string, AiFailureReason>>> = {
   invalid_api_key: 'auth',
   invalid_json: 'parse',
   invalid_response: 'parse',
-  image_too_large: 'payload_too_large',
   mcp_error: 'mcp',
   missing_terminal_event: 'internal',
   model_not_found: 'model_not_found',
@@ -171,6 +170,19 @@ function providerCodeReason(
   return undefined;
 }
 
+const ATTACHMENT_LIMIT_CODE = /\b(?:image|attachment|file)_too_large\b/iu;
+const ATTACHMENT_LIMIT_MESSAGE =
+  /\b(?:image|attachment|file) (?:is )?too large\b|\b(?:image|attachment|file) size exceeds\b|\b(?:image|attachment|file) exceeds[^\n]{0,80}\b(?:bytes?|[kmgt]i?b)\b/iu;
+
+export function isOversizedAiAttachment({
+  code,
+  message,
+  responseBody,
+}: Pick<AiFailureFacts, 'code' | 'message' | 'responseBody'>): boolean {
+  const text = `${code ?? ''}\n${message}\n${responseBody ?? ''}`;
+  return ATTACHMENT_LIMIT_CODE.test(text) || ATTACHMENT_LIMIT_MESSAGE.test(text);
+}
+
 /**
  * Stable product classification derived from allowlisted failure facts.
  * Specific source codes win; generic `forbidden`, `permission_denied`, and
@@ -178,6 +190,7 @@ function providerCodeReason(
  * or quota evidence in the payload.
  */
 export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason {
+  if (isOversizedAiAttachment(facts)) return 'payload_too_large';
   const code = facts.code?.trim().toLowerCase();
   if (facts.stage === 'download') return code === 'invalid_response' ? 'parse' : 'network';
   if (facts.stage === 'poll' && facts.statusCode === 404) return 'unknown';
@@ -298,6 +311,16 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
     return 'timeout';
   }
   if (
+    resolvedStatusCode === 413 ||
+    /\b(?:payload|request)_too_large\b/u.test(text) ||
+    /\b(?:entity|body) too large\b/u.test(text) ||
+    /\b(?:request|payload|body)\b[^\n]{0,60}\bexceeds?\b[^\n]{0,60}\b\d[\d,.]*\s*(?:bytes?|[kmgt]i?b)\b/u.test(
+      text,
+    )
+  ) {
+    return 'payload_too_large';
+  }
+  if (
     includesAny(text, [
       'context_length_exceeded',
       'too many tokens',
@@ -309,19 +332,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   ) {
     return 'context_length';
   }
-  if (
-    resolvedStatusCode === 413 ||
-    includesAny(text, [
-      'payload too large',
-      'request entity too large',
-      'request body too large',
-      'request too large',
-      'image too large',
-      'image is too large',
-      'image size exceeds',
-    ]) ||
-    /\bimage exceeds\b[^\n]{0,80}\b(?:bytes?|[km]b|[km]ib)\b/u.test(text)
-  ) {
+  if (/\b(?:payload|request) too large\b/u.test(text)) {
     return 'payload_too_large';
   }
   if (

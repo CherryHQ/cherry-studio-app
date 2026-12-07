@@ -222,11 +222,36 @@ function withRetryableBodyFailure(
   fetch: FetchFunction,
   reportFetchFailure: ((error: unknown) => void) | undefined,
   gatewayTrace?: TraceSpan,
+  maxPayloadBytes?: number,
 ): FetchFunction {
   return async (input, init) => {
     reportFetchFailure?.(undefined);
     let response: Response;
     try {
+      if (maxPayloadBytes !== undefined && maxPayloadBytes > 0) {
+        const body = init?.body;
+        const bytes =
+          typeof body === 'string'
+            ? new TextEncoder().encode(body).byteLength
+            : body instanceof ArrayBuffer || ArrayBuffer.isView(body)
+              ? body.byteLength
+              : body instanceof Blob
+                ? body.size
+                : body == null && input instanceof Request && input.body
+                  ? (await input.clone().arrayBuffer()).byteLength
+                  : 0;
+        if (bytes > maxPayloadBytes) {
+          return new Response(
+            JSON.stringify({
+              error: {
+                code: 'payload_too_large',
+                message: `Request payload too large (${bytes} bytes exceeds ${maxPayloadBytes} bytes).`,
+              },
+            }),
+            { status: 413, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+      }
       response = await fetch(input, init);
     } catch (error) {
       gatewayTrace?.setAttributes({
@@ -317,12 +342,13 @@ export async function bindPiStream(
       : await adapter.loadStreamSimple();
 
   return (model, context, options) => {
-    const { reportFetchFailure, trace, ...providerOptions } = options ?? {};
+    const { reportFetchFailure, trace, maxPayloadBytes, ...providerOptions } = options ?? {};
     const transportFetch = adapter.supportsCustomFetch
       ? withRetryableBodyFailure(
           binding.fetch,
           reportFetchFailure,
           binding.isCloudGateway ? trace : undefined,
+          maxPayloadBytes,
         )
       : undefined;
     const fetch =

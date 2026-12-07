@@ -58,7 +58,12 @@ import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
-import { PiCompactionError, summarizePiCompaction } from './piCompaction';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
+  PiCompactionError,
+  planPiOverflowCompaction,
+  summarizePiCompaction,
+} from './piCompaction';
 import { cherryClientIdentity, createPiDurableModels, piDurableModelKey } from './piDurableModels';
 import { PiDurableObserver } from './PiDurableObserver';
 import {
@@ -183,6 +188,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
   /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
+  private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
@@ -193,7 +199,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
+    options?: { readonly maxRequestPayloadBytes?: number },
   ) {
+    this.maxRequestPayloadBytes =
+      options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -227,6 +236,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (providerId, signal) =>
         Promise.resolve(this.requirePorts().traceModel?.(this.executionOwner(providerId, signal))),
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
+      this.maxRequestPayloadBytes,
     );
   }
 
@@ -1250,6 +1260,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   sessionId: providerSessionId,
                   signal,
                   instructions,
+                  maxPayloadBytes: this.maxRequestPayloadBytes,
                 },
               );
               return summary ? { kind: 'summary', summary } : { kind: 'failure', failure };
@@ -1279,6 +1290,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             )
               this.webRequests.set(signal, routes);
           },
+          planOverflowCompaction: (message) =>
+            planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
         }),
       ],
     };

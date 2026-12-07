@@ -5,13 +5,13 @@ import {
   resolveCompressionOutputTokens,
   type ContextMessage,
 } from '@cherrystudio/ai-core';
-import type { Api, Message, Model, Models } from '@earendil-works/pi-ai';
+import type { Api, AssistantMessage, Message, Model, Models } from '@earendil-works/pi-ai';
 import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { DEFAULT_RETRY_POLICY, type CompactionPolicy } from '@earendil-works/pi-durable';
 
-import { classifyAiFailureReason } from '@/shared/utils/aiFailure';
+import { classifyAiFailureReason, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import type { RuntimeError, RuntimeModelPreflight } from '../types';
 import { readPiTerminalError } from './piModelError';
@@ -20,7 +20,14 @@ import { resolvePiConversationOutputBudget } from './piOutputReservation';
 
 const AUTO_COMPACTION_INPUT_RATIO = 0.8;
 const SUMMARY_INPUT_SAFETY_RATIO = 0.85;
-
+/** Conservative UTF-8 JSON bytes per token when bounding compaction summary chunks by payload size. */
+const SUMMARY_ESTIMATED_BYTES_PER_TOKEN = 8;
+/**
+ * Safe serialized JSON request body ceiling (4 MiB) before proactively compacting older history.
+ * Long conversations on large-context (e.g. 1M-token) models can exceed upstream gateway/proxy
+ * HTTP body limits long before approaching the model's token context threshold.
+ */
+export const DEFAULT_MAX_REQUEST_PAYLOAD_BYTES = 4 * 1024 * 1024;
 const FINITE_COMPACTION_FAILURES: readonly RuntimeError[] = [
   {
     code: 'non_streaming_mode_unsupported',
@@ -64,6 +71,18 @@ export function resolvePiCompactionPolicy(
   };
 }
 
+/** A byte budget opts the generation into two-stage overflow recovery. */
+export function planPiOverflowCompaction(message: AssistantMessage, maxPayloadBytes: number) {
+  const error = readPiTerminalError(message);
+  if (!error) return undefined;
+  const facts = { ...error, ...error.context };
+  if (isOversizedAiAttachment(facts)) return false as const;
+  const reason = classifyAiFailureReason(facts);
+  if (reason === 'payload_too_large') return { keepRecentBytes: Math.floor(maxPayloadBytes / 4) };
+  if (reason === 'context_length') return {};
+  return undefined;
+}
+
 export async function summarizePiCompaction(
   messages: readonly Message[],
   models: Pick<Models, 'completeSimple'>,
@@ -73,11 +92,13 @@ export async function summarizePiCompaction(
     sessionId,
     signal,
     instructions,
+    maxPayloadBytes = DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
   }: {
     limits: ModelLimits;
     sessionId: string;
     signal: AbortSignal;
     instructions?: string;
+    maxPayloadBytes?: number;
   },
 ): Promise<string> {
   signal.throwIfAborted();
@@ -88,9 +109,23 @@ export async function summarizePiCompaction(
     resolveCompressionOutputTokens(limits.contextWindow),
     Math.max(1, Math.floor(inputLimit / 4)),
   );
+  const payloadMaxInputTokens =
+    maxPayloadBytes > 0
+      ? Math.max(
+          2_048,
+          Math.floor(
+            (maxPayloadBytes * SUMMARY_INPUT_SAFETY_RATIO) / SUMMARY_ESTIMATED_BYTES_PER_TOKEN,
+          ),
+        )
+      : Number.POSITIVE_INFINITY;
   const maxInputTokens = Math.max(
     1,
-    Math.floor(Math.min(inputLimit, limits.contextWindow - maxTokens) * SUMMARY_INPUT_SAFETY_RATIO),
+    Math.min(
+      payloadMaxInputTokens,
+      Math.floor(
+        Math.min(inputLimit, limits.contextWindow - maxTokens) * SUMMARY_INPUT_SAFETY_RATIO,
+      ),
+    ),
   );
   const history = messages.flatMap(toContextMessage);
   let summary = '';

@@ -482,6 +482,7 @@
   "chat.errorPart.interrupted.message": "Diese Antwort wurde unterbrochen. Sende die Nachricht erneut.",
   "chat.errorPart.interrupted.title": "Antwort unterbrochen",
   "chat.errorPart.message": "Die Antwort konnte nicht abgeschlossen werden.",
+  "chat.errorPart.message.attachmentTooLarge": "Verkleinere oder entferne den Anhang.",
   "chat.errorPart.message.auth": "Prüfen Sie den API-Schlüssel in den Anbietereinstellungen und versuchen Sie es erneut.",
   "chat.errorPart.message.contextLength": "Starte eine neue Unterhaltung, entferne Anhänge oder prüfe das Kontextlimit des Anbieters, bevor du es erneut versuchst.",
   "chat.errorPart.message.modelNotFound": "Prüfe die Modelleinstellungen des Anbieters oder wähle ein anderes Modell und versuche es erneut.",
