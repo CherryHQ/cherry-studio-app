@@ -1,4 +1,3 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import { ContentState } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
@@ -126,7 +125,6 @@ export function TeamAgentListSection({
                   ) : null}
                   {status ? <Text className="text-sm text-muted-foreground">{status}</Text> : null}
                 </View>
-                <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
               </Pressable>
               <Pressable
                 accessibilityLabel={t('teamAgent.details')}
@@ -152,7 +150,7 @@ export function TeamAgentListSection({
   const listEmpty =
     state.phase === 'loading' && !state.agents.length ? (
       <View className="px-8 py-16">
-        <ContentState.Loading title={t('remoteAgent.loading')} />
+        <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
       </View>
     ) : state.phase === 'error' && !state.agents.length ? (
       <View className="px-8 py-16">

@@ -101,9 +101,8 @@ The navigation and native menu targets stay outside that moving canvas at the vi
 their content callback places only row content and rails inside it. Native menu previews therefore
 use the visible row bounds, including at deep offsets.
 Selection uses the existing whole-row surface, with no additional selected label or branch count.
-Every Agent group starts collapsed, including the current chat's. In local and desktop (`remote`) catalogs,
-tapping an Agent's header toggles its conversations without navigating; for overlaid cloud `team` Agents in unified phone mode, Agent headers split into two targets: tapping the Agent name/avatar opens that
-Team Agent's chat (closing a compact drawer), while tapping the trailing chevron toggles its sessions. Multiple groups can stay open. Only expanded groups query
+Every Agent group starts collapsed, including the current chat's. In local, overlaid `team`, and desktop (`remote`) catalogs,
+tapping an Agent's header toggles its conversations without navigating. Multiple groups can stay open. Only expanded groups query
 Sessions by their Agent id, show ten initially, and own independent "Load more" actions.
 Conversation rows share selection and navigation; status, rename and deletion are supplied by the
 source preview contract. Local previews retain these capabilities without opening transcripts.

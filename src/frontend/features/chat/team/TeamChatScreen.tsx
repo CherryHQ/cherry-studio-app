@@ -88,7 +88,14 @@ type Header = {
 const HeaderContext = createContext<Header | null>(null);
 function TeamLoading() {
   const { t } = useTranslation();
-  return <ContentState.Loading title={t('remoteAgent.loading')} />;
+  return (
+    <View className="flex-1 items-center justify-center bg-chat-background">
+      <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
+    </View>
+  );
+}
+function renderTeamLoading() {
+  return <TeamLoading />;
 }
 function TeamHeader({
   blurTarget,
@@ -142,7 +149,7 @@ export function TeamChatScreen() {
     <ConversationSourceBoundary
       key={state.context.key}
       source={{ kind: 'team', bindingId: state.context.bindingId }}
-      fallback={TeamLoading}
+      fallback={renderTeamLoading}
     >
       <TeamChatContent key={state.context.key} target={target} context={state.context} />
     </ConversationSourceBoundary>
@@ -348,7 +355,7 @@ function TeamChatContent({
                   contentBottomInset={hasComposer ? composerContentGap : bottom + dockClearance}
                 >
                   {directory.phase === 'loading' ? (
-                    <ContentState.Loading title={t('remoteAgent.loading')} />
+                    <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
                   ) : !unavailable ? (
                     <>
                       <ContentState.Empty

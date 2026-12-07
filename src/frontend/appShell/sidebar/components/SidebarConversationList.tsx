@@ -278,7 +278,6 @@ function SidebarAgentGroup({
   const status = useConversationAgentStatus(agent.ref, !expanded);
   const toggle = () => setExpanded((value) => !value);
   const disclosure = <DisclosureChevron expanded={expanded} />;
-  const isTeamSplit = !onSelect && agent.source?.kind === 'team';
   return (
     <View testID={`sidebar-agent-group-${agent.id}`}>
       <View className="px-2">
@@ -323,18 +322,14 @@ function SidebarAgentGroup({
               )}
             </Pressable>
           </View>
-        ) : isTeamSplit ? (
-          <SidebarTeamAgentGroupHeader
-            agent={agent}
-            disclosure={disclosure}
-            expanded={expanded}
-            status={status}
-            toggle={toggle}
-          />
         ) : (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={agent.name}
+            accessibilityLabel={
+              agent.source?.kind === 'team'
+                ? `${agent.name}, ${t('teamAgent.cloudExecution')}`
+                : agent.name
+            }
             accessibilityValue={
               status
                 ? { text: t('session.status.group', { status: t(statusLabelKeys[status]) }) }
@@ -365,73 +360,6 @@ function SidebarAgentGroup({
           ) : null}
         </DisclosureContent>
       </SidebarDisclosureExpanded>
-    </View>
-  );
-}
-
-function SidebarTeamAgentGroupHeader({
-  agent,
-  disclosure,
-  expanded,
-  status,
-  toggle,
-}: {
-  agent: AgentSummary;
-  disclosure: ReactNode;
-  expanded: boolean;
-  status?: ConversationListStatus;
-  toggle: () => void;
-}) {
-  const { t } = useTranslation();
-  const { closeDrawer } = useSidebarActions('SidebarAgentGroup');
-  const chatSource = useOptionalChatSource();
-  const accessibilityLabel = `${agent.name}, ${t('teamAgent.cloudExecution')}`;
-  const openAgentChat = () => {
-    if (agent.source?.kind !== 'team') return;
-    closeDrawer();
-    chatSource?.openTeam({ bindingId: agent.source.bindingId, agentId: agent.id });
-  };
-
-  return (
-    <View className="flex-row items-center">
-      <View className="min-w-0 flex-1">
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={accessibilityLabel}
-          accessibilityValue={
-            status
-              ? { text: t('session.status.group', { status: t(statusLabelKeys[status]) }) }
-              : undefined
-          }
-          onPress={openAgentChat}
-          testID={`sidebar-agent-${agent.id}`}
-        >
-          {({ pressed }) => (
-            <SidebarAgentRowContent agent={agent} pressed={pressed} status={status} />
-          )}
-        </Pressable>
-      </View>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={t(
-          expanded ? 'conversation.destination.collapse' : 'conversation.destination.expand',
-          { name: agent.name },
-        )}
-        accessibilityState={{ expanded }}
-        onPress={toggle}
-        testID={`sidebar-agent-expand-${agent.id}`}
-      >
-        {({ pressed }) => (
-          <View
-            className={cn(
-              'min-h-12 w-11 items-center justify-center rounded-xl',
-              pressed && 'bg-sidebar-accent',
-            )}
-          >
-            {disclosure}
-          </View>
-        )}
-      </Pressable>
     </View>
   );
 }

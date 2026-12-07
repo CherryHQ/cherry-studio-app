@@ -691,10 +691,12 @@ it('merges overlaid team agents and sessions with CloudMark, local-only selectio
   expect(
     renderer.root.findAllByProps({ testID: 'cloud-execution-mark' }, { deep: false }),
   ).toHaveLength(1);
+  expect(
+    renderer.root.findAllByProps({ testID: 'sidebar-agent-expand-team-agent-1' }),
+  ).toHaveLength(0);
   press('sidebar-agent-team-agent-1');
-  expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
-  expect(mockOpenTeam).toHaveBeenCalledWith({ bindingId: 'binding-1', agentId: 'team-agent-1' });
-  press('sidebar-agent-expand-team-agent-1');
+  expect(mockCloseDrawer).not.toHaveBeenCalled();
+  expect(mockOpenTeam).not.toHaveBeenCalled();
   expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, true, { includeBranches: false });
 
   act(() => {

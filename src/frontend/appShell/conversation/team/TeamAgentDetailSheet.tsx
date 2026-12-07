@@ -86,7 +86,7 @@ export function TeamAgentDetailSheet({
             }}
           />
         ) : (
-          <ContentState.Loading title={t('remoteAgent.loading')} />
+          <ContentState.Loading accessibilityLabel={t('remoteAgent.loading')} />
         )}
       </View>
     </BottomSheet>
