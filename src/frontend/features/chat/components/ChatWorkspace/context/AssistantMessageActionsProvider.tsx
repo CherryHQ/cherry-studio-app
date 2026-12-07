@@ -85,12 +85,17 @@ type AssistantMessageActionsState = {
   editableQuestionIds: ReadonlySet<string>;
 };
 
+type RetryAssistantMessageInput = {
+  messageId: string;
+  compactBeforeRetry?: (retry: () => Promise<void>) => Promise<void>;
+};
+
 type AssistantMessageActions = {
   openToolbarManager: () => void;
   /** Resolves conversation and agent metadata on demand when read-aloud starts. */
   getSpeechContext?: () => SpeechContext | undefined;
   editAnswer?: (input: { messageId: string }) => void;
-  retryAssistantMessage?: (input: { messageId: string }) => void;
+  retryAssistantMessage?: (input: RetryAssistantMessageInput) => void | Promise<void>;
   shareAssistantMessage: (input: { messageId: string }) => void;
   copyAssistantMessage: (input: {
     messageId: string;
@@ -203,6 +208,7 @@ export function AssistantMessageActionsProvider({
   // only whether an action exists or is enabled reaches rows as rendered state.
   const latest = useRef({
     alert,
+    allowedModelIds,
     assistantName,
     isBusy,
     messages,
@@ -214,6 +220,7 @@ export function AssistantMessageActionsProvider({
   useLayoutEffect(() => {
     latest.current = {
       alert,
+      allowedModelIds,
       assistantName,
       isBusy,
       messages,
@@ -296,13 +303,30 @@ export function AssistantMessageActionsProvider({
     [sessionId],
   );
   const retry = useCallback(
-    ({ messageId }: { messageId: string }) => {
+    async ({ messageId, compactBeforeRetry }: RetryAssistantMessageInput) => {
       const current = latest.current;
-      if (current.isBusy) return;
-      const action = current.messages.find((message) => message.key === messageId)?.actions.retry;
-      void run(`retry:${messageId}`, action, undefined, 'retryFailed', (ref) => {
-        if (ref) router.replace(conversationHref(ref));
-      });
+      const message = current.messages.find((item) => item.key === messageId);
+      const action = message?.actions.retry;
+      if (
+        current.isBusy ||
+        action?.availability.state !== 'enabled' ||
+        (message && isRetryModelWithdrawn(message, current.allowedModelIds))
+      ) {
+        if (compactBeforeRetry)
+          current.toast.show({
+            label: current.t('chat.messageActions.retryFailed'),
+            variant: 'danger',
+          });
+        return;
+      }
+      const applyRetry = async () => {
+        await run(`retry:${messageId}`, action, undefined, 'retryFailed', (ref) => {
+          if (ref) router.replace(conversationHref(ref));
+        });
+      };
+      // Capture availability while idle. The action revalidates admission when it executes.
+      if (compactBeforeRetry) await compactBeforeRetry(applyRetry);
+      else await applyRetry();
     },
     [run],
   );

@@ -17,6 +17,7 @@ import {
 import { usePreference } from '@/frontend/data/hooks';
 import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
+import type { CompactContext } from '../../hooks/useContextCompaction';
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
 import { DictationCancelAction } from '../../voice/DictationCancelAction';
 import { DictationStatus } from '../../voice/DictationStatus';
@@ -41,7 +42,7 @@ type ChatInputSurfaceProps = {
   contextUsageSessionId?: string;
   contextUsageMessageId?: string;
   contextStatus?: AgentSessionSnapshot['contextStatus'];
-  onCompactContext?: () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
+  onCompactContext?: CompactContext;
   compactDisabled?: boolean;
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;

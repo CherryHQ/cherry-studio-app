@@ -122,10 +122,42 @@ index 555bc15b3d..a4c8618eae 100644
          this.name = "StorageRequestError";
      }
  }
+diff --git a/dist/harness/compaction.d.ts b/dist/harness/compaction.d.ts
+index 02d9e3d..adadb25 100644
+--- a/dist/harness/compaction.d.ts
++++ b/dist/harness/compaction.d.ts
+@@ -4,6 +4,9 @@ import type { CompactionHooks, CompactionPolicy, CompactionReason, CompactionRes
+ export type CompactionInput = {
+     reason: CompactionReason;
+     instructions?: string;
++    firstKept?: EntryId;
++    keepRecentBytes?: number;
++    protectFrom?: EntryId;
+ };
+ /** The pinned summarization request. */
+ export type SummaryRequest = {
+@@ -49,7 +52,7 @@ export declare function compactionPolicy(settings: Settings, model: ModelRef, co
+  * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
+  * user entry that a result of the preceding assistant's calls still follows.
+  */
+-export declare function selectCut(view: ContextView, keepRecentTokens: number): number | undefined;
++export declare function selectCut(view: ContextView, keepRecentTokens: number, options?: Pick<CompactionInput, "firstKept" | "keepRecentBytes" | "protectFrom">): number | undefined;
+ /** Model messages of the entries before `cut`: the head marker first, ordered like model context (spec §2.1). */
+ export declare function summarizedMessages(view: ContextView, cut: number): Message[];
+ /**
 diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
-index c403297c5d..4a62d83b7f 100644
+index c403297..5875070 100644
 --- a/dist/harness/compaction.js
 +++ b/dist/harness/compaction.js
+@@ -68,7 +68,7 @@ export const CompactionTask = defineTask({
+                 return failNoModel(runtime, ref, context);
+             const policy = compactionPolicy(settings, ref, agent.compaction);
+             const view = await runtime.context(conversationId, context);
+-            const cut = selectCut(view, policy.keepRecentTokens);
++            const cut = selectCut(view, policy.keepRecentTokens, task.input);
+             if (cut === undefined)
+                 return complete(runtime, context);
+             const firstKept = view.entries[cut].id;
 @@ -85,6 +85,14 @@ export const CompactionTask = defineTask({
                  if (decision === undefined)
                      decision = await hook(compaction, runtime, context);
@@ -141,11 +173,131 @@ index c403297c5d..4a62d83b7f 100644
              if (decision?.kind === "decline")
                  return complete(runtime, context);
              if (decision?.kind === "summary")
+@@ -226,7 +234,7 @@ export function compactionPolicy(settings, model, conversation) {
+  * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
+  * user entry that a result of the preceding assistant's calls still follows.
+  */
+-export function selectCut(view, keepRecentTokens) {
++export function selectCut(view, keepRecentTokens, { firstKept, keepRecentBytes, protectFrom } = {}) {
+     const { contributions } = view;
+     const start = view.head === undefined ? 0 : 1;
+     const candidates = [];
+@@ -234,6 +242,29 @@ export function selectCut(view, keepRecentTokens) {
+         if (isCandidate(contributions, index))
+             candidates.push(index);
+     }
++    if (firstKept !== undefined) {
++        const cut = candidates.find((index) => view.entries[index].id === firstKept);
++        return cut !== undefined && contributions.slice(start, cut).some((messages) => messages.length > 0)
++            ? cut
++            : undefined;
++    }
++    if (keepRecentBytes !== undefined) {
++        const boundary = view.entries.findIndex((entry) => entry.id === protectFrom);
++        const first = contributions.findIndex((messages, index) => index >= start && messages.length > 0);
++        const safe = candidates.filter((index) => index > first && index <= boundary);
++        if (safe.length === 0)
++            return undefined;
++        const encoder = new TextEncoder();
++        let bytes = 0;
++        for (let index = contributions.length - 1; index >= safe[0]; index--) {
++            for (const message of contributions[index])
++                bytes += encoder.encode(JSON.stringify(message)).byteLength;
++            if (bytes > keepRecentBytes)
++                return safe.find((candidate) => candidate > index) ?? safe.at(-1);
++        }
++        // The upstream ceiling can be lower than the local byte budget.
++        return safe.at(-1);
++    }
+     let kept = 0;
+     let cut;
+     for (let index = contributions.length - 1; index >= start; index--) {
+diff --git a/dist/harness/generation.js b/dist/harness/generation.js
+index cb9461c..461ac68 100644
+--- a/dist/harness/generation.js
++++ b/dist/harness/generation.js
+@@ -648,19 +648,36 @@ async function classify(runtime, request, message, context) {
+     }
+     // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
+     const settings = runtime.settings;
+-    const overflow = message.stopReason === "error" && isContextOverflow(message);
++    let overflowPlan;
++    if (message.stopReason === "error") {
++        await runtime.hooks.each("planOverflowCompaction", async (hook) => {
++            if (overflowPlan === undefined)
++                overflowPlan = await hook(message, runtime, context);
++        });
++    }
++    const overflow = message.stopReason === "error" &&
++        (overflowPlan === undefined ? isContextOverflow(message) : overflowPlan !== false);
+     const compaction = overflow && compacted === undefined
+         ? compactionPolicy(settings, ref, (await runtime.agent(context)).compaction)
+         : undefined;
+     if (compaction?.enabled === true) {
+-        const view = await runtime.context(conversationId, context, { at: cutoff });
+-        if (selectCut(view, compaction.keepRecentTokens) !== undefined) {
++        const keepRecentBytes = overflowPlan ? overflowPlan.keepRecentBytes : undefined;
++        const protectFrom = keepRecentBytes === undefined
++            ? undefined
++            : (await runtime.snapshot(LiveDoc, conversationId, context))?.run?.first;
++        const input = keepRecentBytes === undefined
++            ? { reason: "overflow" }
++            : { reason: "overflow", keepRecentBytes, protectFrom };
++        const canCompact = keepRecentBytes === undefined
++            ? selectCut(await runtime.context(conversationId, context, { at: cutoff }), compaction.keepRecentTokens) !== undefined
++            : protectFrom !== undefined;
++        if (canCompact) {
+             const text = message.errorMessage ?? "Context overflow";
+             await runtime.commit(async (tx) => {
+                 const live = await tx.doc(LiveDoc, conversationId);
+                 await appendAssistant(tx, conversationId, message);
+                 delete live.generation;
+-                const child = await createCompaction(tx, conversationId, { reason: "overflow" }, runtime.taskId);
++                const child = await createCompaction(tx, conversationId, input, runtime.taskId);
+                 const checkpoint = { phase: "prepare", attempt, compacted: child, overflow: text };
+                 return { status: "waiting", checkpoint, on: [child], policy: "allSettled" };
+             }, context);
+diff --git a/dist/harness/harness.js b/dist/harness/harness.js
+index 0d2d784..7bbd845 100644
+--- a/dist/harness/harness.js
++++ b/dist/harness/harness.js
+@@ -45,9 +45,9 @@ class ConversationImpl {
+     admit(tx, submission) {
+         return this.#host.submissions.admit(tx, this.id, submission);
+     }
+-    async compact(instructions, context) {
++    async compact(instructions, context, options) {
+         this.#host.tasks.resume();
+-        const input = { reason: "manual", ...(instructions === undefined ? {} : { instructions }) };
++        const input = { reason: "manual", ...(instructions === undefined ? {} : { instructions }), ...(options?.firstKept === undefined ? {} : { firstKept: options.firstKept }) };
+         return this.#host.harness.commitWith((tx) => createCompaction(tx, this.id, input), context);
+     }
+     async reset(handoff, context) {
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index b122613225..81734132e0 100644
+index b122613..5a1d75d 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -1140,6 +1140,9 @@ export interface CompactionHooks {
+@@ -883,7 +883,7 @@ export interface Conversation {
+      * Admit a manual compaction task and return its ID. It summarizes while the conversation keeps working and places its
+      * summary through a write submission: at once when idle, otherwise at the next boundary (spec §8.7).
+      */
+-    compact(instructions: string | undefined, context: Context): Promise<TaskId<CompactionResult>>;
++    compact(instructions: string | undefined, context: Context, options?: { readonly firstKept: EntryId }): Promise<TaskId<CompactionResult>>;
+     /** Session commit whose `tx.createTask()` defaults to this conversation; `options` as for `Session.commit()`. */
+     commit<T>(change: (tx: Tx) => T | Promise<T>, context: Context, options?: CommitOptions): Promise<T>;
+     /**
+@@ -1023,6 +1023,10 @@ export interface GenerationHooks {
+     }>;
+     /** Every terminal provider message, before classification. */
+     afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
++    /** Select an overflow policy for this response. False suppresses overflow classification. */
++    planOverflowCompaction(message: AssistantMessage, api: HookApi, context: Context): HookResult<false | {
++        readonly keepRecentBytes?: number;
++    }>;
+     /**
+      * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
+      * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
+@@ -1140,6 +1144,9 @@ export interface CompactionHooks {
      } | {
          readonly kind: "summary";
          readonly summary: string;

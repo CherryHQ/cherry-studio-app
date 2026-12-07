@@ -1,5 +1,4 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { router } from 'expo-router';
 import { type ReactNode, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -12,7 +11,6 @@ import {
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
-import { conversationHref } from '@/frontend/appShell/navigation/chat';
 import type { AiFailureRecoveryActions } from '@/frontend/components/AiFailure';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import {
@@ -20,9 +18,11 @@ import {
   MessageFailureReportProvider,
   type MessageListItem,
 } from '@/frontend/components/Message';
+import type { AgentProtocol } from '@/shared/contracts/agent';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
 import { useChatEditing } from '../../context/ChatEditingProvider';
+import { useContextCompaction } from '../../hooks/useContextCompaction';
 import { useMessageCitationSources } from '../../hooks/useMessageCitationSources';
 import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
@@ -34,7 +34,11 @@ import { type ChatDraftModelSetup, ChatDraftState } from './components/ChatDraft
 import { ChatForkOriginDivider } from './components/ChatForkOriginDivider';
 import { ChatMessageRow } from './components/ChatMessageRow';
 import { ExpandedAnswerProvider } from './components/ExpandedAnswer';
-import { AssistantMessageActionsProvider } from './context/AssistantMessageActionsProvider';
+import {
+  AssistantMessageActionsProvider,
+  useAssistantMessageActions,
+  useAssistantMessageActionsState,
+} from './context/AssistantMessageActionsProvider';
 import { ChatMessageRowProvider } from './context/ChatMessageRowContext';
 import { ChatSessionProvider } from './context/ChatSessionContext';
 import { useConversationFeedback } from './hooks/useConversationFeedback';
@@ -82,7 +86,7 @@ type ChatWorkspaceProps = {
   renderUsage?: (message: MessageListItem) => ReactNode;
   compactableMessageId?: string;
   isCompactingContext?: boolean;
-  onCompactContext?: (messageId: string) => Promise<'compacted' | 'unchanged' | 'unavailable'>;
+  onCompactContext?: (messageId: string) => ReturnType<AgentProtocol['compactContext']>;
   onStartNewChat?: () => void;
 };
 
@@ -232,53 +236,6 @@ export function ChatWorkspace({
     sessionId: listKey,
     snapshot: live,
   });
-  const isConversationBusy =
-    Boolean(live.isSubmitting) ||
-    live.executions.some(
-      (execution) =>
-        execution.state === 'running' ||
-        execution.state === 'awaiting-approval' ||
-        execution.state === 'awaiting-input' ||
-        execution.state === 'finalizing',
-    );
-  const getFailureRecovery = useCallback(
-    (messageId: string): AiFailureRecoveryActions | undefined => {
-      const canCompact = Boolean(
-        onCompactContext && compactableMessageId && compactableMessageId === messageId,
-      );
-      if (!canCompact && !onStartNewChat) return undefined;
-      const targetMessage = mergedMessages.find((item) => item.key === messageId);
-      const retryAction = targetMessage?.actions.retry;
-      const canRetry = Boolean(retryAction && retryAction.availability.state === 'enabled');
-      return {
-        disabled: isConversationBusy || Boolean(isCompactingContext),
-        ...(canCompact && onCompactContext
-          ? {
-              compactRetries: canRetry,
-              onCompactAndRetry: async () => {
-                const outcome = await onCompactContext(messageId);
-                if (outcome === 'compacted' && retryAction?.availability.state === 'enabled') {
-                  const retryOutcome = await retryAction.execute(undefined);
-                  if (retryOutcome.state === 'applied' && retryOutcome.value) {
-                    router.replace(conversationHref(retryOutcome.value));
-                  }
-                }
-                return outcome;
-              },
-            }
-          : {}),
-        ...(onStartNewChat ? { onStartNewChat } : {}),
-      };
-    },
-    [
-      compactableMessageId,
-      isCompactingContext,
-      isConversationBusy,
-      mergedMessages,
-      onCompactContext,
-      onStartNewChat,
-    ],
-  );
   const assistantPresentation = useMemo(
     () => ({
       avatar: assistantAvatar,
@@ -409,7 +366,16 @@ export function ChatWorkspace({
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <MessageFailureRecoveryProvider getRecovery={getFailureRecovery}>
+                <ChatFailureRecovery
+                  compactableMessageId={compactableMessageId}
+                  isCompactingContext={isCompactingContext}
+                  onCompactContext={onCompactContext}
+                  onStartNewChat={onStartNewChat}
+                  retryAvailable={
+                    mergedMessages.find((item) => item.key === compactableMessageId)?.actions.retry
+                      ?.availability.state === 'enabled'
+                  }
+                >
                   <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                     <ChatTranscript
                       artifactsMessages={artifactsMessages}
@@ -454,12 +420,75 @@ export function ChatWorkspace({
                       renderMessage={renderChatMessage}
                     />
                   </ExpandedAnswerProvider>
-                </MessageFailureRecoveryProvider>
+                </ChatFailureRecovery>
               </MessageFailureReportProvider>
             </ChatSessionProvider>
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
     </View>
+  );
+}
+
+function ChatFailureRecovery({
+  children,
+  compactableMessageId,
+  isCompactingContext,
+  onCompactContext,
+  onStartNewChat,
+  retryAvailable,
+}: Pick<
+  ChatWorkspaceProps,
+  'compactableMessageId' | 'isCompactingContext' | 'onCompactContext' | 'onStartNewChat'
+> & {
+  children: ReactNode;
+  retryAvailable: boolean;
+}) {
+  const { isRetryDisabled, retryableMessageIds } = useAssistantMessageActionsState();
+  const { retryAssistantMessage } = useAssistantMessageActions();
+  const { compact, isCompacting } = useContextCompaction();
+  const disabled = isRetryDisabled || isCompactingContext;
+  const getRecovery = useCallback(
+    (messageId: string): AiFailureRecoveryActions | undefined => {
+      const canCompact = onCompactContext && compactableMessageId === messageId;
+      if (!canCompact && !onStartNewChat) return undefined;
+      const retry = retryAvailable && retryableMessageIds.has(messageId) && retryAssistantMessage;
+      return {
+        disabled,
+        onStartNewChat,
+        compactRetries: Boolean(retry),
+        isCompacting: canCompact && isCompacting,
+        onCompactAndRetry: canCompact
+          ? async () => {
+              if (disabled) return;
+              const action = () => onCompactContext(messageId);
+              if (retry) {
+                await retry({
+                  messageId,
+                  compactBeforeRetry: async (applyRetry) => {
+                    await compact(action, applyRetry);
+                  },
+                });
+              } else await compact(action);
+            }
+          : undefined,
+      };
+    },
+    [
+      compact,
+      compactableMessageId,
+      disabled,
+      isCompacting,
+      onCompactContext,
+      onStartNewChat,
+      retryAssistantMessage,
+      retryAvailable,
+      retryableMessageIds,
+    ],
+  );
+  return (
+    <MessageFailureRecoveryProvider getRecovery={getRecovery}>
+      {children}
+    </MessageFailureRecoveryProvider>
   );
 }

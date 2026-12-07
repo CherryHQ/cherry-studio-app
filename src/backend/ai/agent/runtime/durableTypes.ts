@@ -516,6 +516,7 @@ export interface DurableAgentRuntime {
   compactContext(
     lane: RuntimeLane,
     signal: AbortSignal,
+    beforeRequestId?: string,
   ): Promise<'compacted' | 'unchanged' | 'busy'>;
   abort(lane: RuntimeLane): Promise<void>;
   /** Abort and retire the application binding through public APIs. File reclamation is separate. */

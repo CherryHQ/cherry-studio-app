@@ -323,6 +323,176 @@ function durableHostFixture(
   return { host, runtime, harness, sessionId, agentId };
 }
 
+describe('manual payload recovery through the durable Host', () => {
+  test.each(['saved', 'oversized', 'write-error', 'no-anchor'] as const)(
+    'reports the recovery result when the checkpoint is %s',
+    async (checkpoint) => {
+      const state = fixture();
+      const preflightModel = await state.dependencies.preflightModel(reference);
+      const resolveModel = await state.dependencies.resolveModel(reference, {}, 'fixture');
+      const contextWindow = 1_000_000;
+      const maxOutputTokens = 64_000;
+      const model = { ...resolveModel.model, contextWindow, maxTokens: maxOutputTokens };
+      state.dependencies.preflightModel = () => ({
+        ...preflightModel,
+        contextWindow,
+        maxInputTokens: contextWindow,
+        maxOutputTokens,
+      });
+      const question = 'Question that must appear only once';
+      const requests: string[] = [];
+      let allowRetry = false;
+      state.dependencies.resolveModel = () => ({
+        ...resolveModel,
+        model,
+        streamFn: (_model, { messages }) => {
+          const body = JSON.stringify(messages);
+          requests.push(body);
+          const summary = body.includes('Write a conversation summary');
+          const failing = !allowRetry && body.includes(question) && !summary;
+          const stream = new AssistantMessageEventStream();
+          const reply = emptyAssistantMessage(model);
+          if (failing && messages.some((message) => message.role === 'toolResult')) {
+            const error = providerErrorEvent(reply, {
+              code: 'payload_too_large',
+              statusCode: 400,
+              message: 'Gateway request size limit',
+            });
+            stream.push(error);
+          } else if (failing) {
+            stream.push({
+              type: 'done',
+              reason: 'toolUse',
+              message: {
+                ...reply,
+                stopReason: 'toolUse',
+                content: [
+                  { type: 'toolCall', id: 'failed-turn-tool-call', name: 'lookup', arguments: {} },
+                ],
+              },
+            });
+          } else {
+            const text = summary
+              ? checkpoint === 'oversized'
+                ? 's'.repeat(256 * 1024)
+                : 'Saved manual summary'
+              : 'Finished';
+            stream.push({
+              type: 'done',
+              reason: 'stop',
+              message: { ...reply, stopReason: 'stop', content: [{ type: 'text', text }] },
+            });
+          }
+          stream.end();
+          return stream;
+        },
+      });
+      const tool: RuntimeTool = {
+        ref: { source: 'builtin', capabilityId: 'lookup' },
+        providerName: 'lookup',
+        displayName: 'Lookup',
+        description: 'Look up a value.',
+        inputSchema: { type: 'object' },
+        approval: 'auto',
+        effect: 'read',
+        execute: async () => ({ value: 'lookup result', artifacts: [] }),
+      };
+      const { host, runtime, harness, agentId } = durableHostFixture(state, {
+        resolve: async () => ({ tools: [tool], pluginGuides: [] }),
+      });
+      const ensure = runtime.ensureConversation.bind(runtime);
+      const configure = runtime.configure.bind(runtime);
+      const compaction = { enabled: false };
+      jest
+        .spyOn(runtime, 'ensureConversation')
+        .mockImplementation((seed, signal) =>
+          ensure({ ...seed, configuration: { ...seed.configuration, compaction } }, signal),
+        );
+      jest
+        .spyOn(runtime, 'configure')
+        .mockImplementation((lane, configuration) =>
+          configure(lane, { ...configuration, compaction }),
+        );
+      const session = await harness.createEmptySession({ agentId });
+      const sessionId = session.id;
+      await host.initialize();
+      const finalize = async (id: string, submit: () => Promise<unknown>) => {
+        const done = Promise.withResolvers<void>();
+        const observation = await host.observeSession(sessionId, (event) => {
+          if (event.type === 'message.finalized' && event.message.id === id) done.resolve();
+        });
+        try {
+          await submit();
+          await done.promise;
+          return (await harness.store.getMessage(sessionId, id))!;
+        } finally {
+          observation.unsubscribe();
+        }
+      };
+      const send = (text: string, id = uuid()) =>
+        finalize(id, () =>
+          host.submitMessage({
+            sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: id,
+            parts: [{ type: 'text', text }],
+          }),
+        );
+      try {
+        const previous =
+          checkpoint === 'no-anchor' ? null : await send('Older context ' + 'x'.repeat(270 * 1024));
+        const failed = await send(question);
+        expect(failed.status).toBe('error');
+        expect(requests.at(-1)).toContain('failed-turn-tool-call');
+        expect(requests.at(-1)).toContain('lookup result');
+        if (checkpoint === 'write-error') {
+          harness.raw.exec(`CREATE TRIGGER reject_recovery_checkpoint
+            BEFORE UPDATE OF context_checkpoint ON agent_session_message
+            BEGIN SELECT RAISE(ABORT, 'checkpoint write failed'); END`);
+        }
+        expect(await host.compactContext({ sessionId, messageId: failed.id })).toBe(
+          checkpoint === 'saved' ? 'compacted' : 'failed',
+        );
+        const summarized = requests.filter((body) => body.includes('Write a conversation summary'));
+        if (!previous) {
+          expect(summarized).toHaveLength(0);
+          return;
+        }
+        expect(summarized[0]).toContain('Older context');
+        for (const body of summarized) {
+          expect(body).not.toContain(question);
+          expect(body).not.toContain('failed-turn-tool-call');
+        }
+        const saved = await harness.store.getLatestContextCheckpoint(
+          sessionId,
+          failed.id,
+          previous.id,
+        );
+        if (checkpoint === 'saved') {
+          expect(saved?.assistantMessageId).toBe(previous.id);
+          expect(JSON.stringify(saved?.checkpoint)).toContain('Saved manual summary');
+          allowRetry = true;
+          const beforeRetry = requests.length;
+          const retried = await finalize(failed.id, () =>
+            host.retryMessage({ sessionId, messageId: failed.id }),
+          );
+          expect(retried.status).toBe('success');
+          const retry = requests.slice(beforeRetry);
+          expect(retry).toHaveLength(1);
+          expect(retry[0]).toContain('Saved manual summary');
+          expect(retry[0]).not.toContain('Older context');
+          expect(retry[0]?.split(question)).toHaveLength(2);
+        } else {
+          expect(saved).toBeNull();
+        }
+      } finally {
+        await host.close();
+        harness.cleanup();
+      }
+    },
+  );
+});
+
 async function submitAndWait(
   runtime: PiDurableAgentRuntime,
   submission: RuntimeDurableSubmission,
@@ -4024,6 +4194,101 @@ describe('Persistent Agent facade', () => {
       expect((await runtime.message(lane, 'answer-recovery'))?.turn.error).toBeNull();
     } finally {
       await observation.unsubscribe();
+      await runtime.close();
+    }
+  });
+
+  test('payload compaction after a tool round retains the current question, call and result', async () => {
+    const state = fixture();
+    const execute = jest.fn(async () => ({ value: 'tool output to keep', artifacts: [] }));
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'lookup' },
+      providerName: 'lookup',
+      displayName: 'Lookup',
+      description: 'Read a value.',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute,
+    };
+    state.ports.resolveTool = async () => tool;
+    const resolve = state.dependencies.resolveModel;
+    const requests: TranscriptContext[] = [];
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolve(...args)),
+      streamFn: (_model, context) => {
+        requests.push(context);
+        const stream = new AssistantMessageEventStream();
+        const text = JSON.stringify(context.messages);
+        const reply = emptyAssistantMessage(wire);
+        if (text.includes('Write a conversation summary')) {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...reply,
+              stopReason: 'stop',
+              content: [{ type: 'text', text: 'Earlier context compacted' }],
+            },
+          });
+        } else if (text.includes('Question current-tool') && !text.includes('current-call')) {
+          stream.push({
+            type: 'done',
+            reason: 'toolUse',
+            message: {
+              ...reply,
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'current-call', name: 'lookup', arguments: {} }],
+            },
+          });
+        } else if (
+          text.includes('tool output to keep') &&
+          !text.includes('Earlier context compacted')
+        ) {
+          stream.push(
+            providerErrorEvent(reply, {
+              statusCode: 413,
+              code: 'request_too_large',
+              message: '413 Request too large',
+            }),
+          );
+        } else {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: { ...reply, stopReason: 'stop', content: [{ type: 'text', text: 'Done' }] },
+          });
+        }
+        stream.end();
+        return stream;
+      },
+    });
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [tool] },
+      });
+      await submitAndWait(runtime, input('older-history'));
+      await submitAndWait(runtime, input('current-tool'));
+      expect(execute).toHaveBeenCalledTimes(1);
+      const summary = requests.find(({ messages }) =>
+        JSON.stringify(messages).includes('Write a conversation summary'),
+      );
+      expect(JSON.stringify(summary?.messages)).not.toContain('Question current-tool');
+      expect(JSON.stringify(summary?.messages)).not.toContain('tool output to keep');
+      const rebuilt = requests.at(-1)!.messages;
+      expect(JSON.stringify(rebuilt)).toContain('Question current-tool');
+      expect(JSON.stringify(rebuilt)).toContain('Earlier context compacted');
+      const resultIndex = rebuilt.findIndex(
+        (message) => message.role === 'toolResult' && message.toolCallId === 'current-call',
+      );
+      expect(resultIndex).toBeGreaterThan(0);
+      expect(rebuilt[resultIndex - 1]).toMatchObject({
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'current-call' }],
+      });
+    } finally {
       await runtime.close();
     }
   });

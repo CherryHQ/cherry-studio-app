@@ -176,7 +176,14 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
-  MessageFailureRecoveryProvider: ({ children }: { children: ReactNode }) => children,
+  MessageFailureRecoveryProvider: ({
+    children,
+    getRecovery,
+  }: {
+    children: ReactNode;
+    getRecovery: unknown;
+  }) =>
+    jest.requireActual('react').createElement('MessageFailureRecovery', { getRecovery }, children),
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {
     const { createElement } = jest.requireActual('react');
@@ -798,6 +805,63 @@ describe('ChatWorkspace message rendering integration', () => {
     } finally {
       consoleError.mockRestore();
     }
+  });
+
+  test.each([
+    ['compacted', true],
+    ['failed', false],
+  ] as const)('reports recovery feedback when compaction returns %s', async (result, retries) => {
+    const failed = createMessage('failed-answer', 'assistant', 'error');
+    const message = project(failed);
+    const execute = jest.fn(async () => ({
+      state: 'rejected' as const,
+      failure: {
+        code: 'unsupported' as const,
+        retry: 'none' as const,
+        detail: { code: 'CAPABILITY_UNSUPPORTED', message: 'Model withdrawn from allowed pool' },
+      },
+    }));
+    projected.set(failed, {
+      ...message,
+      actions: { ...message.actions, retry: { availability: { state: 'enabled' }, execute } },
+    });
+    const pending = Promise.withResolvers<typeof result>();
+    const compact = jest.fn(() => pending.promise);
+    const newChat = jest.fn();
+    const workspace = (
+      <ChatWorkspace
+        {...createWorkspaceElement(false, [failed]).props}
+        compactableMessageId={failed.id}
+        onCompactContext={compact}
+        onStartNewChat={newChat}
+      />
+    );
+    await act(async () => {
+      renderer = create(workspace);
+    });
+    const recovery = renderer!.root
+      .findByType('MessageFailureRecovery')
+      .props.getRecovery(failed.id);
+    expect(recovery.compactRetries).toBe(true);
+    expect(recovery.onStartNewChat).toBe(newChat);
+    let completion: Promise<void> | undefined;
+    await act(async () => {
+      completion = recovery.onCompactAndRetry();
+      mockIsSessionBusy = true;
+      renderer!.update(<ChatWorkspace {...workspace.props} />);
+    });
+    await act(async () => {
+      pending.resolve(result);
+      await completion;
+    });
+    expect(compact).toHaveBeenCalledTimes(1);
+    expect(compact).toHaveBeenCalledWith(failed.id);
+    expect(execute).toHaveBeenCalledTimes(retries ? 1 : 0);
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: retries ? 'chat.input.sendError.unsupported' : 'chat.compaction.failed',
+      variant: 'danger',
+    });
+    expect(mockToastShow).toHaveBeenCalledTimes(1);
   });
 
   test('does not show copy failure feedback from the previous Session', async () => {

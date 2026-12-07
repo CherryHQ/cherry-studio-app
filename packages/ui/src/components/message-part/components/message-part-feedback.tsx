@@ -34,51 +34,32 @@ export function MessagePartError({
     </>
   );
 
-  if (onPress && actions) {
-    return (
-      <BackgroundPressExclusion>
+  const details = onPress ? (
+    <Pressable
+      accessibilityHint={accessibilityHint}
+      accessibilityLabel={`${title}, ${message}`}
+      accessibilityRole="button"
+      className={`${actions ? 'gap-1.5' : errorClassName} active:opacity-80`}
+      onPress={onPress}
+    >
+      {content}
+    </Pressable>
+  ) : (
+    content
+  );
+
+  if (!actions && !onPress) return <View className={errorClassName}>{details}</View>;
+
+  return (
+    <BackgroundPressExclusion>
+      {actions ? (
         <View className={errorClassName}>
-          <Pressable
-            accessibilityHint={accessibilityHint}
-            accessibilityLabel={`${title}, ${message}`}
-            accessibilityRole="button"
-            className="gap-1.5 active:opacity-80"
-            onPress={onPress}
-          >
-            {content}
-          </Pressable>
+          {details}
           <View className="mt-1 flex-row flex-wrap items-center gap-2">{actions}</View>
         </View>
-      </BackgroundPressExclusion>
-    );
-  }
-
-  if (onPress) {
-    return (
-      <BackgroundPressExclusion>
-        <Pressable
-          accessibilityHint={accessibilityHint}
-          accessibilityLabel={`${title}, ${message}`}
-          accessibilityRole="button"
-          className={`${errorClassName} active:opacity-80`}
-          onPress={onPress}
-        >
-          {content}
-        </Pressable>
-      </BackgroundPressExclusion>
-    );
-  }
-
-  if (actions) {
-    return (
-      <BackgroundPressExclusion>
-        <View className={errorClassName}>
-          {content}
-          <View className="mt-1 flex-row flex-wrap items-center gap-2">{actions}</View>
-        </View>
-      </BackgroundPressExclusion>
-    );
-  }
-
-  return <View className={errorClassName}>{content}</View>;
+      ) : (
+        details
+      )}
+    </BackgroundPressExclusion>
+  );
 }

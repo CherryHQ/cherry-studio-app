@@ -95,7 +95,7 @@ export interface AgentProtocol {
   /** Compacts the current copy of the selected answer of an idle local Session. */
   compactContext(
     input: AgentSelectMessageInput,
-  ): Promise<'compacted' | 'unchanged' | 'unavailable'>;
+  ): Promise<'compacted' | 'unchanged' | 'unavailable' | 'failed'>;
 
   /**
    * Editing a settled question sends a new sibling question under the same

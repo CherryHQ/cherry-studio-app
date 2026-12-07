@@ -24,8 +24,6 @@ jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: numbe
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn().mockResolvedValue(true) }));
 
-const mockToastShow = jest.fn();
-
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
@@ -49,7 +47,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         }),
       ),
     ContextMenuExclusion: (props: object) => createElement('View', props),
-    useToast: () => ({ toast: { show: mockToastShow } }),
+    useToast: () => ({ toast: { show: jest.fn() } }),
     MessagePart: {
       Detail: (props: object) => createElement('MessagePartDetail', props),
       Error: ({ actions, ...props }: { actions?: ReactNode } & Record<string, unknown>) =>
@@ -332,8 +330,7 @@ describe('ErrorPart', () => {
   });
 
   test('exposes compact-and-retry and new-chat recovery actions for payload_too_large without breaking report or other errors', async () => {
-    mockToastShow.mockClear();
-    const onCompactAndRetry = jest.fn(async () => 'compacted' as const);
+    const onCompactAndRetry = jest.fn();
     const onStartNewChat = jest.fn();
     const onReport = jest.fn();
     const payloadError = errorPart({
@@ -407,6 +404,27 @@ describe('ErrorPart', () => {
       timeoutRenderer.root.findAllByProps({ testID: 'error-part-compact-retry' }),
     ).toHaveLength(0);
     expect(timeoutRenderer.root.findAllByProps({ testID: 'error-part-new-chat' })).toHaveLength(0);
+  });
+
+  test('shows attachment guidance for an image-specific 413 without offering history compaction', () => {
+    const renderer = render(
+      <MessageFailureRecoveryProvider getRecovery={() => ({ onCompactAndRetry: jest.fn() })}>
+        <ErrorPart
+          messageId="image-error"
+          part={errorPart({
+            code: 'EXECUTION_FAILED',
+            message: '413 image_too_large',
+            reasonCode: 'payload_too_large',
+            retryable: true,
+            context: { statusCode: 413 },
+          })}
+        />
+      </MessageFailureRecoveryProvider>,
+    );
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      'chat.errorPart.message.attachmentTooLarge',
+    );
+    expect(renderer.root.findAllByProps({ testID: 'error-part-compact-retry' })).toHaveLength(0);
   });
 
   test('never uses raw names or codes as the title', () => {

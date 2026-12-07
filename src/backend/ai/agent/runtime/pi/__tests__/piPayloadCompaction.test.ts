@@ -1,413 +1,420 @@
-import type { Api, AssistantMessage, Model, TranscriptContext } from '@earendil-works/pi-ai';
+import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
+import type { Api, Model } from '@earendil-works/pi-ai';
+import { streamSimple as streamChat } from '@earendil-works/pi-ai/api/openai-completions';
+import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
+import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
-
-import { AgentUserAnswersSchema, validateUserAnswers } from '@/shared/contracts/agent';
 
 import {
   runtimeLane,
   type RuntimeDurableSubmission,
   type RuntimeExecutionPorts,
-  type RuntimeSqlDatabase,
 } from '../../durableTypes';
-import {
-  estimateJsonUtf8Bytes,
-  exceedsPiRequestPayloadBudget,
-  summarizePiCompaction,
-} from '../piCompaction';
+import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
+import { DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit } from '../piCompaction';
+import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
-import type { PiRuntimeDependencies, PiStreamFn } from '../piModelTypes';
-import { emptyAssistantMessage, providerErrorEvent } from '../piStreamEvents';
+import type { PiStreamFn } from '../piModelTypes';
+import type { PiProviderDocument } from '../piProviderDocument';
+import { emptyAssistantMessage } from '../piStreamEvents';
 
-class ReopenableMemoryStorage extends MemoryStorage {
-  override async close(): Promise<void> {}
-}
-
-const reference = { providerId: 'provider', modelId: 'million-token-model' };
-const millionTokenWire: Model<Api> = {
-  api: 'openai-responses',
-  provider: 'provider',
-  id: 'million-token-model',
-  name: 'Million Token Model',
-  baseUrl: 'https://example.invalid',
+const reference = { providerId: 'provider', modelId: 'wire-model' };
+const wire: Model<'openai-completions'> = {
+  api: 'openai-completions',
+  provider: reference.providerId,
+  id: reference.modelId,
+  name: 'Large context model',
+  baseUrl: 'https://provider.test/v1',
   contextWindow: 1_000_000,
   maxTokens: 64_000,
   input: ['text', 'image'],
   reasoning: false,
   cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 };
-const lane = runtimeLane('session-2135');
-const seed = {
-  lane,
-  revision: 0,
-  configuration: { model: reference, instructions: 'Help.', options: {}, tools: [] },
-};
 
-function submission(id: string, text: string): RuntimeDurableSubmission {
+const lane = runtimeLane('session-2135');
+const configuration = { model: reference, instructions: 'Help.', options: {}, tools: [] };
+
+function chatReply(text: string) {
+  const chunk = { choices: [{ index: 0, delta: { content: text }, finish_reason: 'stop' }] };
+  return new Response(`data: ${JSON.stringify(chunk)}\n\ndata: [DONE]\n\n`, {
+    headers: { 'Content-Type': 'text/event-stream' },
+  });
+}
+
+function rejected(status: number, code: string, message: string) {
+  return Response.json({ error: { code, message } }, { status });
+}
+
+async function fixture(
+  respond: (body: string) => Response | Promise<Response> = (body) =>
+    chatReply(body.includes('Write a conversation summary') ? 'Retained history' : 'Answer'),
+  maxRequestPayloadBytes?: number,
+) {
+  const sent: string[] = [];
+  const streamFn = await bindPiStream(
+    {
+      ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS),
+      loadStreamSimple: async () => streamChat as PiStreamFn,
+    },
+    {
+      fetch: async (_url, init) => {
+        const body = String(init?.body);
+        sent.push(body);
+        return respond(body);
+      },
+      apiKey: 'fixture',
+      shouldStream: true,
+      headers: {},
+      maxRetries: 0,
+      maxTokens: wire.maxTokens,
+    },
+  );
+  return { runtime: await startRuntime(wire, streamFn, maxRequestPayloadBytes), sent };
+}
+
+async function startRuntime(
+  model: Model<Api>,
+  streamFn: PiStreamFn,
+  maxRequestPayloadBytes?: number,
+) {
+  const runtime = new PiDurableAgentRuntime(
+    {
+      preflightModel: () => ({
+        contextWindow: model.contextWindow,
+        maxInputTokens: model.contextWindow,
+        maxOutputTokens: model.maxTokens,
+        inputModalities: ['text', 'image'],
+        supportsTools: true,
+      }),
+      resolveModel: () => ({
+        model,
+        streamFn,
+        defaultThinkingLevel: 'off',
+        redactionValues: [],
+        supportsTools: true,
+        usageContext: {
+          providerId: reference.providerId,
+          providerName: null,
+          modelId: reference.modelId,
+          modelName: model.name,
+          pricingSnapshot: null,
+          trustProviderReportedCost: false,
+          reportedCostCurrency: null,
+          credentialReceipt: { attribution: 'unknown' },
+        },
+      }),
+    },
+    async () => new MemoryStorage(),
+    { maxRequestPayloadBytes },
+  );
+  const ports: RuntimeExecutionPorts = {
+    assertExecutionAllowed: jest.fn(),
+    resolveTool: jest.fn(),
+    requestApproval: jest.fn(),
+    admitArtifacts: jest.fn(),
+    recordUsage: jest.fn(),
+  };
+  await runtime.initialize({ close: async () => {} } as never, ports);
+  await runtime.ensureConversation({ lane, revision: 0, configuration });
+  return runtime;
+}
+
+function image(marker: string, size: number): RuntimeDurableSubmission['input'][number] {
   return {
-    requestId: id,
-    turnId: `turn-${id}`,
-    userMessageId: `user-${id}`,
-    assistantMessageId: `answer-${id}`,
-    createdAt: 1,
-    input: [{ type: 'text', text }],
-    metadata: { originalText: text },
+    type: 'file',
+    mediaType: 'image/png',
+    uri: `data:image/png;base64,${marker.repeat(Math.floor((size * 1024 * 1024) / 4) * 4)}`,
   };
 }
 
-async function submitAndWait(runtime: PiDurableAgentRuntime, input: RuntimeDurableSubmission) {
-  let resolve!: () => void;
-  const settled = new Promise<void>((done) => {
-    resolve = done;
-  });
-  const handle = await runtime.observe(lane, (event) => {
+async function submitAndWait(
+  runtime: PiDurableAgentRuntime,
+  text: string,
+  target = lane,
+  parts: RuntimeDurableSubmission['input'] = [],
+) {
+  const settled = Promise.withResolvers<void>();
+  const observation = await runtime.observe(target, (event) => {
     if (
       event.type === 'turn.updated' &&
-      event.turn.identity.requestId === input.requestId &&
-      event.turn.status !== 'running' &&
-      event.turn.status !== 'queued'
-    ) {
-      resolve();
-    }
+      event.turn.identity.requestId === text &&
+      (event.turn.status === 'completed' || event.turn.status === 'failed')
+    )
+      settled.resolve();
   });
   try {
-    await runtime.submit(lane, input);
-    await settled;
-    const result = await runtime.message(lane, input.assistantMessageId);
-    return result!.turn;
+    await runtime.submit(target, {
+      requestId: text,
+      turnId: `turn-${text}`,
+      userMessageId: `user-${text}`,
+      assistantMessageId: `answer-${text}`,
+      createdAt: 1,
+      input: [{ type: 'text', text }, ...parts],
+      metadata: {},
+    });
+    await settled.promise;
+    return (await runtime.message(target, `answer-${text}`))!.turn;
   } finally {
-    await handle.unsubscribe();
+    await observation.unsubscribe();
   }
 }
 
-function createFixture(
-  options: {
-    maxRequestPayloadBytes?: number;
-    streamFn?: PiStreamFn;
-  } = {},
-) {
-  const storage = new ReopenableMemoryStorage();
-  const requests: TranscriptContext[] = [];
-  let responseCount = 0;
+const summaryRequests = (sent: string[]) =>
+  sent.filter((body) => body.includes('Write a conversation summary'));
 
-  const defaultStreamFn: PiStreamFn = async (model, context, streamOptions) => {
-    requests.push(context);
-    if (streamOptions?.onPayload) {
-      await streamOptions.onPayload({ model: model.id, messages: context.messages }, model);
+describe('Pi request payload compaction', () => {
+  test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
+    const { runtime, sent } = await fixture();
+    try {
+      expect((await submitAndWait(runtime, 'First image', lane, [image('A', 3.09)])).status).toBe(
+        'completed',
+      );
+      expect(
+        (await submitAndWait(runtime, 'Current question', lane, [image('B', 0.95)])).status,
+      ).toBe('completed');
+
+      expect(summaryRequests(sent)).toHaveLength(1);
+      expect(Buffer.byteLength(sent[0]!, 'utf8')).toBeGreaterThan(3 * 1024 * 1024);
+      expect(Buffer.byteLength(sent.at(-1)!, 'utf8')).toBeLessThan(limit);
+      expect(sent.at(-1)).toContain('Retained history');
+      expect(sent.at(-1)).toContain('Current question');
+      expect(sent.at(-1)).toContain('data:image/png;base64,BBBB');
+      expect(sent.at(-1)).not.toContain('data:image/png;base64,AAAA');
+      expect(sent).toHaveLength(3);
+    } finally {
+      await runtime.close();
     }
-    const stream = new AssistantMessageEventStream();
-    const reply: AssistantMessage = {
+  });
+
+  test('checks every rebuilt body and stops after one compaction when the protected turn is still too large', async () => {
+    const { runtime, sent } = await fixture();
+    try {
+      await submitAndWait(runtime, 'Older history');
+      const turn = await submitAndWait(runtime, 'Still too large', lane, [image('C', 4.01)]);
+      expect(turn.status).toBe('failed');
+      expect(turn.error?.message).toContain('Request payload too large');
+      expect(sent).toHaveLength(2);
+      expect(summaryRequests(sent)).toHaveLength(1);
+      expect(sent.every((body) => Buffer.byteLength(body, 'utf8') < limit)).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('scopes overflow recovery to the failed task across sessions sharing a model and across later tasks', async () => {
+    const summarizing = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    let recovered = false;
+    const { runtime, sent } = await fixture(async (body) => {
+      if (body.includes('Write a conversation summary')) {
+        if (body.includes('A old')) {
+          summarizing.resolve();
+          await release.promise;
+          return chatReply('A summary');
+        }
+        return chatReply(body.includes('A overflow') ? 'Second A summary' : 'B summary');
+      }
+      if (
+        body.includes('A overflow') ||
+        (body.includes('A later') && !body.includes('Second A summary'))
+      )
+        return rejected(400, 'payload_too_large', 'Gateway size limit');
+      if (body.includes('B overflow') && !recovered) {
+        recovered = true;
+        return rejected(413, 'request_too_large', 'Gateway size limit');
+      }
+      return chatReply('Answer');
+    });
+    const other = runtimeLane('same-model-session');
+    try {
+      await runtime.ensureConversation({ lane: other, revision: 0, configuration });
+      await submitAndWait(runtime, 'A old');
+      await submitAndWait(runtime, 'B old', other);
+      const failed = submitAndWait(runtime, 'A overflow');
+      await summarizing.promise;
+      expect(await runtime.compactContext(other, new AbortController().signal)).toBe('unchanged');
+      expect((await submitAndWait(runtime, 'B ordinary', other)).status).toBe('completed');
+      expect(sent.at(-1)).toContain('B old');
+      release.resolve();
+      expect((await failed).status).toBe('failed');
+
+      expect((await submitAndWait(runtime, 'B overflow', other)).status).toBe('completed');
+      expect(sent.at(-1)).toContain('B summary');
+      expect(sent.at(-1)).not.toContain('A summary');
+
+      expect((await submitAndWait(runtime, 'A later')).status).toBe('completed');
+      expect(sent.at(-1)).toContain('Second A summary');
+      expect(summaryRequests(sent)).toHaveLength(3);
+    } finally {
+      release.resolve();
+      await runtime.close();
+    }
+  });
+
+  test('leaves a prefixed single-image 413 terminal without summarizing history', async () => {
+    const { runtime, sent } = await fixture((body) =>
+      body.includes('Oversized attachment')
+        ? rejected(413, 'image_too_large', 'The image is too large')
+        : chatReply('Answer'),
+    );
+    try {
+      await submitAndWait(runtime, 'Older history');
+      const turn = await submitAndWait(runtime, 'Oversized attachment');
+      expect(turn.status).toBe('failed');
+      expect(turn.error?.message).toMatch(/image is too large/i);
+      expect(turn.error?.context?.statusCode).toBe(413);
+      expect(sent).toHaveLength(2);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('chunks oversized summary input and checks the size of every transmitted chunk', async () => {
+    const budget = 24_000;
+    const { runtime, sent } = await fixture(undefined, budget);
+    try {
+      for (let index = 0; index < 4; index++) {
+        const result = await submitAndWait(runtime, `Chunk ${index}`, lane, [
+          { type: 'text', text: 'summary source '.repeat(625) },
+        ]);
+        expect(result.status).toBe('completed');
+      }
+      expect(summaryRequests(sent).length).toBeGreaterThan(1);
+      for (const body of sent) expect(Buffer.byteLength(body, 'utf8')).toBeLessThan(budget);
+    } finally {
+      await runtime.close();
+    }
+  });
+});
+
+describe('Pi serialized request limit', () => {
+  async function responses(
+    fetch: Parameters<typeof bindPiStream>[1]['fetch'],
+    providerId?: string,
+  ) {
+    return bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES),
+        loadStreamSimple: async () => streamResponses as PiStreamFn,
+      },
+      {
+        apiKey: 'fixture',
+        fetch,
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 256,
+        providerId,
+        shouldStream: true,
+      },
+    );
+  }
+
+  const model: Model<Api> = { ...wire, api: 'openai-responses', reasoning: true };
+
+  test('lets Hugging Face send a request whose oversized historical reasoning is removed', async () => {
+    const fetch = jest.fn(
+      async (_url: unknown, _init?: RequestInit) =>
+        new Response(
+          [
+            {
+              type: 'response.output_item.added',
+              output_index: 0,
+              item: { id: 'msg-1', type: 'message', role: 'assistant', content: [] },
+            },
+            {
+              type: 'response.output_text.delta',
+              output_index: 0,
+              content_index: 0,
+              delta: 'Sent',
+            },
+            {
+              type: 'response.output_item.done',
+              output_index: 0,
+              item: {
+                id: 'msg-1',
+                type: 'message',
+                role: 'assistant',
+                content: [{ type: 'output_text', text: 'Sent', annotations: [] }],
+              },
+            },
+            { type: 'response.completed', response: { id: 'resp-1', status: 'completed' } },
+          ]
+            .map((event) => `data: ${JSON.stringify(event)}\n\n`)
+            .join(''),
+          {
+            headers: { 'Content-Type': 'text/event-stream' },
+          },
+        ),
+    );
+    const stream = await responses(fetch, 'huggingface');
+    const assistant = {
       ...emptyAssistantMessage(model),
-      content: [{ type: 'text', text: `Reply ${++responseCount}` }],
-      stopReason: 'stop',
-      usage: {
-        input: 100,
-        output: 20,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 120,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-    };
-    queueMicrotask(() => {
-      stream.push({ type: 'start', partial: emptyAssistantMessage(model) });
-      stream.push({ type: 'done', reason: 'stop', message: reply });
-      stream.end(reply);
-    });
-    return stream;
-  };
-
-  const ports: RuntimeExecutionPorts = {
-    assertExecutionAllowed: jest.fn(async () => undefined),
-    resolveTool: jest.fn(async () => {
-      throw new Error('No tools.');
-    }),
-    requestApproval: jest.fn(async () => 'deny' as const),
-    validateQuestionAnswer: (question, answer) => {
-      const parsed = AgentUserAnswersSchema.parse(answer);
-      validateUserAnswers(question, parsed);
-    },
-    admitArtifacts: jest.fn(async () => undefined),
-    recordUsage: jest.fn(async () => undefined),
-  };
-
-  const dependencies: PiRuntimeDependencies = {
-    preflightModel: async () => ({
-      contextWindow: 1_000_000,
-      maxInputTokens: 1_000_000,
-      maxOutputTokens: 64_000,
-      inputModalities: ['text', 'image'],
-      supportsTools: true,
-    }),
-    resolveModel: async () => ({
-      model: millionTokenWire,
-      defaultThinkingLevel: 'off',
-      redactionValues: [],
-      supportsTools: true,
-      usageContext: {
-        providerId: 'provider',
-        providerName: null,
-        modelId: 'million-token-model',
-        modelName: 'Million Token Model',
-        pricingSnapshot: null,
-        trustProviderReportedCost: false,
-        reportedCostCurrency: null,
-        credentialReceipt: { attribution: 'unknown' },
-      },
-      streamFn: options.streamFn ?? defaultStreamFn,
-    }),
-  };
-
-  const database = {
-    exec: async () => undefined,
-    get: async () => ({ schema_version: 1 }),
-    all: async () => [],
-    run: async () => ({ changes: 0, lastInsertRowId: 0 }),
-    withTransaction: async <T>(work: () => Promise<T>) => work(),
-  } as unknown as RuntimeSqlDatabase;
-
-  const runtime = new PiDurableAgentRuntime(
-    dependencies,
-    async () => storage,
-    options.maxRequestPayloadBytes !== undefined
-      ? { maxRequestPayloadBytes: options.maxRequestPayloadBytes }
-      : undefined,
-  );
-
-  return { database, ports, requests, runtime };
-}
-
-describe('Bug #2135 payload-size auto-compaction and 400/413 overflow recovery', () => {
-  test('estimates UTF-8 JSON payload bytes accurately across ASCII, CJK, and escaped strings', () => {
-    const payload = {
-      model: 'gpt-4.1',
-      messages: [
-        { role: 'user', content: '你好世界\n"quoted"\\slash' },
-        { role: 'assistant', content: [{ type: 'text', text: 'a'.repeat(500) }] },
-      ],
-    };
-    const exactBytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');
-    expect(estimateJsonUtf8Bytes(payload)).toBe(exactBytes);
-    expect(exceedsPiRequestPayloadBudget(payload, exactBytes - 1)).toBe(true);
-    expect(exceedsPiRequestPayloadBudget(payload, exactBytes)).toBe(false);
-  });
-
-  test('triggers auto-compaction when serialized payload bytes exceed budget even far below 1M token threshold', async () => {
-    // 4 KB byte budget on a 1M-token model (token threshold is ~744k tokens, while this
-    // multi-turn history has < 2k tokens yet > 4 KB of serialized JSON payload).
-    const state = createFixture({ maxRequestPayloadBytes: 4_096 });
-    await state.runtime.initialize(state.database, state.ports);
-    try {
-      await state.runtime.ensureConversation(seed);
-      // Accumulate 4 turns (~1.2 KB each -> ~4.8 KB total, still < 2k tokens << 744k).
-      for (let index = 1; index <= 4; index++) {
-        const turn = await submitAndWait(
-          state.runtime,
-          submission(`turn-${index}`, `Turn ${index}: ${'long-history-segment '.repeat(45)}`),
-        );
-        expect(turn.status).toBe('completed');
-      }
-      // Next turn exceeds the 4 KB payload budget -> should auto-compact before sending the huge body!
-      const finalTurn = await submitAndWait(
-        state.runtime,
-        submission('turn-5', 'Final short question'),
-      );
-      expect(finalTurn.status).toBe('completed');
-
-      // A compaction summary call happened (system prompt starts with "Write a conversation summary"),
-      // and the final conversation request includes the compacted summary instead of Turn 1 verbatim.
-      const summaryRequest = state.requests.find(
-        (req) =>
-          req.messages[0]?.role === 'system' &&
-          typeof req.messages[0].content === 'string' &&
-          req.messages[0].content.includes('Write a conversation summary'),
-      );
-      expect(summaryRequest).toBeDefined();
-
-      const finalProviderRequest = state.requests.at(-1)!;
-      const serializedFinal = JSON.stringify(finalProviderRequest.messages);
-      expect(serializedFinal).toContain('Final short question');
-      expect(serializedFinal).toContain('<summary>');
-      expect(serializedFinal).not.toContain('Turn 1:');
-    } finally {
-      await state.runtime.close();
-    }
-  });
-
-  test('does not block a single oversized turn when there is no older history to compact', async () => {
-    const state = createFixture({ maxRequestPayloadBytes: 512 });
-    await state.runtime.initialize(state.database, state.ports);
-    try {
-      await state.runtime.ensureConversation(seed);
-      const turn = await submitAndWait(
-        state.runtime,
-        submission('only-turn', 'Single large message '.repeat(60)),
-      );
-      expect(turn.status).toBe('completed');
-      expect(state.requests).toHaveLength(1);
-    } finally {
-      await state.runtime.close();
-    }
-  });
-
-  test('auto-compacts and retries when upstream returns HTTP 400/413 payload_too_large without a 413 errorMessage prefix', async () => {
-    let callCount = 0;
-    const requests: TranscriptContext[] = [];
-    const streamFn: PiStreamFn = async (model, context) => {
-      callCount++;
-      requests.push(context);
-      const stream = new AssistantMessageEventStream();
-      const isSummary =
-        context.messages[0]?.role === 'system' &&
-        typeof context.messages[0].content === 'string' &&
-        context.messages[0].content.includes('Write a conversation summary');
-
-      // Turn 3's first attempt hits an upstream HTTP 400 payload_too_large rejection (without "413" prefix).
-      if (!isSummary && callCount === 3) {
-        const errorEvent = providerErrorEvent(emptyAssistantMessage(model), {
-          code: 'payload_too_large',
-          statusCode: 400,
-          message: 'Payload too large for gateway',
-          body: '{"error":{"code":"payload_too_large","message":"Payload too large for gateway"}}',
-        });
-        queueMicrotask(() => {
-          stream.push(errorEvent);
-          stream.end(errorEvent.error);
-        });
-        return stream;
-      }
-
-      const reply: AssistantMessage = {
-        ...emptyAssistantMessage(model),
-        content: [
-          {
-            type: 'text',
-            text: isSummary ? '<summary>compacted history</summary>' : `Answer ${callCount}`,
-          },
-        ],
-        stopReason: 'stop',
-      };
-      queueMicrotask(() => {
-        stream.push({ type: 'start', partial: emptyAssistantMessage(model) });
-        stream.push({ type: 'done', reason: 'stop', message: reply });
-        stream.end(reply);
-      });
-      return stream;
-    };
-
-    const state = createFixture({ streamFn });
-    await state.runtime.initialize(state.database, state.ports);
-    try {
-      await state.runtime.ensureConversation(seed);
-      await submitAndWait(state.runtime, submission('t1', 'First turn '.repeat(30)));
-      await submitAndWait(state.runtime, submission('t2', 'Second turn '.repeat(30)));
-      const recovered = await submitAndWait(state.runtime, submission('t3', 'Third turn question'));
-
-      expect(recovered.status).toBe('completed');
-      const finalRequest = requests.at(-1)!;
-      expect(JSON.stringify(finalRequest.messages)).toContain('compacted history');
-      expect(JSON.stringify(finalRequest.messages)).toContain('Third turn question');
-    } finally {
-      await state.runtime.close();
-    }
-  });
-
-  test('bounds summarization chunk size to maxPayloadBytes on million-token models', async () => {
-    const completeSimple = jest.fn(async (_model: Model<Api>, context: TranscriptContext) => ({
-      ...emptyAssistantMessage(millionTokenWire),
       stopReason: 'stop' as const,
+      usage: { ...emptyAssistantMessage(model).usage, input: 10, totalTokens: 10 },
       content: [
-        {
-          type: 'text' as const,
-          text: `<summary>chunk:${String(context.messages[1]!.content).length}</summary>`,
-        },
+        { type: 'thinking' as const, thinking: '界'.repeat(1_500_000) },
+        { type: 'text' as const, text: 'Previous answer' },
       ],
-    }));
-
-    const history = Array.from({ length: 24 }, (_, index) => ({
-      role: 'user' as const,
-      content: `msg-${index} ${'payload-data '.repeat(140)}`,
-      timestamp: index,
-    }));
-
-    const summary = await summarizePiCompaction(history, { completeSimple }, millionTokenWire, {
-      limits: { contextWindow: 1_000_000, maxInputTokens: 1_000_000, maxOutputTokens: 64_000 },
-      sessionId: 'session-2135',
-      signal: new AbortController().signal,
-      maxPayloadBytes: 24_000,
+    };
+    expect(Buffer.byteLength(JSON.stringify(assistant), 'utf8')).toBeGreaterThan(limit);
+    const runtime = await startRuntime(model, (wireModel, context, options) => {
+      if (!context.messages.some((message) => message.role === 'assistant')) {
+        const source = new AssistantMessageEventStream();
+        source.push({ type: 'done', reason: 'stop', message: assistant });
+        source.end();
+        return source;
+      }
+      return stream(wireModel, context, options);
     });
-
-    expect(summary).toMatch(/^chunk:/);
-    // Without byte-budget chunking, 24 messages (~44 KB) on a 1M-token model would be sent in 1 call.
-    // With maxPayloadBytes: 24_000, it must split into multiple bounded summary calls.
-    expect(completeSimple.mock.calls.length).toBeGreaterThan(1);
+    try {
+      expect((await submitAndWait(runtime, 'First question')).status).toBe('completed');
+      const next = await submitAndWait(runtime, 'Next question');
+      expect({ status: next.status, error: next.error }).toEqual({
+        status: 'completed',
+        error: null,
+      });
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const body = String(fetch.mock.calls[0]![1]?.body);
+      expect(Buffer.byteLength(body, 'utf8')).toBeLessThan(limit);
+      expect(body).toContain('Previous answer');
+      expect(body).toContain('Next question');
+      expect(body).not.toContain('界');
+    } finally {
+      await runtime.close();
+    }
   });
 
-  test('exports a compacted checkpoint before a failed turn without duplicating the failed user message', async () => {
-    let callCount = 0;
-    const streamFn: PiStreamFn = async (model, context) => {
-      callCount++;
-      const stream = new AssistantMessageEventStream();
-      const isSummary =
-        context.messages[0]?.role === 'system' &&
-        typeof context.messages[0].content === 'string' &&
-        context.messages[0].content.includes('Write a conversation summary');
-      if (!isSummary && callCount === 3) {
-        // Turn 3 fails while auto-compaction is disabled on this conversation.
-        const errorEvent = providerErrorEvent(emptyAssistantMessage(model), {
-          code: 'payload_too_large',
-          statusCode: 413,
-          message: 'Payload too large',
-        });
-        queueMicrotask(() => {
-          stream.push(errorEvent);
-          stream.end(errorEvent.error);
-        });
-        return stream;
-      }
-      const reply: AssistantMessage = {
-        ...emptyAssistantMessage(model),
-        content: [
-          {
-            type: 'text',
-            text: isSummary ? '<summary>manual-summary</summary>' : `Answer ${callCount}`,
-          },
-        ],
-        stopReason: 'stop',
-      };
-      queueMicrotask(() => {
-        stream.push({ type: 'start', partial: emptyAssistantMessage(model) });
-        stream.push({ type: 'done', reason: 'stop', message: reply });
-        stream.end(reply);
-      });
-      return stream;
+  test('blocks a request when DeepSeek file expansion makes the wire JSON too large', async () => {
+    const fetch = jest.fn(async () => new Response(null, { status: 200 }));
+    const upload = jest.fn(async () => 'provider-file-id');
+    const stream = withPiDeepseekFiles(await responses(fetch), upload);
+    const file: PiProviderDocument = {
+      type: 'text',
+      text: '界'.repeat(1_500_000),
+      cherryProviderDocument: {
+        fileEntryId: '019c20b7-2a46-7410-a7ec-f3e793035607' as NonNullable<
+          PiProviderDocument['cherryProviderDocument']
+        >['fileEntryId'],
+        mediaType: 'application/pdf',
+      },
     };
-
-    const state = createFixture({ maxRequestPayloadBytes: 2_048, streamFn });
-    await state.runtime.initialize(state.database, state.ports);
-    try {
-      await state.runtime.ensureConversation({
-        ...seed,
-        configuration: { ...seed.configuration, compaction: { enabled: false } },
-      });
-      await submitAndWait(state.runtime, submission('t1', 'First long turn '.repeat(80)));
-      await submitAndWait(state.runtime, submission('t2', 'Second long turn '.repeat(80)));
-      const failed = await submitAndWait(state.runtime, submission('t3', 'Failed third turn'));
-      expect(failed.status).toBe('failed');
-
-      // Manual compaction runs on the failed latest turn and exports a checkpoint anchored to turn-t2.
-      expect(await state.runtime.compactContext(lane, new AbortController().signal)).toBe(
-        'compacted',
-      );
-      const { contextCheckpoint } = await state.runtime.exportTurn(lane, 't3', {
-        beforeRequest: { turnId: 'turn-t2' },
-      });
-      expect(contextCheckpoint).not.toBeNull();
-      const serialized = JSON.stringify(contextCheckpoint!.payload);
-      expect(serialized).toContain('manual-summary');
-      expect(serialized).not.toContain('Failed third turn');
-    } finally {
-      await state.runtime.close();
-    }
+    let placeholderBytes = 0;
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: [file], timestamp: 1 }] }),
+      {
+        maxPayloadBytes: limit,
+        onPayload: (payload) => {
+          placeholderBytes = Buffer.byteLength(JSON.stringify(payload), 'utf8');
+        },
+      },
+    );
+    expect((await source.result()).errorMessage).toContain('Request payload too large');
+    expect(placeholderBytes).toBeGreaterThan(0);
+    expect(placeholderBytes).toBeLessThan(limit);
+    expect(upload).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
   });
 });

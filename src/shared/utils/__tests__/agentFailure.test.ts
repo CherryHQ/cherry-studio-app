@@ -166,7 +166,8 @@ describe('classifyAgentFailureReason', () => {
     [{ message: 'request failed', statusCode: 413 }, 'payload_too_large'],
     [{ message: 'Request body too large' }, 'payload_too_large'],
     [{ message: 'HTTP 400: payload_too_large', statusCode: 400 }, 'payload_too_large'],
-    [{ message: 'HTTP 400: Content Too Large', statusCode: 400 }, 'payload_too_large'],
+    [{ message: 'HTTP 400: Content Too Large', statusCode: 400 }, 'unknown'],
+    [{ message: 'Request exceeds the maximum context length' }, 'context_length'],
     [
       {
         message: 'Upstream request failed: decoded body exceeds 50331648 bytes',

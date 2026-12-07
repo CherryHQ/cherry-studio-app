@@ -367,7 +367,7 @@ export interface AgentSessionStore {
     assistantMessageId: string,
     turnId: string,
     checkpoint: RuntimeContextCheckpoint,
-  ): Promise<void>;
+  ): Promise<boolean>;
 
   /** Persist completed parts for the matching unsettled execution. */
   saveCompletedMessageParts(input: SaveCompletedMessagePartsInput): Promise<void>;

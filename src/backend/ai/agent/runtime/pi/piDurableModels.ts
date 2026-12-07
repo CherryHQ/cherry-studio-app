@@ -11,7 +11,6 @@ import type {
 } from '@earendil-works/pi-ai';
 import { lazyStream } from '@earendil-works/pi-ai/api/lazy';
 import { createModels, createProvider } from '@earendil-works/pi-ai/models';
-import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import type { CompactionPolicy } from '@earendil-works/pi-durable';
 
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
@@ -20,12 +19,7 @@ import { readKnownAiFinishReason } from '@/shared/utils/aiFailure';
 import type { TraceSpan } from '../../../observability';
 import type { RuntimeModel, RuntimeOptions, RuntimeUsageReport } from '../types';
 import { projectPiReasoningHistory } from './modelMessages';
-import {
-  createPiPayloadBudgetError,
-  estimateJsonUtf8Bytes,
-  normalizePiOverflowError,
-  resolvePiCompactionPolicy,
-} from './piCompaction';
+import { resolvePiCompactionPolicy } from './piCompaction';
 import { imageModelStream } from './piDurableImageModel';
 import { piDurableUsage, withPiContinuationUsage } from './piDurableProjection';
 import { piDurableSetupError, protectPiDurableStream } from './piDurableStream';
@@ -55,14 +49,6 @@ export function cherryClientIdentity(): ClientIdentity {
   };
 }
 
-export type PiRequestPayloadGuard = {
-  readonly maxPayloadBytes: number;
-  /** Called before rejecting an oversized request so the runtime compacts once per generation. */
-  readonly onTriggered: () => void;
-  /** Called when an upstream response classifies as context/payload overflow. */
-  readonly onOverflowError?: () => void;
-};
-
 /** Keep Cherry identities in stored model references; materialize credentials only when sending. */
 export function createPiDurableModels(
   dependencies: PiRuntimeDependencies,
@@ -78,7 +64,7 @@ export function createPiDurableModels(
   /** Routes of a conversation request that may still use the web; absent for every other call. */
   webRoutes?: (signal: AbortSignal | undefined) => PiWebToolRoutes | undefined,
   /** Optional serialized request payload guard that triggers auto-compaction before sending. */
-  payloadGuard?: (signal: AbortSignal | undefined) => PiRequestPayloadGuard | undefined,
+  maxPayloadBytes?: number,
 ) {
   const models = createModels({
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -153,14 +139,6 @@ export function createPiDurableModels(
             options?.signal,
           );
           const requestContext = projectPiReasoningHistory(context, resolved.model, model.id);
-          const guard = payloadGuard?.(options?.signal);
-          if (guard) {
-            const contextBytes = estimateJsonUtf8Bytes(requestContext.messages);
-            if (contextBytes > guard.maxPayloadBytes) {
-              guard.onTriggered();
-              throw createPiPayloadBudgetError(contextBytes, guard.maxPayloadBytes);
-            }
-          }
           trace?.setAttributes({
             'gen_ai.request.model': resolved.model.id,
             'gen_ai.provider.id': resolved.model.provider,
@@ -224,6 +202,7 @@ export function createPiDurableModels(
             const stream = await resolved.streamFn(resolved.model, requestContext, {
               ...options,
               trace,
+              maxPayloadBytes,
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();
@@ -247,7 +226,7 @@ export function createPiDurableModels(
                   wire,
                   requestContext.messages,
                 );
-                const finalPayload = continuedContent
+                return continuedContent
                   ? {
                       ...(prepared as { messages: unknown[] }),
                       messages: [
@@ -256,14 +235,6 @@ export function createPiDurableModels(
                       ],
                     }
                   : prepared;
-                if (guard && !continuedContent) {
-                  const payloadBytes = estimateJsonUtf8Bytes(finalPayload);
-                  if (payloadBytes > guard.maxPayloadBytes) {
-                    guard.onTriggered();
-                    throw createPiPayloadBudgetError(payloadBytes, guard.maxPayloadBytes);
-                  }
-                }
-                return finalPayload;
               },
               ...(web
                 ? {
@@ -278,10 +249,7 @@ export function createPiDurableModels(
               maxTokens,
             });
             return measuredStream(
-              overflowNormalizedStream(
-                protectPiDurableStream(stream, resolved.model, secrets, options?.signal),
-                guard,
-              ),
+              protectPiDurableStream(stream, resolved.model, secrets, options?.signal),
               requestStartedAt,
               async (usage, metrics) => {
                 await reportUsage?.({
@@ -351,21 +319,6 @@ export function createPiDurableModels(
 
 export function piDurableModelKey(reference: RuntimeModel, kind: 'language' | 'image') {
   return kind === 'image' ? `cherry:image:${reference.modelId}` : reference.modelId;
-}
-
-async function* overflowNormalizedStream(
-  source: AsyncIterable<AssistantMessageEvent>,
-  guard: PiRequestPayloadGuard | undefined,
-): AsyncIterable<AssistantMessageEvent> {
-  for await (const event of source) {
-    if (event.type === 'error') {
-      const normalized = normalizePiOverflowError(event.error);
-      if (isContextOverflow(normalized)) guard?.onOverflowError?.();
-      yield { ...event, error: normalized };
-      return;
-    }
-    yield event;
-  }
 }
 
 async function* webStream(

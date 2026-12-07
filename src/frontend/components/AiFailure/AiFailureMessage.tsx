@@ -1,17 +1,18 @@
-import { Button, MessagePart, useToast } from '@cherrystudio/ui/components';
+import { Button, MessagePart } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
-import { AgentProtocolError } from '@/shared/contracts/agent';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
+import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import { readAiFailureDetail, type AiFailureData } from './aiFailureDetail';
 
 export type AiFailureRecoveryActions = {
   /** Compacts older context for this failed message, optionally retrying immediately afterward. */
-  onCompactAndRetry?: () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
+  onCompactAndRetry?: () => void | Promise<void>;
+  isCompacting?: boolean;
   /** True when a successful compaction will immediately retry the failed turn. */
   compactRetries?: boolean;
   /** Starts a fresh conversation so the user can continue without oversized history. */
@@ -132,30 +133,46 @@ export function AiFailureMessage({
         : code === 'cloud_activation_required'
           ? 'cloud.activationRequired'
           : undefined;
+  const oversizedAttachment = isOversizedAiAttachment({
+    code,
+    message: data.message ?? '',
+    responseBody:
+      context &&
+      typeof context === 'object' &&
+      'responseBody' in context &&
+      typeof context.responseBody === 'string'
+        ? context.responseBody
+        : undefined,
+  });
   const message = streamingRequired
     ? t('chat.errorPart.message.streamingRequired')
-    : cloudMessage
-      ? t(cloudMessage)
-      : (fallbackMessage ??
-        t(
-          code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
-            ? 'cloud.amd.activationRequired'
-            : code === 'amd_credential_invalid'
-              ? 'cloud.amd.checkStatus'
-              : rejectedRequest
-                ? 'chat.errorPart.message.requestRejected'
-                : streamDisconnected
-                  ? 'chat.errorPart.message.streamInterrupted'
-                  : providerName
-                    ? 'chat.errorPart.message.providerQuota'
-                    : ((isAiFailureReason(reasonCode)
-                        ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
-                        : undefined) ??
-                      (retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message')),
-          { provider: providerName },
-        ));
+    : oversizedAttachment
+      ? t('chat.errorPart.message.attachmentTooLarge')
+      : cloudMessage
+        ? t(cloudMessage)
+        : (fallbackMessage ??
+          t(
+            code === 'amd_activation_required' || code === 'cloud_amd_activation_required'
+              ? 'cloud.amd.activationRequired'
+              : code === 'amd_credential_invalid'
+                ? 'cloud.amd.checkStatus'
+                : rejectedRequest
+                  ? 'chat.errorPart.message.requestRejected'
+                  : streamDisconnected
+                    ? 'chat.errorPart.message.streamInterrupted'
+                    : providerName
+                      ? 'chat.errorPart.message.providerQuota'
+                      : ((isAiFailureReason(reasonCode)
+                          ? AI_FAILURE_MESSAGE_KEYS[reasonCode]
+                          : undefined) ??
+                        (retryable === true
+                          ? 'chat.errorPart.retryable'
+                          : 'chat.errorPart.message')),
+            { provider: providerName },
+          ));
 
   const showContextRecovery =
+    !oversizedAttachment &&
     (reasonCode === 'payload_too_large' || reasonCode === 'context_length') &&
     Boolean(recovery?.onCompactAndRetry || recovery?.onStartNewChat);
 
@@ -186,42 +203,13 @@ export function AiFailureMessage({
 
 function AiFailureContextRecoveryActions({ recovery }: { recovery: AiFailureRecoveryActions }) {
   const { t } = useTranslation();
-  const { toast } = useToast();
-  const [compacting, setCompacting] = useState(false);
-
-  async function handleCompact() {
-    if (compacting || recovery.disabled || !recovery.onCompactAndRetry) return;
-    setCompacting(true);
-    try {
-      const result = await recovery.onCompactAndRetry();
-      if (result === 'compacted') {
-        if (!recovery.compactRetries) {
-          toast.show({ label: t('chat.compaction.compacted_plain'), variant: 'success' });
-        }
-      } else if (result === 'unchanged') {
-        toast.show({ label: t('chat.compaction.unchanged') });
-      } else {
-        toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
-      }
-    } catch (error) {
-      if (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') return;
-      if (error instanceof AgentProtocolError && error.view.code === 'SESSION_BUSY') {
-        toast.show({ label: t('chat.compaction.unavailable') });
-        return;
-      }
-      toast.show({ label: t('chat.compaction.failed'), variant: 'danger' });
-    } finally {
-      setCompacting(false);
-    }
-  }
-
   return (
     <>
       {recovery.onCompactAndRetry ? (
         <Button
           disabled={recovery.disabled}
-          loading={compacting}
-          onPress={() => void handleCompact()}
+          loading={recovery.isCompacting}
+          onPress={recovery.onCompactAndRetry}
           size="sm"
           testID="error-part-compact-retry"
           variant="secondary"
@@ -237,7 +225,7 @@ function AiFailureContextRecoveryActions({ recovery }: { recovery: AiFailureReco
       ) : null}
       {recovery.onStartNewChat ? (
         <Button
-          disabled={recovery.disabled || compacting}
+          disabled={recovery.disabled || recovery.isCompacting}
           onPress={recovery.onStartNewChat}
           size="sm"
           testID="error-part-new-chat"
