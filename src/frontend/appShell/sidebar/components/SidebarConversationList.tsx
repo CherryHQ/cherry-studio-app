@@ -193,6 +193,7 @@ function SidebarAgentGroups({
   showLoading: boolean;
 }) {
   const { t } = useTranslation();
+  const isDesktop = useConversationSource().ref.kind === 'desktop';
   const query = useConversationAgents();
   if (query.isPending)
     return showLoading && query.isLoading ? (
@@ -224,6 +225,7 @@ function SidebarAgentGroups({
         <SidebarAgentGroup
           key={agent.id}
           agent={agent}
+          isDesktop={isDesktop}
           onSelect={onSelect}
           showLoading={showLoading}
         />
@@ -247,10 +249,12 @@ function SidebarAgentGroups({
 /** Every group starts collapsed; only the user's toggle expands one. */
 function SidebarAgentGroup({
   agent,
+  isDesktop,
   onSelect,
   showLoading,
 }: {
   agent: AgentSummary;
+  isDesktop: boolean;
   onSelect?: SelectDestination;
   showLoading: boolean;
 }) {
@@ -278,7 +282,12 @@ function SidebarAgentGroup({
                 testID={`share-agent-${agent.id}`}
               >
                 {({ pressed }) => (
-                  <SidebarAgentRowContent agent={agent} pressed={pressed} status={status} />
+                  <SidebarAgentRowContent
+                    agent={agent}
+                    isDesktop={isDesktop}
+                    pressed={pressed}
+                    status={status}
+                  />
                 )}
               </Pressable>
             </View>
@@ -318,7 +327,12 @@ function SidebarAgentGroup({
             onPress={toggle}
           >
             {({ pressed }) => (
-              <SidebarAgentRowContent agent={agent} pressed={pressed} status={status}>
+              <SidebarAgentRowContent
+                agent={agent}
+                isDesktop={isDesktop}
+                pressed={pressed}
+                status={status}
+              >
                 {/* The 12pt row inset plus half this slot matches a 44pt branch target's center. */}
                 <View className="w-5 shrink-0 items-center">{disclosure}</View>
               </SidebarAgentRowContent>
@@ -345,14 +359,18 @@ function SidebarAgentGroup({
 function SidebarAgentRowContent({
   agent,
   children,
+  isDesktop,
   pressed,
   status,
 }: {
   agent: AgentSummary;
   children?: ReactNode;
+  isDesktop: boolean;
   pressed: boolean;
   status?: ConversationListStatus;
 }) {
+  const { t } = useTranslation();
+  const showUnconfiguredHint = isDesktop && agent.configuration === 'unavailable';
   return (
     <SidebarRowContent
       className={cn('w-full', pressed && 'bg-sidebar-accent')}
@@ -369,9 +387,16 @@ function SidebarAgentRowContent({
         </SidebarAgentIconSlot>
       }
     >
-      <Text className="min-w-0 flex-1 text-base text-sidebar-foreground" numberOfLines={1}>
-        {agent.name}
-      </Text>
+      <View className="min-w-0 flex-1">
+        <Text className="text-base text-sidebar-foreground" numberOfLines={1}>
+          {agent.name}
+        </Text>
+        {showUnconfiguredHint ? (
+          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            {t('remoteAgent.agentNoModelHint')}
+          </Text>
+        ) : null}
+      </View>
       <SidebarSessionStatus status={status} />
       {children}
     </SidebarRowContent>

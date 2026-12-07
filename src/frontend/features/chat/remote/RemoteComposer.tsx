@@ -148,6 +148,11 @@ export function RemoteComposer({
         (workspaces.isLoading || workspaces.isFetchingNextPage
           ? t('remoteAgent.loading')
           : undefined));
+  const isAgentModelRequired =
+    !existing &&
+    ((startAvailability?.state === 'disabled' &&
+      startAvailability.reason === 'agent-model-required') ||
+      (agent?.configuration === 'unavailable' && !selectedModel && !stagedModel));
   const isWorkspaceRequired =
     !existing &&
     !workspaces.isLoading &&
@@ -188,15 +193,20 @@ export function RemoteComposer({
           ),
       ),
     );
-  const cancellations = snapshot.executions.filter((execution) => execution.cancel);
-  const canStop = cancellations.some(
+  const cancellations = snapshot.executions.filter(
     (execution) => execution.cancel?.availability.state === 'enabled',
   );
+  const canStop = cancellations.length > 0;
+  const allowFollowUp = existing && action?.availability.state === 'enabled';
   const stop = async (index: number) => {
     setChoosingExecution(false);
     const result = await cancellations[index]?.cancel?.execute(undefined);
     if (result?.state === 'rejected' || result?.state === 'interrupted')
       toast.show({ label: t('chat.input.stopFailed'), variant: 'danger' });
+  };
+  const handleStop = () => {
+    if (cancellations.length === 1) void stop(0);
+    else void runInputReplacement(() => setChoosingExecution(true));
   };
   return (
     <>
@@ -226,13 +236,39 @@ export function RemoteComposer({
           </Text>
         </View>
       ) : null}
+      {isAgentModelRequired ? (
+        <View
+          className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3 py-1.5"
+          testID="remote-agent-no-model-notice"
+        >
+          <View className="size-2 shrink-0 rounded-full bg-warning" />
+          <Text
+            accessibilityLiveRegion="polite"
+            className="min-w-0 flex-1 text-sm text-muted-foreground"
+            numberOfLines={2}
+          >
+            {t(
+              canSelectModel
+                ? 'remoteAgent.agentNoModelChooseOrPc'
+                : 'remoteAgent.agentNoModelRequired',
+            )}
+          </Text>
+          {canSelectModel && !modelLocked ? (
+            <Button size="xs" variant="ghost" onPress={() => setChoosingModel(true)}>
+              <Button.Label numberOfLines={1}>{t('chat.model.select')}</Button.Label>
+            </Button>
+          ) : null}
+        </View>
+      ) : null}
       <ComposerSurface
+        allowFollowUp={allowFollowUp}
         getSendErrorLabel={(error) =>
           error instanceof ConversationActionError
             ? t(conversationFailureKey(error.failure))
             : undefined
         }
         canSend={
+          !isAgentModelRequired &&
           action?.availability.state === 'enabled' &&
           !upload &&
           uploadsReady &&
@@ -249,10 +285,7 @@ export function RemoteComposer({
             throw new ConversationActionError(result.failure);
           // Pending work is recovered by the journal; never create a second send here.
         }}
-        onStop={() => {
-          if (cancellations.length === 1) void stop(0);
-          else void runInputReplacement(() => setChoosingExecution(true));
-        }}
+        onStop={handleStop}
         testID="chat-composer"
       >
         <ChatInputAccessories>
@@ -324,6 +357,7 @@ export function RemoteComposer({
         <ChatInputSurface
           attachmentMode={supportsAttachments ? 'images' : 'text-only'}
           dictation
+          onStop={canStop && allowFollowUp ? handleStop : undefined}
           streaming={canStop}
           leadingAction={
             hasMenuContent ? (

@@ -57,6 +57,8 @@ export function createRemoteConversationSource(
   const catalogRefs = createConversationReferences(cacheScope);
   let disposed = false;
   const systemWorkspaces = new Map<string, WorkspaceRef>();
+  const agentConfigurations = new Map<string, 'available' | 'unavailable' | 'unknown'>();
+  const agentConfigListeners = new Set<() => void>();
   const sessions = new Set<ReturnType<typeof createRemoteConversationSession>>();
   const drafts = new Set<ConversationDraft>();
   const assertSource = () => {
@@ -165,8 +167,19 @@ export function createRemoteConversationSource(
             cursor ? catalogRefs.resolve(cursor, 'agents').id : undefined,
             signal,
           );
-          return {
-            items: page.items.map((agent) => ({
+          let configurationChanged = false;
+          const items = page.items.map((agent) => {
+            const configuration =
+              agent.model === undefined
+                ? ('unknown' as const)
+                : agent.model === null
+                  ? ('unavailable' as const)
+                  : ('available' as const);
+            if (agentConfigurations.get(agent.id) !== configuration) {
+              agentConfigurations.set(agent.id, configuration);
+              configurationChanged = true;
+            }
+            return {
               id: agent.id,
               ref: catalogRefs.issue<AgentRef>('agent', agent.id),
               name: agent.name,
@@ -175,13 +188,14 @@ export function createRemoteConversationSource(
               ...(agent.model && {
                 modelIdentity: { providerId: agent.model.providerId, modelId: agent.model.modelId },
               }),
-              configuration:
-                agent.model === undefined
-                  ? ('unknown' as const)
-                  : agent.model === null
-                    ? ('unavailable' as const)
-                    : ('available' as const),
-            })),
+              configuration,
+            };
+          });
+          if (configurationChanged) {
+            for (const listener of agentConfigListeners) listener();
+          }
+          return {
+            items,
             ...(page.next ? { next: catalogRefs.issue<CatalogCursor>('agents', page.next) } : {}),
           };
         }),
@@ -274,12 +288,25 @@ export function createRemoteConversationSource(
           },
           value: ConversationInput,
           replaceStartId?: string,
+          hasStagedSession = false,
         ): Promise<OperationOutcome<Submission>> => {
           try {
             assertSource();
             if (retired) throw new ConversationReadError({ code: 'retired', retry: 'none' });
             if (!target.workspace)
               throw new ConversationReadError({ code: 'invalid-input', retry: 'revise-input' });
+            if (
+              !replaceStartId &&
+              !hasStagedSession &&
+              agentConfigurations.get(target.agentId) === 'unavailable' &&
+              !target.model
+            ) {
+              throw new ConversationReadError({
+                code: 'target-unavailable',
+                detail: { code: 'TARGET_UNAVAILABLE', message: 'Agent has no model configured' },
+                retry: 'revise-input',
+              });
+            }
             const preparedInput = remoteInput(value);
             pending = true;
             state.set(snapshot());
@@ -322,6 +349,10 @@ export function createRemoteConversationSource(
           };
           const unsupportedModel =
             !!target.model && !staged?.sessionId && sourceState.sessionModelSelection === false;
+          const agentModelRequired =
+            !staged?.sessionId &&
+            agentConfigurations.get(target.agentId) === 'unavailable' &&
+            !target.model;
           const ready: ConversationAction<ConversationInput, Submission>['availability'] =
             availability.state === 'disabled'
               ? availability
@@ -338,8 +369,10 @@ export function createRemoteConversationSource(
                       reason:
                         staged && !staged.canReviseModel ? 'synchronizing' : 'model-unavailable',
                     }
-                  : ready,
-            execute: (value) => submit(target, value),
+                  : ready.state === 'enabled' && agentModelRequired
+                    ? { state: 'disabled', reason: 'agent-model-required' }
+                    : ready,
+            execute: (value) => submit(target, value, undefined, Boolean(staged?.sessionId)),
           };
           // A start that failed after its route left surfaces on the next draft instead of vanishing.
           const failed =
@@ -458,6 +491,10 @@ export function createRemoteConversationSource(
         const unoperations = remote.subscribeOperations(() => {
           if (!retired) state.set(snapshot());
         });
+        const onAgentConfig = () => {
+          if (!retired) state.set(snapshot());
+        };
+        agentConfigListeners.add(onAgentConfig);
         const draft: ConversationDraft = {
           id: input.draftId as DraftId,
           state,
@@ -466,6 +503,7 @@ export function createRemoteConversationSource(
             retired = true;
             unstate();
             unoperations();
+            agentConfigListeners.delete(onAgentConfig);
             drafts.delete(draft);
             state.set(snapshot());
           },

@@ -66,6 +66,7 @@ export type Availability =
         | 'busy'
         | 'not-authorized'
         | 'needs-repair'
+        | 'agent-model-required'
         | 'model-unavailable'
         | 'workspace-required'
         | 'upgrade-required'

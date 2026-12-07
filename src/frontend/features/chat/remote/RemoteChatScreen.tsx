@@ -99,6 +99,7 @@ function RemoteHeader(props: {
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
+  const { t } = useTranslation();
   const { agent, agents, navigation } = use(HeaderContext)!;
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!navigation) return <MainHeaderView {...props} agent={agent} />;
@@ -120,6 +121,7 @@ function RemoteHeader(props: {
         open={pickerOpen}
         onClose={() => setPickerOpen(false)}
         onSelect={navigation.selectAgent}
+        unavailableModelLabel={t('remoteAgent.agentNoModelHint')}
       />
     </>
   );

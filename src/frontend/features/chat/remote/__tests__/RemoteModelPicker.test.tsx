@@ -11,6 +11,7 @@ import { ComposerModelPillButton, ComposerSurface } from '@/frontend/components/
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
 
+import { conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposer } from '../RemoteComposer';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
@@ -34,9 +35,13 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerEvents: () => undefined,
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
+const mockChatInputSurface = jest.fn(
+  ({ secondaryAction }: { secondaryAction: ReactNode; onStop?: () => void }) => secondaryAction,
+);
 jest.mock('../../components/ChatInput', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
+  ChatInputSurface: (props: { secondaryAction: ReactNode; onStop?: () => void }) =>
+    mockChatInputSurface(props),
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
@@ -85,7 +90,12 @@ jest.mock('@cherrystudio/ui/components', () => ({
   ContentState: { Empty: () => null, Loading: () => null, Error: () => null },
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, string>) =>
+      params?.reason ? `${key}:${params.reason}` : key,
+  }),
+}));
 
 const first = { providerId: 'a', providerName: 'First', modelId: 'chat', name: 'Chat' };
 const second = { ...first, providerId: 'b', providerName: 'Second' };
@@ -277,4 +287,144 @@ test('an older desktop asks for confirmation before resending with the default, 
   expect(execute).toHaveBeenCalledWith(undefined);
   expect(ordinaryResend).not.toHaveBeenCalled();
   expect(useRemoteModels).not.toHaveBeenCalled();
+});
+
+test('RemoteComposer warns and blocks sending when a desktop Agent has no model configured', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Hello PC');
+  const blocked = {
+    sessionModelSelection: false,
+    start: { availability: { state: 'disabled', reason: 'agent-model-required' } },
+  } as NonNullable<Props['draft']['state']>;
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
+        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        draftId={'d' as Props['draftId']}
+        draftKey="draft:d"
+        modelSelection={{ model: undefined, setModel: jest.fn() }}
+        draft={{ draft: undefined, state: blocked, error: undefined }}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+  const texts = screen.root.findAllByType('Text' as never).map((node) => node.props.children);
+  expect(texts).toContain('remoteAgent.agentNoModelRequired');
+});
+
+test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent model from other target-unavailable errors', () => {
+  type Message = NonNullable<ComponentProps<typeof UndeliveredMessageRow>['message']>;
+  const noModelFailure = {
+    code: 'target-unavailable' as const,
+    retry: 'revise-input' as const,
+    detail: { code: 'TARGET_UNAVAILABLE', message: 'Agent 3835ba1a has no model configured' },
+  };
+  const genericUnavailableFailure = {
+    code: 'target-unavailable' as const,
+    retry: 'revise-input' as const,
+    detail: { code: 'TARGET_UNAVAILABLE', message: 'Workspace is currently locked' },
+  };
+
+  expect(conversationFailureKey(noModelFailure)).toBe('remoteAgent.agentNoModelRequired');
+  expect(conversationFailureKey(genericUnavailableFailure)).toBe('remoteAgent.targetUnavailable');
+
+  const noModelMessage: Message = {
+    id: 'm1' as Message['id'],
+    input: { parts: [{ type: 'text', text: 'hello' }] },
+    state: 'rejected',
+    failure: noModelFailure,
+    resend: { availability: { state: 'enabled' }, execute: jest.fn() },
+    discard: jest.fn(),
+  };
+  act(() => {
+    screen = create(<UndeliveredMessageRow message={noModelMessage} onEdit={jest.fn()} />);
+  });
+  const noModelTexts = screen.root
+    .findAllByType('Text' as never)
+    .map((node) => node.props.children);
+  expect(noModelTexts).toContain(
+    'remoteAgent.undelivered.summary:remoteAgent.undelivered.reason.agentNoModel',
+  );
+  expect(
+    screen.root.findAllByProps({ testID: 'undelivered-message-resend' }).length,
+  ).toBeGreaterThan(0);
+
+  const genericMessage: Message = {
+    ...noModelMessage,
+    id: 'm2' as Message['id'],
+    failure: genericUnavailableFailure,
+  };
+  act(() => {
+    screen.update(<UndeliveredMessageRow message={genericMessage} onEdit={jest.fn()} />);
+  });
+  const genericTexts = screen.root
+    .findAllByType('Text' as never)
+    .map((node) => node.props.children);
+  expect(genericTexts).toContain(
+    'remoteAgent.undelivered.summary:remoteAgent.undelivered.reason.agentUnavailable',
+  );
+});
+
+test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Next question');
+  const enabledSend = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const cancelAction = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const snapshot = {
+    executions: [{ id: 'bg-exec', state: 'running', cancel: cancelAction }],
+    actions: { send: enabledSend },
+  } as unknown as Props['snapshot'];
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        snapshot={snapshot}
+        draftKey="session:s1"
+        modelSelection={{ model: undefined, setModel: jest.fn() }}
+        draft={{ draft: undefined, state: undefined, error: undefined }}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+
+  const surfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(surfaceProps.streaming).toBe(true);
+  expect(surfaceProps.canSend).toBe(true);
+  expect(surfaceProps.allowFollowUp).toBe(true);
+  expect(mockChatInputSurface).toHaveBeenLastCalledWith(
+    expect.objectContaining({ onStop: expect.any(Function) }),
+  );
+
+  // When desktop has not granted an idle send target, stay strictly stop-only.
+  const busySnapshot = {
+    executions: [{ id: 'fg-exec', state: 'running', cancel: cancelAction }],
+    actions: { send: { availability: { state: 'disabled', reason: 'busy' }, execute: jest.fn() } },
+  } as unknown as Props['snapshot'];
+  act(() => {
+    screen.update(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        snapshot={busySnapshot}
+        draftKey="session:s1"
+        modelSelection={{ model: undefined, setModel: jest.fn() }}
+        draft={{ draft: undefined, state: undefined, error: undefined }}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+
+  const busySurfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(busySurfaceProps.streaming).toBe(true);
+  expect(busySurfaceProps.canSend).toBe(false);
+  expect(busySurfaceProps.allowFollowUp).toBe(false);
 });

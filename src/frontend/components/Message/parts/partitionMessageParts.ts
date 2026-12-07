@@ -100,7 +100,7 @@ export function partitionMessageParts(
   const body: MessageBodyItem[] = [];
   const files: MessageFilePart[] = [];
   const process: MessageProcessItem[] = [];
-  const resultTextIndex = findResultTextIndex(parts);
+  const resultTextIndices = findResultTextIndices(parts);
 
   parts.forEach((part, index) => {
     if (part.type === 'source-url' || part.type === 'data-search-suggestions') {
@@ -146,7 +146,7 @@ export function partitionMessageParts(
       return;
     }
 
-    if (index !== resultTextIndex) {
+    if (!resultTextIndices.has(index)) {
       process.push({ index, part });
       return;
     }
@@ -157,14 +157,15 @@ export function partitionMessageParts(
   return { boundaries, body, files, process };
 }
 
-function findResultTextIndex(parts: readonly CherryMessagePart[]): number | undefined {
+function findResultTextIndices(parts: readonly CherryMessagePart[]): ReadonlySet<number> {
+  const indices = new Set<number>();
+
   for (let index = parts.length - 1; index >= 0; index -= 1) {
     const part = parts[index];
     if (!part) continue;
     if (
       part.type === 'source-url' ||
       part.type === 'data-search-suggestions' ||
-      part.type === 'file' ||
       part.type === 'data-error' ||
       part.type === 'data-compaction-anchor' ||
       isInvisiblePart(part)
@@ -172,14 +173,22 @@ function findResultTextIndex(parts: readonly CherryMessagePart[]): number | unde
       continue;
     }
 
-    if (part.type === 'text' && part.text.trim()) {
-      return index;
+    if (part.type === 'file') {
+      if (indices.size === 0) {
+        continue;
+      }
+      break;
     }
 
-    return undefined;
+    if (part.type === 'text' && part.text.trim()) {
+      indices.add(index);
+      continue;
+    }
+
+    break;
   }
 
-  return undefined;
+  return indices;
 }
 
 function isInvisiblePart(part: CherryMessagePart) {

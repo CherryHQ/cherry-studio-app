@@ -1568,3 +1568,60 @@ it('does not cache incomplete history rows so partial content recovery updates i
   handle.dispose();
   test.source.dispose();
 });
+
+test('gates draft start before creating a session when the desktop Agent has no model configured', async () => {
+  const test = fixture();
+  jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
+    items: [{ id: 'empty', name: 'Agent', model: null }],
+  });
+  const agents = await test.source.catalog.listAgents(undefined, signal());
+  const agent = agents.items[0].ref;
+  const workspace = (await test.source.catalog.listWorkspaces!(agent, undefined, signal())).items[0]
+    .ref;
+  const draft = await test.source.catalog.prepareDraft(
+    { agent, workspace, draftId: 'no-model' as DraftId },
+    signal(),
+  );
+
+  expect(draft.state.getSnapshot().start.availability).toEqual({
+    state: 'disabled',
+    reason: 'agent-model-required',
+  });
+  await expect(
+    draft.state.getSnapshot().start.execute({ parts: [{ type: 'text', text: 'hello' }] }),
+  ).resolves.toMatchObject({
+    state: 'rejected',
+    failure: { code: 'target-unavailable' },
+  });
+  expect(test.remote.start).not.toHaveBeenCalled();
+
+  // Selecting an explicit per-session model on a capable desktop enables the draft.
+  test.setState({ status: 'ready', sessionModelSelection: true });
+  const overridden = await test.source.catalog.prepareDraft(
+    {
+      agent,
+      workspace,
+      draftId: 'with-model' as DraftId,
+      model: { providerId: 'openai', modelId: 'gpt-5' },
+    },
+    signal(),
+  );
+  expect(overridden.state.getSnapshot().start.availability).toEqual({ state: 'enabled' });
+
+  // Configuring a model on the PC and refreshing the Agent catalog re-enables the original draft.
+  jest.mocked(test.remote.listAgents).mockResolvedValueOnce({
+    items: [
+      {
+        id: 'empty',
+        name: 'Agent',
+        model: { providerId: 'openai', modelId: 'gpt-5', name: 'GPT-5' },
+      },
+    ],
+  });
+  await test.source.catalog.listAgents(undefined, signal());
+  expect(draft.state.getSnapshot().start.availability).toEqual({ state: 'enabled' });
+
+  overridden.dispose();
+  draft.dispose();
+  test.source.dispose();
+});
