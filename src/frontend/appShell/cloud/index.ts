@@ -5,6 +5,9 @@ export {
   type CloudBillingResolution,
   type CloudBillingSurface,
   type CloudBillingUnavailableReason,
+  type CloudStoreProductMapping,
+  findStoreProductMapping,
+  getStoreProductMappings,
   LAYER4_IMPLEMENTED_BILLING_METHODS,
   resolveCloudBillingResolution,
 } from './billingChannel';
@@ -15,6 +18,7 @@ export {
 } from './billingCheckoutAdapter';
 export { CloudAmdReturnBridge } from './CloudAmdReturnBridge';
 export { CloudAvatarRing } from './CloudAvatarRing';
+export { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 export type { CloudModelOffer } from './cloudModelOffers';
 export { toCloudModelPreview } from './cloudModelPreview';
 export {
@@ -36,6 +40,7 @@ export {
   selectCloudSubscriptionSummary,
 } from './cloudSubscriptionSummary';
 export { CloudSubscriptionSheetHost } from './CloudSubscriptionSheetHost';
+export { getImplementedBillingMethods, isNativeStoreBillingAvailable } from './storeBillingClient';
 export { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 export type {
   SubscriptionSheetRequest,

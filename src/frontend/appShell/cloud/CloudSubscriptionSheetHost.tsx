@@ -1,6 +1,6 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
-import { useEffect, useRef } from 'react';
+import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform } from 'react-native';
 
@@ -8,9 +8,11 @@ import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
 
+import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
 import {
   cloudBillingMethodLabelKey,
   type CloudBillingUnavailableReason,
+  getStoreProductMappings,
   resolveCloudBillingResolution,
 } from './billingChannel';
 import {
@@ -18,7 +20,9 @@ import {
   createCloudBillingCheckoutAdapter,
   refreshCloudBillingAccount,
 } from './billingCheckoutAdapter';
+import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 import { type CloudPlanSummary, selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import { isNativeStoreBillingAvailable } from './storeBillingClient';
 import { SubscriptionSheet, type SubscriptionSheetActionProps } from './SubscriptionSheet';
 import { closeSubscriptionSheet, useSubscriptionSheetState } from './subscriptionSheetStore';
 
@@ -34,6 +38,11 @@ const UNAVAILABLE_NOTICE_KEYS = {
 } as const satisfies Record<CloudBillingUnavailableReason, string>;
 
 type BillingAction = 'submitting' | 'restoring';
+type StoreProducts = {
+  key?: string;
+  status: 'idle' | 'loading' | 'ready' | 'error';
+  byPlanId: Record<string, StoreProductInfo>;
+};
 
 function billingErrorKey(code: string | undefined) {
   switch (code) {
@@ -92,17 +101,75 @@ export function CloudSubscriptionSheetHost() {
     }
   }, [cloud, isEnterprise, isSignedIn, sheet.open]);
 
-  if (isEnterprise) return null;
-
-  const summary = selectCloudSubscriptionSummary(cloudState, {
-    isEnterprise,
-    requestedModelId: sheet.request?.modelId,
-  });
+  const accountId = cloudState.account?.account.id;
   const billingState = cloudState.billing;
   const resolution = resolveCloudBillingResolution({
     platform: Platform.OS,
     distributionChannel: cloudState.distributionChannel ?? null,
     billingState,
+  });
+  const { storeChannel } = resolution;
+  const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
+  const storeProductsKey =
+    sheet.open &&
+    !isEnterprise &&
+    isSignedIn &&
+    accountId &&
+    storeChannel &&
+    mappings.length > 0 &&
+    isNativeStoreBillingAvailable(Platform.OS)
+      ? JSON.stringify([accountId, storeChannel, mappings])
+      : undefined;
+  const [storeProducts, setStoreProducts] = useState<StoreProducts>({
+    status: 'idle',
+    byPlanId: {},
+  });
+  if (storeProducts.key !== storeProductsKey) {
+    setStoreProducts({
+      key: storeProductsKey,
+      status: storeProductsKey ? 'loading' : 'idle',
+      byPlanId: {},
+    });
+  }
+  const queryStoreProducts = useEffectEvent(async () => {
+    const native = getNativeStoreBilling();
+    if (!native) return {};
+    const products = await native.getProducts(
+      mappings.map(({ product_id, base_plan_id }) => ({
+        productId: product_id,
+        basePlanId: base_plan_id,
+      })),
+    );
+    return Object.fromEntries(
+      mappings.flatMap((mapping) => {
+        const product = products.find(
+          (item) =>
+            item.productId === mapping.product_id &&
+            (!mapping.base_plan_id || !item.basePlanId || item.basePlanId === mapping.base_plan_id),
+        );
+        return product ? [[mapping.plan_id, product] as const] : [];
+      }),
+    );
+  });
+  useEffect(() => {
+    if (!storeProductsKey) return;
+    let cancelled = false;
+    void queryStoreProducts().then(
+      (byPlanId) => {
+        if (!cancelled) setStoreProducts({ key: storeProductsKey, status: 'ready', byPlanId });
+      },
+      () => {
+        if (!cancelled) setStoreProducts({ key: storeProductsKey, status: 'error', byPlanId: {} });
+      },
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [storeProductsKey]);
+
+  const summary = selectCloudSubscriptionSummary(cloudState, {
+    isEnterprise,
+    requestedModelId: sheet.request?.modelId,
   });
 
   function createCheckoutAdapter() {
@@ -134,6 +201,18 @@ export function CloudSubscriptionSheetHost() {
       case 'no_active_entitlement':
         toast.show({ label: t('cloud.billing.noActivePurchase') });
         break;
+      case 'purchased_active':
+        toast.show({ label: t('cloud.billing.purchaseSuccess'), variant: 'success' });
+        break;
+      case 'pending':
+        toast.show({ label: t('cloud.billing.purchasePending') });
+        break;
+      case 'unverified':
+        toast.show({ label: t('cloud.billing.errorPurchaseNotVerified'), variant: 'danger' });
+        break;
+      case 'product_unavailable':
+        toast.show({ label: t('cloud.billing.storeProductUnavailable') });
+        break;
       case 'failed':
         if (code === 'PAYMENT_METHOD_UNAVAILABLE' || code === 'STORE_PROVIDER_UNAVAILABLE')
           void cloud.refreshBillingMethods?.('manual').catch(() => {});
@@ -164,7 +243,9 @@ export function CloudSubscriptionSheetHost() {
       isRestoreBusy: kind === 'restoring',
       showRestore: supportsRestore,
       onRestore: () => {
-        void runBillingAction('restoring', () => createCheckoutAdapter().restorePurchases());
+        void runBillingAction('restoring', () =>
+          createCheckoutAdapter().restorePurchases({ storeChannel }),
+        );
       },
     };
     if (summary.isSubscribed) {
@@ -188,9 +269,14 @@ export function CloudSubscriptionSheetHost() {
     const requiresSignIn =
       unavailableReason === 'legacy_session' || cloudState.accountIssue === 'reauth_required';
     const planUnavailable = primarySurface === 'web' && plan?.purchase_available === false;
-    const isPrimaryDisabled = requiresSignIn
+    let isPrimaryDisabled = requiresSignIn
       ? false
       : !resolution.canPurchase || planUnavailable || Boolean(cloudState.accountIssue);
+    const isStorePurchase = storeChannel && primaryMethod === storeChannel;
+    const storeProduct =
+      plan && Object.hasOwn(storeProducts.byPlanId, plan.id)
+        ? storeProducts.byPlanId[plan.id]
+        : undefined;
     let unavailableNotice: string | undefined;
     if (cloudState.accountIssue === 'reauth_required') {
       unavailableNotice = t('cloud.billing.errorReauthRequired');
@@ -202,6 +288,14 @@ export function CloudSubscriptionSheetHost() {
       unavailableNotice = t(errorKey ?? UNAVAILABLE_NOTICE_KEYS[unavailableReason]);
     } else if (planUnavailable) {
       unavailableNotice = t('cloud.billing.planUnavailable');
+    } else if (isStorePurchase && !cloudState.accountIssue && !storeProduct) {
+      isPrimaryDisabled = true;
+      const isLoading =
+        storeProducts.status === 'loading' ||
+        (storeProducts.status === 'idle' && Boolean(storeProductsKey));
+      unavailableNotice = isLoading
+        ? t('cloud.billing.loadingStoreProducts')
+        : t('cloud.billing.storeProductUnavailable');
     }
 
     const primaryCtaKey =
@@ -218,6 +312,8 @@ export function CloudSubscriptionSheetHost() {
       ...sharedActions,
       isPrimaryDisabled,
       unavailableNotice,
+      legalFootnote: isStorePurchase ? t('cloud.billing.managePlatformNote') : undefined,
+      priceOverrideLabel: isStorePurchase ? storeProduct?.displayPrice : undefined,
       primaryCtaLabel: requiresSignIn
         ? t('account.login.reSignIn')
         : primaryCtaKey
@@ -230,24 +326,39 @@ export function CloudSubscriptionSheetHost() {
           ? undefined
           : (selectedPlan) => {
               void runBillingAction('submitting', () =>
-                createCheckoutAdapter().startPurchase({ planId: selectedPlan?.id, resolution }),
+                createCheckoutAdapter().startPurchase({
+                  planId: selectedPlan?.id,
+                  resolution,
+                  billingState,
+                  storeProduct,
+                }),
               );
             },
     };
   }
 
   return (
-    <SubscriptionSheet
-      account={account}
-      actionProps={resolveActions}
-      onClose={closeSubscriptionSheet}
-      onSignIn={() => {
-        closeSubscriptionSheet();
-        router.push(accountSignInHref('/settings'));
-      }}
-      open={sheet.open}
-      request={sheet.request}
-      summary={summary}
-    />
+    <>
+      <CloudStoreBillingBridge
+        accountId={accountId}
+        isEnterprise={isEnterprise}
+        isSignedIn={isSignedIn}
+        storeChannel={storeChannel}
+      />
+      {!isEnterprise && (
+        <SubscriptionSheet
+          account={account}
+          actionProps={resolveActions}
+          onClose={closeSubscriptionSheet}
+          onSignIn={() => {
+            closeSubscriptionSheet();
+            router.push(accountSignInHref('/settings'));
+          }}
+          open={sheet.open}
+          request={sheet.request}
+          summary={summary}
+        />
+      )}
+    </>
   );
 }
