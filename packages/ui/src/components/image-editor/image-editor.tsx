@@ -8,7 +8,7 @@ import RedoIcon from '@cherrystudio/app-icons/icons/redo-2';
 import RotateCwIcon from '@cherrystudio/app-icons/icons/rotate-cw';
 import SlidersHorizontalIcon from '@cherrystudio/app-icons/icons/sliders-horizontal';
 import UndoIcon from '@cherrystudio/app-icons/icons/undo-2';
-import { useState, type ReactNode } from 'react';
+import { useCallback, useMemo, useState, type ReactNode } from 'react';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
 import { Image } from '../image';
@@ -16,7 +16,12 @@ import { ActionMenu } from '../menu';
 import { fitCrop, INITIAL_IMAGE_EDIT, mirrorImageEdit, rotateImageEdit } from './crop-geometry';
 import { ImageAdjustmentSlider } from './image-adjustment-slider';
 import { ImageCropCanvas } from './image-crop-canvas';
-import type { ImageEdit, ImageEditGeometry, ImageEditorLabels } from './image-editor.types';
+import type {
+  ImageCrop,
+  ImageEdit,
+  ImageEditGeometry,
+  ImageEditorLabels,
+} from './image-editor.types';
 
 type Tool = 'aspect' | 'direction' | 'perspective';
 type Aspect =
@@ -90,14 +95,19 @@ export function ImageEditor({
   const [preview, setPreview] = useState<ImageEdit | null>(null);
   const [tool, setTool] = useState<Tool>('aspect');
   const [isComparing, setIsComparing] = useState(false);
+  const [isDraggingCrop, setIsDraggingCrop] = useState(false);
   const screen = useWindowDimensions();
   const { aspect } = history.present;
   const edit = preview ?? history.present.edit;
-  const geometry = sourceSize ? getGeometry(edit, sourceSize) : null;
+  const geometry = useMemo(
+    () => (sourceSize ? getGeometry(edit, sourceSize) : null),
+    [edit, getGeometry, sourceSize],
+  );
   const ready =
     sourceSize !== null && geometry !== null && viewport.width > 0 && viewport.height > 0;
   const disabled = isSaving || !ready;
-  const actionDisabled = disabled || isComparing || preview !== null;
+  const compareDisabled = disabled || preview !== null || isDraggingCrop;
+  const actionDisabled = compareDisabled || isComparing;
   const dirty = JSON.stringify(edit) !== JSON.stringify(INITIAL_IMAGE_EDIT);
   const aspectRatio = (nextAspect: Aspect, nextEdit: ImageEdit): number | undefined => {
     if (nextAspect === 'free' || !sourceSize) return undefined;
@@ -125,14 +135,18 @@ export function ImageEditor({
       ),
     };
   };
-  const commit = (nextEdit: ImageEdit, nextAspect = aspect) => {
-    setPreview(null);
-    setHistory((current) => {
-      const next = { edit: nextEdit, aspect: nextAspect };
-      if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
-      return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
-    });
-  };
+  const commit = useCallback(
+    (nextEdit: ImageEdit, nextAspect = aspect) => {
+      setPreview(null);
+      setHistory((current) => {
+        const next = { edit: nextEdit, aspect: nextAspect };
+        if (JSON.stringify(next) === JSON.stringify(current.present)) return current;
+        return { past: [...current.past.slice(-49), current.present], present: next, future: [] };
+      });
+    },
+    [aspect],
+  );
+  const commitCrop = useCallback((crop: ImageCrop) => commit({ ...edit, crop }), [commit, edit]);
   const physicalRatio = aspectRatio(aspect, edit);
   const normalizedRatio =
     geometry && physicalRatio ? (physicalRatio * geometry.height) / geometry.width : undefined;
@@ -186,7 +200,8 @@ export function ImageEditor({
           {ready ? (
             <ImageCropCanvas
               key={uri}
-              disabled={isSaving || isComparing}
+              disabled={isSaving || isComparing || preview !== null}
+              isDragging={isDraggingCrop}
               edit={edit}
               geometry={geometry}
               ratio={normalizedRatio}
@@ -194,9 +209,8 @@ export function ImageEditor({
               source={{ uri, ...sourceSize }}
               width={viewport.width}
               height={viewport.height}
-              onChange={(crop) => commit({ ...edit, crop })}
-              onPreview={(crop) => setPreview({ ...history.present.edit, crop })}
-              onCancel={() => setPreview(null)}
+              onChange={commitCrop}
+              onDragStateChange={setIsDraggingCrop}
               onError={onError}
             />
           ) : (
@@ -274,8 +288,8 @@ export function ImageEditor({
           <Pressable
             accessibilityLabel={labels.compare}
             accessibilityRole="button"
-            accessibilityState={{ disabled: disabled || preview !== null, selected: isComparing }}
-            disabled={disabled || preview !== null}
+            accessibilityState={{ disabled: compareDisabled, selected: isComparing }}
+            disabled={compareDisabled}
             onPressIn={() => setIsComparing(true)}
             onPressOut={() => setIsComparing(false)}
             className={
@@ -388,7 +402,7 @@ export function ImageEditor({
                 zeroLabel={labels.zero}
                 increaseLabel={labels.increase(labels[field])}
                 decreaseLabel={labels.decrease(labels[field])}
-                disabled={disabled || isComparing}
+                disabled={disabled || isComparing || isDraggingCrop}
                 value={edit[field]}
                 onPreview={(value) =>
                   setPreview(constrain({ ...history.present.edit, [field]: value }, aspect))
