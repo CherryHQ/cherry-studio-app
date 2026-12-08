@@ -126,6 +126,15 @@ describe('DbService connection lifecycle', () => {
     );
   });
 
+  test('sets a five-second busy timeout when opening the primary database', async () => {
+    const execSync = jest.fn();
+    mockOpenDatabaseSync.mockReturnValue({ ...mockOpenDatabaseSync(), execSync });
+
+    await new DbService()._doInit();
+
+    expect(execSync).toHaveBeenCalledWith('PRAGMA busy_timeout = 5000');
+  });
+
   test('enables foreign keys even when the journal mode cannot change', async () => {
     const execSync = jest.fn((sql: string) => {
       if (sql.includes('journal_mode')) throw new Error('database is locked');

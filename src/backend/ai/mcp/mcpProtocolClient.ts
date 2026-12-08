@@ -24,6 +24,7 @@ import {
   type McpProtocolInfo,
 } from '@/shared/contracts/mcp';
 import { normalizeMcpHeaders } from '@/shared/utils/mcpConnectionConfig';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { McpRuntimeToolError } from './mcpRuntimeAdapter';
 
@@ -315,7 +316,15 @@ async function connectRemoteMcpClient(
           throw new McpRedirectError(target.href);
         }
       }
-      const method = typeof init?.body === 'string' ? JSON.parse(init.body).method : undefined;
+      const json = typeof init?.body === 'string' ? safeParseJson(init.body) : undefined;
+      const method =
+        json?.ok &&
+        json.value !== null &&
+        typeof json.value === 'object' &&
+        !Array.isArray(json.value) &&
+        'method' in json.value
+          ? json.value.method
+          : undefined;
       // Subscriptions are long-lived streams; ordinary RPC responses have a total byte budget.
       if (!response.body || init?.method === 'GET' || method === 'subscriptions/listen')
         return response;

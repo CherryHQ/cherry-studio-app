@@ -535,6 +535,29 @@ test.each([
   }
 });
 
+test.each(['{', 'null', '[]', '"cloud-model"', '{"model":"other-model"}'])(
+  'rejects an inference body without the entitled model before signing or sending (%s)',
+  async (body) => {
+    const { runtime } = await setup();
+    try {
+      await runtime.refresh();
+      mockHeaders.mockClear();
+      mockClientSignatureHeaders.mockClear();
+      await expect(
+        runtime.createModelFetch('cloud-model', 'agent')('https://cloud.example/v1/messages', {
+          method: 'POST',
+          body,
+        }),
+      ).rejects.toMatchObject({ code: 'cloud_not_entitled' });
+      expect(mockHeaders).not.toHaveBeenCalled();
+      expect(mockClientSignatureHeaders).not.toHaveBeenCalled();
+      expect(mockInference).not.toHaveBeenCalled();
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
 test('does not send an inference request when configured application signing fails', async () => {
   const guest = {
     ...cloudSnapshot().models[0],

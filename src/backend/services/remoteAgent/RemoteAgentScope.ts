@@ -45,6 +45,7 @@ import type {
 } from '@/shared/contracts/remoteAgent';
 import { formatConversationTurnPreview } from '@/shared/utils/conversationTurnPreview';
 import { deepEqual } from '@/shared/utils/deepEqual';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { RemoteAgentActions } from './RemoteAgentActions';
 import { RemoteAgentError } from './RemoteAgentError';
@@ -1094,11 +1095,17 @@ export class RemoteAgentScope implements RemoteAgentSource {
         throw new RemoteAgentError('REVISION_EXPIRED');
       const { form } = interaction;
       if (form) {
-        const definition =
-          'version' in form
-            ? form
-            : JSON.parse(decodeContent(await this.content(sessionId, form.ref, signal)));
-        return { kind: 'interaction-form', form: interactionFormSchema.parse(definition) };
+        let definition: unknown = form;
+        if (!('version' in form)) {
+          const json = safeParseJson(
+            decodeContent(await this.content(sessionId, form.ref, signal)),
+          );
+          if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
+          definition = json.value;
+        }
+        const parsed = interactionFormSchema.safeParse(definition);
+        if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
+        return { kind: 'interaction-form', form: parsed.data };
       }
       const text =
         'text' in interaction.input
@@ -1106,11 +1113,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
           : decodeContent(await this.content(sessionId, interaction.input.ref, signal));
       if (integrity.sha256(new TextEncoder().encode(text)) !== interaction.inputDigest)
         throw new RemoteAgentError('PROTOCOL_ERROR');
+      const json = safeParseJson(text);
+      if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
       if (interaction.kind === 'question') {
-        const parsed = questionInputSchema.parse(JSON.parse(text));
+        const parsed = questionInputSchema.safeParse(json.value);
+        if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
         return {
           kind: 'question',
-          questions: parsed.questions.map((question) => ({
+          questions: parsed.data.questions.map((question) => ({
             question: question.question,
             header: question.header,
             options: question.options,
@@ -1118,11 +1128,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           })),
         };
       }
-      try {
-        return { kind: 'json', value: JSON.parse(text) as JsonValue };
-      } catch {
-        throw new RemoteAgentError('PROTOCOL_ERROR');
-      }
+      return { kind: 'json', value: json.value as JsonValue };
     }
     const part = value.part;
     if (part.kind === 'data' && part.name === 'file') {
@@ -1130,10 +1136,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
         'text' in part.content
           ? part.content.text
           : decodeContent(await this.content(sessionId, part.content.ref, signal));
-      const metadata = z
+      const json = safeParseJson(text);
+      if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
+      const parsed = z
         .object({ filename: z.string().nullable().optional(), mediaType: z.string().optional() })
-        .parse(JSON.parse(text));
-      return { kind: 'metadata', name: metadata.filename || 'file', mediaType: metadata.mediaType };
+        .safeParse(json.value);
+      if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
+      const { filename, mediaType } = parsed.data;
+      return { kind: 'metadata', name: filename || 'file', mediaType };
     }
     if (part.kind === 'file') {
       const linked = linkAbortSignals([signal, this.lease.signal]);

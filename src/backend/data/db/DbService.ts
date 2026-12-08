@@ -364,6 +364,7 @@ export class DbService extends BaseService {
     // performance settings below may degrade.
     this.sqlite.execSync('PRAGMA foreign_keys = ON');
     try {
+      this.sqlite.execSync('PRAGMA busy_timeout = 5000');
       this.sqlite.execSync('PRAGMA journal_mode = WAL');
       this.sqlite.execSync('PRAGMA synchronous = NORMAL');
     } catch (error) {

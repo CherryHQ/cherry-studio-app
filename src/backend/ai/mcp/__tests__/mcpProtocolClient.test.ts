@@ -253,31 +253,34 @@ describe('native MCP protocol boundary', () => {
     expect(onCatalogChanged).toHaveBeenCalledTimes(2);
   });
 
-  it('reads bounded JSON with the React Native Response implementation', async () => {
-    const client = await open();
-    const encoded = new TextEncoder().encode(JSON.stringify({ name: 'Cherry 验收' }));
-    mockExpoFetch.mockResolvedValue(
-      streamingResponse(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(encoded.slice(0, encoded.length - 3));
-            controller.enqueue(encoded.slice(encoded.length - 3));
-            controller.close();
-          },
-        }),
-        'application/json',
-      ),
-    );
-    const originalResponse = globalThis.Response;
-    globalThis.Response = jest.requireActual('whatwg-fetch').Response;
-    try {
-      const response = await mockTransport.fetch(endpointUrl, { method: 'POST', body: '{}' });
-      await expect(response.json()).resolves.toEqual({ name: 'Cherry 验收' });
-    } finally {
-      globalThis.Response = originalResponse;
-      await client.close();
-    }
-  });
+  it.each(['{}', '{', 'null', '[]', '42'])(
+    'reads bounded JSON with the React Native Response implementation for body %s',
+    async (body) => {
+      const client = await open();
+      const encoded = new TextEncoder().encode(JSON.stringify({ name: 'Cherry 验收' }));
+      mockExpoFetch.mockResolvedValue(
+        streamingResponse(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(encoded.slice(0, encoded.length - 3));
+              controller.enqueue(encoded.slice(encoded.length - 3));
+              controller.close();
+            },
+          }),
+          'application/json',
+        ),
+      );
+      const originalResponse = globalThis.Response;
+      globalThis.Response = jest.requireActual('whatwg-fetch').Response;
+      try {
+        const response = await mockTransport.fetch(endpointUrl, { method: 'POST', body });
+        await expect(response.json()).resolves.toEqual({ name: 'Cherry 验收' });
+      } finally {
+        globalThis.Response = originalResponse;
+        await client.close();
+      }
+    },
+  );
 
   it('keeps native SSE streaming with the React Native Response implementation', async () => {
     const client = await open();
