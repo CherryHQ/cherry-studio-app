@@ -1,10 +1,19 @@
 import { extensionRegistry } from '@cherrystudio/ai-core/provider';
 import { isImageTransportDescriptorSupported } from '@cherrystudio/ai-runtime/image';
-import { getAiSdkProviderId, registerProviderExtensions } from '@cherrystudio/ai-runtime/provider';
+import {
+  getAiSdkProviderId,
+  isVertexProvider,
+  registerProviderExtensions,
+  resolveVertexImageModel,
+  supportsVertexImageEndpoint,
+} from '@cherrystudio/ai-runtime/provider';
+import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 
 import type { ProviderAccountAdapter } from '@/backend/services/providers/account/providerAccountAdapter';
+import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
+import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import type { Model } from '@/shared/data/types/model';
-import type { Provider } from '@/shared/data/types/provider';
+import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 /**
@@ -31,14 +40,15 @@ export interface SystemModelSupport {
    */
   isModelSupportedBySystem(provider: Provider, model: Model): boolean;
   filterModelsSupportedBySystem(models: readonly Model[], providers: readonly Provider[]): Model[];
+  listPaintingModels(
+    models: readonly Model[],
+    providers: readonly Provider[],
+    getAuthConfig: (providerId: string) => Promise<AuthConfig | null>,
+  ): Promise<PaintingModelListItem[]>;
 }
 
 export function createSystemModelSupport(language: LanguageServingSupport): SystemModelSupport {
   const isModelSupportedBySystem = (provider: Provider, model: Model): boolean => {
-    // Native service-account support currently belongs to the language binding only.
-    if (provider.authType === 'iam-gcp') {
-      return isTextGenerationModel(model) && language.supportsLanguageModel(provider, model);
-    }
     if (isImageGenerationModel(model) && isImageGenerationSupported(provider, model)) {
       return true;
     }
@@ -47,6 +57,37 @@ export function createSystemModelSupport(language: LanguageServingSupport): Syst
   };
 
   return {
+    listPaintingModels: async (models, providers, getAuthConfig) => {
+      const providersById = new Map(providers.map((provider) => [provider.id, provider]));
+      const authByProvider = new Map<string, Promise<AuthConfig | null>>();
+      const candidates = models.filter((model) => !model.isHidden && isImageGenerationModel(model));
+      const items = await Promise.all(
+        candidates.map(async (model): Promise<PaintingModelListItem | undefined> => {
+          const provider = providersById.get(model.providerId);
+          if (!provider?.isEnabled) return undefined;
+          const supported = isImageGenerationSupported(provider, model);
+          if (!isVertexProvider(provider)) return supported ? model : undefined;
+          if (!supported) return { ...model, paintingIssue: 'unsupported-vertex-image' };
+          let auth = authByProvider.get(provider.id);
+          if (!auth) {
+            auth = getAuthConfig(provider.id);
+            authByProvider.set(provider.id, auth);
+          }
+          const issue = getProviderConfigurationIssue(
+            { ...provider, authType: 'iam-gcp' },
+            [],
+            await auth,
+            false,
+            {
+              baseUrl:
+                provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl ?? '',
+            },
+          );
+          return issue ? { ...model, paintingIssue: issue } : model;
+        }),
+      );
+      return items.filter((item) => item !== undefined);
+    },
     filterModelsSupportedBySystem: (models, providers) => {
       const providersById = new Map(providers.map((provider) => [provider.id, provider]));
 
@@ -60,6 +101,12 @@ export function createSystemModelSupport(language: LanguageServingSupport): Syst
 }
 
 function isImageGenerationSupported(provider: Provider, model: Model): boolean {
+  if (isVertexProvider(provider)) {
+    return Boolean(
+      resolveVertexImageModel(model.apiModelId ?? model.modelId) &&
+      supportsVertexImageEndpoint(provider, model.endpointTypes?.[0]),
+    );
+  }
   const providerId = provider.presetProviderId ?? provider.id;
   const extensionId =
     providerId === 'qwencloud' ? 'dashscope' : getAiSdkProviderId(provider, model);

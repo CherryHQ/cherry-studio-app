@@ -7,6 +7,7 @@ import {
   decodeThinkingSignature,
   encodeThinkingSignature,
 } from '@earendil-works/pi-ai/api/openai-completions-reasoning';
+import { prepareResponsesPrompt } from '@earendil-works/pi-ai/api/openai-responses-shared';
 import { THINKING_LEVELS } from '@earendil-works/pi-ai/providers/model-schema';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
@@ -57,15 +58,15 @@ describe('patched pi-ai runtime', () => {
   });
 });
 
-function toolCall(id: string): AssistantMessage['content'][number] {
-  return { type: 'toolCall', id, name: 'lookup', arguments: {} };
+function toolCall(id: string, name = 'lookup'): AssistantMessage['content'][number] {
+  return { type: 'toolCall', id, name, arguments: {} };
 }
 
-function toolResult(toolCallId: string): Message {
+function toolResult(toolCallId: string, toolName = 'lookup'): Message {
   return {
     role: 'toolResult',
     toolCallId,
-    toolName: 'lookup',
+    toolName,
     content: [{ type: 'text', text: 'done' }],
     timestamp: 0,
     isError: false,
@@ -181,6 +182,14 @@ test.each([
     ]);
     expect(context.messages[0]).toBe(assistant);
     expect(assistant.content[0]).toBe(thinking);
+    expect(
+      applyPiContextCompatibility(
+        context,
+        { ...model, api: 'azure-openai-responses' },
+        undefined,
+        preset,
+      ),
+    ).toBe(context);
 
     const payload = {
       input: [{ type: 'reasoning' }, { type: 'function_call' }, { type: 'function_call_output' }],
@@ -225,3 +234,189 @@ test('DeepSeek moves matched calls after narration for consecutive results and p
   expect(applyPiContextCompatibility(separated, responsesModel).messages[0]).toBe(assistant);
   expect(applyPiContextCompatibility(context, { ...responsesModel, id: 'gpt-5' })).toBe(context);
 });
+
+test('DeepSeek Responses replays rebuilt calls and results with clean call IDs', () => {
+  const model = { ...responsesModel, provider: 'deepseek' };
+  const callId = 'call_00_dQFaKAZektTOOVYo';
+  const id = `${callId}|bf2169c3-0df7-4a95-8580-1b507ca7eece`;
+  const call = toolCall(id);
+  const text = { type: 'text', text: 'Looking up the answer' } as const;
+  const assistant = { ...emptyAssistantMessage(model), api: 'cherry', content: [call, text] };
+  const result = toolResult(id);
+  const liveId = 'call_01_live|live-item';
+  const live = { ...emptyAssistantMessage(model), content: [toolCall(liveId)] };
+  const liveResult = toolResult(liveId);
+  const context = normalizeContext({ messages: [assistant, result, live, liveResult] });
+
+  const compatible = applyPiContextCompatibility(context, model);
+  expect(compatible.messages).toEqual([
+    { ...assistant, content: [text, { ...call, id: callId }] },
+    { ...result, toolCallId: callId },
+    live,
+    liveResult,
+  ]);
+  expect(compatible.messages[2]).toBe(live);
+  expect(compatible.messages[3]).toBe(liveResult);
+  expect(context.messages).toEqual([assistant, result, live, liveResult]);
+  expect(assistant.content).toEqual([toolCall(id), text]);
+  expect(result).toHaveProperty('toolCallId', id);
+});
+
+test.each(['openai-responses', 'openai-completions'] as const)(
+  'removes polluted rebuilt Code Mode receipts before replaying %s history',
+  (api) => {
+    const callId = 'call_00_script';
+    const id = `${callId}|bf2169c3-0df7-4a95-8580-1b507ca7eece`;
+    const nestedId = `${id}/c1`;
+    const model = { ...responsesModel, api };
+    const parent = toolCall(id, 'run_js');
+    const nested = toolCall(nestedId, 'mcp_lookup');
+    const assistant = { ...emptyAssistantMessage(model), api: 'cherry', content: [parent, nested] };
+    const result = toolResult(id, 'run_js');
+    const nestedResult = toolResult(nestedId, 'mcp_lookup');
+    const context = normalizeContext({ messages: [assistant, result, nestedResult] });
+
+    const replayId = api === 'openai-responses' ? callId : id;
+    expect(applyPiContextCompatibility(context, model).messages).toEqual([
+      { ...assistant, content: [{ ...parent, id: replayId }] },
+      { ...result, toolCallId: replayId },
+    ]);
+    expect(context.messages).toEqual([assistant, result, nestedResult]);
+    expect(assistant.content).toEqual([parent, nested]);
+  },
+);
+
+test('renders one clean Responses call and output for a polluted Code Mode turn', () => {
+  const callId = 'call_00_script';
+  const id = `${callId}|bf2169c3-0df7-4a95-8580-1b507ca7eece`;
+  const nestedId = `${id}/c1`;
+  const context = normalizeContext({
+    messages: [
+      {
+        ...emptyAssistantMessage(responsesModel),
+        api: 'cherry',
+        content: [toolCall(id, 'run_js'), toolCall(nestedId, 'mcp_lookup')],
+      },
+      toolResult(nestedId, 'mcp_lookup'),
+      toolResult(id, 'run_js'),
+    ],
+  });
+
+  const { input } = prepareResponsesPrompt(
+    responsesModel,
+    applyPiContextCompatibility(context, responsesModel),
+    new Set(['openai', 'openai-codex', 'opencode']),
+  );
+
+  expect(input).toMatchObject([
+    { type: 'function_call', name: 'run_js', call_id: callId },
+    { type: 'function_call_output', call_id: callId },
+  ]);
+});
+
+test.each([
+  { otherId: 'call_00_shared|item_2', api: 'cherry' },
+  { otherId: 'call_00_shared|item_2', api: 'openai-responses' },
+  { otherId: 'call_00_shared', api: 'openai-responses' },
+])('keeps a rebuilt ID when $otherId from $api occupies its prefix', ({ otherId, api }) => {
+  const model = { ...responsesModel, provider: 'deepseek' };
+  const id = 'call_00_shared|item_1';
+  const context = normalizeContext({
+    messages: [
+      { ...emptyAssistantMessage(model), api: 'cherry', content: [toolCall(id)] },
+      toolResult(id),
+      { ...emptyAssistantMessage(model), api, content: [toolCall(otherId)] },
+      toolResult(otherId),
+    ],
+  });
+
+  expect(applyPiContextCompatibility(context, model)).toBe(context);
+});
+
+test.each([
+  ['call_lookup', 'call_lookup_'],
+  ['call.lookup', 'call_lookup'],
+  [`call_${'a'.repeat(59)}1`, `call_${'a'.repeat(59)}2`],
+])('keeps rebuilt IDs whose prefixes %s and %s collide after wire normalization', (first, last) => {
+  const ids = [`${first}|fc_first`, `${last}|fc_second`];
+  const context = normalizeContext({
+    messages: [
+      {
+        ...emptyAssistantMessage(responsesModel),
+        api: 'cherry',
+        content: ids.map((id) => toolCall(id)),
+      },
+      ...ids.map((id) => toolResult(id)),
+    ],
+  });
+
+  expect(applyPiContextCompatibility(context, responsesModel)).toBe(context);
+});
+
+test('keeps a shared composite ID paired with its live Responses result', () => {
+  const id = 'call_lookup|fc_live';
+  const live = { ...emptyAssistantMessage(responsesModel), content: [toolCall(id)] };
+  const context = normalizeContext({
+    messages: [{ ...live, api: 'cherry' }, toolResult(id), live, toolResult(id)],
+  });
+
+  expect(applyPiContextCompatibility(context, responsesModel)).toBe(context);
+});
+
+test('keeps a rebuilt ID when a live composite ID occupies its normalized wire ID', () => {
+  const id = 'call_lookup_fc_live|fc_rebuilt';
+  const liveId = 'call_lookup|fc_live';
+  const context = normalizeContext({
+    messages: [
+      { ...emptyAssistantMessage(responsesModel), api: 'cherry', content: [toolCall(id)] },
+      toolResult(id),
+      { ...emptyAssistantMessage(responsesModel), content: [toolCall(liveId)] },
+      toolResult(liveId),
+    ],
+  });
+
+  expect(applyPiContextCompatibility(context, responsesModel)).toBe(context);
+});
+
+test('keeps a rebuilt ID when an orphan result occupies its prefix', () => {
+  const id = 'call_00_taken|fc_1';
+  const context = normalizeContext({
+    messages: [
+      { ...emptyAssistantMessage(responsesModel), api: 'cherry', content: [toolCall(id)] },
+      toolResult(id),
+      toolResult('call_00_taken'),
+    ],
+  });
+
+  expect(applyPiContextCompatibility(context, responsesModel)).toBe(context);
+});
+
+test('Azure Responses normalizes rebuilt IDs for relays and preserves Azure item IDs', () => {
+  const model = { ...responsesModel, api: 'azure-openai-responses' } as const;
+  const id = 'call_00_azure|fc_azure';
+  const assistant = { ...emptyAssistantMessage(model), api: 'cherry', content: [toolCall(id)] };
+  const result = toolResult(id);
+  const context = normalizeContext({ messages: [assistant, result] });
+
+  expect(applyPiContextCompatibility(context, model).messages).toEqual([
+    { ...assistant, content: [toolCall('call_00_azure')] },
+    { ...result, toolCallId: 'call_00_azure' },
+  ]);
+  expect(applyPiContextCompatibility(context, { ...model, provider: 'azure' })).toBe(context);
+});
+
+test.each(['openai', 'openai-codex', 'opencode'])(
+  'preserves Responses item IDs for %s',
+  (provider) => {
+    const model = { ...responsesModel, id: 'gpt-5', provider };
+    const id = 'call_00_kept|fc_kept';
+    const context = normalizeContext({
+      messages: [
+        { ...emptyAssistantMessage(model), api: 'cherry', content: [toolCall(id)] },
+        toolResult(id),
+      ],
+    });
+
+    expect(applyPiContextCompatibility(context, model)).toBe(context);
+  },
+);

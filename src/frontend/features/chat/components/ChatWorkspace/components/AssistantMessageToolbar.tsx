@@ -29,6 +29,7 @@ import { useMessageSpeech } from '../../../voice/useMessageSpeech';
 import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
 } from '../context/AssistantMessageActionsProvider';
 import { useMessageTranslation } from '../translation/MessageTranslationProvider';
 import {
@@ -72,7 +73,6 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
   const {
     answerableMessageIds,
-    copiedMessageId,
     isAssistantToolbarEnabled,
     isDeleteDisabled,
     isRetryDisabled,
@@ -111,7 +111,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   );
   const speech = useMessageSpeech(message.id, getSpeechText, getSpeechContext, speechSource);
   const isSpeechPreparing = speech.phase === 'preparing';
-  const isCopied = copiedMessageId === message.id;
+  const isCopied = useIsMessageCopied(message.id);
   // Turn-scoped, so a row with no turn — synthetic, or not yet reserved — has
   // nothing to delete.
   const turnId = message.turnId;

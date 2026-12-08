@@ -8,6 +8,7 @@ import type {
   BackgroundActivitySessionInput,
 } from '@/backend/services/backgroundActivity/BackgroundActivityManager';
 import { JobExecutionError } from '@/backend/services/jobs/JobExecutionError';
+import { JobHandlerTimeoutError } from '@/backend/services/jobs/JobRuntime';
 import type { JobHandlerFor } from '@/backend/services/jobs/types';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import type { ScreenAwakeLease, ScreenAwakePort } from '@/backend/services/screenAwake';
@@ -46,6 +47,7 @@ export type PaintingGenerateJobInput = {
   paintingId: string;
   paramValues: ParamValues;
   prompt: string;
+  receiptUpdatedAt?: string;
 };
 
 declare module '@/backend/services/jobs/jobRegistry' {
@@ -85,10 +87,16 @@ export type PaintingGenerateJobDependencies = {
   ai: PaintingAi;
   paintings: {
     getById(id: string): Promise<Painting>;
+    markTerminalStatus(
+      id: string,
+      status: 'failed' | 'canceled',
+      expectedUpdatedAt?: string,
+    ): Promise<void>;
     replaceOutputs(
       id: string,
       outputFileIds: readonly FileEntryId[],
       signal: AbortSignal,
+      expectedUpdatedAt?: string,
     ): Promise<Painting>;
   };
   storage: PaintingFileStorage;
@@ -97,9 +105,9 @@ export type PaintingGenerateJobDependencies = {
 };
 
 /**
- * Without a timeout a hung provider request would hold the queue's single
- * concurrency slot until the next cold start; ten minutes is generous for the
- * slowest image providers while still guaranteeing the slot comes back.
+ * Without a timeout a hung provider request would hold one of the queue's
+ * bounded concurrency slots until the next cold start; ten minutes is generous
+ * for the slowest image providers while still guaranteeing the slot comes back.
  */
 const GENERATE_TIMEOUT_MS = 10 * 60_000;
 
@@ -108,7 +116,7 @@ export function createPaintingGenerateJobHandler(
 ): JobHandlerFor<'painting.generate'> {
   const translate = dependencies.translate ?? ((key: string) => key);
   return {
-    defaultConcurrency: 1,
+    defaultConcurrency: 2,
     defaultQueue: () => PAINTING_JOB_QUEUE,
     defaultRetryPolicy: { backoff: 'none', baseDelayMs: 0, maxAttempts: 1, maxDelayMs: 0 },
     defaultTimeoutMs: GENERATE_TIMEOUT_MS,
@@ -204,6 +212,7 @@ export function createPaintingGenerateJobHandler(
             paintingId,
             createdOutputs.map((entry) => entry.id),
             ctx.signal,
+            ctx.input.receiptUpdatedAt,
           );
           outputRefsCommitted = true;
           throwIfAborted(ctx.signal);
@@ -245,10 +254,11 @@ export function createPaintingGenerateJobHandler(
         }
       } catch (error) {
         release();
-        const phase: PaintingActivityPhase =
-          ctx.signal.aborted && !(ctx.signal.reason instanceof KeepAliveInterruptionError)
-            ? 'cancelled'
-            : 'failed';
+        const isUserCancel =
+          ctx.signal.aborted &&
+          !(ctx.signal.reason instanceof KeepAliveInterruptionError) &&
+          !(ctx.signal.reason instanceof JobHandlerTimeoutError);
+        const phase: PaintingActivityPhase = isUserCancel ? 'cancelled' : 'failed';
         await session?.finish(
           paintingActivityProps(translate, phase, modelName, prompt, startedAtEpochMs),
         );
@@ -265,6 +275,14 @@ export function createPaintingGenerateJobHandler(
         ctx.signal.removeEventListener('abort', release);
         release();
       }
+    },
+    async onSettled(event) {
+      if (event.status === 'completed') return;
+      await dependencies.paintings.markTerminalStatus(
+        event.input.paintingId,
+        event.status === 'cancelled' ? 'canceled' : 'failed',
+        event.input.receiptUpdatedAt,
+      );
     },
   };
 }

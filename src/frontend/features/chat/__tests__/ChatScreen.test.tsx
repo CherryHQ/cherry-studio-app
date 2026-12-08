@@ -59,7 +59,6 @@ let mockSessionStatus: AgentTurnView['status'] | undefined;
 let mockAgentError: Error | undefined;
 let mockSessionIsLoading: boolean;
 let mockDockClearance = 0;
-let mockLiquidGlass = false;
 let mockDraftText = '';
 let mockAttachments: unknown[] = [];
 let mockIsSelecting = false;
@@ -103,11 +102,6 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
         mockActiveLockCount = Math.max(0, mockActiveLockCount - 1);
       };
     }, [locked]);
-  },
-}));
-jest.mock('@/frontend/utils/constants', () => ({
-  get isLiquidGlassAvailable() {
-    return mockLiquidGlass;
   },
 }));
 
@@ -342,7 +336,6 @@ describe('ChatScreen composer dock wiring', () => {
     mockAgentError = undefined;
     mockSessionIsLoading = false;
     mockDockClearance = 0;
-    mockLiquidGlass = false;
     mockDraftText = '';
     mockAttachments = [];
     mockIsSelecting = false;
@@ -694,21 +687,17 @@ describe('ChatScreen composer dock wiring', () => {
     expect(mockSetParams).not.toHaveBeenCalled();
   });
 
-  test.each([
-    { dockClearance: 32, glass: true, expectedBackground: undefined },
-    { dockClearance: 0, glass: true, expectedBackground: undefined },
-    { dockClearance: 32, glass: false, expectedBackground: 'bg-chat-background' },
-  ] as const)(
-    'passes $expectedBackground to ComposerDock when glass=$glass and dockClearance=$dockClearance',
-    ({ dockClearance, glass, expectedBackground }) => {
+  test.each([0, 32])(
+    'leaves the bottom scrim to the transcript when dock clearance is %i',
+    (dockClearance) => {
       mockDockClearance = dockClearance;
-      mockLiquidGlass = glass;
 
       act(() => {
         renderer = create(<ChatScreen />);
       });
 
-      expect(dockProps?.backgroundClassName).toBe(expectedBackground);
+      expect(dockProps).toBeDefined();
+      expect(dockProps?.backgroundClassName).toBeUndefined();
     },
   );
 

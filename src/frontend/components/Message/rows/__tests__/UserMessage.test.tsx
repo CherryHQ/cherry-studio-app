@@ -9,18 +9,18 @@ import { UserMessage } from '../UserMessage';
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: (props: object) =>
-    jest.requireActual('react').createElement(jest.requireActual('react-native').View, props),
-  ContextMenuExclusion: (props: object) =>
-    jest.requireActual('react').createElement(jest.requireActual('react-native').View, props),
+    jest.requireActual('react').createElement('BackgroundPressExclusion', props),
 }));
 
-jest.mock('../../parts/FilePart', () => {
-  const { createElement } = jest.requireActual('react');
+jest.mock('@/frontend/components/FileEntryPreview', () => ({
+  FileEntryPreview: (props: object) =>
+    jest.requireActual('react').createElement('FileEntryPreview', props),
+}));
 
-  return {
-    FilePart: (props: object) => createElement('FilePart', props),
-  };
-});
+jest.mock('@/frontend/hooks/file', () => ({
+  useFileOcrState: () => undefined,
+  useAudioTranscriptionActivity: () => undefined,
+}));
 
 jest.mock('../../parts/MessageParts', () => {
   const { createElement } = jest.requireActual('react');
@@ -65,40 +65,27 @@ describe('UserMessage', () => {
     );
   });
 
-  test('renders managed attachments above the independent text bubble', () => {
+  test('groups managed attachments and their gaps inside one exclusion above the text bubble', () => {
     const first = managedFilePart('first.png', '00000000-0000-7000-8000-000000000001');
     const second = managedFilePart('second.pdf', '00000000-0000-7000-8000-000000000002');
     const message = createMessage([textPart('Hello'), first, second]);
     const renderer = render(<UserMessage message={message} />);
-    const attachmentContainer = renderer.root.find(
-      (node) =>
-        node.type === View &&
-        typeof node.props.className === 'string' &&
-        ['w-full', 'self-end'].every((className) =>
-          node.props.className.split(' ').includes(className),
-        ),
-    );
+    const group = renderer.root.findByType('BackgroundPressExclusion');
     const renderedContent = renderer.root.findAll(
-      (node) => node.type === 'FilePart' || node.type === 'MessageParts',
+      (node) => node.type === 'FileEntryPreview' || node.type === 'MessageParts',
     );
 
     expect(renderer.root.findAllByType(ScrollView)).toHaveLength(0);
-    expect(attachmentContainer).toBeDefined();
-    expect(
-      attachmentContainer.find(
-        (node) =>
-          node.type === View &&
-          typeof node.props.className === 'string' &&
-          node.props.className.includes('flex-wrap'),
-      ),
-    ).toBeDefined();
-    expect(renderer.root.findAllByType('FilePart').map((node) => node.props.part)).toEqual([
-      first,
-      second,
+    expect(group.props.className.split(' ')).toEqual(
+      expect.arrayContaining(['w-full', 'self-end', 'flex-wrap', 'justify-end', 'gap-2']),
+    );
+    expect(group.findAllByType('FileEntryPreview').map((node) => node.props.entryId)).toEqual([
+      '00000000-0000-7000-8000-000000000001',
+      '00000000-0000-7000-8000-000000000002',
     ]);
     expect(renderedContent.map((node) => node.type)).toEqual([
-      'FilePart',
-      'FilePart',
+      'FileEntryPreview',
+      'FileEntryPreview',
       'MessageParts',
     ]);
     expect(renderer.root.findByType('MessageParts').props.message.data.parts).toEqual([
@@ -127,7 +114,7 @@ describe('UserMessage', () => {
     ]);
     const renderer = render(<UserMessage message={message} />);
 
-    expect(renderer.root.findAllByType('FilePart')).toHaveLength(1);
+    expect(renderer.root.findAllByType('FileEntryPreview')).toHaveLength(1);
     expect(renderer.root.findAllByType('MessageParts')).toHaveLength(0);
     expect(
       renderer.root.findAll(

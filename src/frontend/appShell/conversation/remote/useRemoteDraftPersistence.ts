@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { AppState } from 'react-native';
 
-import type { RemoteConversationSource } from '@/frontend/appShell/conversation/remote';
 import { usePersistCache } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { createDebouncedAction } from '@/frontend/utils/scheduling';
 import type { RemoteModelOption } from '@/shared/contracts/remoteAgent';
+
+import type { RemoteConversationSource } from './remoteContracts';
 
 const DRAFT_PERSIST_DELAY_MS = 500;
 

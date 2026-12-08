@@ -27,6 +27,20 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: { light: jest.fn() },
 }));
 
+jest.mock('react-native-reanimated', () => ({
+  useSharedValue: (initial: number) => {
+    const { useRef } = jest.requireActual<typeof import('react')>('react');
+    const ref = useRef({
+      value: initial,
+      get: () => ref.current.value,
+      set: (value: number) => {
+        ref.current.value = value;
+      },
+    });
+    return ref.current;
+  },
+}));
+
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react');
@@ -70,9 +84,11 @@ describe('dictation into the composer draft', () => {
   let dictation: ReturnType<typeof useDictation>;
   let options: DictationOptions;
   let result: ReturnType<typeof deferred<string>>;
+  const renderProbe = jest.fn();
 
   function Probe() {
     dictation = useDictation();
+    renderProbe();
     return null;
   }
 
@@ -111,6 +127,27 @@ describe('dictation into the composer draft', () => {
     await act(async () => result.resolve('final words'));
     expect(mockDraft).toBe('Meeting notes: final words');
     expect(dictation.state).toBe('idle');
+  });
+
+  test('audio samples update the shared level without rendering the composer consumer', async () => {
+    await act(async () => {
+      void dictation.start();
+    });
+    const listening = dictation;
+    const renders = renderProbe.mock.calls.length;
+    for (const sample of [0.2, 0.6, 1]) {
+      act(() => options.onLevel?.(sample));
+      expect(listening.level.get()).toBe(sample);
+    }
+    expect(renderProbe).toHaveBeenCalledTimes(renders);
+    expect(dictation).toBe(listening);
+
+    await act(async () => result.resolve(''));
+    expect(dictation.state).toBe('idle');
+    expect(dictation.level).toBe(listening.level);
+    expect(dictation.level.get()).toBe(0);
+    act(() => options.onLevel?.(0.8));
+    expect(dictation.level.get()).toBe(0);
   });
 
   test.each([

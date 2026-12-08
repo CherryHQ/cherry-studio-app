@@ -50,6 +50,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {

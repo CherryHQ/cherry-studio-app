@@ -12,6 +12,7 @@ import type { MessageListItem } from '@/frontend/components/Message';
 import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
 } from '../context/AssistantMessageActionsProvider';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
 import { ActionIconMorph } from './ActionIconMorph';
@@ -28,14 +29,11 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
 }: UserMessageToolbarProps) {
   const { t } = useTranslation();
-  const {
-    copiedMessageId,
-    editableQuestionIds,
-    isAssistantToolbarEnabled,
-    isEditQuestionDisabled,
-  } = useAssistantMessageActionsState();
+  const { editableQuestionIds, isAssistantToolbarEnabled, isEditQuestionDisabled } =
+    useAssistantMessageActionsState();
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =
     useAssistantMessageActions();
+  const isCopied = useIsMessageCopied(message.id);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
   const copyText = useMemo(
     () =>
@@ -48,7 +46,6 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
     return null;
   }
 
-  const isCopied = copiedMessageId === message.id;
   const onEditQuestion =
     copyText && editQuestion && editableQuestionIds.has(message.id)
       ? () => editQuestion({ messageId: message.id })

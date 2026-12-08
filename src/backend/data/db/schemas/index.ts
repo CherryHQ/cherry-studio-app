@@ -10,13 +10,13 @@ import { agentSkillTable } from './agentSkill';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
 import { appStateTable } from './appState';
+import { creationTable } from './creation';
+import { creationBoardTable } from './creationBoard';
 import { desktopConnectionTable } from './desktopConnection';
 import { fileEntryTable } from './file';
 import { fileFolderTable, libraryFileTable } from './fileLibrary';
 import { jobTable } from './job';
 import { mcpServerTable } from './mcpServer';
-import { paintingTable } from './painting';
-import { paintingBoardTable } from './paintingBoard';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
@@ -57,10 +57,10 @@ export { jobTable } from './job';
 export type { InsertJobRow, JobRow } from './job';
 export { mcpServerTable } from './mcpServer';
 export type { InsertMcpServerRow, McpServerRow } from './mcpServer';
-export { paintingTable } from './painting';
-export type { InsertPaintingRow, PaintingRow } from './painting';
-export { paintingBoardTable } from './paintingBoard';
-export type { InsertPaintingBoardRow, PaintingBoardRow } from './paintingBoard';
+export { creationTable } from './creation';
+export type { CreationRow, InsertCreationRow } from './creation';
+export { creationBoardTable } from './creationBoard';
+export type { CreationBoardRow, InsertCreationBoardRow } from './creationBoard';
 export { PluginSecretReferenceSchema, pluginAuthorizationTable } from './pluginAuthorization';
 export type {
   InsertPluginAuthorizationRow,
@@ -77,7 +77,9 @@ export type {
 } from './userProvider';
 
 export { appStateTable, ENTERPRISE_SYNC_STATE_KEY } from './appState';
+export type { AppStateRow, InsertAppStateRow } from './appState';
 export { fileEntryTable } from './file';
+export type { FileEntryRow, InsertFileEntryRow } from './file';
 export { fileFolderTable, libraryFileTable } from './fileLibrary';
 export type {
   FileFolderRow,
@@ -86,13 +88,7 @@ export type {
   LibraryFileRow,
 } from './fileLibrary';
 export { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from './preference';
-
-export type AppStateRow = typeof appStateTable.$inferSelect;
-export type InsertAppStateRow = typeof appStateTable.$inferInsert;
-export type FileEntryRow = typeof fileEntryTable.$inferSelect;
-export type InsertFileEntryRow = typeof fileEntryTable.$inferInsert;
-export type PreferenceRow = typeof preferenceTable.$inferSelect;
-export type InsertPreferenceRow = typeof preferenceTable.$inferInsert;
+export type { InsertPreferenceRow, PreferenceRow } from './preference';
 
 export const schema = {
   agentTable,
@@ -112,8 +108,8 @@ export const schema = {
   jobTable,
   mcpServerTable,
   pluginAuthorizationTable,
-  paintingTable,
-  paintingBoardTable,
+  creationTable,
+  creationBoardTable,
   preferenceTable,
   userModelTable,
   userProviderTable,

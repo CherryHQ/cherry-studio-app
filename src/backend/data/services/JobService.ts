@@ -376,8 +376,11 @@ export class JobService {
 
   /** Non-terminal rows of one type, newest first (uuidv7 id as tiebreaker). */
   async getActiveByType(type: string): Promise<JobRow[]> {
-    return this.dbService
-      .getDb()
+    return this.getActiveByTypeTx(this.dbService.getDb(), type);
+  }
+
+  async getActiveByTypeTx(tx: Database, type: string): Promise<JobRow[]> {
+    return tx
       .select()
       .from(jobTable)
       .where(and(eq(jobTable.type, type), inArray(jobTable.status, [...ACTIVE_JOB_STATUSES])))

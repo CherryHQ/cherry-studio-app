@@ -13,15 +13,15 @@ import type { BuiltInToolIcon } from './builtInToolIcon.types';
  * system counterpart draws the shared vector icon instead.
  */
 const icons: Record<BuiltInToolIconName, BuiltInToolIcon> = {
-  calendar: { imageSource: require('../../../../../../../../assets/permissions/ios/calendar.png') },
+  calendar: { imageSource: require('@/assets/permissions/ios/calendar.png') },
   code: { icon: CodeIcon },
   fileEdit: { icon: FileEditIcon },
   fileText: { icon: FileTextIcon },
-  health: { imageSource: require('../../../../../../../../assets/permissions/ios/health.png') },
+  health: { imageSource: require('@/assets/permissions/ios/health.png') },
   image: { icon: ImageIcon },
-  location: { imageSource: require('../../../../../../../../assets/permissions/ios/location.png') },
+  location: { imageSource: require('@/assets/permissions/ios/location.png') },
   reminders: {
-    imageSource: require('../../../../../../../../assets/permissions/ios/reminders.png'),
+    imageSource: require('@/assets/permissions/ios/reminders.png'),
   },
   web: { icon: GlobeIcon },
 };

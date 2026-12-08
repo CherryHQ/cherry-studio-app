@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import {
+  useComposerActions,
+  useComposerAttachments,
+  useComposerIsSubmitting,
+} from '@/frontend/components/Composer';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import { createPaintingOutputAttachmentDraft } from './paintingOutputAttachment';
@@ -14,7 +18,8 @@ const focusReferencePrefix = 'painting-focus:';
  * moves to another image.
  */
 export function usePaintingFocusReference(image: { fileEntryId: string; uri: string } | null) {
-  const { attachments, isSubmitting } = useComposerState();
+  const attachments = useComposerAttachments();
+  const isSubmitting = useComposerIsSubmitting();
   const { addAttachments, setAttachments } = useComposerActions();
   const focusKey = image?.fileEntryId ?? null;
   const [detachedKey, setDetachedKey] = useState<string | null>(null);

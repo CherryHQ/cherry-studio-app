@@ -1,8 +1,8 @@
 describe('MermaidRendererHost', () => {
   test('defers loading MermaidRendererPage until renderer becomes active', () => {
     jest.isolateModules(() => {
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated React copy matching module under test
       const { act, create } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated React copy matching module under test
         require('react-test-renderer') as typeof import('react-test-renderer');
       let pageLoaded = false;
       let active = false;
@@ -24,8 +24,8 @@ describe('MermaidRendererHost', () => {
         };
       });
 
-      // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated module mock test
       const { MermaidRendererHost } =
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- isolated module mock test
         require('../MermaidRendererHost') as typeof import('../MermaidRendererHost');
       let renderer: ReturnType<typeof create> | undefined;
       act(() => {

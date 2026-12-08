@@ -10,10 +10,13 @@ import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { retryAssistantCall } from '@earendil-works/pi-ai/utils/retry';
 import { contentText } from '@earendil-works/pi-ai/utils/text';
 import { DEFAULT_RETRY_POLICY, type CompactionPolicy } from '@earendil-works/pi-durable';
+import { z } from 'zod';
 
+import { sanitizeErrorText } from '@/backend/ai/normalizeAiError';
+import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import { classifyAiFailureReason, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
-import type { RuntimeError, RuntimeModelPreflight } from '../types';
+import { RuntimeCompactionError, type RuntimeError, type RuntimeModelPreflight } from '../types';
 import { readPiTerminalError } from './piModelError';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
 import { resolvePiConversationOutputBudget } from './piOutputReservation';
@@ -43,13 +46,96 @@ const FINITE_COMPACTION_FAILURES: readonly RuntimeError[] = [
   },
 ];
 
-export class PiCompactionError extends Error {}
+const BLOCKING_COMPACTION_FAILURE_PREFIX = 'Compaction failed: ';
+const MAX_COMPACTION_FAILURE_JSON_CHARS = 64 * 1024;
+const MAX_FAILURE_MESSAGE_CHARS = 4_000;
+const failureContextSchema = AiFailureSnapshotSchema.shape.context.unwrap().pick({
+  statusCode: true,
+  providerId: true,
+  modelId: true,
+  finishReason: true,
+  responseBody: true,
+});
+const compactionFailureSchema = z.strictObject({
+  kind: z.literal('pi_compaction_failure'),
+  version: z.literal(1),
+  error: z.strictObject({
+    code: z.string().min(1).max(128),
+    message: z.string().min(1).max(MAX_FAILURE_MESSAGE_CHARS),
+    retryable: z.boolean(),
+    origin: AiFailureSnapshotSchema.shape.source.shape.layer.optional(),
+    name: AiFailureSnapshotSchema.shape.source.shape.name,
+    context: failureContextSchema.optional(),
+  }),
+});
+const compactionFailureDetailSchema = z.union([
+  compactionFailureSchema,
+  z.strictObject({ reason: z.literal('model_error'), failure: compactionFailureSchema }),
+]);
+
+export class PiCompactionError extends RuntimeCompactionError {
+  constructor(runtimeError: RuntimeError) {
+    super(runtimeError);
+    this.name = 'PiCompactionError';
+  }
+}
+
+export function formatPiCompactionFailureMessage(error: RuntimeError): string {
+  const finite = FINITE_COMPACTION_FAILURES.find(({ code }) => code === error.code);
+  return (
+    finite?.message ??
+    (sanitizeErrorText(error.message, [], MAX_FAILURE_MESSAGE_CHARS) ||
+      'The conversation could not be summarized.')
+  );
+}
+
+export function serializePiCompactionFailure(error: RuntimeError) {
+  // The provider stream has already removed known credentials. Sanitize and bound the
+  // fields again at persistence. Even at six JSON bytes per code unit they fit in 64 KiB.
+  const text = (value: string | undefined, maxChars: number) =>
+    value ? sanitizeErrorText(value, [], maxChars) || undefined : undefined;
+  const context = error.context;
+  const name = text(error.name, 256);
+  const statusCode = failureContextSchema.shape.statusCode.safeParse(context?.statusCode).data;
+  const providerId = text(context?.providerId, 256);
+  const modelId = text(context?.modelId, 256);
+  const finishReason = text(context?.finishReason, 256);
+  const responseBody = text(context?.responseBody, 4_000);
+  return {
+    kind: 'pi_compaction_failure',
+    version: 1,
+    error: {
+      code: text(error.code, 128) ?? 'runtime_error',
+      message: formatPiCompactionFailureMessage(error),
+      retryable: error.retryable,
+      ...(error.origin !== undefined && { origin: error.origin }),
+      ...(name !== undefined && { name }),
+      ...(context && {
+        context: {
+          ...(statusCode !== undefined && { statusCode }),
+          ...(providerId !== undefined && { providerId }),
+          ...(modelId !== undefined && { modelId }),
+          ...(finishReason !== undefined && { finishReason }),
+          ...(responseBody !== undefined && { responseBody }),
+        },
+      }),
+    },
+  } satisfies z.infer<typeof compactionFailureSchema>;
+}
 
 export function readPiCompactionFailure(detail: unknown): RuntimeError | undefined {
-  // Pi persists the hook's failure text and prefixes it when the blocking generation fails.
-  return FINITE_COMPACTION_FAILURES.find(
-    (failure) => detail === `Compaction failed: ${failure.message}`,
-  );
+  if (typeof detail === 'string') {
+    const failure = detail.startsWith(BLOCKING_COMPACTION_FAILURE_PREFIX)
+      ? detail.slice(BLOCKING_COMPACTION_FAILURE_PREFIX.length)
+      : detail;
+    return FINITE_COMPACTION_FAILURES.find(({ message }) => message === failure);
+  }
+  const parsed = compactionFailureDetailSchema.safeParse(detail);
+  if (!parsed.success) return undefined;
+  const payload = JSON.stringify(parsed.data);
+  if (new TextEncoder().encode(payload).byteLength > MAX_COMPACTION_FAILURE_JSON_CHARS)
+    return undefined;
+  return ('failure' in parsed.data ? parsed.data.failure : parsed.data).error;
 }
 
 type ModelLimits = Pick<
@@ -166,7 +252,7 @@ export async function summarizePiCompaction(
             const failure = FINITE_COMPACTION_FAILURES.find(
               (failure) => failure.code === error?.code,
             );
-            if (failure) throw new PiCompactionError(failure.message);
+            if (failure) throw new PiCompactionError(failure);
           }
           const reason = error
             ? classifyAiFailureReason({ ...error, ...error.context })
@@ -192,6 +278,9 @@ export async function summarizePiCompaction(
         signal,
       );
       signal.throwIfAborted();
+      // Pi's top-level error text can include the serialized HTTP response body.
+      const terminalError = readPiTerminalError(response, { preferDiagnosticMessage: true });
+      if (terminalError) throw new PiCompactionError(terminalError);
       if (
         response.stopReason !== 'stop' ||
         response.content.some((part) => part.type === 'toolCall')

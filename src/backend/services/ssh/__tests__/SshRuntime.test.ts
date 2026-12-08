@@ -38,6 +38,7 @@ const input: SaveSshProfile = {
   },
   credential: { authMethod: 'password', password: 'test-only-secret' },
 };
+const noneInput = { profile: { ...input.profile, authMethod: 'none' } } as const;
 const fingerprint = 'SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDE12';
 const outcome = (state: string, error = '') =>
   JSON.stringify({
@@ -146,6 +147,110 @@ test('rolls back a replacement secret if the MMKV write fails', async () => {
   ).rejects.toMatchObject({ code: 'storage' });
   expect(secrets).toEqual(oldSecrets);
   expect(await new SshProfileService(profileStorage).list()).toEqual([profile]);
+});
+
+test.each([
+  { authMethod: 'password', password: 'test-only-password' },
+  { authMethod: 'privateKey', privateKey: 'test-only-key', passphrase: 'test-only-passphrase' },
+] as const)(
+  'saves a new reference before deleting the stored $authMethod credential when switching to none',
+  async (credential) => {
+    const profile = await runtime.save({
+      profile: { ...input.profile, authMethod: credential.authMethod },
+      credential,
+    });
+    const { credentialReference: oldReference } = await profiles.getRow(profile);
+    const oldKey = jest.mocked(SecureStore.setItemAsync).mock.lastCall![0];
+    const deleteItem = jest.mocked(SecureStore.deleteItemAsync);
+
+    const updated = await runtime.save({ ...noneInput, previous: profile });
+
+    const row = await profiles.getRow(updated);
+    expect(row).toMatchObject({ id: profile.id, authMethod: 'none' });
+    expect(row.credentialReference).not.toBe(oldReference);
+    expect(deleteItem).toHaveBeenCalledTimes(1);
+    expect(deleteItem).toHaveBeenCalledWith(oldKey, { keychainAccessible: 'device-only' });
+    expect(profileStorage.set.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      deleteItem.mock.invocationCallOrder[0]!,
+    );
+    expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+    expect(secrets.size).toBe(0);
+    expect(native.closePool).toHaveBeenCalledWith(`${profile.id}:${profile.revision}`);
+    await expect(runtime.save({ profile: input.profile, previous: updated })).rejects.toMatchObject(
+      {
+        code: 'credential',
+      },
+    );
+  },
+);
+
+test('keeps the saved none profile when deleting the old credential fails', async () => {
+  const profile = await runtime.save(input);
+  const { credentialReference: oldReference } = await profiles.getRow(profile);
+  const oldSecrets = new Map(secrets);
+  jest.mocked(SecureStore.deleteItemAsync).mockRejectedValueOnce(new Error('keychain unavailable'));
+
+  const updated = await runtime.save({ ...noneInput, previous: profile });
+
+  const row = await profiles.getRow(updated);
+  expect(row).toMatchObject({ id: profile.id, authMethod: 'none' });
+  expect(row.credentialReference).not.toBe(oldReference);
+  expect(SecureStore.deleteItemAsync).toHaveBeenCalledTimes(1);
+  expect(secrets).toEqual(oldSecrets);
+});
+
+test('keeps the previous profile and credential if persisting the switch to none fails', async () => {
+  const profile = await runtime.save(input);
+  const oldRow = await profiles.getRow(profile);
+  const oldSecrets = new Map(secrets);
+  profileStorage.set.mockImplementationOnce(() => {
+    throw new Error('disk full');
+  });
+  await expect(runtime.save({ ...noneInput, previous: profile })).rejects.toMatchObject({
+    code: 'storage',
+  });
+  expect(SecureStore.deleteItemAsync).not.toHaveBeenCalled();
+  expect(secrets).toEqual(oldSecrets);
+  await expect(profiles.getRow(profile)).resolves.toEqual(oldRow);
+});
+
+test('executes commands and SFTP with none authentication without accessing SecureStore', async () => {
+  const signal = new AbortController().signal;
+  const saved = await runtime.save(noneInput);
+  const probe = await runtime.probe(saved, signal);
+  const profile = await runtime.trust(probe.token);
+  expect(profile.aiPermissions).toEqual({ read: true, writeAndExecute: false });
+
+  native.run.mockResolvedValueOnce(outcome('exited')).mockResolvedValueOnce(outcome('completed'));
+  await expect(runtime.execute(profile, { command: 'pwd' }, signal)).resolves.toMatchObject({
+    state: 'exited',
+  });
+  await expect(
+    runtime.files(profile, { operation: 'list', path: '.' }, signal),
+  ).resolves.toMatchObject({
+    state: 'completed',
+  });
+  for (const operation of ['exec', 'list']) {
+    expect(native.run).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({ operation, password: '', privateKey: '' }),
+    );
+  }
+  expect(SecureStore.setItemAsync).not.toHaveBeenCalled();
+  expect(SecureStore.getItemAsync).not.toHaveBeenCalled();
+});
+
+test('surfaces a native authentication-required result for a none profile', async () => {
+  const signal = new AbortController().signal;
+  const saved = await runtime.save(noneInput);
+  const probe = await runtime.probe(saved, signal);
+  const profile = await runtime.trust(probe.token);
+
+  native.run.mockResolvedValueOnce(outcome('not-started', 'authentication-required'));
+  await expect(runtime.execute(profile, { command: 'pwd' }, signal)).resolves.toMatchObject({
+    state: 'not-started',
+    error: 'authentication-required',
+  });
 });
 
 test('changing AI permissions keeps the selected connection and invalidates old tool calls', async () => {
@@ -475,8 +580,11 @@ test('binds commands to the saved remote directory and retires its connection wh
   expect(native.closePool).toHaveBeenCalledWith(`${configured.id}:${configured.revision}`);
 });
 
-test('routes authentication answers directly to native and removes the challenge after submission', async () => {
-  const profile = await trusted();
+test('routes interactive authentication answers directly to native for none profiles', async () => {
+  const signal = new AbortController().signal;
+  const saved = await runtime.save(noneInput);
+  const probe = await runtime.probe(saved, signal);
+  const profile = await runtime.trust(probe.token);
   let complete!: (value: string) => void;
   let announce!: () => void;
   const announced = new Promise<void>((resolve) => {
@@ -502,7 +610,7 @@ test('routes authentication answers directly to native and removes the challenge
         announce();
       }),
   );
-  const execution = runtime.execute(profile, { command: 'pwd' }, new AbortController().signal);
+  const execution = runtime.execute(profile, { command: 'pwd' }, signal);
   await announced;
   const request = runtime.getAuthenticationRequests()[0]!;
   expect(request).toMatchObject({

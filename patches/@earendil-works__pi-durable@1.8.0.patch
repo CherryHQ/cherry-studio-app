@@ -149,7 +149,7 @@ index 02d9e3d..ae02936 100644
  export declare function summarizedMessages(view: ContextView, cut: number): Message[];
  /**
 diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
-index c403297..db404e6 100644
+index c403297..8c93557 100644
 --- a/dist/harness/compaction.js
 +++ b/dist/harness/compaction.js
 @@ -67,8 +67,8 @@ export const CompactionTask = defineTask({
@@ -163,7 +163,7 @@ index c403297..db404e6 100644
              if (cut === undefined)
                  return complete(runtime, context);
              const firstKept = view.entries[cut].id;
-@@ -85,6 +85,14 @@ export const CompactionTask = defineTask({
+@@ -85,6 +85,25 @@ export const CompactionTask = defineTask({
                  if (decision === undefined)
                      decision = await hook(compaction, runtime, context);
              });
@@ -171,14 +171,25 @@ index c403297..db404e6 100644
 +                const message = decision.failure;
 +                await runtime.commit(async (tx) => {
 +                    failCompactionStatus(await tx.doc(LiveDoc, conversationId), runtime.taskId, message);
-+                    return { status: "terminal", outcome: { status: "failed", error: { message, detail: { reason: "model_error" } } } };
++                    return {
++                        status: "terminal",
++                        outcome: {
++                            status: "failed",
++                            error: {
++                                message,
++                                detail: decision.detail === undefined
++                                    ? { reason: "model_error" }
++                                    : { reason: "model_error", failure: decision.detail },
++                            },
++                        },
++                    };
 +                }, context);
 +                return;
 +            }
              if (decision?.kind === "decline")
                  return complete(runtime, context);
              if (decision?.kind === "summary")
-@@ -226,7 +234,9 @@ export function compactionPolicy(settings, model, conversation) {
+@@ -226,7 +245,9 @@ export function compactionPolicy(settings, model, conversation) {
   * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
   * user entry that a result of the preceding assistant's calls still follows.
   */
@@ -189,7 +200,7 @@ index c403297..db404e6 100644
      const { contributions } = view;
      const start = view.head === undefined ? 0 : 1;
      const candidates = [];
-@@ -251,6 +261,37 @@ export function selectCut(view, keepRecentTokens) {
+@@ -251,6 +272,37 @@ export function selectCut(view, keepRecentTokens) {
              return cut;
      return undefined;
  }
@@ -267,10 +278,10 @@ index ed1f22b..873a609 100644
      /** Absent in checkpoints of earlier versions. */
      thinkingLevel?: ModelThinkingLevel;
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
-index cb9461c..6ad1f60 100644
+index cb9461c..2f41299 100644
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
-@@ -48,7 +48,7 @@ export const GenerationTask = defineTask({
+@@ -48,10 +48,13 @@ export const GenerationTask = defineTask({
              const resolved = model === undefined ? undefined : runtime.models.getModel(model.provider, model.modelId);
              if (model === undefined || resolved === undefined)
                  return failNoModel(runtime, model, context);
@@ -279,7 +290,22 @@ index cb9461c..6ad1f60 100644
              if (compacted !== undefined && overflow !== undefined) {
                  const [outcome] = await runtime.outcomes([compacted], context);
                  if (outcome?.status !== "completed" || outcome.result.entryId === undefined) {
-@@ -110,6 +110,7 @@ export const GenerationTask = defineTask({
++                    const failureDetail = compactionFailureDetail(outcome);
++                    if (failureDetail !== undefined)
++                        return failModelError(runtime, compactionFailure(outcome), context, failureDetail);
+                     return failModelError(runtime, overflow, context);
+                 }
+             }
+@@ -60,7 +63,7 @@ export const GenerationTask = defineTask({
+             if (compacted !== undefined && blocked === true) {
+                 const [outcome] = await runtime.outcomes([compacted], context);
+                 if (outcome !== undefined && outcome.status !== "completed") {
+-                    return failModelError(runtime, compactionFailure(outcome), context);
++                    return failModelError(runtime, compactionFailure(outcome), context, compactionFailureDetail(outcome));
+                 }
+             }
+             const view = await runtime.context(conversationId, context);
+@@ -110,6 +113,7 @@ export const GenerationTask = defineTask({
                  const request = {
                      attempt,
                      ...(compacted === undefined ? {} : { compacted }),
@@ -287,7 +313,7 @@ index cb9461c..6ad1f60 100644
                      model,
                      thinkingLevel,
                      streamOptions: settings.stream,
-@@ -125,7 +126,7 @@ export const GenerationTask = defineTask({
+@@ -125,7 +129,7 @@ export const GenerationTask = defineTask({
              // The host stopped while this request was in flight: a failed attempt, not a resend (spec §8.3).
              if (task.restarts !== undefined)
                  return interrupted(runtime, task.state.checkpoint, context);
@@ -296,7 +322,7 @@ index cb9461c..6ad1f60 100644
              const conversationId = runtime.conversationId;
              // The attempt shown is presentation, stored like progress (`PROGRESS_COMMIT`); converting a partial left by an
              // interrupted attempt appends an entry, which makes the commit immediate.
-@@ -154,19 +155,22 @@ export const GenerationTask = defineTask({
+@@ -154,19 +158,22 @@ export const GenerationTask = defineTask({
                  onPayload: (payload) => providerPayload(runtime, model, payload, context),
              };
              const message = await streamResponse(runtime, model, messages, options, attempt, context);
@@ -322,7 +348,7 @@ index cb9461c..6ad1f60 100644
                  // A poll the host died during polls its response again, as the next attempt.
                  if (poll !== undefined) {
                      const pollAt = runtime.now();
-@@ -182,7 +186,7 @@ export const GenerationTask = defineTask({
+@@ -182,7 +189,7 @@ export const GenerationTask = defineTask({
          },
          /** After the sleep until `pollAt`; a run before it (an early wake, or a record of an earlier version) sleeps again. */
          poll: async (task, runtime, context) => {
@@ -331,7 +357,7 @@ index cb9461c..6ad1f60 100644
              if (cutOffTooOften(task, runtime))
                  return endCutOff(runtime, task, context);
              // The host stopped while the poll's fetch was in flight: a failed attempt, as for a request. Checked before the
-@@ -198,7 +202,7 @@ export const GenerationTask = defineTask({
+@@ -198,7 +205,7 @@ export const GenerationTask = defineTask({
                  signal: runtime.signal,
                  telemetry: context.telemetry,
              });
@@ -340,7 +366,39 @@ index cb9461c..6ad1f60 100644
              await classify(runtime, request, message, context);
          },
          tools: async (task, runtime, context) => {
-@@ -389,7 +393,7 @@ async function failModelError(runtime, text, context) {
+@@ -371,15 +378,28 @@ function compactionFailure(outcome) {
+             return "Compaction was aborted";
+     }
+ }
++function compactionFailureDetail(outcome) {
++    if (outcome?.status !== "failed")
++        return undefined;
++    const detail = outcome.error.detail;
++    if (detail !== null && typeof detail === "object" && !Array.isArray(detail) && "failure" in detail)
++        return detail.failure;
++}
+ /** Settle the run's inputs `unanswered` with `model_error` and fail with `text`. */
+-async function failModelError(runtime, text, context) {
++async function failModelError(runtime, text, context, detail) {
+     await runtime.commit(async (tx) => {
+         const failure = await prepareFailure(tx, runtime);
+         const live = await tx.doc(LiveDoc, runtime.conversationId);
+-        await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "model_error", detail: text });
++        await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "model_error", detail: detail ?? text });
+         return {
+             status: "terminal",
+-            outcome: { status: "failed", error: { message: text, detail: { reason: "model_error" } } },
++            outcome: {
++                status: "failed",
++                error: {
++                    message: text,
++                    detail: detail === undefined ? { reason: "model_error" } : { reason: "model_error", failure: detail },
++                },
++            },
+         };
+     }, context);
+ }
+@@ -389,7 +409,7 @@ async function failModelError(runtime, text, context) {
   * poll's by polling its deferred response again, or, with no retry left, the run ends `interrupted`.
   */
  async function interrupted(runtime, checkpoint, context) {
@@ -349,7 +407,7 @@ index cb9461c..6ad1f60 100644
      const policy = runtime.settings.retry;
      const retry = policy.enabled && attempt <= policy.maxRetries;
      const until = retry ? runtime.now() + retryDelayMs(policy, attempt) : 0;
-@@ -417,7 +421,14 @@ async function interrupted(runtime, checkpoint, context) {
+@@ -417,7 +437,14 @@ async function interrupted(runtime, checkpoint, context) {
                          handle: polled.handle,
                      },
                  };
@@ -365,7 +423,7 @@ index cb9461c..6ad1f60 100644
              return { status: "sleeping", checkpoint: next, until };
          }
          await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "interrupted", detail: text });
-@@ -615,7 +626,7 @@ async function classify(runtime, request, message, context) {
+@@ -615,7 +642,7 @@ async function classify(runtime, request, message, context) {
      // An abort mark or close: the abort invocation or the reopened run handles the committed state.
      runtime.signal.throwIfAborted();
      const conversationId = runtime.conversationId;
@@ -374,7 +432,7 @@ index cb9461c..6ad1f60 100644
      // Record the requested level, as pi-agent-core's agent loop does.
      if (thinkingLevel !== undefined)
          message.thinkingLevel = thinkingLevel;
-@@ -628,6 +639,7 @@ async function classify(runtime, request, message, context) {
+@@ -628,6 +655,7 @@ async function classify(runtime, request, message, context) {
                  phase: "poll",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -382,7 +440,7 @@ index cb9461c..6ad1f60 100644
                  model: ref,
                  ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
                  cutoff,
-@@ -648,20 +660,42 @@ async function classify(runtime, request, message, context) {
+@@ -648,20 +676,42 @@ async function classify(runtime, request, message, context) {
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
@@ -430,7 +488,7 @@ index cb9461c..6ad1f60 100644
                  return { status: "waiting", checkpoint, on: [child], policy: "allSettled" };
              }, context);
              return;
-@@ -671,6 +705,7 @@ async function classify(runtime, request, message, context) {
+@@ -671,6 +721,7 @@ async function classify(runtime, request, message, context) {
      // An overflow is never retried: only a compaction can make the next request fit.
      const retry = message.stopReason === "error" &&
          !overflow &&
@@ -438,7 +496,7 @@ index cb9461c..6ad1f60 100644
          isRetryableAssistantError(message) &&
          policy.enabled &&
          attempt <= policy.maxRetries;
-@@ -686,6 +721,7 @@ async function classify(runtime, request, message, context) {
+@@ -686,6 +737,7 @@ async function classify(runtime, request, message, context) {
                  phase: "retry",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -447,7 +505,7 @@ index cb9461c..6ad1f60 100644
              };
              return { status: "sleeping", checkpoint, until };
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index b122613..ab19fe4 100644
+index b122613..835baf6 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
 @@ -1023,6 +1023,11 @@ export interface GenerationHooks {
@@ -462,13 +520,14 @@ index b122613..ab19fe4 100644
      /**
       * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
       * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
-@@ -1140,6 +1145,9 @@ export interface CompactionHooks {
+@@ -1140,6 +1145,10 @@ export interface CompactionHooks {
      } | {
          readonly kind: "summary";
          readonly summary: string;
 +    } | {
 +        readonly kind: "failure";
 +        readonly failure: string;
++        readonly detail?: JsonValue;
      }>;
  }
  export {};

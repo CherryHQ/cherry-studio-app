@@ -72,3 +72,21 @@ test('reuses the deferred credential schema and keeps omitted update permissions
     false,
   );
 });
+
+test('accepts none authentication without a credential and rejects supplied secrets', () => {
+  const unauthenticated = { ...profile, authMethod: 'none' };
+  expect(SaveSshProfileSchema.parse({ profile: unauthenticated }).profile.authMethod).toBe('none');
+  expect(SshProfileFieldsSchema.parse(unauthenticated).aiPermissions).toEqual({
+    read: true,
+    writeAndExecute: false,
+  });
+  for (const credential of [
+    { authMethod: 'password', password: 'secret' },
+    { authMethod: 'privateKey', privateKey: 'key' },
+    { authMethod: 'none', password: 'secret' },
+  ]) {
+    expect(SaveSshProfileSchema.safeParse({ profile: unauthenticated, credential }).success).toBe(
+      false,
+    );
+  }
+});

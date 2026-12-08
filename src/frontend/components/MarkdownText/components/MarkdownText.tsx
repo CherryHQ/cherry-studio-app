@@ -3,7 +3,14 @@ import {
   type MarkdownSelectionAction,
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
-import { type ReactElement, useMemo } from 'react';
+import {
+  createContext,
+  memo,
+  type PropsWithChildren,
+  type ReactElement,
+  use,
+  useMemo,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MermaidBlock } from '@/frontend/components/MermaidDiagram';
@@ -21,33 +28,60 @@ type MarkdownTextProps = {
   selectionAction?: MarkdownSelectionAction;
 };
 
-export function MarkdownText({
+type MarkdownTextConfig = ReturnType<typeof useMarkdownTextConfig>;
+const MarkdownTextConfigContext = createContext<MarkdownTextConfig | null>(null);
+
+function useMarkdownTextConfig() {
+  const [fontSizeStep] = usePreference('ui.font_size_step');
+  const { t } = useTranslation();
+  const selectionMenuLabels = useMemo(
+    () => ({ copy: t('common.copy'), copyAsMarkdown: t('common.copyAsMarkdown') }),
+    [t],
+  );
+  return useMemo(
+    () => ({ fontSizeStep, selectionMenuLabels }),
+    [fontSizeStep, selectionMenuLabels],
+  );
+}
+
+export function MarkdownTextConfigProvider({ children }: PropsWithChildren) {
+  const config = useMarkdownTextConfig();
+  return <MarkdownTextConfigContext value={config}>{children}</MarkdownTextConfigContext>;
+}
+
+export const MarkdownText = memo(function MarkdownText(props: MarkdownTextProps) {
+  const config = use(MarkdownTextConfigContext);
+  return config ? (
+    <ConfiguredMarkdownText {...props} config={config} />
+  ) : (
+    <StandaloneMarkdownText {...props} />
+  );
+});
+
+function StandaloneMarkdownText(props: MarkdownTextProps) {
+  const config = useMarkdownTextConfig();
+  return <ConfiguredMarkdownText {...props} config={config} />;
+}
+
+function ConfiguredMarkdownText({
+  config,
   fontSizeStep,
   isStreaming = false,
   markdown,
   selectable = true,
   selectionAction,
-}: MarkdownTextProps) {
-  const [storedFontSizeStep] = usePreference('ui.font_size_step');
-  const { t } = useTranslation();
-  // The renderer presents its own copy menus natively, so it needs the labels up
-  // front rather than reporting a press back to product code.
-  const selectionMenuLabels = useMemo(
-    () => ({ copy: t('common.copy'), copyAsMarkdown: t('common.copyAsMarkdown') }),
-    [t],
-  );
-
+}: MarkdownTextProps & { config: MarkdownTextConfig }) {
   return (
     <CherryMarkdownText
       citationLinkPrefix={CITATION_LINK_PREFIX}
-      fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? storedFontSizeStep)}
+      fontSizeStep={normalizeFontSizeStep(fontSizeStep ?? config.fontSizeStep)}
       isStreaming={isStreaming}
       markdown={markdown}
       onLinkPress={handleLinkPress}
       renderMermaid={renderMermaid}
       selectable={selectable}
       selectionAction={selectionAction}
-      selectionMenuLabels={selectionMenuLabels}
+      selectionMenuLabels={config.selectionMenuLabels}
     />
   );
 }

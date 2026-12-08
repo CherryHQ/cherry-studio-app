@@ -1,20 +1,26 @@
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { splitToolMentions } from '@/frontend/utils/toolMentions';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { TextPart } from '../TextPart';
+import { splitTextReferences } from '../textReferences';
 
 type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 
 jest.mock('@cherrystudio/ui/components', () => ({
   AnchoredInfoPopover: (props: object) =>
     jest.requireActual('react').createElement('AnchoredInfoPopover', props),
-  ContextMenuExclusion: (props: object) =>
-    jest.requireActual('react').createElement('ContextMenuExclusion', props),
 }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#000000' }));
+jest.mock('@/frontend/utils/toolMentions', () => ({
+  splitToolMentions: jest.fn(jest.requireActual('@/frontend/utils/toolMentions').splitToolMentions),
+}));
+jest.mock('../textReferences', () => ({
+  splitTextReferences: jest.fn(jest.requireActual('../textReferences').splitTextReferences),
+}));
 
 jest.mock('../PartMarkdown', () => ({
   PartMarkdown: (props: object) => jest.requireActual('react').createElement('PartMarkdown', props),
@@ -28,45 +34,75 @@ describe('TextPart', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.clearAllMocks();
   });
 
-  // Native selection, links and block copy menus all live inside the rendered
-  // text, so the region has to opt out of the ancestor message menu in both
-  // render modes and while the answer is still streaming.
-  test.each([
-    ['markdown', 'PartMarkdown'],
-    ['plainText', 'Text'],
-  ] as const)('owns %s touches through one exclusion boundary', (renderMode, childType) => {
+  test('keeps the Markdown renderer mounted while the answer settles', () => {
     act(() => {
-      renderer = create(<TextPart isStreaming={false} part={part} renderMode={renderMode} />);
+      renderer = create(<TextPart isStreaming part={part} messageId="reply" />);
     });
 
-    const exclusion = renderer?.root.findByType('ContextMenuExclusion');
-    const child =
-      childType === 'PartMarkdown'
-        ? exclusion?.findByType('PartMarkdown')
-        : exclusion?.findByType(Text);
-
-    expect(child).toBeTruthy();
-  });
-
-  test('keeps the boundary mounted while the answer streams', () => {
-    act(() => {
-      renderer = create(<TextPart isStreaming part={part} />);
+    const markdown = renderer!.root.findByType('PartMarkdown');
+    expect(markdown.props).toMatchObject({
+      isStreaming: true,
+      markdown: part.text,
+      messageId: 'reply',
     });
 
-    expect(renderer?.root.findAllByType('ContextMenuExclusion')).toHaveLength(1);
-    expect(renderer?.root.findByType('PartMarkdown').props.isStreaming).toBe(true);
+    act(() => renderer!.update(<TextPart isStreaming={false} part={part} messageId="reply" />));
+    expect(renderer!.root.findByType('PartMarkdown')).toBe(markdown);
+    expect(markdown.props.isStreaming).toBe(false);
   });
 
-  test('renders plain user text as selectable native text', () => {
+  test('renders ordinary text as one selectable Text without parsing or mounting the popover', () => {
     act(() => {
       renderer = create(<TextPart isStreaming={false} part={part} renderMode="plainText" />);
     });
 
+    expect(renderer!.root.findByType(Text).props).toMatchObject({
+      accessibilityLabel: part.text,
+      children: part.text,
+      selectable: true,
+    });
+    expect(splitTextReferences).not.toHaveBeenCalled();
+    expect(splitToolMentions).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByType('AnchoredInfoPopover')).toHaveLength(0);
+  });
+
+  test('decorates a recorded inline reference without a quote', () => {
+    const label = '@Development';
+    act(() => {
+      renderer = create(
+        <TextPart
+          isStreaming={false}
+          renderMode="plainText"
+          part={{
+            ...part,
+            text: `Check ${label}`,
+            providerMetadata: {
+              cherry: { references: [{ type: 'ssh', label, offset: 6 }] },
+            },
+          }}
+        />,
+      );
+    });
+
     expect(
-      renderer?.root.findByType('ContextMenuExclusion').findByType(Text).props.selectable,
-    ).toBe(true);
+      renderer!.root.findAllByType(Text).find((node) => node.props.className === 'text-link')?.props
+        .children,
+    ).toBe(label);
+  });
+
+  test('routes old tool link syntax through the legacy parser', () => {
+    const text = '[](tool://summarize)';
+    act(() => {
+      renderer = create(
+        <TextPart isStreaming={false} part={{ ...part, text }} renderMode="plainText" />,
+      );
+    });
+
+    expect(splitToolMentions).toHaveBeenCalledWith(text);
+    expect(renderer!.root.findByType(Text).props.accessibilityLabel).toBe(text);
   });
 
   test('opens the complete quote at the native press position without measuring virtual text', () => {

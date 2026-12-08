@@ -2,6 +2,7 @@ import { Directory, File, Paths } from 'expo-file-system';
 
 import { BackupError, type RestoreOutcome } from '@/shared/contracts/backup';
 import { getActiveProfile } from '@/shared/data/activeProfile';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
 import {
@@ -66,8 +67,14 @@ export function getStorageBoot() {
       'Storage control is missing; refusing to open an empty database.',
     );
   }
-  const control: StorageControl =
-    raw === null ? { version: 1, current: 'legacy' } : StorageControlSchema.parse(JSON.parse(raw));
+  let control: StorageControl = { version: 1, current: 'legacy' };
+  if (raw !== null) {
+    const json = safeParseJson(raw);
+    const parsed = json.ok && StorageControlSchema.safeParse(json.value);
+    if (!parsed || !parsed.success)
+      throw new BackupError('storage', 'Storage control is unreadable.');
+    control = parsed.data;
+  }
   const selected = selectBootStorage(control, native.processId());
   if (raw === null || JSON.stringify(selected.control) !== JSON.stringify(control))
     writeControl(selected.control);

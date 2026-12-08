@@ -197,7 +197,7 @@ describe('Button', () => {
 
     expect(pressable.props.accessibilityRole).toBe('button');
     expect(pressable.props.className).toBe('active:opacity-80 disabled:opacity-40');
-    expect(surface.props.className).toEqual(expect.stringContaining('bg-foreground shadow-xs'));
+    expect(surface.props.className).toContain('bg-foreground');
     const surfaceClassNames = surface.props.className.split(' ');
     expect(surfaceClassNames).toEqual(
       expect.arrayContaining(['gap-2', 'px-4', 'py-2.5', 'rounded-xl']),
@@ -208,6 +208,30 @@ describe('Button', () => {
     expect(label.props.className.split(' ')).toEqual(
       expect.arrayContaining(['min-w-0', 'shrink', 'text-base']),
     );
+  });
+
+  test.each([
+    ['default', 'bg-foreground'],
+    ['destructive', 'bg-destructive'],
+  ] as const)('separates the %s shadow from the clipped content', (variant, fill) => {
+    const tree = render('Continue', { hitSlop: 10, variant });
+    const pressable = findPressable(tree);
+    const surface = findSurface(tree);
+    const shadow = pressable.findAll(
+      (node) =>
+        typeof node.props.className === 'string' && node.props.className.includes('shadow-xs'),
+    )[0]!;
+
+    expect(pressable.props.hitSlop).toBe(10);
+    expect(shadow.props.className.split(' ')).toEqual(
+      expect.arrayContaining([fill, 'rounded-xl', 'shadow-xs']),
+    );
+    expect(shadow.props.className).not.toContain('overflow-hidden');
+    expect(shadow.findAllByType(View)).toContain(surface);
+    expect(surface.props.className.split(' ')).toEqual(
+      expect.arrayContaining([fill, 'rounded-xl', 'overflow-hidden', 'border-0']),
+    );
+    expect(surface.props.className).not.toContain('shadow-xs');
   });
 
   test('supports React 19 ref prop on the outermost Pressable', () => {
@@ -354,7 +378,7 @@ describe('Button', () => {
   }>([
     {
       labelClassName: 'text-destructive-foreground',
-      surfaceClassNames: ['bg-destructive', 'shadow-xs'],
+      surfaceClassNames: ['bg-destructive'],
       variant: 'destructive',
     },
     {
@@ -481,7 +505,7 @@ describe('Button', () => {
       act(() => {
         renderer = create(
           <MenuInteraction.Provider value={nativeMenuInteraction}>
-            <Button haptic="light" onPress={onPress} variant="ghost">
+            <Button haptic="light" hitSlop={10} onPress={onPress} variant="ghost">
               Compact
             </Button>
           </MenuInteraction.Provider>,
@@ -490,6 +514,7 @@ describe('Button', () => {
       await act(async () => {});
 
       const gesture = renderer!.root.findByType('GesturePressable' as never);
+      expect(gesture.props.hitSlop).toBe(10);
       const view = gesture.findByType(View);
       const baseClasses = (view.props.className as string).split(' ');
       expect(baseClasses).not.toContain('active:opacity-80');

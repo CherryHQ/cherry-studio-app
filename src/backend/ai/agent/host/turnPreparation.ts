@@ -793,6 +793,22 @@ export async function prepareResolvedTurn(
       ];
     }
   }
+  if (
+    agent.mode === 'minimal' &&
+    runtime.descriptor.capabilities.tools &&
+    modelPreflight.supportsTools
+  ) {
+    try {
+      systemTools = await raceAbort(
+        dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
+        signal,
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      systemCapabilitiesAll = true;
+      logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
+    }
+  }
   let tools = applyAgentToolApprovalMode(
     [...systemTools, ...configuredTools, ...skillTools],
     agent.toolApprovalMode,

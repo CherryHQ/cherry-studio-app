@@ -59,9 +59,11 @@ export function imageMediaTypeFromHeader(bytes: Uint8Array): string | undefined 
     const end = Math.min(view.getUint32(0), bytes.length);
     for (let offset = 16; offset + 4 <= end; offset += 4) brands.push(view.getUint32(offset));
     if (brands.some((brand) => [0x61766966, 0x61766973].includes(brand))) return 'image/avif';
-    if (brands.some((brand) => [0x68656963, 0x68656978, 0x68657663, 0x68657678].includes(brand)))
-      return 'image/heic';
-    if (brands.some((brand) => [0x6d696631, 0x6d736631].includes(brand))) return 'image/heif';
+    if (brands.some((brand) => [0x68657663, 0x68657678].includes(brand)))
+      return 'image/heic-sequence';
+    if (brands.includes(0x6d736631)) return 'image/heif-sequence';
+    if (brands.some((brand) => [0x68656963, 0x68656978].includes(brand))) return 'image/heic';
+    if (brands.includes(0x6d696631)) return 'image/heif';
   }
   return undefined;
 }

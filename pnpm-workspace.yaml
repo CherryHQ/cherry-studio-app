@@ -32,7 +32,6 @@ trustPolicyExclude:
   # (49a12f10e9a44da765f045ca0c60e8d9e5be5aa0); this branch has no npm provenance.
   - fast-xml-parser@4.5.7
   - eslint-import-resolver-typescript@3.10.1
-  - react-native-chart-kit@7.0.2
   - semver@6.3.1
   - tinyexec@1.2.2
   - ua-parser-js@0.7.41||1.0.41

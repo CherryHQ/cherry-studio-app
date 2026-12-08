@@ -133,7 +133,10 @@ describe('ModelService copied provider metadata', () => {
   });
 
   it('uses the preset identity through the model-add lookup endpoint', async () => {
-    const handlers = createModelHandlers(models, { filter: async (candidates) => [...candidates] });
+    const handlers = createModelHandlers(models, {
+      filter: async (candidates) => [...candidates],
+      forPainting: async (candidates) => [...candidates],
+    });
     const discovered = await handlers['/providers/:providerId/models:resolve'].GET({
       params: { providerId },
       query: { ids: [modelId] },
@@ -161,7 +164,10 @@ describe('ModelService copied provider metadata', () => {
     await models.createFromRegistry({ providerId: imageProviderId, modelId: imageModelId });
     const model = await models.getByKey(imageProviderId, imageModelId);
     expect(model.imageGeneration?.modes.edit).toBeDefined();
-    const handlers = createModelHandlers(models, { filter: async (candidates) => [...candidates] });
+    const handlers = createModelHandlers(models, {
+      filter: async (candidates) => [...candidates],
+      forPainting: async (candidates) => [...candidates],
+    });
     await expect(
       handlers['/providers/:providerId/models/:modelId*/image-generation-support'].GET({
         params: { providerId: imageProviderId, modelId: imageModelId },

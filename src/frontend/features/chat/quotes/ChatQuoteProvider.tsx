@@ -2,6 +2,7 @@ import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/co
 import {
   type PropsWithChildren,
   useCallback,
+  useLayoutEffect,
   useMemo,
   useState,
   useSyncExternalStore,
@@ -20,6 +21,7 @@ import {
   Actions,
   Highlight,
   type ChatQuoteActions,
+  createQuoteHighlightStore,
   type QuoteAttempt,
   type QuoteState,
   State,
@@ -56,6 +58,10 @@ export function ChatQuoteProvider({
   const [quoteState] = useState(
     () => store ?? createComposerValue<QuoteState>({ fields: {}, isBusy: false }),
   );
+  const [highlightStore] = useState(() => createQuoteHighlightStore(highlight));
+  useLayoutEffect(() => {
+    highlightStore.set(highlight);
+  }, [highlight, highlightStore]);
   const update = quoteState.set;
   const getFields = useCallback(() => quoteState.get().fields, [quoteState]);
   const [preview, setPreview] = useState<{
@@ -151,7 +157,7 @@ export function ChatQuoteProvider({
   return (
     <Actions value={actions}>
       <ChatQuoteStateProvider store={quoteState}>
-        <Highlight value={highlight}>
+        <Highlight value={highlightStore}>
           <MessageSelectionActionProvider action={selectionAction}>
             {children}
             <AnchoredInfoPopover

@@ -115,6 +115,24 @@ beforeEach(() => {
 });
 afterEach(() => setActiveProfile(LOCAL_PROFILE));
 
+it.each(['{', 'null', '[]'])(
+  'requires reauthorization for an invalid saved grant (%s)',
+  async (raw) => {
+    const runtime = new McpOAuthRuntime();
+    const { attempt, callback } = await begin(runtime);
+    const grant = await runtime.complete(attempt.attemptId, callback.href);
+    const key = `mcp-oauth.${grant.authorizationId}`;
+    storage.set(key, raw);
+    mockRequest.mockClear();
+
+    await expect(
+      runtime.token({ endpointUrl, oauth: grant }, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'reauthorize' });
+    expect(mockRequest).not.toHaveBeenCalled();
+    expect(storage.get(key)).toBe(raw);
+  },
+);
+
 it('isolates grants by profile while keeping previously published local keys reachable', async () => {
   const local = new McpOAuthRuntime();
   const { attempt, callback } = await begin(local);

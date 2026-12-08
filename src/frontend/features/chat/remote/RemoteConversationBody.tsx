@@ -289,7 +289,7 @@ export function RemoteConversationBody({
   }
   const modelSelection = useRemoteDraftModel(draftKey, activeDraftId ? agent?.id : undefined);
   const draft = useConversationDraft(
-    agent,
+    agent?.ref,
     selectedWorkspace?.ref,
     activeDraftId,
     modelSelection.model,

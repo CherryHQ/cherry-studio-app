@@ -18,10 +18,27 @@ describe('model Data API handlers', () => {
     };
   }
 
+  test('asks for the painting projection with the same persisted model query', async () => {
+    const service = createService();
+    const filter = jest.fn();
+    const forPainting = jest.fn(async () => []);
+    const handlers = createModelHandlers(service as unknown as ModelService, {
+      filter,
+      forPainting,
+    });
+    await handlers['/models'].GET({
+      query: { enabled: true, forPainting: true, providerId: 'vertexai' },
+    });
+    expect(service.list).toHaveBeenCalledWith({ enabled: true, providerId: 'vertexai' });
+    expect(forPainting).toHaveBeenCalledWith([]);
+    expect(filter).not.toHaveBeenCalled();
+  });
+
   test('validates model ids and anchors before delegating reorder requests', async () => {
     const service = createService();
     const handlers = createModelHandlers(service as unknown as ModelService, {
       filter: async (models) => [...models],
+      forPainting: async (models) => [...models],
     });
 
     await handlers['/model-orders/:uniqueModelId*'].PATCH({

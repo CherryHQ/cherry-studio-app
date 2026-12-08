@@ -1,0 +1,179 @@
+import { createElement, useLayoutEffect } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { type EffortSliderGesture, useEffortSliderGesture } from '../useEffortSliderGesture';
+
+type GestureCallbacks = {
+  begin?: (event: { x: number }) => void;
+  start?: (event: { x: number }) => void;
+  update?: (event: { x: number }) => void;
+  end?: (event: { x: number }, success: boolean) => void;
+  finalize?: (event: { x: number }, success: boolean) => void;
+};
+
+type MockHandler = {
+  callbacks: GestureCallbacks;
+  enabled: () => MockHandler;
+  minDistance: () => MockHandler;
+  onBegin: (cb: GestureCallbacks['begin']) => MockHandler;
+  onStart: (cb: GestureCallbacks['start']) => MockHandler;
+  onUpdate: (cb: GestureCallbacks['update']) => MockHandler;
+  onEnd: (cb: GestureCallbacks['end']) => MockHandler;
+  onFinalize: (cb: GestureCallbacks['finalize']) => MockHandler;
+};
+
+function mockCreateHandler(): MockHandler {
+  const callbacks: GestureCallbacks = {};
+  const handler: MockHandler = {
+    callbacks,
+    enabled() {
+      return handler;
+    },
+    minDistance() {
+      return handler;
+    },
+    onBegin(cb) {
+      callbacks.begin = cb;
+      return handler;
+    },
+    onStart(cb) {
+      callbacks.start = cb;
+      return handler;
+    },
+    onUpdate(cb) {
+      callbacks.update = cb;
+      return handler;
+    },
+    onEnd(cb) {
+      callbacks.end = cb;
+      return handler;
+    },
+    onFinalize(cb) {
+      callbacks.finalize = cb;
+      return handler;
+    },
+  };
+  return handler;
+}
+
+const mockWithTiming = jest.fn((value: number) => value);
+
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Pan: () => mockCreateHandler(),
+    Tap: () => mockCreateHandler(),
+    Simultaneous: (pan: MockHandler, tap: MockHandler) => ({ pan, tap }),
+  },
+}));
+
+jest.mock('react-native-reanimated', () => ({
+  Easing: { out: (value: unknown) => value, cubic: 'cubic' },
+  runOnJS: (callback: unknown) => callback,
+  useAnimatedReaction: () => {},
+  useSharedValue: (initial: unknown) =>
+    jest.requireActual('react').useState(() => ({
+      value: initial,
+      get() {
+        return this.value;
+      },
+      set(next: unknown) {
+        this.value = next;
+      },
+    }))[0],
+  withTiming: (value: number) => mockWithTiming(value),
+}));
+
+let renderer: ReactTestRenderer;
+let result: EffortSliderGesture;
+const onCommit = jest.fn();
+const onCancel = jest.fn();
+const onStopChange = jest.fn();
+
+function Probe() {
+  const gestureState = useEffortSliderGesture({
+    stopCount: 3,
+    initialIndex: 0,
+    disabled: false,
+    reducedMotion: false,
+    thumbCenterInset: 10,
+    onCommit,
+    onCancel,
+    onStopChange,
+  });
+  useLayoutEffect(() => {
+    gestureState.trackWidth.value = 220;
+    result = gestureState;
+  }, [gestureState]);
+  return null;
+}
+
+function pair() {
+  return result.gesture as unknown as { pan: MockHandler; tap: MockHandler };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  act(() => {
+    renderer = create(createElement(Probe));
+  });
+});
+
+afterEach(() => {
+  act(() => renderer.unmount());
+});
+
+it('commits tapped stop on Android when Pan fails without activating and Tap succeeds', () => {
+  const { pan, tap } = pair();
+
+  pan.callbacks.begin?.({ x: 210 });
+  pan.callbacks.finalize?.({ x: 210 }, false);
+  expect(onCancel).not.toHaveBeenCalled();
+
+  tap.callbacks.end?.({ x: 210 }, true);
+  tap.callbacks.finalize?.({ x: 210 }, true);
+
+  expect(onCommit).toHaveBeenCalledTimes(1);
+  expect(onCommit).toHaveBeenCalledWith(2);
+  expect(onCancel).not.toHaveBeenCalled();
+  expect(result.position.value).toBe(1);
+});
+
+it('cancels and reverts to committed stop when both Pan and Tap fail without activating', () => {
+  const { pan, tap } = pair();
+
+  pan.callbacks.begin?.({ x: 210 });
+  pan.callbacks.finalize?.({ x: 210 }, false);
+  tap.callbacks.finalize?.({ x: 210 }, false);
+
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(result.position.value).toBe(0);
+});
+
+it('commits once on active Pan drag without double-committing on Tap', () => {
+  const { pan, tap } = pair();
+
+  pan.callbacks.begin?.({ x: 10 });
+  pan.callbacks.start?.({ x: 10 });
+  pan.callbacks.update?.({ x: 110 });
+  pan.callbacks.finalize?.({ x: 110 }, true);
+  tap.callbacks.end?.({ x: 110 }, true);
+  tap.callbacks.finalize?.({ x: 110 }, true);
+
+  expect(onCommit).toHaveBeenCalledTimes(1);
+  expect(onCommit).toHaveBeenCalledWith(1);
+  expect(onCancel).not.toHaveBeenCalled();
+});
+
+it('reverts when an active drag is cancelled even before Tap finalizes', () => {
+  const { pan } = pair();
+
+  pan.callbacks.begin?.({ x: 10 });
+  pan.callbacks.start?.({ x: 10 });
+  pan.callbacks.update?.({ x: 210 });
+  pan.callbacks.finalize?.({ x: 210 }, false);
+
+  expect(onCommit).not.toHaveBeenCalled();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(result.position.value).toBe(0);
+});

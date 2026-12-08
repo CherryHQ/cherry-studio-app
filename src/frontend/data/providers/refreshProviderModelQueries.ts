@@ -1,6 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query';
 
-import { queryKeys } from '@/frontend/data';
+import { queryKeys } from '../queryKeys';
 
 /**
  * Refresh management/detail queries, enabled-model checks, and the cross-provider picker.

@@ -1,13 +1,15 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Button, Image } from '@cherrystudio/ui/components';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  cancelAnimation,
   Easing,
   Extrapolation,
   interpolate,
+  ReduceMotion,
   type SharedValue,
   useAnimatedReaction,
   useAnimatedScrollHandler,
@@ -18,10 +20,11 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { scheduleOnRN } from 'react-native-worklets';
+import { scheduleOnRN, scheduleOnUI } from 'react-native-worklets';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useComposerActions } from '@/frontend/components/Composer';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import type { PaintingTemplateOrigin } from '../../utils/paintingTemplateOrigin';
 import {
@@ -48,11 +51,10 @@ const sideScale = 0.84;
 const sideOpacity = 0.5;
 const dismissDistance = 120;
 const dismissVelocity = 900;
-const enterDuration = 340;
-const exitDuration = 280;
-const modeDuration = 320;
-const easeOut = Easing.out(Easing.cubic);
-const easeInOut = Easing.inOut(Easing.cubic);
+const enterDuration = 280;
+const exitDuration = 220;
+const modeDuration = 260;
+const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
 
 /**
  * The template stage. Motion contract: opening grows the tapped card out of
@@ -118,13 +120,43 @@ export function TemplateStage({
 
   const scrollX = useSharedValue(listStart * snap);
   const presence = useSharedValue(reducedMotion ? 1 : 0);
+  const backdropOpacity = useSharedValue(reducedMotion ? 1 : 0);
   const drag = useSharedValue(0);
   const useProgress = useSharedValue(0);
+  const closing = useSharedValue(false);
+  const hasEntered = useSharedValue(false);
+  const hasOrigin = Boolean(origin && origin.templateId === current?.id);
+  const hasOriginShared = useSharedValue(hasOrigin);
+  const reducedMotionShared = useSharedValue(reducedMotion);
+  const snapShared = useSharedValue(snap);
+  const screenHeightShared = useSharedValue(screenHeight);
+
+  useLayoutEffect(() => {
+    hasOriginShared.set(hasOrigin);
+    reducedMotionShared.set(reducedMotion);
+    snapShared.set(snap);
+    screenHeightShared.set(screenHeight);
+  }, [
+    hasOrigin,
+    hasOriginShared,
+    reducedMotion,
+    reducedMotionShared,
+    screenHeight,
+    screenHeightShared,
+    snap,
+    snapShared,
+  ]);
+
+  const handleClose = useCommittedCallback(onClose);
 
   useAnimatedReaction(
-    () => reducedMotion,
+    () => reducedMotionShared.get(),
     (reduced) => {
-      if (!reduced) presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
+      if (!reduced && !hasEntered.get() && !closing.get()) {
+        hasEntered.set(true);
+        presence.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
+        backdropOpacity.set(withTiming(1, { duration: enterDuration, easing: easeOut }));
+      }
     },
   );
 
@@ -133,7 +165,7 @@ export function TemplateStage({
     [visibleTemplates.length],
   );
   useAnimatedReaction(
-    () => Math.round(scrollX.get() / snap),
+    () => Math.round(scrollX.get() / Math.max(1, snapShared.get())),
     (next, previous) => {
       if (previous !== null && next !== previous) scheduleOnRN(updateIndex, next);
     },
@@ -142,18 +174,54 @@ export function TemplateStage({
     scrollX.set(event.contentOffset.x);
   });
 
+  const startDismiss = useCallback(
+    (releaseVelocity = 0) => {
+      'worklet';
+      if (closing.get()) return;
+      closing.set(true);
+      if (reducedMotionShared.get()) {
+        scheduleOnRN(handleClose);
+        return;
+      }
+      cancelAnimation(presence);
+      cancelAnimation(backdropOpacity);
+      cancelAnimation(drag);
+      backdropOpacity.set(withTiming(0, { duration: exitDuration, easing: easeOut }));
+      if (hasOriginShared.get()) {
+        drag.set(withTiming(0, { duration: exitDuration, easing: easeOut }));
+        presence.set(
+          withTiming(0, { duration: exitDuration, easing: easeOut }, (finished) => {
+            if (finished) scheduleOnRN(handleClose);
+          }),
+        );
+        return;
+      }
+      const currentDrag = drag.get();
+      if (currentDrag > 0 || releaseVelocity > 0) {
+        const travel = Math.max(currentDrag + 80, screenHeightShared.get() * 0.25);
+        drag.set(withTiming(travel, { duration: exitDuration, easing: easeOut }));
+      }
+      presence.set(
+        withTiming(0, { duration: exitDuration, easing: easeOut }, (finished) => {
+          if (finished) scheduleOnRN(handleClose);
+        }),
+      );
+    },
+    [
+      backdropOpacity,
+      closing,
+      drag,
+      handleClose,
+      hasOriginShared,
+      presence,
+      reducedMotionShared,
+      screenHeightShared,
+    ],
+  );
+
   const dismiss = useCallback(() => {
-    if (reducedMotion) {
-      onClose();
-      return;
-    }
-    drag.set(withTiming(0, { duration: exitDuration, easing: easeInOut }));
-    presence.set(
-      withTiming(0, { duration: exitDuration, easing: easeInOut }, (finished) => {
-        if (finished) scheduleOnRN(onClose);
-      }),
-    );
-  }, [drag, onClose, presence, reducedMotion]);
+    scheduleOnUI(startDismiss);
+  }, [startDismiss]);
   const enterUse = useCallback(() => {
     setMode('use');
     useProgress.set(reducedMotion ? 1 : withTiming(1, { duration: modeDuration, easing: easeOut }));
@@ -179,20 +247,36 @@ export function TemplateStage({
     else dismiss();
   });
 
-  const pan = Gesture.Pan()
-    .enabled(mode === 'browse')
-    .activeOffsetY(14)
-    .failOffsetX([-14, 14])
-    .onUpdate((event) => {
-      drag.set(Math.max(0, event.translationY));
-    })
-    .onEnd((event) => {
-      if (event.translationY > dismissDistance || event.velocityY > dismissVelocity) {
-        scheduleOnRN(dismiss);
-      } else {
-        drag.set(withSpring(0, { damping: 20, stiffness: 220 }));
-      }
-    });
+  const pan = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(mode === 'browse')
+        .activeOffsetY(14)
+        .failOffsetX([-14, 14])
+        .onUpdate((event) => {
+          if (closing.get()) return;
+          const nextDrag = Math.max(0, event.translationY);
+          drag.set(nextDrag);
+          backdropOpacity.set(1 - Math.min(nextDrag / 400, 0.6));
+        })
+        .onEnd((event) => {
+          if (closing.get()) return;
+          if (event.translationY > dismissDistance || event.velocityY > dismissVelocity) {
+            startDismiss(event.velocityY);
+          } else {
+            drag.set(
+              withSpring(0, {
+                dampingRatio: 0.85,
+                duration: 300,
+                reduceMotion: ReduceMotion.System,
+                velocity: event.velocityY,
+              }),
+            );
+            backdropOpacity.set(withTiming(1, { duration: 200, easing: easeOut }));
+          }
+        }),
+    [backdropOpacity, closing, drag, mode, startDismiss],
+  );
 
   const fromOrigin =
     origin && origin.templateId === current?.id
@@ -220,7 +304,7 @@ export function TemplateStage({
     };
   });
   const backdropStyle = useAnimatedStyle(() => ({
-    opacity: presence.get() * (1 - Math.min(drag.get() / 400, 0.6)),
+    opacity: backdropOpacity.get(),
   }));
   const browseChromeStyle = useAnimatedStyle(() => {
     const p = presence.get();
@@ -251,11 +335,11 @@ export function TemplateStage({
         <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, backdropStyle]}>
           <View className="absolute inset-0 bg-background" />
           <Image
-            blurRadius={60}
+            blurRadius={40}
             contentFit="cover"
             source={current.preview}
             style={styles.ambient}
-            transition={300}
+            transition={reducedMotion ? 0 : 180}
           />
           <View className="absolute inset-0 bg-background/55" />
         </Animated.View>
@@ -315,11 +399,6 @@ export function TemplateStage({
                 cardWidth={cardWidth}
                 drag={drag}
                 index={itemIndex}
-                originHeight={
-                  origin?.templateId === item.id
-                    ? (cardWidth * origin.height) / origin.width
-                    : undefined
-                }
                 presence={presence}
                 scrollX={scrollX}
                 snap={snap}
@@ -392,7 +471,6 @@ function StageCard({
   cardWidth,
   drag,
   index,
-  originHeight,
   presence,
   scrollX,
   snap,
@@ -403,8 +481,6 @@ function StageCard({
   cardWidth: number;
   drag: SharedValue<number>;
   index: number;
-  /** The gallery card's height at this card's width, while it grows out of it. */
-  originHeight: number | undefined;
   presence: SharedValue<number>;
   scrollX: SharedValue<number>;
   snap: number;
@@ -422,23 +498,17 @@ function StageCard({
       transform: [{ scale: interpolate(distance, [0, 1], [1, sideScale], Extrapolation.CLAMP) }],
     };
   });
-  const cardStyle = useAnimatedStyle(() => ({
-    height:
-      originHeight === undefined
-        ? cardHeight
-        : originHeight + (cardHeight - originHeight) * presence.get(),
-  }));
 
   return (
     <Animated.View
       className="items-center justify-center"
       style={[{ height: cardHeight, width: snap }, slotStyle]}
     >
-      <Animated.View
+      <View
         accessibilityLabel={template.title}
         accessibilityRole="image"
         className="overflow-hidden rounded-4xl border border-border-subtle bg-secondary"
-        style={[{ width: cardWidth }, cardStyle]}
+        style={{ height: cardHeight, width: cardWidth }}
       >
         <Image
           cachePolicy="memory-disk"
@@ -446,7 +516,7 @@ function StageCard({
           source={template.preview}
           style={styles.fill}
         />
-      </Animated.View>
+      </View>
     </Animated.View>
   );
 }

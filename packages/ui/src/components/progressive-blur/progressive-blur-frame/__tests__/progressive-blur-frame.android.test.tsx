@@ -1,8 +1,10 @@
 import MaskedView from '@react-native-masked-view/masked-view';
 import { BlurView } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
 import { createRef } from 'react';
-import { StyleSheet, View, type ViewInstance } from 'react-native';
+import { Platform, StyleSheet, View, type ViewInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { ProgressiveBlurFrame } from '../progressive-blur-frame.android';
 
@@ -28,12 +30,35 @@ jest.mock('expo-blur', () => {
   return { BlurView: MockBlurView };
 });
 
+jest.mock('expo-linear-gradient', () => {
+  const { View } = jest.requireActual('react-native');
+
+  return { LinearGradient: (props: object) => <View {...props} /> };
+});
+
+jest.mock('uniwind', () => ({
+  useResolveClassNames: jest.fn((className: string) => ({
+    backgroundColor: `resolved:${className}`,
+  })),
+}));
+
 describe('ProgressiveBlurFrame.android', () => {
+  const originalOs = Platform.OS;
+  let androidVersion: number;
   let renderer: ReactTestRenderer | undefined;
+
+  beforeEach(() => {
+    Platform.OS = 'android';
+    androidVersion = 31;
+    jest.spyOn(Platform, 'Version', 'get').mockImplementation(() => androidVersion);
+  });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    Platform.OS = originalOs;
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
   });
 
   it('renders a single BlurView inside MaskedView with the directional gradient mask', () => {
@@ -74,5 +99,59 @@ describe('ProgressiveBlurFrame.android', () => {
       intensity: 24,
       tint: 'systemUltraThinMaterialDark',
     });
+    expect(renderer!.root.findAllByType(LinearGradient)).toHaveLength(0);
+    expect(useResolveClassNames).not.toHaveBeenCalled();
   });
+
+  it.each([
+    {
+      version: 30,
+      hasTarget: true,
+      edge: 'top',
+      locations: [0, 0.62, 1],
+      colors: ['bg-background', 'bg-background', 'bg-background/0'],
+    },
+    {
+      version: 31,
+      hasTarget: false,
+      edge: 'bottom',
+      locations: [0, 0.38, 1],
+      colors: ['bg-background/0', 'bg-background', 'bg-background'],
+    },
+  ] as const)(
+    'uses a gradient fallback on API $version with target=$hasTarget',
+    ({ colors, edge, hasTarget, locations, version }) => {
+      androidVersion = version;
+
+      act(() => {
+        renderer = create(
+          <ProgressiveBlurFrame
+            androidBlurReductionFactor={2}
+            androidIntensity={24}
+            blurTarget={hasTarget ? createRef<ViewInstance>() : undefined}
+            edge={edge}
+            iosBands={[]}
+            maskGradient="unused"
+            style={{ height: 32 }}
+            testID="progressive-blur"
+            tint="systemUltraThinMaterialLight"
+          />,
+        );
+      });
+
+      expect(renderer!.root.findAllByType(BlurView)).toHaveLength(0);
+      expect(renderer!.root.findAllByType(MaskedView)).toHaveLength(0);
+      const gradient = renderer!.root.findByType(LinearGradient);
+      expect(gradient.props).toMatchObject({
+        colors: colors.map((token) => `resolved:${token}`),
+        locations,
+        pointerEvents: 'none',
+        testID: 'progressive-blur',
+      });
+      expect(StyleSheet.flatten(gradient.props.style)).toMatchObject({
+        height: 32,
+        position: 'absolute',
+      });
+    },
+  );
 });

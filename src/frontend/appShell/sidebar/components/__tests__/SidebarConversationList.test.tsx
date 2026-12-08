@@ -381,6 +381,57 @@ it.each(['sessions', 'agents'] as const)(
   },
 );
 
+it('keeps flat viewport references stable while drawer visibility gates desktop queries', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockIsSessionTreeEnabled = false;
+  mockSidebarPresence = 'closed';
+  mockPath.mockImplementation(() => ({ items: [] }));
+  mockSource = {
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' } }),
+      subscribe: () => () => {},
+    },
+    catalog: {
+      listAgents: async () => ({ items: [] }),
+      listSessions: async () => ({ items: [] }),
+      listSessionChildren: async () => ({ items: [] }),
+    },
+    dispose: () => {},
+  };
+
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  const renderViewport: RenderSidebarViewport = (header, list) => {
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: true });
+  const closedList = viewport;
+  expect(closedList.renderItem).toEqual(expect.any(Function));
+  expect(closedList.extraData).toBeDefined();
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: true });
+  expect(viewport.renderItem).toBe(closedList.renderItem);
+  expect(viewport.extraData).toBe(closedList.extraData);
+});
+
 it('keeps the selected lineage visible when its root and ancestors are outside loaded pages', () => {
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
   const root = { ...mockSession, hasChildren: true };

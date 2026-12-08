@@ -19,7 +19,11 @@ function errorRecord(error: unknown): Record<string, unknown> | undefined {
     : undefined;
 }
 
-function sanitizeErrorText(value: string, secrets: readonly string[], maxChars: number): string {
+export function sanitizeErrorText(
+  value: string,
+  secrets: readonly string[],
+  maxChars: number,
+): string {
   const stackStart = value.search(/\n\s+at\s+/);
   let text = (stackStart >= 0 ? value.slice(0, stackStart) : value).trim();
 

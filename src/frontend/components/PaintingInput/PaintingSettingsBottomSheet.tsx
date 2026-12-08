@@ -1,25 +1,55 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import MinusIcon from '@cherrystudio/app-icons/icons/minus';
+import PlusIcon from '@cherrystudio/app-icons/icons/plus';
+import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
 import {
   BottomSheet,
+  Button,
+  DisclosureChevron,
+  DisclosureContent,
   Input,
   Section,
   Slider,
   Switch,
-  Tabs,
   TextField,
 } from '@cherrystudio/ui/components';
-import { type ReactNode, useState } from 'react';
+import { haptics } from '@cherrystudio/ui/haptics';
+import { duration, easing } from '@cherrystudio/ui/motion';
+import type { TFunction } from 'i18next';
+import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  I18nManager,
+  Keyboard,
+  Platform,
+  Pressable,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
-import type {
-  ImageParamDraft,
-  ImageParamField,
-  ResolvedImageGenerationMode,
+import {
+  getGifParamConstraints,
+  getImageParamFields,
+  isImageParamDraftValid,
+  parseImageRatio,
+  reconcileImageParamDraft,
+  type ImageParamDraft,
+  type ImageParamField,
+  type ResolvedImageGenerationMode,
 } from '@/shared/utils/imageGenerationParams';
-import { getImageParamFields, parseImageRatio } from '@/shared/utils/imageGenerationParams';
 
 import {
   imageParamLabel,
@@ -27,15 +57,13 @@ import {
   optionRatioLabel,
   pixelSizeLabel,
 } from './imageGenerationLabels';
-
-const FIELD_GAP = 8;
-// 最多 5 列等宽网格；文字放不下时减列，并让各行数量均衡，不截断、不缩字号。
-const RATIO_GRID_MAX_COLUMNS = 5;
-// 外壳（选中框）固定为 5 列时的单元格宽，减列也不放大；1:1 预览方形为其一半，
-// 其它比例按等面积缩放（观感大小一致），并收进外壳内边距。
-const RATIO_SHELL_INSET = 20;
-// Choices this short fit one segmented control; longer lists open their own page.
-const MAX_SEGMENTS = 4;
+import {
+  formatCustomSizeValue,
+  isInlineStepperRange,
+  isShortInlineTextKey,
+  isVisualDimensionField,
+  partitionPaintingSettingsFields,
+} from './paintingSettingsLayout';
 
 type PaintingSettingsModelRow = {
   icon?: ReactNode;
@@ -48,523 +76,503 @@ type PaintingSettingsBottomSheetProps = {
   /** Shown first when the caller has no model control of its own. */
   model?: PaintingSettingsModelRow;
   onDismiss: () => void;
+  onReset?: () => void;
   onValueChange: (key: string, value: unknown) => void;
   resolvedMode: ResolvedImageGenerationMode | undefined;
   values: ImageParamDraft;
 };
 
-/** One fixed order everywhere: shape, count, quality, background, then the rest. */
-const FIELD_PRIORITY: readonly CanonicalParamKey[] = [
-  'aspectRatio',
-  'size',
-  'customSize',
-  'imageResolution',
-  'resolution',
-  'numImages',
-  'maxImages',
-  'quality',
-  'background',
-];
+type Subpage =
+  | { kind: 'enum'; key: CanonicalParamKey }
+  | { kind: 'customSize'; key: CanonicalParamKey; pairedKey: string }
+  | { kind: 'text'; key: CanonicalParamKey };
 
-function orderedFields(fields: readonly ImageParamField[]): ImageParamField[] {
-  const rank = (key: CanonicalParamKey) => {
-    const index = FIELD_PRIORITY.indexOf(key);
-    return index === -1 ? FIELD_PRIORITY.length : index;
-  };
-  return fields
-    .map((field, index) => ({ field, index }))
-    .sort((left, right) => rank(left.field.key) - rank(right.field.key) || left.index - right.index)
-    .map(({ field }) => field);
-}
-
-type EnumImageParamField = ImageParamField & {
-  spec: Extract<ImageParamField['spec'], { type: 'enum' }>;
+type FieldOfType<T extends ImageParamField['spec']['type']> = ImageParamField & {
+  spec: Extract<ImageParamField['spec'], { type: T }>;
 };
+
+type FieldActions = Pick<PaintingSettingsBottomSheetProps, 'onValueChange' | 'values'>;
+type RootFieldActions = FieldActions & { onPush: (page: Subpage) => void };
+
+const PAGE_INSET = 24;
+const RATIO_GAP = 8;
 
 export function PaintingSettingsBottomSheet({
   model,
   onDismiss,
+  onReset,
   onValueChange,
   resolvedMode,
   values,
 }: PaintingSettingsBottomSheetProps) {
   const { t } = useTranslation();
-  const [activeEnumKey, setActiveEnumKey] = useState<CanonicalParamKey | null>(null);
-  const fields = orderedFields(getImageParamFields(resolvedMode, values));
-  const activeEnumField = fields.find(
-    (field): field is EnumImageParamField =>
-      field.key === activeEnumKey && field.spec.type === 'enum' && field.spec.render !== 'chips',
+  const [stack, setStack] = useState<{ page: Subpage; exiting: boolean; entryId: number } | null>(
+    null,
   );
+  const [droppedCount, setDroppedCount] = useState(0);
+  const fields = getImageParamFields(resolvedMode, values);
+  const page = stack?.page;
+  const field = page ? fields.find((candidate) => candidate.key === page.key) : undefined;
+  if (stack && !field) {
+    setStack(null);
+    setDroppedCount((count) => count + 1);
+  }
+  const activeStack = stack && field ? stack : null;
+  const activeSubpage = activeStack && !activeStack.exiting ? activeStack.page : null;
+  const gif = getGifParamConstraints(resolvedMode, values);
+  const { onLayout, width } = useLayoutWidth();
+  const reduced = useReducedMotion();
+  const progress = useSharedValue(0);
+  const direction = I18nManager.isRTL ? -1 : 1;
+  const travel = reduced ? 0 : width * direction;
+  const timing = {
+    duration: reduced ? duration.fast : duration.base,
+    easing: easing.settle,
+    // Reduce Motion is handled here as an opacity-only transition.
+    reduceMotion: ReduceMotion.Never,
+  };
+
+  // Both pages share a progress value so a new push can reverse an in-flight pop.
+  const rootStyle = useAnimatedStyle(() => ({
+    opacity: 1 - (reduced ? 1 : 0.6) * progress.get(),
+    transform: [{ translateX: -travel * 0.28 * progress.get() }],
+  }));
+  const subpageStyle = useAnimatedStyle(() => ({
+    opacity: reduced ? progress.get() : 1,
+    transform: [{ translateX: travel * (1 - progress.get()) }],
+  }));
+
+  const push = (nextPage: Subpage) => {
+    setStack((current) => ({
+      page: nextPage,
+      exiting: false,
+      entryId: (current?.entryId ?? 0) + 1,
+    }));
+    progress.set(width > 0 ? withTiming(1, timing) : 1);
+  };
+  const pop = () => {
+    if (!activeStack || activeStack.exiting) return;
+    if (activeStack.page.kind !== 'enum') Keyboard.dismiss();
+    if (reduced || width === 0) {
+      setStack(null);
+      progress.set(width > 0 ? withTiming(0, timing) : 0);
+      return;
+    }
+    const exiting = { ...activeStack, exiting: true };
+    const finish = () => setStack((current) => (current === exiting ? null : current));
+    setStack(exiting);
+    progress.set(
+      withTiming(0, timing, (finished) => {
+        if (finished) scheduleOnRN(finish);
+      }),
+    );
+  };
+
+  useEffect(() => {
+    if (droppedCount > 0) {
+      progress.set(0);
+    }
+  }, [droppedCount, progress]);
 
   return (
     <BottomSheet
+      avoidKeyboard
       backAction={
-        activeEnumField
-          ? { accessibilityLabel: t('common.back'), onPress: () => setActiveEnumKey(null) }
-          : undefined
+        activeSubpage ? { accessibilityLabel: t('common.back'), onPress: pop } : undefined
       }
       onClose={onDismiss}
       open
-      size={activeEnumField ? 'medium' : 'large'}
+      size="large"
       testID="painting-settings"
-      title={
-        activeEnumField ? imageParamLabel(t, activeEnumField.key) : t('painting.settings.title')
-      }
+      title={activeSubpage ? imageParamLabel(t, activeSubpage.key) : t('painting.settings.title')}
     >
-      {activeEnumField ? (
-        <EnumSelectionPage
-          field={activeEnumField}
-          fields={fields}
-          onValueChange={onValueChange}
-          values={values}
-        />
-      ) : (
-        <PaintingSettingsRootPage
-          fields={fields}
-          model={model}
-          onValueChange={onValueChange}
-          onEnumPress={setActiveEnumKey}
-          values={values}
-        />
-      )}
+      <View className="min-h-0 flex-1 overflow-hidden" onLayout={onLayout}>
+        <Animated.View
+          accessibilityElementsHidden={activeSubpage !== null}
+          className="min-h-0 flex-1"
+          importantForAccessibility={activeSubpage ? 'no-hide-descendants' : 'auto'}
+          pointerEvents={activeSubpage ? 'none' : 'auto'}
+          style={rootStyle}
+        >
+          <PaintingSettingsRootPage
+            fields={fields}
+            gif={gif}
+            model={model}
+            onPush={push}
+            onReset={onReset}
+            onValueChange={onValueChange}
+            resolvedMode={resolvedMode}
+            values={values}
+          />
+        </Animated.View>
+        {stack && page && field ? (
+          <Animated.View
+            accessibilityElementsHidden={activeSubpage === null}
+            className="absolute inset-0 bg-background dark:bg-popover"
+            importantForAccessibility={activeSubpage ? 'auto' : 'no-hide-descendants'}
+            key={page.key}
+            pointerEvents={activeSubpage ? 'auto' : 'none'}
+            style={subpageStyle}
+          >
+            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            {page.kind === 'enum' && field.spec.type === 'enum' ? (
+              <EnumSelectionPage
+                customSize={pairedCustomSize(field.key, fields, gif)}
+                field={{ key: field.key, spec: field.spec }}
+                onDone={pop}
+                onPush={push}
+                onValueChange={onValueChange}
+                values={values}
+              />
+            ) : null}
+            {page.kind === 'customSize' && field.spec.type === 'size' ? (
+              <CustomSizeSubpage
+                field={{ key: field.key, spec: field.spec }}
+                key={stack.entryId}
+                onDone={pop}
+                onValueChange={onValueChange}
+                pairedKey={page.pairedKey}
+                values={values}
+              />
+            ) : null}
+            {page.kind === 'text' && field.spec.type === 'text' ? (
+              <TextEditSubpage
+                field={{ key: field.key, spec: field.spec }}
+                onDone={pop}
+                onValueChange={onValueChange}
+                resolvedMode={resolvedMode}
+                values={values}
+              />
+            ) : null}
+          </Animated.View>
+        ) : null}
+      </View>
     </BottomSheet>
   );
 }
 
 function PaintingSettingsRootPage({
   fields,
+  gif,
   model,
-  onEnumPress,
+  onPush,
+  onReset,
   onValueChange,
+  resolvedMode,
   values,
-}: {
-  fields: readonly ImageParamField[];
-  model?: PaintingSettingsModelRow;
-  onEnumPress: (key: CanonicalParamKey) => void;
-  onValueChange: (key: string, value: unknown) => void;
-  values: ImageParamDraft;
-}) {
+}: RootFieldActions &
+  Pick<PaintingSettingsBottomSheetProps, 'model' | 'onReset' | 'resolvedMode'> & {
+    fields: readonly ImageParamField[];
+    gif: ReturnType<typeof getGifParamConstraints>;
+  }) {
+  const { t } = useTranslation();
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const { primaryFields, advancedFields, visibleTopFields } = partitionPaintingSettingsFields(
+    fields,
+    resolvedMode?.mode,
+  );
+  const defaultValues = reconcileImageParamDraft({}, resolvedMode);
+  const hasModifiedValues = fields.some((field) => isFieldModified(field, values, defaultValues));
+  const hasInvalidDraft = !isImageParamDraftValid(values, resolvedMode);
+  const modifiedAdvancedCount = advancedFields.filter((field) =>
+    isFieldModified(field, values, defaultValues),
+  ).length;
+  const hasInvalidAdvanced = hasInvalidFields(advancedFields, values);
+  const showAdvanced = isAdvancedOpen || hasInvalidAdvanced;
+  const renderField = (field: ImageParamField) => {
+    const spec = field.spec;
+    if (
+      spec.type === 'size' &&
+      fields.some(
+        ({ key, spec: candidate }) =>
+          key === (spec.pairedEnumKey ?? 'size') && candidate.type === 'enum',
+      )
+    ) {
+      // The paired enum places this row immediately below its own control.
+      return null;
+    }
+    return (
+      <PaintingSettingField
+        customSize={pairedCustomSize(field.key, fields, gif)}
+        field={field}
+        gifHint={
+          field.key === 'size' && gif.size
+            ? 'size'
+            : field.key === 'background' && gif.background
+              ? 'background'
+              : undefined
+        }
+        isVisualDimension={isVisualDimensionField(field)}
+        key={field.key}
+        onPush={onPush}
+        onValueChange={onValueChange}
+        resolvedMode={resolvedMode}
+        values={values}
+      />
+    );
+  };
+
   return (
     <ScrollView
-      contentContainerStyle={styles.content}
+      contentContainerStyle={styles.rootContent}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
-      style={styles.page}
     >
-      {model ? <ModelRow model={model} /> : null}
-      {fields.map((field) => (
-        <PaintingSettingField
-          field={field}
-          fields={fields}
-          key={field.key}
-          onEnumPress={onEnumPress}
-          onValueChange={onValueChange}
-          values={values}
+      {model ? (
+        <NavigationRow
+          label={t('painting.settings.model')}
+          leading={model.icon}
+          onPress={model.onPress}
+          testID="painting-setting-model"
+          value={model.label}
         />
-      ))}
+      ) : null}
+      {visibleTopFields.map(renderField)}
+      {primaryFields.length > 0 && advancedFields.length > 0 ? (
+        <View>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvanced }}
+            className="min-h-11 flex-row items-center justify-between gap-3 border-border-subtle border-t px-6 active:opacity-70"
+            onPress={() => setIsAdvancedOpen(!showAdvanced)}
+            testID="painting-settings-advanced-toggle"
+          >
+            <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-2">
+              <Text className="font-medium text-foreground text-sm">
+                {t('painting.settings.advanced')}
+              </Text>
+              {hasInvalidAdvanced ? (
+                <Text className="text-destructive text-xs">{t('painting.settings.needsFix')}</Text>
+              ) : modifiedAdvancedCount > 0 ? (
+                <Text className="text-muted-foreground text-xs">
+                  {t('painting.settings.modifiedCount', { count: modifiedAdvancedCount })}
+                </Text>
+              ) : null}
+            </View>
+            <DisclosureChevron expanded={showAdvanced} />
+          </Pressable>
+          <DisclosureContent animateOnMount={false}>
+            {showAdvanced ? (
+              <View className="gap-2 pt-2">{advancedFields.map(renderField)}</View>
+            ) : null}
+          </DisclosureContent>
+        </View>
+      ) : null}
+      {onReset && (hasModifiedValues || hasInvalidDraft) ? (
+        <View className="items-center pt-1">
+          <Button
+            icon={<RotateCcwIcon />}
+            onPress={onReset}
+            size="sm"
+            testID="painting-settings-reset"
+            variant="ghost"
+          >
+            <Button.Label>{t('painting.settings.reset')}</Button.Label>
+          </Button>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
 
 function PaintingSettingField({
+  customSize,
   field,
-  fields,
-  onEnumPress,
+  gifHint,
+  isVisualDimension,
+  onPush,
   onValueChange,
+  resolvedMode,
   values,
-}: {
-  field: ImageParamField;
-  fields: readonly ImageParamField[];
-  onEnumPress: (key: CanonicalParamKey) => void;
-  onValueChange: (key: string, value: unknown) => void;
-  values: ImageParamDraft;
-}) {
+}: RootFieldActions &
+  Pick<PaintingSettingsBottomSheetProps, 'resolvedMode'> & {
+    customSize?: FieldOfType<'size'>;
+    field: ImageParamField;
+    gifHint?: 'size' | 'background';
+    isVisualDimension: boolean;
+  }) {
   const { t } = useTranslation();
-  const label = imageParamLabel(t, field.key);
-  const value = values[field.key];
+  const { key, spec } = field;
+  const label = imageParamLabel(t, key);
+  const value = values[key];
+  const testID = `painting-setting-${key}`;
 
-  switch (field.spec.type) {
+  switch (spec.type) {
     case 'switch':
       return (
-        <View className="flex-row items-center justify-between gap-4 py-1">
-          <Text className="min-w-0 flex-1 font-medium text-foreground text-sm">{label}</Text>
+        <FieldRow label={label} testID={testID}>
           <Switch
             accessibilityLabel={label}
-            onValueChange={(selected) => onValueChange(field.key, selected)}
-            value={Boolean(value)}
+            onValueChange={(selected) => onValueChange(key, selected)}
+            value={Boolean(value ?? spec.default)}
           />
-        </View>
+        </FieldRow>
       );
     case 'enum': {
-      const options = enumOptions(field, fields);
-      // Segments always show a selection, so an enum without a default would
-      // display an option that is never sent. The row reports the unset state.
-      const defaultValue = field.spec.default;
-      if (
-        field.spec.render !== 'chips' &&
-        defaultValue !== undefined &&
-        options.length <= MAX_SEGMENTS
-      ) {
-        return (
-          <SegmentedField
-            label={label}
-            onChange={(option) => onValueChange(field.key, option)}
-            options={options.map((option) => ({
-              label: imageParamOptionLabel(t, field.key, option),
-              value: option,
-            }))}
-            value={String(value ?? defaultValue)}
-          />
-        );
-      }
-      if (field.spec.render !== 'chips') {
-        return (
-          <EnumSettingRow
-            field={{ key: field.key, spec: field.spec }}
-            onPress={() => onEnumPress(field.key)}
-            values={values}
-          />
-        );
-      }
-      // 比例/尺寸型字段（如 2:3、1024x1024）走截图式比例卡片；auto/custom
-      // 等不可解析项在卡片里渲染成虚线占位，纯文字型字段回退普通 chips。
-      return options.filter((option) => parseImageRatio(option)).length >= 2 ? (
-        <AspectRatioField
-          field={{ key: field.key, spec: field.spec }}
-          onValueChange={onValueChange}
-          options={options}
-          values={values}
-        />
-      ) : (
-        <EnumChipsField
-          field={{ key: field.key, spec: field.spec }}
-          fields={fields}
-          onValueChange={onValueChange}
-          values={values}
-        />
+      const options = enumOptions(spec, customSize);
+      const isFixed =
+        options.length === 0 ||
+        (options.length === 1 &&
+          (spec.default !== undefined ||
+            options[0] === 'auto' ||
+            (spec.render === 'chips' && parseImageRatio(options[0]) !== undefined)));
+      const current = value ?? spec.default ?? (isFixed ? options[0] : undefined);
+      const display = settingsOptionLabel(t, key, String(current ?? 'auto'));
+
+      return (
+        <View className="gap-1">
+          {isFixed ? (
+            <FieldRow label={label} testID={testID}>
+              <Text className="min-w-0 shrink text-right text-muted-foreground text-sm">
+                {display}
+              </Text>
+            </FieldRow>
+          ) : isVisualDimension ? (
+            <RatioStrip
+              fieldKey={key}
+              label={label}
+              onSelect={(option) => {
+                if (
+                  option === 'custom' &&
+                  customSize &&
+                  !readCustomSize(customSize, values).formatted
+                ) {
+                  onPush({ kind: 'customSize', key: customSize.key, pairedKey: key });
+                  return;
+                }
+                onValueChange(key, option);
+              }}
+              options={options}
+              selected={current}
+            />
+          ) : (
+            <NavigationRow
+              label={label}
+              onPress={() => onPush({ kind: 'enum', key })}
+              testID={testID}
+              value={display}
+            />
+          )}
+          {current === 'custom' && customSize ? (
+            <CustomSizeRow field={customSize} onPush={onPush} values={values} />
+          ) : null}
+          {gifHint ? (
+            <GifFormatHint
+              onPress={() => onPush({ kind: 'enum', key: 'outputFormat' })}
+              type={gifHint}
+            />
+          ) : null}
+        </View>
       );
     }
     case 'range': {
-      const numericValue = typeof value === 'number' ? value : Number(value ?? field.spec.min);
-      const isFixed = field.spec.max <= field.spec.min;
-      const step = field.spec.step ?? 1;
-      const stops = Math.floor((field.spec.max - field.spec.min) / step) + 1;
-      if (!isFixed && step >= 1 && stops <= MAX_SEGMENTS) {
-        const { min } = field.spec;
+      const numericValue = Number(value ?? spec.default ?? spec.min);
+      if (spec.max <= spec.min || isInlineStepperRange(spec)) {
         return (
-          <SegmentedField
-            label={label}
-            onChange={(option) => onValueChange(field.key, Number(option))}
-            options={Array.from({ length: stops }, (_, index) => {
-              const option = String(min + index * step);
-              return { label: option, value: option };
-            })}
-            value={String(numericValue)}
-          />
+          <FieldRow label={label} testID={testID}>
+            {spec.max <= spec.min ? (
+              <Text className="text-muted-foreground text-sm tabular-nums">{spec.min}</Text>
+            ) : (
+              <RangeStepper
+                field={{ key, spec }}
+                label={label}
+                onValueChange={onValueChange}
+                value={numericValue}
+              />
+            )}
+          </FieldRow>
         );
       }
       return (
-        <View className="gap-3">
-          <FieldHeader label={label} value={String(numericValue)} />
-          {isFixed ? null : (
-            <Slider
-              accessibilityLabel={label}
-              max={field.spec.max}
-              min={field.spec.min}
-              onValueChange={(nextValue) => onValueChange(field.key, nextValue)}
-              step={field.spec.step ?? 1}
-              value={numericValue}
-            />
-          )}
+        <View className="gap-1 px-6 py-1">
+          <View className="flex-row items-center justify-between gap-3">
+            <Text className="min-w-0 shrink font-medium text-foreground text-sm">{label}</Text>
+            <Text className="text-muted-foreground text-sm tabular-nums">{numericValue}</Text>
+          </View>
+          <Slider
+            accessibilityLabel={label}
+            max={spec.max}
+            min={spec.min}
+            onValueChange={(nextValue) => onValueChange(key, nextValue)}
+            step={spec.step ?? 1}
+            value={numericValue}
+          />
         </View>
       );
     }
-    case 'text':
+    case 'text': {
+      const textInvalid = !isTextFieldValid({ key, spec }, value, resolvedMode);
       return (
-        <TextField>
-          <TextField.Label>{label}</TextField.Label>
-          <Input
-            accessibilityLabel={label}
-            autoCapitalize="none"
-            autoCorrect={false}
-            keyboardType={numericTextKeys.has(field.key) ? 'numbers-and-punctuation' : 'default'}
-            multiline={field.spec.multiline}
-            onChangeText={(nextValue) => onValueChange(field.key, nextValue)}
-            placeholder={t('painting.settings.optional')}
-            textAlignVertical={field.spec.multiline ? 'top' : 'center'}
-            value={value === undefined || value === null ? '' : String(value)}
-          />
-        </TextField>
-      );
-    case 'size':
-      return (
-        <CustomSizeField
-          field={{ key: field.key, spec: field.spec }}
-          fields={fields}
-          onValueChange={onValueChange}
-          values={values}
+        <NavigationRow
+          invalid={textInvalid}
+          label={label}
+          onPress={() => onPush({ kind: 'text', key })}
+          testID={testID}
+          value={
+            String(value ?? '').trim() === ''
+              ? t('painting.settings.optional')
+              : isShortInlineTextKey(key)
+                ? String(value)
+                : t('painting.settings.filled')
+          }
         />
       );
+    }
+    case 'size':
+      return <CustomSizeRow field={{ key, spec }} onPush={onPush} values={values} />;
   }
 }
 
-function AspectRatioField({
-  field,
-  onValueChange,
-  options,
-  values,
-}: {
-  field: ImageParamField & { spec: Extract<ImageParamField['spec'], { type: 'enum' }> };
-  onValueChange: (key: string, value: unknown) => void;
-  options: readonly string[];
-  values: ImageParamDraft;
-}) {
-  const { t } = useTranslation();
-  const selectedValue = values[field.key];
-  const { onLayout, width: gridWidth } = useLayoutWidth();
-  const { onLayout: onTextLayout, width: textWidth } = useLayoutWidth();
-  const cells = options.map((option) => ({
-    label: optionRatioLabel(field.key, option) ?? imageParamOptionLabel(t, field.key, option),
-    option,
-    pixels: pixelSizeLabel(field.key, option),
-  }));
-  const shellSide = Math.max(
-    48,
-    (gridWidth - FIELD_GAP * (RATIO_GRID_MAX_COLUMNS - 1)) / RATIO_GRID_MAX_COLUMNS,
-  );
-  const fittingColumns = Math.floor(
-    (gridWidth + FIELD_GAP) / (Math.max(shellSide, Math.ceil(textWidth)) + FIELD_GAP),
-  );
-  const rows = Math.ceil(
-    options.length / Math.min(RATIO_GRID_MAX_COLUMNS, Math.max(1, fittingColumns)),
-  );
-  const columns = Math.ceil(options.length / rows);
-  const cellWidth = (gridWidth - FIELD_GAP * (columns - 1)) / columns;
-  return (
-    <View className="gap-3">
-      <FieldHeader label={imageParamLabel(t, field.key)} />
-      <View className="flex-row flex-wrap" onLayout={onLayout} style={styles.chipGrid}>
-        {/* Invisible copy of every cell's text; its width is the widest line a cell must hold. */}
-        <View
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
-          onLayout={onTextLayout}
-          pointerEvents="none"
-          style={styles.textMeasure}
-        >
-          {cells.map(({ label, option, pixels }) => (
-            <RatioOptionText isSelected key={option} label={label} pixels={pixels} />
-          ))}
-        </View>
-        {cells.map(({ label, option, pixels }) => (
-          <AspectRatioOption
-            cellWidth={cellWidth}
-            isSelected={selectedValue === option}
-            key={option}
-            label={label}
-            onPress={() => onValueChange(field.key, option)}
-            pixels={pixels}
-            shellSide={shellSide}
-            value={option}
-          />
-        ))}
-      </View>
-    </View>
-  );
-}
-
-function AspectRatioOption({
-  cellWidth,
-  isSelected,
+function FieldRow({
+  children,
   label,
-  onPress,
-  pixels,
-  shellSide,
-  value,
+  testID,
 }: {
-  cellWidth: number;
-  isSelected: boolean;
+  children: ReactNode;
   label: string;
-  onPress: () => void;
-  pixels?: string;
-  shellSide: number;
-  value: string;
-}) {
-  // 外壳固定正方形；1:1 预览方形恰为其一半。
-  const squareSide = shellSide / 2;
-  const ratio = parseImageRatio(value);
-  const shapeStyle = ratio
-    ? ratioShapeSize(ratio, squareSide * squareSide, shellSide - RATIO_SHELL_INSET)
-    : { height: squareSide, width: squareSide };
-  // auto/custom 等没有固定比例的选项画成虚线方框。
-  const shape = ratio ? (
-    <View
-      className={
-        isSelected
-          ? 'rounded-sm bg-foreground'
-          : 'rounded-sm border border-foreground/25 bg-foreground/10'
-      }
-      style={shapeStyle}
-    />
-  ) : (
-    <View
-      className={
-        isSelected
-          ? 'rounded-sm border-2 border-foreground'
-          : 'rounded-sm border-2 border-foreground/25'
-      }
-      style={[shapeStyle, styles.ratioDashedShape]}
-    />
-  );
-  const shellStyle = { height: shellSide, width: shellSide };
-  return (
-    <Pressable
-      accessibilityLabel={pixels ? `${label} · ${pixels}` : label}
-      accessibilityRole="button"
-      accessibilityState={{ selected: isSelected }}
-      className="items-center gap-2 active:opacity-70"
-      onPress={onPress}
-      style={{ width: cellWidth }}
-    >
-      <View className="items-center justify-center" style={shellStyle}>
-        {isSelected ? (
-          <View
-            className="items-center justify-center rounded-xl border-2 border-foreground"
-            style={shellStyle}
-          >
-            {shape}
-          </View>
-        ) : (
-          shape
-        )}
-      </View>
-      <RatioOptionText isSelected={isSelected} label={label} pixels={pixels} />
-    </Pressable>
-  );
-}
-
-/** Ratio, then the exact pixels when the option is a pixel size. */
-function RatioOptionText({
-  isSelected,
-  label,
-  pixels,
-}: {
-  isSelected: boolean;
-  label: string;
-  pixels?: string;
+  testID: string;
 }) {
   return (
-    <View className="items-center">
-      <Text
-        className={
-          isSelected
-            ? 'font-semibold text-foreground text-sm'
-            : 'font-medium text-foreground text-sm'
-        }
-        numberOfLines={1}
-        style={styles.tabularText}
-      >
-        {label}
-      </Text>
-      {pixels ? (
-        <Text
-          className="text-muted-foreground text-xs"
-          numberOfLines={1}
-          style={styles.tabularText}
-        >
-          {pixels}
-        </Text>
-      ) : null}
+    <View className="min-h-11 flex-row items-center justify-between gap-3 px-6" testID={testID}>
+      <Text className="min-w-0 shrink font-medium text-foreground text-sm">{label}</Text>
+      {children}
     </View>
   );
 }
 
-function EnumChipsField({
-  field,
-  fields,
-  onValueChange,
-  values,
-}: {
-  field: ImageParamField & { spec: Extract<ImageParamField['spec'], { type: 'enum' }> };
-  fields: readonly ImageParamField[];
-  onValueChange: (key: string, value: unknown) => void;
-  values: ImageParamDraft;
-}) {
-  const { t } = useTranslation();
-  const options = enumOptions(field, fields);
-  const { onLayout, width: gridWidth } = useLayoutWidth();
-  const columns = Math.min(field.spec.columns ?? 3, Math.max(1, options.length));
-  const chipWidth = Math.max(72, (gridWidth - FIELD_GAP * (columns - 1)) / columns);
-  return (
-    <View className="gap-2">
-      <Text className="font-medium text-foreground text-sm">{imageParamLabel(t, field.key)}</Text>
-      <View className="flex-row flex-wrap" onLayout={onLayout} style={styles.chipGrid}>
-        {options.map((option) => {
-          const isSelected = values[field.key] === option;
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ selected: isSelected }}
-              className={
-                isSelected
-                  ? 'h-14 items-center justify-center gap-1 rounded-lg border border-border-strong bg-secondary px-2 active:opacity-70'
-                  : 'h-14 items-center justify-center gap-1 rounded-lg border border-border bg-secondary px-2 active:opacity-70'
-              }
-              key={option}
-              onPress={() => onValueChange(field.key, option)}
-              style={{ width: chipWidth }}
-            >
-              <RatioPreview value={option} />
-              <Text className="text-foreground text-xs" numberOfLines={1}>
-                {imageParamOptionLabel(t, field.key, option)}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-    </View>
-  );
-}
-
-function ModelRow({ model }: { model: PaintingSettingsModelRow }) {
-  const { t } = useTranslation();
-  return (
-    <NavigationRow
-      label={t('painting.settings.model')}
-      leading={model.icon}
-      onPress={model.onPress}
-      testID="painting-setting-model"
-      value={model.label}
-    />
-  );
-}
-
-/** A choice that opens elsewhere: label on the left, current value and chevron on the right. */
 function NavigationRow({
+  invalid,
   label,
   leading,
   onPress,
   testID,
   value,
 }: {
+  invalid?: boolean;
   label: string;
   leading?: ReactNode;
   onPress: () => void;
-  testID?: string;
+  testID: string;
   value: string;
 }) {
   return (
     <Pressable
       accessibilityLabel={`${label}: ${value}`}
       accessibilityRole="button"
-      className="min-h-11 flex-row items-center gap-3 active:opacity-70"
+      className="min-h-11 flex-row items-center gap-3 px-6 py-1 active:opacity-70"
       onPress={onPress}
       testID={testID}
     >
-      <Text className="font-medium text-foreground text-sm">{label}</Text>
+      <Text className="max-w-[48%] shrink font-medium text-foreground text-sm">{label}</Text>
       <View className="min-w-0 flex-1 flex-row items-center justify-end gap-2">
         {leading}
-        <Text className="min-w-0 shrink text-muted-foreground text-sm" numberOfLines={1}>
+        <Text
+          className={
+            invalid
+              ? 'min-w-0 shrink text-right text-destructive text-sm'
+              : 'min-w-0 shrink text-right text-muted-foreground text-sm'
+          }
+        >
           {value}
         </Text>
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
@@ -573,201 +581,230 @@ function NavigationRow({
   );
 }
 
-function FieldHeader({ label, value }: { label: string; value?: string }) {
+function GifFormatHint({ onPress, type }: { onPress: () => void; type: 'size' | 'background' }) {
+  const { t } = useTranslation();
   return (
-    <View className="flex-row items-center justify-between gap-3">
-      <Text className="font-medium text-foreground text-sm">{label}</Text>
-      {value ? (
-        <Text className="text-muted-foreground text-sm" style={styles.tabularText}>
-          {value}
+    <View className="flex-row flex-wrap items-center gap-x-2 px-6">
+      <Text className="min-w-0 shrink text-muted-foreground text-xs">
+        {type === 'size'
+          ? t('painting.settings.gifSizeHint')
+          : t('painting.settings.gifBackgroundHint')}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        className="min-h-8 flex-row items-center gap-1 rounded-full bg-secondary px-2.5 active:opacity-70"
+        onPress={onPress}
+        testID={`painting-setting-gif-format-hint-${type}`}
+      >
+        <Text className="font-medium text-foreground text-xs">
+          {t('painting.settings.changeFormat')}
         </Text>
-      ) : null}
+        <ChevronRightIcon className="size-3 shrink-0 text-muted-foreground" />
+      </Pressable>
     </View>
   );
 }
 
-function SegmentedField({
+function RangeStepper({
+  field,
   label,
-  onChange,
-  options,
+  onValueChange,
   value,
 }: {
+  field: FieldOfType<'range'>;
   label: string;
-  onChange: (value: string) => void;
-  options: readonly { label: string; value: string }[];
-  value: string;
+  onValueChange: FieldActions['onValueChange'];
+  value: number;
 }) {
+  const { t } = useTranslation();
+  const { min, max, step = 1 } = field.spec;
+  const change = (offset: number) => {
+    const next = Math.min(max, Math.max(min, value + offset));
+    if (next === value) return;
+    haptics.selection();
+    onValueChange(field.key, next);
+  };
+
   return (
-    <View className="gap-3">
-      <FieldHeader label={label} />
-      <Tabs accessibilityLabel={label} items={options} onValueChange={onChange} value={value} />
+    <View className="shrink-0 flex-row items-center gap-2">
+      <StepperButton
+        disabled={value <= min}
+        icon={<MinusIcon className="size-4 text-foreground" />}
+        label={t('painting.settings.decrease', { label })}
+        onPress={() => change(-step)}
+        testID={`painting-setting-stepper-dec-${field.key}`}
+      />
+      <Text className="min-w-6 text-center text-foreground text-sm tabular-nums">{value}</Text>
+      <StepperButton
+        disabled={value >= max}
+        icon={<PlusIcon className="size-4 text-foreground" />}
+        label={t('painting.settings.increase', { label })}
+        onPress={() => change(step)}
+        testID={`painting-setting-stepper-inc-${field.key}`}
+      />
     </View>
   );
 }
 
-function EnumSettingRow({
-  field,
+function StepperButton({
+  disabled,
+  icon,
+  label,
   onPress,
-  values,
+  testID,
 }: {
-  field: EnumImageParamField;
+  disabled: boolean;
+  icon: ReactNode;
+  label: string;
   onPress: () => void;
-  values: ImageParamDraft;
+  testID: string;
 }) {
-  const { t } = useTranslation();
-  // An unset value means the model's own default applies; say which.
-  const selectedValue = values[field.key] ?? field.spec.default;
   return (
-    <NavigationRow
-      label={imageParamLabel(t, field.key)}
+    <Pressable
+      accessibilityLabel={label}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      className="size-9 items-center justify-center rounded-full bg-secondary active:opacity-70 disabled:opacity-40"
+      disabled={disabled}
+      hitSlop={4}
       onPress={onPress}
-      testID={`painting-setting-${field.key}`}
-      value={
-        selectedValue === undefined
-          ? t('painting.settings.option.auto')
-          : imageParamOptionLabel(t, field.key, String(selectedValue))
-      }
-    />
+      testID={testID}
+    >
+      {icon}
+    </Pressable>
   );
 }
 
-function EnumSelectionPage({
-  field,
-  fields,
-  onValueChange,
-  values,
+function RatioStrip({
+  fieldKey,
+  label,
+  onSelect,
+  options,
+  selected,
 }: {
-  field: EnumImageParamField;
-  fields: readonly ImageParamField[];
-  onValueChange: (key: string, value: unknown) => void;
-  values: ImageParamDraft;
+  fieldKey: CanonicalParamKey;
+  label: string;
+  onSelect: (option: string) => void;
+  options: readonly string[];
+  selected: unknown;
 }) {
   const { t } = useTranslation();
-  const options = enumOptions(field, fields);
-  const selectedValue = values[field.key];
+  const scroller = useRef<ScrollViewInstance>(null);
+  const offset = useRef(0);
+  const reduced = useReducedMotion();
+  const { onLayout, width: viewportWidth } = useLayoutWidth();
+  const { onLayout: onTextLayout, width: textWidth } = useLayoutWidth();
+  const cards = options.map((option) => ({
+    label: optionRatioLabel(fieldKey, option) ?? settingsOptionLabel(t, fieldKey, option),
+    option,
+    pixels: pixelSizeLabel(fieldKey, option),
+  }));
+  const hasPixels = cards.some(({ pixels }) => pixels !== undefined);
+  const cardWidth = Math.max(hasPixels ? 96 : 72, Math.ceil(textWidth) + 20);
+  const selectedIndex = cards.findIndex(({ option }) => option === selected);
+  const cardCount = cards.length;
+
+  useEffect(() => {
+    if (selectedIndex < 0 || viewportWidth === 0) return;
+    // Android scroll offsets are physical. iOS exposes logical offsets in RTL.
+    const index =
+      I18nManager.isRTL && Platform.OS === 'android'
+        ? cardCount - 1 - selectedIndex
+        : selectedIndex;
+    const start = PAGE_INSET + index * (cardWidth + RATIO_GAP);
+    const end = start + cardWidth;
+    const currentOffset = offset.current;
+    if (start < currentOffset || end > currentOffset + viewportWidth) {
+      const x = start < currentOffset ? start : end - viewportWidth;
+      scroller.current?.scrollTo({ x, animated: !reduced });
+    }
+  }, [cardCount, cardWidth, reduced, selectedIndex, viewportWidth]);
 
   return (
-    <ScrollView
-      contentContainerStyle={styles.selectionContent}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-      style={styles.page}
-      testID={`painting-setting-options-${field.key}`}
-    >
-      <Section variant="plain">
-        {field.spec.default === undefined && !options.includes('auto') ? (
-          <Section.RadioItem
-            label={t('painting.settings.option.auto')}
-            onPress={() => onValueChange(field.key, undefined)}
-            selected={selectedValue === undefined}
-            testID={`painting-setting-option-${field.key}-auto`}
-          />
-        ) : null}
-        {options.map((option) => {
-          const isSelected = selectedValue === option;
-
+    <View className="gap-2 py-1">
+      <Text className="px-6 font-medium text-foreground text-sm">{label}</Text>
+      <View
+        accessibilityElementsHidden
+        className="absolute start-0 top-0 items-start opacity-0"
+        importantForAccessibility="no-hide-descendants"
+        onLayout={onTextLayout}
+        pointerEvents="none"
+      >
+        {cards.map(({ label: ratio, option, pixels }) => (
+          <View key={option}>
+            <Text className="font-semibold text-sm tabular-nums">{ratio}</Text>
+            {pixels ? <Text className="text-xs tabular-nums">{pixels}</Text> : null}
+          </View>
+        ))}
+      </View>
+      <ScrollView
+        contentContainerStyle={styles.ratioContent}
+        horizontal
+        keyboardShouldPersistTaps="handled"
+        onLayout={onLayout}
+        onScroll={(event) => {
+          offset.current = event.nativeEvent.contentOffset.x;
+        }}
+        ref={scroller}
+        scrollEventThrottle={16}
+        showsHorizontalScrollIndicator={false}
+        testID={`painting-setting-ratio-strip-${fieldKey}`}
+      >
+        {cards.map(({ label: ratioLabel, option, pixels }) => {
+          const isSelected = option === selected;
+          const ratio = parseImageRatio(option);
           return (
-            <Section.RadioItem
+            <Pressable
+              accessibilityLabel={pixels ? `${ratioLabel} · ${pixels}` : ratioLabel}
+              accessibilityRole="button"
+              accessibilityState={{ selected: isSelected }}
+              className={
+                isSelected
+                  ? 'items-center gap-1 rounded-xl border-2 border-border-selected bg-secondary px-2 py-2 active:opacity-70'
+                  : 'items-center gap-1 rounded-xl border border-border p-[9px] active:opacity-70'
+              }
               key={option}
-              label={imageParamOptionLabel(t, field.key, option)}
-              onPress={() => onValueChange(field.key, option)}
-              selected={isSelected}
-              testID={`painting-setting-option-${field.key}-${option}`}
-            />
+              onPress={() => onSelect(option)}
+              style={{ width: cardWidth }}
+              testID={`painting-setting-ratio-${fieldKey}-${option}`}
+            >
+              <View className="size-10 items-center justify-center">
+                <View
+                  className={
+                    ratio
+                      ? isSelected
+                        ? 'rounded-sm bg-foreground'
+                        : 'rounded-sm border border-foreground/25 bg-foreground/10'
+                      : isSelected
+                        ? 'rounded-sm border-2 border-foreground'
+                        : 'rounded-sm border border-foreground/40'
+                  }
+                  style={ratio ? ratioShapeSize(ratio, 24 * 24, 34) : styles.dashedShape}
+                />
+              </View>
+              <View className="items-center">
+                <Text
+                  className={
+                    isSelected
+                      ? 'font-semibold text-foreground text-sm tabular-nums'
+                      : 'font-medium text-foreground text-sm tabular-nums'
+                  }
+                >
+                  {ratioLabel}
+                </Text>
+                {pixels ? (
+                  <Text className="text-muted-foreground text-xs tabular-nums">{pixels}</Text>
+                ) : null}
+              </View>
+            </Pressable>
           );
         })}
-      </Section>
-    </ScrollView>
+      </ScrollView>
+    </View>
   );
 }
 
-function CustomSizeField({
-  field,
-  fields,
-  onValueChange,
-  values,
-}: {
-  field: ImageParamField & { spec: Extract<ImageParamField['spec'], { type: 'size' }> };
-  fields: readonly ImageParamField[];
-  onValueChange: (key: string, value: unknown) => void;
-  values: ImageParamDraft;
-}) {
-  const { t } = useTranslation();
-  const pairedKey = field.spec.pairedEnumKey ?? 'size';
-  const hasPairedField = fields.some((candidate) => candidate.key === pairedKey);
-  if (hasPairedField && values[pairedKey] !== 'custom') {
-    return null;
-  }
-
-  const widthKey = `${field.key}_width`;
-  const heightKey = `${field.key}_height`;
-  const width = values[widthKey];
-  const height = values[heightKey];
-  const isInvalid =
-    !isSideValid(width, field.spec.minSide, field.spec.maxSide) ||
-    !isSideValid(height, field.spec.minSide, field.spec.maxSide);
-  const rangeDescription = t('painting.settings.sizeRange', {
-    max: field.spec.maxSide,
-    min: field.spec.minSide,
-  });
-  return (
-    <TextField invalid={isInvalid}>
-      <TextField.Label>{imageParamLabel(t, field.key)}</TextField.Label>
-      <View className="flex-row items-center gap-2">
-        <Input
-          accessibilityLabel={t('painting.settings.width')}
-          keyboardType="number-pad"
-          onChangeText={(nextValue) => onValueChange(widthKey, nextValue)}
-          placeholder={t('painting.settings.width')}
-          style={styles.sizeInput}
-          value={width === undefined || width === null ? '' : String(width)}
-        />
-        <Text className="text-foreground">×</Text>
-        <Input
-          accessibilityLabel={t('painting.settings.height')}
-          keyboardType="number-pad"
-          onChangeText={(nextValue) => onValueChange(heightKey, nextValue)}
-          placeholder={t('painting.settings.height')}
-          style={styles.sizeInput}
-          value={height === undefined || height === null ? '' : String(height)}
-        />
-      </View>
-      <TextField.Description>{rangeDescription}</TextField.Description>
-      <TextField.Error>{rangeDescription}</TextField.Error>
-    </TextField>
-  );
-}
-
-function enumOptions(field: ImageParamField, fields: readonly ImageParamField[]): string[] {
-  if (field.spec.type !== 'enum') {
-    return [];
-  }
-  const hasCustomSize = fields.some(
-    (candidate) =>
-      candidate.spec.type === 'size' && (candidate.spec.pairedEnumKey ?? 'size') === field.key,
-  );
-  return hasCustomSize && !field.spec.options.includes('custom')
-    ? [...field.spec.options, 'custom']
-    : field.spec.options;
-}
-
-function RatioPreview({ value }: { value: string }) {
-  const ratio = parseImageRatio(value);
-  if (!ratio) {
-    return null;
-  }
-  const maxWidth = 24;
-  const maxHeight = 16;
-  const scale = Math.min(maxWidth / ratio.width, maxHeight / ratio.height);
-  return (
-    <View
-      className="border border-current"
-      style={{ height: Math.max(5, ratio.height * scale), width: Math.max(5, ratio.width * scale) }}
-    />
-  );
-}
-
-/** 等面积缩放：给定基准面积，各比例观感大小一致，再收进外壳的最大边长内。 */
+/** Equal-area rectangles keep common ratios equally prominent within the shape stage. */
 function ratioShapeSize(
   ratio: { height: number; width: number },
   area: number,
@@ -779,37 +816,305 @@ function ratioShapeSize(
   return { height: Math.max(8, height * scale), width: Math.max(8, width * scale) };
 }
 
-function isSideValid(value: unknown, min: number, max: number): boolean {
-  if (value === undefined || value === null || value === '') {
-    return false;
-  }
-  const numeric = Number(value);
-  return Number.isFinite(numeric) && numeric >= min && numeric <= max;
+function EnumSelectionPage({
+  customSize,
+  field,
+  onDone,
+  onPush,
+  onValueChange,
+  values,
+}: RootFieldActions & {
+  customSize?: FieldOfType<'size'>;
+  field: FieldOfType<'enum'>;
+  onDone: () => void;
+}) {
+  const { t } = useTranslation();
+  const current = values[field.key] ?? field.spec.default;
+  const options = enumOptions(field.spec, customSize);
+  const select = (value: string | undefined) => {
+    if (value === 'custom' && customSize && !readCustomSize(customSize, values).formatted) {
+      onPush({ kind: 'customSize', key: customSize.key, pairedKey: field.key });
+      return;
+    }
+    onValueChange(field.key, value);
+    onDone();
+  };
+
+  return (
+    <ScrollView
+      contentContainerStyle={styles.selectionContent}
+      keyboardShouldPersistTaps="handled"
+      showsVerticalScrollIndicator={false}
+      testID={`painting-setting-options-${field.key}`}
+    >
+      <Section variant="plain">
+        {field.spec.default === undefined && !options.includes('auto') ? (
+          <Section.RadioItem
+            label={t('painting.settings.option.auto')}
+            onPress={() => select(undefined)}
+            selected={current === undefined}
+            testID={`painting-setting-option-${field.key}-auto`}
+          />
+        ) : null}
+        {options.map((option) => (
+          <Section.RadioItem
+            key={option}
+            label={settingsOptionLabel(t, field.key, option)}
+            onPress={() => select(option)}
+            selected={current === option || (current === undefined && option === 'auto')}
+            testID={`painting-setting-option-${field.key}-${option}`}
+          />
+        ))}
+      </Section>
+    </ScrollView>
+  );
 }
 
-const numericTextKeys = new Set<CanonicalParamKey>([
-  'seed',
-  'maxImages',
-  'numImages',
-  'outputCompression',
-]);
+function CustomSizeRow({
+  field,
+  onPush,
+  values,
+}: Pick<RootFieldActions, 'onPush' | 'values'> & { field: FieldOfType<'size'> }) {
+  const { t } = useTranslation();
+  const { width, height, formatted } = readCustomSize(field, values);
+  const fallback =
+    !width && !height ? t('painting.settings.notSet') : t('painting.settings.needsFix');
+  return (
+    <NavigationRow
+      invalid={!formatted}
+      label={imageParamLabel(t, field.key)}
+      onPress={() =>
+        onPush({
+          kind: 'customSize',
+          key: field.key,
+          pairedKey: field.spec.pairedEnumKey ?? 'size',
+        })
+      }
+      testID={`painting-setting-${field.key}`}
+      value={formatted ?? fallback}
+    />
+  );
+}
+
+function CustomSizeSubpage({
+  field,
+  onDone,
+  onValueChange,
+  pairedKey,
+  values,
+}: FieldActions & {
+  field: FieldOfType<'size'>;
+  onDone: () => void;
+  pairedKey?: string;
+}) {
+  const { t } = useTranslation();
+  const widthKey = `${field.key}_width`;
+  const heightKey = `${field.key}_height`;
+  const [width, setWidth] = useState(() => String(values[widthKey] ?? ''));
+  const [height, setHeight] = useState(() => String(values[heightKey] ?? ''));
+  const { formatted, isWidthValid, isHeightValid } = readCustomSize(field, {
+    [widthKey]: width,
+    [heightKey]: height,
+  });
+  const commit = () => {
+    if (!formatted) return;
+    onValueChange(pairedKey ?? field.spec.pairedEnumKey ?? 'size', 'custom');
+    onValueChange(widthKey, width.trim());
+    onValueChange(heightKey, height.trim());
+    onDone();
+  };
+  return (
+    <ScrollView
+      contentContainerStyle={styles.editorContent}
+      keyboardShouldPersistTaps="handled"
+      testID="painting-setting-custom-size-page"
+    >
+      <TextField invalid={width.trim() !== '' && !isWidthValid}>
+        <TextField.Label>{t('painting.settings.width')}</TextField.Label>
+        <Input
+          accessibilityLabel={t('painting.settings.width')}
+          keyboardType="number-pad"
+          onChangeText={setWidth}
+          testID="painting-setting-custom-size-width"
+          value={width}
+        />
+        <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
+      </TextField>
+      <TextField invalid={height.trim() !== '' && !isHeightValid}>
+        <TextField.Label>{t('painting.settings.height')}</TextField.Label>
+        <Input
+          accessibilityLabel={t('painting.settings.height')}
+          keyboardType="number-pad"
+          onChangeText={setHeight}
+          testID="painting-setting-custom-size-height"
+          value={height}
+        />
+        <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
+      </TextField>
+      <Text className="text-muted-foreground text-sm">
+        {t('painting.settings.sizeRange', { max: field.spec.maxSide, min: field.spec.minSide })}
+      </Text>
+      <Button disabled={!formatted} onPress={commit} testID="painting-setting-custom-size-done">
+        <Button.Label>{t('common.done')}</Button.Label>
+      </Button>
+    </ScrollView>
+  );
+}
+
+function TextEditSubpage({
+  field,
+  onDone,
+  onValueChange,
+  resolvedMode,
+  values,
+}: FieldActions &
+  Pick<PaintingSettingsBottomSheetProps, 'resolvedMode'> & {
+    field: FieldOfType<'text'>;
+    onDone: () => void;
+  }) {
+  const { t } = useTranslation();
+  const label = imageParamLabel(t, field.key);
+  const value = values[field.key];
+  const text = String(value ?? '');
+  const invalid = !isTextFieldValid(field, value, resolvedMode);
+  const multiline = field.spec.multiline;
+  return (
+    <ScrollView
+      contentContainerStyle={styles.editorContent}
+      keyboardShouldPersistTaps="handled"
+      testID={`painting-setting-text-page-${field.key}`}
+    >
+      <TextField invalid={invalid}>
+        <TextField.Label>{label}</TextField.Label>
+        <Input
+          accessibilityLabel={label}
+          autoCapitalize="none"
+          autoCorrect={false}
+          keyboardType={isShortInlineTextKey(field.key) ? 'numbers-and-punctuation' : 'default'}
+          multiline={multiline}
+          onChangeText={(nextValue) => onValueChange(field.key, nextValue)}
+          placeholder={t('painting.settings.optional')}
+          testID={`painting-setting-text-input-${field.key}`}
+          textAlignVertical={multiline ? 'top' : 'center'}
+          value={text}
+        />
+        <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
+      </TextField>
+      <View className="flex-row justify-end gap-2">
+        {text ? (
+          <Button
+            onPress={() => onValueChange(field.key, '')}
+            testID={`painting-setting-text-clear-${field.key}`}
+            variant="ghost"
+          >
+            <Button.Label>{t('common.clear')}</Button.Label>
+          </Button>
+        ) : null}
+        <Button onPress={onDone} testID={`painting-setting-text-done-${field.key}`}>
+          <Button.Label>{t('common.done')}</Button.Label>
+        </Button>
+      </View>
+    </ScrollView>
+  );
+}
+
+function pairedCustomSize(
+  key: CanonicalParamKey,
+  fields: readonly ImageParamField[],
+  gif: ReturnType<typeof getGifParamConstraints>,
+): FieldOfType<'size'> | undefined {
+  if (key === 'size' && gif.size) return undefined;
+  return fields.find(
+    (field): field is FieldOfType<'size'> =>
+      field.spec.type === 'size' && (field.spec.pairedEnumKey ?? 'size') === key,
+  );
+}
+
+function enumOptions(spec: FieldOfType<'enum'>['spec'], customSize?: FieldOfType<'size'>) {
+  return customSize && !spec.options.includes('custom')
+    ? [...spec.options, 'custom']
+    : spec.options;
+}
+
+function settingsOptionLabel(t: TFunction, key: CanonicalParamKey, value: string): string {
+  if (value === 'custom') return t('painting.settings.option.custom');
+  if (value === 'auto') return t('painting.settings.option.auto');
+  return imageParamOptionLabel(t, key, value);
+}
+
+function readCustomSize(field: FieldOfType<'size'>, values: ImageParamDraft) {
+  const width = String(values[`${field.key}_width`] ?? '');
+  const height = String(values[`${field.key}_height`] ?? '');
+  const { minSide, maxSide } = field.spec;
+  const isSideValid = (side: string) =>
+    side.trim() !== '' && Number(side) >= minSide && Number(side) <= maxSide;
+  const isWidthValid = isSideValid(width);
+  const isHeightValid = isSideValid(height);
+  return {
+    width,
+    height,
+    isWidthValid,
+    isHeightValid,
+    formatted: isWidthValid && isHeightValid ? formatCustomSizeValue(width, height) : undefined,
+  };
+}
+
+function isTextFieldValid(
+  field: FieldOfType<'text'>,
+  value: unknown,
+  resolvedMode: ResolvedImageGenerationMode | undefined,
+): boolean {
+  return isImageParamDraftValid(
+    { [field.key]: value },
+    {
+      mode: resolvedMode?.mode ?? 'generate',
+      definition: { supports: { [field.key]: field.spec } },
+    },
+  );
+}
+
+function isFieldModified(
+  field: ImageParamField,
+  values: ImageParamDraft,
+  defaultValues: ImageParamDraft,
+): boolean {
+  if (field.spec.type === 'size') {
+    const pairedKey = field.spec.pairedEnumKey ?? 'size';
+    if (values[pairedKey] !== 'custom') return false;
+    return (
+      values[`${field.key}_width`] !== undefined || values[`${field.key}_height`] !== undefined
+    );
+  }
+  const current = values[field.key];
+  const baseline = defaultValues[field.key];
+  if (field.spec.type === 'text') return String(current ?? '') !== String(baseline ?? '');
+  return (current ?? baseline) !== baseline;
+}
+
+function hasInvalidFields(subset: readonly ImageParamField[], values: ImageParamDraft): boolean {
+  if (subset.length === 0) return false;
+  const subsetDraft: ImageParamDraft = {};
+  const supports: Partial<Record<CanonicalParamKey, ImageParamField['spec']>> = {};
+  for (const field of subset) {
+    supports[field.key] = field.spec;
+    if (field.key in values) subsetDraft[field.key] = values[field.key];
+    if (field.spec.type === 'size') {
+      const widthKey = `${field.key}_width`;
+      const heightKey = `${field.key}_height`;
+      if (widthKey in values) subsetDraft[widthKey] = values[widthKey];
+      if (heightKey in values) subsetDraft[heightKey] = values[heightKey];
+    }
+  }
+  return !isImageParamDraftValid(subsetDraft, {
+    mode: 'generate',
+    definition: { supports },
+  });
+}
 
 const styles = StyleSheet.create({
-  chipGrid: { gap: FIELD_GAP },
-  content: {
-    gap: 22,
-    paddingBottom: 24,
-    paddingHorizontal: 24,
-    paddingTop: 12,
-  },
-  page: { flex: 1 },
-  ratioDashedShape: { borderStyle: 'dashed' },
+  dashedShape: { borderStyle: 'dashed', height: 24, width: 24 },
+  editorContent: { gap: 16, padding: PAGE_INSET },
+  ratioContent: { gap: RATIO_GAP, paddingHorizontal: PAGE_INSET },
+  rootContent: { gap: 8, paddingBottom: 24, paddingTop: 12 },
   selectionContent: { paddingBottom: 24, paddingTop: 8 },
-  sizeInput: {
-    flex: 1,
-    minWidth: 0,
-    textAlign: 'center',
-  },
-  tabularText: { fontVariant: ['tabular-nums'] },
-  textMeasure: { left: 0, opacity: 0, position: 'absolute', top: 0 },
 });

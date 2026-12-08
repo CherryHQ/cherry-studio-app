@@ -8,10 +8,12 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useComposerPresentationActions } from '../context/ComposerProvider';
 
 type ComposerModelPillProps = PropsWithChildren<{
+  hideLabel?: boolean;
   /** Composed model icon; the pill falls back to the label's initial. */
   icon?: ReactNode;
   label?: string;
   onPress: () => void;
+  renderLabel?: (label: string) => ReactNode;
 }>;
 
 /**
@@ -37,9 +39,11 @@ export function ComposerModelPill(props: ComposerModelPillProps) {
 export function ComposerModelPillButton({
   children,
   disabled,
+  hideLabel,
   icon,
   label,
   onPress,
+  renderLabel,
   testID = 'composer-model-button',
 }: ComposerModelPillProps & { disabled?: boolean; testID?: string }) {
   const { t } = useTranslation();
@@ -78,9 +82,13 @@ export function ComposerModelPillButton({
       onPress={handlePress}
       testID={testID}
     >
-      <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
-        {label}
-      </Text>
+      {hideLabel ? null : renderLabel ? (
+        renderLabel(label)
+      ) : (
+        <Text className="min-w-0 shrink font-semibold text-foreground text-sm" numberOfLines={1}>
+          {label}
+        </Text>
+      )}
       {children}
     </Composer.Pill>
   );
