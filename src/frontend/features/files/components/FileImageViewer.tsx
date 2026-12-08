@@ -8,13 +8,16 @@ import {
 } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
 
 import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
+import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -25,6 +28,7 @@ import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../hooks/useFileImageEdit';
+import { resolveFileImageViewerBottomPadding } from '../utils/imageViewerLayout';
 import { readPngDimensions } from '../utils/readPngDimensions';
 import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
@@ -41,6 +45,8 @@ export function FileImageViewer({
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const { toast } = useToast();
+  const insets = useSafeAreaInsets();
+  const reportedHeaderHeight = useHeaderHeight();
   const editing = useFileImageEdit(initialFile, imageEditRequestId);
   // A pane is not a stack screen: it has no screen options to set, and sits below the status bar.
   const isInPane = usePaneChrome() !== null;
@@ -52,6 +58,15 @@ export function FileImageViewer({
   const [width, setWidth] = useState(0);
   const isDocument =
     file.entry.provenance === 'document-export' && file.entry.mediaType === 'image/png';
+  const bottomPadding = resolveFileImageViewerBottomPadding({
+    bottomInset: insets.bottom,
+    defaultHeaderRowHeight: mainHeaderRowHeight,
+    headerHeight: reportedHeaderHeight,
+    isDocument,
+    isInPane,
+    returnsToSourceChat: addToChat.returnsToSourceChat,
+    topInset: insets.top,
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dimensionsQuery = useQuery({
@@ -120,12 +135,9 @@ export function FileImageViewer({
       )}
       <FileViewerHeader file={file} items={items} />
       <View
-        className={
-          addToChat.returnsToSourceChat
-            ? 'flex-1 bg-background px-safe'
-            : 'flex-1 bg-background px-safe pb-safe'
-        }
+        className="flex-1 bg-background px-safe"
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+        style={{ paddingBottom: bottomPadding }}
       >
         <View className="flex-1">
           {!isDocument ? (
