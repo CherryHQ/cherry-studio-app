@@ -2347,11 +2347,10 @@ test('submits exactly the quoted offer and follows signed purchase routes', asyn
       },
     );
     mockPostEmpty.mockResolvedValue({ purchase: alipayPurchase });
-    await runtime.checkAlipayPurchase(alipayPurchase.purchase_id);
     await runtime.refreshAlipayPurchase(alipayPurchase.purchase_id);
     await runtime.cancelAlipayPurchase(alipayPurchase.purchase_id);
     expect(mockPostEmpty.mock.calls).toEqual(
-      ['check', 'refresh', 'cancel'].map((action) => [
+      ['refresh', 'cancel'].map((action) => [
         'account-a',
         `${alipayPath}/purchases/purchase%2Fid/${action}`,
         service.apiOrigin,
@@ -2373,12 +2372,11 @@ test('refreshes Cloud on paid purchase results and leaves successful quotes read
     mockPostEmpty.mockResolvedValue(paid);
     mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce(alipayQuote);
     await runtime.createAlipayPurchase(alipayInput);
-    await runtime.checkAlipayPurchase('purchase');
     await runtime.refreshAlipayPurchase('purchase');
     await runtime.cancelAlipayPurchase('purchase');
     await runtime.getAlipayPurchase('purchase');
     await runtime.getAlipayQuote('plus');
-    expect(refresh).toHaveBeenCalledTimes(5);
+    expect(refresh).toHaveBeenCalledTimes(4);
   } finally {
     await runtime._doStop();
   }

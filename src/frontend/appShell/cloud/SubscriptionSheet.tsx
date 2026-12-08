@@ -23,7 +23,7 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
-  checkoutPanel?: { body: ReactNode; footer?: ReactNode; showPlanTabs?: boolean };
+  checkoutPanel?: { body: ReactNode; footer?: ReactNode };
   showExternalIcon?: boolean;
   storeChannel?: CloudStoreProvider;
   isBillingLoading?: boolean;
@@ -179,7 +179,7 @@ export function SubscriptionSheet({
           </View>
         ) : null}
 
-        {(!checkout || checkout.showPlanTabs) && !isSubscribed && availablePaidPlans.length > 1 ? (
+        {!checkout && !isSubscribed && availablePaidPlans.length > 1 ? (
           <View
             accessibilityRole="tablist"
             className="flex-row gap-1 rounded-full bg-secondary p-1"

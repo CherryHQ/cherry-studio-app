@@ -367,7 +367,6 @@ export interface CloudModule {
   getAlipayQuote?(planId: string, flowId?: string): Promise<CloudAlipayQuote>;
   createAlipayPurchase?(input: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase>;
   getAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
-  checkAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   refreshAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   cancelAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   reenterSession?(): Promise<void>;

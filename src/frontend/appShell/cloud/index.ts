@@ -1,23 +1,11 @@
 export { AlipayCheckoutPanel } from './AlipayCheckoutPanel';
 export {
-  ALIPAY_POLL_MAX_DURATION_MS,
-  type AlipayCheckoutOutcome,
+  type AlipayLaunchResult,
   createAlipayCheckoutController,
   formatCnyFen,
-  getAlipayPollDelay,
   hasValidAlipayAgreements,
-  isAlipayInProgressStatus,
-  isAlipayTerminalStatus,
   readAlipayHttpError,
 } from './alipayCheckoutController';
-export {
-  type AlipayPendingPurchaseRecord,
-  type AlipayPendingPurchaseScope,
-  clearPendingAlipayPurchase,
-  readPendingAlipayPurchase,
-  resetAlipayPendingPurchaseStoreForTests,
-  writePendingAlipayPurchase,
-} from './alipayPendingPurchaseStore';
 export {
   cloudBillingMethodLabelKey,
   cloudBillingMethodSurface,

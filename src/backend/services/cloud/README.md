@@ -232,7 +232,7 @@ Live usage and both response modes require a deployed environment and an activat
 Mobile follows the [Cloud model and AMD client protocol](https://github.com/CherryInternal/cherry-studio-cloud-api/blob/4f5e6946af0015da475f63a94fe59b9b8f83dd56/docs/amd-mobile-integration.md).
 
 Android Alipay quote and purchase requests use the current Cloud session and its signed path,
-including the quote query. Check, refresh, and cancel sign an empty body and send no JSON header.
+including the quote query. Refresh and cancel sign an empty body and send no JSON header.
 Diagnostic paths omit quote queries and purchase identifiers. The runtime refreshes account,
-plans, models, and payment methods after Cloud reports a paid order. The signed-in snapshot
-publishes the validated API origin so callers can scope pending purchase IDs by origin and account.
+plans, models, and payment methods after Cloud reports a paid order, and foreground return refreshes
+account and entitlement state without persisting pending purchase IDs on the client.

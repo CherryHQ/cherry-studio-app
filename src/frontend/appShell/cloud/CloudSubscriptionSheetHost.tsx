@@ -14,8 +14,10 @@ import {
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
+import { getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
+import { type AlipayLaunchResult } from './alipayCheckoutController';
 import { AlipayCheckoutPanel, AlipayQuoteFooter } from './AlipayCheckoutPanel';
 import {
   type CloudBillingUnavailableReason,
@@ -81,15 +83,6 @@ function billingErrorKey(code: string | undefined) {
       return 'cloud.alipay.agreementsUnavailable';
     case 'ALIPAY_PLAN_NOT_PURCHASABLE':
       return 'cloud.alipay.planUnavailable';
-    case 'ALIPAY_PURCHASE_NOT_FOUND':
-      return 'cloud.alipay.orderNotFound';
-    case 'ALIPAY_PURCHASE_CHANNEL_MISMATCH':
-      return 'cloud.alipay.channelMismatch';
-    case 'ALIPAY_PURCHASE_NOT_REFRESHABLE':
-    case 'ALIPAY_PURCHASE_NOT_CANCELLABLE':
-      return 'cloud.alipay.checkStatus';
-    case 'ALIPAY_PURCHASE_CONFLICT':
-      return 'cloud.alipay.confirming';
     case 'ALIPAY_ACQUISITION_PAUSED':
     case 'ALIPAY_CHANNEL_NOT_READY':
     case 'ALIPAY_CHECKOUT_UNAVAILABLE':
@@ -174,9 +167,7 @@ export function CloudSubscriptionSheetHost() {
     hasAlipayAction &&
     !cloudState.accountIssue &&
     cloud.getAlipayQuote &&
-    cloud.createAlipayPurchase &&
-    cloud.checkAlipayPurchase &&
-    cloud.getAlipayPurchase,
+    cloud.createAlipayPurchase,
   );
   const requestedPlanId =
     selectedPlanState?.request === sheet.request ? selectedPlanState.id : sheet.request?.planId;
@@ -238,6 +229,33 @@ export function CloudSubscriptionSheetHost() {
     summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
     summary.featuredAvailablePlan ??
     summary.availablePaidPlans[0];
+  function handleAlipayResult(result: AlipayLaunchResult) {
+    switch (result.status) {
+      case 'paid':
+        toast.show({ label: t('cloud.billing.purchaseSuccess'), variant: 'success' });
+        break;
+      case 'already_active':
+        toast.show(
+          getActiveCloudEntitlements(cloud.getState()).length > 0
+            ? { label: t('cloud.billing.restoredActive'), variant: 'success' }
+            : { label: t('cloud.alipay.confirmingTimeout') },
+        );
+        break;
+      case 'quote_expired':
+        toast.show({ label: t('cloud.alipay.quoteExpired') });
+        break;
+      case 'alipay_not_installed':
+        toast.show({ label: t('cloud.alipay.appUnavailable'), variant: 'danger' });
+        break;
+      case 'failed':
+        toast.show({
+          label: t(billingErrorKey(result.code) ?? 'cloud.billing.checkoutFailed'),
+          variant: 'danger',
+        });
+        break;
+    }
+  }
+
   const activePlanId = summary.isSubscribed ? summary.activePlan?.id : selectedPlan?.id;
   const alipay = useAlipayCheckout({
     cloud,
@@ -246,6 +264,13 @@ export function CloudSubscriptionSheetHost() {
     planId: activePlanId,
     sheetOpen: sheet.open,
     canStart: canStartAlipay,
+    markReturnPending: () => {
+      pendingReturnRef.current = true;
+    },
+    clearReturnPending: () => {
+      pendingReturnRef.current = false;
+    },
+    onResult: handleAlipayResult,
   });
   const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
   const nativeStore = getNativeStoreBilling();
@@ -431,21 +456,11 @@ export function CloudSubscriptionSheetHost() {
       priceOverrideLabel: formattedStorePrice?.combinedLabel,
       storeIntervalLabel: formattedStorePrice?.intervalLabel,
     };
-    const alipayView = alipay.view;
+    const alipayView = !summary.isSubscribed ? alipay.view : undefined;
     if (alipayView) {
-      const outcome = alipayView.type === 'outcome' ? alipayView.outcome : undefined;
-      const errorKey = billingErrorKey(outcome?.code);
-      const webContinueErrorCode =
-        alipayView.type === 'outcome' ? alipayView.webContinueErrorCode : undefined;
-      const webContinueErrorKey =
-        webContinueErrorCode === 'CLOUD_SERVICE_UNAVAILABLE'
-          ? 'cloud.billing.checkoutFailed'
-          : webContinueErrorCode
-            ? (billingErrorKey(webContinueErrorCode) ?? 'cloud.billing.checkoutFailed')
-            : undefined;
       const price =
         alipayView.type === 'quote'
-          ? summary.availablePaidPlans.find((plan) => plan.id === alipayView.selection.planId)
+          ? summary.availablePaidPlans.find((item) => item.id === alipayView.selection.planId)
               ?.subscription_price
           : undefined;
       const intervalLabel = price
@@ -453,33 +468,11 @@ export function CloudSubscriptionSheetHost() {
         : undefined;
       return {
         checkoutPanel: {
-          showPlanTabs: alipayView.type === 'outcome',
           body: (
             <AlipayCheckoutPanel
-              busy={alipay.busy}
-              canConfirm={canStartAlipay && !summary.isSubscribed}
-              canContinueOnWeb={
-                primaryMethod === 'alipay_web' || secondaryMethods.includes('alipay_web')
-              }
-              errorLabel={errorKey ? t(errorKey) : undefined}
               intervalLabel={intervalLabel}
-              onContinueOnWeb={alipay.continueOnWeb}
-              onDismiss={() => {
-                if (!alipay.dismiss()) closeSubscriptionSheet();
-              }}
-              onOpenAccountCenter={() => {
-                void alipay.openAccountCenter().catch(() => {
-                  toast.show({ label: t('cloud.billing.checkoutFailed'), variant: 'danger' });
-                });
-              }}
-              onPurchaseAction={alipay.purchaseAction}
-              onRetryQuote={() => {
-                if (alipayView.type === 'outcome' && alipayView.retryQuote)
-                  alipay.begin(alipayView.retryQuote);
-              }}
-              onSignIn={cloudState.accountIssue === 'reauth_required' ? openReSignIn : undefined}
+              onDismiss={alipay.dismiss}
               view={alipayView}
-              webContinueErrorLabel={webContinueErrorKey ? t(webContinueErrorKey) : undefined}
             />
           ),
           footer:

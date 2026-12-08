@@ -389,10 +389,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return this.alipayPurchaseRequest(purchaseId);
   }
 
-  async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
-    return this.alipayPurchaseRequest(purchaseId, 'check');
-  }
-
   async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
     return this.alipayPurchaseRequest(purchaseId, 'refresh');
   }
@@ -403,7 +399,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   private alipayPurchaseRequest(
     purchaseId: string,
-    action?: 'check' | 'refresh' | 'cancel',
+    action?: 'refresh' | 'cancel',
   ): Promise<CloudAlipayPurchase> {
     const path = `${ALIPAY_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
     const logPath = `${ALIPAY_PURCHASES_PATH}/[purchase-id]`;
