@@ -155,25 +155,25 @@ test('renames from the picked file when the caller supplies no name', async () =
 test.each([
   ['image/heic', 'photo.HEIC', 700_000],
   ['image/heif', 'photo.HeIf', IMPORTED_IMAGE_MAX_BYTES],
-])(
-  'converts %s to JPEG at native resolution when it already fits',
-  async (mediaType, name, size) => {
-    const uri = `file:///picker/${name}`;
-    testState.files.set(uri, size);
-    const native = renderer([500_000]);
-    await expect(normalizeImportedImage({ mediaType, name, uri })).resolves.toEqual({
-      mediaType: 'image/jpeg',
-      name: 'photo.jpg',
-      uri: 'file:///cache/encoded-0.jpg',
-    });
-    expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, uri);
-    expect(native.contexts[0]?.resize).not.toHaveBeenCalled();
-    expect(native.outputs[0]?.saveAsync).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.85 });
-  },
-);
+])('converts %s to bounded JPEG when the source already fits', async (mediaType, name, size) => {
+  const uri = `file:///picker/${name}`;
+  testState.files.set(uri, size);
+  const native = renderer([500_000]);
+  await expect(normalizeImportedImage({ mediaType, name, uri })).resolves.toEqual({
+    mediaType: 'image/jpeg',
+    name: 'photo.jpg',
+    uri: 'file:///cache/encoded-0.jpg',
+  });
+  expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, uri, {
+    maxHeight: 2048,
+    maxWidth: 2048,
+  });
+  expect(native.contexts[0]?.resize).toHaveBeenCalledWith({ width: 2048, height: 1536 });
+  expect(native.outputs[0]?.saveAsync).toHaveBeenCalledWith({ format: 'jpeg', compress: 0.85 });
+});
 
 test.each(['heic', 'heif'])(
-  'downscales %s only after a native-resolution JPEG exceeds the limit',
+  'downscales %s further when the first bounded JPEG exceeds the limit',
   async (ext) => {
     const uri = `file:///picker/photo.${ext}`;
     testState.files.set(uri, IMPORTED_IMAGE_MAX_BYTES);
@@ -184,9 +184,12 @@ test.each(['heic', 'heif'])(
         uri: 'file:///cache/encoded-1.jpg',
       },
     );
-    expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, uri);
-    expect(native.contexts[0]?.resize).not.toHaveBeenCalled();
-    expect(native.contexts[1]?.resize).toHaveBeenCalledWith({ width: 3200, height: 2400 });
+    expect(ImageManipulator.manipulate).toHaveBeenNthCalledWith(1, uri, {
+      maxHeight: 2048,
+      maxWidth: 2048,
+    });
+    expect(native.contexts[0]?.resize).toHaveBeenCalledWith({ width: 2048, height: 1536 });
+    expect(native.contexts[1]?.resize).toHaveBeenCalledWith({ width: 1638, height: 1229 });
     expect(testState.files.has('file:///cache/encoded-0.jpg')).toBe(false);
   },
 );
@@ -268,6 +271,20 @@ describe.each(['image/heic', 'image/heif', 'application/octet-stream', 'image/*'
   },
 );
 
+test('keeps the original sequence when its compatible brand starts at byte offset 68', async () => {
+  const uri = 'file:///picker/sequence.heic';
+  const header = Buffer.from(
+    `00000048667479706865696300000000${'6d696631'.repeat(13)}68657663`,
+    'hex',
+  );
+  testState.files.set(uri, 700_000);
+  testState.headers.set(uri, Uint8Array.from(header));
+  renderer([500_000]);
+
+  await expect(normalizeImportedImage({ mediaType: 'image/heic', uri })).resolves.toBeUndefined();
+  expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+});
+
 test('keeps GIF bytes when declared as HEIC', async () => {
   testState.headers.set(SOURCE, Uint8Array.from(Buffer.from('474946383961', 'hex')));
 
@@ -332,7 +349,7 @@ test('closes the handle and logs when reading the header fails', async () => {
   await expect(
     normalizeImportedImage({ mediaType: 'image/heic', uri: SOURCE }),
   ).resolves.toBeUndefined();
-  expect(read).toHaveBeenCalledWith(64);
+  expect(read).toHaveBeenCalledWith(256);
   expect(close).toHaveBeenCalledTimes(1);
   expect(warn).toHaveBeenCalledWith(expect.any(String), error);
   expect(ImageManipulator.manipulate).not.toHaveBeenCalled();

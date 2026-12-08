@@ -152,7 +152,7 @@ function resolveSourceMediaType(
   const handle = source.open(FileMode.ReadOnly);
   let headerMediaType: string | undefined;
   try {
-    headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(64));
+    headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(256));
   } finally {
     handle.close();
   }
@@ -186,12 +186,7 @@ async function normalize(input: {
       return undefined;
     }
 
-    const uri = await encodeWithinLimit(
-      input.uri,
-      output.format,
-      IMPORTED_IMAGE_MAX_BYTES,
-      sourceSize <= IMPORTED_IMAGE_MAX_BYTES,
-    );
+    const uri = await encodeWithinLimit(input.uri, output.format, IMPORTED_IMAGE_MAX_BYTES);
     if (!uri) return undefined;
     return {
       mediaType: output.mediaType,
@@ -267,24 +262,15 @@ async function encodeWithinLimit(
   uri: string,
   format: SaveFormat,
   maxBytes: number,
-  useNativeResolution = false,
 ): Promise<string | undefined> {
-  const sourceContext = useNativeResolution
-    ? ImageManipulator.manipulate(uri)
-    : ImageManipulator.manipulate(uri, {
-        maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
-        maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
-      });
+  const sourceContext = ImageManipulator.manipulate(uri, {
+    maxHeight: IMPORTED_IMAGE_MAX_DIMENSION,
+    maxWidth: IMPORTED_IMAGE_MAX_DIMENSION,
+  });
   let sourceImage: ManipulatedSourceImage | undefined;
   try {
     sourceImage = await sourceContext.renderAsync();
-    return await encodeSourceWithinLimit(
-      sourceImage,
-      format,
-      maxBytes,
-      undefined,
-      useNativeResolution,
-    );
+    return await encodeSourceWithinLimit(sourceImage, format, maxBytes);
   } finally {
     sourceImage?.release();
     sourceContext.release();
@@ -296,7 +282,6 @@ async function encodeSourceWithinLimit(
   format: SaveFormat,
   maxBytes: number,
   cropRect?: CropRect,
-  useNativeResolution = false,
 ): Promise<string | undefined> {
   const { width, height } = sourceImage;
   if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
@@ -304,9 +289,7 @@ async function encodeSourceWithinLimit(
   }
   const targetWidth = cropRect?.width ?? width;
   const targetHeight = cropRect?.height ?? height;
-  let scale = useNativeResolution
-    ? 1
-    : Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
+  let scale = Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
     // Reuse the source pixels to avoid repeated lossy encoding.
     const context = ImageManipulator.manipulate(sourceImage);
@@ -317,7 +300,7 @@ async function encodeSourceWithinLimit(
       if (cropRect) {
         context.crop(cropRect);
       }
-      if (scale < 1 || (!cropRect && !useNativeResolution)) {
+      if (!cropRect || scale < 1) {
         context.resize({
           height: Math.max(1, Math.round(targetHeight * scale)),
           width: Math.max(1, Math.round(targetWidth * scale)),
