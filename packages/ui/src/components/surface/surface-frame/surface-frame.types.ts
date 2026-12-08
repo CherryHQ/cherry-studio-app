@@ -5,6 +5,7 @@ export type SurfaceFrameProps = {
   children?: ReactNode;
   className: string;
   cornerRadius: number;
+  fallbackOverlayClassName?: string;
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
