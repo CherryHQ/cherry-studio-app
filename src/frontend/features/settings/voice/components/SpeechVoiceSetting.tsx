@@ -1,10 +1,14 @@
+import PlayIcon from '@cherrystudio/app-icons/icons/play';
+import SquareIcon from '@cherrystudio/app-icons/icons/square';
 import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
+import { cn } from '@cherrystudio/ui/utils';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, View } from 'react-native';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
@@ -13,6 +17,7 @@ import { speechVoiceOptions } from './speechVoiceOptions';
 /** Lists installed system voices for the app language. */
 export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
   const { t, i18n } = useTranslation();
+  const backgroundColor = useThemeColor('background');
   const { toast } = useToast();
   const voice = useBackendModule('voice');
   const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
@@ -89,13 +94,50 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
         size="medium"
         title={t('settings.voice.voice')}
       >
-        <ScrollView contentContainerClassName="pt-2" showsVerticalScrollIndicator={false}>
-          <Section variant="plain">
+        <ScrollView contentContainerClassName="px-2 pt-2 pb-4" showsVerticalScrollIndicator={false}>
+          <Section contentClassName="gap-1" variant="plain">
             {options.map(({ value, label, description, language }) => {
               const isPreviewing = activeVoice === value;
               const name = description ? `${label}, ${description}` : label;
               return (
-                <View className="flex-row items-center gap-3 px-4" key={value}>
+                <View
+                  className={cn(
+                    'flex-row items-center gap-3 rounded-2xl px-3',
+                    isPreviewing && 'bg-secondary/60',
+                  )}
+                  key={value}
+                  style={{ borderCurve: 'continuous' }}
+                >
+                  <Button
+                    accessibilityLabel={t(
+                      isPreviewing
+                        ? 'settings.voice.preview.stopVoice'
+                        : 'settings.voice.preview.playVoice',
+                      { name },
+                    )}
+                    accessibilityState={{ selected: isPreviewing }}
+                    disabled={!isPreviewing && status.data !== 'ready'}
+                    haptic="light"
+                    hitSlop={6}
+                    icon={
+                      <View className="size-4 items-center justify-center">
+                        {isPreviewing ? (
+                          <SquareIcon
+                            className="text-background"
+                            fill={backgroundColor}
+                            size={11}
+                          />
+                        ) : (
+                          <PlayIcon className="translate-x-[0.5px] text-foreground" size={14} />
+                        )}
+                      </View>
+                    }
+                    onPress={() => void toggle(value, language)}
+                    shape="pill"
+                    size="sm"
+                    testID={`settings-voice-preview-${value || 'default'}`}
+                    variant={isPreviewing ? 'default' : 'tonal'}
+                  />
                   <View className="min-w-0 flex-1">
                     <Section.RadioItem
                       accessibilityLabel={name}
@@ -108,27 +150,6 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
                       }}
                       selected={selected === value}
                     />
-                  </View>
-                  <View className="max-w-[48%] shrink">
-                    <Button
-                      accessibilityLabel={t(
-                        isPreviewing
-                          ? 'settings.voice.preview.stopVoice'
-                          : 'settings.voice.preview.playVoice',
-                        { name },
-                      )}
-                      disabled={!isPreviewing && status.data !== 'ready'}
-                      onPress={() => void toggle(value, language)}
-                      size="footer"
-                      testID={`settings-voice-preview-${value || 'default'}`}
-                      variant={isPreviewing ? 'tonal' : 'text'}
-                    >
-                      {t(
-                        isPreviewing
-                          ? 'settings.voice.preview.stop'
-                          : 'settings.voice.preview.play',
-                      )}
-                    </Button>
                   </View>
                 </View>
               );
