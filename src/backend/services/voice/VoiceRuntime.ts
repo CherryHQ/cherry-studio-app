@@ -3,6 +3,7 @@ import {
   isSameSpeechSource,
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
+  isMinimaxSpeechEngine,
   VoiceError,
   type SpeakSystemLabels,
   type SpeechPhase,
@@ -247,7 +248,7 @@ export function createVoiceRuntime({
       VOICE_ENGINES.find((engine) => engine === stored) ??
       (capability === 'transcription' ? 'sensevoice' : undefined);
     if (capability === 'dictation' && !selected) return null;
-    for (const id of selected ? [selected] : VOICE_ENGINES.filter((id) => id !== 'deepseek')) {
+    for (const id of selected ? [selected] : (['system', 'sensevoice'] as const)) {
       const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
       if (status !== 'unsupported' || selected) return { id, status };
@@ -270,6 +271,11 @@ export function createVoiceRuntime({
       );
     if (!effective && capability === 'dictation')
       throw new VoiceError('not-configured', 'Select a dictation engine first.');
+    if (effective?.status === 'needs-service' && isMinimaxSpeechEngine(effective.id))
+      throw new VoiceError(
+        'provider-not-configured',
+        'Configure the selected MiniMax provider first.',
+      );
     if (effective?.status === 'needs-service')
       throw new VoiceError(
         'service-not-configured',

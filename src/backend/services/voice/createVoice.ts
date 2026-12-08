@@ -17,6 +17,7 @@ import { createDeepseekDictation, createDeepseekTranscription } from './deepseek
 import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
+import { createMinimaxSpeech } from './minimaxSpeech';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
 import { createSystemDictationEngine } from './systemDictation';
@@ -95,6 +96,8 @@ export function createVoice({
         sensevoice: bindDictation(createSenseVoiceDictationEngine(model, permissions)),
       },
       speech: {
+        minimax: createMinimaxSpeech('minimax'),
+        'minimax-global': createMinimaxSpeech('minimax-global'),
         deepseek: createDeepseekSpeech(() => preference.get('feature.voice.deepseek_voice')),
         system: createSystemSpeechEngine({
           voice: () => preference.get('feature.voice.system_voice'),

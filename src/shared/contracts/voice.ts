@@ -1,8 +1,19 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
-export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
+export const VOICE_ENGINES = [
+  'system',
+  'sensevoice',
+  'deepseek',
+  'minimax',
+  'minimax-global',
+] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
+
+export type MinimaxSpeechEngineId = 'minimax' | 'minimax-global';
+export function isMinimaxSpeechEngine(id: VoiceEngineId): id is MinimaxSpeechEngineId {
+  return id === 'minimax' || id === 'minimax-global';
+}
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
@@ -160,6 +171,7 @@ export type VoiceActivity =
 export type VoiceErrorCode =
   | 'unsupported'
   | 'not-configured'
+  | 'provider-not-configured'
   | 'service-not-configured'
   | 'recognition-not-configured'
   | 'offline-recognition-unavailable'

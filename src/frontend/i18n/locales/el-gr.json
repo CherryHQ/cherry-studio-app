@@ -2836,6 +2836,8 @@
   "settings.voice.dictation.title": "Φωνητική εισαγωγή",
   "settings.voice.dictationLanguage": "Γλώσσα αναγνώρισης",
   "settings.voice.engine.deepseek": "DeepSeek (cloud)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Ανενεργό",
   "settings.voice.engine.sensevoice": "Εκτός σύνδεσης",
   "settings.voice.engine.system": "Σύστημα",

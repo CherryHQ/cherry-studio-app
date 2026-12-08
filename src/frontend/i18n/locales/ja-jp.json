@@ -2813,6 +2813,8 @@
   "settings.voice.dictation.title": "音声入力",
   "settings.voice.dictationLanguage": "認識する言語",
   "settings.voice.engine.deepseek": "DeepSeek（クラウド）",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "オフ",
   "settings.voice.engine.sensevoice": "オフライン",
   "settings.voice.engine.system": "システム",

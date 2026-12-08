@@ -301,6 +301,18 @@ describe('engine choice', () => {
     await reading;
   });
 
+  test.each(['minimax', 'minimax-global'] as const)(
+    'requires an explicit selection before reading through %s',
+    async (engine) => {
+      const remote = speechEngine();
+      const { module } = setup({ speech: { [engine]: remote.engine } });
+      await expect(module.getEffectiveEngine('speech')).resolves.toBeNull();
+      expect(remote.engine.status).not.toHaveBeenCalled();
+      const selected = setup({ speech: { [engine]: remote.engine }, selected: { speech: engine } });
+      await expect(selected.module.getEffectiveEngine('speech')).resolves.toBe(engine);
+    },
+  );
+
   test('an unavailable system engine reports unsupported and releases the activity', async () => {
     const system = speechEngine('unsupported');
     const { module } = setup({

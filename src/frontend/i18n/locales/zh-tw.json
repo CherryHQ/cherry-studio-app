@@ -2813,6 +2813,8 @@
   "settings.voice.dictation.title": "語音輸入",
   "settings.voice.dictationLanguage": "辨識語言",
   "settings.voice.engine.deepseek": "DeepSeek（雲端）",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "關閉",
   "settings.voice.engine.sensevoice": "離線",
   "settings.voice.engine.system": "系統",
