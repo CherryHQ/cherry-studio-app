@@ -338,6 +338,12 @@ function PaintingInputControls({
                 testID="painting-input-settings-button"
               >
                 <Settings2Icon className="size-4 text-foreground" />
+                {!input.isParamDraftValid ? (
+                  <View
+                    className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive"
+                    testID="painting-input-settings-invalid"
+                  />
+                ) : null}
               </Composer.Action>
             ) : null}
             <ComposerModelPill

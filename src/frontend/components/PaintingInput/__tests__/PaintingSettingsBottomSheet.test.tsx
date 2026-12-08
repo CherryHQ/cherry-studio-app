@@ -31,7 +31,10 @@ jest.mock('@cherrystudio/ui/components', () => {
     Section: Object.assign(children, { RadioItem: node('radio-item') }),
     Slider: () => null,
     Switch: () => null,
-    TextField: Object.assign(node('text-field'), { Error: children, Label: children }),
+    TextField: Object.assign(node('text-field'), {
+      Error: node('text-field-error'),
+      Label: children,
+    }),
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
@@ -204,33 +207,115 @@ describe('PaintingSettingsBottomSheet', () => {
       },
       { size: '1536x1024' },
     );
+    const preset = 'painting-setting-ratio-size-1536x1024';
+    const custom = 'painting-setting-ratio-size-custom';
+    const row = 'painting-setting-customSize';
+    const page = 'painting-setting-custom-size-page';
+    const width = 'painting-setting-custom-size-width';
+    const height = 'painting-setting-custom-size-height';
+    const done = 'painting-setting-custom-size-done';
     expect(sheet.find('painting-setting-ratio-strip-size').props.horizontal).toBe(true);
-    expect(sheet.find('painting-setting-ratio-size-1536x1024').props.accessibilityLabel).toBe(
-      '3:2 · 1536×1024',
-    );
-    expect(sheet.has('painting-setting-customSize')).toBe(false);
+    expect(sheet.find(preset).props.accessibilityLabel).toBe('3:2 · 1536×1024');
 
-    sheet.press('painting-setting-ratio-size-custom');
-    expect(sheet.onValueChange).toHaveBeenCalledWith('size', 'custom');
-    expect(sheet.has('painting-setting-custom-size-page')).toBe(true);
-    expect(sheet.find('painting-setting-customSize').props.value).toBe('painting.settings.notSet');
-    const width = sheet.find('painting-setting-custom-size-width');
-    const height = sheet.find('painting-setting-custom-size-height');
-    expect(width.props.keyboardType).toBe('number-pad');
-    act(() => width.props.onChangeText('256'));
-    act(() => height.props.onChangeText('1024'));
-    expect(sheet.find('painting-setting-customSize').props.value).toBe(
-      'painting.settings.needsFix',
+    sheet.press(custom);
+    expect(sheet.has(page)).toBe(true);
+    expect(sheet.has(row)).toBe(false);
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
+    act(() => sheet.find('painting-settings').props.backAction.onPress());
+    expect(sheet.has(page)).toBe(false);
+    expect(sheet.find(preset).props.accessibilityState.selected).toBe(true);
+
+    sheet.press(custom);
+    expect(sheet.find(width).props.keyboardType).toBe('number-pad');
+    expect(sheet.find(width).parent?.props.invalid).toBe(false);
+    expect(sheet.find(height).parent?.props.invalid).toBe(false);
+    act(() => sheet.find(width).props.onChangeText('256'));
+    expect(sheet.find(width).parent?.props.invalid).toBe(true);
+    expect(sheet.find(done).props.disabled).toBe(true);
+    sheet.press(done);
+    expect(sheet.has(page)).toBe(true);
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
+
+    act(() => sheet.find(width).props.onChangeText(' 1536 '));
+    act(() => sheet.find(height).props.onChangeText('1024'));
+    expect(sheet.find(done).props.disabled).toBe(false);
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
+    sheet.press(done);
+    expect(sheet.onValueChange.mock.calls).toEqual([
+      ['size', 'custom'],
+      ['customSize_width', '1536'],
+      ['customSize_height', '1024'],
+    ]);
+    expect(sheet.has(page)).toBe(false);
+    expect(sheet.find(row).props.value).toBe('1536 × 1024 px');
+
+    sheet.press(preset);
+    expect(sheet.has(row)).toBe(false);
+    sheet.press(custom);
+    expect(sheet.onValueChange).toHaveBeenLastCalledWith('size', 'custom');
+    expect(sheet.has(page)).toBe(false);
+    sheet.press(row);
+    expect(sheet.find(width).props.value).toBe('1536');
+  });
+
+  it('discards unconfirmed dimensions when reopening the editor during its back animation', () => {
+    const sheet = renderSheet({ customSize: { maxSide: 2048, minSide: 512, type: 'size' } });
+    const row = 'painting-setting-customSize';
+    const width = 'painting-setting-custom-size-width';
+    sheet.measureBody(360);
+    sheet.press(row);
+    act(() => sheet.find(width).props.onChangeText('1024'));
+    act(() => sheet.find('painting-settings').props.backAction.onPress());
+    const finishPop = mockOnAnimationFinished;
+    sheet.press(row);
+    act(() => finishPop?.(true));
+
+    expect(sheet.find(width).props.value).toBe('');
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('commits custom dimensions together with the resolution enum selection', () => {
+    const sheet = renderSheet(
+      {
+        imageResolution: { type: 'enum', options: ['1K', '2K'] },
+        customSize: { type: 'size', minSide: 512, maxSide: 2048, pairedEnumKey: 'imageResolution' },
+      },
+      { imageResolution: '2K' },
     );
-    act(() => width.props.onChangeText('1536'));
+    const row = 'painting-setting-imageResolution';
+    const custom = 'painting-setting-option-imageResolution-custom';
+    const page = 'painting-setting-custom-size-page';
+
+    sheet.press(row);
+    expect(sheet.find('painting-setting-option-imageResolution-2K').props.selected).toBe(true);
+    sheet.press(custom);
+    expect(sheet.has(page)).toBe(true);
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
+    act(() => sheet.find('painting-settings').props.backAction.onPress());
+    expect(sheet.has(page)).toBe(false);
+    expect(sheet.find(row).props.value).toBe('2K');
+
+    sheet.press(row);
+    sheet.press(custom);
+    act(() => sheet.find('painting-setting-custom-size-width').props.onChangeText('1024'));
+    act(() => sheet.find('painting-setting-custom-size-height').props.onChangeText('768'));
+    expect(sheet.onValueChange).not.toHaveBeenCalled();
     sheet.press('painting-setting-custom-size-done');
-    expect(sheet.has('painting-setting-custom-size-page')).toBe(false);
-    expect(sheet.find('painting-setting-customSize').props.value).toBe('1536 × 1024 px');
+    expect(sheet.onValueChange.mock.calls).toEqual([
+      ['imageResolution', 'custom'],
+      ['customSize_width', '1024'],
+      ['customSize_height', '768'],
+    ]);
+    expect(sheet.has(page)).toBe(false);
+    expect(sheet.find('painting-setting-customSize').props.value).toBe('1024 × 768 px');
 
-    sheet.press('painting-setting-ratio-size-custom');
-    expect(sheet.has('painting-setting-custom-size-page')).toBe(false);
-    sheet.press('painting-setting-customSize');
-    expect(sheet.find('painting-setting-custom-size-width').props.value).toBe('1536');
+    sheet.press(row);
+    sheet.press('painting-setting-option-imageResolution-1K');
+    sheet.press(row);
+    sheet.press(custom);
+    expect(sheet.onValueChange).toHaveBeenLastCalledWith('imageResolution', 'custom');
+    expect(sheet.has(page)).toBe(false);
+    expect(sheet.has('painting-setting-options-imageResolution')).toBe(false);
   });
 
   it('links both GIF restrictions to the format selector and restores other options after switching', () => {
@@ -298,6 +383,27 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(sheet.find(row).props.value).toBe('painting.settings.optional');
   });
 
+  it.each(['1.5', 'abc'])('marks seed %s invalid and accepts whitespace as optional', (seed) => {
+    const sheet = renderSheet({ seed: { type: 'text' } }, { seed });
+    const row = 'painting-setting-seed';
+    const input = 'painting-setting-text-input-seed';
+    expect(sheet.find(row).props.invalid).toBe(true);
+
+    sheet.press(row);
+    const field = sheet.find(input).parent;
+    expect(field?.props.invalid).toBe(true);
+    expect(field?.findByType('text-field-error' as never).props.children).toBe(
+      'painting.settings.needsFix',
+    );
+    act(() => sheet.find(input).props.onChangeText('   '));
+    expect(sheet.find(input).parent?.props.invalid).toBe(false);
+    sheet.press('painting-setting-text-done-seed');
+    expect(sheet.find(row).props).toMatchObject({
+      invalid: false,
+      value: 'painting.settings.optional',
+    });
+  });
+
   it('shows when advanced parameters changed and preserves open state through a subpage round trip', () => {
     const sheet = renderSheet({ quality, personGeneration }, { personGeneration: 'ALLOW_ALL' });
     const toggle = 'painting-settings-advanced-toggle';
@@ -324,13 +430,23 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(sheet.hasText('painting.settings.needsFix')).toBe(false);
   });
 
-  it('shows reset only when values differ from defaults', () => {
+  it('shows reset when valid values differ from defaults', () => {
     const onReset = jest.fn();
     const pristine = renderSheet({ quality }, { quality: 'standard' }, onReset);
     expect(pristine.has('painting-settings-reset')).toBe(false);
 
     const dirty = renderSheet({ quality }, { quality: 'hd' }, onReset);
     dirty.press('painting-settings-reset');
+    expect(onReset).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers reset for an unknown draft key even when visible fields are unmodified', () => {
+    const onReset = jest.fn();
+    const sheet = renderSheet({ quality }, { staleKey: 'bad' }, onReset);
+    expect(sheet.find('painting-setting-quality').props.value).toBe(
+      'painting.settings.option.standard',
+    );
+    sheet.press('painting-settings-reset');
     expect(onReset).toHaveBeenCalledTimes(1);
   });
 

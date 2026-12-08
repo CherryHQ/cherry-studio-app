@@ -84,7 +84,7 @@ type PaintingSettingsBottomSheetProps = {
 
 type Subpage =
   | { kind: 'enum'; key: CanonicalParamKey }
-  | { kind: 'customSize'; key: CanonicalParamKey }
+  | { kind: 'customSize'; key: CanonicalParamKey; pairedKey: string }
   | { kind: 'text'; key: CanonicalParamKey };
 
 type FieldOfType<T extends ImageParamField['spec']['type']> = ImageParamField & {
@@ -106,7 +106,9 @@ export function PaintingSettingsBottomSheet({
   values,
 }: PaintingSettingsBottomSheetProps) {
   const { t } = useTranslation();
-  const [stack, setStack] = useState<{ page: Subpage; exiting: boolean } | null>(null);
+  const [stack, setStack] = useState<{ page: Subpage; exiting: boolean; entryId: number } | null>(
+    null,
+  );
   const [droppedCount, setDroppedCount] = useState(0);
   const fields = getImageParamFields(resolvedMode, values);
   const page = stack?.page;
@@ -141,18 +143,22 @@ export function PaintingSettingsBottomSheet({
   }));
 
   const push = (nextPage: Subpage) => {
-    setStack({ page: nextPage, exiting: false });
+    setStack((current) => ({
+      page: nextPage,
+      exiting: false,
+      entryId: (current?.entryId ?? 0) + 1,
+    }));
     progress.set(width > 0 ? withTiming(1, timing) : 1);
   };
   const pop = () => {
-    if (!activeSubpage) return;
-    if (activeSubpage.kind !== 'enum') Keyboard.dismiss();
+    if (!activeStack || activeStack.exiting) return;
+    if (activeStack.page.kind !== 'enum') Keyboard.dismiss();
     if (reduced || width === 0) {
       setStack(null);
       progress.set(width > 0 ? withTiming(0, timing) : 0);
       return;
     }
-    const exiting = { page: activeSubpage, exiting: true };
+    const exiting = { ...activeStack, exiting: true };
     const finish = () => setStack((current) => (current === exiting ? null : current));
     setStack(exiting);
     progress.set(
@@ -199,7 +205,7 @@ export function PaintingSettingsBottomSheet({
             values={values}
           />
         </Animated.View>
-        {page && field ? (
+        {stack && page && field ? (
           <Animated.View
             accessibilityElementsHidden={activeSubpage === null}
             className="absolute inset-0 bg-background dark:bg-popover"
@@ -211,18 +217,21 @@ export function PaintingSettingsBottomSheet({
             <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
             {page.kind === 'enum' && field.spec.type === 'enum' ? (
               <EnumSelectionPage
+                customSize={pairedCustomSize(field.key, fields, gif)}
                 field={{ key: field.key, spec: field.spec }}
                 onDone={pop}
+                onPush={push}
                 onValueChange={onValueChange}
-                options={enumOptions(field.spec, pairedCustomSize(field.key, fields, gif))}
                 values={values}
               />
             ) : null}
             {page.kind === 'customSize' && field.spec.type === 'size' ? (
               <CustomSizeSubpage
                 field={{ key: field.key, spec: field.spec }}
+                key={stack.entryId}
                 onDone={pop}
                 onValueChange={onValueChange}
+                pairedKey={page.pairedKey}
                 values={values}
               />
             ) : null}
@@ -231,6 +240,7 @@ export function PaintingSettingsBottomSheet({
                 field={{ key: field.key, spec: field.spec }}
                 onDone={pop}
                 onValueChange={onValueChange}
+                resolvedMode={resolvedMode}
                 values={values}
               />
             ) : null}
@@ -263,6 +273,7 @@ function PaintingSettingsRootPage({
   );
   const defaultValues = reconcileImageParamDraft({}, resolvedMode);
   const hasModifiedValues = fields.some((field) => isFieldModified(field, values, defaultValues));
+  const hasInvalidDraft = !isImageParamDraftValid(values, resolvedMode);
   const modifiedAdvancedCount = advancedFields.filter((field) =>
     isFieldModified(field, values, defaultValues),
   ).length;
@@ -295,6 +306,7 @@ function PaintingSettingsRootPage({
         key={field.key}
         onPush={onPush}
         onValueChange={onValueChange}
+        resolvedMode={resolvedMode}
         values={values}
       />
     );
@@ -346,7 +358,7 @@ function PaintingSettingsRootPage({
           </DisclosureContent>
         </View>
       ) : null}
-      {onReset && hasModifiedValues ? (
+      {onReset && (hasModifiedValues || hasInvalidDraft) ? (
         <View className="items-center pt-1">
           <Button
             icon={<RotateCcwIcon />}
@@ -370,13 +382,15 @@ function PaintingSettingField({
   isVisualDimension,
   onPush,
   onValueChange,
+  resolvedMode,
   values,
-}: RootFieldActions & {
-  customSize?: FieldOfType<'size'>;
-  field: ImageParamField;
-  gifHint?: 'size' | 'background';
-  isVisualDimension: boolean;
-}) {
+}: RootFieldActions &
+  Pick<PaintingSettingsBottomSheetProps, 'resolvedMode'> & {
+    customSize?: FieldOfType<'size'>;
+    field: ImageParamField;
+    gifHint?: 'size' | 'background';
+    isVisualDimension: boolean;
+  }) {
   const { t } = useTranslation();
   const { key, spec } = field;
   const label = imageParamLabel(t, key);
@@ -418,14 +432,15 @@ function PaintingSettingField({
               fieldKey={key}
               label={label}
               onSelect={(option) => {
-                onValueChange(key, option);
                 if (
                   option === 'custom' &&
                   customSize &&
                   !readCustomSize(customSize, values).formatted
                 ) {
-                  onPush({ kind: 'customSize', key: customSize.key });
+                  onPush({ kind: 'customSize', key: customSize.key, pairedKey: key });
+                  return;
                 }
+                onValueChange(key, option);
               }}
               options={options}
               selected={current}
@@ -485,14 +500,16 @@ function PaintingSettingField({
         </View>
       );
     }
-    case 'text':
+    case 'text': {
+      const textInvalid = !isTextFieldValid({ key, spec }, value, resolvedMode);
       return (
         <NavigationRow
+          invalid={textInvalid}
           label={label}
           onPress={() => onPush({ kind: 'text', key })}
           testID={testID}
           value={
-            String(value ?? '') === ''
+            String(value ?? '').trim() === ''
               ? t('painting.settings.optional')
               : isShortInlineTextKey(key)
                 ? String(value)
@@ -500,6 +517,7 @@ function PaintingSettingField({
           }
         />
       );
+    }
     case 'size':
       return <CustomSizeRow field={{ key, spec }} onPush={onPush} values={values} />;
   }
@@ -799,15 +817,25 @@ function ratioShapeSize(
 }
 
 function EnumSelectionPage({
+  customSize,
   field,
   onDone,
+  onPush,
   onValueChange,
-  options,
   values,
-}: FieldActions & { field: FieldOfType<'enum'>; onDone: () => void; options: readonly string[] }) {
+}: RootFieldActions & {
+  customSize?: FieldOfType<'size'>;
+  field: FieldOfType<'enum'>;
+  onDone: () => void;
+}) {
   const { t } = useTranslation();
   const current = values[field.key] ?? field.spec.default;
+  const options = enumOptions(field.spec, customSize);
   const select = (value: string | undefined) => {
+    if (value === 'custom' && customSize && !readCustomSize(customSize, values).formatted) {
+      onPush({ kind: 'customSize', key: customSize.key, pairedKey: field.key });
+      return;
+    }
     onValueChange(field.key, value);
     onDone();
   };
@@ -855,7 +883,13 @@ function CustomSizeRow({
     <NavigationRow
       invalid={!formatted}
       label={imageParamLabel(t, field.key)}
-      onPress={() => onPush({ kind: 'customSize', key: field.key })}
+      onPress={() =>
+        onPush({
+          kind: 'customSize',
+          key: field.key,
+          pairedKey: field.spec.pairedEnumKey ?? 'size',
+        })
+      }
       testID={`painting-setting-${field.key}`}
       value={formatted ?? fallback}
     />
@@ -866,33 +900,52 @@ function CustomSizeSubpage({
   field,
   onDone,
   onValueChange,
+  pairedKey,
   values,
-}: FieldActions & { field: FieldOfType<'size'>; onDone: () => void }) {
+}: FieldActions & {
+  field: FieldOfType<'size'>;
+  onDone: () => void;
+  pairedKey?: string;
+}) {
   const { t } = useTranslation();
-  const { width, height, isWidthValid, isHeightValid } = readCustomSize(field, values);
+  const widthKey = `${field.key}_width`;
+  const heightKey = `${field.key}_height`;
+  const [width, setWidth] = useState(() => String(values[widthKey] ?? ''));
+  const [height, setHeight] = useState(() => String(values[heightKey] ?? ''));
+  const { formatted, isWidthValid, isHeightValid } = readCustomSize(field, {
+    [widthKey]: width,
+    [heightKey]: height,
+  });
+  const commit = () => {
+    if (!formatted) return;
+    onValueChange(pairedKey ?? field.spec.pairedEnumKey ?? 'size', 'custom');
+    onValueChange(widthKey, width.trim());
+    onValueChange(heightKey, height.trim());
+    onDone();
+  };
   return (
     <ScrollView
       contentContainerStyle={styles.editorContent}
       keyboardShouldPersistTaps="handled"
       testID="painting-setting-custom-size-page"
     >
-      <TextField invalid={!isWidthValid}>
+      <TextField invalid={width.trim() !== '' && !isWidthValid}>
         <TextField.Label>{t('painting.settings.width')}</TextField.Label>
         <Input
           accessibilityLabel={t('painting.settings.width')}
           keyboardType="number-pad"
-          onChangeText={(nextValue) => onValueChange(`${field.key}_width`, nextValue)}
+          onChangeText={setWidth}
           testID="painting-setting-custom-size-width"
           value={width}
         />
         <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
       </TextField>
-      <TextField invalid={!isHeightValid}>
+      <TextField invalid={height.trim() !== '' && !isHeightValid}>
         <TextField.Label>{t('painting.settings.height')}</TextField.Label>
         <Input
           accessibilityLabel={t('painting.settings.height')}
           keyboardType="number-pad"
-          onChangeText={(nextValue) => onValueChange(`${field.key}_height`, nextValue)}
+          onChangeText={setHeight}
           testID="painting-setting-custom-size-height"
           value={height}
         />
@@ -901,7 +954,7 @@ function CustomSizeSubpage({
       <Text className="text-muted-foreground text-sm">
         {t('painting.settings.sizeRange', { max: field.spec.maxSide, min: field.spec.minSide })}
       </Text>
-      <Button onPress={onDone} testID="painting-setting-custom-size-done">
+      <Button disabled={!formatted} onPress={commit} testID="painting-setting-custom-size-done">
         <Button.Label>{t('common.done')}</Button.Label>
       </Button>
     </ScrollView>
@@ -912,11 +965,18 @@ function TextEditSubpage({
   field,
   onDone,
   onValueChange,
+  resolvedMode,
   values,
-}: FieldActions & { field: FieldOfType<'text'>; onDone: () => void }) {
+}: FieldActions &
+  Pick<PaintingSettingsBottomSheetProps, 'resolvedMode'> & {
+    field: FieldOfType<'text'>;
+    onDone: () => void;
+  }) {
   const { t } = useTranslation();
   const label = imageParamLabel(t, field.key);
-  const value = String(values[field.key] ?? '');
+  const value = values[field.key];
+  const text = String(value ?? '');
+  const invalid = !isTextFieldValid(field, value, resolvedMode);
   const multiline = field.spec.multiline;
   return (
     <ScrollView
@@ -924,7 +984,7 @@ function TextEditSubpage({
       keyboardShouldPersistTaps="handled"
       testID={`painting-setting-text-page-${field.key}`}
     >
-      <TextField>
+      <TextField invalid={invalid}>
         <TextField.Label>{label}</TextField.Label>
         <Input
           accessibilityLabel={label}
@@ -936,11 +996,12 @@ function TextEditSubpage({
           placeholder={t('painting.settings.optional')}
           testID={`painting-setting-text-input-${field.key}`}
           textAlignVertical={multiline ? 'top' : 'center'}
-          value={value}
+          value={text}
         />
+        <TextField.Error>{t('painting.settings.needsFix')}</TextField.Error>
       </TextField>
       <View className="flex-row justify-end gap-2">
-        {value ? (
+        {text ? (
           <Button
             onPress={() => onValueChange(field.key, '')}
             testID={`painting-setting-text-clear-${field.key}`}
@@ -996,6 +1057,20 @@ function readCustomSize(field: FieldOfType<'size'>, values: ImageParamDraft) {
     isHeightValid,
     formatted: isWidthValid && isHeightValid ? formatCustomSizeValue(width, height) : undefined,
   };
+}
+
+function isTextFieldValid(
+  field: FieldOfType<'text'>,
+  value: unknown,
+  resolvedMode: ResolvedImageGenerationMode | undefined,
+): boolean {
+  return isImageParamDraftValid(
+    { [field.key]: value },
+    {
+      mode: resolvedMode?.mode ?? 'generate',
+      definition: { supports: { [field.key]: field.spec } },
+    },
+  );
 }
 
 function isFieldModified(

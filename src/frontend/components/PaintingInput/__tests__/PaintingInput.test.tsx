@@ -475,6 +475,31 @@ describe('capability-aware painting input', () => {
     expect(mockSurfaceProps.canSend).toBe(true);
   });
 
+  it('marks chat settings while the image count is out of range', () => {
+    mockModel = {
+      ...mockModel,
+      imageGeneration: {
+        modes: { edit: { supports: { numImages: { type: 'range', min: 1, max: 4 } } } },
+      },
+    };
+    update();
+    const key = JSON.stringify([mockModel.id, 'edit']);
+    const hasInvalidDot = () =>
+      renderer.root
+        .findByProps({ testID: 'painting-input-settings-button' })
+        .findAllByProps({ testID: 'painting-input-settings-invalid' }).length > 0;
+
+    act(() =>
+      mockSession.setParameterDraft(key, { modelId: mockModel.id, values: { numImages: 20 } }),
+    );
+    expect(hasInvalidDot()).toBe(true);
+
+    act(() =>
+      mockSession.setParameterDraft(key, { modelId: mockModel.id, values: { numImages: 4 } }),
+    );
+    expect(hasInvalidDot()).toBe(false);
+  });
+
   it('preserves synchronous settings updates and submits the complete custom size', async () => {
     mockModel = {
       ...mockModel,
