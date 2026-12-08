@@ -42,11 +42,12 @@ function jobSnapshot(overrides: Partial<JobSnapshot>): JobSnapshot {
 let activeJobs: JobSnapshot[] = [];
 let interruptedJobs: JobSnapshot[] = [];
 
+const getJobs = jest.fn(async (path: string, options?: { query?: { status?: string } }) =>
+  path === '/jobs' && !options?.query?.status?.includes('running') ? interruptedJobs : activeJobs,
+);
 const dataApi = {
   delete: jest.fn(),
-  get: jest.fn(async (path: string, options?: { query?: { status?: string } }) =>
-    path === '/jobs' && !options?.query?.status?.includes('running') ? interruptedJobs : activeJobs,
-  ),
+  get: getJobs,
   patch: jest.fn(),
   post: jest.fn(),
   put: jest.fn(),
@@ -160,6 +161,77 @@ describe('usePaintingJobs', () => {
 
     // Nothing else invalidates the board list while the user sits on the gallery.
     expect(refreshesBoardGallery(invalidate)).toBe(true);
+  });
+
+  it('shares one poll and one transition detector across concurrent observers', async () => {
+    jest.useFakeTimers();
+    const intervals = jest.spyOn(globalThis, 'setInterval');
+    const clearPoll = jest.spyOn(globalThis, 'clearInterval');
+    const activeRequests = () =>
+      getJobs.mock.calls.filter(([, options]) => options?.query?.status?.includes('running'))
+        .length;
+    const render = async (first: boolean, second: boolean) => {
+      await act(async () => {
+        const tree = (
+          <QueryClientProvider client={queryClient}>
+            <DataApiProvider dataApi={dataApi}>
+              {first ? <Probe key="first" /> : null}
+              {second ? <Probe key="second" /> : null}
+            </DataApiProvider>
+          </QueryClientProvider>
+        );
+        if (renderer) renderer.update(tree);
+        else renderer = create(tree);
+      });
+    };
+    try {
+      activeJobs = [jobSnapshot({ id: 'job-a', input: { paintingId: 'painting-1' } })];
+      const invalidate = jest.spyOn(queryClient, 'invalidateQueries');
+      await render(true, false);
+      await act(async () => jest.advanceTimersByTimeAsync(1));
+      const initialResult = api;
+      await render(true, true);
+      expect(activeRequests()).toBe(1);
+      expect(intervals.mock.calls.filter(([, delay]) => delay === 1000)).toHaveLength(1);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+
+      // The coordinator survives the first observer and keeps polling unchanged data.
+      await render(false, true);
+      const secondResult = api;
+      expect(secondResult).toEqual(initialResult);
+      await act(async () => jest.advanceTimersByTimeAsync(1000));
+      expect(activeRequests()).toBe(2);
+      expect(api).toBe(secondResult);
+      expect(invalidate).toHaveBeenCalledTimes(1);
+
+      activeJobs = [];
+      await act(async () => jest.advanceTimersByTimeAsync(1000));
+      expect(activeRequests()).toBe(3);
+      expect(invalidate).toHaveBeenCalledTimes(3);
+      expect(invalidate).toHaveBeenLastCalledWith({
+        exact: true,
+        queryKey: ['/jobs', { limit: 100, status: 'failed,cancelled', type: 'painting.generate' }],
+      });
+
+      const queryKey = ['/jobs', { status: 'pending,running,delayed', type: 'painting.generate' }];
+      await act(async () => queryClient.setQueryData(queryKey, [jobSnapshot({ id: 'job-b' })]));
+      expect(invalidate).toHaveBeenCalledTimes(4);
+      const poll = intervals.mock.results.at(-1)?.value;
+
+      await render(false, false);
+      expect(clearPoll).toHaveBeenCalledWith(poll);
+      await act(async () => queryClient.setQueryData(queryKey, []));
+      await act(async () => jest.advanceTimersByTimeAsync(2000));
+      expect(activeRequests()).toBe(3);
+      expect(invalidate).toHaveBeenCalledTimes(4);
+    } finally {
+      intervals.mockRestore();
+      clearPoll.mockRestore();
+      // Unmount while fake timers are still installed so cleanup clears the same clock.
+      await act(async () => renderer?.unmount());
+      renderer = undefined;
+      jest.useRealTimers();
+    }
   });
 
   it('does not refresh the gallery while the same generation keeps running', async () => {

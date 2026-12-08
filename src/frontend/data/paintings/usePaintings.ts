@@ -81,8 +81,6 @@ export function useStartPaintingGeneration() {
 
 export function useDeletePaintings() {
   const queryClient = useQueryClient();
-  const paintingsBackend = useBackendModule('paintings');
-  const { activeByPaintingId } = usePaintingJobs();
   const mutation = useMutation('DELETE', '/paintings', {
     refresh: ['/painting-boards', '/painting-boards/*'],
   });
@@ -95,14 +93,6 @@ export function useDeletePaintings() {
         return;
       }
 
-      // Stop first: a generation that lands after its receipt is gone fails on
-      // the write and burns the provider call for images nobody can reach.
-      await Promise.all(
-        uniqueIds.flatMap((id) => {
-          const job = activeByPaintingId.get(id);
-          return job ? [paintingsBackend.cancelGeneration(job.id)] : [];
-        }),
-      );
       await deletePaintings({ query: { ids: uniqueIds } });
       for (const id of uniqueIds) {
         // Drop rather than invalidate: refetching a deleted painting would throw.
@@ -110,7 +100,7 @@ export function useDeletePaintings() {
         queryClient.removeQueries({ queryKey: queryKeys.paintings.resolvedFiles(id) });
       }
     },
-    [activeByPaintingId, deletePaintings, paintingsBackend, queryClient],
+    [deletePaintings, queryClient],
   );
 }
 
@@ -130,18 +120,22 @@ export function usePaintingOutputs(paintings: readonly Painting[]) {
     [paintings, paintingsBackend],
   );
   const combine = useCallback(
-    (results: readonly { data?: { outputs: ResolvedFile[] }; isLoading: boolean }[]) => {
-      const byPaintingId = new Map<string, readonly ResolvedFile[]>();
-      paintings.forEach((painting, index) => {
-        const outputs = results[index]?.data?.outputs;
-        if (outputs) byPaintingId.set(painting.id, outputs);
-      });
-      return { byPaintingId, isLoading: results.some((result) => result.isLoading) };
-    },
-    [paintings],
+    (results: readonly { data?: { outputs: ResolvedFile[] }; isLoading: boolean }[]) => ({
+      outputsList: results.map((result) => result.data?.outputs),
+      isLoading: results.some((result) => result.isLoading),
+    }),
+    [],
   );
-
-  return useQueries({ combine, queries });
+  const { isLoading, outputsList } = useQueries({ combine, queries });
+  const byPaintingId = useMemo(() => {
+    const outputs = new Map<string, readonly ResolvedFile[]>();
+    paintings.forEach((painting, index) => {
+      const files = outputsList[index];
+      if (files) outputs.set(painting.id, files);
+    });
+    return outputs;
+  }, [outputsList, paintings]);
+  return { byPaintingId, isLoading };
 }
 
 export function resolvedPaintingFilesQueryOptions(

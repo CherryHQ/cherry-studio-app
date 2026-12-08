@@ -8,7 +8,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
-import { ComposerDock, ComposerSessionProvider } from '@/frontend/components/Composer';
+import {
+  ComposerDock,
+  ComposerSessionProvider,
+  useComposerPresentationState,
+} from '@/frontend/components/Composer';
 import {
   PaintingInputProvider,
   type PaintingInputSubmission,
@@ -52,6 +56,15 @@ function DrawingsScreenBody() {
   const { isEditing, selectedIds } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
+  const { isEditing: isComposerEditing } = useComposerPresentationState();
+  const measureDock = useCallback(
+    (height: number) => {
+      if (isExpanded || isComposerEditing) return;
+      const next = Math.ceil(height);
+      setDockHeight((current) => (current === next ? current : next));
+    },
+    [isComposerEditing, isExpanded],
+  );
   useHideFloatingDock(isExpanded || isEditing);
   useFocusedBackPress(exitEditing, isEditing);
   const handleGenerate = useCallback(
@@ -79,7 +92,7 @@ function DrawingsScreenBody() {
           className="absolute inset-0"
           style={{ opacity: isEditing ? 0 : 1 }}
         >
-          <ComposerDock layoutMode="expandable" onHeightChange={setDockHeight}>
+          <ComposerDock layoutMode="expandable" onHeightChange={measureDock}>
             <View className={isExpanded ? 'w-full' : 'mx-auto w-full max-w-[720px]'}>
               <PaintingWorkspaceInput
                 onCancel={noop}

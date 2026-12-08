@@ -160,6 +160,32 @@ describe('painting annotation draft', () => {
     expect(editing.annotations).toEqual([{ id: 1, text: 'Add a hat', x: 0.2, y: 0.2 }]);
   });
 
+  it('restores the general draft after the focus transition commits', () => {
+    act(() => editing.addAnnotation(0.2, 0.2));
+    act(() => actions.setDraft('Add a hat'));
+    const errors = jest.spyOn(console, 'error');
+    try {
+      render('image-b');
+      expect(composer.draft).toBe('Keep the composition');
+      expect(editing.selectedId).toBeNull();
+      expect(errors.mock.calls.map(([message]) => String(message).toLowerCase())).not.toEqual(
+        expect.arrayContaining([expect.stringContaining('while rendering')]),
+      );
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  it('preserves a selected note when another note is removed', () => {
+    act(() => editing.addAnnotation(0.2, 0.2));
+    act(() => editing.addAnnotation(0.8, 0.8));
+    act(() => actions.setDraft('Add a cloud'));
+    act(() => editing.removeAnnotation(1));
+    act(() => editing.selectAnnotation(null));
+    act(() => editing.selectAnnotation(2));
+    expect(composer.draft).toBe('Add a cloud');
+  });
+
   it('removes a note and returns the field to the whole-image request when it was selected', () => {
     act(() => editing.addAnnotation(0.2, 0.2));
     act(() => editing.addAnnotation(0.8, 0.8));
@@ -194,6 +220,29 @@ describe('painting annotation draft', () => {
     expect(editing.isSubmitting).toBe(false);
     expect(composer.draft).toBe('Make the cup blue');
     expect(editing.selectedId).toBe(1);
+  });
+
+  it('saves a rejected note to its original image if focus changes during submission', async () => {
+    act(() => editing.addAnnotation(0.3, 0.4));
+    act(() => actions.setDraft('Make the cup blue'));
+    const pending = deferred<unknown>();
+    mockGenerate.mockReturnValueOnce(pending.promise);
+    let sending!: Promise<void>;
+    act(() => {
+      sending = mockSend();
+    });
+
+    render('image-b');
+    expect(editing.selectedId).toBeNull();
+
+    await act(async () => {
+      pending.reject(new Error('request rejected'));
+      await sending;
+    });
+    expect(composer.draft).toBe('Keep the composition');
+    render('image-a');
+    act(() => editing.selectAnnotation(1));
+    expect(composer.draft).toBe('Make the cup blue');
   });
 
   it('consumes the image notes once the request is accepted', async () => {

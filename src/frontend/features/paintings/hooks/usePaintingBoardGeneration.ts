@@ -4,8 +4,7 @@ import { useCallback, useState } from 'react';
 
 import { type PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { paintingGenerationInput } from '@/frontend/components/PaintingInput/paintingGenerationInput';
-import { queryKeys, useBackendModule } from '@/frontend/data';
-import { usePaintingJobs } from '@/frontend/data/paintings/usePaintingJobs';
+import { queryKeys } from '@/frontend/data';
 import {
   useDeletePaintings,
   useStartPaintingGeneration,
@@ -80,19 +79,9 @@ export function retryablePaintingInput(
  */
 export function usePaintingBoardGeneration(initialBoardId: string | undefined) {
   const [boardId, setBoardId] = useState(initialBoardId);
-  const paintings = useBackendModule('paintings');
   const queryClient = useQueryClient();
   const startGeneration = useStartPaintingGeneration();
   const deletePaintings = useDeletePaintings();
-  const { activeByPaintingId } = usePaintingJobs();
-
-  const refresh = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all() });
-    void queryClient.invalidateQueries({
-      predicate: (query) => queryKeys.paintings.isBoardQuery(query.queryKey),
-    });
-  }, [queryClient]);
-
   const generate = useCallback(
     async (
       input: PaintingInputSubmission,
@@ -110,14 +99,12 @@ export function usePaintingBoardGeneration(initialBoardId: string | undefined) {
   /** Stopping discards the receipt: a generation nobody waited for leaves no node behind. */
   const cancel = useCallback(
     async (paintingId: string, isLastPainting: boolean) => {
-      const job = activeByPaintingId.get(paintingId);
-      if (job) await paintings.cancelGeneration(job.id);
       await deletePaintings([paintingId]);
       // Removing the final receipt also deletes its board. The next send must create a new one.
       if (isLastPainting) setBoardId(undefined);
-      refresh();
+      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all() });
     },
-    [activeByPaintingId, deletePaintings, paintings, refresh],
+    [deletePaintings, queryClient],
   );
 
   /** Sends a stopped generation again in place, so its node keeps its position. */

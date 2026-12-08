@@ -111,9 +111,13 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
   useComposerActions: () => ({
     clearAttachments: jest.fn(),
+    getState: () => ({ isSubmitting: false, ...mockComposerState }),
     removeAttachment: jest.fn(),
     replaceAttachment: mockReplaceComposerAttachment,
   }),
+  useComposerAttachments: () => mockComposerState.attachments,
+  useComposerDraftSelector: (select: (draft: string) => unknown) => select(mockComposerState.draft),
+  useComposerIsSubmitting: () => mockComposerState.isSubmitting ?? false,
   useComposerMeta: () => ({ inputRef: { current: null } }),
   useComposerPresentationActions: () => ({ runInputReplacement: (open: () => void) => open() }),
   useComposerPresentationState: () => ({ isEditing: false }),
@@ -373,6 +377,24 @@ describe('capability-aware painting input', () => {
     update({ status: 'generating' });
     update();
     expect(referenceIds()).toEqual(['first']);
+  });
+
+  it('requires a non-whitespace draft to send with no images', () => {
+    mockModel = {
+      ...mockModel,
+      imageGeneration: { modes: { generate: { supports: {}, requirePrompt: true } } },
+    };
+    mockComposerState = { attachments: [], draft: '  ' };
+    update({ outputs: [] });
+    expect(mockSurfaceProps.canSend).toBe(false);
+
+    mockComposerState.draft = 'Draw a dog';
+    update({ outputs: [] });
+    expect(mockSurfaceProps.canSend).toBe(true);
+
+    mockComposerState.isSubmitting = true;
+    update({ outputs: [] });
+    expect(mockSurfaceProps.canSend).toBe(false);
   });
 
   it('keeps generate-only models usable without submitting the automatic candidate', async () => {

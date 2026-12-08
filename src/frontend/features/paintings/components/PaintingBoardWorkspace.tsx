@@ -252,7 +252,7 @@ function PaintingBoardContent({
   const workspaceTheme = isImmersiveFocus ? 'dark' : appTheme;
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
-  const updateBoard = usePaintingBoardUpdate(boardId, focusedPaintingId);
+  const updateBoard = usePaintingBoardUpdate(boardId, board.board ? focusedPaintingId : undefined);
 
   const focusNode = useCallback(
     (nodeId: string, nextImageIndex = 0) => {
@@ -478,9 +478,9 @@ function PaintingBoardContent({
       onConfirm: (title) => {
         const trimmed = title.trim();
         if (!trimmed || trimmed === board.board?.title) return;
-        void updateBoard({ body: { title: trimmed }, params: { id: boardId } })
-          .then(() => board.refetch())
-          .catch(() => toast.show({ label: t('painting.board.renameFailed'), variant: 'danger' }));
+        void updateBoard({ body: { title: trimmed }, params: { id: boardId } }).catch(() =>
+          toast.show({ label: t('painting.board.renameFailed'), variant: 'danger' }),
+        );
       },
       title: t('painting.board.rename'),
     });

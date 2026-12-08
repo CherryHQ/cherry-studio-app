@@ -1,11 +1,15 @@
 import type { ImageGenerationMode } from '@cherrystudio/provider-registry';
 import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
 
-import { useComposerState } from '@/frontend/components/Composer';
+import { useComposerAttachments, useComposerDraftSelector } from '@/frontend/components/Composer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { ImageParamDraft } from '@/shared/utils/imageGenerationParams';
 
-import { usePaintingReference, type PaintingInputResult } from './usePaintingReference';
+import {
+  selectHasDraft,
+  usePaintingReference,
+  type PaintingInputResult,
+} from './usePaintingReference';
 
 type ParameterDraft = { modelId: string; values: ImageParamDraft };
 type PaintingInputContextValue = {
@@ -39,8 +43,9 @@ export function PaintingInputProvider({
   adoptSubmittedReference?: boolean;
   result?: PaintingInputResult;
 }>) {
-  const { attachments, draft } = useComposerState();
-  const reference = usePaintingReference(result, draft, attachments, adoptSubmittedReference);
+  const attachments = useComposerAttachments();
+  const hasDraft = useComposerDraftSelector(selectHasDraft);
+  const reference = usePaintingReference(result, hasDraft, attachments, adoptSubmittedReference);
   const [localModelId, selectLocalModel] = useState<UniqueModelId>();
   const [parameters, setParameters] = useState<{
     drafts: Record<string, ParameterDraft>;

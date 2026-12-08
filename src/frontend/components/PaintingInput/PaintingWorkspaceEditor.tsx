@@ -9,12 +9,14 @@ import {
   ComposerEditorAccessories,
   useComposerMeta,
   useComposerPresentationState,
-  useComposerState,
+  useComposerDraftSelector,
 } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
 /** Reference images stay compact until editing, then use the ordinary attachment area. */
+import { selectHasDraft } from './usePaintingReference';
+
 export function PaintingWorkspaceEditor({
   attachments,
   children,
@@ -32,12 +34,12 @@ export function PaintingWorkspaceEditor({
     trailingAction?: ReactNode;
   };
 }>) {
-  const { draft } = useComposerState();
+  const hasDraft = useComposerDraftSelector(selectHasDraft);
   const { isEditing } = useComposerPresentationState();
   const { inputRef } = useComposerMeta();
   const expansion = useComposerExpansion();
   // The board automatically attaches its focus; attachments alone must not open the editor.
-  const active = isEditing || draft.length > 0 || (expansion?.state.isExpanded ?? false);
+  const active = isEditing || hasDraft || (expansion?.state.isExpanded ?? false);
   const first = attachments[0];
   const { onLayout, width: toolbarWidth } = useLayoutWidth();
   const { secondaryAction, trailingAction } = renderActions({ active, toolbarWidth });
