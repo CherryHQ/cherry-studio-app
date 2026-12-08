@@ -30,9 +30,6 @@ module.exports = {
     '/packages/ai-runtime/',
     // Underscore-prefixed files inside __tests__ are shared harnesses, not suites.
     '/__tests__/_',
-    // Pre-existing failure under virtualStoreDirMaxLength=40 (short-hashed .pnpm dirs) and
-    // react-native-enriched-markdown@1.1.1 EventEmitters.cpp hunks; tracked separately.
-    '/scripts/__tests__/patchReapplication\\.test\\.ts$',
   ],
   // Local build/export artifacts can contain copied workspace packages. Keep
   // them out of the Haste map so package names remain unique during tests.
