@@ -96,6 +96,7 @@ export function ImageEditor({
   const [tool, setTool] = useState<Tool>('aspect');
   const [isComparing, setIsComparing] = useState(false);
   const [isDraggingCrop, setIsDraggingCrop] = useState(false);
+  const [isPreviewReady, setIsPreviewReady] = useState(true);
   const screen = useWindowDimensions();
   const { aspect } = history.present;
   const edit = preview ?? history.present.edit;
@@ -106,7 +107,7 @@ export function ImageEditor({
   const ready =
     sourceSize !== null && geometry !== null && viewport.width > 0 && viewport.height > 0;
   const disabled = isSaving || !ready;
-  const compareDisabled = disabled || preview !== null || isDraggingCrop;
+  const compareDisabled = disabled || preview !== null || isDraggingCrop || !isPreviewReady;
   const actionDisabled = compareDisabled || isComparing;
   const dirty = JSON.stringify(edit) !== JSON.stringify(INITIAL_IMAGE_EDIT);
   const aspectRatio = (nextAspect: Aspect, nextEdit: ImageEdit): number | undefined => {
@@ -200,7 +201,7 @@ export function ImageEditor({
           {ready ? (
             <ImageCropCanvas
               key={uri}
-              disabled={isSaving || isComparing || preview !== null}
+              disabled={isSaving || isComparing || preview !== null || !isPreviewReady}
               isDragging={isDraggingCrop}
               edit={edit}
               geometry={geometry}
@@ -211,6 +212,7 @@ export function ImageEditor({
               height={viewport.height}
               onChange={commitCrop}
               onDragStateChange={setIsDraggingCrop}
+              onPreviewReadyChange={setIsPreviewReady}
               onError={onError}
             />
           ) : (

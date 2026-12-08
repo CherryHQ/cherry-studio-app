@@ -42,6 +42,7 @@ export function ImageCropCanvas({
   onChange,
   onDragStateChange,
   onError,
+  onPreviewReadyChange,
 }: {
   edit: ImageEdit;
   geometry: ImageEditGeometry;
@@ -55,6 +56,7 @@ export function ImageCropCanvas({
   onChange: (crop: ImageCrop) => void;
   onDragStateChange: (isDragging: boolean) => void;
   onError: () => void;
+  onPreviewReadyChange?: (isReady: boolean) => void;
 }) {
   const rotatedWidth = geometry.width;
   const rotatedHeight = geometry.height;
@@ -90,7 +92,13 @@ export function ImageCropCanvas({
 
   return (
     <View style={{ width: frameWidth, height: frameHeight }}>
-      <ImageCropPreview matrix={geometry.matrix} onError={onError} scale={scale} source={source} />
+      <ImageCropPreview
+        matrix={geometry.matrix}
+        onError={onError}
+        onReadyChange={onPreviewReadyChange}
+        scale={scale}
+        source={source}
+      />
       <CropShade crop={crop} height={frameHeight} width={frameWidth} />
       <CropControl {...shared} handle="move" />
       {HANDLES.map((handle) => (
@@ -205,6 +213,7 @@ function CropControl({
     bounds: ImageCrop;
     ratio?: number;
   } | null>(null);
+  const origin = useSharedValue<{ x: number; y: number } | null>(null);
   const cancelled = useSharedValue(false);
   const gesture = useMemo(() => {
     const cancelDrag = () => {
@@ -217,7 +226,14 @@ function CropControl({
 
     return Gesture.Pan()
       .enabled(!disabled)
+      .minDistance(0)
       .maxPointers(1)
+      .onBegin((event) => {
+        'worklet';
+        if (Number.isFinite(event.absoluteX) && Number.isFinite(event.absoluteY)) {
+          origin.value = { x: event.absoluteX, y: event.absoluteY };
+        }
+      })
       .onStart(() => {
         'worklet';
         drag.value = {
@@ -234,7 +250,20 @@ function CropControl({
       })
       .onTouchesDown((event) => {
         'worklet';
-        if (event.numberOfTouches > 1) cancelDrag();
+        if (event.numberOfTouches > 1) {
+          origin.value = null;
+          cancelDrag();
+          return;
+        }
+        const touch = event.changedTouches?.[0];
+        if (
+          event.numberOfTouches === 1 &&
+          touch &&
+          Number.isFinite(touch.absoluteX) &&
+          Number.isFinite(touch.absoluteY)
+        ) {
+          origin.value = { x: touch.absoluteX, y: touch.absoluteY };
+        }
       })
       .onUpdate((event) => {
         'worklet';
@@ -244,11 +273,19 @@ function CropControl({
         }
         const start = drag.value;
         if (!start || cancelled.value) return;
+        const dx =
+          origin.value && Number.isFinite(event.absoluteX)
+            ? event.absoluteX - origin.value.x
+            : event.translationX;
+        const dy =
+          origin.value && Number.isFinite(event.absoluteY)
+            ? event.absoluteY - origin.value.y
+            : event.translationY;
         crop.value = moveCrop(
           start.startCrop,
           handle,
-          event.translationX / start.frameWidth,
-          event.translationY / start.frameHeight,
+          dx / start.frameWidth,
+          dy / start.frameHeight,
           start.minWidth,
           start.minHeight,
           start.bounds,
@@ -261,6 +298,7 @@ function CropControl({
       })
       .onFinalize((_event, success) => {
         'worklet';
+        origin.value = null;
         const start = drag.value;
         if (!start) return;
         if (!success || cancelled.value) crop.value = start.startCrop;
@@ -280,6 +318,7 @@ function CropControl({
     minWidth,
     onChange,
     onDragStateChange,
+    origin,
     ratio,
   ]);
   const style = useAnimatedStyle(() => {

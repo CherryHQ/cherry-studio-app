@@ -46,21 +46,27 @@ function SkiaImageCropPreview({
 }
 
 export function ImageCropPreview(props: ImageCropPreviewProps) {
-  const { matrix, onError, source } = props;
+  const { matrix, onError, onReadyChange, source } = props;
   const [skia, setSkia] = useState<{ uri: string; isReady: boolean } | null>(null);
+  const identity = isIdentityMatrix(matrix);
   const skiaUri = skia?.uri ?? null;
-  const nextSkiaUri = skiaUri === source.uri || !isIdentityMatrix(matrix) ? source.uri : null;
+  const nextSkiaUri = skiaUri === source.uri || !identity ? source.uri : null;
   if (skiaUri !== nextSkiaUri) {
     setSkia(nextSkiaUri === null ? null : { uri: nextSkiaUri, isReady: false });
   }
+  const isSkiaReady = skia?.uri === source.uri && skia.isReady;
+  const isPreviewReady = identity || isSkiaReady;
+  useEffect(() => {
+    onReadyChange?.(isPreviewReady);
+  }, [isPreviewReady, onReadyChange]);
   const markSkiaReady = useCallback((uri: string) => {
     setSkia((current) => (current?.uri === uri ? { uri, isReady: true } : current));
   }, []);
 
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
-      {/* Keep the decoded fallback mounted in place while the Skia layer loads. */}
-      {skia?.uri === source.uri && skia.isReady ? null : (
+      {/* Only show the unrotated fallback when the active frame also has an identity transform. */}
+      {identity && !isSkiaReady ? (
         <Image
           accessible={false}
           contentFit="fill"
@@ -68,7 +74,7 @@ export function ImageCropPreview(props: ImageCropPreviewProps) {
           source={{ uri: source.uri }}
           style={StyleSheet.absoluteFill}
         />
-      )}
+      ) : null}
       {skiaUri === source.uri ? (
         <SkiaImageCropPreview key={source.uri} {...props} onReady={markSkiaReady} />
       ) : null}

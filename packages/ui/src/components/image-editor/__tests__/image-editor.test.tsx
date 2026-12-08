@@ -8,15 +8,26 @@ import { FULL_IMAGE_CROP } from '../crop-geometry';
 import { ImageEditor } from '../image-editor';
 import type { ImageEditorLabels } from '../image-editor.types';
 
-type PanEvent = { translationX: number; translationY: number; numberOfPointers: number };
+type PanEvent = {
+  translationX: number;
+  translationY: number;
+  numberOfPointers: number;
+  absoluteX?: number;
+  absoluteY?: number;
+};
 type PanHandlers = {
+  onBegin: (event: { absoluteX?: number; absoluteY?: number }) => void;
   onStart: () => void;
-  onTouchesDown: (event: { numberOfTouches: number }) => void;
+  onTouchesDown: (event: {
+    numberOfTouches: number;
+    changedTouches?: { absoluteX?: number; absoluteY?: number }[];
+  }) => void;
   onUpdate: (event: PanEvent) => void;
   onEnd: (event: PanEvent, success: boolean) => void;
   onFinalize: (event: PanEvent, success: boolean) => void;
 };
 const mockCreateSharedValue = jest.fn((value: unknown) => ({ value }));
+const mockPanMinDistance = jest.fn();
 
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
@@ -27,6 +38,7 @@ jest.mock('react-native-gesture-handler', () => ({
           get: (target, prop: string) => {
             if (prop === 'handlers') return target.handlers;
             return (argument: unknown) => {
+              if (prop === 'minDistance') mockPanMinDistance(argument);
               if (prop.startsWith('on')) Object.assign(target.handlers, { [prop]: argument });
               return builder;
             };
@@ -59,7 +71,18 @@ jest.mock('../../image', () => ({
 jest.mock('../../menu', () => ({
   ActionMenu: ({ children }: { children: ReactNode }) => children,
 }));
-jest.mock('../image-crop-preview/image-crop-preview', () => ({ ImageCropPreview: () => null }));
+let mockPreviewReady = true;
+jest.mock('../image-crop-preview/image-crop-preview', () => {
+  const React = jest.requireActual('react');
+  return {
+    ImageCropPreview: ({ onReadyChange }: { onReadyChange?: (ready: boolean) => void }) => {
+      React.useEffect(() => {
+        onReadyChange?.(mockPreviewReady);
+      }, [onReadyChange]);
+      return null;
+    },
+  };
+});
 
 const labels: ImageEditorLabels = {
   cancel: 'Cancel',
@@ -158,7 +181,10 @@ function displayedCrop() {
 const leftDrag = { translationX: 50, translationY: 0, numberOfPointers: 1 };
 const leftCrop = { x: 0.25, y: 0, width: 0.75, height: 1 };
 
-beforeEach(() => jest.clearAllMocks());
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPreviewReady = true;
+});
 afterEach(() => {
   act(() => renderer.unmount());
   jest.restoreAllMocks();
@@ -243,6 +269,64 @@ test.each(['multi-touch update', 'second finger down', 'system cancellation'])(
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: FULL_IMAGE_CROP }));
   },
 );
+
+test('submits a sub-slop single-finger nudge using full touch-down displacement and configures minDistance(0)', () => {
+  loadEditor('crop');
+  expect(mockPanMinDistance).toHaveBeenCalledWith(0);
+
+  act(() => {
+    const pan = cropPan();
+    pan.onTouchesDown({
+      numberOfTouches: 1,
+      changedTouches: [{ absoluteX: 100, absoluteY: 50 }],
+    });
+    pan.onStart();
+    // Simulate a 4px displacement with translationX lagging behind touch slop.
+    pan.onUpdate({
+      translationX: 1,
+      translationY: 0,
+      absoluteX: 104,
+      absoluteY: 50,
+      numberOfPointers: 1,
+    });
+    pan.onEnd(
+      {
+        translationX: 1,
+        translationY: 0,
+        absoluteX: 104,
+        absoluteY: 50,
+        numberOfPointers: 1,
+      },
+      true,
+    );
+    pan.onFinalize(
+      {
+        translationX: 1,
+        translationY: 0,
+        absoluteX: 104,
+        absoluteY: 50,
+        numberOfPointers: 1,
+      },
+      true,
+    );
+  });
+
+  // 4px on 200px wide frame = 0.02 normalized x shift.
+  expect(displayedCrop()).toEqual({ x: 0.02, y: 0, width: 0.98, height: 1 });
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ crop: { x: 0.02, y: 0, width: 0.98, height: 1 } }),
+  );
+});
+
+test('disables done and compare until transformed preview reports ready', () => {
+  mockPreviewReady = false;
+  loadEditor('crop');
+  expect(findAction(labels.done).props.disabled).toBe(true);
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.compare })[0].props.disabled,
+  ).toBe(true);
+});
 
 test('accessibility actions increment and decrement the crop edge', () => {
   loadEditor('crop');

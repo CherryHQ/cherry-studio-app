@@ -51,10 +51,20 @@ const rotated = [
 ];
 let renderer: ReactTestRenderer;
 
-function updatePreview(matrix: number[], nextSource = source) {
+function updatePreview(
+  matrix: number[],
+  nextSource = source,
+  onReadyChange?: (ready: boolean) => void,
+) {
   act(() => {
     renderer.update(
-      <ImageCropPreview matrix={matrix} onError={jest.fn()} scale={0.1} source={nextSource} />,
+      <ImageCropPreview
+        matrix={matrix}
+        onError={jest.fn()}
+        onReadyChange={onReadyChange}
+        scale={0.1}
+        source={nextSource}
+      />,
     );
   });
 }
@@ -94,27 +104,36 @@ test('uses Skia Canvas and useImage when a non-identity matrix is applied', () =
   expect(renderer.root.findAllByType('ExpoImageNode' as never)).toHaveLength(0);
 });
 
-test('keeps the same fallback while Skia loads and reuses Skia when the angle returns to zero', () => {
+test('hides the unrotated fallback before Skia loads a transform and keeps Skia ready across 0°/1° toggles', () => {
+  const onReadyChange = jest.fn();
   act(() => {
     renderer = create(
-      <ImageCropPreview matrix={identity} onError={jest.fn()} scale={0.1} source={source} />,
+      <ImageCropPreview
+        matrix={identity}
+        onError={jest.fn()}
+        onReadyChange={onReadyChange}
+        scale={0.1}
+        source={source}
+      />,
     );
   });
-  const fallback = renderer.root.findByType('ExpoImageNode' as never);
+  expect(onReadyChange).toHaveBeenLastCalledWith(true);
 
   mockUseImage.mockReturnValue(null);
-  updatePreview(rotated);
+  updatePreview(rotated, source, onReadyChange);
   expect(mockLoadImage).toHaveBeenCalledTimes(1);
   expect(mockLoadImage).toHaveBeenCalledWith(source.uri);
-  expect(renderer.root.findByType('ExpoImageNode' as never)).toBe(fallback);
+  expect(renderer.root.findAllByType('ExpoImageNode' as never)).toHaveLength(0);
+  expect(onReadyChange).toHaveBeenLastCalledWith(false);
 
   mockUseImage.mockReturnValue('skia-image');
-  updatePreview(rotated);
+  updatePreview(rotated, source, onReadyChange);
   const canvas = renderer.root.findByType('SkiaCanvas' as never);
   expect(renderer.root.findByType('SkiaImageNode' as never).props.image).toBe('skia-image');
   expect(renderer.root.findAllByType('ExpoImageNode' as never)).toHaveLength(0);
+  expect(onReadyChange).toHaveBeenLastCalledWith(true);
 
-  updatePreview(identity);
+  updatePreview(identity, source, onReadyChange);
   expect(renderer.root.findByType('SkiaCanvas' as never)).toBe(canvas);
   expect(renderer.root.findAllByType('SkiaGroup' as never)[1].props.matrix).toEqual(identity);
   expect(renderer.root.findAllByType('ExpoImageNode' as never)).toHaveLength(0);
@@ -142,9 +161,7 @@ test('releases Skia on a URI change and loads it only once the new URI is transf
   mockUseImage.mockReturnValue(null);
   updatePreview(rotated, nextSource);
   expect(mockLoadImage.mock.calls).toEqual([[source.uri], [nextSource.uri]]);
-  expect(renderer.root.findByType('ExpoImageNode' as never).props.source).toEqual({
-    uri: nextSource.uri,
-  });
+  expect(renderer.root.findAllByType('ExpoImageNode' as never)).toHaveLength(0);
 
   const loadingCanvas = renderer.root.findByType('SkiaCanvas' as never);
   updatePreview(rotated, source);
