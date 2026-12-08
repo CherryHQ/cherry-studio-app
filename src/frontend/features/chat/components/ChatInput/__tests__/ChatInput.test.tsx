@@ -7,6 +7,8 @@ import { PolicyScope } from '@/frontend/components/Policy';
 import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import type { AgentMode } from '@/shared/data/types/agent';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
@@ -39,6 +41,7 @@ jest.mock('../hooks/useChatEditDraft', () => ({
 let mockImageMode = false;
 let mockFields: QuoteFields;
 let mockAgentModel: UniqueModelId | null | undefined;
+let mockAgentMode: AgentMode = 'standard';
 let mockHasLoadedCatalog = false;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
@@ -121,7 +124,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (id?: string) => ({
     agent: {
       id: id ?? 'a',
-      mode: 'standard',
+      mode: mockAgentMode,
       ...(mockAgentModel !== undefined ? { model: mockAgentModel } : {}),
     },
   }),
@@ -242,6 +245,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
   mockAgentModel = undefined;
+  mockAgentMode = 'standard';
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
   mockCatalogModels = new Set(['p::m']);
@@ -292,6 +296,39 @@ test('the SSH picker hides disconnect after the draft explicitly opts out', () =
   });
   expect(disconnectButton()).toBeUndefined();
 });
+
+test.each(['minimal', 'standard'] as const)(
+  '%s chat submits a managed PDF attachment',
+  async (mode) => {
+    mockAgentMode = mode;
+    mockFields = {};
+    await mount();
+    const fileEntryId = FileEntryIdSchema.parse('00000000-0000-7000-8000-000000000001');
+    await act(async () => {
+      await renderer.root.findByType('TextComposer' as never).props.onSend({
+        text: 'Summarize the PDF',
+        attachments: [
+          {
+            fileEntryId,
+            id: 'file:ready',
+            kind: 'file',
+            mediaType: 'application/pdf',
+            name: 'report.pdf',
+            size: 128,
+            status: 'ready',
+            uri: 'file:///private/managed/report.pdf',
+          },
+        ],
+      } satisfies ComposerSendPayload);
+    });
+    expect(mockSend).toHaveBeenCalledWith({
+      parts: [
+        { type: 'text', text: 'Summarize the PDF' },
+        { type: 'file', fileEntryId, mediaType: 'application/pdf', filename: 'report.pdf' },
+      ],
+    });
+  },
+);
 
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;

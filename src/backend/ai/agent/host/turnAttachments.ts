@@ -17,8 +17,14 @@ import {
   type DocumentParserMode,
   type FileAttachmentIssue,
 } from '@/shared/contracts/fileAttachment';
+import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
-import { fileAttachmentMode, validateFileAttachments } from '@/shared/utils/fileAttachmentPolicy';
+import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
+import {
+  fileAttachmentMode,
+  MAX_INLINE_PDF_BASE64_LENGTH,
+  validateFileAttachments,
+} from '@/shared/utils/fileAttachmentPolicy';
 import { isAiSupportedImageMediaType } from '@/shared/utils/imageFileTypes';
 
 import { resolveManagedContentAttachments } from '../resources/contentAttachments';
@@ -170,6 +176,7 @@ export function assertAttachmentRequestSupported(
   history: AgentMessageView[],
   resources: TurnResourceLedger,
   model: RuntimeModelPreflight,
+  mode: AgentMode = 'standard',
 ): void {
   const currentFiles = input.flatMap((part) => {
     if (part.type !== 'file') return [];
@@ -178,6 +185,13 @@ export function assertAttachmentRequestSupported(
       fail('ATTACHMENT_UNAVAILABLE', 'An attached file is no longer available.', {
         code: 'unavailable',
       });
+    if (mode === 'minimal' && isAudioMediaType(file.mediaType)) {
+      fail('CAPABILITY_UNSUPPORTED', 'Audio attachments require standard mode.', {
+        code: 'audio-requires-standard',
+        fileEntryId: file.fileEntryId,
+        name: file.name,
+      });
+    }
     return [file];
   });
   const historicalFiles = history.flatMap((message) =>
@@ -236,8 +250,10 @@ export async function resolveRuntimeContentAttachments(
   model: RuntimeModelPreflight,
   documentParserMode: DocumentParserMode,
   selectedModel?: RuntimeModel,
+  mode: AgentMode = 'standard',
 ): Promise<RuntimeAttachmentContents> {
   const providerDocuments =
+    mode === 'standard' &&
     documentParserMode === 'deepseek' &&
     selectedModel?.providerId === 'deepseek' &&
     selectedModel?.modelId === 'deepseek-flash';
@@ -250,8 +266,31 @@ export async function resolveRuntimeContentAttachments(
     const parts = history[messageIndex]?.parts ?? [];
     for (let partIndex = parts.length - 1; partIndex >= 0; partIndex -= 1) {
       const part = parts[partIndex];
-      if (part?.type === 'file' && part.purpose === 'input-attachment') {
+      if (
+        part?.type === 'file' &&
+        part.purpose === 'input-attachment' &&
+        (mode === 'standard' || !isAudioMediaType(part.mediaType))
+      ) {
         historicalFileEntryIds.push(part.fileEntryId);
+      }
+    }
+  }
+
+  const inlinePdfIds = new Set<string>();
+  if (mode === 'minimal' && model.supportsInlinePdf) {
+    const occurrences = new Map<string, number>();
+    for (const id of currentFileEntryIds) occurrences.set(id, (occurrences.get(id) ?? 0) + 1);
+    for (const id of historicalFileEntryIds) {
+      if (!occurrences.has(id)) occurrences.set(id, 1);
+    }
+    let remaining = MAX_INLINE_PDF_BASE64_LENGTH;
+    for (const [id, count] of occurrences) {
+      const file = resources.availableFiles.get(id);
+      if (file?.mediaType !== 'application/pdf' || file.size <= 0) continue;
+      const length = Math.ceil(file.size / 3) * 4 * count;
+      if (length <= remaining) {
+        inlinePdfIds.add(id);
+        remaining -= length;
       }
     }
   }
@@ -266,9 +305,11 @@ export async function resolveRuntimeContentAttachments(
       readImageText: (file, readSignal) => files.readImageText(file, readSignal),
       signal,
       documentParserMode,
-      ...(providerDocuments
-        ? { deferDocument: (file: ManagedFileFact) => isDeepseekDocument(file.mediaType) }
-        : {}),
+      allowDeferredDocuments: mode === 'standard',
+      inlinePdfIds,
+      deferDocument: (file) =>
+        inlinePdfIds.has(file.fileEntryId) ||
+        (providerDocuments && isDeepseekDocument(file.mediaType)),
       target: {
         purpose: 'chat',
         acceptsImages: model.inputModalities.includes('image'),

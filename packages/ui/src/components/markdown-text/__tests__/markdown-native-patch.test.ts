@@ -167,8 +167,66 @@ describe('native Markdown table interaction patch', () => {
     expect(patch).toContain('+  return [self linkURLAtPoint:[touch locationInView:self]] != nil;');
   });
 
-  test('preserves the upstream Android table copy-menu long presses', () => {
-    expect(patch).not.toMatch(/^-\s+showContextMenu\(view\)$/m);
+  test('adds Android copy actions for the pressed cell and its row', () => {
+    const root =
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown';
+    const table = readFileSync(root + '/segments/TableContainerView.kt', 'utf8');
+    expect(
+      table.match(
+        /setOnLongClickListener \{ view -> showContextMenu\(view, rowIndex, colIndex\) \}/g,
+      ),
+    ).toHaveLength(2);
+    expect(table).toContain('rowIndex?.let { rows.getOrNull(it) }');
+    expect(table).toContain('colIndex?.let { row?.getOrNull(it)?.plainText }');
+    expect(table).toContain('row?.joinToString("\\t") { it.plainText }');
+    expect(table).toMatch(
+      /if \(!cellText\.isNullOrEmpty\(\)\) \{[^]*?dynamicProps\.copyCellLabel[^]*?ClipData\.newPlainText\("Table", cellText\)/,
+    );
+    expect(table).toMatch(
+      /if \(!rowText\.isNullOrEmpty\(\)\) \{[^]*?dynamicProps\.copyRowLabel[^]*?ClipData\.newPlainText\("Table", rowText\)/,
+    );
+    expect(table).toContain('dynamicProps.copyLabel)');
+    expect(table).toContain('dynamicProps.copyAsMarkdownLabel)');
+    expect(table).toContain('anchor.parent?.requestDisallowInterceptTouchEvent(true)');
+
+    const manager = readFileSync(root + '/utils/common/MarkdownViewManagerUtils.kt', 'utf8');
+    const view = readFileSync(root + '/EnrichedMarkdown.kt', 'utf8');
+    for (const label of ['copyCellLabel', 'copyRowLabel']) {
+      expect(manager).toContain('value.getString("' + label + '")');
+      expect(view).toContain('dynamicProps.' + label + ' = config.' + label);
+    }
+  });
+
+  test('uses the displayed iOS cell and copies the row in table order', () => {
+    const root = 'node_modules/react-native-enriched-markdown/ios';
+    const table = readFileSync(root + '/segments/TableContainerView.m', 'utf8');
+    expect(table).toContain(
+      '_gridColumnsAreRTL = _resolvedLayoutDirection == NSWritingDirectionRightToLeft',
+    );
+    expect(table).toContain('cellTexts.reverseObjectEnumerator.allObjects');
+    expect(table).toContain('_colWidths.reverseObjectEnumerator.allObjects');
+    expect(table).toContain(
+      '_gridColumnsAreRTL ? _colWidths.count - 1 - visualIndex : visualIndex',
+    );
+    expect(table).toContain('[self rowIndexAtGridY:location.y]');
+    expect(table).toContain('[self columnIndexAtGridX:location.x]');
+    expect(table).toContain('row[columnIndex].plainText');
+    expect(table).toContain('ENRMTablePlainTextForRow(row)');
+    expect(table).toContain('componentsJoinedByString:@"\\t"');
+    expect(table).toMatch(
+      /if \(cellText\.length > 0\) \{[^]*?menuCopyCellLabel[^]*?copyStringToPasteboard\(cellText\)/,
+    );
+    expect(table).toMatch(
+      /if \(rowText\.length > 0\) \{[^]*?menuCopyRowLabel[^]*?copyStringToPasteboard\(rowText\)/,
+    );
+    expect(table).toContain('[actions addObjectsFromArray:@[ copyPlainText, copyMarkdown ]]');
+
+    const view = readFileSync(root + '/EnrichedMarkdown.mm', 'utf8');
+    const labels = readFileSync(root + '/segments/ENRMDynamicBlockProps.h', 'utf8');
+    for (const action of ['Cell', 'Row']) {
+      expect(labels).toContain('getter=menuCopy' + action + 'Label');
+      expect(view).toContain('newViewProps.selectionMenuConfig.copy' + action + 'Label.c_str()');
+    }
   });
 
   test('keeps overflowing iOS tables out of the branch that resets their scroll offset', () => {
@@ -178,10 +236,100 @@ describe('native Markdown table interaction patch', () => {
     expect(patch).toContain('+  BOOL tableOverflows = (_totalTableWidth > containerWidth);');
   });
 
+  test('initializes overflowing RTL iOS tables at the right edge', () => {
+    expect(patch).toContain(
+      '+    if (containerWidth > 0 &&\n' +
+        '+        (!_hasInitializedOverflowOffset || _lastOverflowOffsetWasRTL != _gridColumnsAreRTL || insetChanged)) {\n' +
+        '+      _scrollView.contentOffset = CGPointMake(_gridColumnsAreRTL ? (_totalTableWidth - containerWidth + overhang) : -overhang, 0);',
+    );
+  });
+
   test('reveals native horizontal scroll indicators for overflowing tables', () => {
     expect(patch).toContain('+  _scrollView.showsHorizontalScrollIndicator = tableOverflows;');
     expect(patch).toContain('+    [_scrollView flashScrollIndicators];');
     expect(patch).toContain('+      isScrollbarFadingEnabled = false');
+  });
+});
+
+describe('Markdown table copy menu labels', () => {
+  const root = 'node_modules/react-native-enriched-markdown';
+
+  test.each(['src/native/EnrichedMarkdownText.tsx', 'lib/module/native/EnrichedMarkdownText.js'])(
+    'normalizes labels before crossing into native code from %s',
+    (file) => {
+      const source = readFileSync(root + '/' + file, 'utf8');
+      expect(source).toContain(
+        "copyCellLabel: selectionMenuConfig?.copyCell?.label ?? 'Copy Cell'",
+      );
+      expect(source).toContain("copyRowLabel: selectionMenuConfig?.copyRow?.label ?? 'Copy Row'");
+      expect(source).toContain('selectionMenuConfig: normalizedSelectionMenuConfig');
+    },
+  );
+
+  test.each(['src/types/MarkdownTextProps.ts', 'lib/typescript/src/types/MarkdownTextProps.d.ts'])(
+    'exposes optional public options in %s',
+    (file) => {
+      const source = readFileSync(root + '/' + file, 'utf8');
+      expect(source).toMatch(/copyCell\?: \{\s*label\?: string;?\s*\};/);
+      expect(source).toMatch(/copyRow\?: \{\s*label\?: string;?\s*\};/);
+    },
+  );
+
+  test.each(['EnrichedMarkdownNativeComponent', 'EnrichedMarkdownTextNativeComponent'])(
+    'ships matching native label types for %s',
+    (component) => {
+      for (const file of [
+        'src/' + component + '.ts',
+        'lib/module/' + component + '.ts',
+        'lib/typescript/src/' + component + '.d.ts',
+      ]) {
+        const source = readFileSync(root + '/' + file, 'utf8');
+        expect(source).toContain('copyCellLabel: string;');
+        expect(source).toContain('copyRowLabel: string;');
+      }
+    },
+  );
+
+  test.each([
+    'ios/generated/ReactCodegen/EnrichedMarkdownTextSpec',
+    'android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec',
+  ])('bridges both renderer configs and keeps the editor config separate in %s', (directory) => {
+    const props = readFileSync(root + '/' + directory + '/Props.h', 'utf8');
+    for (const component of ['EnrichedMarkdown', 'EnrichedMarkdownText']) {
+      const config = props
+        .split('struct ' + component + 'SelectionMenuConfigStruct {')[1]
+        ?.split('static inline std::string toString')[0];
+      for (const label of ['copyCellLabel', 'copyRowLabel']) {
+        expect(config).toContain('std::string ' + label + '{};');
+        expect(config).toContain('result["' + label + '"] = ' + label + ';');
+        expect(config).toContain(
+          'fromRawValue(context, tmp_' + label + '->second, result.' + label + ');',
+        );
+      }
+    }
+    const editor = props
+      .split('struct EnrichedMarkdownTextInputSelectionMenuConfigStruct {')[1]
+      ?.split('static inline std::string toString')[0];
+    expect(editor).toBeDefined();
+    expect(editor).not.toMatch(/copy(?:Cell|Row)Label/);
+  });
+
+  test('passes the product translations into the shared renderer', () => {
+    const product = readFileSync(
+      'src/frontend/components/MarkdownText/components/MarkdownText.tsx',
+      'utf8',
+    );
+    const shared = readFileSync(
+      'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+      'utf8',
+    );
+    for (const action of ['copyCell', 'copyRow']) {
+      expect(product).toContain(action + ": t('common." + action + "')");
+      expect(shared).toContain(action + '?: string');
+      expect(shared).toContain('{ label: selectionMenuLabels.' + action + ' }');
+    }
+    expect(product).toContain('selectionMenuLabels={config.selectionMenuLabels}');
+    expect(shared).toContain('selectionMenuConfig={selectionMenuConfig}');
   });
 });
 
