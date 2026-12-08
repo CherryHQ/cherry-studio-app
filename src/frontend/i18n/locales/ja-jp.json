@@ -3003,6 +3003,8 @@
   "skills.working": "処理中…",
   "ssh.accountDirectory": "アカウントの既定ディレクトリ",
   "ssh.add": "SSH 接続を追加",
+  "ssh.auth.none": "なし",
+  "ssh.auth.noneWarning": "認証なしの SSH は、信頼できるローカルネットワークまたは隔離されたネットワークでのみ使用してください。",
   "ssh.auth.notice": "以下はこの SSH サーバーからの質問です。回答はこの接続にのみ送信され、チャットに保存されたりモデルに送信されたりすることはありません。",
   "ssh.auth.response": "回答",
   "ssh.auth.title": "SSH 認証",

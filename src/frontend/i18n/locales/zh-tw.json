@@ -3003,6 +3003,8 @@
   "skills.working": "處理中…",
   "ssh.accountDirectory": "帳號預設目錄",
   "ssh.add": "新增 SSH 連線",
+  "ssh.auth.none": "無驗證",
+  "ssh.auth.noneWarning": "僅在受信任的區域網路或隔離網路中使用無驗證的 SSH 連線。",
   "ssh.auth.notice": "以下問題來自此 SSH 伺服器。回答僅傳送至本次連線，不會儲存到聊天記錄或傳送給模型。",
   "ssh.auth.response": "回答",
   "ssh.auth.title": "SSH 身分驗證",

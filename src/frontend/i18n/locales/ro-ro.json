@@ -3059,6 +3059,8 @@
   "skills.working": "Se procesează…",
   "ssh.accountDirectory": "Directorul implicit al contului",
   "ssh.add": "Adaugă o conexiune SSH",
+  "ssh.auth.none": "Niciuna",
+  "ssh.auth.noneWarning": "Folosește SSH fără autentificare doar în rețele locale de încredere sau în rețele izolate.",
   "ssh.auth.notice": "Aceste întrebări provin de la acest server SSH. Răspunsurile sunt trimise doar prin această conexiune, fără a fi salvate în conversație sau trimise modelului.",
   "ssh.auth.response": "Răspuns",
   "ssh.auth.title": "Autentificare SSH",

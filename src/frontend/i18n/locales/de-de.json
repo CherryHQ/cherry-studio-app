@@ -3031,6 +3031,8 @@
   "skills.working": "Wird ausgeführt …",
   "ssh.accountDirectory": "Standardverzeichnis des Kontos",
   "ssh.add": "SSH-Verbindung hinzufügen",
+  "ssh.auth.none": "Keine",
+  "ssh.auth.noneWarning": "Verwende SSH ohne Authentifizierung nur in vertrauenswürdigen lokalen oder isolierten Netzwerken.",
   "ssh.auth.notice": "Diese Fragen stammen von diesem SSH-Server. Antworten werden nur an diese Verbindung gesendet, nicht im Chat gespeichert und nicht an das Modell übermittelt.",
   "ssh.auth.response": "Antwort",
   "ssh.auth.title": "SSH-Authentifizierung",

@@ -107,6 +107,14 @@ test('keeps disabled connections disabled in persistent reads and portable backu
   expect(parseSshProfileBackup(service.exportSnapshot()).profiles[0]?.isEnabled).toBe(false);
 });
 
+test('round-trips none authentication through persistent reads and portable backups', async () => {
+  const profile = await service.save({ ...input(), authMethod: 'none' });
+  expect(await new SshProfileService(storage).list()).toEqual([profile]);
+  expect(parseSshProfileBackup(service.exportSnapshot()).profiles).toEqual([
+    expect.objectContaining({ id: profile.id, authMethod: 'none' }),
+  ]);
+});
+
 test('loads legacy read permissions and preserves explicit choices in storage and backups', async () => {
   const saved = await service.save(input());
   const stored = JSON.parse(values.get('profiles')!);

@@ -3031,6 +3031,8 @@
   "skills.working": "Working…",
   "ssh.accountDirectory": "Account’s default directory",
   "ssh.add": "Add SSH connection",
+  "ssh.auth.none": "None",
+  "ssh.auth.noneWarning": "Use SSH without authentication only on trusted local or isolated networks.",
   "ssh.auth.notice": "These questions come from this SSH server. Answers go only to this connection and are not saved in chat or sent to the model.",
   "ssh.auth.response": "Response",
   "ssh.auth.title": "SSH authentication",
