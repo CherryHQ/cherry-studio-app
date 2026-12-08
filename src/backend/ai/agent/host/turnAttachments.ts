@@ -34,7 +34,7 @@ import type {
   RuntimeModelPreflight,
   RuntimeModel,
 } from '../runtime';
-import type { RuntimeAttachmentContents } from './turnRuntimeInput';
+import { collectNestedToolParents, type RuntimeAttachmentContents } from './turnRuntimeInput';
 
 const NO_IMAGE_MEDIA_CAPABILITIES = { image: false, video: true, audio: true } as const;
 
@@ -81,9 +81,11 @@ export async function resolveManagedInput(
     return [parsed.data];
   });
 
-  const historicalFileEntryIds = history.flatMap((message) =>
-    message.parts.flatMap((part) => {
+  const historicalFileEntryIds = history.flatMap((message) => {
+    const nestedToolParents = collectNestedToolParents(message.parts);
+    return message.parts.flatMap((part) => {
       if (part.type === 'dynamic-tool' && part.toolRef.source === 'mcp') {
+        if (nestedToolParents.has(part.id)) return [];
         const result = AgentToolResultSchema.safeParse(part.output);
         if (!result.success) return [];
         // Only the explicit model channel admits tool images; arbitrary assistant artifacts do not.
@@ -101,8 +103,8 @@ export async function resolveManagedInput(
       }
       const parsed = FileEntryIdSchema.safeParse(part.fileEntryId);
       return parsed.success ? [parsed.data] : [];
-    }),
-  );
+    });
+  });
   let availableFiles: Awaited<ReturnType<ManagedFileResolver['resolveAvailable']>> = new Map();
   if (fileEntryIds.length > 0 || historicalFileEntryIds.length > 0) {
     try {

@@ -1,5 +1,6 @@
-import type { Api, AssistantMessage, Model } from '@earendil-works/pi-ai';
+import type { Api, AssistantMessage, Model, ToolResultMessage } from '@earendil-works/pi-ai';
 import {
+  AssistantEntry,
   CompactionEntry,
   ResetEntry,
   ToolResultEntry,
@@ -77,6 +78,48 @@ describe('Cherry history working-copy import', () => {
     expect(entries[1]?.model?.[0]).toMatchObject({
       content: [{ thinkingSignature: 'signature' }],
     });
+  });
+
+  test('drops rebuilt nested MCP calls and results when importing a saved context', () => {
+    const parent: AssistantMessage = {
+      ...emptyAssistantMessage(model),
+      api: 'cherry',
+      content: [{ type: 'toolCall', id: 'script|fc_script', name: 'codemode', arguments: {} }],
+    };
+    const nested: AssistantMessage = {
+      ...parent,
+      content: [{ type: 'toolCall', id: 'script|fc_script/c1', name: 'mcp_lookup', arguments: {} }],
+    };
+    const parentResult: ToolResultMessage = {
+      role: 'toolResult',
+      toolCallId: 'script|fc_script',
+      toolName: 'codemode',
+      content: [{ type: 'text', text: 'Script output' }],
+      isError: false,
+      timestamp: 0,
+    };
+    const nestedResult: ToolResultMessage = {
+      ...parentResult,
+      toolCallId: 'script|fc_script/c1',
+      toolName: 'mcp_lookup',
+    };
+    const input = request();
+    input.contextCheckpoint = createPiContextCheckpoint('summarized', [
+      parent,
+      parentResult,
+      nested,
+      nestedResult,
+    ]);
+
+    const entries = createWorkingPiEntries(input, model);
+
+    expect(entries).toHaveLength(5);
+    expect(entries.slice(0, 3)).toEqual([
+      { kind: ResetEntry.kind, head: 'self' },
+      { kind: AssistantEntry.kind, model: [parent] },
+      { kind: ToolResultEntry.kind, model: [parentResult], data: { diagnostics: [] } },
+    ]);
+    expect(entries[3]?.model?.[0]).toMatchObject({ content: 'Keep the blue theme.' });
   });
 
   test('persists an empty reset context and rejects oversized checkpoints without trimming history', () => {

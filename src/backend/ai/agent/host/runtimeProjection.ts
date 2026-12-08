@@ -80,6 +80,7 @@ export function toAgentMessagePart(part: RuntimeOutputPart): AgentMessagePart {
       id: part.id,
       type: 'dynamic-tool',
       toolCallId: part.toolCallId,
+      ...(part.parentToolCallId !== undefined ? { parentToolCallId: part.parentToolCallId } : {}),
       toolRef: part.toolRef,
       toolName: part.providerName,
       title: part.displayName,
