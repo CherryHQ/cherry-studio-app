@@ -4,6 +4,7 @@ import { Pressable, Text, View } from 'react-native';
 
 import {
   ComposerAttachmentStrip,
+  type ComposerAttachmentStore,
   ComposerEditor,
   ComposerEditorAccessories,
   useComposerMeta,
@@ -11,23 +12,25 @@ import {
   useComposerState,
 } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
 /** Reference images stay compact until editing, then use the ordinary attachment area. */
 export function PaintingWorkspaceEditor({
   attachments,
   children,
-  headerBanner,
   onAttachmentRemove,
+  onAttachmentReplace,
   placeholder,
-  secondaryAction,
-  trailingAction,
+  renderActions,
 }: PropsWithChildren<{
   attachments: readonly ComposerAttachmentDraft[];
-  headerBanner?: ReactNode;
   onAttachmentRemove: (id: string) => void;
+  onAttachmentReplace?: ComposerAttachmentStore['replaceAttachment'];
   placeholder: string;
-  secondaryAction?: ReactNode;
-  trailingAction?: ReactNode;
+  renderActions: (layout: { active: boolean; toolbarWidth: number }) => {
+    secondaryAction: ReactNode;
+    trailingAction?: ReactNode;
+  };
 }>) {
   const { draft } = useComposerState();
   const { isEditing } = useComposerPresentationState();
@@ -36,18 +39,18 @@ export function PaintingWorkspaceEditor({
   // The board automatically attaches its focus; attachments alone must not open the editor.
   const active = isEditing || draft.length > 0 || (expansion?.state.isExpanded ?? false);
   const first = attachments[0];
+  const { onLayout, width: toolbarWidth } = useLayoutWidth();
+  const { secondaryAction, trailingAction } = renderActions({ active, toolbarWidth });
 
   return (
     <>
       <ComposerEditorAccessories testID="painting-composer">
-        {headerBanner ? (
-          <Composer.Collapsible style={bannerRowStyle}>{headerBanner}</Composer.Collapsible>
-        ) : null}
         {active && attachments.length > 0 ? (
           <Composer.Collapsible style={attachmentRowStyle}>
             <ComposerAttachmentStrip
               attachments={attachments}
               onAttachmentRemove={onAttachmentRemove}
+              onAttachmentReplace={onAttachmentReplace}
             />
           </Composer.Collapsible>
         ) : null}
@@ -82,18 +85,20 @@ export function PaintingWorkspaceEditor({
           ) : undefined
         }
         placeholder={placeholder}
-        restingTrailingActionCount={1}
+        restingTrailingActionCount={trailingAction ? 2 : 1}
         testID="painting-composer"
       >
-        {children}
-        {secondaryAction ? (
+        <View
+          className="min-w-0 flex-1 flex-row items-center gap-2"
+          onLayout={onLayout}
+          pointerEvents="box-none"
+        >
+          {children}
           <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
-        ) : null}
-        <View className="ml-auto flex-row items-center gap-1.5" pointerEvents="box-none">
-          {trailingAction ? (
-            <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
-          ) : null}
-          <Composer.Send testID="painting-composer-send" />
+          <View className="ml-auto flex-row items-center gap-2" pointerEvents="box-none">
+            {trailingAction}
+            <Composer.Send testID="painting-composer-send" />
+          </View>
         </View>
       </ComposerEditor>
     </>
@@ -101,4 +106,3 @@ export function PaintingWorkspaceEditor({
 }
 
 const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;
-const bannerRowStyle = { paddingBottom: 6, paddingTop: 2 } as const;

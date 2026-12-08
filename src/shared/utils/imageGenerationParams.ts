@@ -55,6 +55,32 @@ export function parseImageRatio(value: unknown): { width: number; height: number
   return { width: sides[0], height: sides[1] };
 }
 
+function getOutputFormat(
+  resolvedMode: ResolvedImageGenerationMode | undefined,
+  values: ImageParamDraft,
+): unknown {
+  const spec = resolvedMode?.definition.supports.outputFormat;
+  return values.outputFormat || (spec?.type === 'enum' ? spec.default : undefined);
+}
+
+export function getGifParamConstraints(
+  resolvedMode: ResolvedImageGenerationMode | undefined,
+  values: ImageParamDraft = {},
+): { size: boolean; background: boolean } {
+  const supports = resolvedMode?.definition.supports;
+  const isGif = getOutputFormat(resolvedMode, values) === 'gif';
+  const size = supports?.size;
+  const background = supports?.background;
+  return {
+    size:
+      isGif &&
+      size?.type === 'enum' &&
+      size.options.includes('auto') &&
+      size.options.some((option) => option !== 'auto'),
+    background: isGif && background?.type === 'enum' && background.options.includes('transparent'),
+  };
+}
+
 export function getImageParamFields(
   resolvedMode: ResolvedImageGenerationMode | undefined,
   values: ImageParamDraft = {},
@@ -63,10 +89,7 @@ export function getImageParamFields(
     return [];
   }
 
-  const outputFormatSpec = resolvedMode.definition.supports.outputFormat;
-  const outputFormat =
-    values.outputFormat ||
-    (outputFormatSpec?.type === 'enum' ? outputFormatSpec.default : undefined);
+  const outputFormat = getOutputFormat(resolvedMode, values);
   return Object.entries(resolvedMode.definition.supports).flatMap(([key, spec]) => {
     if (!spec) return [];
     if (outputFormat === 'gif' && spec.type === 'enum') {

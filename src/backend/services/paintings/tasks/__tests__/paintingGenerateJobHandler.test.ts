@@ -646,12 +646,15 @@ describe('createPaintingGenerateJobHandler', () => {
 
     it('marks a queued pending job canceled via onSettled when cancelled before execute starts', async () => {
       const dependencies = createDependencies();
-      const firstStarted = deferred<void>();
-      const firstProvider = deferred<Awaited<ReturnType<typeof dependencies.ai.generateImage>>>();
+      let startedCount = 0;
+      const bothStarted = deferred<void>();
+      const releaseRunning = deferred<void>();
       const settledCalled = deferred<void>();
-      jest.mocked(dependencies.ai.generateImage).mockImplementationOnce(() => {
-        firstStarted.resolve();
-        return firstProvider.promise;
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) bothStarted.resolve();
+        await releaseRunning.promise;
+        return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
       });
       jest
         .mocked(dependencies.paintings.markTerminalStatus)
@@ -660,13 +663,18 @@ describe('createPaintingGenerateJobHandler', () => {
       ctx = await createTestRuntime(sqlite, [
         jobHandlerEntry('painting.generate', createPaintingGenerateJobHandler(dependencies)),
       ]);
-      const running = await ctx.runtime.enqueue('painting.generate', {
+      const runningFirst = await ctx.runtime.enqueue('painting.generate', {
         ...jobInput,
         images: [],
-        paintingId: 'painting-running',
+        paintingId: 'painting-running-1',
+      });
+      const runningSecond = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-running-2',
       });
       try {
-        await firstStarted.promise;
+        await bothStarted.promise;
         const queued = await ctx.runtime.enqueue('painting.generate', {
           ...jobInput,
           images: [],
@@ -681,30 +689,80 @@ describe('createPaintingGenerateJobHandler', () => {
           '2026-01-01T00:00:00.000Z',
         );
       } finally {
-        firstProvider.resolve({ images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] });
-        await running.finished;
+        releaseRunning.resolve();
+        await Promise.all([runningFirst.finished, runningSecond.finished]);
+      }
+    });
+
+    it('runs up to two painting jobs concurrently', async () => {
+      const dependencies = createDependencies();
+      const handler = createPaintingGenerateJobHandler(dependencies);
+      expect(handler.defaultConcurrency).toBe(2);
+
+      let startedCount = 0;
+      let resolveBothStarted!: () => void;
+      const bothStarted = new Promise<void>((resolve) => {
+        resolveBothStarted = resolve;
+      });
+      let finish!: () => void;
+      const running = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) resolveBothStarted();
+        await running;
+        return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
+      });
+
+      sqlite = new DatabaseSync(':memory:');
+      ctx = await createTestRuntime(sqlite, [jobHandlerEntry('painting.generate', handler)]);
+      await ctx.runtime.pump({ reason: 'cold-start' });
+
+      const first = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-concurrent-1',
+      });
+      const second = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-concurrent-2',
+      });
+      try {
+        await bothStarted;
+        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(2);
+        finish();
+        expect((await first.finished).status).toBe('completed');
+        expect((await second.finished).status).toBe('completed');
+      } finally {
+        finish();
       }
     });
 
     it('rejects an input trashed while its job waits for the painting queue', async () => {
       const dependencies = createDependencies();
-      let started!: () => void;
-      const firstStarted = new Promise<void>((resolve) => {
-        started = resolve;
+      let startedCount = 0;
+      let resolveAllStarted!: () => void;
+      const allSlotsStarted = new Promise<void>((resolve) => {
+        resolveAllStarted = resolve;
       });
       let finish!: () => void;
-      const firstRunning = new Promise<void>((resolve) => {
+      const running = new Promise<void>((resolve) => {
         finish = resolve;
       });
-      jest.mocked(dependencies.ai.generateImage).mockImplementationOnce(async () => {
-        started();
-        await firstRunning;
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) resolveAllStarted();
+        await running;
         return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
       });
       sqlite = new DatabaseSync(':memory:');
       ctx = await createTestRuntime(sqlite, [
         jobHandlerEntry('painting.generate', createPaintingGenerateJobHandler(dependencies)),
       ]);
+      const runtime = ctx.runtime;
+      await runtime.pump({ reason: 'cold-start' });
       const files = new FileEntryService(ctx.db.dbService);
       const library = new FileLibraryService(ctx.db.dbService);
       await files.create({
@@ -718,20 +776,26 @@ describe('createPaintingGenerateJobHandler', () => {
         const entry = await files.findById(id);
         return entry ? { entry, uri: 'file:///retained-input.png' } : null;
       });
-      const first = await ctx.runtime.enqueue('painting.generate', {
+      const first = await runtime.enqueue('painting.generate', {
         ...jobInput,
         images: [],
-        paintingId: 'painting-first',
+        paintingId: 'painting-first-1',
+      });
+      const second = await runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-first-2',
       });
       try {
-        await firstStarted;
-        const queued = await ctx.runtime.enqueue('painting.generate', jobInput);
+        await allSlotsStarted;
+        const queued = await runtime.enqueue('painting.generate', jobInput);
         await library.trashFileEntry(inputFileId);
         finish();
         await first.finished;
+        await second.finished;
         expect((await queued.finished).status).toBe('failed');
         expect(dependencies.storage.readDataUrl).not.toHaveBeenCalled();
-        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(1);
+        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(2);
       } finally {
         finish();
       }

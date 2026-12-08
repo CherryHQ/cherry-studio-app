@@ -13,6 +13,7 @@ import {
 import { useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule } from '@/frontend/data';
 import { FileAttachmentError, type FileAttachmentFact } from '@/shared/contracts/fileAttachment';
+import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model } from '@/shared/data/types/model';
 import {
   type ImageParamDraft,
@@ -47,7 +48,7 @@ export function usePaintingInput({
 }) {
   const file = useBackendModule('file');
   const { attachments, draft, isSubmitting } = useComposerState();
-  const { removeAttachment } = useComposerActions();
+  const { removeAttachment, replaceAttachment: replaceComposerAttachment } = useComposerActions();
   const session = usePaintingInputSession();
   const { reference } = session;
   const strategy = createPaintingGenerationStrategy(model);
@@ -146,6 +147,22 @@ export function usePaintingInput({
       const attachment = submittedAttachments.find((item) => item.id === id);
       if (attachment?.fileEntryId === selection?.image.fileEntryId) reference.clear();
       removeAttachment(id);
+    },
+    replaceAttachment: (
+      attachmentId: string,
+      sourceId: FileEntryId,
+      replacement: ComposerAttachmentReady,
+    ) => {
+      if (referenceAttachment && attachmentId === referenceAttachment.id) {
+        reference.select({
+          fileEntryId: replacement.fileEntryId,
+          mediaType: replacement.mediaType,
+          name: replacement.name,
+          size: replacement.size,
+        });
+        return true;
+      }
+      return replaceComposerAttachment(attachmentId, sourceId, replacement);
     },
     async send({ attachments: manualAttachments, text }: ComposerSendPayload) {
       try {

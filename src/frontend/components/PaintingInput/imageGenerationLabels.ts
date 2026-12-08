@@ -125,14 +125,7 @@ const OPTION_LABEL_KEYS: Partial<Record<CanonicalParamKey, Record<string, string
   },
 };
 
-const SUMMARY_PRIORITY: CanonicalParamKey[] = [
-  'size',
-  'aspectRatio',
-  'imageResolution',
-  'resolution',
-  'numImages',
-  'quality',
-];
+const SUMMARY_DIMENSIONS = ['aspectRatio', 'size', 'imageResolution'] as const;
 
 export function imageParamLabel(t: TFunction, key: CanonicalParamKey): string {
   return t(PARAM_LABEL_KEYS[key]);
@@ -236,36 +229,45 @@ export function imageParamSummary(
   fields: readonly ImageParamField[],
   values: ImageParamDraft,
 ): string | undefined {
-  const fieldMap = new Map(fields.map((field) => [field.key, field]));
-  const fallbackKeys = fields
-    .filter((field) => field.spec.type === 'enum' || field.spec.type === 'range')
-    .map((field) => field.key);
-  const keys = [...new Set([...SUMMARY_PRIORITY, ...fallbackKeys])];
-  const parts: string[] = [];
+  const supported = new Set(fields.map((field) => field.key));
+  const summaryValue = (key: CanonicalParamKey) => {
+    const value = supported.has(key) ? values[key] : undefined;
+    return (typeof value === 'string' && value !== '') ||
+      (typeof value === 'number' && Number.isFinite(value))
+      ? String(value)
+      : undefined;
+  };
 
-  for (const key of keys) {
-    const field = fieldMap.get(key);
-    const value = values[key];
-    if (!field || value === undefined || value === null || value === '') {
-      continue;
-    }
-    if (value === 'custom') {
-      const width = values.customSize_width;
-      const height = values.customSize_height;
-      if (width && height) {
-        parts.push(`${String(width)}×${String(height)}`);
-      }
-    } else if (key === 'numImages') {
-      parts.push(`×${String(value)}`);
-    } else if (field.spec.type === 'enum') {
-      parts.push(imageParamOptionLabel(t, key, String(value)));
-    } else {
-      parts.push(String(value));
-    }
-    if (parts.length === 2) {
-      break;
+  for (const key of SUMMARY_DIMENSIONS) {
+    const value = summaryValue(key);
+    const ratio = optionRatioLabel(key, value);
+    if (ratio) return ratio;
+    if (value === 'custom') return t('painting.settings.option.custom');
+  }
+
+  for (const key of ['imageResolution', 'resolution'] as const) {
+    const value = summaryValue(key);
+    if (value && value !== 'auto') {
+      return optionRatioLabel(key, value) ?? imageParamOptionLabel(t, key, value);
     }
   }
 
-  return parts.length > 0 ? parts.join(' · ') : undefined;
+  const count = summaryValue('numImages');
+  if (count && Number.isFinite(Number(count)) && Number(count) > 1) return `×${count}`;
+
+  if (SUMMARY_DIMENSIONS.some((key) => summaryValue(key) === 'auto')) {
+    return t('painting.settings.option.auto');
+  }
+
+  for (const { key, spec } of fields) {
+    if (spec.type !== 'enum' && spec.type !== 'range') continue;
+    const value = summaryValue(key);
+    if (!value) continue;
+    if (key === 'numImages') {
+      if (Number.isFinite(Number(value)) && Number(value) > 0) return `×${value}`;
+      continue;
+    }
+    return optionRatioLabel(key, value) ?? imageParamOptionLabel(t, key, value);
+  }
+  return undefined;
 }

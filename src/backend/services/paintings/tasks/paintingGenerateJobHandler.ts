@@ -105,9 +105,9 @@ export type PaintingGenerateJobDependencies = {
 };
 
 /**
- * Without a timeout a hung provider request would hold the queue's single
- * concurrency slot until the next cold start; ten minutes is generous for the
- * slowest image providers while still guaranteeing the slot comes back.
+ * Without a timeout a hung provider request would hold one of the queue's
+ * bounded concurrency slots until the next cold start; ten minutes is generous
+ * for the slowest image providers while still guaranteeing the slot comes back.
  */
 const GENERATE_TIMEOUT_MS = 10 * 60_000;
 
@@ -116,7 +116,7 @@ export function createPaintingGenerateJobHandler(
 ): JobHandlerFor<'painting.generate'> {
   const translate = dependencies.translate ?? ((key: string) => key);
   return {
-    defaultConcurrency: 1,
+    defaultConcurrency: 2,
     defaultQueue: () => PAINTING_JOB_QUEUE,
     defaultRetryPolicy: { backoff: 'none', baseDelayMs: 0, maxAttempts: 1, maxDelayMs: 0 },
     defaultTimeoutMs: GENERATE_TIMEOUT_MS,
