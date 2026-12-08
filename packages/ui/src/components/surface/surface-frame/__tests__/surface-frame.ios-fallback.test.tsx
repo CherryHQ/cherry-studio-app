@@ -65,4 +65,41 @@ describe('SurfaceFrame.ios fallback', () => {
     expect(clip.findAllByProps({ testID: 'surface-content' }).length).toBeGreaterThan(0);
     expect(useResolveClassNames).not.toHaveBeenCalled();
   });
+
+  it('renders fallbackOverlayClassName inside the clipped container before children', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-popover rounded-4xl"
+          cornerRadius={32}
+          fallbackOverlayClassName="dark:bg-secondary"
+          testID="surface-frame"
+        >
+          <View testID="surface-content" />
+        </SurfaceFrame>,
+      );
+    });
+
+    const frame = renderer!.root.find(
+      (node) => node.type === View && node.props.testID === 'surface-frame',
+    );
+    const clip = frame.find(
+      (node) => node.type === View && StyleSheet.flatten(node.props.style)?.overflow === 'hidden',
+    );
+    const clipHost = clip.find((node) => typeof node.type === 'string');
+    const clipChildren = clipHost.children.filter((child) => typeof child !== 'string');
+
+    expect(clipChildren[0]?.props).toMatchObject({
+      className: 'dark:bg-secondary',
+      pointerEvents: 'none',
+    });
+    expect(StyleSheet.flatten(clipChildren[0]?.props.style)).toEqual({
+      bottom: 0,
+      left: 0,
+      position: 'absolute',
+      right: 0,
+      top: 0,
+    });
+    expect(clipChildren[1]?.props.testID).toBe('surface-content');
+  });
 });

@@ -110,4 +110,25 @@ describe('SurfaceFrame.ios', () => {
     });
     expect(useResolveClassNames).not.toHaveBeenCalled();
   });
+
+  it('ignores fallbackOverlayClassName when Liquid Glass is active', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-popover rounded-4xl"
+          cornerRadius={32}
+          fallbackOverlayClassName="dark:bg-secondary"
+          tintColor={undefined}
+        >
+          <View testID="content" />
+        </SurfaceFrame>,
+      );
+    });
+
+    const glass = renderer!.root.findByProps({ testID: 'glass-view' });
+    expect(glass.findAllByProps({ className: 'dark:bg-secondary' })).toHaveLength(0);
+    expect(
+      glass.findAll((node) => node.type === View && node.props.testID === 'content'),
+    ).toHaveLength(1);
+  });
 });

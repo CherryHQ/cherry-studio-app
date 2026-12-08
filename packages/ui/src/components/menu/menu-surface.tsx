@@ -49,8 +49,9 @@ export function MenuSurface({
       style={style}
     >
       <SurfaceFrame
-        className={cn('max-h-full shrink rounded-4xl', className, 'dark:bg-secondary') ?? ''}
+        className={cn('max-h-full shrink rounded-4xl', className) ?? ''}
         cornerRadius={cornerRadius}
+        fallbackOverlayClassName="dark:bg-secondary"
         style={resolvedContentStyle}
         tintColor={undefined}
       >

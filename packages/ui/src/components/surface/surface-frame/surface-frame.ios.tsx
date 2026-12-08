@@ -65,6 +65,7 @@ export function SurfaceFrame({
   children,
   className,
   cornerRadius,
+  fallbackOverlayClassName,
   interactive,
   style,
   testID,
@@ -111,7 +112,16 @@ export function SurfaceFrame({
 
   return (
     <View className={className} style={outerStyle} testID={testID}>
-      <View style={innerClipStyle}>{children}</View>
+      <View style={innerClipStyle}>
+        {fallbackOverlayClassName ? (
+          <View
+            className={fallbackOverlayClassName}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {children}
+      </View>
     </View>
   );
 }
