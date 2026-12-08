@@ -24,16 +24,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   useToast: () => ({ toast: { show: mockToastShow } }),
 }));
 
-jest.mock('@/frontend/data', () => ({
-  queryKeys: {
-    agents: { all: () => ['agents'] },
-    models: { list: (query?: unknown) => ['models', query] },
-    providers: {
-      detail: (providerId: string) => ['providers', providerId],
-      list: () => ['providers'],
-      page: () => ['providers', 'page'],
-    },
-  },
+jest.mock('../../BackendProvider', () => ({
   useBackendModule: () => ({ pull: mockPull, reconcile: mockReconcile }),
 }));
 

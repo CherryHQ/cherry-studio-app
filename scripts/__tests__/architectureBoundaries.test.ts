@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { ESLint } from 'eslint';
+import ts from 'typescript';
 
 import eslintConfig from '../../eslint.config';
 import todoConfig from '../../eslint.todo.config';
@@ -11,10 +12,14 @@ const root = path.resolve(__dirname, '../..');
 // Load the real config through Jest and disable discovery without changing the rules under test.
 const eslint = new ESLint({ cwd: root, overrideConfig: eslintConfig, overrideConfigFile: true });
 
-async function boundaryErrors(filePath: string, source: string) {
+async function lintMessages(filePath: string, source: string) {
   const [result] = await eslint.lintText(source, { filePath: path.join(root, filePath) });
   expect(result.fatalErrorCount).toBe(0);
-  return result.messages.filter((message) =>
+  return result.messages;
+}
+
+async function boundaryErrors(filePath: string, source: string) {
+  return (await lintMessages(filePath, source)).filter((message) =>
     [
       'import/no-restricted-paths',
       '@typescript-eslint/no-restricted-imports',
@@ -26,7 +31,6 @@ async function boundaryErrors(filePath: string, source: string) {
 describe('resolved architecture boundaries', () => {
   it.each([
     ['src/frontend/utils/probe.ts', "import '@/backend/data/services/ModelService';"],
-    ['src/frontend/utils/probe.ts', "import '@src/backend/data/services/ModelService';"],
     ['src/frontend/utils/probe.ts', "import '../../backend/data/services/ModelService';"],
     ['src/frontend/utils/probe.ts', "export * from '../../backend/data/services/ModelService';"],
     ['src/frontend/utils/probe.ts', "void import('../../backend/data/services/ModelService');"],
@@ -46,7 +50,7 @@ describe('resolved architecture boundaries', () => {
     ['src/frontend/hooks/probe.ts', "import '../features/plugin';"],
     ['src/frontend/features/chat/probe.ts', "import '@/frontend/data/DataApiProvider';"],
     ['src/frontend/hooks/probe.ts', "import '../data/DataApiProvider';"],
-    ['src/frontend/hooks/probe.ts', "void import('@src/frontend/data/DataApiProvider');"],
+    ['src/frontend/hooks/probe.ts', "void import('@/frontend/data/DataApiProvider');"],
     [
       'src/frontend/features/settings/probe.ts',
       "import '@/frontend/components/ModelPicker/utils/modelPickerBadges';",
@@ -57,7 +61,7 @@ describe('resolved architecture boundaries', () => {
     ],
     [
       'src/frontend/hooks/probe.ts',
-      "require('@src/frontend/components/ModelPicker/hooks/useModelPickerData');",
+      "require('@/frontend/components/ModelPicker/hooks/useModelPickerData');",
     ],
     [
       'src/frontend/features/agents/probe.ts',
@@ -87,6 +91,8 @@ describe('resolved architecture boundaries', () => {
     ['src/frontend/utils/probe.ts', "import '@earendil-works/pi-ai';"],
     ['src/frontend/utils/probe.ts', "import 'drizzle-orm';"],
     ['src/frontend/utils/probe.ts', "import 'expo-sqlite';"],
+    ['src/bootstrap/profile/probe.ts', "import '@/app/search';"],
+    ['src/bootstrap/profile/probe.ts', "require('../preboot/webCrypto');"],
     ['packages/universal/src/utils/probe.ts', "import '../../../../src/frontend/data';"],
   ])('rejects a forbidden dependency from %s: %s', async (filePath, source) => {
     expect(await boundaryErrors(filePath, source)).not.toHaveLength(0);
@@ -102,7 +108,15 @@ describe('resolved architecture boundaries', () => {
     ['src/frontend/utils/probe.ts', '@cherrystudio/ai-runtime/utils'],
     ['src/frontend/utils/probe.ts', 'drizzle-orm/sqlite-core'],
     ['src/frontend/utils/probe.ts', 'expo-sqlite'],
+    ['src/app/probe.ts', 'ai'],
+    ['src/app/probe.ts', '@cherrystudio/ai-runtime/provider'],
+    ['src/app/probe.ts', '@earendil-works/pi-ai'],
+    ['src/app/probe.ts', 'drizzle-orm/sqlite-core'],
+    ['src/app/probe.ts', 'expo-sqlite'],
+    ['src/shared/backgroundActivity/probe.ts', 'react'],
+    ['src/shared/core/logger/probe.ts', 'react-native'],
     ['src/shared/data/probe.ts', 'react-native'],
+    ['src/shared/notifications/probe.ts', 'expo-notifications'],
     ['src/shared/utils/probe.ts', 'expo/fetch'],
     ['src/backend/services/models/probe.ts', '@earendil-works/pi-ai'],
     ['src/backend/ai/agent/runtime/probe.ts', 'react'],
@@ -195,14 +209,39 @@ describe('resolved architecture boundaries', () => {
       "import '@/backend/data/services/ModelService';",
     ],
     ['src/backend/ai/agent/runtime/pi/piModelResolver.ts', "void import('expo/fetch');"],
+    ['src/bootstrap/profile/probe.ts', "import '../runtime/diagnosticContext';"],
   ])('preserves a permitted dependency from %s: %s', async (filePath, source) => {
     expect(await boundaryErrors(filePath, source)).toEqual([]);
+  });
+
+  it.each([
+    ['src/backend/ai/agent/runtime/probe.ts', "import '@/backend/ai/generation/providerConfig';"],
+    [
+      'src/backend/ai/agent/runtime/pi/probe.ts',
+      "export { resolveProviderConfig } from '../../../generation/providerConfig';",
+    ],
+    [
+      'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
+      "void import('../../../generation/providerConfig');",
+    ],
+    [
+      'src/backend/ai/agent/runtime/pi/PiProviderAccountAdapter.ts',
+      "require('@/backend/ai/generation/providerConfig');",
+    ],
+    [
+      'src/backend/ai/agent/runtime/pi/__tests__/probe.test.ts',
+      "import '../../../../generation/providerConfig';",
+    ],
+  ])('preserves generation privacy in %s', async (filePath, source) => {
+    const messages = await boundaryErrors(filePath, source);
+    expect(messages.map(({ message }) => message)).toContainEqual(
+      expect.stringContaining('generation/ is AiService private implementation'),
+    );
   });
 
   describe('enterprise implementation boundary', () => {
     describe.each([
       ['src/backend/services/models/probe.ts', '@/backend/services/enterprise'],
-      ['src/backend/services/models/probe.ts', '@src/backend/services/enterprise'],
       ['src/backend/services/models/probe.ts', '../enterprise'],
       ['src/backend/data/probe.ts', '../services/enterprise'],
       ['src/backend/core/probe.ts', '../services/enterprise'],
@@ -228,6 +267,66 @@ describe('resolved architecture boundaries', () => {
       ['src/backend/services/enterprise/sync/probe.ts', '../enterpriseApi'],
     ])('allows enterprise assembly or internal use from %s', async (filePath, moduleId) => {
       expect(await boundaryErrors(filePath, `import '${moduleId}';`)).toEqual([]);
+    });
+  });
+
+  describe('asset import guardrail', () => {
+    it.each([
+      ['src/app/probe.ts', "import icon from '../assets/icon.png';"],
+      [
+        'src/frontend/features/chat/probe.ts',
+        "export { default as icon } from '../assets/icon.png';",
+      ],
+      ['src/shared/utils/probe.ts', "export * from '../assets/icon.png';"],
+      ['src/types/probe.ts', "void import('../../assets/icon.png');"],
+      ['src/backend/ai/agent/runtime/pi/probe.ts', "require('../../assets/icon.png');"],
+      ['src/frontend/utils/probe.ts', 'void import(`../../assets/icon.png`);'],
+      ['src/frontend/utils/probe.ts', 'require(`../example/../assets/icon.png`);'],
+    ])('requires the root asset alias in %s: %s', async (filePath, source) => {
+      const messages = await boundaryErrors(filePath, source);
+      expect(messages.map(({ message }) => message)).toContainEqual(
+        expect.stringContaining('Use @/assets/...'),
+      );
+    });
+
+    it.each([
+      "import icon from '@/assets/icon.png';",
+      "export { default as icon } from '@/assets/icon.png';",
+      "void import('@/assets/icon.png');",
+      "require('@/assets/icon.png');",
+      "import './assets/icon.png';",
+    ])('allows %s', async (source) => {
+      expect(await boundaryErrors('src/frontend/utils/probe.ts', source)).toEqual([]);
+    });
+
+    it('keeps the star re-export guard in restricted directories', async () => {
+      const messages = await boundaryErrors(
+        'src/frontend/features/chat/probe.ts',
+        "export * from './components/ChatInput/ChatInput';",
+      );
+      expect(messages.map(({ message }) => message)).toContainEqual(
+        expect.stringContaining('Star re-exports eagerly load'),
+      );
+    });
+  });
+
+  describe('console guardrail', () => {
+    async function consoleErrors(filePath: string, source: string) {
+      return (await lintMessages(filePath, source)).filter(({ ruleId }) => ruleId === 'no-console');
+    }
+
+    it('rejects console calls in production app code', async () => {
+      expect(
+        await consoleErrors('src/frontend/i18n/probe.ts', "console.warn('missing translation');"),
+      ).toHaveLength(1);
+    });
+
+    it.each([
+      'src/shared/core/logger/LoggerService.ts',
+      'src/frontend/i18n/__tests__/probe.ts',
+      'src/frontend/i18n/probe.test.tsx',
+    ])('allows console calls in %s', async (filePath) => {
+      expect(await consoleErrors(filePath, "console.warn('diagnostic');")).toEqual([]);
     });
   });
 
@@ -262,6 +361,7 @@ describe('resolved architecture boundaries', () => {
       ['src/frontend/hooks/probe.ts', 'export const id = setTimeout(() => {}, 10);'],
       ['src/frontend/utils/probe.ts', 'export const id = requestAnimationFrame(() => {});'],
       ['src/shared/utils/probe.ts', 'export const id = setTimeout(() => {}, 0);'],
+      ['src/app/probe.ts', 'export const reversed = [1, 2].toReversed();'],
       [
         'src/frontend/features/chat/__tests__/probe.test.ts',
         'export const id = setTimeout(() => {}, 10);',
@@ -408,13 +508,27 @@ describe('resolved architecture boundaries', () => {
       expect(await hapticsImportErrors(filePath, source)).toEqual([]);
     });
 
-    it('keeps every legacy direct expo-haptics exemption on an existing file', () => {
+    it('keeps exemptions only for existing files that still import expo-haptics', () => {
       const guardrail = eslintConfig.find(
         (entry) => entry.name === 'legacy-direct-haptics-allowlist',
       );
       const files = guardrail?.files ?? [];
-      expect(files.length).toBeGreaterThan(0);
-      expect(files.filter((file) => !fs.existsSync(path.join(root, String(file))))).toEqual([]);
+      const staleFiles = files.filter((file) => {
+        const filePath = path.join(root, String(file));
+        if (!fs.existsSync(filePath)) return true;
+        const source = ts.createSourceFile(
+          filePath,
+          fs.readFileSync(filePath, 'utf8'),
+          ts.ScriptTarget.Latest,
+        );
+        return !source.statements.some(
+          (statement) =>
+            ts.isImportDeclaration(statement) &&
+            ts.isStringLiteral(statement.moduleSpecifier) &&
+            statement.moduleSpecifier.text === 'expo-haptics',
+        );
+      });
+      expect(staleFiles).toEqual([]);
     });
   });
 

@@ -77,7 +77,9 @@ export type {
 } from './userProvider';
 
 export { appStateTable, ENTERPRISE_SYNC_STATE_KEY } from './appState';
+export type { AppStateRow, InsertAppStateRow } from './appState';
 export { fileEntryTable } from './file';
+export type { FileEntryRow, InsertFileEntryRow } from './file';
 export { fileFolderTable, libraryFileTable } from './fileLibrary';
 export type {
   FileFolderRow,
@@ -86,13 +88,7 @@ export type {
   LibraryFileRow,
 } from './fileLibrary';
 export { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from './preference';
-
-export type AppStateRow = typeof appStateTable.$inferSelect;
-export type InsertAppStateRow = typeof appStateTable.$inferInsert;
-export type FileEntryRow = typeof fileEntryTable.$inferSelect;
-export type InsertFileEntryRow = typeof fileEntryTable.$inferInsert;
-export type PreferenceRow = typeof preferenceTable.$inferSelect;
-export type InsertPreferenceRow = typeof preferenceTable.$inferInsert;
+export type { InsertPreferenceRow, PreferenceRow } from './preference';
 
 export const schema = {
   agentTable,

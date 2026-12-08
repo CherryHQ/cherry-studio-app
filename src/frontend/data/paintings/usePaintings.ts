@@ -1,16 +1,12 @@
 import { queryOptions, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo } from 'react';
 
-import {
-  queryKeys,
-  useBackendModule,
-  useInfiniteQuery,
-  useMutation,
-  useQuery,
-} from '@/frontend/data';
 import type { PaintingGenerationInput, PaintingsModule, ResolvedFile } from '@/shared/contracts';
 import type { Painting, PaintingBoard, PaintingBoardSummary } from '@/shared/data/types/painting';
 
+import { useBackendModule } from '../BackendProvider';
+import { useInfiniteQuery, useMutation, useQuery } from '../hooks/useDataApi';
+import { queryKeys } from '../queryKeys';
 import { type PaintingBoardCoverContent, paintingBoardCover } from './paintingBoardCover';
 import { usePaintingJobs } from './usePaintingJobs';
 
