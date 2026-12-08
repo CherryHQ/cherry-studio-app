@@ -344,6 +344,24 @@ describe('default SSH profile', () => {
     expect(value()).toBe(profile.name);
   });
 
+  test('keeps the selected SSH profile after saving while the Agent still has no default', async () => {
+    mockDefaultSshProfileId = null;
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('agent.form.defaultSshNone');
+
+    act(() => row().props.onPress());
+    act(() => renderer.root.findAllByProps({ testID: profile.id })[0]!.props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', { defaultSshProfileId: profile.id });
+    expect(value()).toBe(profile.name);
+
+    await act(async () => save.resolve());
+    expect(value()).toBe(profile.name);
+  });
+
   test('reflects an external clear without writing back to the Agent', () => {
     act(() => {
       renderer = create(editor);

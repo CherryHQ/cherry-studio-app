@@ -292,13 +292,15 @@ function AgentEditForm({
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content),
   );
-  if (
-    agent &&
-    !agent.defaultSshProfileId &&
-    form.defaultSshProfileId &&
-    !hasUnsavedDefaultSshProfile
-  ) {
-    setForm({ ...form, defaultSshProfileId: null });
+  const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
+    agent?.defaultSshProfileId ?? null,
+  );
+  const serverDefaultSshProfileId = agent?.defaultSshProfileId ?? null;
+  if (serverDefaultSshProfileId !== syncedDefaultSshProfileId) {
+    setSyncedDefaultSshProfileId(serverDefaultSshProfileId);
+    if (!serverDefaultSshProfileId && form.defaultSshProfileId && !hasUnsavedDefaultSshProfile) {
+      setForm({ ...form, defaultSshProfileId: null });
+    }
   }
   const sshProfiles = useSshProfiles(form.mode === 'standard');
   const selectedSshProfile = sshProfiles.data?.find(
