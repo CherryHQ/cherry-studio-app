@@ -27,6 +27,7 @@ import {
   applyPiRequestCompatibility,
   isPiGeminiChat,
 } from './piContextCompatibility';
+import { redactResponsesFileEcho } from './piDurableStream';
 import { piModelPayloadAttributes } from './piModelDiagnostics';
 import type { PiStreamFn } from './piModelTypes';
 import {
@@ -40,7 +41,7 @@ import {
   type PiRequestParameters,
 } from './piRequestParameters';
 import { preparePiResponsesFiles, type ReadPiResponsesPdf } from './piResponsesFiles';
-import { providerErrorEvent } from './piStreamEvents';
+import { errorRecord, providerErrorEvent } from './piStreamEvents';
 import { sanitizePiToolSchemas } from './piToolSchema';
 import type { VertexAnthropicOptions } from './piVertexAnthropic';
 
@@ -297,13 +298,40 @@ function withRetryableBodyFailure(
   };
 }
 
-function redactResponsesFileEcho(text: string): string {
-  return text
-    .replace(
-      /(\bfile_data(?:\\?["'])?\s*[:=]\s*)(?:(\\?["'])(?:(?!\2)[^\r\n])*(?:\2|$)|[^\s"',}\]]+)/gi,
-      '$1$2[REDACTED]$2',
-    )
-    .replace(/data:[^,\s"'<>\\]*;base64,[a-z0-9+/_=%-]+/gi, '[REDACTED]');
+function hasPdfRejectionText(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /\b(?:file[ -]inputs?|file_data|input_file|pdfs?)\b/i.test(redactResponsesFileEcho(value))
+  );
+}
+
+function hasPdfRejection(body: unknown, ...messages: (string | undefined)[]): boolean {
+  let parsedBody = body;
+  if (typeof body === 'string') {
+    try {
+      parsedBody = JSON.parse(body) as unknown;
+      // Pi can embed the response body verbatim in its error messages.
+      messages = messages.map((message) => message?.replace(body, ''));
+    } catch {
+      return [body, ...messages].some(hasPdfRejectionText);
+    }
+  }
+  const root = errorRecord(parsedBody);
+  const error = errorRecord(root?.error);
+  const detail = root?.detail ?? error?.detail;
+  return (
+    [...messages, root?.message, root?.param, error?.message, error?.param].some(
+      hasPdfRejectionText,
+    ) ||
+    (Array.isArray(detail) ? detail : [detail]).some((value) => {
+      const issue = errorRecord(value);
+      return (
+        hasPdfRejectionText(value) ||
+        hasPdfRejectionText(issue?.msg) ||
+        (Array.isArray(issue?.loc) && issue.loc.some(hasPdfRejectionText))
+      );
+    })
+  );
 }
 
 async function* classifyRequestRejections(
@@ -324,26 +352,19 @@ async function* classifyRequestRejections(
       if (
         hasInlinePdf &&
         (status === 400 || status === 422) &&
-        /\b(?:invalid|unsupported|unknown|unrecognized)\b[^\n]{0,100}\binput_file\b|\b(?:input_file|pdf(?: input| files?)?)\b[^\n]{0,100}\b(?:not supported|not allowed|unsupported)\b/i.test(
-          message,
-        )
+        hasPdfRejection(failure?.details?.body, message, event.error.errorMessage)
       ) {
         const diagnostics = JSON.parse(
           JSON.stringify(event.error.diagnostics ?? [], (key, value: unknown) => {
-            if (key === 'file_data') return '[REDACTED]';
+            if (key.toLowerCase() === 'file_data') return '[REDACTED]';
             return typeof value === 'string' ? redactResponsesFileEcho(value) : value;
           }),
         ) as NonNullable<typeof event.error.diagnostics>;
         yield providerErrorEvent(
-          {
-            ...event.error,
-            errorMessage:
-              event.error.errorMessage && redactResponsesFileEcho(event.error.errorMessage),
-            diagnostics,
-          },
+          { ...event.error, diagnostics },
           {
             code: 'attachment_model_unsupported',
-            message: redactResponsesFileEcho(message),
+            message: redactResponsesFileEcho(message || event.error.errorMessage || ''),
             status,
             body: diagnostics[failureIndex]?.details?.body,
             retryable: false,

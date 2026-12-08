@@ -4,7 +4,12 @@ import {
   REASONING_FORMAT_PROFILES,
   selectFormatWire,
 } from '@cherrystudio/provider-registry';
-import type { AssistantMessage, FetchFunction, Model as PiModel } from '@earendil-works/pi-ai';
+import type {
+  AssistantMessage,
+  FetchFunction,
+  JsonValue,
+  Model as PiModel,
+} from '@earendil-works/pi-ai';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
@@ -53,6 +58,7 @@ const mockAzureResponsesStreamSimple = jest.fn();
 const mockStreamResult = { id: 'stream' };
 const mockFetch = jest.fn() as unknown as FetchFunction;
 const context = normalizeContext({ messages: [] });
+const echoedPdfInput = [{ type: 'input_file', file_data: 'JVBERg==' }];
 
 const CASES: {
   api: SupportedPiApi;
@@ -451,6 +457,111 @@ describe('Pi API adapters', () => {
       });
     },
   );
+
+  test.each<{
+    status: number;
+    message: string;
+    terminalMessage?: string;
+    body?: JsonValue;
+    shouldStream?: boolean;
+    code?: string;
+  }>([
+    { status: 400, message: 'This model does not accept file input.' },
+    { status: 422, message: 'File inputs are disabled.' },
+    { status: 400, message: 'File-input is disabled.' },
+    { status: 422, message: 'Unexpected parameter: file_data.' },
+    { status: 400, message: 'Expected a text block, got input_file.' },
+    { status: 422, message: 'This model only accepts text, not PDFs.' },
+    { status: 400, message: 'Invalid request', terminalMessage: 'PDF is disabled.' },
+    {
+      status: 400,
+      message: 'Invalid request',
+      body: { error: { message: 'Invalid value', param: 'input[0].content[1].file_data' } },
+    },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: JSON.stringify({ error: { message: 'File input is disabled' } }),
+    },
+    { status: 400, message: 'Invalid request', body: { message: 'No file inputs' } },
+    { status: 422, message: 'Invalid request', body: { param: 'input_file' } },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: { detail: [{ msg: 'Unexpected field', loc: ['body', 'input', 0, 'file_data'] }] },
+    },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: { detail: [{ msg: 'No PDF support', loc: ['body'] }] },
+    },
+    { status: 400, message: 'Invalid request', body: 'File input unavailable' },
+    {
+      status: 400,
+      message: 'Invalid temperature (data:application/pdf;base64,JVBERg==)',
+      body: { input: echoedPdfInput, param: 'temperature' },
+      code: 'invalid_request',
+    },
+    {
+      status: 422,
+      message: 'This model does not support stream=false.',
+      terminalMessage: `Responses API error (422): ${JSON.stringify({ input: echoedPdfInput })}`,
+      body: JSON.stringify({ input: echoedPdfInput }),
+      shouldStream: false,
+      code: 'non_streaming_mode_unsupported',
+    },
+  ])('classifies $status $message using the provider rejection fields', async (testCase) => {
+    const { status, message, terminalMessage = message, body, shouldStream = true } = testCase;
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue((model) => {
+      const source = new AssistantMessageEventStream();
+      source.push({
+        type: 'error',
+        reason: 'error',
+        error: {
+          ...emptyAssistantMessage(model),
+          stopReason: 'error',
+          errorMessage: terminalMessage,
+          diagnostics: [
+            {
+              type: 'provider_response_failure',
+              timestamp: 1,
+              error: { code: 'invalid_request', message },
+              details: { status, ...(body !== undefined && { body }) },
+            },
+          ],
+        },
+      });
+      return source;
+    });
+    const stream = await bindPiStream(adapter, {
+      shouldStream,
+      headers: {},
+      fetch: mockFetch,
+      maxRetries: 0,
+      maxTokens: 256,
+      readResponsesPdf: async () => 'JVBERg==',
+    });
+    const part: PiProviderDocument = {
+      type: 'text',
+      text: 'Attached PDF',
+      cherryProviderDocument: {
+        fileEntryId: '00000000-0000-7000-8000-000000000001',
+        mediaType: 'application/pdf',
+        inlinePdfName: 'scan.pdf',
+      },
+    };
+    const model = { api: adapter.api, input: ['text', 'image'] } as PiModel<SupportedPiApi>;
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: [part], timestamp: 1 }] }),
+    );
+
+    const result = await source.result();
+    expect(result.diagnostics?.at(-1)?.error?.code).toBe(
+      testCase.code ?? 'attachment_model_unsupported',
+    );
+  });
 
   test.each([
     {
