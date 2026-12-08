@@ -453,7 +453,13 @@ export function useAgentChatControls(
       });
       let startedSshAttachment = false;
       try {
-        if (!sessionId && sshDraftId && !message.imageGeneration && !additionalModelIds?.length) {
+        const shouldAutoBindDefaultSsh = !message.imageGeneration && !additionalModelIds?.length;
+        const draftTarget =
+          !sessionId && sshDraftId && !shouldAutoBindDefaultSsh
+            ? ssh.getTarget(`draft:${sshDraftId}`)
+            : null;
+        const hasManualDraftTarget = Boolean(draftTarget && !draftTarget.defaultAgentId);
+        if (!sessionId && sshDraftId && (shouldAutoBindDefaultSsh || hasManualDraftTarget)) {
           const controller = new AbortController();
           draftSshWait.current = controller;
           const { signal } = controller;
@@ -461,8 +467,10 @@ export function useAgentChatControls(
           const onAbort = () => reject(signal.reason);
           signal.addEventListener('abort', onAbort, { once: true });
           try {
-            await Promise.race([prepareDraftSsh(), aborted]);
-            signal.throwIfAborted();
+            if (shouldAutoBindDefaultSsh) {
+              await Promise.race([prepareDraftSsh(), aborted]);
+              signal.throwIfAborted();
+            }
             startedSshAttachment = true;
             await Promise.race([ssh.attachDraftTarget(sshDraftId, request.sessionId), aborted]);
           } finally {

@@ -205,7 +205,7 @@ export class SshRuntime extends BaseService implements SshModule {
     private readonly profiles: SshProfileService = sshProfileService,
     private readonly agents: Pick<
       AgentService,
-      'getDefaultSshProfileId' | 'clearDefaultSshProfile'
+      'getDefaultSshProfileId' | 'clearDefaultSshProfile' | 'clearDefaultSshProfiles'
     > = new AgentService(database),
   ) {
     super();
@@ -319,6 +319,10 @@ export class SshRuntime extends BaseService implements SshModule {
     }
     if (detached) this.notifyTargets();
     if (!(await this.agents.clearDefaultSshProfile(agentId, profileId))) return;
+    this.publishDefaultTargetNotice(reason);
+  }
+
+  private publishDefaultTargetNotice(reason: DefaultSshFailure) {
     this.defaultTargetNotices = [
       ...this.defaultTargetNotices.slice(-15),
       { id: randomUUID(), reason },
@@ -326,22 +330,14 @@ export class SshRuntime extends BaseService implements SshModule {
     this.notifyDefaultTargetNotices();
   }
 
-  private async clearRevokedDefaults(
-    agentIds: ReadonlySet<string> | undefined,
-    profileId: string,
-    reason: DefaultSshFailure,
-  ) {
-    if (!agentIds) return;
-    for (const agentId of agentIds) {
-      try {
-        await this.clearAgentDefault(agentId, profileId, reason);
-      } catch (error) {
-        // Profile storage has already committed. Draft preparation can retry the cleanup.
-        logger.warn('Could not clear the Agent SSH default', error as Error, {
-          agentId,
-          profileId,
-        });
+  private async clearRevokedDefaults(profileId: string, reason: DefaultSshFailure) {
+    try {
+      if (await this.agents.clearDefaultSshProfiles(profileId)) {
+        this.publishDefaultTargetNotice(reason);
       }
+    } catch (error) {
+      // Profile storage has already committed. Draft preparation can retry the cleanup.
+      logger.warn('Could not clear the Agent SSH defaults', error as Error, { profileId });
     }
   }
   private changed() {
@@ -369,12 +365,10 @@ export class SshRuntime extends BaseService implements SshModule {
     return result;
   }
   private invalidate(profileId: string, replacement?: SshProfile) {
-    const revokedDefaults = new Set<string>();
     for (const run of this.active) if (run.profileId === profileId) run.cancel();
     for (const run of this.transfers) if (run.profileId === profileId) run.cancel();
     for (const [sessionId, target] of this.targets) {
       if (target?.profile.id !== profileId) continue;
-      if (!replacement && target.defaultAgentId) revokedDefaults.add(target.defaultAgentId);
       if (replacement)
         this.targets.set(sessionId, this.newTarget(replacement, target.defaultAgentId));
       else if (sessionId.startsWith('draft:') && !target.defaultAgentId)
@@ -384,7 +378,6 @@ export class SshRuntime extends BaseService implements SshModule {
     for (const [token, probe] of this.probes)
       if (probe.reference.id === profileId) this.probes.delete(token);
     this.notifyTargets();
-    return revokedDefaults;
   }
   private async removeSecret(reference: string) {
     await SecureStore.deleteItemAsync(secretKey(reference), STORAGE_OPTIONS).catch(() => {});
@@ -418,9 +411,8 @@ export class SshRuntime extends BaseService implements SshModule {
         (old.aiPermissions.read !== aiPermissions.read ||
           old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
       const reference = credential ? randomUUID() : old!.credentialReference;
-      let revokedDefaults: ReadonlySet<string> | undefined;
       if (previous && !isPermissionsOnlyEdit) {
-        revokedDefaults = this.invalidate(previous.id);
+        this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
       let result: SshProfile;
@@ -455,12 +447,8 @@ export class SshRuntime extends BaseService implements SshModule {
       }
       if (credential && old) await this.removeSecret(old.credentialReference);
       this.changed();
-      if (!result.isEnabled || !result.fingerprint) {
-        await this.clearRevokedDefaults(
-          revokedDefaults,
-          result.id,
-          result.isEnabled ? 'host-key' : 'disabled',
-        );
+      if (previous && (!result.isEnabled || !result.fingerprint)) {
+        await this.clearRevokedDefaults(result.id, result.isEnabled ? 'host-key' : 'disabled');
       }
       return result;
     });
@@ -468,12 +456,12 @@ export class SshRuntime extends BaseService implements SshModule {
   remove = (reference: SshReference) =>
     this.serialize(async () => {
       const row = await this.profiles.getRow(SshReferenceSchema.parse(reference));
-      const revokedDefaults = this.invalidate(row.id);
+      this.invalidate(row.id);
       getSshNative()?.closePool(poolKey(reference));
       await this.profiles.remove(reference);
       await this.removeSecret(row.credentialReference);
       this.changed();
-      await this.clearRevokedDefaults(revokedDefaults, row.id, 'missing');
+      await this.clearRevokedDefaults(row.id, 'missing');
     });
 
   probe = async (reference: SshReference, signal: AbortSignal): Promise<SshHostProbe> => {
@@ -680,11 +668,11 @@ export class SshRuntime extends BaseService implements SshModule {
       this.notifyTargets();
     });
 
-  private assertTargetCapacity(sessionId: string) {
+  private assertTargetCapacity(sessionId: string, replacedKey?: string) {
     if (this.targets.get(sessionId)) return;
     let liveTargets = 0;
-    for (const target of this.targets.values()) {
-      if (target) liveTargets++;
+    for (const [key, target] of this.targets) {
+      if (target && key !== replacedKey) liveTargets++;
     }
     if (liveTargets >= 64) throw new SshError('busy');
   }
@@ -697,10 +685,11 @@ export class SshRuntime extends BaseService implements SshModule {
     this.serialize(async () => {
       if (!z.uuid().safeParse(draftId).success || !z.uuid().safeParse(sessionId).success)
         throw new SshError('invalid-input');
-      const target = this.targets.get(`draft:${draftId}`);
+      const draftKey = `draft:${draftId}`;
+      const target = this.targets.get(draftKey);
       if (!target) return;
       await this.profiles.getRow(target.profile);
-      this.assertTargetCapacity(sessionId);
+      this.assertTargetCapacity(sessionId, draftKey);
       if (!target.defaultAgentId) this.profiles.rememberTarget(sessionId, target.profile);
       this.targets.set(sessionId, target);
       this.notifyTargets();

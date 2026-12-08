@@ -3,6 +3,7 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import * as SecureStore from 'expo-secure-store';
 
 import type { DbService } from '@/backend/data/db/DbService';
+import { AgentService } from '@/backend/data/services/AgentService';
 import { SshProfileService } from '@/backend/data/services/SshProfileService';
 import { LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
 import type { SaveSshProfile, SshProfile } from '@/shared/data/types/ssh';
@@ -69,6 +70,7 @@ const native: jest.Mocked<SshNative> = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.spyOn(AgentService.prototype, 'clearDefaultSshProfiles').mockResolvedValue(0);
   secrets = new Map();
   jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
     secrets.set(key, value);
@@ -756,11 +758,35 @@ test('retains a draft selection across a failed send before clearing on send suc
   expect(await runtime.resolveAgentTarget(secondSessionId)).toEqual(draftTarget);
 });
 
+test('reuses a live draft slot when attaching without exceeding 64 other targets', async () => {
+  const profile = await trusted();
+  for (let index = 0; index < 63; index++) {
+    await runtime.selectTarget(`session-${index}`, profile);
+  }
+  const draftId = mockRandomUUID();
+  const draftKey = `draft:${draftId}`;
+  const sessionId = mockRandomUUID();
+  await runtime.selectTarget(draftKey, profile);
+  const draftTarget = runtime.getTarget(draftKey);
+
+  await runtime.attachDraftTarget(draftId, sessionId);
+  expect(runtime.getTarget(sessionId)).toEqual(draftTarget);
+  expect(runtime.getTarget(draftKey)).toEqual(draftTarget);
+
+  const overflowSessionId = mockRandomUUID();
+  await expect(runtime.attachDraftTarget(draftId, overflowSessionId)).rejects.toMatchObject({
+    code: 'busy',
+  });
+  expect(runtime.getTarget(overflowSessionId)).toBeNull();
+  expect(runtime.getTarget(draftKey)).toEqual(draftTarget);
+});
+
 describe('Agent default draft target', () => {
   const agentId = mockRandomUUID();
   let defaultSshProfileId: string | null;
   const getDefaultSshProfileId = jest.fn<Promise<string | null>, [string]>();
   const clearDefaultSshProfile = jest.fn<Promise<boolean>, [string, string]>();
+  const clearDefaultSshProfiles = jest.fn<Promise<number>, [string]>();
 
   beforeEach(() => {
     defaultSshProfileId = null;
@@ -770,9 +796,15 @@ describe('Agent default draft target', () => {
       defaultSshProfileId = null;
       return true;
     });
+    clearDefaultSshProfiles.mockImplementation(async (profileId) => {
+      if (defaultSshProfileId !== profileId) return 0;
+      defaultSshProfileId = null;
+      return 1;
+    });
     runtime = new SshRuntime({} as DbService, { acquire: () => ({ release() {} }) }, profiles, {
       getDefaultSshProfileId,
       clearDefaultSshProfile,
+      clearDefaultSshProfiles,
     });
   });
 
@@ -854,10 +886,10 @@ describe('Agent default draft target', () => {
     'clears a %s default once and leaves the draft unbound',
     async (invalid) => {
       const profile = invalid === 'untrusted' ? await runtime.save(input) : await trusted();
-      defaultSshProfileId = profile.id;
       if (invalid === 'missing') await runtime.remove(profile);
       if (invalid === 'disabled')
         await runtime.save({ profile: { ...input.profile, isEnabled: false }, previous: profile });
+      defaultSshProfileId = profile.id;
       if (invalid === 'mismatched') {
         native.run.mockResolvedValueOnce(
           JSON.stringify({ ...JSON.parse(outcome('probed')), fingerprint: 'SHA256:different' }),
@@ -912,6 +944,28 @@ describe('Agent default draft target', () => {
       { id: expect.any(String), reason: 'host-key' },
     ]);
   });
+
+  test.each([
+    ['disabled', { isEnabled: false }],
+    ['missing', null],
+    ['host-key', { host: 'different.local' }],
+    ['host-key', { port: 2222 }],
+  ] as const)(
+    'clears an unbound Agent default when the profile becomes %s (%j)',
+    async (reason, edit) => {
+      const profile = await trusted();
+      defaultSshProfileId = profile.id;
+
+      if (edit) await runtime.save({ profile: { ...input.profile, ...edit }, previous: profile });
+      else await runtime.remove(profile);
+
+      expect(clearDefaultSshProfiles).toHaveBeenCalledTimes(1);
+      expect(clearDefaultSshProfiles).toHaveBeenCalledWith(profile.id);
+      expect(clearDefaultSshProfile).not.toHaveBeenCalled();
+      expect(defaultSshProfileId).toBeNull();
+      expect(runtime.getDefaultTargetNotices()).toEqual([{ id: expect.any(String), reason }]);
+    },
+  );
 
   test.each(['missing', 'disabled'] as const)(
     'clears the default of an already-bound session when its connection becomes %s',

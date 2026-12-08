@@ -145,6 +145,23 @@ export class AgentService {
     return Boolean(updated);
   }
 
+  async clearDefaultSshProfiles(profileId: string): Promise<number> {
+    const updated = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(and(isNull(agentTable.deletedAt), eq(agentTable.defaultSshProfileId, profileId)))
+        .returning({ id: agentTable.id }),
+    );
+    if (updated.length) {
+      publishDataApiChanges(['/agents', ...updated.map(({ id }) => `/agents/${id}`)]);
+    }
+    return updated.length;
+  }
+
   async list(params: ListAgentsQueryParams = {}): Promise<OffsetPaginationResponse<Agent>> {
     const query = ListAgentsQuerySchema.parse(params);
     const offset = (query.page - 1) * query.limit;

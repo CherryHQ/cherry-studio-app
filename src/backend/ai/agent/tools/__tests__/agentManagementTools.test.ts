@@ -86,6 +86,10 @@ describe('Agent management tools', () => {
     for (const schema of Object.values(schemas)) {
       expect(JSON.stringify(schema)).not.toMatch(/"(?:anyOf|oneOf)"/);
     }
+    expect(schemas.agent_create).not.toHaveProperty('properties.defaultSshProfileId');
+    expect(schemas.agent_update).not.toHaveProperty(
+      'properties.changes.properties.defaultSshProfileId',
+    );
   });
 
   test('creation leaves default-model resolution to storage without capability switches', async () => {
@@ -280,6 +284,23 @@ describe('Agent management tools', () => {
     await expect(
       invoke('agent_create', { name: 'Test', instructions: '' }, controller.signal),
     ).rejects.toThrow('Stopped');
+    expect(data.create).not.toHaveBeenCalled();
+    expect(data.update).not.toHaveBeenCalled();
+  });
+
+  test('rejects default SSH profiles on create and update before mutating', async () => {
+    const { data, invoke } = setup();
+    const defaultSshProfileId = '00000000-0000-4000-8000-000000000002';
+    expect(
+      await invoke('agent_create', { name: 'Test', instructions: '', defaultSshProfileId }),
+    ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
+    expect(
+      await invoke('agent_update', {
+        agent_id: agent.id,
+        expected_updated_at: agent.updatedAt,
+        changes: { name: 'New name', defaultSshProfileId },
+      }),
+    ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
     expect(data.create).not.toHaveBeenCalled();
     expect(data.update).not.toHaveBeenCalled();
   });
