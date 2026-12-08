@@ -69,8 +69,16 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
-function Row({ id, enabled }: { id: string; enabled?: boolean }) {
-  const dragRow = useChatShareDragRow(id, enabled ?? true);
+function Row({
+  id,
+  enabled,
+  measureDirectly,
+}: {
+  id: string;
+  enabled?: boolean;
+  measureDirectly?: boolean;
+}) {
+  const dragRow = useChatShareDragRow(id, enabled ?? true, measureDirectly);
   return <View {...dragRow} testID={id} />;
 }
 
@@ -123,7 +131,13 @@ describe('chat share drag selection', () => {
   );
   const measures = { a: measureA, b: measureB, c: measureC };
 
-  const render = ({ showB = true, topInset = 0, bottomInset = 0, blocked = false } = {}) => {
+  const render = ({
+    showB = true,
+    measureBDirectly = false,
+    topInset = 0,
+    bottomInset = 0,
+    blocked = false,
+  } = {}) => {
     const tree = (
       <ChatShareSelectionStoreContext value={store}>
         <ChatShareSelectionStateContext
@@ -132,7 +146,7 @@ describe('chat share drag selection', () => {
           <ChatShareSelectionActionsContext value={actions}>
             <ChatShareDragSelection listRef={listRef} topInset={topInset} bottomInset={bottomInset}>
               <Row id="a" />
-              {showB ? <Row id="b" /> : null}
+              {showB ? <Row id="b" measureDirectly={measureBDirectly} /> : null}
               <Row id="c" />
               <Row id="disabled" enabled={false} />
             </ChatShareDragSelection>
@@ -375,5 +389,23 @@ describe('chat share drag selection', () => {
     expect(actions.toggleMessage).toHaveBeenCalledWith('b');
     expect(measureB).toHaveBeenCalledTimes(2);
     expect(measureViewport).toHaveBeenCalledTimes(2);
+  });
+
+  test('uses direct row bounds for timestamped rows so dragging through timestamp whitespace does not select them', () => {
+    // Full LegendList row b spans window Y 210..280, while its inner selectable row starts at Y 240.
+    rowBTop = 240;
+    rowBHeight = 40;
+    render({ measureBDirectly: true });
+
+    startDrag(135, 150);
+    frame(0);
+    act(() => mockPan.onUpdate!(pointer(225), false));
+    frame(16);
+    finalize(225, true);
+
+    expect(actions.selectMessages.mock.calls).toEqual([[['a'], true]]);
+    expect(measureB).toHaveBeenCalledTimes(1);
+    expect(measureA).not.toHaveBeenCalled();
+    expect(measureC).not.toHaveBeenCalled();
   });
 });

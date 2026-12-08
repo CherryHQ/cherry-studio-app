@@ -31,6 +31,7 @@ type WindowRect = { top: number; height: number };
 type NativeMeasurement = { rect?: WindowRect; pending?: Promise<void> };
 type SelectionLayout = {
   rows: Map<string, ViewInstance>;
+  directRows: Set<string>;
   fallbackRows: Map<string, { measurement: NativeMeasurement; scrollOffset: number }>;
   rowVersion: number;
   viewportVersion: number;
@@ -43,22 +44,25 @@ type SelectionActions = Pick<
   'selectMessages' | 'toggleMessage'
 >;
 
-export function useChatShareDragRow(id: string, enabled: boolean) {
+export function useChatShareDragRow(id: string, enabled: boolean, measureDirectly = false) {
   const layout = use(SelectionLayoutContext);
   const ref = useCallback(
     (row: ViewInstance | null) => {
       if (!layout || !enabled || !row) return;
       layout.rows.set(id, row);
+      if (measureDirectly) layout.directRows.add(id);
+      else layout.directRows.delete(id);
       layout.fallbackRows.delete(id);
       layout.rowVersion++;
       return () => {
         if (layout.rows.get(id) !== row) return;
         layout.rows.delete(id);
+        layout.directRows.delete(id);
         layout.fallbackRows.delete(id);
         layout.rowVersion++;
       };
     },
-    [enabled, id, layout],
+    [enabled, id, layout, measureDirectly],
   );
   const onLayout = useCallback(() => {
     if (!layout) return;
@@ -84,6 +88,7 @@ export function ChatShareDragSelection({
   const viewport = useRef<ViewInstance>(null);
   const [layout] = useState<SelectionLayout>(() => ({
     rows: new Map(),
+    directRows: new Set(),
     fallbackRows: new Map(),
     rowVersion: 0,
     viewportVersion: 0,
@@ -273,7 +278,7 @@ function createDragSelectionController(
     const rows: MessageListVisibleRow[] = [];
     const known = new Set<string>();
     for (const row of rowSnapshot?.rows ?? []) {
-      if (!layout.rows.has(row.id)) continue;
+      if (!layout.rows.has(row.id) || layout.directRows.has(row.id)) continue;
       known.add(row.id);
       layout.fallbackRows.delete(row.id);
       if (rect) {

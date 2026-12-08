@@ -133,7 +133,7 @@ function ActiveMessageSelection({
     row.messageState === 'streaming' ||
     message.status === 'pending';
   const disabled = isSharing || isSelectingAll || (unavailable && !selected);
-  const { ref, onLayout } = useChatShareDragRow(message.id, !disabled);
+  const { ref, onLayout } = useChatShareDragRow(message.id, !disabled, row.showsTimestamp);
   return (
     <View
       ref={ref}
