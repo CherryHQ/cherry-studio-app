@@ -823,7 +823,8 @@ export class DurableAgentHost implements AgentProtocol {
         }
       }
     } catch (cause) {
-      logger.error('Agent operation failed', { error: cause, operation: 'ai.storage_recovery' });
+      const error = cause instanceof Error ? cause : new Error(String(cause));
+      logger.error('Agent operation failed', error, { operation: 'ai.storage_recovery' });
     }
     if (operation && this.autoReopen === operation) this.autoReopen = undefined;
     if (operation?.kind === 'storage-failed') return;

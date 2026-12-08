@@ -2,6 +2,7 @@ import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { SkillsModule } from '@/shared/contracts/skills';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -4597,9 +4599,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture({ shouldRecoverStorage: () => true });
     await state.reserve('running');
     await state.host.initialize();
-    jest
-      .spyOn(state.conversations, 'initialize')
-      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    const error = new Error('Storage unavailable');
+    jest.spyOn(state.conversations, 'initialize').mockRejectedValueOnce(error);
     let reportFailure!: (event: AgentEvent) => void;
     const failed = new Promise<AgentEvent>((resolve) => {
       reportFailure = resolve;
@@ -4607,6 +4608,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const observation = await state.host.observeSession(state.sessionId, (event) => {
       if (event.type === 'runtime.failed') reportFailure(event);
     });
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
     try {
       state.execution()!.onFailure!({
         code: 'runtime_storage_failed',
@@ -4616,7 +4621,22 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
+      expect(reporter).toHaveBeenCalledWith(error, {
+        module: 'DurableAgentHost',
+        operation: 'ai.storage_recovery',
+      });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          facts: expect.objectContaining({
+            operation: 'ai.storage_recovery',
+            'error.type': 'Error',
+          }),
+        }),
+      );
     } finally {
+      removeWriter();
+      removeReporter();
       observation.unsubscribe();
       await state.host.close();
     }

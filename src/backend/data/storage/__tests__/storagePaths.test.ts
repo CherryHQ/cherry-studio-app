@@ -4,6 +4,7 @@ import { cleanupStorageAfterBoot, databaseDirectory } from '../storagePaths';
 
 const mockDocumentUri = 'file:///data/user/0/app/files';
 const mockExisting = new Set<string>();
+const mockReadControl = jest.fn<string | null, []>();
 const mockWriteControl = jest.fn();
 
 jest.mock('expo-file-system', () => {
@@ -44,14 +45,18 @@ jest.mock('expo-file-system', () => {
 jest.mock('../../../../../modules/backup-storage', () => ({
   getBackupStorage: () => ({
     processId: () => '10000000-0000-4000-8000-000000000002',
-    readControl: () =>
-      JSON.stringify({ version: 1, current: '20000000-0000-4000-8000-000000000001' }),
+    readControl: () => mockReadControl(),
     writeControl: (...args: unknown[]) => mockWriteControl(...args),
   }),
 }));
 
 beforeEach(() => {
   mockExisting.clear();
+  mockReadControl
+    .mockReset()
+    .mockReturnValue(
+      JSON.stringify({ version: 1, current: '20000000-0000-4000-8000-000000000001' }),
+    );
   mockWriteControl.mockClear();
 });
 
@@ -87,3 +92,16 @@ test('clean boot without stale files skips persisting cleanupProcessId', () => {
   });
   expect(mockWriteControl).not.toHaveBeenCalled();
 });
+
+test.each(['{', 'null', '[]'])(
+  'refuses corrupt storage control before opening or rewriting it (%s)',
+  (raw) => {
+    mockReadControl.mockReturnValue(raw);
+    jest.isolateModules(() => {
+      const { getStorageBoot } =
+        jest.requireActual<typeof import('../storagePaths')>('../storagePaths');
+      expect(getStorageBoot).toThrow(expect.objectContaining({ code: 'storage' }));
+    });
+    expect(mockWriteControl).not.toHaveBeenCalled();
+  },
+);

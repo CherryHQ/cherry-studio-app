@@ -35,6 +35,7 @@ import {
 } from '@/shared/contracts/mcp';
 import { profileScopedName } from '@/shared/data/activeProfile';
 import type { McpServer } from '@/shared/data/types/mcpServer';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { assertMcpOAuthUrl, createMcpOAuthFetch } from './mcpOAuthFetch';
 
@@ -295,7 +296,9 @@ export class McpOAuthRuntime {
       throw new McpAuthorizationError('reauthorize');
     const value = await SecureStore.getItemAsync(secretKey(id), STORAGE_OPTIONS);
     if (!value) throw new McpAuthorizationError('reauthorize');
-    const parsed = GrantSchema.safeParse(JSON.parse(value));
+    const json = safeParseJson(value);
+    if (!json.ok) throw new McpAuthorizationError('reauthorize');
+    const parsed = GrantSchema.safeParse(json.value);
     if (!parsed.success) throw new McpAuthorizationError('reauthorize');
     return parsed.data;
   }

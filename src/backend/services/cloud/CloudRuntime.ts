@@ -37,6 +37,7 @@ import {
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
@@ -585,7 +586,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
       )
         throw new CloudAccessError('unavailable');
       const body = await request.text();
-      if ((JSON.parse(body) as { model?: unknown }).model !== modelId)
+      const json = safeParseJson(body);
+      if (
+        !json.ok ||
+        json.value === null ||
+        typeof json.value !== 'object' ||
+        Array.isArray(json.value) ||
+        !('model' in json.value) ||
+        json.value.model !== modelId
+      )
         throw new CloudAccessError('not_entitled');
       const controller = new AbortController();
       const linked = linkAbortSignals([lifetime, request.signal, controller.signal]);
