@@ -49,16 +49,13 @@ export function DataApiProvider({ children, dataApi }: DataApiProviderProps) {
         const transcripts = new Map(refreshedTranscripts);
         refreshedTranscripts.clear();
         void queryClient.invalidateQueries({
-          predicate: ({ queryKey: [resource, idOrKind], queryHash, meta, state }) => {
+          predicate: ({ queryKey: [resource, idOrKind], queryHash, meta }) => {
             const path = String(resource);
             const refreshed = transcripts.get(path);
             if (refreshed) {
-              // ChatProvider invalidates as soon as the last answer settles, while pagination
-              // fetches (`fetchMore`) only append/prepend pages and must not suppress a committed refresh.
-              return (
-                (state.fetchStatus !== 'fetching' || Boolean(state.fetchMeta?.fetchMore)) &&
-                !refreshed.has(queryHash)
-              );
+              // Skip only queries that already started an invalidation or non-pagination refetch
+              // after the latest queued write notification.
+              return !refreshed.has(queryHash);
             }
             return (
               changed.has(path) ||

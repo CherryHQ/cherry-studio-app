@@ -385,6 +385,71 @@ it('does not let pagination fetches within the coalescing window suppress commit
   }
 });
 
+it('still invalidates transcript queries whose full refetch started before the write notification', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const key = [path, { limit: 12 }];
+  client.setQueryData(key, ['v1']);
+  let resolveFirstFetch!: (data: string[]) => void;
+  let fetchCount = 0;
+  const queryFn = jest.fn(
+    () =>
+      new Promise<string[]>((resolve) => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          resolveFirstFetch = resolve;
+          return;
+        }
+        resolve(['v2-after-write']);
+      }),
+  );
+  const observer = new QueryObserver(client, { queryKey: key, queryFn });
+  const release = observer.subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const staleRefetch = observer.refetch();
+    expect(client.getQueryState(key)?.fetchStatus).toBe('fetching');
+
+    // Write happens while the earlier full refetch is still in flight.
+    changed([path]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toEqual(['v2-after-write']);
+    await act(async () => {
+      resolveFirstFetch(['v1-stale']);
+      await staleRefetch;
+    });
+    expect(client.getQueryData(key)).toEqual(['v2-after-write']);
+  } finally {
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
+
 async function waitForCondition(predicate: () => boolean) {
   for (let index = 0; index < 20; index += 1) {
     if (predicate()) return;
