@@ -61,6 +61,7 @@ import { createPiCodemodeSandbox } from './piCodemodeSandbox';
 import {
   DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
   PiCompactionError,
+  encodePiCompactionFailure,
   planPiOverflowCompaction,
   summarizePiCompaction,
 } from './piCompaction';
@@ -1272,7 +1273,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               });
               return {
                 kind: 'failure',
-                failure: error instanceof PiCompactionError ? error.message : failure,
+                failure:
+                  error instanceof PiCompactionError
+                    ? encodePiCompactionFailure(error.runtimeError)
+                    : failure,
               };
             }
           },

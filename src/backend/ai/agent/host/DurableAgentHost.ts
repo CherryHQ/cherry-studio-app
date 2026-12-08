@@ -75,6 +75,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import type { ManagedFileResolver } from '../resources/managedFileResolver';
 import {
   LANES_PER_SESSION,
+  RuntimeCompactionError,
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
@@ -114,7 +115,7 @@ import {
   projectDurableHostTurn,
 } from './durableHostProjection';
 import { chooseLanes, type LaneChoice, type LaneTail } from './lanePlanning';
-import { toAgentApprovalView } from './runtimeProjection';
+import { toAgentApprovalView, toAgentErrorView } from './runtimeProjection';
 import { toolResultDiagnostics } from './toolResultDiagnostics';
 import { materializeRuntimeAttachments } from './turnAttachments';
 import {
@@ -1965,7 +1966,14 @@ export class DurableAgentHost implements AgentProtocol {
         if (!latest || latest.assistantMessageId !== messageId) continue;
         if ((await this.conversations.configuration(lane)).kind !== 'language')
           return 'unavailable' as const;
-        const outcome = await this.conversations.compactContext(lane, signal);
+        let outcome;
+        try {
+          outcome = await this.conversations.compactContext(lane, signal);
+        } catch (error) {
+          if (error instanceof RuntimeCompactionError)
+            throw new AgentProtocolError(toAgentErrorView(error.runtimeError));
+          throw error;
+        }
         if (outcome === 'busy') fail('SESSION_BUSY', 'The conversation is already compacting.');
         if (outcome === 'compacted' && latest.status === 'completed') {
           await this.captureCheckpoint(lane, latest).catch((error: unknown) => {

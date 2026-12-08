@@ -65,6 +65,7 @@ import {
 } from '../../../host/agentSystemPrompt';
 import { DurableAgentHost } from '../../../host/DurableAgentHost';
 import type { MobileAgentHostPorts } from '../../../host/MobileAgentHost';
+import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
 import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
@@ -1812,9 +1813,17 @@ describe('Persistent Agent facade', () => {
       code: 'non_streaming_mode_unsupported',
     },
     { contentType: 'application/json', body: 'bad JSON', code: 'non_streaming_response_invalid' },
+    {
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'new_api_error', message: 'Insufficient quota (compaction-test-secret)' },
+      }),
+      code: 'new_api_error',
+      statusCode: 403,
+    },
   ])(
-    'preserves non-retryable blocking compaction failure $code after reopening',
-    async ({ contentType, body, code }) => {
+    'preserves blocking compaction failure $code and history after reopening',
+    async ({ contentType, body, code, statusCode }) => {
       const state = fixture();
       const model = {
         ...wire,
@@ -1832,7 +1841,7 @@ describe('Persistent Agent facade', () => {
       });
       const fetch = jest.fn(
         async (_input: unknown, _init?: RequestInit) =>
-          new Response(body, { headers: { 'content-type': contentType } }),
+          new Response(body, { status: statusCode, headers: { 'content-type': contentType } }),
       );
       const streamFn = await bindPiStream(
         {
@@ -1847,6 +1856,7 @@ describe('Persistent Agent facade', () => {
         model,
         streamFn,
         shouldStream: false,
+        redactionValues: ['compaction-test-secret'],
       });
       let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
@@ -1867,6 +1877,9 @@ describe('Persistent Agent facade', () => {
             referencedFileEntryIds: [],
           },
         });
+        const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+        const conversation = (await engine.conversation(laneKey(lane)))!;
+        const before = await conversation.context(BACKGROUND_CONTEXT);
         await submitAndWait(
           runtime,
           {
@@ -1886,11 +1899,28 @@ describe('Persistent Agent facade', () => {
         });
         const failedTurn = {
           status: 'failed',
-          error: { code, retryable: false },
+          error: {
+            code,
+            retryable: statusCode !== undefined,
+            origin: 'provider',
+            ...(statusCode ? { context: { statusCode } } : {}),
+          },
         };
-        expect((await runtime.message(lane, 'answer-finite-compaction'))?.turn).toMatchObject(
-          failedTurn,
-        );
+        const result = (await runtime.message(lane, 'answer-finite-compaction'))?.turn;
+        expect(result).toMatchObject(failedTurn);
+        if (statusCode) {
+          expect(toAgentErrorView(result!.error!)).toMatchObject({
+            failure: {
+              reasonCode: 'quota',
+              source: { layer: 'provider', code: 'new_api_error' },
+              context: { statusCode: 403 },
+            },
+          });
+          expect(JSON.stringify(result?.error)).not.toContain('compaction-test-secret');
+        }
+        const after = await conversation.context(BACKGROUND_CONTEXT);
+        expect(after.head?.id).toBe(before.head?.id);
+        expect(after.messages).toEqual(expect.arrayContaining(before.messages));
         await runtime.close();
         runtime = state.create();
         await runtime.initialize(state.database, state.ports);
@@ -4647,6 +4677,123 @@ describe('Persistent Agent facade', () => {
       );
     } finally {
       await runtime.close();
+    }
+  });
+
+  test('reports an HTTP 403 quota failure for manual compaction and can retry after recovery', async () => {
+    const state = fixture();
+    const model = {
+      ...wire,
+      api: 'openai-completions' as const,
+      baseUrl: 'https://provider.test/v1',
+    };
+    const releaseReply = deferred<void>();
+    let quotaExhausted = true;
+    const streamFn = await bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS),
+        loadStreamSimple: async () => streamCompletions as PiStreamFn,
+      },
+      {
+        shouldStream: false,
+        apiKey: 'key',
+        fetch: async (_url, init) => {
+          await releaseReply.promise;
+          const summarizing = String(init?.body).includes('Write a conversation summary');
+          if (summarizing && quotaExhausted) {
+            return Response.json(
+              { error: { code: 'new_api_error', message: 'Insufficient quota' } },
+              { status: 403 },
+            );
+          }
+          return Response.json({
+            choices: [
+              {
+                message: { content: summarizing ? 'Recovered summary' : 'Answer' },
+                finish_reason: 'stop',
+              },
+            ],
+          });
+        },
+        headers: {},
+        maxRetries: 0,
+        maxTokens: model.maxTokens,
+      },
+    );
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      model,
+      shouldStream: false,
+      streamFn,
+    });
+    const { host, harness, sessionId, agentId, runtime } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const earlierId = uuid();
+    const messageId = uuid();
+    const earlierSettled = deferred<void>();
+    const latestSettled = deferred<void>();
+    let unsubscribe: (() => void) | undefined;
+    try {
+      await host.initialize();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: earlierId,
+        parts: [{ type: 'text', text: 'Earlier question' }],
+      });
+      ({ unsubscribe } = await host.observeSession(sessionId, (event) => {
+        if (event.type !== 'message.finalized') return;
+        if (event.message.id === earlierId) earlierSettled.resolve();
+        if (event.message.id === messageId) latestSettled.resolve();
+      }));
+      releaseReply.resolve();
+      await earlierSettled.promise;
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: messageId,
+        parts: [{ type: 'text', text: 'recent material '.repeat(2_000) }],
+      });
+      await latestSettled.promise;
+      const activeLane = runtimeLane(sessionId);
+      const latest = (await runtime.message(activeLane, messageId))!.turn;
+      expect(latest.status).toBe('completed');
+
+      const error: unknown = await host
+        .compactContext({ sessionId, messageId })
+        .catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(AgentProtocolError);
+      expect(error).toMatchObject({
+        view: {
+          code: 'EXECUTION_FAILED',
+          failure: {
+            reasonCode: 'quota',
+            source: { layer: 'provider', code: 'new_api_error' },
+            context: { statusCode: 403 },
+          },
+        },
+      });
+      const requestId = latest.identity.requestId;
+      await expect(
+        runtime.exportTurn(activeLane, requestId, { currentContext: true }),
+      ).resolves.toEqual({
+        contextCheckpoint: null,
+      });
+
+      quotaExhausted = false;
+      await expect(host.compactContext({ sessionId, messageId })).resolves.toBe('compacted');
+      const { contextCheckpoint } = await runtime.exportTurn(activeLane, requestId, {
+        currentContext: true,
+      });
+      expect(JSON.stringify(contextCheckpoint?.payload)).toContain('Recovered summary');
+    } finally {
+      releaseReply.resolve();
+      unsubscribe?.();
+      await host.close();
+      harness.cleanup();
     }
   });
 

@@ -6,13 +6,18 @@ import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-s
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 
+import { toAgentErrorView } from '../../../host/runtimeProjection';
 import {
   runtimeLane,
   type RuntimeDurableSubmission,
   type RuntimeExecutionPorts,
 } from '../../durableTypes';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
-import { DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit } from '../piCompaction';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit,
+  encodePiCompactionFailure,
+  readPiCompactionFailure,
+} from '../piCompaction';
 import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import type { PiStreamFn } from '../piModelTypes';
@@ -163,6 +168,74 @@ async function submitAndWait(
 
 const isSummaryRequest = (body: string) => body.includes('Write a conversation summary');
 const summaryRequests = (sent: string[]) => sent.filter(isSummaryRequest);
+
+describe('Pi compaction failure details', () => {
+  test.each([
+    ['non_streaming_mode_unsupported', 'The summarization model requires streaming.'],
+    [
+      'non_streaming_response_invalid',
+      'The provider returned an invalid non-streaming summary response.',
+    ],
+  ])('preserves the persisted text for %s', (code, message) => {
+    const error = { code, message, retryable: false, origin: 'provider' as const };
+    expect(encodePiCompactionFailure(error)).toBe(message);
+    expect(readPiCompactionFailure(message)).toEqual(error);
+    expect(readPiCompactionFailure(`Compaction failed: ${message}`)).toEqual(error);
+    expect(
+      readPiCompactionFailure(`cherry_pi_compaction_error:v1:${JSON.stringify(error)}`),
+    ).toEqual(error);
+  });
+
+  test.each([
+    [401, 'auth'],
+    [403, 'permission'],
+    [429, 'rate_limit'],
+    [503, 'provider_unavailable'],
+  ])('round-trips HTTP %i in manual and blocking task details', (statusCode, reasonCode) => {
+    const error = {
+      code: 'provider_error',
+      message: 'Request rejected',
+      retryable: true,
+      origin: 'provider' as const,
+      context: { statusCode, providerId: 'provider', modelId: 'wire-model' },
+    };
+    const encoded = encodePiCompactionFailure(error);
+    for (const detail of [encoded, `Compaction failed: ${encoded}`]) {
+      const decoded = readPiCompactionFailure(detail);
+      expect(decoded).toEqual(error);
+      expect(toAgentErrorView(decoded!).failure?.reasonCode).toBe(reasonCode);
+    }
+  });
+
+  test('removes credential patterns and bounds diagnostics before persisting them', () => {
+    const encoded = encodePiCompactionFailure({
+      code: 'x'.repeat(300),
+      message: `Quota exhausted for Bearer test-only-token ${'x'.repeat(4_100)}`,
+      retryable: false,
+      context: {
+        providerId: 'x'.repeat(300),
+        statusCode: 600,
+        responseBody: 'password=secret-value',
+      },
+    });
+    const decoded = readPiCompactionFailure(encoded);
+    expect(encoded).not.toMatch(/test-only-token|secret-value/);
+    expect(decoded?.message).toHaveLength(4_000);
+    expect(decoded?.code).toHaveLength(128);
+    expect(decoded?.context?.providerId).toHaveLength(256);
+    expect(decoded?.context?.statusCode).toBeUndefined();
+  });
+
+  test.each([
+    'cherry_pi_compaction_error:v1:{',
+    'cherry_pi_compaction_error:v2:{}',
+    'Compaction failed: cherry_pi_compaction_error:v1:{"code":"provider_error","message":"Blocked","retryable":true,"context":{"statusCode":"403"}}',
+    `cherry_pi_compaction_error:v1:${' '.repeat(64 * 1024 + 1)}`,
+    { message: 'The conversation could not be summarized.' },
+  ])('ignores malformed or unsupported failure details %#', (detail) => {
+    expect(readPiCompactionFailure(detail)).toBeUndefined();
+  });
+});
 
 describe('Pi request payload compaction', () => {
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
