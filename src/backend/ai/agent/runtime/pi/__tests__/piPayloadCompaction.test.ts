@@ -633,6 +633,7 @@ describe('Pi serialized request limit', () => {
   async function responses(
     fetch: Parameters<typeof bindPiStream>[1]['fetch'],
     providerId?: string,
+    readResponsesPdf?: Parameters<typeof bindPiStream>[1]['readResponsesPdf'],
   ) {
     return bindPiStream(
       {
@@ -646,12 +647,121 @@ describe('Pi serialized request limit', () => {
         maxRetries: 0,
         maxTokens: 256,
         providerId,
+        readResponsesPdf,
         shouldStream: true,
       },
     );
   }
 
   const model: Model<Api> = { ...wire, api: 'openai-responses', reasoning: true };
+
+  const pdfFailures = [
+    { errorCode: 'attachment_model_unsupported', pdfData: 'JVBERg==' },
+    { errorCode: 'attachment_unavailable', pdfData: undefined },
+  ];
+
+  test.each(pdfFailures)('recovers after PDF $errorCode', async ({ errorCode, pdfData }) => {
+    const started = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const queuedSettled = Promise.withResolvers<void>();
+    const sent: string[] = [];
+    const readPdf = jest.fn(async () => {
+      started.resolve();
+      await release.promise;
+      return pdfData;
+    });
+    const stream = await responses(
+      async (_url, init) => {
+        const body = String(init?.body);
+        sent.push(body);
+        if (body.includes('"type":"input_file"')) {
+          return rejected(400, 'invalid_value', "Invalid value: 'input_file'.");
+        }
+        const events = [
+          {
+            type: 'response.output_item.done',
+            output_index: 0,
+            item: {
+              id: 'msg-1',
+              type: 'message',
+              role: 'assistant',
+              content: [{ type: 'output_text', text: 'Answered', annotations: [] }],
+            },
+          },
+          { type: 'response.completed', response: { id: 'resp-1', status: 'completed' } },
+        ];
+        return new Response(events.map((event) => `data: ${JSON.stringify(event)}\n\n`).join(''), {
+          headers: { 'Content-Type': 'text/event-stream' },
+        });
+      },
+      undefined,
+      readPdf,
+    );
+    const runtime = await startRuntime(model, stream);
+    const observation = await runtime.observe(lane, (event) => {
+      if (
+        event.type === 'turn.updated' &&
+        event.turn.identity.requestId === 'queued' &&
+        (event.turn.status === 'completed' || event.turn.status === 'failed')
+      )
+        queuedSettled.resolve();
+    });
+    try {
+      const first = submitAndWait(runtime, 'Read report', lane, [
+        {
+          type: 'text-attachment',
+          inlinePdf: true,
+          fileEntryId: '00000000-0000-7000-8000-000000000001',
+          revision: 42,
+          mediaType: 'application/pdf',
+          name: 'report.pdf',
+          text: 'Managed PDF: report.pdf',
+          truncated: false,
+          trust: 'untrusted-user-content',
+          attachmentReport: {
+            mode: 'provider-document',
+            sourceTruncated: false,
+            requestTruncated: false,
+          },
+        },
+      ]);
+      await started.promise;
+      const queued = await runtime.submit(lane, {
+        requestId: 'queued',
+        turnId: 'turn-queued',
+        userMessageId: 'user-queued',
+        assistantMessageId: 'answer-queued',
+        createdAt: 2,
+        input: [{ type: 'text', text: 'Queued question' }],
+        metadata: {},
+      });
+      expect(queued.status).toBe('queued');
+      release.resolve();
+      expect(await first).toMatchObject({
+        status: 'failed',
+        error: { code: errorCode },
+      });
+      await queuedSettled.promise;
+      expect((await runtime.message(lane, 'answer-queued'))?.turn.status).toBe('completed');
+      expect((await submitAndWait(runtime, 'Later question')).status).toBe('completed');
+
+      expect(sent).toHaveLength(pdfData ? 3 : 2);
+      if (pdfData) expect(sent[0]).toContain('"type":"input_file"');
+      const followUps = sent.slice(-2);
+      expect(followUps[0]).toContain('Queued question');
+      expect(followUps[1]).toContain('Later question');
+      for (const body of followUps) {
+        expect(body).toContain('Read report');
+        expect(body).not.toContain('"type":"input_file"');
+        expect(body).not.toContain('data:application/pdf;base64,');
+      }
+      expect(readPdf).toHaveBeenCalledTimes(1);
+    } finally {
+      release.resolve();
+      await observation.unsubscribe();
+      await runtime.close();
+    }
+  });
 
   test('lets Hugging Face send a request whose oversized historical reasoning is removed', async () => {
     const fetch = jest.fn(
@@ -755,6 +865,33 @@ describe('Pi serialized request limit', () => {
     expect(placeholderBytes).toBeGreaterThan(0);
     expect(placeholderBytes).toBeLessThan(limit);
     expect(upload).toHaveBeenCalledTimes(1);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  test('applies the serialized request limit after expanding an inline PDF', async () => {
+    const fetch = jest.fn(async () => new Response(null, { status: 200 }));
+    const readPdf = jest.fn(async () => 'JVBE'.repeat(1_024));
+    const stream = await responses(fetch, undefined, readPdf);
+    const file: PiProviderDocument = {
+      type: 'text',
+      text: 'Managed PDF: report.pdf',
+      cherryProviderDocument: {
+        fileEntryId: '019c20b7-2a46-7410-a7ec-f3e793035607' as NonNullable<
+          PiProviderDocument['cherryProviderDocument']
+        >['fileEntryId'],
+        mediaType: 'application/pdf',
+        inlinePdfName: 'report.pdf',
+      },
+    };
+
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: [file], timestamp: 1 }] }),
+      { maxPayloadBytes: 2_048 },
+    );
+
+    expect((await source.result()).errorMessage).toContain('Request payload too large');
+    expect(readPdf).toHaveBeenCalledTimes(1);
     expect(fetch).not.toHaveBeenCalled();
   });
 });

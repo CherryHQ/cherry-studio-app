@@ -18,6 +18,7 @@ import {
 } from '@cherrystudio/provider-registry';
 import { getLowerBaseModelName, isDeepSeekModel } from '@cherrystudio/universal/utils/model';
 import type { FetchFunction, Model as PiModel, ModelThinkingLevel } from '@earendil-works/pi-ai';
+import { File } from 'expo-file-system';
 import { fetch as expoFetch } from 'expo/fetch';
 
 import { createDevMockFetch } from '@/backend/ai/provider/devMockProviderFetch';
@@ -33,12 +34,14 @@ import {
   DeepseekDocumentUnavailableError,
   uploadDeepseekDocument,
 } from '@/backend/services/file/deepseekFiles';
+import { fileContent } from '@/backend/services/file/fileContent';
 import { createDeepseekConnection } from '@/backend/services/providers/deepseekConnection';
 import { getProviderConfigurationIssue } from '@/backend/services/providers/providerConfiguration';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { normalizeKnownEndpointUrl } from '@/backend/utils/normalizeKnownEndpointUrl';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
@@ -69,8 +72,37 @@ import {
   type ResolvedPiOAuth,
 } from './piOAuthModels';
 import { resolvePiOutputReservation } from './piOutputReservation';
+import type { ReadPiResponsesPdf } from './piResponsesFiles';
 import { withPiStreamIdleTimeout } from './piStreamIdleTimeout';
 import type { PiNativeWebTools, PiWebDialect } from './piWebTools';
+
+/** Reopen only the attached revision. Keep bytes out of the persisted Pi messages. */
+const readPiResponsesPdf: ReadPiResponsesPdf = async (reference, maxLength, signal) => {
+  const id = FileEntryIdSchema.parse(reference.fileEntryId);
+  signal?.throwIfAborted();
+  const source = await fileContent.resolve(id);
+  signal?.throwIfAborted();
+  if (
+    !source ||
+    source.entry.mediaType !== 'application/pdf' ||
+    (reference.revision !== undefined && source.entry.updatedAt !== reference.revision)
+  ) {
+    return undefined;
+  }
+  const file = new File(source.uri);
+  if (!file.exists || !file.size || Math.ceil(file.size / 3) * 4 > maxLength) return undefined;
+  let data: string;
+  try {
+    data = await file.base64();
+  } catch {
+    signal?.throwIfAborted();
+    return undefined;
+  }
+  signal?.throwIfAborted();
+  const current = await fileContent.resolve(id);
+  signal?.throwIfAborted();
+  return current?.entry.updatedAt === source.entry.updatedAt ? data : undefined;
+};
 
 type PiApiAdapter = ReturnType<typeof resolvePiApiAdapter>;
 
@@ -414,6 +446,9 @@ export function createPiModelResolver(
         maxTokens: oauth ? Math.min(outputReservation, piModel.maxTokens) : outputReservation,
         ...serviceTier,
         providerId: provider.presetProviderId ?? provider.id,
+        ...(supportsPiInlinePdf(adapter.api, model)
+          ? { readResponsesPdf: readPiResponsesPdf }
+          : {}),
         requestParameters: oauthModel
           ? undefined
           : {
@@ -818,12 +853,20 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
     connection,
     isDevMock,
     model,
-    preflight: toPiModelPreflight(model),
+    preflight: toPiModelPreflight(model, adapter.api),
     provider,
   };
 }
 
-export function toPiModelPreflight(model: Model): RuntimeModelPreflight {
+function supportsPiInlinePdf(api: SupportedPiApi | undefined, model: Model): boolean {
+  return (
+    (api === 'openai-responses' || api === 'azure-openai-responses') &&
+    !isDeepSeekModel(model) &&
+    model.capabilities.includes(MODEL_CAPABILITY.IMAGE_RECOGNITION)
+  );
+}
+
+export function toPiModelPreflight(model: Model, api?: SupportedPiApi): RuntimeModelPreflight {
   const contextWindow = model.contextWindow ?? DEFAULT_MODEL_CONTEXT_WINDOW;
   const maxOutputTokens = model.maxOutputTokens ?? DEFAULT_MODEL_MAX_OUTPUT_TOKENS;
   // These are model limits; the Runtime budgets input and output together for each request.
@@ -839,6 +882,7 @@ export function toPiModelPreflight(model: Model): RuntimeModelPreflight {
       : ['text'],
     maxInputTokens,
     maxOutputTokens,
+    ...(supportsPiInlinePdf(api, model) ? { supportsInlinePdf: true } : {}),
     supportsTools: model.capabilities.includes(MODEL_CAPABILITY.FUNCTION_CALL),
   };
 }

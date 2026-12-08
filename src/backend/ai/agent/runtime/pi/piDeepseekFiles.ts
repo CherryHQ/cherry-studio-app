@@ -38,7 +38,7 @@ export function withPiDeepseekFiles(
         const metadata = PiProviderDocumentSchema.safeParse(
           (part as PiProviderDocument).cherryProviderDocument,
         );
-        if (!metadata.success) return part;
+        if (!metadata.success || metadata.data.inlinePdfName !== undefined) return part;
         nonce ??= globalThis.crypto.randomUUID();
         // A request-only marker identifies this occurrence, even when two revisions share text.
         const placeholder = `[[cherry-document:${nonce}:${documents.length}]]`;

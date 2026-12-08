@@ -27,6 +27,7 @@ import {
   applyPiRequestCompatibility,
   isPiGeminiChat,
 } from './piContextCompatibility';
+import { redactResponsesFileEcho } from './piDurableStream';
 import { piModelPayloadAttributes } from './piModelDiagnostics';
 import type { PiStreamFn } from './piModelTypes';
 import {
@@ -39,7 +40,8 @@ import {
   applyPiServiceTier,
   type PiRequestParameters,
 } from './piRequestParameters';
-import { providerErrorEvent } from './piStreamEvents';
+import { preparePiResponsesFiles, type ReadPiResponsesPdf } from './piResponsesFiles';
+import { errorRecord, providerErrorEvent } from './piStreamEvents';
 import { sanitizePiToolSchemas } from './piToolSchema';
 import type { VertexAnthropicOptions } from './piVertexAnthropic';
 
@@ -196,6 +198,7 @@ type PiStreamBinding = {
   maxRetries: number;
   maxTokens: number;
   requestParameters?: PiRequestParameters;
+  readResponsesPdf?: ReadPiResponsesPdf;
   providerId?: string;
   serviceTier?: string;
   serviceTierKey?: string;
@@ -295,19 +298,83 @@ function withRetryableBodyFailure(
   };
 }
 
-async function* classifyFiniteRejections(
+function hasPdfRejectionText(value: unknown): boolean {
+  return (
+    typeof value === 'string' &&
+    /\b(?:file[ -]inputs?|file_data|input_file|pdfs?)\b/i.test(redactResponsesFileEcho(value))
+  );
+}
+
+function hasPdfRejection(body: unknown, ...messages: (string | undefined)[]): boolean {
+  let parsedBody = body;
+  if (typeof body === 'string') {
+    try {
+      parsedBody = JSON.parse(body) as unknown;
+      // Pi can embed the response body verbatim in its error messages.
+      messages = messages.map((message) => message?.replace(body, ''));
+    } catch {
+      return [body, ...messages].some(hasPdfRejectionText);
+    }
+  }
+  const root = errorRecord(parsedBody);
+  const error = errorRecord(root?.error);
+  const detail = root?.detail ?? error?.detail;
+  return (
+    [...messages, root?.message, root?.param, error?.message, error?.param].some(
+      hasPdfRejectionText,
+    ) ||
+    (Array.isArray(detail) ? detail : [detail]).some((value) => {
+      const issue = errorRecord(value);
+      return (
+        hasPdfRejectionText(value) ||
+        hasPdfRejectionText(issue?.msg) ||
+        (Array.isArray(issue?.loc) && issue.loc.some(hasPdfRejectionText))
+      );
+    })
+  );
+}
+
+async function* classifyRequestRejections(
   source: AsyncIterable<AssistantMessageEvent>,
   api: SupportedPiApi,
+  shouldStream: boolean,
+  hasInlinePdf: boolean,
 ) {
   for await (const event of source) {
     if (event.type === 'error' && event.reason === 'error') {
-      const failure = event.error.diagnostics?.findLast(
-        (entry) => entry.type === 'provider_response_failure',
-      );
+      const failureIndex =
+        event.error.diagnostics?.findLastIndex(
+          (entry) => entry.type === 'provider_response_failure',
+        ) ?? -1;
+      const failure = event.error.diagnostics?.[failureIndex];
       const status = failure?.details?.statusCode ?? failure?.details?.status;
       const message = failure?.error?.message ?? '';
+      if (
+        hasInlinePdf &&
+        (status === 400 || status === 422) &&
+        hasPdfRejection(failure?.details?.body, message, event.error.errorMessage)
+      ) {
+        const diagnostics = JSON.parse(
+          JSON.stringify(event.error.diagnostics ?? [], (key, value: unknown) => {
+            if (key.toLowerCase() === 'file_data') return '[REDACTED]';
+            return typeof value === 'string' ? redactResponsesFileEcho(value) : value;
+          }),
+        ) as NonNullable<typeof event.error.diagnostics>;
+        yield providerErrorEvent(
+          { ...event.error, diagnostics },
+          {
+            code: 'attachment_model_unsupported',
+            message: redactResponsesFileEcho(message || event.error.errorMessage || ''),
+            status,
+            body: diagnostics[failureIndex]?.details?.body,
+            retryable: false,
+          },
+        );
+        return;
+      }
       // Only explicit mode rejections qualify. Preserve normal API error handling otherwise.
       if (
+        !shouldStream &&
         (status === 400 || status === 422) &&
         (failure?.error?.code === 'streaming_required' ||
           /\bdoes not support (?:non[- ]streaming\b|["']?stream\s*=\s*false\b)/i.test(message) ||
@@ -370,6 +437,19 @@ export async function bindPiStream(
         }
       }
     }
+    const outboundContext = applyPiContextCompatibility(
+      sanitizePiToolSchemas(
+        normalizeContext(context),
+        adapter.api,
+        isPiGeminiChat(model, catalogModel),
+      ),
+      model,
+      catalogModel,
+      providerId,
+    );
+    const responseFiles =
+      binding.readResponsesPdf &&
+      preparePiResponsesFiles(outboundContext, binding.readResponsesPdf, options?.signal);
     const streamOptions = {
       ...providerOptions,
       apiKey: binding.apiKey === '' ? 'unused' : binding.apiKey,
@@ -403,30 +483,28 @@ export async function bindPiStream(
               binding.serviceTier,
               binding.serviceTierKey,
             );
-        const requestPayload = applyPiRequestCompatibility(
+        let requestPayload = applyPiRequestCompatibility(
           parameterizedPayload,
           requestModel,
           catalogModel,
           providerId,
         );
+        if (responseFiles) requestPayload = await responseFiles.apply(requestPayload);
         trace?.setAttributes(piModelPayloadAttributes(requestPayload, adapter.api));
         return requestPayload;
       },
       signal: options?.signal,
       temperature,
     } as Parameters<PiStreamFn>[2];
-    const outboundContext = applyPiContextCompatibility(
-      sanitizePiToolSchemas(
-        normalizeContext(context),
+    const stream = streamSimple(model, responseFiles?.context ?? outboundContext, streamOptions);
+    if (binding.shouldStream && !responseFiles) return stream;
+    return lazyStream(model, async () =>
+      classifyRequestRejections(
+        await stream,
         adapter.api,
-        isPiGeminiChat(model, catalogModel),
+        binding.shouldStream,
+        Boolean(responseFiles),
       ),
-      model,
-      catalogModel,
-      providerId,
     );
-    const stream = streamSimple(model, outboundContext, streamOptions);
-    if (binding.shouldStream) return stream;
-    return lazyStream(model, async () => classifyFiniteRejections(await stream, adapter.api));
   };
 }
