@@ -3,6 +3,7 @@ import type { Api, Model } from '@earendil-works/pi-ai';
 import { streamSimple as streamChat } from '@earendil-works/pi-ai/api/openai-completions';
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
+import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 
@@ -169,12 +170,13 @@ const summaryRequests = (sent: string[]) => sent.filter(isSummaryRequest);
 
 describe('planPiOverflowCompaction', () => {
   test.each([
-    ['User input too long', 'Invalid request', {}],
-    ['Invalid request', 'User input too long', {}],
-    ['User input too long', 'The image is too large', false],
+    ['User input too long', 'Invalid request', undefined, {}],
+    ['Invalid request', 'User input too long', undefined, {}],
+    ['input too long', 'Invalid request', 'tools[0].function.description', undefined],
+    ['User input too long', 'The image is too large', undefined, false],
   ] as const)(
-    'plans recovery for HTTP 400 with message %j and body message %j',
-    (message, bodyMessage, expected) => {
+    'plans recovery for HTTP 400 with message %j, body message %j, and param %j',
+    (message, bodyMessage, param, expected) => {
       const plan = planPiOverflowCompaction(
         {
           ...emptyAssistantMessage(wire),
@@ -187,7 +189,13 @@ describe('planPiOverflowCompaction', () => {
               error: { code: 'invalid_request_error', message },
               details: {
                 status: 400,
-                body: { error: { type: 'invalid_request_error', message: bodyMessage } },
+                body: {
+                  error: {
+                    type: 'invalid_request_error',
+                    message: bodyMessage,
+                    ...(param ? { param } : {}),
+                  },
+                },
               },
             },
           ],
@@ -197,6 +205,29 @@ describe('planPiOverflowCompaction', () => {
       expect(plan).toEqual(expected);
     },
   );
+
+  test('aligns pi-ai overflow detection for User input too long without matching tool inputs', () => {
+    expect(
+      isContextOverflow(
+        {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'error',
+          errorMessage: '400 User input too long',
+        },
+        wire.contextWindow,
+      ),
+    ).toBe(true);
+    expect(
+      isContextOverflow(
+        {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'error',
+          errorMessage: '400 tool input too long',
+        },
+        wire.contextWindow,
+      ),
+    ).toBe(false);
+  });
 });
 
 describe('Pi request payload compaction', () => {

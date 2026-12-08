@@ -161,8 +161,21 @@ describe('classifyAgentFailureReason', () => {
     ],
     [{ message: 'maximum context length exceeded' }, 'context_length'],
     [{ message: 'User input too long' }, 'context_length'],
-    [{ message: 'input too long' }, 'context_length'],
-    [{ message: 'prompt too long' }, 'context_length'],
+    [{ message: 'Input too long' }, 'context_length'],
+    [{ message: '400: input too long' }, 'context_length'],
+    [{ message: 'Prompt too long' }, 'context_length'],
+    [{ message: 'tool input too long' }, 'unknown'],
+    [{ message: 'text input too long' }, 'unknown'],
+    [
+      {
+        code: 'invalid_request_error',
+        message: '400 status code',
+        responseBody:
+          '{"error":{"type":"invalid_request_error","param":"tools[0].function.description","message":"input too long"}}',
+        statusCode: 400,
+      },
+      'invalid_input',
+    ],
     [
       {
         code: 'invalid_request_error',
@@ -172,6 +185,7 @@ describe('classifyAgentFailureReason', () => {
       },
       'context_length',
     ],
+    [{ message: 'Payload too large: input too long', statusCode: 400 }, 'payload_too_large'],
     [{ code: 'input_too_long', message: 'Invalid request', statusCode: 400 }, 'context_length'],
     [{ code: ' INPUT_TOO_LONG ', message: 'Request failed' }, 'context_length'],
     [{ code: 'input_too_long_metadata', message: 'Invalid request', statusCode: 400 }, 'unknown'],
