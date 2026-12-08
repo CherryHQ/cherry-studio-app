@@ -3,6 +3,7 @@ import type { Api, Model } from '@earendil-works/pi-ai';
 import { streamSimple as streamChat } from '@earendil-works/pi-ai/api/openai-completions';
 import { streamSimple as streamResponses } from '@earendil-works/pi-ai/api/openai-responses';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
+import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 
@@ -12,7 +13,10 @@ import {
   type RuntimeExecutionPorts,
 } from '../../durableTypes';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
-import { DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit } from '../piCompaction';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit,
+  planPiOverflowCompaction,
+} from '../piCompaction';
 import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import type { PiStreamFn } from '../piModelTypes';
@@ -163,6 +167,68 @@ async function submitAndWait(
 
 const isSummaryRequest = (body: string) => body.includes('Write a conversation summary');
 const summaryRequests = (sent: string[]) => sent.filter(isSummaryRequest);
+
+describe('planPiOverflowCompaction', () => {
+  test.each([
+    ['User input too long', 'Invalid request', undefined, {}],
+    ['Invalid request', 'User input too long', undefined, {}],
+    ['input too long', 'Invalid request', 'tools[0].function.description', undefined],
+    ['User input too long', 'The image is too large', undefined, false],
+  ] as const)(
+    'plans recovery for HTTP 400 with message %j, body message %j, and param %j',
+    (message, bodyMessage, param, expected) => {
+      const plan = planPiOverflowCompaction(
+        {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'error',
+          errorMessage: message,
+          diagnostics: [
+            {
+              type: 'provider_response_failure',
+              timestamp: 1,
+              error: { code: 'invalid_request_error', message },
+              details: {
+                status: 400,
+                body: {
+                  error: {
+                    type: 'invalid_request_error',
+                    message: bodyMessage,
+                    ...(param ? { param } : {}),
+                  },
+                },
+              },
+            },
+          ],
+        },
+        limit,
+      );
+      expect(plan).toEqual(expected);
+    },
+  );
+
+  test('aligns pi-ai overflow detection for User input too long without matching tool inputs', () => {
+    expect(
+      isContextOverflow(
+        {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'error',
+          errorMessage: '400 User input too long',
+        },
+        wire.contextWindow,
+      ),
+    ).toBe(true);
+    expect(
+      isContextOverflow(
+        {
+          ...emptyAssistantMessage(wire),
+          stopReason: 'error',
+          errorMessage: '400 tool input too long',
+        },
+        wire.contextWindow,
+      ),
+    ).toBe(false);
+  });
+});
 
 describe('Pi request payload compaction', () => {
   test('drops the older 3.09 MiB image and sends the rebuilt request with the current 0.95 MiB image', async () => {
