@@ -120,6 +120,28 @@ test('attempts a finished transaction rejected by Cloud at most once per account
   expect(native.addListener.mock.results[0].value.remove).toHaveBeenCalledTimes(1);
 });
 
+test('retries a finished transaction on foreground after a transient verification error', async () => {
+  const { cloud, native, record } = mockStores;
+  const finished = { ...record, isUnfinished: false };
+  native.getCurrentEntitlements.mockResolvedValue([finished]);
+  cloud.verifyStorePurchase
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Service unavailable'), {
+        status: 503,
+        code: 'CLOUD_SERVICE_UNAVAILABLE',
+      }),
+    )
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined });
+
+  await mount();
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
+  expect(native.finishTransaction).not.toHaveBeenCalled();
+
+  await act(async () => foreground());
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+  expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
+});
+
 test('skips finished records when Cloud already has a paid entitlement', async () => {
   const { cloud, native, record } = mockStores;
   const state = storeState();

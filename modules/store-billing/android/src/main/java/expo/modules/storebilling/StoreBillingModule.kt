@@ -18,6 +18,8 @@ import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
+private const val PENDING_PURCHASE_RECOVERY_DELAY_MS = 2_500L
+
 class StoreBillingModule : Module() {
   // The main queue owns connection state, cached products, and the active purchase.
   private val handler = Handler(Looper.getMainLooper())
@@ -37,6 +39,7 @@ class StoreBillingModule : Module() {
 
   private class PendingPurchase(val productId: String, val promise: Promise) {
     var launched = false
+    var recoveryCheck: Runnable? = null
   }
 
   private val purchasesUpdatedListener = PurchasesUpdatedListener { result, purchases ->
@@ -103,6 +106,8 @@ class StoreBillingModule : Module() {
 
     OnStartObserving("purchaseUpdate") { handler.post { isObserving = !destroyed } }
     OnStopObserving("purchaseUpdate") { handler.post { isObserving = false } }
+    OnActivityEntersForeground { handler.post { schedulePendingPurchaseRecovery() } }
+    OnActivityEntersBackground { handler.post { cancelPendingPurchaseRecovery() } }
     OnDestroy {
       handler.post {
         destroyed = true
@@ -155,7 +160,9 @@ class StoreBillingModule : Module() {
 
       override fun onBillingServiceDisconnected() {
         handler.post {
-          if (!destroyed && attempt == connectionAttempt) settleConnection(null, "ERR_PLAY_UNAVAILABLE")
+          if (destroyed) return@post
+          pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
+          if (attempt == connectionAttempt) settleConnection(null, "ERR_PLAY_UNAVAILABLE")
         }
       }
     })
@@ -264,8 +271,55 @@ class StoreBillingModule : Module() {
     pending.launched = true
     val result = client.launchBillingFlow(activity, params)
     if (result.responseCode != BillingResponseCode.OK) {
-      pendingPurchase = null
-      settlePurchaseResponse(pending.promise, result.responseCode)
+      if (clearPendingPurchase(pending)) {
+        settlePurchaseResponse(pending.promise, result.responseCode)
+      }
+    }
+  }
+
+  private fun schedulePendingPurchaseRecovery() {
+    val active = pendingPurchase?.takeIf { it.launched } ?: return
+    cancelPendingPurchaseRecovery()
+    val check = Runnable {
+      active.recoveryCheck = null
+      recoverStalePendingPurchase(active)
+    }
+    active.recoveryCheck = check
+    handler.postDelayed(check, PENDING_PURCHASE_RECOVERY_DELAY_MS)
+  }
+
+  private fun cancelPendingPurchaseRecovery() {
+    val active = pendingPurchase ?: return
+    active.recoveryCheck?.let { handler.removeCallbacks(it) }
+    active.recoveryCheck = null
+  }
+
+  private fun recoverStalePendingPurchase(active: PendingPurchase) {
+    if (destroyed || pendingPurchase !== active || !active.launched) return
+    ensureConnected(onError = { failPurchase(active, it) }) { client ->
+      if (destroyed || pendingPurchase !== active) return@ensureConnected
+      val params = QueryPurchasesParams.newBuilder()
+        .setProductType(BillingClient.ProductType.SUBS)
+        .build()
+      client.queryPurchasesAsync(params) { result, purchases ->
+        handler.post {
+          if (destroyed || pendingPurchase !== active) return@post
+          if (result.responseCode != BillingResponseCode.OK) {
+            failPurchase(active, billingErrorCode(result.responseCode))
+            return@post
+          }
+          val matched = purchases.firstOrNull {
+            active.productId in it.products &&
+              (it.purchaseState == Purchase.PurchaseState.PURCHASED ||
+                it.purchaseState == Purchase.PurchaseState.PENDING)
+          }
+          if (!clearPendingPurchase(active)) return@post
+          active.promise.resolve(
+            if (matched != null) purchaseResponseFor(active.productId, matched)
+            else purchaseResult("cancelled")
+          )
+        }
+      }
     }
   }
 
@@ -277,28 +331,33 @@ class StoreBillingModule : Module() {
       if (code == BillingResponseCode.OK) purchases.forEach(::emitPurchase)
       return
     }
-    pendingPurchase = null
     if (code != BillingResponseCode.OK) {
-      settlePurchaseResponse(active.promise, code)
+      if (clearPendingPurchase(active)) settlePurchaseResponse(active.promise, code)
       return
     }
 
-    val purchase = purchases.firstOrNull { active.productId in it.products } ?: purchases.firstOrNull()
-    val productId = purchase?.products?.firstOrNull { it == active.productId }
-      ?: purchase?.products?.firstOrNull()
-      ?: active.productId
-    val response = if (purchase == null) {
-      purchaseResult("unverified") + ("productId" to active.productId)
-    } else when (purchase.purchaseState) {
+    val purchase = purchases.firstOrNull { active.productId in it.products }
+    if (purchase == null && purchases.isNotEmpty()) {
+      purchases.forEach(::emitPurchase)
+      return
+    }
+    if (!clearPendingPurchase(active)) return
+    active.promise.resolve(purchaseResponseFor(active.productId, purchase))
+    purchases.filter { it !== purchase }.forEach(::emitPurchase)
+  }
+
+  private fun purchaseResponseFor(productId: String, purchase: Purchase?): Map<String, Any?> {
+    if (purchase == null) {
+      return purchaseResult("unverified") + ("productId" to productId)
+    }
+    return when (purchase.purchaseState) {
       Purchase.PurchaseState.PURCHASED -> purchaseResult("purchased") + mapOf(
         "productId" to productId,
         "purchaseReference" to purchase.purchaseToken
       )
       Purchase.PurchaseState.PENDING -> purchaseResult("pending") + ("productId" to productId)
-      else -> purchaseResult("unverified") + ("productId" to active.productId)
+      else -> purchaseResult("unverified") + ("productId" to productId)
     }
-    active.promise.resolve(response)
-    purchases.filter { it !== purchase }.forEach(::emitPurchase)
   }
 
   private fun emitPurchase(purchase: Purchase) {
@@ -334,9 +393,16 @@ class StoreBillingModule : Module() {
     }
   }
 
-  private fun failPurchase(pending: PendingPurchase, code: String) {
-    if (pendingPurchase !== pending) return
+  private fun clearPendingPurchase(pending: PendingPurchase): Boolean {
+    if (pendingPurchase !== pending) return false
+    pending.recoveryCheck?.let { handler.removeCallbacks(it) }
+    pending.recoveryCheck = null
     pendingPurchase = null
+    return true
+  }
+
+  private fun failPurchase(pending: PendingPurchase, code: String) {
+    if (!clearPendingPurchase(pending)) return
     reject(pending.promise, code)
   }
 

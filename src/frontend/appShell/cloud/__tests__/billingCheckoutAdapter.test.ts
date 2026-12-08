@@ -275,28 +275,31 @@ test.each([
   [401, 'REAUTH_REQUIRED'],
   [429, 'RATE_LIMITED'],
   [408, 'REQUEST_TIMEOUT'],
-])('keeps the same transaction reference after HTTP %s (%s)', async (status, code) => {
-  const { buy, cloud, native, record } = setupStore();
-  const error = Object.assign(new Error('Verification failed'), {
-    name: 'HttpError',
-    status,
-    code,
-  });
-  cloud.verifyStorePurchase.mockRejectedValueOnce(error);
-  await expect(buy()).resolves.toMatchObject({ status: 'failed', code });
-  expect(native.finishTransaction).not.toHaveBeenCalled();
+])(
+  'allows a fresh store purchase attempt after verification HTTP %s (%s)',
+  async (status, code) => {
+    const { buy, cloud, native, record } = setupStore();
+    const error = Object.assign(new Error('Verification failed'), {
+      name: 'HttpError',
+      status,
+      code,
+    });
+    cloud.verifyStorePurchase.mockRejectedValueOnce(error);
+    await expect(buy()).resolves.toMatchObject({ status: 'failed', code });
+    expect(native.finishTransaction).not.toHaveBeenCalled();
 
-  await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
-  expect(cloud.associateStoreAccount).toHaveBeenCalledTimes(1);
-  expect(native.purchase).toHaveBeenCalledTimes(1);
-  const request = {
-    provider: 'app_store',
-    purchaseReference: record.purchaseReference,
-    intent: 'purchase',
-  };
-  expect(cloud.verifyStorePurchase.mock.calls).toEqual([[request], [request]]);
-  expect(native.finishTransaction).toHaveBeenCalledTimes(1);
-});
+    await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
+    expect(cloud.associateStoreAccount).toHaveBeenCalledTimes(2);
+    expect(native.purchase).toHaveBeenCalledTimes(2);
+    const request = {
+      provider: 'app_store',
+      purchaseReference: record.purchaseReference,
+      intent: 'purchase',
+    };
+    expect(cloud.verifyStorePurchase.mock.calls).toEqual([[request], [request]]);
+    expect(native.finishTransaction).toHaveBeenCalledTimes(1);
+  },
+);
 
 test.each(['expired', 'suspended', 'revoked'])(
   'finishes Cloud-handled %s transactions without granting access',
@@ -312,7 +315,7 @@ test.each(['expired', 'suspended', 'revoked'])(
   },
 );
 
-test('leaves a Cloud-pending transaction unfinished and retries that reference', async () => {
+test('leaves a Cloud-pending transaction unfinished without locking future purchase attempts', async () => {
   const { buy, cloud, native } = setupStore();
   cloud.verifyStorePurchase.mockResolvedValueOnce({
     plan_id: 'plus',
@@ -322,7 +325,7 @@ test('leaves a Cloud-pending transaction unfinished and retries that reference',
   await expect(buy()).resolves.toEqual({ status: 'pending' });
   expect(native.finishTransaction).not.toHaveBeenCalled();
   await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
-  expect(native.purchase).toHaveBeenCalledTimes(1);
+  expect(native.purchase).toHaveBeenCalledTimes(2);
 });
 
 test.each(['associate', 'purchase'])('aborts when the account changes during %s', async (step) => {
@@ -345,7 +348,7 @@ test.each(['associate', 'purchase'])('aborts when the account changes during %s'
 });
 
 test.each(['cancelled', 'pending', 'unverified'] as const)(
-  'handles the native App Store %s result',
+  'handles the native App Store %s result without locking retries',
   async (status) => {
     const { buy, cloud, native, record } = setupStore();
     native.purchase.mockResolvedValueOnce({
@@ -356,10 +359,8 @@ test.each(['cancelled', 'pending', 'unverified'] as const)(
     await expect(buy()).resolves.toEqual({ status });
     expect(cloud.verifyStorePurchase).not.toHaveBeenCalled();
     expect(native.finishTransaction).not.toHaveBeenCalled();
-    if (status === 'pending') {
-      await expect(buy()).resolves.toEqual({ status: 'pending' });
-      expect(native.purchase).toHaveBeenCalledTimes(1);
-    }
+    await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
+    expect(native.purchase).toHaveBeenCalledTimes(2);
   },
 );
 
@@ -434,22 +435,14 @@ test('recovers an already-owned Play purchase without reopening billing or ackno
   expect(native.syncAppStore).not.toHaveBeenCalled();
 });
 
-test('explicit restore without pending records clears an awaiting purchase lock', async () => {
-  const { adapter, buy, native, record } = setupStore();
+test('does not lock subsequent store purchase attempts after a native pending result', async () => {
+  const { buy, native, record } = setupStore();
   native.purchase.mockResolvedValueOnce({
     provider: record.provider,
     productId: record.productId,
     status: 'pending',
   });
   await expect(buy()).resolves.toEqual({ status: 'pending' });
-  await expect(buy()).resolves.toEqual({ status: 'pending' });
-  expect(native.purchase).toHaveBeenCalledTimes(1);
-
-  native.getCurrentEntitlements.mockResolvedValueOnce([]);
-  await expect(adapter.restorePurchases({ storeChannel: 'app_store' })).resolves.toEqual({
-    status: 'no_active_entitlement',
-  });
-
   await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
   expect(native.purchase).toHaveBeenCalledTimes(2);
 });

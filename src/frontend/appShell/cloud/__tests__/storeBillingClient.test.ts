@@ -1,12 +1,9 @@
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import { storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
 import {
-  clearPendingStoreVerification,
-  clearPendingStoreVerificationsForOtherAccounts,
   getImplementedBillingMethods,
-  getPendingStoreVerification,
   isNativeStoreBillingAvailable,
-  rememberPendingStoreVerification,
+  resetStoreBillingForOtherAccounts,
   resetStoreBillingRuntimeState,
   verifyAndFinishStoreTransaction,
 } from '../storeBillingClient';
@@ -73,19 +70,46 @@ test.each(['before', 'during'])(
   },
 );
 
-test('isolates and clears pending references across plans, providers, and account changes', () => {
-  const pending = {
-    accountId: 'account',
-    provider: 'app_store',
-    planId: 'plus',
-    purchaseReference: '123',
-  } as const;
-  rememberPendingStoreVerification(pending);
-  expect(getPendingStoreVerification('account', 'google_play', 'plus')).toBeUndefined();
-  expect(getPendingStoreVerification('account', 'app_store', 'pro')).toBeUndefined();
-  expect(getPendingStoreVerification('account', 'app_store', 'plus')).toBe(pending);
-  clearPendingStoreVerification('other', 'app_store', 'plus');
-  expect(getPendingStoreVerification('account', 'app_store', 'plus')).toBe(pending);
-  clearPendingStoreVerificationsForOtherAccounts('other');
-  expect(getPendingStoreVerification('account', 'app_store', 'plus')).toBeUndefined();
+test('isolates in-flight verifications across account switches via resetStoreBillingForOtherAccounts', async () => {
+  const { cloud, native, record } = storeMocks();
+  const started = Promise.withResolvers<void>();
+  const firstVerify = Promise.withResolvers<{
+    plan_id: string;
+    status: string;
+    expires_at: string | undefined;
+  }>();
+  cloud.verifyStorePurchase
+    .mockImplementationOnce(() => {
+      started.resolve();
+      return firstVerify.promise;
+    })
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined });
+
+  const firstAttempt = verifyAndFinishStoreTransaction({
+    cloud,
+    native,
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+    expectedAccountId: 'account',
+  });
+  await started.promise;
+
+  resetStoreBillingForOtherAccounts('other');
+  cloud.getState.mockReturnValue(storeState('other'));
+  const secondAttempt = verifyAndFinishStoreTransaction({
+    cloud,
+    native,
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+    expectedAccountId: 'other',
+  });
+  expect(secondAttempt).not.toBe(firstAttempt);
+  await expect(secondAttempt).resolves.toMatchObject({ status: 'active' });
+
+  firstVerify.resolve({ plan_id: 'plus', status: 'active', expires_at: undefined });
+  await expect(firstAttempt).resolves.toBeNull();
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+  expect(native.finishTransaction).toHaveBeenCalledTimes(1);
 });

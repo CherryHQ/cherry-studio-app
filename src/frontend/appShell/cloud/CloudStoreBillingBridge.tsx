@@ -9,7 +9,7 @@ import {
   type StoreEntitlementRecord,
 } from '../../../../modules/store-billing';
 import {
-  clearPendingStoreVerificationsForOtherAccounts,
+  resetStoreBillingForOtherAccounts,
   verifyAndFinishStoreTransaction,
 } from './storeBillingClient';
 
@@ -29,7 +29,7 @@ export function CloudStoreBillingBridge({
   const attemptedFinished = useRef(new Map<string, Set<string>>());
 
   useEffect(() => {
-    clearPendingStoreVerificationsForOtherAccounts(activeAccountId);
+    resetStoreBillingForOtherAccounts(activeAccountId);
   }, [activeAccountId]);
 
   useEffect(() => {
@@ -48,21 +48,37 @@ export function CloudStoreBillingBridge({
       if (!isCurrent()) return;
       if (record.provider !== storeChannel || record.state !== 'purchased') return;
 
+      let key: string | undefined;
       if (!record.isUnfinished) {
         if (!fromUpdate && getActiveCloudEntitlements(cloud.getState()).length > 0) return;
-        const key = JSON.stringify([storeChannel, record.purchaseReference]);
+        key = JSON.stringify([storeChannel, record.purchaseReference]);
         if (finished.has(key)) return;
-        finished.add(key);
       }
 
-      await verifyAndFinishStoreTransaction({
-        cloud,
-        native,
-        provider: storeChannel,
-        purchaseReference: record.purchaseReference,
-        intent: 'restore',
-        expectedAccountId: activeAccountId,
-      }).catch(() => {});
+      try {
+        const result = await verifyAndFinishStoreTransaction({
+          cloud,
+          native,
+          provider: storeChannel,
+          purchaseReference: record.purchaseReference,
+          intent: 'restore',
+          expectedAccountId: activeAccountId,
+        });
+        if (key && isCurrent() && result && result.status !== 'pending') {
+          finished.add(key);
+        }
+      } catch (error) {
+        if (
+          key &&
+          isCurrent() &&
+          error &&
+          typeof error === 'object' &&
+          'code' in error &&
+          error.code === 'STORE_PURCHASE_NOT_VERIFIED'
+        ) {
+          finished.add(key);
+        }
+      }
     };
 
     const reconcileEntitlements = async () => {
