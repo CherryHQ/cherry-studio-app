@@ -134,6 +134,44 @@ test('an explicit installed voice is preserved within the app language', async (
   expect(Speech.speak).toHaveBeenCalledWith('你好。', expect.objectContaining({ voice: 'zh-tw' }));
 });
 
+test('auditions a named voice or the system default without reading or replacing the saved choice', async () => {
+  jest
+    .mocked(Speech.getAvailableVoicesAsync)
+    .mockResolvedValue([
+      voice('zh-default', 'Mandarin', 'zh-CN'),
+      voice('zh-saved', 'Saved', 'zh-CN'),
+      voice('zh-tw', 'Taiwan', 'zh_TW'),
+    ]);
+  const savedVoice = jest.fn(async () => 'zh-saved');
+  const engine = createSystemSpeechEngine({ voice: savedVoice });
+  const options = {
+    text: '你好。',
+    language: 'zh-CN',
+    signal: new AbortController().signal,
+  } as const;
+
+  await engine.speak({ ...options, voiceId: 'zh-tw' });
+  await engine.speak({ ...options, voiceId: '' });
+  expect(savedVoice).not.toHaveBeenCalled();
+  await engine.speak(options);
+
+  expect(Speech.speak).toHaveBeenNthCalledWith(
+    1,
+    options.text,
+    expect.objectContaining({ language: 'zh-TW', voice: 'zh-tw' }),
+  );
+  expect(Speech.speak).toHaveBeenNthCalledWith(
+    2,
+    options.text,
+    expect.objectContaining({ language: 'zh-CN', voice: 'zh-default' }),
+  );
+  expect(Speech.speak).toHaveBeenNthCalledWith(
+    3,
+    options.text,
+    expect.objectContaining({ language: 'zh-CN', voice: 'zh-saved' }),
+  );
+});
+
 test.each(['uninstalled', 'en'])(
   'rejects the unavailable or wrong-language selection %s before native speech starts',
   async (selection) => {

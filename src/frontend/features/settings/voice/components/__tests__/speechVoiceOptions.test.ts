@@ -8,8 +8,8 @@ test('distinguishes same-name native voices without changing their selection IDs
       { id: 'alloy', name: 'alloy' },
     ]),
   ).toEqual([
-    { value: 'voice-a', label: 'Mandarin', description: 'zh-CN · voice-a' },
-    { value: 'voice-b', label: 'Mandarin', description: 'zh-TW · voice-b' },
-    { value: 'alloy', label: 'alloy', description: undefined },
+    { value: 'voice-a', label: 'Mandarin', language: 'zh-CN', description: 'zh-CN · voice-a' },
+    { value: 'voice-b', label: 'Mandarin', language: 'zh-TW', description: 'zh-TW · voice-b' },
+    { value: 'alloy', label: 'alloy', language: undefined, description: undefined },
   ]);
 });
