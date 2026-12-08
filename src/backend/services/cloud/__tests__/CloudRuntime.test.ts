@@ -2282,7 +2282,6 @@ const alipayPurchase = {
   status: 'awaiting_payment',
   alipay_launch_link: 'alipays://pay?a=%2f',
   link_status: 'available',
-  launch_link_expires_at: '2026-12-01T00:00:00Z',
   can_cancel: true,
 };
 const alipayQuote = {

@@ -167,7 +167,7 @@ const AlipayOptionalStringSchema = z
   .string()
   .nullish()
   .transform((value) => value ?? undefined);
-export const CloudAlipayAgreementDocumentsSchema = z.object({
+const CloudAlipayAgreementDocumentsSchema = z.object({
   service_terms_url: AlipayOptionalStringSchema,
   renewal_terms_url: AlipayOptionalStringSchema,
 });
@@ -183,7 +183,7 @@ export function isAlipayActiveConflictReason(
   return ALIPAY_ACTIVE_CONFLICT_REASONS.some((activeReason) => activeReason === reason);
 }
 
-export const CloudAlipayPurchaseStatusSchema = z
+const CloudAlipayPurchaseStatusSchema = z
   .enum([
     'reserved',
     'creating',
@@ -224,8 +224,6 @@ export const CloudAlipayPurchaseSchema = z.object({
   replacement_id: AlipayOptionalDetailSchema,
   reason: AlipayOptionalDetailSchema,
   recovery_pending: z.boolean().optional(),
-  support_required: z.boolean().optional(),
-  launch_link_expires_at: AlipayOptionalStringSchema,
 });
 export const CloudAlipayPurchaseEnvelopeSchema = z.object({ purchase: CloudAlipayPurchaseSchema });
 export const CloudAlipayQuoteSchema = z.object({
@@ -241,10 +239,7 @@ export const CloudAlipayQuoteSchema = z.object({
 });
 
 export type CloudAlipayOfferType = z.infer<typeof CloudAlipayOfferTypeSchema>;
-export type CloudAlipayAgreementDocuments = z.infer<typeof CloudAlipayAgreementDocumentsSchema>;
-export type CloudAlipayPurchaseStatus = z.infer<typeof CloudAlipayPurchaseStatusSchema>;
 export type CloudAlipayPurchase = z.infer<typeof CloudAlipayPurchaseSchema>;
-export type CloudAlipayPurchaseEnvelope = z.infer<typeof CloudAlipayPurchaseEnvelopeSchema>;
 export type CloudAlipayQuote = z.infer<typeof CloudAlipayQuoteSchema>;
 export type CloudAlipayCreatePurchaseInput = Readonly<{
   planId: string;

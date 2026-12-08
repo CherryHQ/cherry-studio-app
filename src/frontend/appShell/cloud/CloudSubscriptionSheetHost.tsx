@@ -283,6 +283,20 @@ export function CloudSubscriptionSheetHost() {
     summary.isSubscribed &&
     nativeStore?.showManageSubscriptions,
   );
+  const [iosManageSheetSession, setIosManageSheetSession] = useState<{
+    request: typeof sheet.request;
+    eligible: boolean;
+  }>();
+  if (!sheet.open && iosManageSheetSession) {
+    setIosManageSheetSession(undefined);
+  } else if (sheet.open && iosManageSheetSession?.request !== sheet.request) {
+    setIosManageSheetSession({ request: sheet.request, eligible: summary.isSubscribed });
+  }
+  const shouldAutoOpenIosManage = Boolean(
+    useIosNativeManage &&
+    iosManageSheetSession?.request === sheet.request &&
+    iosManageSheetSession.eligible,
+  );
   const webManageUrl =
     supportsAlipay &&
     !storeChannel &&
@@ -298,7 +312,7 @@ export function CloudSubscriptionSheetHost() {
     isSignedIn &&
     accountId &&
     storeChannel &&
-    !useIosNativeManage &&
+    !shouldAutoOpenIosManage &&
     mappings.length > 0 &&
     isNativeStoreBillingAvailable(Platform.OS)
       ? JSON.stringify([accountId, storeChannel, mappings])
@@ -362,11 +376,11 @@ export function CloudSubscriptionSheetHost() {
   useEffect(() => {
     if (!sheet.open) {
       iosLaunchedSessionRef.current = false;
-    } else if (useIosNativeManage && !iosLaunchedSessionRef.current) {
+    } else if (shouldAutoOpenIosManage && !iosLaunchedSessionRef.current) {
       iosLaunchedSessionRef.current = true;
       void launchIosNativeManage();
     }
-  }, [sheet.open, useIosNativeManage]);
+  }, [sheet.open, shouldAutoOpenIosManage]);
 
   function createCheckoutAdapter() {
     return createCloudBillingCheckoutAdapter({
@@ -613,7 +627,7 @@ export function CloudSubscriptionSheetHost() {
         isSignedIn={isSignedIn}
         storeChannel={storeChannel}
       />
-      {!isEnterprise && isSignedIn && !useIosNativeManage ? (
+      {!isEnterprise && isSignedIn && !shouldAutoOpenIosManage ? (
         <SubscriptionSheet
           account={account}
           actionProps={resolveActions}
