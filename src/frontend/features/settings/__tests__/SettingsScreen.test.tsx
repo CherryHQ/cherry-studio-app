@@ -1,7 +1,10 @@
 import type { ReactNode } from 'react';
-import { ScrollView } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { CloudState } from '@/shared/contracts/cloud';
+
+import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import SettingsScreen from '../SettingsScreen';
 
 let mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
@@ -9,6 +12,13 @@ let mockSpeechInset = 0;
 const mockPush = jest.fn();
 const mockOpenSubscriptionSheet = jest.fn();
 let mockAccount = { isEnterprise: false, isSignedIn: false };
+let mockCloudState: CloudState = {
+  account: null,
+  isRefreshing: false,
+  models: [],
+  phase: 'signed_out',
+  plans: null,
+};
 let mockSummary: {
   activePlan?: { display_name: string };
   activePlanEntry?: unknown;
@@ -50,11 +60,15 @@ jest.mock('@/frontend/appShell/account', () => ({
 }));
 
 jest.mock('@/frontend/appShell/cloud', () => ({
+  canShowCloudUpgradeEntries: jest.requireActual('@/frontend/appShell/cloud/billingChannel')
+    .canShowCloudUpgradeEntries,
   CloudAvatarRing: ({ children }: { children?: ReactNode }) => children ?? null,
   formatQuotaPercent: () => '82%',
   openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
   selectCloudSubscriptionSummary: () => mockSummary,
 }));
+
+jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
 
 jest.mock('@/frontend/appShell/header', () => ({
   RouteHeader: () => null,
@@ -78,13 +92,7 @@ jest.mock('@/frontend/data/hooks', () => ({
 
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({
-    state: {
-      account: null,
-      isRefreshing: false,
-      models: [],
-      phase: 'signed_out',
-      plans: null,
-    },
+    state: mockCloudState,
   }),
 }));
 
@@ -99,7 +107,16 @@ describe('SettingsScreen', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    jest.restoreAllMocks();
+    jest.mocked(getNativeStoreBilling).mockReturnValue(null);
     mockAccount = { isEnterprise: false, isSignedIn: false };
+    mockCloudState = {
+      account: null,
+      isRefreshing: false,
+      models: [],
+      phase: 'signed_out',
+      plans: null,
+    };
     mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
     mockSpeechInset = 0;
     mockPush.mockClear();
@@ -177,5 +194,78 @@ describe('SettingsScreen', () => {
     act(() => subRow.props.onPress());
     expect(mockPush).toHaveBeenCalledWith('/settings/usage');
     expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+  });
+
+  it('hides the unsubscribed subscription row on Android Play builds until Google Play purchasing is ready', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockCloudState = {
+      ...mockCloudState,
+      distributionChannel: 'production-google-play',
+    };
+
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+    expect(renderer!.root.findAllByProps({ testID: 'settings-cloud-subscription' })).toHaveLength(
+      0,
+    );
+
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    mockSummary = {
+      ...mockSummary,
+      activePlan: { display_name: 'Cherry Plus' },
+      isSubscribed: true,
+      primaryQuotaWindow: { ratio: 0.82 },
+    };
+    act(() => renderer!.update(<SettingsScreen />));
+    expect(
+      renderer!.root
+        .findAllByType('SectionItem' as never)
+        .filter((node) => node.props.testID === 'settings-cloud-subscription'),
+    ).toHaveLength(1);
+
+    mockSummary = {
+      ...mockSummary,
+      activePlan: undefined,
+      isSubscribed: false,
+      primaryQuotaWindow: undefined,
+    };
+    jest.mocked(getNativeStoreBilling).mockReturnValue({
+      apiVersion: 1,
+      getProducts: jest.fn(),
+      purchase: jest.fn(),
+      finishTransaction: jest.fn(),
+      getCurrentEntitlements: jest.fn(),
+      syncAppStore: jest.fn(),
+      addListener: jest.fn(),
+    });
+    mockCloudState = {
+      ...mockCloudState,
+      phase: 'ready',
+      billing: {
+        phase: 'ready',
+        data: {
+          client_platform: 'android',
+          distribution_channel: 'production-google-play',
+          region: 'global',
+          channel_status: 'recognized',
+          new_purchase_available: true,
+          payment_methods: [
+            {
+              provider: 'google_play',
+              method: 'google_play',
+              available_for_session: true,
+              products: [{ plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' }],
+            },
+          ],
+        },
+      },
+    };
+    act(() => renderer!.update(<SettingsScreen />));
+    expect(
+      renderer!.root
+        .findAllByType('SectionItem' as never)
+        .filter((node) => node.props.testID === 'settings-cloud-subscription'),
+    ).toHaveLength(1);
   });
 });

@@ -9,6 +9,7 @@ import { AppState, Platform, Text, View } from 'react-native';
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
+  canShowCloudUpgradeEntries,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatQuotaWindow,
@@ -51,6 +52,11 @@ export function CloudUsageScreen() {
   if (isEnterprise) return <Redirect href="/settings" />;
 
   const summary = selectCloudSubscriptionSummary(state, { isEnterprise });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
+  });
   const hasActiveAccount = state.account?.account.status === 'active';
   const hasUsageData = summary.activeQuotaWindows.length > 0 || state.models.length > 0;
   const isLoading =
@@ -171,7 +177,7 @@ export function CloudUsageScreen() {
             {summary.activeQuotaWindows.length === 0 ? (
               <Section.Item label={t('cloud.usage.noActiveQuota')} showChevron={false} />
             ) : null}
-            {!summary.isSubscribed ? (
+            {!summary.isSubscribed && canShowUpgrade ? (
               <Section.Item
                 label={t('cloud.usage.upgradeToPlan', { plan: targetPlanName })}
                 onPress={() => openSubscriptionSheet({ source: 'usage' })}
@@ -188,9 +194,15 @@ export function CloudUsageScreen() {
           >
             {displayModels.map((model) => {
               const isLocked = !summary.isSubscribed && !model.is_free;
-              const label = isLocked ? t('cloud.subscription') : t('cloud.usage.sharedQuota');
+              const canPromptUpgrade = isLocked && canShowUpgrade;
+              const label = isLocked
+                ? canPromptUpgrade
+                  ? t('cloud.subscription')
+                  : undefined
+                : t('cloud.usage.sharedQuota');
               return (
                 <ProviderModelRow
+                  disabled={isLocked && !canPromptUpgrade}
                   endMark={{
                     label,
                     content: isLocked ? (
@@ -203,7 +215,7 @@ export function CloudUsageScreen() {
                   key={model.id}
                   model={toCloudModelPreview(model)}
                   onPress={
-                    isLocked
+                    canPromptUpgrade
                       ? () =>
                           openSubscriptionSheet({
                             source: 'usage',

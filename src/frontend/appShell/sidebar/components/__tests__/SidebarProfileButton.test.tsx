@@ -1,10 +1,11 @@
 import { TextAnimation } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { AppState, Text } from 'react-native';
+import { AppState, Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CloudAccount, CloudState } from '@/shared/contracts/cloud';
 
+import { getNativeStoreBilling } from '../../../../../../modules/store-billing';
 import { SidebarAvatarRing } from '../SidebarAvatarRing';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
@@ -89,7 +90,10 @@ jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 jest.mock('@/frontend/appShell/account', () => ({
   useAccount: () => ({ state: mockAccountState }),
 }));
+jest.mock('../../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
 jest.mock('@/frontend/appShell/cloud', () => ({
+  canShowCloudUpgradeEntries: jest.requireActual('@/frontend/appShell/cloud/billingChannel')
+    .canShowCloudUpgradeEntries,
   openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
 }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
@@ -100,7 +104,9 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
 }));
 
 beforeEach(() => {
+  jest.restoreAllMocks();
   jest.clearAllMocks();
+  jest.mocked(getNativeStoreBilling).mockReturnValue(null);
   mockAccountState = { isEnterprise: false };
   mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
   mockSidebarPresence = 'open';
@@ -184,5 +190,75 @@ test.each([
     renderer = create(<SidebarProfileButton {...props} />);
   });
   expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  act(() => renderer.unmount());
+});
+
+test('hides the sidebar upgrade pill on unpurchasable Google Play builds and restores it when enabled', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockAccountState = { isEnterprise: false, isSignedIn: true };
+  mockCloudState = {
+    phase: 'ready',
+    isRefreshing: false,
+    account: null,
+    plans: null,
+    models: [],
+    distributionChannel: 'production-google-play',
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  expect(
+    renderer.root.findAllByType(Text).map(({ props: textProps }) => textProps.children),
+  ).not.toContain('cloud.freePlan');
+
+  jest.mocked(getNativeStoreBilling).mockReturnValue({
+    apiVersion: 1,
+    getProducts: jest.fn(),
+    purchase: jest.fn(),
+    finishTransaction: jest.fn(),
+    getCurrentEntitlements: jest.fn(),
+    syncAppStore: jest.fn(),
+    addListener: jest.fn(),
+  });
+  mockCloudState = {
+    ...mockCloudState,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          {
+            provider: 'google_play',
+            method: 'google_play',
+            available_for_session: true,
+            products: [{ plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' }],
+          },
+        ],
+      },
+    },
+  };
+  act(() => renderer.update(<SidebarProfileButton {...props} />));
+  expect(
+    renderer.root
+      .findAllByType('Button' as never)
+      .filter((node) => node.props.testID === 'sidebar-upgrade-button'),
+  ).toHaveLength(1);
   act(() => renderer.unmount());
 });

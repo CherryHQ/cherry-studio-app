@@ -1396,3 +1396,42 @@ test('keeps Play subscription management on Google Play instead of falling back 
     ['https://play.google.com/store/account/subscriptions'],
   ]);
 });
+
+test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google Play builds without redirecting to login', async () => {
+  setupHost('google_play');
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  const root = await renderHost();
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockRouterPush.mockClear();
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(mockRouterPush).not.toHaveBeenCalled();
+
+  mockAccount = signedIn;
+  mockSnapshot = {
+    ...mockSnapshot,
+    account: {
+      ...mockSnapshot.account!,
+      entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+    },
+  };
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+});

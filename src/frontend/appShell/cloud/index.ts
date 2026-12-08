@@ -7,6 +7,7 @@ export {
   readAlipayHttpError,
 } from './alipayCheckoutController';
 export {
+  canShowCloudUpgradeEntries,
   cloudBillingMethodLabelKey,
   cloudBillingMethodSurface,
   type CloudBillingMethod,

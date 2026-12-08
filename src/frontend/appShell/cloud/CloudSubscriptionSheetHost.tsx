@@ -20,6 +20,7 @@ import { getNativeStoreBilling, type StoreProductInfo } from '../../../../module
 import { type AlipayLaunchResult } from './alipayCheckoutController';
 import { AlipayCheckoutPanel, AlipayQuoteFooter } from './AlipayCheckoutPanel';
 import {
+  canShowCloudUpgradeEntries,
   type CloudBillingUnavailableReason,
   getStoreProductMappings,
   resolveCloudBillingResolution,
@@ -120,6 +121,27 @@ export function CloudSubscriptionSheetHost() {
     setSelectedPlanState(undefined);
   }
 
+  const accountId = cloudState.account?.account.id;
+  const billingState = cloudState.billing;
+  const resolution = resolveCloudBillingResolution({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel ?? null,
+    billingState,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel ?? null,
+    billingState,
+  });
+  const requestedPlanId =
+    selectedPlanState?.request === sheet.request ? selectedPlanState.id : sheet.request?.planId;
+  const summary = selectCloudSubscriptionSummary(cloudState, {
+    isEnterprise,
+    requestedModelId: sheet.request?.modelId,
+    selectedPlanId: requestedPlanId,
+  });
+  const hideUpgradeSheet = !summary.isSubscribed && !canShowUpgrade;
+
   useEffect(() => {
     if (isEnterprise || !isSignedIn) {
       pendingReturnRef.current = false;
@@ -139,21 +161,14 @@ export function CloudSubscriptionSheetHost() {
 
   useEffect(() => {
     if (!sheet.open) return;
-    if (isEnterprise) {
+    if (isEnterprise || hideUpgradeSheet) {
       closeSubscriptionSheet();
     } else if (isSignedIn) {
       void cloud.refresh('if-stale').catch(() => {});
       void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
     }
-  }, [cloud, isEnterprise, isSignedIn, sheet.open]);
+  }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
 
-  const accountId = cloudState.account?.account.id;
-  const billingState = cloudState.billing;
-  const resolution = resolveCloudBillingResolution({
-    platform: Platform.OS,
-    distributionChannel: cloudState.distributionChannel ?? null,
-    billingState,
-  });
   const { distributionChannel, primaryMethod, secondaryMethods, storeChannel } = resolution;
   const supportsAlipay =
     distributionChannel === 'production-apk' ||
@@ -169,15 +184,8 @@ export function CloudSubscriptionSheetHost() {
     cloud.getAlipayQuote &&
     cloud.createAlipayPurchase,
   );
-  const requestedPlanId =
-    selectedPlanState?.request === sheet.request ? selectedPlanState.id : sheet.request?.planId;
-  const summary = selectCloudSubscriptionSummary(cloudState, {
-    isEnterprise,
-    requestedModelId: sheet.request?.modelId,
-    selectedPlanId: requestedPlanId,
-  });
   useEffect(() => {
-    if (isEnterprise) {
+    if (isEnterprise || hideUpgradeSheet) {
       clearSubscriptionLoginReturn();
       return;
     }
@@ -212,6 +220,7 @@ export function CloudSubscriptionSheetHost() {
   }, [
     cloudState.accountIssue,
     cloudState.phase,
+    hideUpgradeSheet,
     isEnterprise,
     isRestoring,
     isSignedIn,
@@ -627,7 +636,7 @@ export function CloudSubscriptionSheetHost() {
         isSignedIn={isSignedIn}
         storeChannel={storeChannel}
       />
-      {!isEnterprise && isSignedIn && !shouldAutoOpenIosManage ? (
+      {!isEnterprise && isSignedIn && !shouldAutoOpenIosManage && !hideUpgradeSheet ? (
         <SubscriptionSheet
           account={account}
           actionProps={resolveActions}

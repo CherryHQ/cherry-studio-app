@@ -2035,10 +2035,61 @@ test('coalesces billing method reads and upgrades a legacy session once per iden
     expect(mockReenter).toHaveBeenCalledTimes(2);
     change(null);
     expect(runtime.getState().billing).toBeUndefined();
-    expect(runtime.getState().distributionChannel).toBeUndefined();
+    expect(runtime.getState().distributionChannel).toBe('production-apk');
   } finally {
     releaseRead(billingMethods);
     await runtime._doStop();
+  }
+});
+
+test('preserves distributionChannel while signed out and auto-refreshes Play billing on cold start', async () => {
+  mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+  mockPublicRequest.mockResolvedValue({ data: { data: [] } });
+  let billingReads = 0;
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === billingPath) {
+      billingReads++;
+      return billingMethods;
+    }
+    return reply(account, path);
+  });
+
+  const playSetup = await setup(null, true, 'production-google-play');
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      distributionChannel: 'production-google-play',
+    });
+
+    await playSetup.runtime.refresh();
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      guestCatalog: 'ready',
+      distributionChannel: 'production-google-play',
+    });
+
+    playSetup.change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: false });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(billingReads).toBe(1);
+
+    playSetup.change(null);
+    expect(playSetup.runtime.getState().billing).toBeUndefined();
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      distributionChannel: 'production-google-play',
+    });
+  } finally {
+    await playSetup.runtime._doStop();
+  }
+
+  billingReads = 0;
+  const apkSetup = await setup({ ...service, justSignedIn: false }, true, 'production-apk');
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(billingReads).toBe(0);
+  } finally {
+    await apkSetup.runtime._doStop();
   }
 });
 
@@ -2124,7 +2175,7 @@ test('loading billing methods does not block account refresh and late methods ca
     await read;
     expect(runtime.getState()).toMatchObject({ phase: 'signed_out', account: null });
     expect(runtime.getState().billing).toBeUndefined();
-    expect(runtime.getState().distributionChannel).toBeUndefined();
+    expect(runtime.getState().distributionChannel).toBe('production-apk');
   } finally {
     complete(billingMethods);
     await runtime._doStop();

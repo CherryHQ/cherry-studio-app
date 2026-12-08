@@ -2,13 +2,13 @@ import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { Button, Surface, TextAnimation } from '@cherrystudio/ui/components';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, AppState, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import { useReducedMotion } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { useAccount } from '@/frontend/appShell/account';
-import { openSubscriptionSheet } from '@/frontend/appShell/cloud';
+import { canShowCloudUpgradeEntries, openSubscriptionSheet } from '@/frontend/appShell/cloud';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud } from '@/frontend/hooks/useCloud';
@@ -99,6 +99,11 @@ export function SidebarProfileButton(props: SidebarProfileButtonProps) {
           };
         }),
       ) ?? [];
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
+  });
   return (
     <ProfileButtonContent
       key={JSON.stringify([
@@ -110,7 +115,7 @@ export function SidebarProfileButton(props: SidebarProfileButtonProps) {
       planName={planName}
       quotas={quotas}
       reducedMotion={reducedMotion}
-      showUpgradePill={account.isSignedIn && !account.isEnterprise && !planName}
+      showUpgradePill={account.isSignedIn && !account.isEnterprise && !planName && canShowUpgrade}
     />
   );
 }

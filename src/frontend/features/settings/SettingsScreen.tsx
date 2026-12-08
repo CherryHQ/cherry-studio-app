@@ -20,6 +20,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
 import {
+  canShowCloudUpgradeEntries,
   CloudAvatarRing,
   formatQuotaPercent,
   openSubscriptionSheet,
@@ -45,6 +46,11 @@ export default function SettingsScreen() {
   const { state: cloudState } = useCloud();
   const summary = selectCloudSubscriptionSummary(cloudState, {
     isEnterprise: account.isEnterprise,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel,
+    billingState: cloudState.billing,
   });
   const organization = organizationLabel(account);
   const DetailIcon =
@@ -141,7 +147,7 @@ export default function SettingsScreen() {
                 ) : undefined
               }
             />
-            {!account.isEnterprise ? (
+            {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
               <Section.Item
                 label={t('cloud.subscription')}
                 leading={<SparklesIcon className="size-4 text-foreground" />}

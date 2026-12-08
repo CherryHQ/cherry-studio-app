@@ -4,10 +4,11 @@ import { Button, ContentState, Image, Section } from '@cherrystudio/ui/component
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
+  canShowCloudUpgradeEntries,
   formatQuotaPercent,
   openSubscriptionSheet,
   selectCloudSubscriptionSummary,
@@ -57,6 +58,11 @@ export function CloudProviderDetail() {
   });
   const summary = selectCloudSubscriptionSummary(state, {
     isEnterprise: account.isEnterprise || isEnterprise,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
   });
   if (!summary.isEligible) return <Redirect href="/settings/provider" />;
   const primaryQuota = summary.primaryQuotaWindow;
@@ -145,7 +151,7 @@ export function CloudProviderDetail() {
                 testID="cloud-provider-view-usage"
               />
             </Section>
-          ) : (
+          ) : canShowUpgrade ? (
             <Section>
               <Section.Item
                 description={t('cloud.provider.unlockModelsHint')}
@@ -173,14 +179,18 @@ export function CloudProviderDetail() {
                 }
               />
             </Section>
-          )}
+          ) : null}
           <Section
             contentClassName="overflow-hidden rounded-2xl bg-card py-1"
             title={t('settings.provider.models.listTitle')}
             variant="plain"
           >
             {Array.from(offers.values(), (offer) => {
-              const lockLabelKey = getCloudModelLockLabelKey(offer);
+              const hideSubscriptionLock =
+                !canShowUpgrade && offer.reason === 'subscription_required';
+              const lockLabelKey = hideSubscriptionLock
+                ? undefined
+                : getCloudModelLockLabelKey(offer);
               const lockLabel = lockLabelKey ? t(lockLabelKey) : undefined;
               return (
                 <ProviderModelRow
@@ -200,12 +210,16 @@ export function CloudProviderDetail() {
                       </View>
                     ),
                   }}
-                  disabled={offer.reason === 'unavailable' || offer.reason === 'not_entitled'}
+                  disabled={
+                    offer.reason === 'unavailable' ||
+                    offer.reason === 'not_entitled' ||
+                    hideSubscriptionLock
+                  }
                   isCloudFree={offer.model.is_free}
                   key={offer.model.id}
                   model={toCloudModelPreview(offer.model)}
                   onPress={
-                    offer.reason || offer.canViewUsage
+                    !hideSubscriptionLock && (offer.reason || offer.canViewUsage)
                       ? () => press(offer.model.id, path)
                       : undefined
                   }

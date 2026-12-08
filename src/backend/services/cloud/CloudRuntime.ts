@@ -154,6 +154,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.version = version;
     this.distributionChannel = distributionChannel;
     if (this.started) this.changeIdentity();
+    if (distributionChannel !== null && this.snapshot.distributionChannel !== distributionChannel) {
+      this.publish({ ...this.snapshot, distributionChannel });
+    }
+  }
+
+  private emptyState(): CloudState {
+    return this.distributionChannel
+      ? { ...EMPTY, distributionChannel: this.distributionChannel }
+      : EMPTY;
   }
 
   readonly getState = (): CloudState => this.snapshot;
@@ -200,7 +209,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
-    this.pendingBillingRefresh = Boolean(identity?.justSignedIn);
+    this.pendingBillingRefresh = Boolean(
+      identity?.justSignedIn || this.distributionChannel === 'production-google-play',
+    );
     this.refreshing = undefined;
     this.loadingPlans = undefined;
     this.loadingBillingMethods = undefined;
@@ -220,7 +231,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
             distributionChannel: this.distributionChannel,
             billing: { phase: 'idle' },
           }
-        : EMPTY,
+        : this.emptyState(),
     );
     this.project([], this.lifetime.signal);
     // Restore once when the cold-start account becomes available; repeated identity notifications
@@ -528,7 +539,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   private async loadGuestCatalog(signal: AbortSignal): Promise<void> {
     if (this.snapshot.guestCatalog !== 'ready')
-      this.publish({ ...EMPTY, guestCatalog: 'loading', isRefreshing: this.snapshot.isRefreshing });
+      this.publish({
+        ...this.emptyState(),
+        guestCatalog: 'loading',
+        isRefreshing: this.snapshot.isRefreshing,
+      });
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -558,7 +573,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       });
       signal.throwIfAborted();
       const { data: models } = CloudModelCatalogSchema.parse(data);
-      const next: CloudState = { ...EMPTY, guestCatalog: 'ready', models };
+      const next: CloudState = { ...this.emptyState(), guestCatalog: 'ready', models };
       await this.project(
         models.filter((model) => isCloudModelListed(next, model.id)),
         signal,
@@ -582,7 +597,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
-      this.publish({ ...EMPTY, guestCatalog: 'error' });
+      this.publish({ ...this.emptyState(), guestCatalog: 'error' });
       await this.project([], signal);
       throw error;
     }

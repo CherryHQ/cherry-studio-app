@@ -168,3 +168,29 @@ export function resolveCloudBillingResolution({
     storeChannel,
   };
 }
+
+export function canShowCloudUpgradeEntries({
+  platform,
+  distributionChannel,
+  billingState,
+  implementedMethods,
+}: {
+  platform: string;
+  distributionChannel?: CloudDistributionChannel | null;
+  billingState?: CloudBillingMethodsState;
+  implementedMethods?: readonly CloudBillingMethod[];
+}): boolean {
+  const channel = resolveCloudDistributionChannel({ platform, updateChannel: distributionChannel });
+  if (channel !== 'production-google-play') return true;
+  const resolution = resolveCloudBillingResolution({
+    platform,
+    distributionChannel,
+    billingState,
+    implementedMethods,
+  });
+  return (
+    resolution.canPurchase &&
+    resolution.primaryMethod === 'google_play' &&
+    getStoreProductMappings(billingState, 'google_play').length > 0
+  );
+}
