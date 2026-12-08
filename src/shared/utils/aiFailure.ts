@@ -327,7 +327,9 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'maximum context length',
       'context window',
       'prompt is too long',
+      'prompt too long',
       'input is too long',
+      'input too long',
     ])
   ) {
     return 'context_length';
