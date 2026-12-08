@@ -206,6 +206,31 @@ function greatestCommonDivisor(a: number, b: number): number {
   return b === 0 ? a : greatestCommonDivisor(b, a % b);
 }
 
+export function formatImageParamDisplay(
+  t: TFunction,
+  key: string,
+  rawValue: unknown,
+): { label: string; value: string } | null {
+  if (rawValue === undefined || rawValue === null || rawValue === '') return null;
+  const label = key in PARAM_LABEL_KEYS ? imageParamLabel(t, key as CanonicalParamKey) : key;
+  let value: string;
+  if (typeof rawValue === 'boolean') {
+    value = rawValue
+      ? t('settings.provider.status.enabled')
+      : t('painting.settings.option.disabled');
+  } else if (typeof rawValue === 'number') {
+    value = String(rawValue);
+  } else if (typeof rawValue === 'string') {
+    value =
+      key in PARAM_LABEL_KEYS
+        ? imageParamOptionLabel(t, key as CanonicalParamKey, rawValue)
+        : rawValue;
+  } else {
+    value = JSON.stringify(rawValue);
+  }
+  return { label, value };
+}
+
 export function imageParamSummary(
   t: TFunction,
   fields: readonly ImageParamField[],

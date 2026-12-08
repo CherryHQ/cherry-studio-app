@@ -1,7 +1,10 @@
+import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import RotateCcwIcon from '@cherrystudio/app-icons/icons/rotate-ccw';
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
 import {
   BottomSheet,
+  Button,
   Input,
   Section,
   Slider,
@@ -19,7 +22,12 @@ import type {
   ImageParamField,
   ResolvedImageGenerationMode,
 } from '@/shared/utils/imageGenerationParams';
-import { getImageParamFields, parseImageRatio } from '@/shared/utils/imageGenerationParams';
+import {
+  getImageParamFields,
+  isImageParamDraftValid,
+  parseImageRatio,
+  reconcileImageParamDraft,
+} from '@/shared/utils/imageGenerationParams';
 
 import {
   imageParamLabel,
@@ -48,6 +56,7 @@ type PaintingSettingsBottomSheetProps = {
   /** Shown first when the caller has no model control of its own. */
   model?: PaintingSettingsModelRow;
   onDismiss: () => void;
+  onReset?: () => void;
   onValueChange: (key: string, value: unknown) => void;
   resolvedMode: ResolvedImageGenerationMode | undefined;
   values: ImageParamDraft;
@@ -65,6 +74,7 @@ const FIELD_PRIORITY: readonly CanonicalParamKey[] = [
   'quality',
   'background',
 ];
+const PRIMARY_FIELD_KEYS = new Set<CanonicalParamKey>(FIELD_PRIORITY);
 
 function orderedFields(fields: readonly ImageParamField[]): ImageParamField[] {
   const rank = (key: CanonicalParamKey) => {
@@ -84,6 +94,7 @@ type EnumImageParamField = ImageParamField & {
 export function PaintingSettingsBottomSheet({
   model,
   onDismiss,
+  onReset,
   onValueChange,
   resolvedMode,
   values,
@@ -91,6 +102,7 @@ export function PaintingSettingsBottomSheet({
   const { t } = useTranslation();
   const [activeEnumKey, setActiveEnumKey] = useState<CanonicalParamKey | null>(null);
   const fields = orderedFields(getImageParamFields(resolvedMode, values));
+  const defaultValues = reconcileImageParamDraft({}, resolvedMode);
   const activeEnumField = fields.find(
     (field): field is EnumImageParamField =>
       field.key === activeEnumKey && field.spec.type === 'enum' && field.spec.render !== 'chips',
@@ -115,13 +127,16 @@ export function PaintingSettingsBottomSheet({
         <EnumSelectionPage
           field={activeEnumField}
           fields={fields}
+          onSelectComplete={() => setActiveEnumKey(null)}
           onValueChange={onValueChange}
           values={values}
         />
       ) : (
         <PaintingSettingsRootPage
+          defaultValues={defaultValues}
           fields={fields}
           model={model}
+          onReset={onReset}
           onValueChange={onValueChange}
           onEnumPress={setActiveEnumKey}
           values={values}
@@ -132,18 +147,34 @@ export function PaintingSettingsBottomSheet({
 }
 
 function PaintingSettingsRootPage({
+  defaultValues,
   fields,
   model,
   onEnumPress,
+  onReset,
   onValueChange,
   values,
 }: {
+  defaultValues: ImageParamDraft;
   fields: readonly ImageParamField[];
   model?: PaintingSettingsModelRow;
   onEnumPress: (key: CanonicalParamKey) => void;
+  onReset?: () => void;
   onValueChange: (key: string, value: unknown) => void;
   values: ImageParamDraft;
 }) {
+  const { t } = useTranslation();
+  const [isAdvancedOpen, setIsAdvancedOpen] = useState(false);
+  const primaryFields = fields.filter((field) => PRIMARY_FIELD_KEYS.has(field.key));
+  const advancedFields = fields.filter((field) => !PRIMARY_FIELD_KEYS.has(field.key));
+  const hasModifiedValues = fields.some((field) => isFieldModified(field, values, defaultValues));
+  const modifiedAdvancedCount = advancedFields.filter((field) =>
+    isFieldModified(field, values, defaultValues),
+  ).length;
+  const hasInvalidAdvanced = hasInvalidFields(advancedFields, values);
+  const showAdvanced = isAdvancedOpen || hasInvalidAdvanced;
+  const visibleTopFields = primaryFields.length > 0 ? primaryFields : fields;
+
   return (
     <ScrollView
       contentContainerStyle={styles.content}
@@ -152,7 +183,7 @@ function PaintingSettingsRootPage({
       style={styles.page}
     >
       {model ? <ModelRow model={model} /> : null}
-      {fields.map((field) => (
+      {visibleTopFields.map((field) => (
         <PaintingSettingField
           field={field}
           fields={fields}
@@ -162,6 +193,60 @@ function PaintingSettingsRootPage({
           values={values}
         />
       ))}
+      {primaryFields.length > 0 && advancedFields.length > 0 ? (
+        <View className="border-border-subtle border-t pt-4">
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: showAdvanced }}
+            className="flex-row items-center justify-between gap-3 py-1 active:opacity-70"
+            onPress={() => setIsAdvancedOpen((open) => !open)}
+            testID="painting-settings-advanced-toggle"
+          >
+            <View className="flex-row items-center gap-2">
+              <Text className="font-medium text-foreground text-sm">
+                {t('painting.settings.advanced')}
+              </Text>
+              {modifiedAdvancedCount > 0 ? (
+                <Text className="font-mono text-muted-foreground text-xs">
+                  {modifiedAdvancedCount}
+                </Text>
+              ) : null}
+            </View>
+            {showAdvanced ? (
+              <ChevronDownIcon className="size-4 text-muted-foreground" />
+            ) : (
+              <ChevronRightIcon className="size-4 text-muted-foreground" />
+            )}
+          </Pressable>
+          {showAdvanced ? (
+            <View className="gap-5 pt-4">
+              {advancedFields.map((field) => (
+                <PaintingSettingField
+                  field={field}
+                  fields={fields}
+                  key={field.key}
+                  onEnumPress={onEnumPress}
+                  onValueChange={onValueChange}
+                  values={values}
+                />
+              ))}
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+      {onReset && hasModifiedValues ? (
+        <View className="items-center pt-1">
+          <Button
+            icon={<RotateCcwIcon />}
+            onPress={onReset}
+            size="sm"
+            testID="painting-settings-reset"
+            variant="ghost"
+          >
+            <Button.Label>{t('painting.settings.reset')}</Button.Label>
+          </Button>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -634,11 +719,13 @@ function EnumSettingRow({
 function EnumSelectionPage({
   field,
   fields,
+  onSelectComplete,
   onValueChange,
   values,
 }: {
   field: EnumImageParamField;
   fields: readonly ImageParamField[];
+  onSelectComplete: () => void;
   onValueChange: (key: string, value: unknown) => void;
   values: ImageParamDraft;
 }) {
@@ -658,7 +745,10 @@ function EnumSelectionPage({
         {field.spec.default === undefined && !options.includes('auto') ? (
           <Section.RadioItem
             label={t('painting.settings.option.auto')}
-            onPress={() => onValueChange(field.key, undefined)}
+            onPress={() => {
+              onValueChange(field.key, undefined);
+              onSelectComplete();
+            }}
             selected={selectedValue === undefined}
             testID={`painting-setting-option-${field.key}-auto`}
           />
@@ -670,7 +760,10 @@ function EnumSelectionPage({
             <Section.RadioItem
               key={option}
               label={imageParamOptionLabel(t, field.key, option)}
-              onPress={() => onValueChange(field.key, option)}
+              onPress={() => {
+                onValueChange(field.key, option);
+                onSelectComplete();
+              }}
               selected={isSelected}
               testID={`painting-setting-option-${field.key}-${option}`}
             />
@@ -777,6 +870,48 @@ function ratioShapeSize(
   const height = area / width;
   const scale = Math.min(1, maxSide / width, maxSide / height);
   return { height: Math.max(8, height * scale), width: Math.max(8, width * scale) };
+}
+
+function isFieldModified(
+  field: ImageParamField,
+  values: ImageParamDraft,
+  defaultValues: ImageParamDraft,
+): boolean {
+  if (field.spec.type === 'size') {
+    const pairedKey = field.spec.pairedEnumKey ?? 'size';
+    if (values[pairedKey] !== 'custom') return false;
+    return (
+      values[`${field.key}_width`] !== undefined || values[`${field.key}_height`] !== undefined
+    );
+  }
+  const current = values[field.key];
+  const baseline = defaultValues[field.key];
+  if (field.spec.type === 'text') {
+    const left = current === undefined || current === null ? '' : String(current);
+    const right = baseline === undefined || baseline === null ? '' : String(baseline);
+    return left !== right;
+  }
+  return (current ?? baseline) !== baseline;
+}
+
+function hasInvalidFields(subset: readonly ImageParamField[], values: ImageParamDraft): boolean {
+  if (subset.length === 0) return false;
+  const subsetDraft: ImageParamDraft = {};
+  const supports: Partial<Record<CanonicalParamKey, ImageParamField['spec']>> = {};
+  for (const field of subset) {
+    supports[field.key] = field.spec;
+    if (field.key in values) subsetDraft[field.key] = values[field.key];
+    if (field.spec.type === 'size') {
+      const widthKey = `${field.key}_width`;
+      const heightKey = `${field.key}_height`;
+      if (widthKey in values) subsetDraft[widthKey] = values[widthKey];
+      if (heightKey in values) subsetDraft[heightKey] = values[heightKey];
+    }
+  }
+  return !isImageParamDraftValid(subsetDraft, {
+    mode: 'generate',
+    definition: { supports },
+  });
 }
 
 function isSideValid(value: unknown, min: number, max: number): boolean {

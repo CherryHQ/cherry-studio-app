@@ -1,5 +1,7 @@
+import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
+import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, Image, useToast } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
@@ -18,9 +20,14 @@ import {
   isComposerAttachmentReady,
 } from '@/frontend/components/Composer/utils/composerAttachments';
 import { ModelPickerDrawer, ModelPickerIcon } from '@/frontend/components/ModelPicker';
-import { paintingInputIssueLabel } from '@/frontend/components/PaintingInput';
+import {
+  imageParamSummary,
+  paintingInputIssueLabel,
+  PaintingSettingsBottomSheet,
+} from '@/frontend/components/PaintingInput';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { keyboardBottomOffset } from '@/frontend/utils/constants';
+import { getImageParamFields } from '@/shared/utils/imageGenerationParams';
 import { PaintingGenerationError } from '@/shared/utils/paintingGenerationStrategy';
 
 import {
@@ -43,10 +50,20 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
   const { input, modelItem, selectedModelId, selectModel } = useTemplateGeneration(template);
   const openProviderSetup = useOpenProviderSetup('/drawings');
   const [values, setValues] = useState(() => template.slots.map((slot) => slot.defaultValue));
+  const [customPrompt, setCustomPrompt] = useState<string | null>(null);
+  const [isPromptExpanded, setIsPromptExpanded] = useState(false);
   const [isSending, setIsSending] = useState(false);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
   const photo = attachments[0];
   const photoSlotIndex = template.photo?.slotIndex;
+  const materializedPrompt = materializePaintingTemplatePrompt(template, values, {
+    hasPhoto: Boolean(photo),
+  });
+  const effectivePrompt = customPrompt ?? materializedPrompt;
+  const paramFields = getImageParamFields(input.resolvedMode, input.paramValues);
+  const settingsSummary = imageParamSummary(t, paramFields, input.paramValues);
   const canGenerate =
     !isSending &&
     !hasImportingComposerAttachments(attachments) &&
@@ -75,6 +92,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
         size: asset.fileSize ?? draft.size,
       },
     ]);
+    setCustomPrompt(null);
   };
   const generate = async () => {
     const images = attachments.filter(isComposerAttachmentReady);
@@ -82,7 +100,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
     try {
       await input.send({
         attachments: images,
-        text: materializePaintingTemplatePrompt(template, values, { hasPhoto: images.length > 0 }),
+        text: effectivePrompt,
       });
     } catch (error) {
       setIsSending(false);
@@ -121,7 +139,13 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
           {template.photo?.isRequired ? (
             <Row isFirst label={t('painting.templates.photo')}>
               {photo ? (
-                <PhotoValue onRemove={clearAttachments} photo={photo} />
+                <PhotoValue
+                  onRemove={() => {
+                    clearAttachments();
+                    setCustomPrompt(null);
+                  }}
+                  photo={photo}
+                />
               ) : (
                 <View className="flex-1 items-start">{photoButton}</View>
               )}
@@ -134,7 +158,13 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
               label={slot.label}
             >
               {slot.position === photoSlotIndex && photo ? (
-                <PhotoValue onRemove={clearAttachments} photo={photo} />
+                <PhotoValue
+                  onRemove={() => {
+                    clearAttachments();
+                    setCustomPrompt(null);
+                  }}
+                  photo={photo}
+                />
               ) : (
                 <>
                   <TextInput
@@ -143,13 +173,14 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                     }
                     className="flex-1 py-0 text-foreground text-sm"
                     multiline
-                    onChangeText={(text) =>
+                    onChangeText={(text) => {
                       setValues((current) =>
                         current.map((value, position) =>
                           position === slot.position ? text : value,
                         ),
-                      )
-                    }
+                      );
+                      setCustomPrompt(null);
+                    }}
                     placeholder={slot.defaultValue}
                     placeholderTextColor={placeholderColor}
                     scrollEnabled={false}
@@ -161,31 +192,104 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
               )}
             </Row>
           ))}
+          <View className="pl-4">
+            <View className="border-border-subtle border-t py-3 pr-4">
+              <View className="flex-row items-center justify-between gap-3">
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ expanded: isPromptExpanded }}
+                  className="flex-1 flex-row items-center gap-1.5 py-0.5 active:opacity-70"
+                  onPress={() => setIsPromptExpanded((expanded) => !expanded)}
+                  testID="painting-template-prompt-toggle"
+                >
+                  <Text className="text-muted-foreground text-xs">
+                    {t('painting.templates.promptPreview')}
+                  </Text>
+                  {isPromptExpanded ? (
+                    <ChevronDownIcon className="size-3.5 text-muted-foreground" />
+                  ) : (
+                    <ChevronRightIcon className="size-3.5 text-muted-foreground" />
+                  )}
+                </Pressable>
+                {customPrompt !== null ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    hitSlop={6}
+                    onPress={() => setCustomPrompt(null)}
+                    testID="painting-template-prompt-reset"
+                  >
+                    <Text className="text-muted-foreground text-xs">
+                      {t('painting.settings.reset')}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
+              {isPromptExpanded ? (
+                <TextInput
+                  accessibilityLabel={t('painting.templates.promptPreview')}
+                  className="mt-2 py-0 text-foreground text-sm"
+                  multiline
+                  onChangeText={setCustomPrompt}
+                  scrollEnabled={false}
+                  testID="painting-template-prompt-input"
+                  value={effectivePrompt}
+                />
+              ) : null}
+            </View>
+          </View>
         </KeyboardAwareScrollView>
       </View>
       <View className="mt-auto gap-3 px-4 pt-3" style={{ paddingBottom: Math.max(bottom, 16) }}>
-        <Pressable
-          accessibilityLabel={t('settings.model.painting.title')}
-          accessibilityRole="button"
-          className="min-h-10 flex-row items-center gap-2 px-4 active:opacity-70"
-          onPress={() => setIsModelPickerOpen(true)}
-          testID="painting-template-model"
-        >
-          {modelItem ? (
-            <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={20} />
-          ) : null}
-          <Text
-            className={
-              modelItem
-                ? 'min-w-0 flex-1 text-foreground text-sm'
-                : 'min-w-0 flex-1 text-muted-foreground text-sm'
-            }
-            numberOfLines={1}
+        <View className="flex-row items-center gap-2">
+          <Pressable
+            accessibilityLabel={t('settings.model.painting.title')}
+            accessibilityRole="button"
+            className="min-h-10 min-w-0 flex-1 flex-row items-center gap-2 px-4 active:opacity-70"
+            onPress={() => setIsModelPickerOpen(true)}
+            testID="painting-template-model"
           >
-            {modelItem?.model.name ?? t('settings.model.painting.title')}
-          </Text>
-          <ChevronRightIcon className="size-4 text-muted-foreground" />
-        </Pressable>
+            {modelItem ? (
+              <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={20} />
+            ) : null}
+            <Text
+              className={
+                modelItem
+                  ? 'min-w-0 flex-1 text-foreground text-sm'
+                  : 'min-w-0 flex-1 text-muted-foreground text-sm'
+              }
+              numberOfLines={1}
+            >
+              {modelItem?.model.name ?? t('settings.model.painting.title')}
+            </Text>
+            <ChevronRightIcon className="size-4 text-muted-foreground" />
+          </Pressable>
+          {input.resolvedMode && paramFields.length > 0 ? (
+            <Pressable
+              accessibilityLabel={
+                settingsSummary
+                  ? `${t('painting.settings.open')}: ${settingsSummary}`
+                  : t('painting.settings.open')
+              }
+              accessibilityRole="button"
+              className="h-9 shrink-0 flex-row items-center gap-1.5 rounded-full bg-secondary px-3 active:opacity-70"
+              onPress={() => setIsSettingsOpen(true)}
+              testID="painting-template-settings"
+            >
+              <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
+              {settingsSummary ? (
+                <Text className="max-w-28 font-medium text-foreground text-xs" numberOfLines={1}>
+                  {settingsSummary}
+                </Text>
+              ) : null}
+              {!input.isParamDraftValid ? (
+                <View
+                  className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  testID="painting-template-settings-invalid"
+                />
+              ) : null}
+            </Pressable>
+          ) : null}
+        </View>
         <Button
           disabled={!canGenerate}
           loading={isSending}
@@ -197,16 +301,48 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
           <Button.Label>{t('painting.templates.generate')}</Button.Label>
         </Button>
       </View>
+      {isSettingsOpen ? (
+        <PaintingSettingsBottomSheet
+          model={{
+            icon: modelItem ? (
+              <ModelPickerIcon model={modelItem.model} provider={modelItem.provider} size={24} />
+            ) : undefined,
+            label: modelItem?.model.name ?? t('settings.model.painting.title'),
+            onPress: () => {
+              setReopenSettingsAfterModelPick(true);
+              setIsSettingsOpen(false);
+              setIsModelPickerOpen(true);
+            },
+            providerName: modelItem?.provider?.name,
+          }}
+          onDismiss={() => setIsSettingsOpen(false)}
+          onReset={input.resetParams}
+          onValueChange={input.setParamValue}
+          resolvedMode={input.resolvedMode}
+          values={input.paramValues}
+        />
+      ) : null}
       <ModelPickerDrawer
         modelType="image"
         onAddProvider={() => {
+          setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);
           openProviderSetup();
         }}
-        onClose={() => setIsModelPickerOpen(false)}
+        onClose={() => {
+          setIsModelPickerOpen(false);
+          if (reopenSettingsAfterModelPick) {
+            setReopenSettingsAfterModelPick(false);
+            setIsSettingsOpen(true);
+          }
+        }}
         onSelect={(item) => {
           selectModel(item.modelId);
           setIsModelPickerOpen(false);
+          if (reopenSettingsAfterModelPick) {
+            setReopenSettingsAfterModelPick(false);
+            setIsSettingsOpen(true);
+          }
         }}
         open={isModelPickerOpen}
         selectedModelId={selectedModelId}

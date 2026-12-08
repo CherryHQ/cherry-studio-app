@@ -1,3 +1,4 @@
+import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
   Composer,
   ContentState,
@@ -31,18 +32,22 @@ import {
   ComposerDock,
   ComposerSessionProvider,
   useComposerActions,
+  useComposerMeta,
   useComposerPresentationActions,
   useComposerSendError,
 } from '@/frontend/components/Composer';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useModelPickerData } from '@/frontend/components/ModelPicker';
 import {
+  createPaintingOutputAttachmentDraft,
+  paintingInputIssueLabel,
   PaintingInputProvider,
   type PaintingInputSubmission,
   PaintingWorkspaceInput,
   usePaintingFocusReference,
+  usePaintingInputSession,
 } from '@/frontend/components/PaintingInput';
-import { useMutation } from '@/frontend/data';
+import { useBackendModule, useMutation } from '@/frontend/data';
 import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
 import {
   paintingJobParamValues,
@@ -50,9 +55,19 @@ import {
 } from '@/frontend/data/paintings/usePaintingJobs';
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
+import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { type ImageParamDraft, imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
+import {
+  hydrateImageParamDraft,
+  type ImageParamDraft,
+  imageParamsAspectRatio,
+} from '@/shared/utils/imageGenerationParams';
+import {
+  createPaintingGenerationStrategy,
+  PaintingGenerationError,
+} from '@/shared/utils/paintingGenerationStrategy';
 
 import { usePaintingAnnotationDraft } from '../hooks/usePaintingAnnotationDraft';
 import {
@@ -60,7 +75,10 @@ import {
   type PaintingBoardNode,
   usePaintingBoard,
 } from '../hooks/usePaintingBoard';
-import { retryableJobInput, usePaintingBoardGeneration } from '../hooks/usePaintingBoardGeneration';
+import {
+  retryablePaintingInput,
+  usePaintingBoardGeneration,
+} from '../hooks/usePaintingBoardGeneration';
 import {
   paintingNodeChildren,
   paintingNodeId,
@@ -141,8 +159,17 @@ function PaintingBoardContent({
     setIsSelectingImages(true);
   }, []);
   const deletePaintings = useDeletePaintings();
-  const reportError = useComposerSendError({ sendFailedLabel: t('painting.input.generateFailed') });
-  const { setDraft } = useComposerActions();
+  const paintingsBackend = useBackendModule('paintings');
+  const reportError = useComposerSendError({
+    getSendErrorLabel: (error) =>
+      error instanceof PaintingGenerationError
+        ? paintingInputIssueLabel(t, error.issue)
+        : undefined,
+    sendFailedLabel: t('painting.input.generateFailed'),
+  });
+  const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
+  const { inputRef } = useComposerMeta();
+  const { applyParameterDraft, selectLocalModel } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
   const models = useModelPickerData({ modelType: 'image' });
@@ -154,6 +181,9 @@ function PaintingBoardContent({
   const [focus, setFocus] = useState<Focus | null>(null);
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [editingRetryTarget, setEditingRetryTarget] = useState<Painting | null>(null);
+  const pendingAnnotationSnapshotRef = useRef<CreationAnnotationSnapshot | undefined>(undefined);
+  const { cancel: cancelRecipeLoad, run: runRecipeLoad } = useAsyncAction({ mode: 'replace' });
   const [pending, setPending] = useState<{
     paintingId: string;
     paramValues: ImageParamDraft;
@@ -172,6 +202,9 @@ function PaintingBoardContent({
   const previewNode = previewNodeId ? board.nodes.get(previewNodeId) : undefined;
   const shownImage = previewNode?.images[0] ?? focusedImage;
   const focusedPainting = focusedNode?.painting;
+  if (editingRetryTarget && focusedPainting?.id !== editingRetryTarget.id) {
+    setEditingRetryTarget(null);
+  }
   useFeedbackSource(() => paintingFeedbackContext(mode === 'focus' ? focusedNode : undefined));
   const isGenerating = isAwaitingNode || focusedNode?.status.kind === 'generating';
   // On the canvas the selection is what the composer edits; clearing it starts a new branch.
@@ -192,15 +225,23 @@ function PaintingBoardContent({
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
   const updateBoard = usePaintingBoardUpdate(boardId, focusedPaintingId);
 
-  const focusNode = useCallback((nodeId: string, nextImageIndex = 0) => {
-    setFocus({ imageIndex: nextImageIndex, nodeId });
-    setPreviewNodeId(null);
-    setMode('focus');
-  }, []);
-  const selectNode = useCallback((nodeId: string) => {
-    setFocus({ imageIndex: 0, nodeId });
-    setIsSelectionCleared(false);
-  }, []);
+  const focusNode = useCallback(
+    (nodeId: string, nextImageIndex = 0) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: nextImageIndex, nodeId });
+      setPreviewNodeId(null);
+      setMode('focus');
+    },
+    [cancelRecipeLoad],
+  );
+  const selectNode = useCallback(
+    (nodeId: string) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: 0, nodeId });
+      setIsSelectionCleared(false);
+    },
+    [cancelRecipeLoad],
+  );
   const openCanvas = useCallback(() => {
     setIsSelectionCleared(false);
     setMode('overview');
@@ -208,7 +249,15 @@ function PaintingBoardContent({
 
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
-      const started = await generation.generate(input);
+      cancelRecipeLoad();
+      const activeRetryId = editingRetryTarget?.id;
+      const annotationSnapshot = pendingAnnotationSnapshotRef.current;
+      pendingAnnotationSnapshotRef.current = undefined;
+      const started = await generation.generate(input, {
+        ...(annotationSnapshot ? { annotations: annotationSnapshot } : {}),
+        ...(activeRetryId ? { paintingId: activeRetryId } : {}),
+      });
+      setEditingRetryTarget(null);
       if (annotationKey && input.attachments.some((item) => item.fileEntryId === annotationKey)) {
         annotation.clearSubmitted(annotationKey);
       }
@@ -219,11 +268,22 @@ function PaintingBoardContent({
       onReceipt(started.paintingId);
       return started;
     },
-    [annotation, annotationKey, focusNode, generation, mode, onReceipt, selectNode],
+    [
+      annotation,
+      annotationKey,
+      cancelRecipeLoad,
+      editingRetryTarget,
+      focusNode,
+      generation,
+      mode,
+      onReceipt,
+      selectNode,
+    ],
   );
 
   const handlePaintingRemoved = useCallback(
     (paintingId: string) => {
+      cancelRecipeLoad();
       const parents = paintingNodeParents(board.graph, paintingNodeId(paintingId));
       const nextPainting =
         board.paintings.find(({ id }) => parents.includes(paintingNodeId(id))) ??
@@ -232,16 +292,118 @@ function PaintingBoardContent({
       setFocus(nextPainting ? { imageIndex: 0, nodeId: paintingNodeId(nextPainting.id) } : null);
       onReceipt(nextPainting?.id);
     },
-    [board.graph, board.paintings, onReceipt],
+    [board.graph, board.paintings, cancelRecipeLoad, onReceipt],
+  );
+
+  const applyRecipeModelAndParams = useCallback(
+    (source: Painting, inputCount: number) => {
+      if (!source.modelId || !isUniqueModelId(source.modelId)) return;
+      selectLocalModel(source.modelId);
+      const strategy = createPaintingGenerationStrategy(models.getModelItem(source.modelId)?.model);
+      const resolvedParameters = strategy.resolveParameters(inputCount);
+      const fallbackMode =
+        source.mode === 'edit' || source.mode === 'generate'
+          ? source.mode
+          : inputCount > 0
+            ? 'edit'
+            : 'generate';
+      const targetMode = resolvedParameters?.mode ?? fallbackMode;
+      applyParameterDraft(
+        source.modelId,
+        targetMode,
+        resolvedParameters
+          ? hydrateImageParamDraft(source.params, resolvedParameters)
+          : source.params,
+      );
+    },
+    [applyParameterDraft, models, selectLocalModel],
+  );
+
+  const loadRecipeIntoComposer = useCallback(
+    async (source: Painting, options: { mode: 'retry' | 'remix' }) => {
+      const outcome = await runRecipeLoad(() => paintingsBackend.resolveFiles(source));
+      if (outcome.status === 'cancelled' || outcome.status === 'ignored') return;
+      if (outcome.status === 'failed') {
+        toast.show({ label: t('painting.input.generateFailed'), variant: 'danger' });
+        return;
+      }
+      const inputDrafts = outcome.value.inputs.map((file) =>
+        createPaintingOutputAttachmentDraft({
+          fileEntryId: file.entry.id,
+          uri: file.uri,
+        }),
+      );
+      applyRecipeModelAndParams(source, inputDrafts.length);
+      setAttachments(inputDrafts);
+      setEditingRetryTarget(options.mode === 'retry' ? source : null);
+      setDraft(source.brief ?? source.prompt);
+      inputRef.current?.focus();
+    },
+    [
+      applyRecipeModelAndParams,
+      inputRef,
+      paintingsBackend,
+      runRecipeLoad,
+      setAttachments,
+      setDraft,
+      t,
+      toast,
+    ],
   );
 
   const handleCancel = useCallback(() => {
     if (!focusedPainting) return;
-    void generation
-      .cancel(focusedPainting.id, board.paintings.length === 1)
-      .then(() => handlePaintingRemoved(focusedPainting.id))
-      .catch(reportError);
-  }, [board.paintings.length, focusedPainting, generation, handlePaintingRemoved, reportError]);
+    cancelRecipeLoad();
+    const cancelled = focusedPainting;
+    const resolvedPromise = paintingsBackend.resolveFiles(cancelled).catch(() => null);
+    void resolvedPromise.then((resolved) =>
+      generation
+        .cancel(cancelled.id, board.paintings.length === 1)
+        .then(() => {
+          handlePaintingRemoved(cancelled.id);
+          applyRecipeModelAndParams(cancelled, cancelled.files.input.length);
+          if (cancelled.annotations && cancelled.files.input[0]) {
+            annotation.restoreSnapshot(cancelled.files.input[0], cancelled.annotations);
+          } else {
+            const restoredPrompt =
+              cancelled.annotations?.generalDraft ?? cancelled.brief ?? cancelled.prompt;
+            setDraft((current) => (current.trim() ? current : restoredPrompt));
+          }
+          if (resolved && resolved.inputs.length > 0) {
+            const parents = paintingNodeParents(board.graph, paintingNodeId(cancelled.id));
+            const nextPainting =
+              board.paintings.find(({ id }) => parents.includes(paintingNodeId(id))) ??
+              board.paintings.findLast(({ id }) => id !== cancelled.id);
+            const returnedImageIds = new Set(nextPainting?.files.output ?? []);
+            const extraInputs = resolved.inputs
+              .filter((file) => !returnedImageIds.has(file.entry.id))
+              .map((file) =>
+                createPaintingOutputAttachmentDraft({
+                  fileEntryId: file.entry.id,
+                  uri: file.uri,
+                }),
+              );
+            if (extraInputs.length > 0) {
+              restoreAttachments(extraInputs);
+            }
+          }
+        })
+        .catch(reportError),
+    );
+  }, [
+    annotation,
+    applyRecipeModelAndParams,
+    board.graph,
+    board.paintings,
+    cancelRecipeLoad,
+    focusedPainting,
+    generation,
+    handlePaintingRemoved,
+    paintingsBackend,
+    reportError,
+    restoreAttachments,
+    setDraft,
+  ]);
 
   const confirmDeleteNode = useCallback(() => {
     if (!focusedPainting) return;
@@ -332,8 +494,8 @@ function PaintingBoardContent({
 
   const retryFocused = useCallback(async () => {
     if (!focusedPainting || focusedNode?.status.kind !== 'stopped') return;
-    await generation.retry(focusedPainting, focusedNode.status.job).catch(reportError);
-  }, [focusedNode, focusedPainting, generation, reportError]);
+    await generation.retry(focusedPainting, focusedNode.status.job, modelName).catch(reportError);
+  }, [focusedNode, focusedPainting, generation, modelName, reportError]);
 
   const parents = activeFocus
     ? paintingNodeParents(board.graph, activeFocus.nodeId).flatMap(
@@ -369,7 +531,7 @@ function PaintingBoardContent({
   const boardTitle = board.board?.title ?? t('painting.board.newBoard');
   const generationParams =
     (focusedNode?.status.kind === 'generating' || focusedNode?.status.kind === 'stopped'
-      ? paintingJobParamValues(focusedNode.status.job)
+      ? (paintingJobParamValues(focusedNode.status.job) ?? focusedPainting?.params)
       : undefined) ?? (isAwaitingNode ? pending?.paramValues : undefined);
   const loaderRatio = imageParamsAspectRatio(generationParams);
   const loaderWidth = Math.min(
@@ -399,7 +561,10 @@ function PaintingBoardContent({
         active={isScreenFocused && !isEditorPresented}
         board={board}
         modelName={(node) => paintingModelName(node.painting?.modelId, models.getModelItem)}
-        onClearSelection={() => setIsSelectionCleared(true)}
+        onClearSelection={() => {
+          setIsSelectionCleared(true);
+          setEditingRetryTarget(null);
+        }}
         onOpen={focusNode}
         onSelect={selectNode}
         selectedNodeId={selectedNodeId}
@@ -452,7 +617,8 @@ function PaintingBoardContent({
       </Animated.View>
     );
   } else if (focusedNode?.status.kind === 'stopped') {
-    const canRetry = retryableJobInput(focusedNode.status.job) !== undefined;
+    const canRetry =
+      retryablePaintingInput(focusedPainting, focusedNode.status.job, modelName) !== undefined;
     canvas = (
       <Animated.View className="flex-1" style={generationStateStyle}>
         <ScrollView
@@ -464,6 +630,11 @@ function PaintingBoardContent({
             height={loaderWidth / loaderRatio}
             key={focusedNode.id}
             message={focusedNode.status.job?.error?.message}
+            onEditRetry={
+              focusedPainting
+                ? () => void loadRecipeIntoComposer(focusedPainting, { mode: 'retry' })
+                : undefined
+            }
             onRetry={canRetry ? retryFocused : undefined}
             onReport={(destination) =>
               void openFeedback(paintingFeedbackContext(focusedNode), { destination })
@@ -600,9 +771,33 @@ function PaintingBoardContent({
       >
         <ComposerDock layoutMode="expandable" onHeightChange={(height) => dockHeight.set(height)}>
           <PaintingWorkspaceInput
+            headerBanner={
+              editingRetryTarget ? (
+                <View
+                  className="flex-row items-center justify-between gap-2 rounded-xl bg-secondary px-3 py-1.5"
+                  testID="painting-retry-banner"
+                >
+                  <Text className="min-w-0 flex-1 text-muted-foreground text-xs" numberOfLines={1}>
+                    {t('painting.status.editingFailed')}
+                  </Text>
+                  <Pressable
+                    accessibilityLabel={t('common.close')}
+                    accessibilityRole="button"
+                    hitSlop={6}
+                    onPress={() => setEditingRetryTarget(null)}
+                    testID="painting-retry-banner-dismiss"
+                  >
+                    <XIcon className="size-3.5 text-muted-foreground" />
+                  </Pressable>
+                </View>
+              ) : undefined
+            }
             onCancel={handleCancel}
             onGenerate={handleGenerate}
             onRatioChange={prepareRatioChange}
+            onSubmissionSettled={() => {
+              pendingAnnotationSnapshotRef.current = undefined;
+            }}
             painting={focusedPainting}
             placeholder={
               mode === 'overview'
@@ -615,11 +810,14 @@ function PaintingBoardContent({
                     ? t('painting.focus.editPlaceholder')
                     : undefined
             }
-            preparePrompt={(text, images) =>
-              annotationKey && images.some((image) => image.fileEntryId === annotationKey)
-                ? annotation.preparePrompt(text)
-                : text
-            }
+            preparePrompt={(text, images) => {
+              if (annotationKey && images.some((image) => image.fileEntryId === annotationKey)) {
+                pendingAnnotationSnapshotRef.current = annotation.getSnapshot(text);
+                return annotation.preparePrompt(text);
+              }
+              pendingAnnotationSnapshotRef.current = undefined;
+              return text;
+            }}
             status={mode === 'focus' && isGenerating && !isAwaitingNode ? 'generating' : 'idle'}
           />
         </ComposerDock>
@@ -628,6 +826,10 @@ function PaintingBoardContent({
         <PaintingGenerationInfoSheet
           modelName={modelName}
           onDismiss={() => setIsInfoOpen(false)}
+          onRemix={() => {
+            setIsInfoOpen(false);
+            void loadRecipeIntoComposer(focusedPainting, { mode: 'remix' });
+          }}
           painting={focusedPainting}
         />
       ) : null}
