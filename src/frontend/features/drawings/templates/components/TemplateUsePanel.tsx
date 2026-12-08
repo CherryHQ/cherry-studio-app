@@ -281,6 +281,12 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                   {settingsSummary}
                 </Text>
               ) : null}
+              {!input.isParamDraftValid ? (
+                <View
+                  className="size-1.5 shrink-0 rounded-full bg-destructive"
+                  testID="painting-template-settings-invalid"
+                />
+              ) : null}
             </Pressable>
           ) : null}
         </View>

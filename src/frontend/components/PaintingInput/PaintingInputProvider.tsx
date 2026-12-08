@@ -18,6 +18,12 @@ type PaintingInputContextValue = {
     values: ImageParamDraft,
   ): void;
   setParameterDraft(key: string, draft: ParameterDraft): void;
+  updateParameterDraft(
+    key: string,
+    modelId: string,
+    initialDraft: ImageParamDraft,
+    updater: (current: ImageParamDraft) => ImageParamDraft,
+  ): void;
   localModelId: UniqueModelId | undefined;
   selectLocalModel: (modelId: UniqueModelId) => void;
 };
@@ -47,6 +53,23 @@ export function PaintingInputProvider({
       return { drafts: { ...current.drafts, [key]: draft }, last: draft };
     });
   }, []);
+  const updateParameterDraft = useCallback(
+    (
+      key: string,
+      modelId: string,
+      initialDraft: ImageParamDraft,
+      updater: (current: ImageParamDraft) => ImageParamDraft,
+    ) => {
+      setParameters((current) => {
+        const previous = current.drafts[key];
+        const values = updater(previous?.values ?? initialDraft);
+        if (previous?.values === values && current.last === previous) return current;
+        const draft = { modelId, values };
+        return { drafts: { ...current.drafts, [key]: draft }, last: draft };
+      });
+    },
+    [],
+  );
   const applyParameterDraft = useCallback(
     (modelId: UniqueModelId, mode: ImageGenerationMode, values: ImageParamDraft) => {
       const key = JSON.stringify([modelId, mode]);
@@ -61,10 +84,18 @@ export function PaintingInputProvider({
       lastParameterDraft: parameters.last,
       applyParameterDraft,
       setParameterDraft,
+      updateParameterDraft,
       localModelId,
       selectLocalModel,
     }),
-    [applyParameterDraft, parameters, reference, setParameterDraft, localModelId],
+    [
+      applyParameterDraft,
+      parameters,
+      reference,
+      setParameterDraft,
+      updateParameterDraft,
+      localModelId,
+    ],
   );
   return <PaintingInputContext value={value}>{children}</PaintingInputContext>;
 }

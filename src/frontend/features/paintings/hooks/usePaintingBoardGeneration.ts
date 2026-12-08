@@ -19,7 +19,7 @@ import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/p
 /** The submitted request a stopped job still carries, enough to send it again. */
 type RetryableJobInput = {
   images: readonly { fileEntryId: FileEntryId }[];
-  mode: ImageGenerationMode;
+  mode?: ImageGenerationMode;
   modelId: UniqueModelId;
   modelName: string;
   paramValues: ParamValues;
@@ -60,12 +60,7 @@ export function retryablePaintingInput(
   const jobInput = retryableJobInput(job);
   if (jobInput) return jobInput;
   if (!painting?.modelId || !isUniqueModelId(painting.modelId)) return undefined;
-  const mode: ImageGenerationMode =
-    painting.mode === 'edit' || painting.mode === 'generate'
-      ? painting.mode
-      : painting.files.input.length > 0
-        ? 'edit'
-        : 'generate';
+  const mode = painting.mode === 'edit' || painting.mode === 'generate' ? painting.mode : undefined;
   return {
     images: painting.files.input.map((fileEntryId) => ({
       fileEntryId: fileEntryId as FileEntryId,
@@ -135,7 +130,7 @@ export function usePaintingBoardGeneration(initialBoardId: string | undefined) {
         boardId: painting.boardId,
         ...(painting.brief ? { brief: painting.brief } : {}),
         fileEntryIds: input.images.map((image) => image.fileEntryId),
-        mode: input.mode,
+        ...(input.mode ? { mode: input.mode } : {}),
         modelId: input.modelId,
         modelName: input.modelName,
         paintingId: painting.id,

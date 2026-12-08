@@ -118,33 +118,33 @@ it('keeps the board when stopping fails to delete its last receipt', async () =>
   expect(generation.boardId).toBe('board-1');
 });
 
-it('reconstructs retry input from persisted creation recipe after job GC and forwards edits', async () => {
-  const annotations = {
-    generalDraft: 'Fix lighting',
-    items: [{ id: 1, text: 'Brighter sky', x: 0.4, y: 0.2 }],
-  };
-  const persisted: Painting = {
-    annotations,
-    boardId: 'board-1',
-    brief: 'Fix lighting',
-    canvasW: null,
-    canvasX: null,
-    canvasY: null,
-    createdAt: '2026-10-15T00:00:00.000Z',
-    files: { input: ['in-1'], output: [] },
-    groupId: null,
-    id: 'painting-failed',
-    kind: 'image',
-    mode: 'edit',
-    modelId: 'provider::image',
-    orderKey: 'a0',
-    params: { aspectRatio: '16:9', numImages: 2 },
-    prompt: 'Expanded prompt',
-    providerId: 'provider',
-    status: 'failed',
-    updatedAt: '2026-10-15T00:00:00.000Z',
-  };
+const annotations = {
+  generalDraft: 'Fix lighting',
+  items: [{ id: 1, text: 'Brighter sky', x: 0.4, y: 0.2 }],
+};
+const persisted: Painting = {
+  annotations,
+  boardId: 'board-1',
+  brief: 'Fix lighting',
+  canvasW: null,
+  canvasX: null,
+  canvasY: null,
+  createdAt: '2026-10-15T00:00:00.000Z',
+  files: { input: ['in-1'], output: [] },
+  groupId: null,
+  id: 'painting-failed',
+  kind: 'image',
+  mode: 'edit',
+  modelId: 'provider::image',
+  orderKey: 'a0',
+  params: { aspectRatio: '16:9', numImages: 2 },
+  prompt: 'Expanded prompt',
+  providerId: 'provider',
+  status: 'failed',
+  updatedAt: '2026-10-15T00:00:00.000Z',
+};
 
+it('reconstructs retry input from persisted creation recipe after job GC and forwards edits', async () => {
   expect(retryablePaintingInput(persisted, undefined, 'Image')).toEqual({
     images: [{ fileEntryId: 'in-1' }],
     mode: 'edit',
@@ -179,4 +179,20 @@ it('reconstructs retry input from persisted creation recipe after job GC and for
     boardId: 'board-1',
     paintingId: 'painting-failed',
   });
+});
+
+it('lets admission resolve the mode when retrying a migrated receipt with a reference image', async () => {
+  const legacyReceipt: Painting = { ...persisted, mode: null };
+  expect(retryablePaintingInput(legacyReceipt, undefined, 'Image')).toMatchObject({
+    images: [{ fileEntryId: 'in-1' }],
+    mode: undefined,
+  });
+
+  await mount('board-1');
+  await act(async () => {
+    await generation.retry(legacyReceipt, undefined, 'Image');
+  });
+  const request = mockStartGeneration.mock.calls[0]?.[0];
+  expect(request).toMatchObject({ fileEntryIds: ['in-1'], paintingId: legacyReceipt.id });
+  expect(request).not.toHaveProperty('mode');
 });

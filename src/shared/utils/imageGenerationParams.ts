@@ -147,6 +147,21 @@ export function reconcileImageParamDraft(
   return next;
 }
 
+/** Restore a saved recipe as controls for the current model and mode. */
+export function hydrateImageParamDraft(
+  values: ImageParamDraft,
+  resolvedMode: ResolvedImageGenerationMode | undefined,
+): ImageParamDraft {
+  const customSize = decodeCanonicalCustomSize(values, getImageParamFields(resolvedMode, values));
+  if (customSize) {
+    const pairedValue = values[customSize.pairedKey];
+    if (customSize.pairedKey === 'size' || pairedValue === undefined || pairedValue === 'custom') {
+      return reconcileImageParamDraft(customSize.draft, resolvedMode);
+    }
+  }
+  return reconcileImageParamDraft(values, resolvedMode);
+}
+
 /** Apply format-dependent defaults at selection time, preserving unrelated invalid edits. */
 export function updateImageParamDraft(
   current: ImageParamDraft,
@@ -186,7 +201,7 @@ export function prepareImageParamValues(
   for (const { key, spec } of fields) {
     const value =
       parsed[key] ?? (key === 'outputFormat' && spec.type === 'enum' ? spec.default : undefined);
-    if (value !== undefined && value !== null && value !== '') {
+    if (!isEmptyParamValue(value)) {
       values[key] = value;
     }
   }
@@ -234,24 +249,26 @@ export function isImageParamDraftValid(
         return false;
       continue;
     }
-    if (value === undefined || value === null || value === '') continue;
+    if (isEmptyParamValue(value)) continue;
     const hasCustomSize = fields.some(
       (field) => field.spec.type === 'size' && (field.spec.pairedEnumKey ?? 'size') === key,
     );
     if (!isSupportedValue(value, spec, hasCustomSize)) return false;
   }
+  const inactiveCustomSizeKeys = new Set<string>();
   for (const field of fields) {
     if (field.spec.type !== 'size') {
       continue;
     }
     const pairedKey = field.spec.pairedEnumKey ?? 'size';
+    const widthKey = `${field.key}_width`;
+    const heightKey = `${field.key}_height`;
     if (draft[pairedKey] !== 'custom') {
+      inactiveCustomSizeKeys.add(widthKey);
+      inactiveCustomSizeKeys.add(heightKey);
       continue;
     }
-    if (
-      !isValidSide(draft[`${field.key}_width`], field.spec) ||
-      !isValidSide(draft[`${field.key}_height`], field.spec)
-    ) {
+    if (!isValidSide(draft[widthKey], field.spec) || !isValidSide(draft[heightKey], field.spec)) {
       return false;
     }
   }
@@ -261,8 +278,8 @@ export function isImageParamDraftValid(
       resolvedMode.mode,
     ).parse(draft);
     for (const [key, value] of Object.entries(draft)) {
-      if (value !== undefined && value !== null && value !== '' && parsed[key] === undefined)
-        return false;
+      if (isEmptyParamValue(value) || inactiveCustomSizeKeys.has(key)) continue;
+      if (parsed[key] === undefined) return false;
     }
   }
   return true;
@@ -279,27 +296,41 @@ export function prepareImageParamRequest(
   );
   if (fields.some((field) => field.spec.type === 'size')) requestKeys.add('size');
   if (Object.keys(values).some((key) => !requestKeys.has(key))) return undefined;
-  const draft: ImageParamDraft = { ...values };
-  const sizeSpec = fields.find((field) => field.key === 'size')?.spec;
-  for (const field of fields) {
-    if (field.spec.type !== 'size') continue;
-    const pairedKey = field.spec.pairedEnumKey ?? 'size';
-    const value = draft.size;
-    if (typeof value !== 'string' || !/^\d+x\d+$/.test(value)) continue;
-    if (sizeSpec?.type === 'enum' && sizeSpec.options.includes(value)) continue;
-    if (pairedKey !== 'size' && draft[pairedKey] !== undefined) return undefined;
-    const [width, height] = value.split('x').map(Number);
-    delete draft.size;
-    draft[pairedKey] = 'custom';
-    draft[`${field.key}_width`] = width;
-    draft[`${field.key}_height`] = height;
-  }
+  const customSize = decodeCanonicalCustomSize(values, fields);
+  if (customSize && customSize.pairedKey !== 'size' && values[customSize.pairedKey] !== undefined)
+    return undefined;
+  const draft = customSize?.draft ?? values;
   if (!isImageParamDraftValid(draft, resolvedMode)) return undefined;
   return prepareImageParamValues(
     draft,
     resolvedMode ? { modes: { [resolvedMode.mode]: resolvedMode.definition } } : undefined,
     resolvedMode,
   );
+}
+
+function decodeCanonicalCustomSize(values: ImageParamDraft, fields: ImageParamField[]) {
+  const field = fields.find(({ spec }) => spec.type === 'size');
+  const sizeSpec = fields.find(({ key }) => key === 'size')?.spec;
+  const size = values.size;
+  if (
+    field?.spec.type !== 'size' ||
+    typeof size !== 'string' ||
+    !/^\d+x\d+$/.test(size) ||
+    (sizeSpec?.type === 'enum' && sizeSpec.options.includes(size))
+  ) {
+    return undefined;
+  }
+
+  const [width, height] = size.split('x').map(Number);
+  const pairedKey = field.spec.pairedEnumKey ?? 'size';
+  const draft: ImageParamDraft = {
+    ...values,
+    [pairedKey]: 'custom',
+    [`${field.key}_width`]: String(width),
+    [`${field.key}_height`]: String(height),
+  };
+  if (pairedKey !== 'size') delete draft.size;
+  return { draft, pairedKey };
 }
 
 function copyCustomSizeDraft(
@@ -332,10 +363,14 @@ function defaultValueFor(spec: SupportSpec): unknown {
   }
 }
 
+function isEmptyParamValue(value: unknown): boolean {
+  return (
+    value === undefined || value === null || (typeof value === 'string' && value.trim() === '')
+  );
+}
+
 function isSupportedValue(value: unknown, spec: SupportSpec, supportsCustom: boolean): boolean {
-  if (value === undefined || value === null || value === '') {
-    return false;
-  }
+  if (isEmptyParamValue(value)) return false;
 
   switch (spec.type) {
     case 'switch':
@@ -354,6 +389,7 @@ function isSupportedValue(value: unknown, spec: SupportSpec, supportsCustom: boo
 }
 
 function isValidSide(value: unknown, spec: SupportSpec & { type: 'size' }): value is number {
+  if (isEmptyParamValue(value)) return false;
   const numeric = typeof value === 'number' ? value : Number(value);
   return Number.isFinite(numeric) && numeric >= spec.minSide && numeric <= spec.maxSide;
 }
