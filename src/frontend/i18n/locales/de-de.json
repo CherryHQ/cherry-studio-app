@@ -74,7 +74,7 @@
   "agent.list.loading": "Agenten werden geladen...",
   "agent.list.noResults": "Keine passenden Agenten",
   "agent.list.title": "Agenten",
-  "agent.mode.minimal.description": "Chat und Bilderkennung; integrierter Webzugriff bei Unterstützung, ohne App-Tools oder Plugins.",
+  "agent.mode.minimal.description": "Chat, Bildverständnis und integrierte Websuche, ohne weitere App-Werkzeuge, Skills oder Plugins.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.standard.description": "Chat mit Werkzeugen und Plugins.",
   "agent.mode.standard.label": "Standard",

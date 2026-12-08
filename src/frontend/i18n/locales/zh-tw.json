@@ -74,7 +74,7 @@
   "agent.list.loading": "正在加載智能體...",
   "agent.list.noResults": "沒有匹配的智能體",
   "agent.list.title": "Agent",
-  "agent.mode.minimal.description": "聊天與識圖，支援時可使用模型原生聯網，不使用應用程式工具或外掛。",
+  "agent.mode.minimal.description": "聊天、辨識圖片與預設聯網搜尋，不使用其他應用程式工具、技能或外掛。",
   "agent.mode.minimal.label": "極簡",
   "agent.mode.standard.description": "聊天，可使用工具和外掛。",
   "agent.mode.standard.label": "標準",

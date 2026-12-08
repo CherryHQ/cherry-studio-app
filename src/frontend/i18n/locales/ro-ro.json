@@ -74,7 +74,7 @@
   "agent.list.loading": "Se încarcă agenți...",
   "agent.list.noResults": "Niciun agent care se potrivește",
   "agent.list.title": "Agenți",
-  "agent.mode.minimal.description": "Chat și înțelegerea imaginilor; acces web nativ când este acceptat, fără instrumente sau pluginuri ale aplicației.",
+  "agent.mode.minimal.description": "Conversații, înțelegerea imaginilor și căutare web integrată, fără alte instrumente ale aplicației, skill-uri sau extensii.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.standard.description": "Conversații cu instrumente și extensii.",
   "agent.mode.standard.label": "Standard",

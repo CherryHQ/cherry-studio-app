@@ -6228,6 +6228,55 @@ describe('Native web tools', () => {
   };
 
   test.each([
+    ['preferred', 'web_search'],
+    ['fallback', 'function'],
+  ] as const)(
+    'routes web-only Minimal Mode tools like Standard Mode under the %s policy',
+    async (modelTools, searchType) => {
+      const response = sse([...item(0, answer), completed]);
+      const state = nativeFixture([response, response]);
+      state.ports.scriptSandbox = testScriptSandbox();
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      const webTools = { ...configuration.webTools, modelTools };
+      const minimalLane = runtimeLane('minimal-session');
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: { ...configuration, webTools },
+        });
+        await submitAndWait(runtime, input('standard'));
+
+        await runtime.ensureConversation({
+          ...seed,
+          lane: minimalLane,
+          configuration: { ...configuration, tools: tools.slice(0, 2), webTools },
+        });
+        await submitAndWait(runtime, input('minimal'), 'completed', minimalLane);
+
+        const [standard, minimal] = state.payloads;
+        expect(minimal!.tools).toEqual(standard!.tools.filter(({ name }) => name !== 'read_file'));
+        expect(minimal!.tools).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: searchType,
+              ...(searchType === 'function' ? { name: 'web_search' } : {}),
+            }),
+            expect.objectContaining({ type: 'function', name: 'web_fetch' }),
+          ]),
+        );
+        expect(toolNames(minimal!)).toHaveLength(2);
+        expect(toolNames(minimal!)).not.toContain('codemode');
+        expect((await runtime.message(minimalLane, 'answer-minimal'))?.turn.status).toBe(
+          'completed',
+        );
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
+
+  test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],
     ['deepseek-responses', 'openai-responses', streamResponses],
     ['deepseek-messages', 'anthropic-messages', streamAnthropic],

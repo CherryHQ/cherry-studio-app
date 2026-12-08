@@ -74,7 +74,7 @@
   "agent.list.loading": "A carregar agentes...",
   "agent.list.noResults": "Nenhum agente correspondente",
   "agent.list.title": "Agentes",
-  "agent.mode.minimal.description": "Conversa e compreensão de imagens; acesso web nativo quando suportado, sem ferramentas nem plugins da aplicação.",
+  "agent.mode.minimal.description": "Conversa, compreensão de imagens e pesquisa na Web integrada, sem outras ferramentas da aplicação, Skills ou plugins.",
   "agent.mode.minimal.label": "Minimalista",
   "agent.mode.standard.description": "Conversa com ferramentas e plugins.",
   "agent.mode.standard.label": "Padrão",
