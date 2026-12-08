@@ -1,23 +1,23 @@
-import { resolveFileImageViewerBottomPadding } from '../imageViewerLayout';
+import { resolveFileImageViewerBottomBalanceInset } from '../imageViewerLayout';
 
-describe('resolveFileImageViewerBottomPadding', () => {
-  it('matches reported header height for standalone ordinary images', () => {
+describe('resolveFileImageViewerBottomBalanceInset', () => {
+  it('balances the reported header height beyond the bottom safe area', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 24,
         defaultHeaderRowHeight: 56,
         headerHeight: 88,
         isDocument: false,
         isInPane: false,
         returnsToSourceChat: false,
-        topInset: 32,
+        topInset: 24,
       }),
-    ).toBe(88);
+    ).toBe(64);
   });
 
   it('falls back to topInset + defaultHeaderRowHeight when headerHeight is 0', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 16,
         defaultHeaderRowHeight: 56,
         headerHeight: 0,
@@ -26,12 +26,12 @@ describe('resolveFileImageViewerBottomPadding', () => {
         returnsToSourceChat: false,
         topInset: 32,
       }),
-    ).toBe(88);
+    ).toBe(72);
   });
 
-  it('keeps bottomInset when bottomInset exceeds top bar height', () => {
+  it('returns 0 when the bottom safe area already exceeds the top bar height', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 96,
         defaultHeaderRowHeight: 56,
         headerHeight: 80,
@@ -40,26 +40,26 @@ describe('resolveFileImageViewerBottomPadding', () => {
         returnsToSourceChat: false,
         topInset: 24,
       }),
-    ).toBe(96);
+    ).toBe(0);
   });
 
   it('uses defaultHeaderRowHeight when inside a pane', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 20,
         defaultHeaderRowHeight: 56,
-        headerHeight: 0,
+        headerHeight: 88,
         isDocument: false,
         isInPane: true,
         returnsToSourceChat: false,
-        topInset: 0,
+        topInset: 32,
       }),
-    ).toBe(56);
+    ).toBe(36);
   });
 
   it('returns 0 when the footer button owns the bottom safe area', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 24,
         defaultHeaderRowHeight: 56,
         headerHeight: 88,
@@ -71,9 +71,9 @@ describe('resolveFileImageViewerBottomPadding', () => {
     ).toBe(0);
   });
 
-  it('preserves bottomInset only for document-export PNG pages', () => {
+  it('returns 0 for document-export PNG pages', () => {
     expect(
-      resolveFileImageViewerBottomPadding({
+      resolveFileImageViewerBottomBalanceInset({
         bottomInset: 24,
         defaultHeaderRowHeight: 56,
         headerHeight: 88,
@@ -82,6 +82,6 @@ describe('resolveFileImageViewerBottomPadding', () => {
         returnsToSourceChat: false,
         topInset: 32,
       }),
-    ).toBe(24);
+    ).toBe(0);
   });
 });

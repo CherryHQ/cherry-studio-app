@@ -10,6 +10,7 @@ import { useImageZoom } from '@/frontend/hooks/useImageZoom';
 // rest so it does not compete with the navigation gesture.
 export function ZoomableImage({
   accessibilityLabel,
+  bottomBalanceInset = 0,
   height,
   onError,
   onLoad,
@@ -19,6 +20,7 @@ export function ZoomableImage({
   sourceResolution = 'display',
 }: {
   accessibilityLabel: string;
+  bottomBalanceInset?: number;
   height: number;
   onError?: () => void;
   onLoad?: ComponentProps<typeof Image>['onLoad'];
@@ -28,9 +30,10 @@ export function ZoomableImage({
   sourceResolution?: 'original' | 'display';
 }) {
   const [isZoomed, setIsZoomed] = useState(false);
+  const contentHeight = Math.max(1, height - Math.max(0, bottomBalanceInset));
 
   const { animatedStyle, beginPan, doubleTap, panBy, pinch, settlePan } = useImageZoom({
-    height,
+    height: contentHeight,
     width,
     onZoomChange: (zoomed) => {
       setIsZoomed(zoomed);
@@ -57,7 +60,7 @@ export function ZoomableImage({
   return (
     <GestureDetector gesture={gesture}>
       <View style={{ height, width }}>
-        <Animated.View style={[{ height, width }, animatedStyle]}>
+        <Animated.View style={[{ height: contentHeight, width }, animatedStyle]}>
           <Image
             accessibilityLabel={accessibilityLabel}
             allowDownscaling={sourceResolution !== 'original'}

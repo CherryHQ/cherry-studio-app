@@ -28,7 +28,7 @@ import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../hooks/useFileImageEdit';
-import { resolveFileImageViewerBottomPadding } from '../utils/imageViewerLayout';
+import { resolveFileImageViewerBottomBalanceInset } from '../utils/imageViewerLayout';
 import { readPngDimensions } from '../utils/readPngDimensions';
 import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
@@ -58,7 +58,7 @@ export function FileImageViewer({
   const [width, setWidth] = useState(0);
   const isDocument =
     file.entry.provenance === 'document-export' && file.entry.mediaType === 'image/png';
-  const bottomPadding = resolveFileImageViewerBottomPadding({
+  const bottomBalanceInset = resolveFileImageViewerBottomBalanceInset({
     bottomInset: insets.bottom,
     defaultHeaderRowHeight: mainHeaderRowHeight,
     headerHeight: reportedHeaderHeight,
@@ -135,14 +135,18 @@ export function FileImageViewer({
       )}
       <FileViewerHeader file={file} items={items} />
       <View
-        className="flex-1 bg-background px-safe"
+        className={
+          addToChat.returnsToSourceChat
+            ? 'flex-1 bg-background px-safe'
+            : 'flex-1 bg-background px-safe pb-safe'
+        }
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-        style={{ paddingBottom: bottomPadding }}
       >
         <View className="flex-1">
           {!isDocument ? (
             <ArtifactImageViewer
               accessibilityLabel={file.entry.filename}
+              bottomBalanceInset={bottomBalanceInset}
               onZoomChange={setIsZoomed}
               onLoad={({ source }) => setStillImageUri(source.isAnimated ? undefined : file.uri)}
               uri={file.uri}

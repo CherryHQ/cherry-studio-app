@@ -1,8 +1,5 @@
-/**
- * Balances top header height with bottom padding for ordinary image previews so
- * the centered image aligns with the full screen rather than shifting downward.
- */
-export function resolveFileImageViewerBottomPadding({
+/** Extra space beyond the bottom safe area that balances the header for ordinary images. */
+export function resolveFileImageViewerBottomBalanceInset({
   bottomInset,
   defaultHeaderRowHeight,
   headerHeight,
@@ -19,12 +16,11 @@ export function resolveFileImageViewerBottomPadding({
   returnsToSourceChat: boolean;
   topInset: number;
 }): number {
-  if (returnsToSourceChat) return 0;
-  if (isDocument) return bottomInset;
+  if (returnsToSourceChat || isDocument) return 0;
   const topBarHeight = isInPane
     ? defaultHeaderRowHeight
     : headerHeight > 0
       ? headerHeight
       : topInset + defaultHeaderRowHeight;
-  return Math.max(bottomInset, topBarHeight);
+  return Math.max(0, topBarHeight - bottomInset);
 }
