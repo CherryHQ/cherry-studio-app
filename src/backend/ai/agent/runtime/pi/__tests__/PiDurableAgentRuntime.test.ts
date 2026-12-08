@@ -1917,6 +1917,11 @@ describe('Persistent Agent facade', () => {
             },
           });
           expect(JSON.stringify(result?.error)).not.toContain('compaction-test-secret');
+          const liveFailure = (await engine.snapshotDocument(LiveDoc, conversation.id))
+            ?.compactionFailure?.error;
+          expect(liveFailure).toContain('Insufficient quota');
+          expect(liveFailure).not.toMatch(/[{}]|cherry_pi_compaction_error:|pi_compaction_failure/);
+          expect(liveFailure).not.toContain('compaction-test-secret');
         }
         const after = await conversation.context(BACKGROUND_CONTEXT);
         expect(after.head?.id).toBe(before.head?.id);
@@ -4776,6 +4781,12 @@ describe('Persistent Agent facade', () => {
           },
         },
       });
+      const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+      const conversation = (await engine.conversation(laneKey(activeLane)))!;
+      const liveFailure = (await engine.snapshotDocument(LiveDoc, conversation.id))
+        ?.compactionFailure?.error;
+      expect(liveFailure).toContain('Insufficient quota');
+      expect(liveFailure).not.toMatch(/[{}]|cherry_pi_compaction_error:|pi_compaction_failure/);
       const requestId = latest.identity.requestId;
       await expect(
         runtime.exportTurn(activeLane, requestId, { currentContext: true }),

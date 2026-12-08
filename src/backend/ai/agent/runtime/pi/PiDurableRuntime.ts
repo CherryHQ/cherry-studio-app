@@ -1285,7 +1285,8 @@ export class PiDurableRuntime {
       if (state.outcome.status !== 'completed') {
         const failure =
           state.outcome.status === 'failed'
-            ? readPiCompactionFailure(state.outcome.error.message)
+            ? (readPiCompactionFailure(state.outcome.error.detail) ??
+              readPiCompactionFailure(state.outcome.error.message))
             : undefined;
         if (failure) throw new PiCompactionError(failure);
         throw new Error('The conversation could not be summarized.');

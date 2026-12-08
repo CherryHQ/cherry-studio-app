@@ -47,7 +47,6 @@ const FINITE_COMPACTION_FAILURES: readonly RuntimeError[] = [
 ];
 
 const BLOCKING_COMPACTION_FAILURE_PREFIX = 'Compaction failed: ';
-const COMPACTION_FAILURE_PREFIX = 'cherry_pi_compaction_error:v1:';
 const MAX_COMPACTION_FAILURE_JSON_CHARS = 64 * 1024;
 const MAX_FAILURE_MESSAGE_CHARS = 4_000;
 const failureContextSchema = AiFailureSnapshotSchema.shape.context.unwrap().pick({
@@ -58,13 +57,21 @@ const failureContextSchema = AiFailureSnapshotSchema.shape.context.unwrap().pick
   responseBody: true,
 });
 const compactionFailureSchema = z.strictObject({
-  code: z.string().min(1).max(128),
-  message: z.string().min(1).max(MAX_FAILURE_MESSAGE_CHARS),
-  retryable: z.boolean(),
-  origin: AiFailureSnapshotSchema.shape.source.shape.layer.optional(),
-  name: AiFailureSnapshotSchema.shape.source.shape.name,
-  context: failureContextSchema.optional(),
+  kind: z.literal('pi_compaction_failure'),
+  version: z.literal(1),
+  error: z.strictObject({
+    code: z.string().min(1).max(128),
+    message: z.string().min(1).max(MAX_FAILURE_MESSAGE_CHARS),
+    retryable: z.boolean(),
+    origin: AiFailureSnapshotSchema.shape.source.shape.layer.optional(),
+    name: AiFailureSnapshotSchema.shape.source.shape.name,
+    context: failureContextSchema.optional(),
+  }),
 });
+const compactionFailureDetailSchema = z.union([
+  compactionFailureSchema,
+  z.strictObject({ reason: z.literal('model_error'), failure: compactionFailureSchema }),
+]);
 
 export class PiCompactionError extends RuntimeCompactionError {
   constructor(runtimeError: RuntimeError) {
@@ -73,49 +80,62 @@ export class PiCompactionError extends RuntimeCompactionError {
   }
 }
 
-export function encodePiCompactionFailure(error: RuntimeError): string {
+export function formatPiCompactionFailureMessage(error: RuntimeError): string {
   const finite = FINITE_COMPACTION_FAILURES.find(({ code }) => code === error.code);
-  if (finite) return finite.message;
+  return (
+    finite?.message ??
+    (sanitizeErrorText(error.message, [], MAX_FAILURE_MESSAGE_CHARS) ||
+      'The conversation could not be summarized.')
+  );
+}
 
+export function serializePiCompactionFailure(error: RuntimeError) {
   // The provider stream has already removed known credentials. Sanitize and bound the
-  // diagnostic fields again at the persistence boundary, including model identifiers.
+  // fields again at persistence. Even at six JSON bytes per code unit they fit in 64 KiB.
   const text = (value: string | undefined, maxChars: number) =>
     value ? sanitizeErrorText(value, [], maxChars) || undefined : undefined;
   const context = error.context;
-  const failure: RuntimeError = {
-    code: text(error.code, 128) ?? 'runtime_error',
-    message:
-      text(error.message, MAX_FAILURE_MESSAGE_CHARS) ?? 'The conversation could not be summarized.',
-    retryable: error.retryable,
-    origin: error.origin,
-    name: text(error.name, 256),
-    context: context && {
-      statusCode: failureContextSchema.shape.statusCode.safeParse(context.statusCode).data,
-      providerId: text(context.providerId, 256),
-      modelId: text(context.modelId, 256),
-      finishReason: text(context.finishReason, 256),
-      responseBody: text(context.responseBody, 4_000),
+  const name = text(error.name, 256);
+  const statusCode = failureContextSchema.shape.statusCode.safeParse(context?.statusCode).data;
+  const providerId = text(context?.providerId, 256);
+  const modelId = text(context?.modelId, 256);
+  const finishReason = text(context?.finishReason, 256);
+  const responseBody = text(context?.responseBody, 4_000);
+  return {
+    kind: 'pi_compaction_failure',
+    version: 1,
+    error: {
+      code: text(error.code, 128) ?? 'runtime_error',
+      message: formatPiCompactionFailureMessage(error),
+      retryable: error.retryable,
+      ...(error.origin !== undefined && { origin: error.origin }),
+      ...(name !== undefined && { name }),
+      ...(context && {
+        context: {
+          ...(statusCode !== undefined && { statusCode }),
+          ...(providerId !== undefined && { providerId }),
+          ...(modelId !== undefined && { modelId }),
+          ...(finishReason !== undefined && { finishReason }),
+          ...(responseBody !== undefined && { responseBody }),
+        },
+      }),
     },
-  };
-  return COMPACTION_FAILURE_PREFIX + JSON.stringify(failure);
+  } satisfies z.infer<typeof compactionFailureSchema>;
 }
 
 export function readPiCompactionFailure(detail: unknown): RuntimeError | undefined {
-  // Pi persists the hook's failure text and prefixes it when the blocking generation fails.
-  if (typeof detail !== 'string') return undefined;
-  const failure = detail.startsWith(BLOCKING_COMPACTION_FAILURE_PREFIX)
-    ? detail.slice(BLOCKING_COMPACTION_FAILURE_PREFIX.length)
-    : detail;
-  const finite = FINITE_COMPACTION_FAILURES.find(({ message }) => message === failure);
-  if (finite) return finite;
-  if (!failure.startsWith(COMPACTION_FAILURE_PREFIX)) return undefined;
-  const payload = failure.slice(COMPACTION_FAILURE_PREFIX.length);
-  if (payload.length > MAX_COMPACTION_FAILURE_JSON_CHARS) return undefined;
-  try {
-    return compactionFailureSchema.safeParse(JSON.parse(payload)).data;
-  } catch {
-    return undefined;
+  if (typeof detail === 'string') {
+    const failure = detail.startsWith(BLOCKING_COMPACTION_FAILURE_PREFIX)
+      ? detail.slice(BLOCKING_COMPACTION_FAILURE_PREFIX.length)
+      : detail;
+    return FINITE_COMPACTION_FAILURES.find(({ message }) => message === failure);
   }
+  const parsed = compactionFailureDetailSchema.safeParse(detail);
+  if (!parsed.success) return undefined;
+  const payload = JSON.stringify(parsed.data);
+  if (new TextEncoder().encode(payload).byteLength > MAX_COMPACTION_FAILURE_JSON_CHARS)
+    return undefined;
+  return ('failure' in parsed.data ? parsed.data.failure : parsed.data).error;
 }
 
 type ModelLimits = Pick<
@@ -258,7 +278,8 @@ export async function summarizePiCompaction(
         signal,
       );
       signal.throwIfAborted();
-      const terminalError = readPiTerminalError(response);
+      // Pi's top-level error text can include the serialized HTTP response body.
+      const terminalError = readPiTerminalError(response, { preferDiagnosticMessage: true });
       if (terminalError) throw new PiCompactionError(terminalError);
       if (
         response.stopReason !== 'stop' ||
