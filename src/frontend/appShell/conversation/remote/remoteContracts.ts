@@ -9,8 +9,6 @@ import type {
 
 import type {
   AgentRef,
-  AgentSummary,
-  Availability,
   CatalogCursor,
   CatalogPage,
   ConversationAction,
@@ -48,7 +46,6 @@ export type ConversationInput = Pick<
   'parts' | 'modelId' | 'reasoningEffort' | 'imageGeneration'
 >;
 export type AttachmentPreparation = {
-  availability: Availability;
   draft?: RemoteAttachmentDraftView;
   stage(attachments: RemoteAttachment[]): void;
   /** A definitive rejection before Session creation leaves the attachments available for revision. */
@@ -192,7 +189,6 @@ export interface RemoteConversationCatalog extends ConversationCatalog {
   prepareDraft(
     input: {
       agent: AgentRef;
-      agentConfiguration?: AgentSummary['configuration'];
       workspace?: WorkspaceRef;
       model?: RemoteModelSelection;
       draftId: DraftId;

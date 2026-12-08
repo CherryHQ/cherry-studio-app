@@ -1,9 +1,29 @@
 import type { AgentMessageView } from '@/shared/contracts/agent';
 
+import type { RuntimeOutputPart } from '../../runtime';
 import { toAgentErrorView, toAgentMessagePart } from '../runtimeProjection';
 import { toRuntimeHistory } from '../turnRuntimeInput';
 
 describe('Runtime output projection', () => {
+  test('persists the parent of a nested tool receipt and omits it from a top-level tool', () => {
+    const tool = {
+      type: 'tool',
+      id: 'tool',
+      toolCallId: 'call',
+      providerName: 'mcp_lookup',
+      displayName: 'Lookup',
+      toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'lookup' },
+      state: 'output-available',
+      input: {},
+      output: { value: null, artifacts: [] },
+    } satisfies RuntimeOutputPart;
+    expect(toAgentMessagePart({ ...tool, parentToolCallId: 'parent' })).toMatchObject({
+      type: 'dynamic-tool',
+      parentToolCallId: 'parent',
+    });
+    expect(toAgentMessagePart(tool)).not.toHaveProperty('parentToolCallId');
+  });
+
   test('preserves MCP App and resource linkage with managed model content while discarding runtime-only fields', () => {
     const source = { serverId: 'server', connectionKey: `remote:${'a'.repeat(64)}` };
     const output = {

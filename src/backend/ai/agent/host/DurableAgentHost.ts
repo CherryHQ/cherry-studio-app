@@ -32,6 +32,7 @@ import {
   AgentSessionSnapshotSchema,
   AgentStartSessionInputSchema,
   AgentSubmitMessageInputSchema,
+  AgentToolResultSchema,
   AgentUserAnswersSchema,
   validateUserAnswers,
   type AgentApprovalView,
@@ -125,6 +126,7 @@ import {
   type TurnPreparationDependencies,
 } from './turnPreparation';
 import {
+  collectNestedToolParents,
   runtimeUserText,
   toRuntimeHistory,
   toRuntimeInputParts,
@@ -2044,21 +2046,50 @@ export class DurableAgentHost implements AgentProtocol {
       const plan = await prepareTurn(this.preparation, retry, signal, assistant.id, {
         through: parent,
       });
-      const lastTool = assistant.parts.findLastIndex(
-        (part) =>
-          part.type === 'dynamic-tool' && part.input !== undefined && part.output !== undefined,
-      );
+      const nestedToolParents = collectNestedToolParents(assistant.parts);
+      const retainedTopLevelToolIds = new Set<string>();
+      let lastTool = -1;
+      for (const [index, part] of assistant.parts.entries()) {
+        if (
+          part.type === 'dynamic-tool' &&
+          !nestedToolParents.has(part.id) &&
+          part.input !== undefined &&
+          part.output !== undefined
+        ) {
+          lastTool = index;
+          retainedTopLevelToolIds.add(part.toolCallId);
+        }
+      }
+      const retainedTools = new Set<AgentMessagePart>();
+      const retainedArtifactFileIds = new Set<string>();
+      for (const part of assistant.parts) {
+        if (part.type !== 'dynamic-tool') continue;
+        const parent = nestedToolParents.get(part.id);
+        const retain =
+          parent === undefined
+            ? part.input !== undefined && part.output !== undefined
+            : parent !== null && retainedTopLevelToolIds.has(parent);
+        if (!retain) continue;
+
+        retainedTools.add(part);
+        const output = AgentToolResultSchema.safeParse(part.output);
+        if (!output.success) continue;
+        for (const artifact of output.data.artifacts) {
+          if (artifact.ref.kind === 'managed-file') {
+            retainedArtifactFileIds.add(artifact.ref.fileEntryId);
+          }
+        }
+      }
       const retained =
         lastTool < 0
           ? []
-          : assistant.parts
-              .slice(0, lastTool + 1)
-              .filter(
-                (part) =>
-                  part.type !== 'data-error' &&
-                  (part.type !== 'dynamic-tool' ||
-                    (part.input !== undefined && part.output !== undefined)),
-              );
+          : assistant.parts.filter((part, index) => {
+              if (part.type === 'dynamic-tool') return retainedTools.has(part);
+              if (part.type === 'file' && part.purpose === 'artifact') {
+                return index <= lastTool || retainedArtifactFileIds.has(part.fileEntryId);
+              }
+              return index <= lastTool && part.type !== 'data-error';
+            });
       if (retained.length) {
         plan.history.push(user, { ...assistant, parts: retained });
         plan.retry = { resumeParts: retained };
@@ -4447,9 +4478,11 @@ function isRedactedReasoningPart(part: AgentMessagePart): boolean {
 }
 
 function hasTurnStateMutationTool(parts: readonly AgentMessagePart[]): boolean {
+  const nestedToolParents = collectNestedToolParents(parts);
   return parts.some(
     (part) =>
       part.type === 'dynamic-tool' &&
+      !nestedToolParents.has(part.id) &&
       part.state === 'output-available' &&
       part.toolRef.source === 'builtin' &&
       (part.toolRef.capabilityId === 'load_skill' ||

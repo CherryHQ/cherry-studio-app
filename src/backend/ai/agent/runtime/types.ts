@@ -400,6 +400,7 @@ export type RuntimeOutputPart =
       id: string;
       type: 'tool';
       toolCallId: string;
+      parentToolCallId?: string;
       toolRef: RuntimeMessageToolRef;
       providerName: string;
       displayName: string;

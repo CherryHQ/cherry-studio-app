@@ -38,43 +38,70 @@ const TEXT_MODEL: RuntimeModelPreflight = {
 };
 
 describe('turn attachments', () => {
-  test('rehydrates only MCP images explicitly retained in both the model channel and managed artifacts', async () => {
-    const image = fact(FIRST_ID, 'tool.png', 'image/png');
-    const files = resolver(new Map([[FIRST_ID, image]]));
-    const history = messageWithFile(image);
-    history.role = 'assistant';
-    history.parts = [
-      {
-        id: 'tool-part',
-        type: 'dynamic-tool',
-        toolCallId: 'call',
-        toolName: 'mcp_widget',
-        title: 'Widget',
-        toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'widget' },
-        state: 'output-available',
-        input: {},
-        output: {
-          value: { content: [] },
-          modelContent: [
-            { type: 'image', fileEntryId: FIRST_ID, mimeType: 'image/png' },
-            { type: 'image', fileEntryId: SECOND_ID, mimeType: 'image/png' },
-          ],
-          artifacts: [
-            {
-              ref: { kind: 'managed-file', fileEntryId: FIRST_ID },
-              mediaType: 'image/png',
-              name: image.name,
-              kind: 'created',
-            },
-          ],
+  test.each([
+    { id: 'tool-part', resolvesImage: true },
+    { id: 'nested-part', parentToolCallId: 'parent', resolvesImage: false },
+    { id: 'pi:42:mcp-result', resolvesImage: false },
+  ])(
+    'admits model-channel images only for top-level MCP results ($id)',
+    async ({ resolvesImage, ...identity }) => {
+      const image = fact(FIRST_ID, 'tool.png', 'image/png');
+      const files = resolver(new Map([[FIRST_ID, image]]), {
+        readAsDataUrl: async () => 'data:image/png;base64,aW1hZ2U=',
+      });
+      const history = messageWithFile(image);
+      history.role = 'assistant';
+      history.parts = [
+        {
+          ...identity,
+          type: 'dynamic-tool',
+          toolCallId: 'call',
+          toolName: 'mcp_widget',
+          title: 'Widget',
+          toolRef: { source: 'mcp', serverId: 'server', rawToolName: 'widget' },
+          state: 'output-available',
+          input: {},
+          output: {
+            value: { content: [] },
+            modelContent: [
+              { type: 'image', fileEntryId: FIRST_ID, mimeType: 'image/png' },
+              { type: 'image', fileEntryId: SECOND_ID, mimeType: 'image/png' },
+            ],
+            artifacts: [
+              {
+                ref: { kind: 'managed-file', fileEntryId: FIRST_ID },
+                mediaType: 'image/png',
+                name: image.name,
+                kind: 'created',
+              },
+            ],
+          },
         },
-      },
-    ];
-    const result = await resolveManagedInput(files, [], [history], new AbortController().signal);
-    expect(files.resolveAvailable).toHaveBeenCalledWith([FIRST_ID]);
-    expect(result.availableFiles.has(FIRST_ID)).toBe(true);
-    expect(result.inputFiles.size).toBe(0);
-  });
+      ];
+      const signal = new AbortController().signal;
+      const result = await resolveManagedInput(files, [], [history], signal);
+      expect(result.availableFiles).toEqual(
+        resolvesImage ? new Map([[FIRST_ID, image]]) : new Map(),
+      );
+      expect(result.inputFiles.size).toBe(0);
+      expect(files.resolveAvailable).toHaveBeenCalledTimes(resolvesImage ? 1 : 0);
+      if (resolvesImage) {
+        expect(files.resolveAvailable).toHaveBeenCalledWith([FIRST_ID]);
+      }
+      const attachments = await materializeRuntimeAttachments({
+        files,
+        history: [history],
+        inputParts: [],
+        modelPreflight: IMAGE_MODEL,
+        resources: createTurnResourceLedger(result.availableFiles, []),
+        signal,
+        contentAttachments: new Map(),
+      });
+      expect(attachments.has(FIRST_ID)).toBe(resolvesImage);
+      expect(attachments.has(SECOND_ID)).toBe(false);
+      expect(files.readAsDataUrl).toHaveBeenCalledTimes(resolvesImage ? 1 : 0);
+    },
+  );
   test.each([
     ['report.pdf', 'application/pdf'],
     ['report.docx', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'],

@@ -12,6 +12,7 @@ import {
   AgentInputPartSchema,
   AgentToolResultSchema,
   type AgentInputPart,
+  type AgentMessagePart,
   type MessageQuote,
   type AgentMessageView,
 } from '@/shared/contracts/agent';
@@ -51,9 +52,47 @@ export function toRuntimeInputParts(
 }
 
 /**
- * Persisted protocol transcript to normalized runtime history. Tool parts
- * expand into `tool-call` + `tool-result` pairs; protocol `error` parts stay
- * behind the boundary (they describe the turn, not model-visible content).
+ * Maps nested receipt part IDs to their parent call IDs. A null parent marks
+ * a legacy Pi receipt whose parent cannot be recovered from the message.
+ */
+export function collectNestedToolParents(
+  parts: readonly AgentMessagePart[],
+): ReadonlyMap<string, string | null> {
+  // A legacy /cN child's possible parent has a shorter call ID. Classify it first,
+  // so a nested receipt can never establish the parentage of another legacy call.
+  const tools = parts
+    .filter((part) => part.type === 'dynamic-tool')
+    .sort((left, right) => left.toolCallId.length - right.toolCallId.length);
+  const topLevelCodemodeCallIds = new Set<string>();
+  const parentsByPartId = new Map<string, string | null>();
+  for (const part of tools) {
+    if (part.parentToolCallId !== undefined) {
+      parentsByPartId.set(part.id, part.parentToolCallId);
+      continue;
+    }
+    const legacyPrefix = /^(.+)\/c\d+$/.exec(part.toolCallId)?.[1];
+    const parent =
+      legacyPrefix !== undefined && topLevelCodemodeCallIds.has(legacyPrefix) ? legacyPrefix : null;
+    if (
+      /^pi:\d+:mcp-result$/.test(part.id) ||
+      (parent !== null && part.toolRef.source === 'mcp' && !/^pi:\d+:block:\d+$/.test(part.id))
+    ) {
+      parentsByPartId.set(part.id, parent);
+    } else if (
+      (part.toolRef.source === 'builtin' && part.toolRef.capabilityId === 'run_js') ||
+      part.toolName === 'run_js' ||
+      part.toolName === 'codemode'
+    ) {
+      topLevelCodemodeCallIds.add(part.toolCallId);
+    }
+  }
+  return parentsByPartId;
+}
+
+/**
+ * Persisted protocol transcript to normalized runtime history. Top-level tool
+ * parts expand into `tool-call` + `tool-result` pairs. Errors and nested receipts
+ * belong to the transcript display.
  * A terminal tool part that never received its input (the stream ended while
  * the provider was still sending arguments) has no replayable call, so the
  * pair is omitted rather than sent back as a call with `null` arguments.
@@ -67,6 +106,7 @@ export function toRuntimeHistory(
   const history: RuntimeHistoryTurn[] = [];
   const anchor = contextAnchor(messages, anchorModelId);
   for (const message of messages) {
+    const nestedToolParents = collectNestedToolParents(message.parts);
     const parts: RuntimeMessagePart[] = [];
     for (const part of message.parts) {
       switch (part.type) {
@@ -102,6 +142,7 @@ export function toRuntimeHistory(
           // never become implicit model attachments.
           break;
         case 'dynamic-tool': {
+          if (nestedToolParents.has(part.id)) break;
           const validPart = AgentMessagePartSchema.safeParse(part);
           const output = AgentToolResultSchema.safeParse(part.output);
           if (
