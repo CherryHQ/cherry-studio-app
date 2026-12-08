@@ -5,6 +5,7 @@ import type { JsSandbox } from '@/backend/services/jsSandbox';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import {
   PreferenceDefaults,
   type PreferenceKeyType,
@@ -595,20 +596,177 @@ describe('createSystemCapabilitySource', () => {
     [false, true, ['web_fetch']],
     [false, false, []],
   ] as const)(
-    'builds the web-only catalog from service readiness (%s, %s)',
+    'matches the full catalog for configured web providers (%s, %s)',
     async (search, fetch, expected) => {
-      const source = createSystemCapabilitySource(SERVICES);
+      const scenario = { webSearchProviders: { searchKeywords: search, fetchUrls: fetch } };
+      const source = createSystemCapabilitySource(SERVICES, dependencies(scenario));
       const tools = await source.getWebTools!({
-        modelTools: 'preferred',
-        clientSearchAvailable: search,
-        clientFetchAvailable: fetch,
+        model: MODEL,
+        resources: TURN_RESOURCES,
       });
       expect(capabilityIds(tools)).toEqual(expected);
-      expect(tools.every(({ effect, approval }) => effect === 'read' && approval === 'auto')).toBe(
-        true,
+      const full = (await resolve(scenario)).filter(
+        ({ providerName }) => providerName === 'web_search' || providerName === 'web_fetch',
       );
+      expect(tools).toEqual(full.map((tool) => ({ ...tool, execute: expect.any(Function) })));
+      for (const tool of tools) {
+        expect(tool).toMatchObject({
+          effect: 'read',
+          approval: 'auto',
+          autoApprovalEligible: true,
+        });
+      }
     },
   );
+
+  test('omits web functions when the selected model cannot call tools', async () => {
+    const deps = dependencies({
+      supportsToolCalling: false,
+      webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      resolveServiceIdentity: jest.fn(),
+    });
+    const source = createSystemCapabilitySource(SERVICES, deps);
+    await expect(source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES })).resolves.toEqual(
+      [],
+    );
+    expect(deps.preference?.get).not.toHaveBeenCalled();
+    expect(deps.webSearch?.resolveServiceIdentity).not.toHaveBeenCalled();
+  });
+
+  test('resolves web tools without discovering or instantiating other tool families', async () => {
+    const deps = dependencies({ webSearchProviders: { searchKeywords: true, fetchUrls: true } });
+    const getStatuses = jest.fn();
+    const request = jest.fn();
+    const painting = jest.fn(() => deps.painting!);
+    const getReadyTranscriptionEngine = jest.fn();
+    const list = jest.fn();
+    const isAvailable = jest.fn();
+    const resolveAgentTarget = jest.fn();
+    const getSandbox = jest.fn(() => null);
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        desktopDispatch: {
+          connections: { list, getById: jest.fn() },
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        },
+        ssh: {
+          isAvailable,
+          resolveAgentTarget,
+          listAgentConnections: jest.fn(),
+          executeForAgent: jest.fn(),
+          filesForAgent: jest.fn(),
+          downloadForAgent: jest.fn(),
+          uploadForAgent: jest.fn(),
+        },
+      },
+      Object.defineProperties(
+        {
+          ...deps,
+          devicePermissions: { getStatuses, request },
+          voice: { getReadyTranscriptionEngine, transcribeAudio: jest.fn() },
+        },
+        {
+          painting: {
+            enumerable: true,
+            get: () => painting(),
+          },
+          jsSandbox: {
+            enumerable: true,
+            get: () => getSandbox(),
+          },
+        },
+      ),
+    );
+
+    const tools = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    expect(capabilityIds(tools)).toEqual(['web_search', 'web_fetch']);
+    for (const discover of [
+      getStatuses,
+      request,
+      painting,
+      getReadyTranscriptionEngine,
+      list,
+      isAvailable,
+      resolveAgentTarget,
+      getSandbox,
+    ]) {
+      expect(discover).not.toHaveBeenCalled();
+    }
+  });
+
+  test('settles a Data API error propagated from a web lookup through the turn wrapper', async () => {
+    const controller = new AbortController();
+    const error = new DataApiError(ErrorCode.INVALID_OPERATION, 'Turn resources are unavailable.');
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...dependencies({ webSearchProviders: { searchKeywords: true } }),
+      webSearch: {
+        searchKeywords: async () => {
+          controller.abort(error);
+          throw error;
+        },
+        fetchUrls: jest.fn(),
+      },
+    });
+    const [search] = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    await expect(
+      search!.execute({
+        input: { query: 'Cherry' },
+        signal: controller.signal,
+        toolCallId: 'search',
+        turnId: 'turn-1',
+      }),
+    ).resolves.toEqual({
+      value: { status: 'error', code: error.code, message: error.message },
+      artifacts: [],
+    });
+  });
+
+  test('uses the captured service identities for web-only calls', async () => {
+    const searchIdentity = {
+      kind: 'remote',
+      providerId: 'exa-mcp',
+      isOfficialDirect: true,
+    } as const;
+    const fetchIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+    const searchKeywords = jest.fn(async () => ({
+      providerId: searchIdentity.providerId,
+      capability: 'searchKeywords' as const,
+      inputs: ['Cherry'],
+      results: [],
+    }));
+    const url = 'https://example.com/page';
+    const fetchUrls = jest.fn(async () => ({
+      providerId: fetchIdentity.providerId,
+      capability: 'fetchUrls' as const,
+      inputs: [url],
+      results: [],
+    }));
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...dependencies({ webSearchProviders: { searchKeywords: true, fetchUrls: true } }),
+      webSearch: {
+        searchKeywords,
+        fetchUrls,
+        resolveServiceIdentity: async (capability) =>
+          capability === 'searchKeywords' ? searchIdentity : fetchIdentity,
+      },
+    });
+    const [search, fetch] = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    const call = { signal: new AbortController().signal, turnId: 'turn-1' };
+    await search!.execute({ ...call, toolCallId: 'search', input: { query: 'Cherry' } });
+    await fetch!.execute({ ...call, toolCallId: 'fetch', input: { urls: [url] } });
+
+    expect(searchKeywords).toHaveBeenCalledWith(
+      { providerId: searchIdentity.providerId, keywords: ['Cherry'] },
+      { signal: call.signal, expectedServiceIdentity: searchIdentity },
+    );
+    expect(fetchUrls).toHaveBeenCalledWith(
+      { providerId: fetchIdentity.providerId, urls: [url] },
+      { signal: call.signal, expectedServiceIdentity: fetchIdentity },
+    );
+  });
 
   test.each([
     ['default', {}, ['web:exa', 'web:jina']],
@@ -640,19 +798,27 @@ describe('createSystemCapabilitySource', () => {
         get: async (key: PreferenceKeyType) => preferences[key],
       } as PreferenceService);
       const resolveServiceIdentity = jest.fn(service.resolveServiceIdentity.bind(service));
-      const tools = await resolve({
+      const catalogScenario = {
         webSearchProviders: { fetchUrls: true, searchKeywords: true },
         resolveServiceIdentity: scenario === 'legacy' ? undefined : resolveServiceIdentity,
-      });
-      expect(
-        ['web_search', 'web_fetch'].map(
-          (id) => tools.find((tool) => tool.providerName === id)?.failureGroup,
-        ),
-      ).toEqual(groups);
+      };
+      const tools = await resolve(catalogScenario);
+      const source = createSystemCapabilitySource(SERVICES, dependencies(catalogScenario));
+      const webOnly = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+      for (const catalog of [tools, webOnly]) {
+        expect(
+          ['web_search', 'web_fetch'].map(
+            (id) => catalog.find((tool) => tool.providerName === id)?.failureGroup,
+          ),
+        ).toEqual(groups);
+      }
       if (scenario !== 'legacy') {
-        expect(resolveServiceIdentity).toHaveBeenCalledTimes(2);
-        expect(resolveServiceIdentity).toHaveBeenCalledWith('searchKeywords');
-        expect(resolveServiceIdentity).toHaveBeenCalledWith('fetchUrls');
+        expect(resolveServiceIdentity.mock.calls).toEqual([
+          ['searchKeywords'],
+          ['fetchUrls'],
+          ['searchKeywords'],
+          ['fetchUrls'],
+        ]);
       }
     },
   );

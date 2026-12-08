@@ -160,15 +160,12 @@ export function createPiDurableModels(
           const nativeDrifted =
             configured?.nativeFailureGroup !== undefined &&
             (native?.failureGroup ?? PI_WEB_FAILURE_GROUP) !== configured.nativeFailureGroup;
-          const routes: PiWebToolRoutes = {
-            search:
-              !nativeDrifted && configured?.search === 'server' && native?.search
-                ? 'server'
-                : 'none',
-            fetch:
-              !nativeDrifted && configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
-            suppressImplicitSearch: configured?.suppressImplicitSearch,
-          };
+          const routes: PiWebToolRoutes = nativeDrifted
+            ? { search: 'none', fetch: 'none' }
+            : {
+                search: configured?.search === 'server' && native?.search ? 'server' : 'none',
+                fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
+              };
           const safetyDialect = resolved.deepseekSafetyCheck
             ? resolved.model.api === 'anthropic-messages'
               ? 'deepseek-messages'

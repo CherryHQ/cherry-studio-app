@@ -74,7 +74,7 @@
   "agent.list.loading": "エージェントをロード中...",
   "agent.list.noResults": "マッチングエージェントがありません",
   "agent.list.title": "エージェント",
-  "agent.mode.minimal.description": "チャットと画像理解に対応し、必要に応じてウェブ検索を有効にできます。",
+  "agent.mode.minimal.description": "チャット、画像理解、組み込みのウェブ検索に対応します。他のアプリ内ツール、スキル、プラグインは使えません。",
   "agent.mode.minimal.label": "ミニマル",
   "agent.mode.standard.description": "チャットでツールやプラグインを利用できます。",
   "agent.mode.standard.label": "標準",

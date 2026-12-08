@@ -9,7 +9,6 @@ import {
   restoreQuerySnapshot,
   updateQueriesOptimistically,
 } from '@/frontend/data/utils/optimisticQueryUpdate';
-import { pruneSessionWebSearch } from '@/frontend/data/utils/sessionWebSearch';
 import type {
   AgentSessionEntity,
   UpdateAgentSessionDto,
@@ -102,16 +101,13 @@ export function useAgentSessionMutations(sessionId?: string) {
         (result): result is PromiseRejectedResult => result.status === 'rejected',
       );
 
-      const deletedIds: string[] = [];
       for (const [index, result] of results.entries()) {
         if (result.status === 'fulfilled') {
           const id = uniqueIds[index];
-          deletedIds.push(id);
           queryClient.removeQueries({ queryKey: [`/agent-sessions/${id}`] });
           queryClient.removeQueries({ queryKey: [`/agent-sessions/${id}/messages`] });
         }
       }
-      pruneSessionWebSearch(deletedIds);
 
       if (firstFailure) {
         restoreQuerySnapshot(queryClient, snapshot);

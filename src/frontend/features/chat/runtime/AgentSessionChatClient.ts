@@ -44,7 +44,6 @@ export type AgentSessionChatState = {
 };
 
 type AgentSessionChatClientOptions = {
-  getSessionWebSearch?: (sessionId: string) => boolean;
   onSessionChanged?: (sessionId: string) => void;
   onTranscriptChanged?: (sessionId: string) => void;
   onSnapshotInstalled?: (
@@ -383,39 +382,22 @@ export class AgentSessionChatClient {
   async retryMessage(input: AgentRetryMessageInput): Promise<AgentSessionView | void> {
     // A retry without a model replaces the displayed answer; explicit model selection adds
     // another answer and keeps its source visible. A returned Session also needs invalidation.
-    const request = this.withWebSearchSelection(input);
-    return this.runTranscriptSubmission(
-      input.sessionId,
-      () => this.protocol.retryMessage(request),
-      {
-        pendingRetryMessageId: input.modelId === undefined ? input.messageId : undefined,
-        applied: (session) => {
-          if (session) {
-            this.options.onSessionChanged?.(session.id);
-            this.invalidateTranscript(session.id);
-          }
-        },
+    return this.runTranscriptSubmission(input.sessionId, () => this.protocol.retryMessage(input), {
+      pendingRetryMessageId: input.modelId === undefined ? input.messageId : undefined,
+      applied: (session) => {
+        if (session) {
+          this.options.onSessionChanged?.(session.id);
+          this.invalidateTranscript(session.id);
+        }
       },
-    );
+    });
   }
 
   async editUserMessage(input: AgentEditUserMessageInput): Promise<void> {
     // Editing adds a sibling question; it never hides or rewrites the original exchange.
-    const request = this.withWebSearchSelection(input);
     return this.runTranscriptSubmission(input.sessionId, () =>
-      this.protocol.editUserMessage(request),
+      this.protocol.editUserMessage(input),
     );
-  }
-
-  private withWebSearchSelection<Input extends { sessionId: string; webSearchEnabled?: boolean }>(
-    input: Input,
-  ): Input {
-    if (
-      input.webSearchEnabled !== undefined ||
-      !this.options.getSessionWebSearch?.(input.sessionId)
-    )
-      return input;
-    return { ...input, webSearchEnabled: true };
   }
 
   /** One idle-only admission/observation lifecycle, with operation semantics kept by callers. */

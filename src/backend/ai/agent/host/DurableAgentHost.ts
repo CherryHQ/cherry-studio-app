@@ -1902,9 +1902,6 @@ export class DurableAgentHost implements AgentProtocol {
         ? [createImageRequestTool(plan.imageGeneration, plan.usageAttribution.resolve)]
         : plan.tools,
       mcpNamespaces: plan.mcpNamespaces,
-      ...(plan.minimalModeWebSearch !== undefined
-        ? { minimalModeWebSearch: plan.minimalModeWebSearch }
-        : {}),
       ...(plan.webTools && !plan.imageGeneration ? { webTools: plan.webTools } : {}),
       initialInstructions:
         plan.agent.mode === 'standard'
@@ -1913,7 +1910,6 @@ export class DurableAgentHost implements AgentProtocol {
       instructions: buildAgentSystemPrompt({
         agentInstructions: plan.agent.instructions,
         mode: plan.agent.mode,
-        webSearchEnabled: plan.minimalModeWebSearch,
         appLanguage: this.ports.appLanguage(),
         tools: plan.tools,
         pluginGuides: plan.pluginGuides,
@@ -2003,7 +1999,6 @@ export class DurableAgentHost implements AgentProtocol {
       const choices = {
         parts: userInput(user.parts),
         ...submittedSkills(user.parts),
-        ...(parsed.webSearchEnabled ? { webSearchEnabled: true } : {}),
         ...(modelId ? { modelId } : {}),
         ...(switched ? {} : submittedEffort(snapshot?.reasoningEffort)),
         ...(!switched && snapshot?.imageGeneration
@@ -2113,7 +2108,6 @@ export class DurableAgentHost implements AgentProtocol {
         parts,
         ...(parsed.modelId ? { modelId: parsed.modelId } : {}),
         ...(parsed.additionalReplies ? { additionalReplies: parsed.additionalReplies } : {}),
-        ...(parsed.webSearchEnabled ? { webSearchEnabled: true } : {}),
         ...(parsed.reasoningEffort !== undefined
           ? { reasoningEffort: parsed.reasoningEffort }
           : {}),
@@ -2797,7 +2791,6 @@ export class DurableAgentHost implements AgentProtocol {
             ...submittedSkills(facts.userParts),
             modelId: facts.inferenceSnapshot.model.uniqueModelId,
             ...submittedEffort(configuration.options.reasoningEffort),
-            ...(configuration.minimalModeWebSearch ? { webSearchEnabled: true } : {}),
             ...(facts.inferenceSnapshot.imageGeneration
               ? { imageGeneration: facts.inferenceSnapshot.imageGeneration }
               : {}),

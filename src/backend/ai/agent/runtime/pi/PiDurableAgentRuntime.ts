@@ -186,7 +186,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     Promise<readonly { lane: RuntimeLane; revision: number }[]>
   >();
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
-  /** Per-request native web routes, including explicit opt-outs for implicit-search endpoints. */
+  /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
   private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
@@ -516,9 +516,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
         : {}),
       ...(stored.compaction ? { compaction: { ...stored.compaction } } : {}),
-      ...(stored.minimalModeWebSearch !== undefined
-        ? { minimalModeWebSearch: stored.minimalModeWebSearch }
-        : {}),
       ...(stored.webTools ? { webTools: { ...stored.webTools } } : {}),
     };
   }
@@ -1091,9 +1088,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       acceptsImages:
         this.models.getModel(configuration.model, configuration.kind)?.input.includes('image') ??
         false,
-      ...(this.codemodeSandbox &&
-      configuration.kind !== 'image' &&
-      configuration.minimalModeWebSearch === undefined
+      ...(this.codemodeSandbox && configuration.kind !== 'image'
         ? {
             codemode: createCodemodeExtension({
               sandbox: this.codemodeSandbox,
@@ -1252,19 +1247,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           beforeCompact: async ({ messages, instructions }, api, context) => {
             const signal = requireSignal(context);
             const failure = 'The conversation could not be summarized.';
-            let suppressImplicitSearch = false;
             try {
               const providerSessionId = await this.requireRuntime().providerSessionId(key, context);
               if (!providerSessionId) return { kind: 'failure', failure };
               const configuration = this.requireConfiguration(key);
-              suppressImplicitSearch = configuration.minimalModeWebSearch !== undefined;
-              if (suppressImplicitSearch) {
-                this.webRequests.set(signal, {
-                  search: 'none',
-                  fetch: 'none',
-                  suppressImplicitSearch: true,
-                });
-              }
               const summary = await summarizePiCompaction(
                 messages,
                 api.models,
@@ -1288,8 +1274,6 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 kind: 'failure',
                 failure: error instanceof PiCompactionError ? error.message : failure,
               };
-            } finally {
-              if (suppressImplicitSearch) this.webRequests.delete(signal);
             }
           },
         }),
@@ -1300,17 +1284,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
             this.webRequests.delete(signal);
             const nativeGroup = routes.nativeFailureGroup ?? PI_WEB_FAILURE_GROUP;
-            const canUseNative =
+            if (
               nativeWeb &&
-              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context));
-            if (configuration.minimalModeWebSearch !== undefined) {
-              this.webRequests.set(signal, {
-                ...(canUseNative ? routes : { search: 'none', fetch: 'none' }),
-                suppressImplicitSearch: true,
-              });
-            } else if (canUseNative) {
+              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
+            )
               this.webRequests.set(signal, routes);
-            }
           },
           planOverflowCompaction: (message) =>
             planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
@@ -1361,14 +1339,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       version: 2,
       tools: input.tools.map(piToolBlueprint),
       ...(input.webTools
-        ? {
-            webRoutes: resolvePiWebToolRoutes(
-              input.webTools,
-              native,
-              input.tools,
-              input.minimalModeWebSearch === true,
-            ),
-          }
+        ? { webRoutes: resolvePiWebToolRoutes(input.webTools, native, input.tools) }
         : {}),
     });
   }

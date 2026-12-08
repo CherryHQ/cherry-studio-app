@@ -74,7 +74,7 @@
   "agent.list.loading": "Ajanlar yükleniyor...",
   "agent.list.noResults": "Eşleşen ajan yok",
   "agent.list.title": "Ajanlar",
-  "agent.mode.minimal.description": "Sohbet, görselleri anlama ve isteğe bağlı web araması.",
+  "agent.mode.minimal.description": "Sohbet, görselleri anlama ve yerleşik web araması. Diğer uygulama araçları, beceriler ve eklentiler kullanılamaz.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.standard.description": "Araçlar ve eklentilerle sohbet.",
   "agent.mode.standard.label": "Standart",

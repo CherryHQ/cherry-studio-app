@@ -256,8 +256,6 @@ export type RuntimeConversationConfiguration = {
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];
   compaction?: { enabled?: boolean };
-  /** Explicit web selection for minimal mode; absent for standard mode and legacy data. */
-  minimalModeWebSearch?: boolean;
   /** Absent when the Agent may not use the web; the Runtime then never adds a native web tool. */
   webTools?: RuntimeWebTools;
 };

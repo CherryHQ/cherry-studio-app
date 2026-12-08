@@ -149,7 +149,6 @@ export type TurnPlan = {
   tools: readonly RuntimeTool[];
   mcpNamespaces: readonly RuntimeMcpNamespace[];
   webTools?: RuntimeWebTools;
-  minimalModeWebSearch?: boolean;
   pluginGuides: readonly PluginGuideSnapshot[];
   /** Plugin guides loaded earlier in the Session whose connection is still in this turn. */
   workflowInstructions: readonly { key: string; text: string }[];
@@ -472,15 +471,6 @@ export async function prepareQueuedTurn(
     signal,
   );
   if (!isImage) assertMinimalModeFilesSupported(configuredAgent, inputFiles);
-  const minimalModeWebSearch =
-    configuredAgent.mode === 'minimal' ? parsed.webSearchEnabled === true : undefined;
-  if (minimalModeWebSearch !== activeConfiguration.minimalModeWebSearch) {
-    fail(
-      'SESSION_BUSY',
-      'Wait for the current turn before changing chat mode or web search.',
-      true,
-    );
-  }
   const resources = createTurnResourceLedger(inputFiles, referencedFileEntryIds, availableFiles);
   const agent = { ...configuredAgent, model, options };
   const documentParserMode = dependencies.documentParserMode();
@@ -562,7 +552,6 @@ export async function prepareQueuedTurn(
     tools,
     mcpNamespaces: activeConfiguration.mcpNamespaces ?? [],
     webTools,
-    minimalModeWebSearch,
     pluginGuides: [],
     workflowInstructions: [],
     skills,
@@ -652,8 +641,6 @@ export async function prepareResolvedTurn(
     fail('CAPABILITY_UNSUPPORTED', 'Image generation is unavailable for this Agent.');
   }
   const modelPreflight = await preflightTurnModel(runtime, agent.model, signal);
-  const minimalModeWebSearch =
-    agent.mode === 'minimal' ? parsed.webSearchEnabled === true : undefined;
   // Desktop skips the whole function-tool catalog when the model cannot consume it.
   const canUseTools =
     agent.mode === 'standard' &&
@@ -806,15 +793,21 @@ export async function prepareResolvedTurn(
       ];
     }
   }
-  const webTools =
-    runtime.descriptor.capabilities.tools && minimalModeWebSearch !== false
-      ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
-      : undefined;
-  if (minimalModeWebSearch && modelPreflight.supportsTools && webTools) {
-    systemTools = await raceAbort(
-      dependencies.systemCapabilities.getWebTools?.(webTools) ?? [],
-      signal,
-    );
+  if (
+    agent.mode === 'minimal' &&
+    runtime.descriptor.capabilities.tools &&
+    modelPreflight.supportsTools
+  ) {
+    try {
+      systemTools = await raceAbort(
+        dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
+        signal,
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      systemCapabilitiesAll = true;
+      logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
+    }
   }
   let tools = applyAgentToolApprovalMode(
     [...systemTools, ...configuredTools, ...skillTools],
@@ -842,6 +835,9 @@ export async function prepareResolvedTurn(
       ),
     );
   }
+  const webTools = runtime.descriptor.capabilities.tools
+    ? await raceAbort(Promise.resolve(dependencies.webTools?.()), signal)
+    : undefined;
   const inferenceSnapshot = createAgentInferenceSnapshot({
     model: await resolveTurnInferenceModel(dependencies, agent.model, signal),
     options: agent.options,
@@ -889,7 +885,6 @@ export async function prepareResolvedTurn(
     tools,
     mcpNamespaces,
     webTools,
-    minimalModeWebSearch,
     toolDiscoveryWarnings,
     userParts,
     pluginGuides,

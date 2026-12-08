@@ -74,7 +74,7 @@
   "agent.list.loading": "Loading agents...",
   "agent.list.noResults": "No matching agents",
   "agent.list.title": "Agents",
-  "agent.mode.minimal.description": "Chat, image understanding, and optional web search.",
+  "agent.mode.minimal.description": "Chat, image understanding, and built-in web search, without other app tools, Skills, or plugins.",
   "agent.mode.minimal.label": "Minimal",
   "agent.mode.standard.description": "Chat with tools and plugins.",
   "agent.mode.standard.label": "Standard",

@@ -34,8 +34,6 @@ export type PiWebToolRoutes = {
   search: WebToolRoute;
   fetch: WebToolRoute;
   nativeFailureGroup?: string;
-  /** Minimal-mode requests opt out of any independently enabled endpoint search. */
-  suppressImplicitSearch?: boolean;
 };
 
 const WEB_TOOL_NAMES = { search: 'web_search', fetch: 'web_fetch' } as const;
@@ -60,7 +58,6 @@ export function resolvePiWebToolRoutes(
   policy: RuntimeWebTools | undefined,
   native: PiNativeWebTools | undefined,
   tools: readonly RuntimeTool[],
-  prioritizeSearch = false,
 ): PiWebToolRoutes {
   if (!policy) return { search: 'client', fetch: 'client' };
   const external = {
@@ -108,7 +105,7 @@ export function resolvePiWebToolRoutes(
   let fetch = select('fetch');
   // These native fetch modes require search in the same request, subject to the same approval.
   if (requiresNativeSearchForFetch(native?.dialect) && fetch === 'server') {
-    if (server.search && !(prioritizeSearch && search === 'client')) search = 'server';
+    if (server.search) search = 'server';
     else fetch = client.fetch ? 'client' : 'none';
   }
   if (
@@ -117,10 +114,9 @@ export function resolvePiWebToolRoutes(
   ) {
     const clientCoverage = Number(client.search) + Number(client.fetch);
     const serverCoverage = Number(server.search) + Number(server.fetch);
-    const useServer = prioritizeSearch
-      ? search === 'server'
-      : serverCoverage > clientCoverage ||
-        (serverCoverage === clientCoverage && policy.modelTools === 'preferred');
+    const useServer =
+      serverCoverage > clientCoverage ||
+      (serverCoverage === clientCoverage && policy.modelTools === 'preferred');
     search = useServer ? (server.search ? 'server' : 'none') : client.search ? 'client' : 'none';
     fetch = useServer ? (server.fetch ? 'server' : 'none') : client.fetch ? 'client' : 'none';
   }
@@ -171,9 +167,7 @@ export function applyPiWebTools(
   const search = routes.search === 'server';
   // Credential fallback may narrow the preselected routes; never re-enable a forbidden search.
   const fetch = routes.fetch === 'server' && (search || !requiresNativeSearchForFetch(dialect));
-  // Sonar otherwise searches even without a tool definition.
-  const suppressSonarSearch = dialect === 'perplexity' && routes.suppressImplicitSearch && !search;
-  if (!dialect || (!search && !fetch && !suppressSonarSearch)) return payload;
+  if (!dialect || (!search && !fetch)) return payload;
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
     throw new Error('Pi produced an invalid provider request.');
   }
@@ -309,7 +303,8 @@ export function applyPiWebTools(
     case 'openrouter':
       return search ? withTools({ type: 'openrouter:web_search' }) : payload;
     case 'perplexity':
-      return suppressSonarSearch ? { ...body, disable_search: true } : payload;
+      // Sonar searches on every request; there is nothing to add.
+      return payload;
   }
 }
 

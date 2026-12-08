@@ -16,7 +16,6 @@
  */
 
 import { MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
-import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
 import { Platform } from 'react-native';
 
 import type { AiUsageAttributionResolver } from '@/backend/ai/AiService';
@@ -51,7 +50,7 @@ import type { WebSearchCapability } from '@/shared/data/types/webSearch';
 
 import type { TurnToolResources } from '../resources/managedFileResolver';
 import { managedFileResolver } from '../resources/managedFileResolver';
-import type { RuntimeModel, RuntimeTool, RuntimeWebTools } from '../runtime';
+import type { RuntimeModel, RuntimeTool } from '../runtime';
 import {
   createAgentConfigurationTools,
   type AgentConfigurationAccess,
@@ -120,7 +119,10 @@ export type { TurnFileScope, TurnToolResources } from '../resources/managedFileR
 
 export type SystemCapabilitySource = {
   /** The minimal-mode catalog never discovers or instantiates other tool families. */
-  getWebTools?(policy: RuntimeWebTools): Promise<readonly RuntimeTool[]>;
+  getWebTools?(input: {
+    model: RuntimeModel;
+    resources: TurnToolResources;
+  }): Promise<readonly RuntimeTool[]>;
   /** The tools this turn may use; empty when the model cannot call any. */
   getTools(input: {
     workspaceFolderId?: string | null;
@@ -179,19 +181,29 @@ export function createSystemCapabilitySource(
   overrides: Partial<SystemCapabilitySourceDependencies> = {},
 ): SystemCapabilitySource {
   return {
-    async getWebTools({ clientSearchAvailable, clientFetchAvailable }) {
-      const webSearch = overrides.webSearch ?? services.webSearch;
-      const [searchKeywords, fetchUrls] = await Promise.all([
-        clientSearchAvailable ? webSearch.resolveServiceIdentity?.('searchKeywords') : null,
-        clientFetchAvailable ? webSearch.resolveServiceIdentity?.('fetchUrls') : null,
-      ]);
-      return createWebTools({ webSearch, serviceIdentities: { searchKeywords, fetchUrls } })
-        .filter(
-          ({ providerName }) =>
-            (providerName === WEB_SEARCH_TOOL_NAME && clientSearchAvailable) ||
-            (providerName === WEB_FETCH_TOOL_NAME && clientFetchAvailable),
-        )
-        .map((tool) => ({ ...tool, effect: 'read' }));
+    async getWebTools({ model, resources }) {
+      const deps = resolveWebDependencies(services, overrides);
+      if (!(await deps.supportsToolCalling(model))) return [];
+
+      const webScope = await resolveWebToolScope(deps);
+      const scope = { ...webScope, deviceAccess: {}, paintingModel: null, platform: deps.platform };
+      const tools = createWebTools({
+        webSearch: deps.webSearch,
+        serviceIdentities: scope.serviceIdentities,
+      });
+      return BUILT_IN_TOOL_DESCRIPTORS.filter(
+        (descriptor) => descriptor.requiresWebSearchCapability,
+      ).flatMap((descriptor) =>
+        bindBuiltInTool(
+          descriptor,
+          tools.find(
+            (tool) =>
+              tool.ref.source === 'builtin' && tool.ref.capabilityId === descriptor.capabilityId,
+          ),
+          scope,
+          resources,
+        ),
+      );
     },
     async getTools({
       workspaceFolderId,
@@ -272,22 +284,9 @@ export function createSystemCapabilitySource(
           }
         }
       }
-      return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) => {
-        const policy = resolveApproval(descriptor, scope);
-        const tool = catalog.get(descriptor.capabilityId);
-        return policy && tool
-          ? [
-              bindTurnResources(
-                {
-                  ...tool,
-                  ...policy,
-                  effect: descriptor.effect ?? 'write',
-                },
-                resources,
-              ),
-            ]
-          : [];
-      });
+      return BUILT_IN_TOOL_DESCRIPTORS.flatMap((descriptor) =>
+        bindBuiltInTool(descriptor, catalog.get(descriptor.capabilityId), scope, resources),
+      );
     },
   };
 }
@@ -438,6 +437,18 @@ function createCatalog(
   );
 }
 
+function bindBuiltInTool(
+  descriptor: BuiltInToolDescriptor,
+  tool: RuntimeTool | undefined,
+  scope: BuiltInToolScope,
+  resources: TurnToolResources,
+): RuntimeTool[] {
+  const policy = resolveApproval(descriptor, scope);
+  return policy && tool
+    ? [bindTurnResources({ ...tool, ...policy, effect: descriptor.effect ?? 'write' }, resources)]
+    : [];
+}
+
 /** Grant validated built-in artifacts before Pi can start its next tool step. */
 function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): RuntimeTool {
   return {
@@ -467,24 +478,28 @@ function bindTurnResources(tool: RuntimeTool, resources: TurnToolResources): Run
 }
 
 async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<BuiltInToolScope> {
-  const [deviceAccess, paintingModel, webSearchAvailability, searchIdentity, fetchIdentity] =
-    await Promise.all([
-      resolveDeviceAccess(deps),
-      resolveConfiguredPaintingModel(deps.painting).catch((error: unknown) => {
-        logger.warn('Drawing model lookup failed; omitting generate_image', error as Error);
-        return null;
-      }),
-      resolveWebSearchAvailability(deps),
-      deps.webSearch.resolveServiceIdentity?.('searchKeywords') ?? null,
-      deps.webSearch.resolveServiceIdentity?.('fetchUrls') ?? null,
-    ]);
+  const [deviceAccess, paintingModel, webScope] = await Promise.all([
+    resolveDeviceAccess(deps),
+    resolveConfiguredPaintingModel(deps.painting).catch((error: unknown) => {
+      logger.warn('Drawing model lookup failed; omitting generate_image', error as Error);
+      return null;
+    }),
+    resolveWebToolScope(deps),
+  ]);
+  return { deviceAccess, paintingModel, platform: deps.platform, ...webScope };
+}
 
+async function resolveWebToolScope(
+  deps: Pick<SystemCapabilitySourceDependencies, 'preference' | 'webSearch'>,
+) {
+  const [webSearchAvailability, searchKeywords, fetchUrls] = await Promise.all([
+    resolveWebSearchAvailability(deps),
+    deps.webSearch.resolveServiceIdentity?.('searchKeywords') ?? null,
+    deps.webSearch.resolveServiceIdentity?.('fetchUrls') ?? null,
+  ]);
   return {
-    deviceAccess,
-    paintingModel,
-    platform: deps.platform,
     webSearchAvailability,
-    serviceIdentities: { searchKeywords: searchIdentity, fetchUrls: fetchIdentity },
+    serviceIdentities: { searchKeywords, fetchUrls },
   };
 }
 
@@ -494,7 +509,7 @@ async function resolveScope(deps: SystemCapabilitySourceDependencies): Promise<B
  * carries the configuration error for the model to relay.
  */
 async function resolveWebSearchAvailability(
-  deps: SystemCapabilitySourceDependencies,
+  deps: Pick<SystemCapabilitySourceDependencies, 'preference'>,
 ): Promise<WebSearchAvailability> {
   const [fetchProvider, searchProvider] = await Promise.all([
     readWebSearchProvider(deps, 'fetchUrls'),
@@ -504,7 +519,7 @@ async function resolveWebSearchAvailability(
 }
 
 async function readWebSearchProvider(
-  deps: SystemCapabilitySourceDependencies,
+  deps: Pick<SystemCapabilitySourceDependencies, 'preference'>,
   capability: WebSearchCapability,
 ): Promise<unknown> {
   try {
@@ -536,6 +551,22 @@ async function resolveDeviceAccess(
   }
 }
 
+function resolveWebDependencies(
+  services: SystemCapabilityServices,
+  overrides: Partial<SystemCapabilitySourceDependencies>,
+): Pick<
+  SystemCapabilitySourceDependencies,
+  'platform' | 'preference' | 'supportsToolCalling' | 'webSearch'
+> {
+  return {
+    platform: overrides.platform ?? Platform.OS,
+    preference: overrides.preference ?? services.preference,
+    supportsToolCalling:
+      overrides.supportsToolCalling ?? ((model) => supportsToolCalling(services.model, model)),
+    webSearch: overrides.webSearch ?? services.webSearch,
+  };
+}
+
 function resolveDependencies(
   services: SystemCapabilityServices,
   overrides: Partial<SystemCapabilitySourceDependencies>,
@@ -550,11 +581,7 @@ function resolveDependencies(
     devicePermissions: overrides.devicePermissions ?? devicePermissions,
     jsSandbox: overrides.jsSandbox !== undefined ? overrides.jsSandbox : createJsSandbox(),
     painting: overrides.painting ?? productionPaintingDependencies(services),
-    platform: overrides.platform ?? Platform.OS,
-    preference: overrides.preference ?? services.preference,
-    supportsToolCalling:
-      overrides.supportsToolCalling ?? ((model) => supportsToolCalling(services.model, model)),
-    webSearch: overrides.webSearch ?? services.webSearch,
+    ...resolveWebDependencies(services, overrides),
   };
 }
 

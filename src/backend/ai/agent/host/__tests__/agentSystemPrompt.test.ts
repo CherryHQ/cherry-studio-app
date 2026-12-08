@@ -57,13 +57,36 @@ describe('buildAgentSystemPrompt', () => {
       }),
     ).not.toContain('## Desktop Agent Delegation');
   });
-  test('minimal mode keeps chat context and custom instructions without capability guidance', () => {
+  test('minimal mode keeps compact chat rules and custom instructions without available web tools', () => {
     const prompt = buildAgentSystemPrompt({
       mode: 'minimal',
       agentInstructions: 'Explain simply.',
       appLanguage: 'zh-CN',
+      tools: [],
+    });
+    expect(prompt).toContain('minimal mode');
+    expect(prompt).toContain('images supplied by the user');
+    expect(prompt).toContain("Built-in web search and page reading follow the app's web settings");
+    expect(prompt).not.toContain('off for this turn');
+    expect(prompt).toContain('Answer as soon as you have enough to answer well');
+    expect(prompt).not.toContain('The current local date');
+    expect(prompt).toContain('`zh-CN`');
+    expect(prompt).toContain('<agent_instructions>\nExplain simply.\n</agent_instructions>');
+    expect(prompt.match(/^## .+$/gm)).toEqual([
+      '## Runtime Rules',
+      '## Response Language',
+      '## Agent Instructions',
+    ]);
+  });
+
+  test('minimal mode adds web research and citations while ignoring non-web capabilities', () => {
+    const prompt = buildAgentSystemPrompt({
+      mode: 'minimal',
+      agentInstructions: '',
+      appLanguage: 'en-US',
       tools: [
         tool('web_search'),
+        tool('web_fetch'),
         tool('read_file'),
         tool('run_js'),
         tool('find_skills'),
@@ -75,44 +98,15 @@ describe('buildAgentSystemPrompt', () => {
       toolDiscoveryWarnings: ['Discovery failed.'],
       retry: 'resumed',
     });
-    expect(prompt).toContain('minimal mode');
-    expect(prompt).toContain('images supplied by the user');
-    expect(prompt).toContain('Web search and page reading are off for this turn.');
-    expect(prompt).toContain('Skills, plugins and other application tools are unavailable');
-    expect(prompt).toContain('Answer as soon as you have enough to answer well');
-    expect(prompt).not.toContain('The current local date');
-    expect(prompt).toContain('`zh-CN`');
-    expect(prompt).toContain('<agent_instructions>\nExplain simply.\n</agent_instructions>');
-    for (const heading of [
-      'Web Research',
-      'Web Citations',
-      'Managed Files',
-      'Reading Attachments',
-      'JavaScript Sandbox',
-      'Plugin Guides',
-      'Tool Availability',
-      'Answer Recovery',
-      'Skills',
-    ]) {
-      expect(prompt).not.toContain(`## ${heading}`);
-    }
+    expect(prompt.match(/^## .+$/gm)).toEqual([
+      '## Runtime Rules',
+      '## Response Language',
+      '## Web Research',
+      '## Web Citations',
+    ]);
+    expect(prompt).toContain('Results from `web_search` / `web_fetch`');
     expect(prompt).not.toContain('Plugin guide body.');
     expect(prompt).not.toContain('Discovery failed.');
-  });
-
-  test('minimal mode adds only web research and citations guidance when enabled', () => {
-    const prompt = buildAgentSystemPrompt({
-      mode: 'minimal',
-      webSearchEnabled: true,
-      agentInstructions: '',
-      appLanguage: 'en-US',
-      tools: [tool('web_search'), tool('run_js'), mcpTool()],
-    });
-    expect(prompt).toContain('## Web Research');
-    expect(prompt).toContain('## Web Citations');
-    expect(prompt).not.toContain('are off for this turn');
-    expect(prompt).not.toContain('## JavaScript Sandbox');
-    expect(prompt).not.toContain('## Plugin Guides');
   });
 
   test('explains discovery failures even when no MCP tool reached the turn catalog', () => {

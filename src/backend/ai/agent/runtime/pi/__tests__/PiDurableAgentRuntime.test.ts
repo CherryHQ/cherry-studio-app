@@ -5746,8 +5746,7 @@ describe('Native web tools', () => {
     });
     return { ...state, payloads, fetch };
   }
-  const toolNames = (payload: Payload) =>
-    (payload.tools ?? []).map((tool) => tool.name ?? tool.type);
+  const toolNames = (payload: Payload) => payload.tools.map((tool) => tool.name ?? tool.type);
   const anthropicResponse = (blocks: Record<string, unknown>[], reason = 'end_turn') =>
     sse([
       {
@@ -5780,113 +5779,54 @@ describe('Native web tools', () => {
     dialect: 'anthropic',
   };
 
-  test.each([true, false])(
-    'minimal web opt-in (%s) controls native definitions on the provider request',
-    async (enabled) => {
-      const state = nativeFixture([sse([...item(0, answer), completed])]);
+  test.each([
+    ['preferred', 'web_search'],
+    ['fallback', 'function'],
+  ] as const)(
+    'routes web-only Minimal Mode tools like Standard Mode under the %s policy',
+    async (modelTools, searchType) => {
+      const response = sse([...item(0, answer), completed]);
+      const state = nativeFixture([response, response]);
+      state.ports.scriptSandbox = testScriptSandbox();
       const runtime = state.create();
       await runtime.initialize(state.database, state.ports);
+      const webTools = { ...configuration.webTools, modelTools };
+      const minimalLane = runtimeLane('minimal-session');
       try {
         await runtime.ensureConversation({
           ...seed,
-          configuration: {
-            ...seed.configuration,
-            minimalModeWebSearch: enabled,
-            tools: [],
-            ...(enabled ? { webTools: configuration.webTools } : {}),
-          },
+          configuration: { ...configuration, webTools },
         });
-        await submitAndWait(runtime, input('minimal'));
-        expect(toolNames(state.payloads[0]!)).toEqual(enabled ? ['web_search'] : []);
-        expect((await runtime.configuration(lane)).minimalModeWebSearch).toBe(enabled);
+        await submitAndWait(runtime, input('standard'));
+
+        await runtime.ensureConversation({
+          ...seed,
+          lane: minimalLane,
+          configuration: { ...configuration, tools: tools.slice(0, 2), webTools },
+        });
+        await submitAndWait(runtime, input('minimal'), 'completed', minimalLane);
+
+        const [standard, minimal] = state.payloads;
+        expect(minimal!.tools).toEqual(standard!.tools.filter(({ name }) => name !== 'read_file'));
+        expect(minimal!.tools).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: searchType,
+              ...(searchType === 'function' ? { name: 'web_search' } : {}),
+            }),
+            expect.objectContaining({ type: 'function', name: 'web_fetch' }),
+          ]),
+        );
+        expect(toolNames(minimal!)).toHaveLength(2);
+        expect(toolNames(minimal!)).not.toContain('codemode');
+        expect((await runtime.message(minimalLane, 'answer-minimal'))?.turn.status).toBe(
+          'completed',
+        );
       } finally {
         await runtime.close();
       }
     },
   );
-
-  test('disables implicit Sonar search when compacting a minimal-mode conversation with web search off', async () => {
-    const response = `data: ${JSON.stringify({
-      id: 'chat',
-      object: 'chat.completion.chunk',
-      choices: [
-        {
-          index: 0,
-          delta: { role: 'assistant', content: 'Earlier conversation summary.' },
-          finish_reason: 'stop',
-        },
-      ],
-    })}\n\ndata: [DONE]\n\n`;
-    const state = nativeFixture(
-      [response, response, response],
-      { search: true, fetch: false, functionToolMixing: true, dialect: 'perplexity' },
-      'openai-completions',
-      streamCompletions as PiStreamFn,
-      { id: 'sonar', provider: 'perplexity' },
-    );
-    const runtime = state.create();
-    await runtime.initialize(state.database, state.ports);
-    try {
-      await runtime.ensureConversation({
-        ...seed,
-        configuration: { ...seed.configuration, minimalModeWebSearch: false },
-      });
-      await submitAndWait(runtime, input('earlier'));
-      await submitAndWait(runtime, {
-        ...input('latest'),
-        input: [{ type: 'text', text: 'recent material '.repeat(2_000) }],
-      });
-
-      expect(await runtime.compactContext(lane, new AbortController().signal)).toBe('compacted');
-      expect(state.payloads[2]).toMatchObject({
-        model: 'sonar',
-        disable_search: true,
-        messages: expect.arrayContaining([
-          expect.objectContaining({
-            content: expect.stringContaining('Write a conversation summary'),
-          }),
-        ]),
-      });
-    } finally {
-      await runtime.close();
-    }
-  });
-
-  test('minimal opt-in with no supported or configured web routes still sends a text request', async () => {
-    const state = nativeFixture([sse([...item(0, answer), completed])], {
-      search: false,
-      fetch: false,
-      functionToolMixing: false,
-    });
-    const runtime = state.create();
-    await runtime.initialize(state.database, state.ports);
-    try {
-      await runtime.ensureConversation({
-        ...seed,
-        configuration: {
-          ...seed.configuration,
-          minimalModeWebSearch: true,
-          tools: [],
-          webTools: {
-            modelTools: 'preferred',
-            clientSearchAvailable: false,
-            clientFetchAvailable: false,
-          },
-        },
-      });
-      await submitAndWait(runtime, input('unsupported'));
-      expect(state.payloads[0]?.input).toContainEqual(
-        expect.objectContaining({
-          role: 'developer',
-          content: expect.stringContaining('unavailable for this turn'),
-        }),
-      );
-      expect(toolNames(state.payloads[0]!)).toEqual([]);
-      expect((await runtime.message(lane, 'answer-unsupported'))?.turn.status).toBe('completed');
-    } finally {
-      await runtime.close();
-    }
-  });
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],

@@ -46,7 +46,6 @@ type ChatInputSurfaceProps = {
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
   trailingAction?: ReactNode;
-  webSearchAction?: ReactNode;
   streaming: boolean;
   onStop?: () => void;
   fieldStyle?: StyleProp<TextStyle>;
@@ -115,7 +114,6 @@ function ChatInputLayout({
   leadingAction,
   secondaryAction,
   trailingAction,
-  webSearchAction,
   streaming,
   onStop,
   fieldStyle,
@@ -153,7 +151,7 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={1 + Number(showFollowUpStop) + Number(Boolean(webSearchAction))}
+      restingTrailingActionCount={showFollowUpStop ? 2 : 1}
       attachmentMode={attachmentMode}
       fieldStyle={fieldStyle}
       onLinkPress={onLinkPress}
@@ -171,7 +169,6 @@ function ChatInputLayout({
           <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
         ) : null}
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
-        {webSearchAction}
         {showFollowUpStop ? (
           <Composer.Action
             accessibilityLabel={t('chat.input.action.stopGenerating')}

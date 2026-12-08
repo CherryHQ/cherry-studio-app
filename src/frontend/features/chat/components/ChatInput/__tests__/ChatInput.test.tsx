@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ComposerSendPayload } from '@/frontend/components/Composer';
-import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
@@ -36,7 +35,6 @@ jest.mock('../hooks/useChatEditDraft', () => ({
 }));
 
 let mockImageMode = false;
-let mockAgentMode: 'standard' | 'minimal' = 'standard';
 let mockFields: QuoteFields;
 let mockAgentModel: UniqueModelId | null | undefined;
 let mockHasLoadedCatalog = false;
@@ -67,7 +65,6 @@ const mockControls = {
   editMessage: mockEditMessage,
   isBusy: false,
   sendMessage: mockSend,
-  webSearch: createComposerValue(false),
 };
 const mockModelItem = { modelId: 'p::m', model: { id: 'p::m' } };
 const mockSshProfile = {
@@ -113,7 +110,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (id?: string) => ({
     agent: {
       id: id ?? 'a',
-      mode: mockAgentMode,
+      mode: 'standard',
       ...(mockAgentModel !== undefined ? { model: mockAgentModel } : {}),
     },
   }),
@@ -190,8 +187,8 @@ jest.mock('../ChatInputSurface', () => ({
   ChatInputAccessories: ({ children }: { children: ReactNode }) => children,
   ChatInputComposer: (props: object) =>
     jest.requireActual('react').createElement('TextComposer', props),
-  ChatInputSurface: ({ webSearchAction, ...props }: { webSearchAction?: ReactNode }) =>
-    jest.requireActual('react').createElement('TextSurface', props, webSearchAction),
+  ChatInputSurface: (props: object) =>
+    jest.requireActual('react').createElement('TextSurface', props),
 }));
 jest.mock('../components/AudioAttachmentNotice', () => ({ AudioAttachmentNotice: () => null }));
 jest.mock('../components/ChatInputEffortOverlay', () => ({
@@ -229,8 +226,6 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
-  mockAgentMode = 'standard';
-  mockControls.webSearch.set(false);
   mockAgentModel = undefined;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
@@ -255,31 +250,6 @@ const mount = async () => {
     renderer = create(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />);
   });
 };
-
-test('minimal mode exposes a web search switch with distinct on and off states', async () => {
-  mockAgentMode = 'minimal';
-  await mount();
-  const toggle = () => renderer.root.findByType('Button' as never);
-  expect(toggle().props).toMatchObject({
-    accessibilityRole: 'switch',
-    accessibilityState: { checked: false },
-    testID: 'chat-composer-web-search',
-    variant: 'secondary',
-  });
-  act(() => toggle().props.onPress());
-  expect(toggle().props).toMatchObject({
-    accessibilityState: { checked: true },
-    variant: 'default',
-  });
-  act(() => toggle().props.onPress());
-  expect(toggle().props.accessibilityState.checked).toBe(false);
-
-  mockAgentMode = 'standard';
-  act(() => {
-    renderer.update(<ChatInput agentId="b" sessionId="s" controls={mockControls as never} />);
-  });
-  expect(renderer.root.findAllByType('Button' as never)).toHaveLength(0);
-});
 
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;

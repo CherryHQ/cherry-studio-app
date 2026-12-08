@@ -2,11 +2,11 @@ import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 
-/** Minimal Agents can opt in to only the web toolset for a turn. */
+/** Minimal mode shares standard mode's web policy and skips other application capabilities. */
 export const AgentModeSchema = z
   .enum(['standard', 'minimal'])
   .describe(
-    'standard allows configured tools and plugins; minimal supports chat, direct image understanding and an explicit opt-in to web search and page reading.',
+    'standard allows configured tools and plugins; minimal supports chat, direct image understanding, and built-in web search and page reading by default under the shared web policy for model-native and application-provided web tools. Minimal skips all other application tools, Skills, MCP bindings, and plugins.',
   );
 export type AgentMode = z.infer<typeof AgentModeSchema>;
 export const DEFAULT_AGENT_MODE: AgentMode = 'standard';

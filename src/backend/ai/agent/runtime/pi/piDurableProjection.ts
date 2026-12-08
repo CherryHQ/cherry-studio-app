@@ -100,7 +100,6 @@ export const PiConfigurationSchema = z
       )
       .optional(),
     compaction: z.object({ enabled: z.boolean().optional() }).optional(),
-    minimalModeWebSearch: z.boolean().optional(),
     webTools: z
       .object({
         modelTools: z.enum(['preferred', 'fallback', 'disabled']).optional(),

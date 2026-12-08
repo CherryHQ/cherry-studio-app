@@ -1,18 +1,9 @@
-import GlobeIcon from '@cherrystudio/app-icons/icons/globe';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
-import {
-  memo,
-  useCallback,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from 'react';
+import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -795,16 +786,6 @@ const TextChatInput = memo(function TextChatInput({
                   />
                 }
                 trailingAction={effortGauge}
-                webSearchAction={
-                  mode === 'minimal' ? (
-                    <ChatInputWebSearchToggle
-                      disabled={
-                        isBusy || canSend === false || !selectedModelItem || isApprovalPending
-                      }
-                      selection={controls.webSearch}
-                    />
-                  ) : undefined
-                }
                 dictation
               />
             </ChatInputComposer>
@@ -858,29 +839,3 @@ const TextChatInput = memo(function TextChatInput({
     </>
   );
 });
-
-function ChatInputWebSearchToggle({
-  disabled,
-  selection,
-}: {
-  disabled: boolean;
-  selection: ChatInputProps['controls']['webSearch'];
-}) {
-  const { t } = useTranslation();
-  const enabled = useSyncExternalStore(selection.subscribe, selection.get, selection.get);
-  return (
-    <Button
-      accessibilityLabel={t('chat.builtinTool.web.search')}
-      accessibilityRole="switch"
-      accessibilityState={{ checked: enabled }}
-      disabled={disabled}
-      hitSlop={8}
-      icon={<GlobeIcon />}
-      onPress={() => selection.set(!selection.get())}
-      shape="pill"
-      size="sm"
-      testID="chat-composer-web-search"
-      variant={enabled ? 'default' : 'secondary'}
-    />
-  );
-}
