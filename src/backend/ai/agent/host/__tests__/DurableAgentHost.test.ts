@@ -1731,6 +1731,43 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test.each(['completed', 'cancelled', 'failed', 'interrupted'] as const)(
+    'quiesce captures the current checkpoint on a %s turn that entered context',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      await f.host.initialize();
+      const checkpoint = { version: 1 as const, anchorTurnId: turn.identity.turnId, payload: {} };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockResolvedValue({ contextCheckpoint: checkpoint });
+      try {
+        await f.host.quiesce();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('quiesce skips a withdrawn turn that never entered context', async () => {
+    const f = fixture();
+    const turn = await f.reserve('cancelled');
+    turn.inputBoundary = null;
+    await f.host.initialize();
+    const exportTurn = jest.spyOn(f.conversations, 'exportTurn');
+    try {
+      await f.host.quiesce();
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).resolves.toBeNull();
+    } finally {
+      await f.host.close();
+    }
+  });
+
   test('editing a completed answer invalidates an uneditable copy and publishes only committed text', async () => {
     const f = fixture();
     const turn = await f.reserve();

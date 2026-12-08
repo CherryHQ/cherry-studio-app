@@ -1464,7 +1464,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         JOIN agent_session_message AS message ON message.id = path.id
         WHERE message.session_id = ${sessionId}
           AND message.role = 'assistant'
-          AND message.status = 'success'
+          AND ${settledAssistantStatusSql}
           AND message.context_checkpoint IS NOT NULL
           ${excludeAssistantMessageId ? sql`AND message.id != ${excludeAssistantMessageId}` : sql``}
         ORDER BY path.distance ASC, message.id DESC
@@ -1500,7 +1500,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           and(
             eq(agentSessionMessageTable.id, assistantMessageId),
             eq(agentSessionMessageTable.turnId, turnId),
-            eq(agentSessionMessageTable.status, 'success'),
+            eq(agentSessionMessageTable.role, 'assistant'),
+            notInArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
           ),
         ),
     );

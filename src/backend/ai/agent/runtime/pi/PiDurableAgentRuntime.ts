@@ -766,8 +766,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     try {
       const record = await runtime.inputRecord(laneKey(lane), requestId);
-      if (!record || record.type !== 'input' || record.status !== 'done')
+      if (!record || record.type !== 'input') return { contextCheckpoint: null };
+      if (record.status !== 'done' && (!options.currentContext || record.status !== 'unanswered'))
         return { contextCheckpoint: null };
+      if (options.currentContext && record.entry === undefined) return { contextCheckpoint: null };
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
       const conversation = await runtime.conversation(laneKey(lane));
       if (!conversation) throw new Error('The working copy is missing.');

@@ -246,6 +246,16 @@ function submittedEffort(value: string | undefined) {
   return reasoningEffort ? { reasoningEffort } : {};
 }
 
+function canAnchorCurrentContextCheckpoint(turn: RuntimeDurableTurn): boolean {
+  return (
+    turn.inputBoundary !== null &&
+    (turn.status === 'completed' ||
+      turn.status === 'cancelled' ||
+      turn.status === 'failed' ||
+      turn.status === 'interrupted')
+  );
+}
+
 /** Business operations and disposable presentation over the persistent engine; no model loop. */
 export class DurableAgentHost implements AgentProtocol {
   /** Keyed by {@link laneKey}. */
@@ -1967,7 +1977,7 @@ export class DurableAgentHost implements AgentProtocol {
           return 'unavailable' as const;
         const outcome = await this.conversations.compactContext(lane, signal);
         if (outcome === 'busy') fail('SESSION_BUSY', 'The conversation is already compacting.');
-        if (outcome === 'compacted' && latest.status === 'completed') {
+        if (outcome === 'compacted' && canAnchorCurrentContextCheckpoint(latest)) {
           await this.captureCheckpoint(lane, latest).catch((error: unknown) => {
             logger.warn('Could not save the compacted Agent checkpoint', error as Error, {
               sessionId,
@@ -3253,7 +3263,7 @@ export class DurableAgentHost implements AgentProtocol {
     for (const { lane } of await this.conversations.sessions()) {
       if (!(await this.isCurrentConversation(lane))) continue;
       const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
-      if (latest?.status !== 'completed') continue;
+      if (!latest || !canAnchorCurrentContextCheckpoint(latest)) continue;
       await this.captureCheckpoint(lane, latest);
     }
   }
