@@ -171,7 +171,7 @@ patchedDependencies:
   react-native-nitro-modules@0.36.4: 1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421
   react-native-reanimated@4.7.1: 3c2dff311c8f3f482f98169829798437b3ec53d58888938956d428322017f8e6
   react-native-screens@4.30.1: 48847e93400db50be49d89ff317468368d36e0d533b8de58d89930aea910bbdf
-  react-native-streamdown@0.2.0: fb782d56f984e24b869d207954edf90d94c3e13b518b2ab95bbfb4421b0736b3
+  react-native-streamdown@0.2.0: 7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c
   react-native-webrtc@155.0.1: c88cf26fc038675b0e78120cf18b1f2ef567129dbae2d5658bba39a31af4be05
   react-native@0.88.1: 67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a
   uniwind@1.6.5: 213f8447857f3cff31d055e780bf91ad29321417598c5170ea882503b728f9c0
@@ -602,7 +602,7 @@ importers:
         version: 12.3.1
       react-native-streamdown:
         specifier: 0.2.0
-        version: 0.2.0(patch_hash=fb782d56f984e24b869d207954edf90d94c3e13b518b2ab95bbfb4421b0736b3)(7857dda3412474363b66eea188917892)
+        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(7857dda3412474363b66eea188917892)
       react-native-svg:
         specifier: 15.16.0
         version: 15.16.0(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1020,7 +1020,7 @@ importers:
         version: 5.10.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-streamdown:
         specifier: '*'
-        version: 0.2.0(patch_hash=fb782d56f984e24b869d207954edf90d94c3e13b518b2ab95bbfb4421b0736b3)(7857dda3412474363b66eea188917892)
+        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(7857dda3412474363b66eea188917892)
       react-native-svg:
         specifier: 15.16.0
         version: 15.16.0(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -22415,7 +22415,7 @@ snapshots:
 
   react-native-skia-apple-tvos@154.0.0: {}
 
-  react-native-streamdown@0.2.0(patch_hash=fb782d56f984e24b869d207954edf90d94c3e13b518b2ab95bbfb4421b0736b3)(7857dda3412474363b66eea188917892):
+  react-native-streamdown@0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(7857dda3412474363b66eea188917892):
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)

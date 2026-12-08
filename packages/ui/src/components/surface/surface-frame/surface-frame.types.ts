@@ -8,5 +8,6 @@ export type SurfaceFrameProps = {
   interactive?: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
+  tintClassName?: string;
   tintColor?: string;
 };

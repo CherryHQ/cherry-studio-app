@@ -163,6 +163,37 @@ describe('MarkdownText', () => {
     },
   );
 
+  test.each([
+    [true, 'StreamdownText'],
+    [false, 'EnrichedMarkdownText'],
+  ] as const)(
+    'keeps the link handler stable on content updates with isStreaming=%p',
+    (isStreaming, component) => {
+      const onLinkPress = jest.fn();
+      const tree = (markdown: string, handler = onLinkPress) => (
+        <MarkdownText
+          fontSizeStep={0}
+          isStreaming={isStreaming}
+          markdown={markdown}
+          onLinkPress={handler}
+        />
+      );
+      const renderer = render(tree('First'));
+      const linkHandler = () => renderer.root.findByType(component).props.onLinkPress;
+      const initialHandler = linkHandler();
+
+      act(() => renderer.update(tree('Updated')));
+      expect(linkHandler()).toBe(initialHandler);
+
+      const nextOnLinkPress = jest.fn();
+      act(() => renderer.update(tree('Updated', nextOnLinkPress)));
+      act(() => linkHandler()({ url: 'https://cherry-ai.com' }));
+      expect(nextOnLinkPress).toHaveBeenCalledWith('https://cherry-ai.com');
+      expect(onLinkPress).not.toHaveBeenCalled();
+      act(() => renderer.unmount());
+    },
+  );
+
   test.each(['light', 'dark'] as const)('%s mode highlights code with its own palette', (mode) => {
     mockTheme = mode;
     const renderer = render(

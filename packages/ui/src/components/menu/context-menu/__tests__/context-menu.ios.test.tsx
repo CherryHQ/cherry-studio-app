@@ -8,7 +8,7 @@ import { ContextMenu } from '../context-menu.ios';
 type NativeMenuProps = {
   children?: ReactNode;
   items: unknown[];
-  onAction: (id: string) => void;
+  onAction: { f: (id: string) => void };
   trigger: string;
 };
 
@@ -17,7 +17,7 @@ jest.mock('react-native-nitro-modules', () => {
   const { View: NativeView } = jest.requireActual('react-native');
 
   return {
-    callback: (value: unknown) => value,
+    callback: (f: unknown) => ({ f }),
     getHostComponent:
       () =>
       ({ children, ...props }: NativeMenuProps) =>
@@ -55,8 +55,31 @@ describe('ContextMenu.ios', () => {
     expect(row.props.accessibilityActions).toBeUndefined();
     expect(row.props.requireToFail).toBeUndefined();
 
-    act(() => menu.props.onAction('rename'));
+    act(() => menu.props.onAction.f('rename'));
     expect(onRename).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the native action callback stable while dispatching the latest item handler', () => {
+    const initialPress = jest.fn();
+    const latestPress = jest.fn();
+    const renderMenu = (onPress: () => void) => (
+      <ContextMenu items={[{ id: 'rename', label: 'Rename', onPress }]}>
+        <Text>Row</Text>
+      </ContextMenu>
+    );
+
+    act(() => {
+      renderer = create(renderMenu(initialPress));
+    });
+    const menu = renderer!.root.findByProps({ mockComponent: 'native-menu' });
+    const onAction = menu.props.onAction;
+
+    act(() => renderer!.update(renderMenu(latestPress)));
+    expect(menu.props.onAction).toBe(onAction);
+
+    act(() => onAction.f('rename'));
+    expect(latestPress).toHaveBeenCalledTimes(1);
+    expect(initialPress).not.toHaveBeenCalled();
   });
 
   it('enables the native menu without remounting streamed content', () => {
@@ -122,5 +145,45 @@ describe('ContextMenu.ios', () => {
     expect(renderer!.root.findByProps({ mockComponent: 'native-menu' }).props.items).toHaveLength(
       1,
     );
+  });
+
+  it.each([
+    { name: 'no view props', props: {} },
+    { name: 'undefined view props', props: { style: undefined } },
+  ])('skips the exclusion view outside a menu with $name', ({ props }) => {
+    act(() => {
+      renderer = create(
+        <ContextMenuExclusion {...props}>
+          <Text>Open details</Text>
+        </ContextMenuExclusion>,
+      );
+    });
+
+    expect(renderer!.root.findByType(Text).props.children).toBe('Open details');
+    expect(renderer!.root.findAllByType(View)).toHaveLength(0);
+  });
+
+  it('preserves view props and the original touch handler outside a menu', () => {
+    const onTouchStart = jest.fn();
+    const onLayout = jest.fn();
+    const style = { padding: 8 };
+    act(() => {
+      renderer = create(
+        <ContextMenuExclusion
+          className="flex-1"
+          onLayout={onLayout}
+          onTouchStart={onTouchStart}
+          style={style}
+          testID="control"
+        >
+          <Text>Open details</Text>
+        </ContextMenuExclusion>,
+      );
+    });
+
+    const view = renderer!.root.findByType(View);
+    expect(view.props).toMatchObject({ className: 'flex-1', onLayout, style, testID: 'control' });
+    expect(view.props.onTouchStart).toBe(onTouchStart);
+    expect(view.findByType(Text).props.children).toBe('Open details');
   });
 });

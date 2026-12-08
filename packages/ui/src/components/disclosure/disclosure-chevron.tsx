@@ -1,5 +1,5 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -23,8 +23,11 @@ export function DisclosureChevron({
   className?: string;
 }) {
   const rotation = useSharedValue(expanded ? 90 : 0);
+  const previousExpanded = useRef(expanded);
 
   useEffect(() => {
+    if (previousExpanded.current === expanded) return;
+    previousExpanded.current = expanded;
     rotation.set(withTiming(expanded ? 90 : 0, disclosureIconMotion));
   }, [expanded, rotation]);
 

@@ -1,5 +1,3 @@
-import { useResolveClassNames } from 'uniwind';
-
 import { SurfaceFrame } from './surface-frame/surface-frame';
 import type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface.types';
 
@@ -28,11 +26,6 @@ export function Surface({
   tone = 'default',
 }: SurfaceProps) {
   const toneClassName = toneClassNames[tone];
-  const toneStyle = useResolveClassNames(toneClassName);
-  const tintColor =
-    tone !== 'chrome' && tone !== 'popover' && typeof toneStyle.backgroundColor === 'string'
-      ? toneStyle.backgroundColor
-      : undefined;
   const shapeSpec = shapeSpecs[shape];
   const resolvedClassName = className
     ? `${toneClassName} ${shapeSpec.className} ${className}`
@@ -45,7 +38,7 @@ export function Surface({
       interactive={interactive}
       style={style}
       testID={testID}
-      tintColor={tintColor}
+      tintClassName={tone !== 'chrome' && tone !== 'popover' ? toneClassName : undefined}
     >
       {children}
     </SurfaceFrame>

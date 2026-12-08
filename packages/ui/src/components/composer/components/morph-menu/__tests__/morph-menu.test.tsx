@@ -1,4 +1,4 @@
-import { StyleSheet, type StyleProp, Text, View, type ViewStyle } from 'react-native';
+import { Keyboard, StyleSheet, type StyleProp, Text, View, type ViewStyle } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MorphMenu } from '../morph-menu';
@@ -89,6 +89,13 @@ let mockTimingCallbacks: TimingCallback[] = [];
 let mockFrameCallback: () => void;
 let mockFrameActive = false;
 const mockMeasure = jest.fn();
+const mockScheduleOnRN = jest.fn((callback: (generation: number) => void, generation: number) =>
+  callback(generation),
+);
+
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (...args: Parameters<typeof mockScheduleOnRN>) => mockScheduleOnRN(...args),
+}));
 
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
@@ -169,6 +176,7 @@ describe('MorphMenu', () => {
     mockReducedMotion = false;
     mockFinishTimingImmediately = true;
     mockTimingCallbacks = [];
+    mockWindowWidth = 402;
     mockMeasure.mockReset();
     jest.restoreAllMocks();
     jest.clearAllMocks();
@@ -308,6 +316,102 @@ describe('MorphMenu', () => {
     act(() => mockTimingCallbacks.splice(0).forEach((callback) => callback(true)));
     expect(mockFrameActive).toBe(false);
     expect(tree.root.findAllByProps({ mockComponent: 'menu-overlay' })).toHaveLength(0);
+  });
+
+  it('stops measuring a settled anchor and restarts for layout, keyboard, resize, and close', () => {
+    mockFinishTimingImmediately = false;
+    const keyboardListeners = jest.spyOn(Keyboard, 'addListener');
+    const menu = () => (
+      <MorphMenu accessibilityLabel="Add" testID="menu">
+        {null}
+      </MorphMenu>
+    );
+    act(() => {
+      renderer = create(menu());
+    });
+    const tree = renderer!;
+    mockMeasure.mockReturnValue({
+      pageX: anchorRect.x,
+      pageY: anchorRect.y,
+      height: 44,
+      width: 44,
+    });
+    const advanceFrames = (count: number) => {
+      act(() => {
+        for (let frame = 0; frame < count; frame += 1) mockFrameCallback();
+      });
+    };
+
+    press(tree, 'menu-trigger');
+    advanceFrames(5);
+    expect(mockFrameActive).toBe(true);
+    mockMeasure.mockReturnValue({ pageX: 18, pageY: 500, height: 44, width: 44 });
+    advanceFrames(6);
+    expect(mockFrameActive).toBe(true);
+    advanceFrames(1);
+    expect(mockFrameActive).toBe(false);
+
+    const footprint = tree.root.find(
+      (node) => node.type === View && node.props.className === 'relative',
+    );
+    act(() => footprint.props.onLayout());
+    expect(mockFrameActive).toBe(true);
+    advanceFrames(6);
+    expect(mockFrameActive).toBe(false);
+
+    const keyboardEvent = {
+      duration: 0,
+      easing: 'keyboard',
+      endCoordinates: { height: 300, width: 402, screenX: 0, screenY: 574 },
+    } as const;
+    for (const event of [
+      'keyboardWillShow',
+      'keyboardDidShow',
+      'keyboardWillHide',
+      'keyboardDidHide',
+    ]) {
+      const listener = keyboardListeners.mock.calls.find(([name]) => name === event)?.[1];
+      expect(listener).toBeDefined();
+      act(() => listener?.(keyboardEvent));
+      expect(mockFrameActive).toBe(true);
+      advanceFrames(6);
+      expect(mockFrameActive).toBe(false);
+    }
+
+    mockWindowWidth = 800;
+    act(() => tree.update(menu()));
+    expect(mockFrameActive).toBe(true);
+    advanceFrames(6);
+    expect(mockFrameActive).toBe(false);
+
+    press(tree, 'menu-backdrop');
+    expect(mockFrameActive).toBe(true);
+  });
+
+  it('ignores a queued stop when a newer layout starts tracking', () => {
+    const tree = render();
+    let stop: (() => void) | undefined;
+    mockScheduleOnRN.mockImplementationOnce((callback, generation) => {
+      stop = () => callback(generation);
+    });
+    mockMeasure.mockReturnValue({
+      pageX: anchorRect.x,
+      pageY: anchorRect.y,
+      height: 44,
+      width: 44,
+    });
+    press(tree, 'menu-trigger');
+    act(() => {
+      for (let frame = 0; frame < 6; frame += 1) mockFrameCallback();
+    });
+    expect(stop).toBeDefined();
+
+    const footprint = tree.root.find(
+      (node) => node.type === View && node.props.className === 'relative',
+    );
+    act(() => footprint.props.onLayout());
+    act(() => stop?.());
+    expect(mockFrameActive).toBe(true);
   });
 
   it('ignores an older opening measurement delivered after the latest press', () => {

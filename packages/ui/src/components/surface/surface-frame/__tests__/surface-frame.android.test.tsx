@@ -1,7 +1,10 @@
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { SurfaceFrame } from '../surface-frame.android';
+
+jest.mock('uniwind', () => ({ useResolveClassNames: jest.fn() }));
 
 describe('SurfaceFrame.android', () => {
   let renderer: ReactTestRenderer | undefined;
@@ -19,6 +22,7 @@ describe('SurfaceFrame.android', () => {
           cornerRadius={16}
           style={{ height: 48 }}
           testID="surface-frame"
+          tintClassName="bg-card"
         />,
       );
     });
@@ -31,5 +35,6 @@ describe('SurfaceFrame.android', () => {
       height: 48,
       overflow: 'hidden',
     });
+    expect(useResolveClassNames).not.toHaveBeenCalled();
   });
 });
