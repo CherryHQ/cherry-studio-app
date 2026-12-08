@@ -34,12 +34,19 @@ describe('Vertex connection facts', () => {
     expect(
       supportsVertexImageEndpoint(
         {
-          defaultChatEndpoint: endpoint,
+          defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
           endpointConfigs: { [endpoint]: { adapterFamily: family } },
         },
         endpoint,
       ),
     ).toBe(expected);
+  });
+
+  it('allows an unconfigured Google image endpoint only when explicitly selected over Anthropic', () => {
+    const provider = { defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES };
+
+    expect(supportsVertexImageEndpoint(provider, ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT)).toBe(true);
+    expect(supportsVertexImageEndpoint(provider)).toBe(false);
   });
 
   it.each([

@@ -34,8 +34,9 @@ export function supportsVertexImageEndpoint(
 ): boolean {
   const configured = provider.endpointConfigs?.[VERTEX_GOOGLE_ENDPOINT];
   return (
-    (!endpointType || endpointType === VERTEX_GOOGLE_ENDPOINT) &&
-    (configured != null ||
+    (endpointType === undefined || endpointType === VERTEX_GOOGLE_ENDPOINT) &&
+    (endpointType === VERTEX_GOOGLE_ENDPOINT ||
+      configured != null ||
       !provider.defaultChatEndpoint ||
       provider.defaultChatEndpoint === VERTEX_GOOGLE_ENDPOINT) &&
     (!configured?.adapterFamily || VERTEX_IMAGE_ADAPTER_FAMILIES.has(configured.adapterFamily))

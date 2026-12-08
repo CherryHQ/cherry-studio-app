@@ -1394,6 +1394,45 @@ describe('listModels — vertexFetcher (per-publisher pagination)', () => {
     expect(models[0]!.ownedBy).toBe('google');
   });
 
+  it.each([
+    {
+      defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      googleConfig: { [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: { adapterFamily: 'google-vertex' } },
+      expectedBaseUrl: 'https://anthropic-proxy.example.com',
+    },
+    {
+      defaultChatEndpoint: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+      googleConfig: { [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: { adapterFamily: 'google-vertex' } },
+      expectedBaseUrl: 'https://us-central1-aiplatform.googleapis.com',
+    },
+    {
+      defaultChatEndpoint: ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT,
+      googleConfig: {},
+      expectedBaseUrl: 'https://us-central1-aiplatform.googleapis.com',
+    },
+  ])(
+    'uses $expectedBaseUrl with default $defaultChatEndpoint and Google config $googleConfig',
+    async ({ defaultChatEndpoint, googleConfig, expectedBaseUrl }) => {
+      const provider = {
+        ...makeVertexProvider(),
+        defaultChatEndpoint,
+        endpointConfigs: {
+          ...googleConfig,
+          [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]: { baseUrl: 'https://anthropic-proxy.example.com' },
+        },
+      };
+      aiSdkGetFromApiMock.mockResolvedValue({ value: { publisherModels: [] } });
+
+      await listModels(provider, undefined, { throwOnError: true });
+
+      expect(aiSdkGetFromApiMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: expect.stringContaining(`${expectedBaseUrl}/v1beta1/publishers/google/models?`),
+        }),
+      );
+    },
+  );
+
   it('rejects an invalid project URL before exchanging credentials', async () => {
     const provider = makeVertexProvider();
     provider.endpointConfigs = {

@@ -3,12 +3,7 @@ import type { AuthConfig, Provider } from '@cherrystudio/universal/data/types/pr
 
 import { getBaseUrl } from '../../utils/provider';
 import { emitProviderRuntimeDiagnostic, type ProviderRuntimeDiagnostics } from '../diagnostics';
-import {
-  normalizeVertexCredentials,
-  resolveVertexImageModel,
-  resolveVertexUrls,
-  supportsVertexImageEndpoint,
-} from '../vertex';
+import { normalizeVertexCredentials, resolveVertexImageModel, resolveVertexUrls } from '../vertex';
 
 export const DEFAULT_VERTEX_MODEL_PUBLISHERS = [
   'google',
@@ -96,9 +91,9 @@ export async function createVertexModelListRequest(
 
   let baseUrl: string;
   try {
-    const serviceBaseUrl = supportsVertexImageEndpoint(provider)
-      ? (provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl ?? '')
-      : getBaseUrl(provider);
+    const serviceBaseUrl =
+      provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl?.trim() ||
+      getBaseUrl({ ...provider, authType: authConfig.type });
     baseUrl = resolveVertexUrls(serviceBaseUrl, project, location).serviceUrl;
   } catch {
     return failOrSkip('project, location or base URL is invalid');
