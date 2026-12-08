@@ -445,6 +445,7 @@ describe('SqliteAgentSessionStore conformance', () => {
       parts: [{ id: 'text-1', expectedText: 're: Earlier', text: 'Corrected' }],
       contextCheckpoints: [
         { assistantMessageId: later.assistantMessage.id, checkpoint: refreshed },
+        { assistantMessageId: later.userMessage.id, checkpoint: refreshed },
       ],
     });
     expect(result.status).toBe('edited');
@@ -458,6 +459,11 @@ describe('SqliteAgentSessionStore conformance', () => {
       assistantMessageId: later.assistantMessage.id,
       checkpoint: refreshed,
     });
+    expect(
+      harness.raw
+        .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+        .get(later.userMessage.id),
+    ).toEqual({ context_checkpoint: null });
     // Regenerating the latest answer rebuilds through the middle one: only the earlier context remains.
     expect(
       await store.getLatestContextCheckpoint(session.id, undefined, middle.assistantMessage.id),

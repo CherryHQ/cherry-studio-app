@@ -35,6 +35,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   LANES_PER_SESSION,
   RuntimeCorruptLaneError,
+  canAnchorCurrentContextCheckpoint,
   isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,
@@ -794,8 +795,16 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const conversation = await runtime.conversation(key);
     if (!conversation || selected?.role !== 'assistant' || selected.record.status !== 'done')
       return undefined;
-    const latest = (await this.history(lane, { limit: 1 })).turns[0];
-    if (latest?.status !== 'completed' || !input.parts.length) return undefined;
+    if (!input.parts.length) return undefined;
+    // A fork can inherit its latest input from a different Pi conversation.
+    const [latestInput] = await runtime.placedInputs(key, { limit: 1 });
+    if (latestInput?.record.entry === undefined) return undefined;
+    const latest = await this.project(lane, latestInput.record, latestInput.metadata).catch(
+      (error: unknown) => {
+        throw this.wrapCorruptLaneError(error, lane);
+      },
+    );
+    if (!canAnchorCurrentContextCheckpoint(latest)) return undefined;
     // A background summary prepared with the old answer must not land after the edit.
     await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
@@ -806,10 +815,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       input.parts,
     );
     if (!tail || !edits) return undefined;
-    const record = await runtime.inputRecord(key, latest.identity.requestId);
     await this.rebinding(lane, () =>
       runtime.editReply(key, {
-        latest: record ?? undefined,
+        latest: latestInput.record,
         revision: input.revision,
         tail: tail.id,
         edits,

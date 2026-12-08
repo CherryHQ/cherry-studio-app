@@ -73,6 +73,7 @@ export {
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  canAnchorCurrentContextCheckpoint,
   isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,

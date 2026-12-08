@@ -333,6 +333,16 @@ export type RuntimeDurableTurn = {
   isPaused?: boolean;
 };
 
+export function canAnchorCurrentContextCheckpoint(turn: RuntimeDurableTurn): boolean {
+  return (
+    turn.inputBoundary !== null &&
+    (turn.status === 'completed' ||
+      turn.status === 'cancelled' ||
+      turn.status === 'failed' ||
+      turn.status === 'interrupted')
+  );
+}
+
 /** Current retained model context, distinct from a turn's billed usage or measured input. */
 export type RuntimeContextUsage = Readonly<{
   messageId: string;

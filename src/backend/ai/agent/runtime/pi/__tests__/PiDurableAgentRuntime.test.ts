@@ -2712,9 +2712,7 @@ describe('Persistent Agent facade', () => {
       await submitAndWait(runtime, input('three'));
       expect(answers()).toEqual(['Corrected', 'Response 2']);
       expect(f.providerSessions[2]).toBe(f.providerSessions[0]);
-      // The fork inherits the edit natively, and can edit that inherited answer again.
-      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
-      expect(answers()).toEqual(['Corrected', 'Response 2']);
+      // A fresh fork can edit its inherited answer before it owns any input records.
       expect(
         await runtime.editReply(fork, {
           messageId: 'answer-one',
@@ -2722,6 +2720,8 @@ describe('Persistent Agent facade', () => {
           parts: [{ id: text!.id, expectedText: 'Corrected', text: 'Inherited edit' }],
         }),
       ).toBeDefined();
+      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
+      expect(answers()).toEqual(['Inherited edit', 'Response 2']);
       await submitAndWait(runtime, input('fork-two'), 'completed', fork);
       expect(answers()).toEqual(['Inherited edit', 'Response 2', 'Response 4']);
       // The source copy keeps its own history.
@@ -4675,7 +4675,7 @@ describe('Persistent Agent facade', () => {
     }
   });
 
-  test.each(['reuse', 'rebuild', 'retry'] as const)(
+  test.each(['reuse', 'rebuild', 'retry', 'edit-and-rebuild'] as const)(
     'compacts after a cancelled turn and handles the next request through %s',
     async (next) => {
       const state = fixture();
@@ -4741,8 +4741,11 @@ describe('Persistent Agent facade', () => {
         });
         const oldQuestion = 'Question in the summarized prefix';
         const recentQuestion = 'recent material '.repeat(2_000);
-        for (const question of [oldQuestion, recentQuestion]) {
-          const id = uuid();
+        const recentAnswerId = uuid();
+        for (const [question, id] of [
+          [oldQuestion, uuid()],
+          [recentQuestion, recentAnswerId],
+        ] as const) {
           const finished = whenFinalized(id);
           await send(question, id);
           await expect(finished).resolves.toBe('success');
@@ -4777,7 +4780,33 @@ describe('Persistent Agent facade', () => {
           contextCheckpoint: null,
         });
 
-        if (next === 'rebuild') {
+        const expectedAnswer =
+          next === 'edit-and-rebuild' ? 'Corrected recent answer' : 'Response 2';
+        if (next === 'edit-and-rebuild') {
+          const recent = await store.getMessage(sessionId, recentAnswerId);
+          const text = recent!.parts.find((part) => part.type === 'text')!;
+          await host.editMessage({
+            sessionId,
+            messageId: recentAnswerId,
+            parts: [{ id: text.id, expectedText: 'Response 2', text: expectedAnswer }],
+          });
+          await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toMatchObject({
+            assistantMessageId: id,
+            checkpoint: {
+              anchorTurnId: turn.identity.turnId,
+              payload: {
+                messages: expect.arrayContaining([
+                  expect.objectContaining({
+                    role: 'assistant',
+                    content: [{ type: 'text', text: expectedAnswer }],
+                  }),
+                ]),
+              },
+            },
+          });
+        }
+
+        if (next === 'rebuild' || next === 'edit-and-rebuild') {
           jest.spyOn(ports.durableStorage!, 'discard').mockImplementation(() => {
             storage = new ReopenableMemoryStorage();
           });
@@ -4810,7 +4839,7 @@ describe('Persistent Agent facade', () => {
           expect(messages).toContainEqual(
             expect.objectContaining({
               role: 'assistant',
-              content: [{ type: 'text', text: 'Response 2' }],
+              content: [{ type: 'text', text: expectedAnswer }],
             }),
           );
         }

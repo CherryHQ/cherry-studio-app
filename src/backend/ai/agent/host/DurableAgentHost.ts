@@ -78,6 +78,7 @@ import {
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  canAnchorCurrentContextCheckpoint,
   isStorageOutOfMemoryError,
   laneKey,
   raceAbort,
@@ -244,16 +245,6 @@ function submittedEffort(value: string | undefined) {
     value === 'off' ? 'none' : value,
   ).data;
   return reasoningEffort ? { reasoningEffort } : {};
-}
-
-function canAnchorCurrentContextCheckpoint(turn: RuntimeDurableTurn): boolean {
-  return (
-    turn.inputBoundary !== null &&
-    (turn.status === 'completed' ||
-      turn.status === 'cancelled' ||
-      turn.status === 'failed' ||
-      turn.status === 'interrupted')
-  );
 }
 
 /** Business operations and disposable presentation over the persistent engine; no model loop. */
@@ -1837,9 +1828,20 @@ export class DurableAgentHost implements AgentProtocol {
   ) {
     // A new copy may take over the slot of a least recently used one. Retiring a copy drains
     // its usage, so it stays serial.
-    for (const target of targets)
-      if (target.mode !== 'native' && (await this.conversations.hasConversation(target.lane)))
-        await this.detachLane(target.lane);
+    for (const target of targets) {
+      const { lane } = target;
+      if (target.mode === 'native' || !(await this.conversations.hasConversation(lane))) continue;
+      if ((await this.isCurrentConversation(lane)) && !this.live.get(laneKey(lane))?.active) {
+        const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
+        if (latest && canAnchorCurrentContextCheckpoint(latest))
+          await this.captureCheckpoint(lane, latest).catch((error: unknown) =>
+            logger.warn('Could not save the Agent checkpoint before eviction', error as Error, {
+              sessionId,
+            }),
+          );
+      }
+      await this.detachLane(lane);
+    }
     const rebuilds = targets.filter((target) => target.mode === 'rebuild');
     const source =
       rebuilds.length > 1

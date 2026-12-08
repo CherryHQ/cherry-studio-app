@@ -765,7 +765,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id)
         .limit(1);
       // Later checkpoints may retain the old answer verbatim. Rebuilding falls back to an earlier
-      // one and replays the edited transcript, unless a copy refreshes its newest answer below.
+      // one and replays the edited transcript unless a copy provides a refreshed checkpoint.
       await clearCheckpointsFrom(tx, input.sessionId, firstRow!);
       const data = { ...source.data };
       delete data.translations;
@@ -792,7 +792,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               eq(agentSessionMessageTable.sessionId, input.sessionId),
               eq(agentSessionMessageTable.id, assistantMessageId),
               eq(agentSessionMessageTable.turnId, checkpoint.anchorTurnId),
-              eq(agentSessionMessageTable.status, 'success'),
+              eq(agentSessionMessageTable.role, 'assistant'),
+              notInArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
             ),
           );
 
