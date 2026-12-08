@@ -2,7 +2,7 @@ import { randomUUID as mockRandomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { paintingTable } from '@/backend/data/db/schemas/painting';
+import { creationTable } from '@/backend/data/db/schemas/creation';
 
 import { paintingService } from '../PaintingService';
 import { createTestDb, type TestDb } from './_testDb';
@@ -33,6 +33,6 @@ describe('writes against a deleted resource', () => {
     await paintingService.deleteMany([painting.id]);
 
     await expect(paintingService.replaceOutputs(painting.id, [])).rejects.toThrow();
-    expect(await db.database.select().from(paintingTable)).toHaveLength(0);
+    expect(await db.database.select().from(creationTable)).toHaveLength(0);
   });
 });

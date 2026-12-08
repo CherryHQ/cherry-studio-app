@@ -28,15 +28,24 @@ const file: ResolvedFile = {
   uri: 'file:///generated.png',
 };
 const painting: Painting = {
+  annotations: null,
   boardId: 'board-1',
   brief: null,
+  canvasW: null,
+  canvasX: null,
+  canvasY: null,
   createdAt: '2026-10-15T00:00:00.000Z',
   files: { input: ['input-1'], output: [file.entry.id] },
+  groupId: null,
   id: 'painting-1',
+  kind: 'image',
+  mode: 'generate',
   modelId: 'provider::image',
   orderKey: 'a0',
+  params: {},
   prompt: 'A miniature city',
   providerId: 'provider',
+  status: 'succeeded',
   updatedAt: '2026-10-15T00:00:00.000Z',
 };
 const unrelatedPainting: Painting = {

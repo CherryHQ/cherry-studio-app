@@ -137,23 +137,25 @@ describe('PaintingService integration', () => {
     await expect(service.listBoardsByCursor()).resolves.toEqual({ items: [] });
     expect(withReadSpy).toHaveBeenCalledTimes(1);
 
-    // Insert a board with no paintings, a board with corrupt files JSON, and a board with legacy array JSON.
+    // Insert a board with no creations, corrupt files/params/annotations JSON, and valid slots/recipe rows.
     sqlite
       .prepare(
-        `INSERT INTO painting_board (id, title, created_at, updated_at)
-         VALUES ('board-empty', 'Empty', 10, 30),
-                ('board-corrupt', 'Corrupt', 10, 20),
-                ('board-legacy', 'Legacy', 10, 10)`,
+        `INSERT INTO creation_board (id, title, created_at, updated_at)
+         VALUES ('board-empty', 'Empty', 10, 40),
+                ('board-corrupt', 'Corrupt', 10, 30),
+                ('board-legacy', 'Legacy', 10, 20),
+                ('board-rich', 'Rich', 10, 10)`,
       )
       .run();
     sqlite
       .prepare(
-        `INSERT INTO painting
-         (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at, files)
+        `INSERT INTO creation
+         (id, board_id, kind, provider_id, model_id, mode, prompt, params, annotations, order_key, created_at, updated_at, files)
          VALUES
-           ('p-corrupt', 'board-corrupt', 'provider', 'provider::model', 'p', 'a0', 1, 1, 'not-valid-json'),
-           ('p-legacy-array', 'board-legacy', 'provider', 'provider::model', 'p', 'a1', 2, 2, '["old"]'),
-           ('p-legacy-null', 'board-legacy', 'provider', 'provider::model', 'p', 'a2', 3, 3, '{"input":null,"output":null}')`,
+           ('p-corrupt', 'board-corrupt', 'image', 'provider', 'provider::model', NULL, 'p', 'not-json', '["bad"]', 'a0', 1, 1, 'not-valid-json'),
+           ('p-legacy-array', 'board-legacy', 'image', 'provider', 'provider::model', NULL, 'p', '[]', '{"wrong":1}', 'a1', 2, 2, '["old"]'),
+           ('p-legacy-null', 'board-legacy', 'image', 'provider', 'provider::model', NULL, 'p', '{}', NULL, 'a2', 3, 3, '{"input":null,"output":null}'),
+           ('p-rich', 'board-rich', 'video', 'provider', 'provider::video', 'generate', 'animate', '{"duration":"5s"}', '{"generalDraft":"Edit","items":[{"id":1,"text":"Hat","x":0.5,"y":0.4}]}', 'a3', 4, 4, '{"input":["in-1"],"output":["rich-out"],"slots":{"firstFrame":"in-1"}}')`,
       )
       .run();
 
@@ -162,19 +164,43 @@ describe('PaintingService integration', () => {
       'board-empty',
       'board-corrupt',
       'board-legacy',
+      'board-rich',
     ]);
     expect(page.items[0]).toMatchObject({ imageCount: 0, paintingCount: 0, recentPaintings: [] });
     expect(page.items[1]).toMatchObject({ imageCount: 0, paintingCount: 1 });
-    expect(page.items[1].recentPaintings[0].files).toEqual({ input: [], output: [] });
+    expect(page.items[1].recentPaintings[0]).toMatchObject({
+      annotations: null,
+      files: { input: [], output: [] },
+      params: {},
+    });
     expect(page.items[2]).toMatchObject({ imageCount: 0, paintingCount: 2 });
     expect(page.items[2].recentPaintings.map((p) => p.files)).toEqual([
       { input: [], output: [] },
       { input: [], output: [] },
     ]);
+    expect(page.items[2].recentPaintings[1]).toMatchObject({
+      annotations: null,
+      params: {},
+    });
+    expect(page.items[3]).toMatchObject({ imageCount: 1, paintingCount: 1 });
+    expect(page.items[3].recentPaintings[0]).toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: ['in-1'], output: ['rich-out'], slots: { firstFrame: 'in-1' } },
+      kind: 'video',
+      mode: 'generate',
+      params: { duration: '5s' },
+    });
 
-    // Malformed rows must not break output-file lookups either.
-    insertPainting(sqlite, 'p-valid', 'a3', 4, { input: [], output: ['valid-out'] }, 'board-valid');
-    await expect(service.findByOutputFile('valid-out')).resolves.toMatchObject({ id: 'p-valid' });
+    // Malformed rows must not break output-file lookups or board/item reads either.
+    await expect(service.findByOutputFile('rich-out')).resolves.toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: ['in-1'], output: ['rich-out'], slots: { firstFrame: 'in-1' } },
+      id: 'p-rich',
+      params: { duration: '5s' },
+    });
+    await expect(service.getById('p-rich')).resolves.toMatchObject({ id: 'p-rich' });
+    await expect(service.listByBoard('board-corrupt')).resolves.toHaveLength(1);
+    expect(withReadSpy).toHaveBeenCalledTimes(5);
   });
 
   it('attaches generated outputs atomically without changing the original receipt', async () => {
@@ -209,6 +235,55 @@ describe('PaintingService integration', () => {
     ).rejects.toMatchObject({ code: 'NOT_FOUND' });
 
     expect(readPaintingFiles(sqlite, 'painting-pending')).toEqual({ input: [], output: [] });
+  });
+
+  it('rejects empty outputFileIds when updating outputs of an existing painting', async () => {
+    insertPainting(sqlite, 'painting-empty-outputs', 'a0', 1);
+
+    await expect(service.replaceOutputs('painting-empty-outputs', [])).rejects.toMatchObject({
+      code: 'VALIDATION_ERROR',
+    });
+
+    await expect(service.getById('painting-empty-outputs')).resolves.toMatchObject({
+      files: { input: [], output: [] },
+      status: null,
+    });
+  });
+
+  it('rejects trashed file entries in assertFileEntriesExistTx on output and receipt writes', async () => {
+    insertPainting(sqlite, 'painting-trashed-ref', 'a0', 1);
+    insertFile(sqlite, 'trashed-file', 1);
+    sqlite.prepare('UPDATE file_entry SET deleted_at = 50 WHERE id = ?').run('trashed-file');
+
+    await expect(
+      service.replaceOutputs('painting-trashed-ref', ['trashed-file' as FileEntryId]),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(
+      service.createTx(database, {
+        inputFileIds: ['trashed-file' as FileEntryId],
+        modelId: 'model-1',
+        prompt: 'draw',
+        providerId: 'provider',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
+  it('rejects missing boardId in createTx with NOT_FOUND before inserting creation', async () => {
+    const { insertWithOrderKey } = jest.requireMock('../utils/orderKey') as {
+      insertWithOrderKey: jest.Mock;
+    };
+    insertWithOrderKey.mockClear();
+
+    await expect(
+      service.createTx(database, {
+        boardId: 'missing-board',
+        modelId: 'model-1',
+        prompt: 'draw',
+        providerId: 'provider',
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+
+    expect(insertWithOrderKey).not.toHaveBeenCalled();
   });
 
   it('rejects an expired attempt after the receipt has been reused', async () => {
@@ -324,17 +399,30 @@ describe('PaintingService integration', () => {
 
     await service.deleteBoard('board-gone');
 
-    expect(sqlite.prepare('SELECT id FROM painting').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'a-output' }]);
     await expect(service.deleteBoard('board-gone')).rejects.toMatchObject({ code: 'NOT_FOUND' });
   });
 
   it('renames a board and remembers its focused painting, rejecting blank titles', async () => {
-    insertPainting(sqlite, 'painting-a', 'a0', 1, undefined, 'board-1');
+    insertPainting(sqlite, 'painting-a', 'a0', 100, undefined, 'board-1');
+    touchBoard(sqlite, 'board-1', 100);
 
-    await expect(
-      service.updateBoard('board-1', { focusPaintingId: 'painting-a', title: '  Sunset cat  ' }),
-    ).resolves.toMatchObject({ focusPaintingId: 'painting-a', id: 'board-1', title: 'Sunset cat' });
+    const focused = await service.updateBoard('board-1', { focusPaintingId: 'painting-a' });
+    expect(focused).toMatchObject({ focusPaintingId: 'painting-a', id: 'board-1' });
+    expect(new Date(focused.updatedAt).getTime()).toBe(100);
+
+    const renamed = await service.updateBoard('board-1', {
+      focusPaintingId: 'painting-a',
+      title: '  Sunset cat  ',
+    });
+    expect(renamed).toMatchObject({
+      focusPaintingId: 'painting-a',
+      id: 'board-1',
+      title: 'Sunset cat',
+    });
+    expect(new Date(renamed.updatedAt).getTime()).toBeGreaterThan(100);
+
     await expect(service.updateBoard('board-1', { title: '   ' })).rejects.toMatchObject({
       code: 'VALIDATION_ERROR',
     });
@@ -350,7 +438,7 @@ describe('PaintingService integration', () => {
 
     await service.delete('painting-delete');
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting').get()).toEqual({ count: 0 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 0 });
     expect(sqlite.prepare('SELECT id FROM file_entry').all()).toEqual([{ id: 'delete-output' }]);
   });
 
@@ -367,7 +455,7 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany(['painting-a', 'painting-b', 'painting-a']);
 
-    expect(sqlite.prepare('SELECT id FROM painting').all()).toEqual([{ id: 'painting-kept' }]);
+    expect(sqlite.prepare('SELECT id FROM creation').all()).toEqual([{ id: 'painting-kept' }]);
     expect(readPaintingFiles(sqlite, 'painting-kept')).toEqual({
       input: [],
       output: ['kept-output'],
@@ -395,31 +483,140 @@ describe('PaintingService integration', () => {
 
     await service.deleteMany([]);
 
-    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM painting').get()).toEqual({ count: 1 });
+    expect(sqlite.prepare('SELECT COUNT(*) AS count FROM creation').get()).toEqual({ count: 1 });
   });
 
-  it('reuses an interrupted receipt: keeps its id, swaps inputs, moves it to the head', async () => {
+  it('reuses an interrupted receipt: keeps its id, swaps inputs and recipe, moves it to the head', async () => {
     insertPainting(sqlite, 'painting-retry', 'a5', 1, { input: ['stale-input'], output: [] });
+    sqlite.prepare(`UPDATE creation SET status = 'failed' WHERE id = 'painting-retry'`).run();
     insertFile(sqlite, 'fresh-input', 2);
 
     const retried = await service.resetForRetryTx(database, 'painting-retry', {
+      annotations: { generalDraft: 'Whole', items: [{ id: 1, text: 'Pin', x: 0.2, y: 0.3 }] },
       inputFileIds: ['fresh-input' as FileEntryId],
+      kind: 'image',
+      mode: 'edit',
       modelId: 'model-2',
+      params: { aspectRatio: '16:9' },
       prompt: 'retry prompt',
       providerId: 'provider',
     });
 
     expect(retried).toMatchObject({
+      annotations: { generalDraft: 'Whole', items: [{ id: 1, text: 'Pin', x: 0.2, y: 0.3 }] },
       files: { input: ['fresh-input'], output: [] },
       id: 'painting-retry',
+      kind: 'image',
+      mode: 'edit',
       modelId: 'provider::model-2',
       orderKey: 'Zz',
+      params: { aspectRatio: '16:9' },
       prompt: 'retry prompt',
+      status: null,
     });
     expect(readPaintingFiles(sqlite, 'painting-retry')).toEqual({
       input: ['fresh-input'],
       output: [],
     });
+  });
+
+  it('persists creation recipes, output status, and terminal failure statuses', async () => {
+    insertFile(sqlite, 'frame-1', 1);
+    const { insertWithOrderKey } = jest.requireMock('../utils/orderKey') as {
+      insertWithOrderKey: jest.Mock;
+    };
+    insertWithOrderKey.mockImplementationOnce(async (_tx, _table, values) => ({
+      id: 'created-1',
+      orderKey: 'a0',
+      createdAt: 10,
+      updatedAt: 10,
+      ...values,
+    }));
+    sqlite
+      .prepare(
+        `INSERT INTO creation_board (id, title, created_at, updated_at) VALUES ('b1', 'Board', 10, 10)`,
+      )
+      .run();
+    const created = await service.createTx(database, {
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      boardId: 'b1',
+      kind: 'video',
+      mode: 'generate',
+      modelId: 'model-v1',
+      params: { duration: '5s' },
+      prompt: 'Animate',
+      providerId: 'provider',
+      slots: { firstFrame: 'frame-1' },
+    });
+    expect(created).toMatchObject({
+      annotations: { generalDraft: 'Edit', items: [{ id: 1, text: 'Hat', x: 0.5, y: 0.4 }] },
+      files: { input: [], output: [], slots: { firstFrame: 'frame-1' } },
+      kind: 'video',
+      mode: 'generate',
+      params: { duration: '5s' },
+      status: null,
+    });
+
+    insertPainting(sqlite, 'painting-empty', 'a0', 10, { input: [], output: [] }, 'board-term');
+    await service.markTerminalStatus('painting-empty', 'failed');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'failed' });
+
+    await service.markTerminalStatus('painting-empty', 'canceled');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'canceled' });
+
+    insertFile(sqlite, 'out-term', 11);
+    await expect(
+      service.replaceOutputs('painting-empty', ['out-term' as FileEntryId]),
+    ).resolves.toMatchObject({
+      status: 'succeeded',
+    });
+    await service.markTerminalStatus('painting-empty', 'failed');
+    await expect(service.getById('painting-empty')).resolves.toMatchObject({ status: 'succeeded' });
+
+    await expect(service.markTerminalStatus('missing-id', 'failed')).resolves.toBeUndefined();
+  });
+
+  it('fences stale terminal status and output writes after resetForRetryTx advances updatedAt', async () => {
+    const nowSpy = jest.spyOn(Date, 'now').mockReturnValue(1000);
+    try {
+      insertPainting(sqlite, 'painting-fenced', 'a0', 1000, { input: [], output: [] });
+      insertFile(sqlite, 'stale-out-fenced', 1000);
+      insertFile(sqlite, 'fresh-out-fenced', 1000);
+      const staleUpdatedAt = new Date(1000).toISOString();
+
+      const retried = await service.resetForRetryTx(database, 'painting-fenced', {
+        inputFileIds: [],
+        modelId: 'model-2',
+        prompt: 'retry prompt',
+        providerId: 'provider',
+      });
+      expect(Date.parse(retried.updatedAt)).toBe(1001);
+
+      await service.markTerminalStatus('painting-fenced', 'canceled', staleUpdatedAt);
+      await expect(service.getById('painting-fenced')).resolves.toMatchObject({ status: null });
+
+      await expect(
+        service.replaceOutputs(
+          'painting-fenced',
+          ['stale-out-fenced' as FileEntryId],
+          undefined,
+          staleUpdatedAt,
+        ),
+      ).rejects.toMatchObject({ code: 'CONFLICT' });
+
+      const succeeded = await service.replaceOutputs(
+        'painting-fenced',
+        ['fresh-out-fenced' as FileEntryId],
+        undefined,
+        retried.updatedAt,
+      );
+      expect(succeeded).toMatchObject({
+        files: { input: [], output: ['fresh-out-fenced'] },
+        status: 'succeeded',
+      });
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 
   it('refuses to reuse a receipt that already holds outputs', async () => {
@@ -461,13 +658,13 @@ function insertPainting(
 ) {
   database
     .prepare(
-      `INSERT OR IGNORE INTO painting_board (id, title, created_at, updated_at)
+      `INSERT OR IGNORE INTO creation_board (id, title, created_at, updated_at)
        VALUES (?, 'Board', ?, ?)`,
     )
     .run(boardId, timestamp, timestamp);
   database
     .prepare(
-      `INSERT INTO painting
+      `INSERT INTO creation
        (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at, files)
        VALUES (?, ?, 'provider', 'provider::model', 'prompt', ?, ?, ?, ?)`,
     )
@@ -475,12 +672,12 @@ function insertPainting(
 }
 
 function touchBoard(database: DatabaseSync, id: string, updatedAt: number) {
-  database.prepare('UPDATE painting_board SET updated_at = ? WHERE id = ?').run(updatedAt, id);
+  database.prepare('UPDATE creation_board SET updated_at = ? WHERE id = ?').run(updatedAt, id);
 }
 
 function boardIds(database: DatabaseSync) {
   return (
-    database.prepare('SELECT id FROM painting_board ORDER BY id').all() as { id: string }[]
+    database.prepare('SELECT id FROM creation_board ORDER BY id').all() as { id: string }[]
   ).map((row) => row.id);
 }
 
@@ -489,7 +686,7 @@ function boardIds(database: DatabaseSync) {
  * rather than whatever the service hands back.
  */
 function readPaintingFiles(database: DatabaseSync, id: string): PaintingFiles | undefined {
-  const row = database.prepare('SELECT files FROM painting WHERE id = ?').get(id) as
+  const row = database.prepare('SELECT files FROM creation WHERE id = ?').get(id) as
     | { files: string }
     | undefined;
   return row ? (JSON.parse(row.files) as PaintingFiles) : undefined;

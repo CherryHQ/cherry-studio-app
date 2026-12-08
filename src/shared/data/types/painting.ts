@@ -1,22 +1,58 @@
 import * as z from 'zod';
 
+/** Open string supporting `'image' | 'video'` and future media types. */
+export type CreationKind = 'image' | 'video' | (string & {});
+
+export const CreationStatusSchema = z.enum(['succeeded', 'failed', 'canceled']);
+export type CreationStatus = z.infer<typeof CreationStatusSchema>;
+
+export const CreationMediaSlotsSchema = z.strictObject({
+  firstFrame: z.string().optional(),
+  lastFrame: z.string().optional(),
+});
+export type CreationMediaSlots = z.infer<typeof CreationMediaSlotsSchema>;
+
+export const CreationAnnotationSchema = z.strictObject({
+  id: z.number().int().positive(),
+  text: z.string(),
+  x: z.number(),
+  y: z.number(),
+});
+export type CreationAnnotation = z.infer<typeof CreationAnnotationSchema>;
+
+export const CreationAnnotationSnapshotSchema = z.strictObject({
+  generalDraft: z.string(),
+  items: z.array(CreationAnnotationSchema),
+});
+export type CreationAnnotationSnapshot = z.infer<typeof CreationAnnotationSnapshotSchema>;
+
 export const PaintingFilesSchema = z.strictObject({
   input: z.array(z.string()),
   output: z.array(z.string()),
+  slots: CreationMediaSlotsSchema.optional(),
 });
 export type PaintingFiles = z.infer<typeof PaintingFilesSchema>;
 
 export const PaintingSchema = z.strictObject({
+  annotations: CreationAnnotationSnapshotSchema.nullable(),
   boardId: z.string(),
   /** Human-written request when it differs from the model prompt; null otherwise. */
   brief: z.string().nullable(),
+  canvasW: z.number().nullable(),
+  canvasX: z.number().nullable(),
+  canvasY: z.number().nullable(),
   createdAt: z.iso.datetime(),
   files: PaintingFilesSchema,
+  groupId: z.string().nullable(),
   id: z.string(),
+  kind: z.string().min(1),
+  mode: z.string().nullable(),
   modelId: z.string().nullable(),
   orderKey: z.string().min(1),
+  params: z.record(z.string(), z.unknown()),
   prompt: z.string(),
   providerId: z.string(),
+  status: CreationStatusSchema.nullable(),
   updatedAt: z.iso.datetime(),
 });
 
