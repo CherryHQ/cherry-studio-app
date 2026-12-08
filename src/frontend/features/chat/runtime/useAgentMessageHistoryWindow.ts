@@ -1,4 +1,9 @@
-import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  useInfiniteQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { queryKeys, useApiClient } from '@/frontend/data';
@@ -52,6 +57,34 @@ function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMe
     }
   }
   return messages;
+}
+
+const pendingHeadResets = new WeakSet<InfiniteData<AgentSessionMessagePage>>();
+
+export function resetAgentMessageHistoryHead(queryClient: QueryClient, sessionId: string) {
+  const prefix = queryKeys.agentSessions.messages(sessionId);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+    const filter = query.queryKey[prefix.length];
+    if (
+      !filter ||
+      typeof filter !== 'object' ||
+      !('settledOnly' in filter) ||
+      ('aroundMessageId' in filter && filter.aroundMessageId)
+    )
+      continue;
+
+    // Infinite Query refetches as many pages as it currently holds. Keep the first page
+    // visible during the branch change, but drop the old cursors before invalidation.
+    const { queryKey } = query;
+    // The first request can still be reading the previous branch before data exists.
+    void queryClient.cancelQueries({ queryKey, exact: true });
+    const head = queryClient.setQueryData<InfiniteData<AgentSessionMessagePage>>(
+      queryKey,
+      (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+      { updatedAt: query.state.dataUpdatedAt },
+    );
+    if (head) pendingHeadResets.add(head);
+  }
 }
 
 /**
@@ -152,16 +185,20 @@ export function useAgentMessageHistoryWindow(
       };
 
       const isLiveEdgeHeadRefetch = !pageParam.aroundMessageId && !pageParam.cursor;
-      const previousPage0 = isLiveEdgeHeadRefetch
-        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)?.pages[0]
+      const previous = isLiveEdgeHeadRefetch
+        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)
         : undefined;
+      const isBranchReset = previous && pendingHeadResets.has(previous);
+      const previousPage0 = previous?.pages[0];
       const anchorId = previousPage0?.items.at(-1)?.id;
-      if (!previousPage0 || !anchorId) {
-        return fetchPage({
+      if (isBranchReset || !previousPage0 || !anchorId) {
+        const page = await fetchPage({
           ...pageParam,
           limit: messageWindowPolicy.initialFetchCount,
           settledOnly,
         });
+        if (isBranchReset) pendingHeadResets.delete(previous);
+        return page;
       }
 
       // Preserve loaded older messages in page 0 across live-edge refetches so settling turns

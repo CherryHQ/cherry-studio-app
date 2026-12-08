@@ -45,6 +45,7 @@ export type AgentSessionChatState = {
 
 type AgentSessionChatClientOptions = {
   onSessionChanged?: (sessionId: string) => void;
+  onBranchSelected?: (sessionId: string) => void;
   onTranscriptChanged?: (sessionId: string) => void;
   onSnapshotInstalled?: (
     sessionId: string,
@@ -341,6 +342,7 @@ export class AgentSessionChatClient {
   /** Shows the branch containing `messageId`; work on other branches keeps running. */
   async selectMessage(sessionId: string, messageId: string): Promise<AgentSessionView> {
     const session = await this.protocol.selectMessage({ sessionId, messageId });
+    this.options.onBranchSelected?.(sessionId);
     this.options.onSessionChanged?.(sessionId);
     this.invalidateTranscript(sessionId);
     return session;

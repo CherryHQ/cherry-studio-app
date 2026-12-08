@@ -2,7 +2,11 @@ import {
   deriveToolGroupSummary,
   type ToolMessagePart,
 } from '@/frontend/components/Message/parts/tools/toolPartState';
-import { AgentMessageViewSchema, type AgentMessageView } from '@/shared/contracts/agent';
+import {
+  AgentMessageViewSchema,
+  AgentToolResultSchema,
+  type AgentMessageView,
+} from '@/shared/contracts/agent';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
@@ -33,6 +37,40 @@ function message(id: string, overrides: Partial<AgentMessageView> = {}): AgentMe
 }
 
 describe('agentMessageProjection', () => {
+  test('parses the web tool envelope once when projecting the tool and its links', () => {
+    const output = {
+      artifacts: [],
+      value: [
+        { id: 'a1b2c3d4-1', title: 'First source', url: 'https://example.com', content: 'Result' },
+      ],
+    };
+    const row = message('web', {
+      parts: [
+        {
+          id: 'web-tool',
+          type: 'dynamic-tool',
+          toolRef: { source: 'builtin', capabilityId: 'web_search' },
+          toolCallId: 'call',
+          toolName: 'web_search',
+          title: 'Web search',
+          state: 'output-available',
+          output,
+        },
+      ],
+    });
+    const parse = jest.spyOn(AgentToolResultSchema, 'safeParse');
+    try {
+      expect(toAgentMessageListItem(row)?.data.parts).toMatchObject([
+        { type: 'dynamic-tool', output: output.value },
+        { type: 'source-url', sourceId: 'a1b2c3d4-1' },
+      ]);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(parse).toHaveBeenCalledWith(output);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test('projects sibling questions as question versions, not answer branches', () => {
     const item = toAgentMessageListItem(
       message('q2', {

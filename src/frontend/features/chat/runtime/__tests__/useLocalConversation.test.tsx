@@ -25,9 +25,10 @@ const mockClient = {
   deleteTurn: jest.fn(),
 };
 let mockState: AgentSessionChatState;
+let mockActiveClient = mockClient;
 let mockWindow: AgentMessageHistoryWindow;
 jest.mock('../ChatProvider', () => ({
-  useAgentChatClient: () => ({ client: mockClient, onSessionChanged: jest.fn() }),
+  useAgentChatClient: () => ({ client: mockActiveClient, onSessionChanged: jest.fn() }),
   useAgentSessionState: () => mockState,
 }));
 jest.mock('../useAgentMessageHistoryWindow', () => ({
@@ -59,6 +60,7 @@ let renderer: ReactTestRenderer;
 beforeEach(() => {
   jest.clearAllMocks();
   mockApi.get.mockReset();
+  mockActiveClient = mockClient;
   mockState = {
     sessionId: 'session',
     status: 'ready',
@@ -115,6 +117,61 @@ it('merges live rows over history by id and hands persisted pages back to the cl
     liveMessages: [{ key: 'live' }],
   });
   expect(mockReconcile).toHaveBeenCalledWith('session', mockWindow.messages);
+});
+
+it('reconciles when a live answer finalizes or history arrives, independent of streaming text', () => {
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+  expect(mockReconcile).toHaveBeenCalledTimes(1);
+
+  for (const text of ['token', 'token flush']) {
+    mockState = {
+      ...mockState,
+      liveMessages: [
+        {
+          ...message('live', 'streaming'),
+          parts: [{ id: 'live-text', type: 'text', text, state: 'streaming' }],
+        },
+      ],
+    };
+    act(() => renderer.update(<Probe sessionId="session" />));
+    expect(mockReconcile).toHaveBeenCalledTimes(1);
+  }
+
+  mockState = { ...mockState, liveMessages: [message('live')] };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(mockReconcile).toHaveBeenCalledTimes(2);
+  expect(mockReconcile).toHaveBeenLastCalledWith('session', mockWindow.messages);
+
+  mockWindow = { ...mockWindow, messages: [...mockWindow.messages, message('live')] };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(mockReconcile).toHaveBeenCalledTimes(3);
+  expect(mockReconcile).toHaveBeenLastCalledWith('session', mockWindow.messages);
+});
+
+it.each(['session', 'client'])('resets remembered sibling answers when the %s changes', (owner) => {
+  const live = { ...message('live', 'streaming'), parentId: 'question' };
+  mockWindow = { ...mockWindow, messages: [{ ...message('old'), parentId: 'question' }] };
+  mockState = { ...mockState, liveMessages: [live] };
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+  expect(result.messages.at(-1)?.display.branch?.siblings.map(({ id }) => id)).toEqual([
+    'old',
+    'live',
+  ]);
+
+  mockWindow = { ...mockWindow, messages: [] };
+  act(() => renderer.update(<Probe sessionId="session" />));
+  expect(result.messages.at(-1)?.display.branch?.siblings.map(({ id }) => id)).toEqual([
+    'old',
+    'live',
+  ]);
+
+  if (owner === 'client') mockActiveClient = { ...mockClient };
+  act(() => renderer.update(<Probe sessionId={owner === 'session' ? 'other' : 'session'} />));
+  expect(result.messages.at(-1)?.display.branch).toBeUndefined();
 });
 
 it('excludes live rows from an older search window and projects nothing without a Session', () => {
@@ -218,21 +275,21 @@ const citationMessage = (id: string, sourceId = 'lookup-1'): AgentMessageView =>
   ],
 });
 
-it('returns citation metadata from earlier rows without retaining tool bodies or changing the window', async () => {
+it('returns citation metadata before a streaming anchor without retaining tool bodies or changing the window', async () => {
   mockApi.get.mockResolvedValueOnce({
-    items: [citationMessage('later'), message('target'), citationMessage('earlier')],
+    items: [citationMessage('later'), mockState.liveMessages[0]!, citationMessage('earlier')],
   });
   act(() => {
     renderer = create(<Probe sessionId="session" />);
   });
   const windowMessages = result.messageWindow.messages;
   expect(
-    await result.messageWindow.readCitations!('target', ['lookup-1'], new AbortController().signal),
+    await result.messageWindow.readCitations!('live', ['lookup-1'], new AbortController().signal),
   ).toEqual([{ id: 'lookup-1', title: 'earlier', url: 'https://example.com' }]);
   expect(mockApi.get).toHaveBeenCalledWith(
     '/agent-sessions/session/messages',
     expect.objectContaining({
-      query: { aroundMessageId: 'target', aroundMode: 'exact', limit: 200 },
+      query: { aroundMessageId: 'live', aroundMode: 'exact', limit: 50 },
     }),
   );
   expect(result.messageWindow.messages).toBe(windowMessages);
