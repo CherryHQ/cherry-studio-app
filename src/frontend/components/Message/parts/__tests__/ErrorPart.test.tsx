@@ -45,7 +45,6 @@ jest.mock('@cherrystudio/ui/components', () => {
           onPress: () => onCopy(code),
         }),
       ),
-    ContextMenuExclusion: (props: object) => createElement('View', props),
     useToast: () => ({ toast: { show: jest.fn() } }),
     MessagePart: {
       Detail: (props: object) => createElement('MessagePartDetail', props),

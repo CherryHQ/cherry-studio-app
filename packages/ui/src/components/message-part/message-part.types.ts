@@ -29,8 +29,10 @@ export type MessagePartProcessProps = {
   children: ReactNode;
   /** Initial disclosure state; subsequent renders preserve the reader's choice. */
   defaultExpanded?: boolean;
+  expanded?: boolean;
   /** Runs before a reader-initiated inline disclosure toggle. */
   onDisclosureToggle?: () => void;
+  onExpandedChange?: (expanded: boolean) => void;
   state: 'complete' | 'running';
   /** A running process can supply a self-updating elapsed-time label. */
   statusText?: ReactNode;

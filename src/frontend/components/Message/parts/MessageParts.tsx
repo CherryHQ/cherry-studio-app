@@ -1,4 +1,4 @@
-import { ContextMenuExclusion, MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -96,16 +96,14 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
             />
           ))}
           {process.length > 0 ? (
-            <ContextMenuExclusion>
-              <ProcessGroupPart
-                key={message.id}
-                citationText={citations.textByPartIndex}
-                items={processItems}
-                message={message}
-                messageParts={parts}
-                renderMode={renderMode}
-              />
-            </ContextMenuExclusion>
+            <ProcessGroupPart
+              key={message.id}
+              citationText={citations.textByPartIndex}
+              items={processItems}
+              message={message}
+              messageParts={parts}
+              renderMode={renderMode}
+            />
           ) : null}
           {body.map((item) => {
             const key = getMessagePartKey(message, item.part, item.index);

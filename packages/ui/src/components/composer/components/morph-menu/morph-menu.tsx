@@ -1,6 +1,7 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { useEffect, useMemo, useRef } from 'react';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
+  Keyboard,
   type LayoutChangeEvent,
   Pressable,
   useWindowDimensions,
@@ -16,10 +17,10 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { MenuInteraction, useMenuInteraction } from '../../../menu/menu-interaction';
 import {
-  menuBlurRadius,
   menuFadeMotion,
   menuOpenMotion,
   menuRestingScale,
@@ -49,6 +50,7 @@ const defaultPanelWidthRatio = 0.6;
 const panelWidthReferenceMax = 440;
 // Only ever on screen for the frame before the first measurement lands.
 const fallbackPanelHeight = 172;
+const anchorSettleFrames = 6;
 
 /**
  * The open menu's own controls, for content rendered inside it. Anything that
@@ -97,28 +99,89 @@ function MorphMenuRoot({
   const panelWidth = useSharedValue(minPanelWidth);
   const footprintRef = useAnimatedRef<ViewInstance>();
   const liveAnchor = useSharedValue<MenuAnchor | null>(null);
+  const tracking = useSharedValue<{ generation: number; settledFrames: number | null }>({
+    generation: 0,
+    settledFrames: 0,
+  });
+  const latestTrackingGeneration = useRef(0);
   const openRequest = useRef(0);
   const isPresented = Boolean(anchor);
   // Measure the real footprint on the UI thread, including its ancestors'
   // keyboard and composer transforms. A one-time JS measurement becomes stale
   // when the keyboard is still moving at the moment the menu opens.
   const trackingFrame = useFrameCallback(() => {
+    'worklet';
+    const { generation, settledFrames } = tracking.get();
+    // Null marks a stop already scheduled on JS.
+    if (settledFrames === null) return;
+
     const next = measure(footprintRef);
     const current = liveAnchor.get();
-    if (next && (next.pageX !== current?.pageX || next.pageY !== current?.pageY)) {
-      liveAnchor.set({
-        pageX: next.pageX,
-        pageY: next.pageY,
-        width: next.width,
-        height: next.height,
-      });
+    if (!next || next.pageX !== current?.pageX || next.pageY !== current?.pageY) {
+      if (settledFrames > 0) tracking.set({ generation, settledFrames: 0 });
+      if (next) {
+        liveAnchor.set({
+          pageX: next.pageX,
+          pageY: next.pageY,
+          width: next.width,
+          height: next.height,
+        });
+      }
+      return;
+    }
+
+    const unchangedFrames = Math.min(settledFrames + 1, anchorSettleFrames);
+    const currentProgress = progress.get();
+    if (
+      unchangedFrames === anchorSettleFrames &&
+      (currentProgress === 0 || currentProgress === 1)
+    ) {
+      tracking.set({ generation, settledFrames: null });
+      scheduleOnRN(stopTracking, generation);
+    } else if (unchangedFrames !== settledFrames) {
+      tracking.set({ generation, settledFrames: unchangedFrames });
     }
   }, false);
 
+  function stopTracking(generation: number) {
+    // A keyboard or layout event can arrive before the scheduled stop runs on JS.
+    if (generation === latestTrackingGeneration.current) trackingFrame.setActive(false);
+  }
+
+  const startTracking = useCallback(() => {
+    if (!isPresented) return;
+    tracking.set({ generation: ++latestTrackingGeneration.current, settledFrames: 0 });
+    trackingFrame.setActive(true);
+  }, [isPresented, tracking, trackingFrame]);
+
   useEffect(() => {
-    trackingFrame.setActive(isPresented);
-    return () => trackingFrame.setActive(false);
-  }, [isPresented, trackingFrame]);
+    startTracking();
+    return () => {
+      latestTrackingGeneration.current += 1;
+      trackingFrame.setActive(false);
+    };
+  }, [
+    startTracking,
+    trackingFrame,
+    isOpen,
+    windowWidth,
+    windowHeight,
+    insets.top,
+    insets.right,
+    insets.bottom,
+    insets.left,
+  ]);
+
+  useEffect(() => {
+    if (!isPresented) return;
+    const subscriptions = [
+      Keyboard.addListener('keyboardWillShow', startTracking),
+      Keyboard.addListener('keyboardDidShow', startTracking),
+      Keyboard.addListener('keyboardWillHide', startTracking),
+      Keyboard.addListener('keyboardDidHide', startTracking),
+    ];
+    return () => subscriptions.forEach((subscription) => subscription.remove());
+  }, [isPresented, startTracking]);
   useEffect(
     () => () => {
       openRequest.current += 1;
@@ -186,7 +249,6 @@ function MorphMenuRoot({
     const fade = Math.min(progress.value / (menuFadeMotion.duration / menuOpenMotion.duration), 1);
 
     return {
-      filter: [{ blur: fade * menuBlurRadius }],
       opacity: 1 - fade,
       transform: [
         { translateX: -menuSlideDistance * progress.value },
@@ -259,6 +321,7 @@ function MorphMenuRoot({
       <Animated.View
         className="relative"
         collapsable={false}
+        onLayout={startTracking}
         ref={footprintRef}
         style={[triggerFootprint, style]}
       >

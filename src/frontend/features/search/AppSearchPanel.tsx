@@ -56,6 +56,7 @@ export function AppSearchPanel<TItem>({
     groups,
     loadingGroupKey,
     loadMore,
+    matchedQuery,
     phase,
     query,
     resultVersion,
@@ -69,7 +70,10 @@ export function AppSearchPanel<TItem>({
   );
   const listItems = useMemo(() => buildListItems(groups, request), [groups, request]);
   const isRefreshing = phase === 'loading' && listItems.length > 0;
-  const listExtraData = useMemo(() => ({ isRefreshing, isSelected }), [isRefreshing, isSelected]);
+  const listExtraData = useMemo(
+    () => ({ isRefreshing, isSelected, matchedQuery }),
+    [isRefreshing, isSelected, matchedQuery],
+  );
   const clearQuery = useCallback(() => handleQueryChange(''), [handleQueryChange]);
   const handleEndReached = useCallback(() => loadMore(), [loadMore]);
   const handleSelect = useCallback(
@@ -113,13 +117,13 @@ export function AppSearchPanel<TItem>({
                 pressed && 'bg-foreground/5',
               )}
             >
-              {request.renderItem(item.item)}
+              {request.renderItem(item.item, { query: matchedQuery })}
             </View>
           )}
         </Pressable>
       );
     },
-    [handleSelect, isRefreshing, isSelected, request],
+    [handleSelect, isRefreshing, isSelected, matchedQuery, request],
   );
   const FilterComponent = request.filter?.component;
 

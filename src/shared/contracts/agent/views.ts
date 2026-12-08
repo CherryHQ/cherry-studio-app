@@ -373,6 +373,7 @@ const AgentToolMessagePartSchema = z
     id: z.string().min(1),
     type: z.literal('dynamic-tool'),
     toolCallId: z.string(),
+    parentToolCallId: z.string().min(1).optional(),
     toolRef: AgentMessageToolRefSchema,
     toolName: z.string(),
     title: z.string(),

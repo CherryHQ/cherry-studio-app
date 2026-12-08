@@ -61,7 +61,10 @@ import {
 } from '../../runtime';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
-import { ChatInputEffortOverlay } from './components/ChatInputEffortOverlay';
+import {
+  ChatInputEffortOverlay,
+  ChatInputEffortTrigger,
+} from './components/ChatInputEffortOverlay';
 import { ChatInputMenu } from './components/ChatInputMenu';
 import { ChatInputModelPill } from './components/ChatInputModelPill';
 import { ChatInputQueue } from './components/ChatInputQueue';
@@ -77,7 +80,7 @@ import { buildEditUserMessageInput } from './utils/editSubmission';
 import { readPluginMentions } from './utils/pluginMentions';
 import { readSelectionMentions } from './utils/selectionMentions';
 import { getSendErrorLabelKey, ParallelSshSendError } from './utils/sendErrorLabel';
-import { readSkillMentions, removeSkillMentions } from './utils/skillMentions';
+import { readLastSkillAction, readSkillMentions, removeSkillMentions } from './utils/skillMentions';
 import { readSshMentions } from './utils/sshMentions';
 
 type ChatInputProps = {
@@ -143,9 +146,7 @@ export const ChatInput = memo(function ChatInput({
   const { agent } = useAgentApiById(agentId);
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
-    mode === 'standard' && /skill:\/\//i.test(draft)
-      ? readSkillMentions(draft).skillAction
-      : undefined,
+    mode === 'standard' ? readLastSkillAction(draft) : undefined,
   );
   const { data: session } = useAgentSession(sessionId);
   const { updateAgentSession } = useAgentSessionMutations(sessionId);
@@ -724,73 +725,72 @@ const TextChatInput = memo(function TextChatInput({
           onChange={selectReasoningEffort}
           reasoningEffort={reasoningEffort}
           reasoningEfforts={reasoningEfforts}
+          selectionScope={JSON.stringify([agentId, sessionId, selectedModelId, isParallel])}
         >
-          {(effortGauge) => (
-            <ChatInputComposer
-              canSend={
-                selectedModelItem &&
-                (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model))
-                  ? canSendEdit && canSend
-                  : false
-              }
-              dismissKeyboardOnSend={dismissKeyboardOnSend}
-              getSendErrorLabel={getSendErrorLabel}
-              onSend={handleSendPress}
-              onStop={handleStop}
+          <ChatInputComposer
+            canSend={
+              selectedModelItem &&
+              (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model))
+                ? canSendEdit && canSend
+                : false
+            }
+            dismissKeyboardOnSend={dismissKeyboardOnSend}
+            getSendErrorLabel={getSendErrorLabel}
+            onSend={handleSendPress}
+            onStop={handleStop}
+            streaming={isBusy}
+            testID="chat-composer"
+          >
+            <ChatInputAccessories>
+              <View>
+                <ComposerAttachments />
+                {mode === 'standard' ? <AudioAttachmentNotice /> : null}
+                {mode === 'standard' ? <McpAppContextNotice /> : null}
+              </View>
+            </ChatInputAccessories>
+            <ChatInputSurface
+              attachmentMode={editing ? 'text-only' : undefined}
+              contextUsage={compatibleUsage}
+              contextUsageSessionId={sessionId}
+              contextUsageMessageId={contextUsage?.messageId}
+              contextStatus={contextUsage?.contextStatus}
+              onCompactContext={handleCompactContext}
+              compactDisabled={isBusy || controls.canSend === false}
+              onLinkPress={quoteActions?.previewQuote}
               streaming={isBusy}
-              testID="chat-composer"
-            >
-              <ChatInputAccessories>
-                <View>
-                  <ComposerAttachments />
-                  {mode === 'standard' ? <AudioAttachmentNotice /> : null}
-                  {mode === 'standard' ? <McpAppContextNotice /> : null}
-                </View>
-              </ChatInputAccessories>
-              <ChatInputSurface
-                attachmentMode={editing ? 'text-only' : undefined}
-                contextUsage={compatibleUsage}
-                contextUsageSessionId={sessionId}
-                contextUsageMessageId={contextUsage?.messageId}
-                contextStatus={contextUsage?.contextStatus}
-                onCompactContext={handleCompactContext}
-                compactDisabled={isBusy || controls.canSend === false}
-                onLinkPress={quoteActions?.previewQuote}
-                streaming={isBusy}
-                placeholder={
-                  skillAction
-                    ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
-                    : placeholder
-                }
-                onStop={handleStop}
-                leadingAction={
-                  <ChatInputMenu
-                    key={`${agentId}:${mode}`}
-                    agentId={agentId}
-                    enabled={!isApprovalPending}
-                    media="all"
-                    mediaDisabled={Boolean(editing)}
-                    mode={mode}
-                    onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
-                    promptAgentId={mode === 'standard' ? agentId : undefined}
-                    showPlugins={mode === 'standard' && !isParallel && !editing}
-                    skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
-                    sshContextId={sshPickerContext ?? sshContextId}
-                  />
-                }
-                secondaryAction={
-                  <ChatInputModelPill
-                    model={selectedModelItem}
-                    onClearReplyModels={clearReplyModels}
-                    onPress={modelPicker.open}
-                    replyModels={replyModels}
-                  />
-                }
-                trailingAction={effortGauge}
-                dictation
-              />
-            </ChatInputComposer>
-          )}
+              placeholder={
+                skillAction
+                  ? t(skillAction === 'create' ? 'skills.create.hint' : 'skills.find.hint')
+                  : placeholder
+              }
+              onStop={handleStop}
+              leadingAction={
+                <ChatInputMenu
+                  key={`${agentId}:${mode}`}
+                  agentId={agentId}
+                  enabled={!isApprovalPending}
+                  media="all"
+                  mediaDisabled={Boolean(editing)}
+                  mode={mode}
+                  onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
+                  promptAgentId={mode === 'standard' ? agentId : undefined}
+                  showPlugins={mode === 'standard' && !isParallel && !editing}
+                  skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
+                  sshContextId={sshPickerContext ?? sshContextId}
+                />
+              }
+              secondaryAction={
+                <ChatInputModelPill
+                  model={selectedModelItem}
+                  onClearReplyModels={clearReplyModels}
+                  onPress={modelPicker.open}
+                  replyModels={replyModels}
+                />
+              }
+              trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
+              dictation
+            />
+          </ChatInputComposer>
         </ChatInputEffortOverlay>
       </View>
       {restoreSshTarget ? (

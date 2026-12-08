@@ -1,5 +1,5 @@
-import { useCallback, useMemo } from 'react';
-import { getHostComponent } from 'react-native-nitro-modules';
+import { useCallback, useLayoutEffect, useMemo, useRef } from 'react';
+import { callback, getHostComponent } from 'react-native-nitro-modules';
 
 import type { MenuIcon, MenuItem } from './menu.types';
 import type {
@@ -35,7 +35,11 @@ function getIcon(icon: MenuIcon | undefined): NativeMenuIcon {
 
 /** Projects public menu items onto native view props and routes action ids back. */
 export function useNativeMenu(items: readonly MenuItem[]) {
-  const actions = useMemo(() => new Map(items.map((item) => [item.id, item.onPress])), [items]);
+  const actionsRef = useRef<Map<string, MenuItem['onPress']> | null>(null);
+  useLayoutEffect(() => {
+    actionsRef.current = new Map(items.map((item) => [item.id, item.onPress]));
+  }, [items]);
+
   const nativeItems = useMemo<NativeMenuItem[]>(
     () =>
       items.map((item) => ({
@@ -49,12 +53,11 @@ export function useNativeMenu(items: readonly MenuItem[]) {
       })),
     [items],
   );
-  const onAction = useCallback(
-    (id: string) => {
-      actions.get(id)?.();
-    },
-    [actions],
-  );
+  const handleAction = useCallback((id: string) => {
+    actionsRef.current?.get(id)?.();
+  }, []);
+  // eslint-disable-next-line react-hooks/refs -- Nitro wraps the handler without invoking it.
+  const onAction = useMemo(() => callback(handleAction), [handleAction]);
 
   return { nativeItems, onAction };
 }

@@ -11,6 +11,7 @@ import { z } from 'zod';
 
 import { McpAppReferenceSchema } from '@/shared/contracts/mcpApp';
 import { McpModelContentSchema, McpResultSourceSchema } from '@/shared/contracts/mcpContent';
+import { deepEqual } from '@/shared/utils/deepEqual';
 import { createTextPreview } from '@/shared/utils/textPreview';
 
 import {
@@ -26,14 +27,15 @@ import {
   createErrorToolResult,
   createInterruptedToolResult,
 } from '../toolResults';
-import type {
-  RuntimeError,
-  RuntimeJsonValue,
-  RuntimeOutputPart,
-  RuntimeTool,
-  RuntimeToolInputPreview,
-  RuntimeToolProgress,
-  RuntimeUsage,
+import {
+  markImmutableRuntimePart,
+  type RuntimeError,
+  type RuntimeJsonValue,
+  type RuntimeOutputPart,
+  type RuntimeTool,
+  type RuntimeToolInputPreview,
+  type RuntimeToolProgress,
+  type RuntimeUsage,
 } from '../types';
 import { PiCodemodeArtifactsEntry } from './piCodemodeFiles';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
@@ -326,7 +328,7 @@ function hasLegacyRetainedParts(retainedParts: unknown): boolean {
     if (typeof part !== 'object' || part === null || Array.isArray(part)) return false;
     const record = part as Record<string, unknown>;
     if (record.type === 'text' || record.type === 'reasoning') {
-      return typeof record.text === 'string' && Boolean(record.text.trim());
+      return typeof record.text === 'string' && /\S/u.test(record.text);
     }
     return (
       typeof record.type === 'string' && record.type !== 'data-error' && record.type !== 'error'
@@ -345,7 +347,28 @@ const committedResults = new WeakMap<
   EntryRecord,
   WeakMap<ToolResultMessage, ReturnType<typeof prepareToolResult>>
 >();
-const committedMcpOutputs = new WeakMap<EntryRecord, z.infer<typeof OutputSchema>>();
+const committedParts = new WeakMap<
+  EntryRecord | AssistantMessage,
+  Map<string, RuntimeOutputPart>
+>();
+
+function committedPart(
+  source: EntryRecord | AssistantMessage,
+  key: string,
+  build: () => RuntimeOutputPart,
+) {
+  let parts = committedParts.get(source);
+  if (!parts) {
+    parts = new Map();
+    committedParts.set(source, parts);
+  }
+  let part = parts.get(key);
+  if (!part) {
+    part = markImmutableRuntimePart(build());
+    parts.set(key, part);
+  }
+  return part;
+}
 
 function prepareAssistant(message: AssistantMessage) {
   const measured = piDurableUsage(message.usage);
@@ -369,7 +392,7 @@ function prepareAssistant(message: AssistantMessage) {
         type: 'thinking',
         index,
         text: block.thinking,
-        hasText: Boolean(block.thinking.trim()),
+        hasText: /\S/u.test(block.thinking),
       });
     } else {
       blocks.push({ type: 'toolCall', index, call: block });
@@ -425,6 +448,7 @@ function prepareToolResult(entry: EntryRecord, message: ToolResultMessage) {
     output,
     diagnostic,
     reason,
+    parts: new Map<string, ToolPart>(),
     fallbackValue(providerName: string) {
       if (providerName !== TOOL_SEARCH_TOOL_NAME || message.details === undefined) return text;
       if (searchValue === undefined) searchValue = RuntimeJsonValueSchema.parse(message.details);
@@ -463,16 +487,13 @@ export function projectPiTurn(options: {
   inherited?: boolean;
   toolStates?: ReadonlyMap<string, 'running' | 'input-available' | 'interrupted'>;
   approvalIds?: ReadonlyMap<string, string>;
-  nestedTools?: ReadonlyMap<
-    string,
-    { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
-  >;
+  nestedToolsByParent?: ReadonlyMap<string, readonly RuntimeToolProgress['calls'][number][]>;
 }): RuntimeDurableTurn {
   const stored = options.stored ?? readPiSubmission(options.metadata);
   const { record } = options;
   const entries = applyPiReplyEdits(options.entries);
   const parts: RuntimeOutputPart[] = [];
-  const toolsByCall = new Map<string, ToolPart>();
+  const toolIndexes = new Map<string, number>();
   const usage: RuntimeUsage = {};
   let error: RuntimeError | null = null;
   let updatedAt = stored.createdAt;
@@ -481,23 +502,36 @@ export function projectPiTurn(options: {
   let endedAt: number | undefined;
   const toolTimes: NonNullable<RuntimeDurableTurn['timing']>['tools'][number][] = [];
 
-  function appendThinking(id: string, text: string, hasText: boolean, state: 'streaming' | 'done') {
+  function appendThinking(
+    id: string,
+    text: string,
+    hasText: boolean,
+    state: 'streaming' | 'done',
+    source?: AssistantMessage,
+  ) {
     const statusOnly = options.active && !options.fullReasoning;
     const previous = parts.at(-1);
     // Adjacent summaries remain one phase, including across provider retries.
     // Keep a growing phase visible even before its first readable summary arrives.
     if (previous?.type === 'reasoning') {
-      if (statusOnly) previous.hasText = previous.hasText || hasText;
-      else if (hasText) previous.text = `${previous.text}\n\n${text}`;
-      previous.state = state;
+      parts[parts.length - 1] = {
+        ...previous,
+        ...(statusOnly
+          ? { hasText: previous.hasText || hasText }
+          : { text: hasText ? `${previous.text}\n\n${text}` : previous.text }),
+        state,
+      };
     } else if (hasText || state === 'streaming') {
-      parts.push({
+      const build = (): RuntimeOutputPart => ({
         id,
         type: 'reasoning',
         text: statusOnly ? '' : text,
         ...(statusOnly ? { hasText } : {}),
         state,
       });
+      parts.push(
+        source ? committedPart(source, statusOnly ? `${id}:redacted` : id, build) : build(),
+      );
     }
   }
 
@@ -538,27 +572,17 @@ export function projectPiTurn(options: {
         ? { inputPreview }
         : { input: streaming ? RuntimeJsonValueSchema.parse(args) : committedInput(call, args) }),
     };
+    toolIndexes.set(call.id, parts.length);
     parts.push(part);
-    toolsByCall.set(call.id, part);
-    if (options.active && options.nestedTools) {
-      const calls: RuntimeToolProgress['calls'] = [...options.nestedTools].flatMap(
-        ([callId, nested]) => {
-          if (nested.parentCallId !== call.id) return [];
-          const tool = stored.tools.find((item) => item.providerName === nested.name);
-          return [
-            {
-              id: callId,
-              name: nested.name,
-              // The client translates built-in names; an MCP alias needs its display name.
-              ...(tool?.ref.source === 'mcp' ? { title: tool.displayName } : {}),
-              args: nested.args,
-              status: nested.status,
-            },
-          ];
-        },
-      );
-      if (calls.length) part.progress = { calls };
-    }
+    const nested = options.active ? options.nestedToolsByParent?.get(call.id) : undefined;
+    if (nested?.length)
+      part.progress = {
+        calls: nested.map((child) => {
+          const tool = stored.tools.find((item) => item.providerName === child.name);
+          // The client translates built-in names; an MCP alias needs its display name.
+          return tool?.ref.source === 'mcp' ? { ...child, title: tool.displayName } : child;
+        }),
+      };
     if (part.state === 'interrupted')
       part.output = createInterruptedToolResult('The tool ended without a confirmed result.');
   }
@@ -594,9 +618,16 @@ export function projectPiTurn(options: {
       for (const block of prepared.blocks) {
         const id = `${prefix}:block:${block.index}`;
         if (block.type === 'text') {
-          parts.push({ id, type: 'text', text: block.text, state: 'done' });
+          parts.push(
+            committedPart(message, id, () => ({
+              id,
+              type: 'text',
+              text: block.text,
+              state: 'done',
+            })),
+          );
         } else if (block.type === 'thinking') {
-          appendThinking(id, block.text, block.hasText, 'done');
+          appendThinking(id, block.text, block.hasText, 'done', message);
         } else {
           appendToolCall(id, block.call, false);
         }
@@ -621,23 +652,32 @@ export function projectPiTurn(options: {
         answer = undefined;
         if (block.type === 'thinking') {
           const state = index === message.content.length - 1 ? 'streaming' : 'done';
-          appendThinking(id, block.thinking, Boolean(block.thinking.trim()), state);
+          appendThinking(id, block.thinking, /\S/u.test(block.thinking), state);
         } else {
           appendToolCall(id, block, true);
         }
       });
     }
     if (!web) return;
-    for (const source of web.sources)
-      parts.push({ id: `${prefix}:source:${source.sourceId}`, type: 'source-url', ...source });
-    if (web.suggestions)
-      parts.push({
+    const appendWebPart = (id: string, build: () => RuntimeOutputPart) =>
+      parts.push(prepared ? committedPart(message, id, build) : build());
+    for (const [index, source] of web.sources.entries()) {
+      const id = `${prefix}:source:${source.sourceId}`;
+      appendWebPart(`${prefix}:source-index:${index}`, () => ({
+        id,
+        type: 'source-url',
+        ...source,
+      }));
+    }
+    const suggestions = web.suggestions;
+    if (suggestions)
+      appendWebPart(`${prefix}:search-suggestions`, () => ({
         id: `${prefix}:search-suggestions`,
         type: 'data-search-suggestions',
-        data: { html: web.suggestions },
-      });
+        data: { html: suggestions },
+      }));
     if (web.failed)
-      parts.push({
+      appendWebPart(`${prefix}:web-error`, () => ({
         id: `${prefix}:web-error`,
         type: 'error',
         error: {
@@ -646,58 +686,67 @@ export function projectPiTurn(options: {
           retryable: false,
           origin: 'tool',
         },
-      });
+      }));
   }
 
   function toolResult(entry: EntryRecord, message: ToolResultMessage) {
-    const part = toolsByCall.get(message.toolCallId);
-    if (!part) return;
+    const index = toolIndexes.get(message.toolCallId);
+    const previous = index === undefined ? undefined : parts[index];
+    if (previous?.type !== 'tool' || index === undefined) return;
     updatedAt = Math.max(updatedAt, message.timestamp);
     endedAt = Math.max(endedAt ?? 0, message.timestamp);
     if (message.durationMs !== undefined)
       toolTimes.push({
         toolCallId: message.toolCallId,
-        toolName: part.providerName,
+        toolName: previous.providerName,
         startedAt: message.timestamp - message.durationMs,
         completedAt: message.timestamp,
       });
-    delete part.progress;
-    const { binding, output, diagnostic, reason, fallbackValue } = committedToolResult(
-      entry,
-      message,
-    );
-    if (binding)
-      Object.assign(part, {
-        toolRef: binding.ref,
-        providerName: binding.providerName,
-        displayName: binding.displayName,
-      });
-    if (diagnostic?.code === 'interrupted' || diagnostic?.code === 'aborted') {
-      part.state = 'interrupted';
-      part.output = createInterruptedToolResult(reason);
-    } else if (diagnostic?.code === 'blocked') {
-      part.state = 'denied';
-      part.output = createDeniedToolResult(reason);
-    } else if (message.isError || output?.failure) {
-      const failure = output?.failure?.error ?? {
-        code: diagnostic?.code ?? 'tool_execution_error',
-        message: reason,
-        retryable: false,
-        origin: 'tool' as const,
-      };
-      part.state = 'error';
-      part.error = failure;
-      // A result that failed without the application's failure envelope, such as a failed
-      // script, still carries display details; the error contract admits only the error.
-      part.output = output?.failure ? output : createErrorToolResult(failure);
-    } else {
-      part.state = 'output-available';
-      part.output = output ?? {
-        value: fallbackValue(part.providerName),
-        artifacts: [],
-      };
+    const result = committedToolResult(entry, message);
+    const { binding, output, diagnostic, reason, fallbackValue } = result;
+    const toolRef = binding?.ref ?? previous.toolRef;
+    const providerName = binding?.providerName ?? previous.providerName;
+    const displayName = binding?.displayName ?? previous.displayName;
+    // The committed result replaces progress. An earlier error can still carry over when a
+    // second result targets the same call, so leave those parts out of this cache.
+    const cacheable = previous.error === undefined;
+    let part = cacheable ? result.parts.get(previous.id) : undefined;
+    if (
+      !part ||
+      part.toolCallId !== previous.toolCallId ||
+      part.input !== previous.input ||
+      part.approvalId !== previous.approvalId ||
+      part.providerName !== providerName ||
+      part.displayName !== displayName ||
+      !deepEqual(part.toolRef, toolRef)
+    ) {
+      part = { ...previous, toolRef, providerName, displayName };
+      delete part.progress;
+      if (diagnostic?.code === 'interrupted' || diagnostic?.code === 'aborted') {
+        part.state = 'interrupted';
+        part.output = createInterruptedToolResult(reason);
+      } else if (diagnostic?.code === 'blocked') {
+        part.state = 'denied';
+        part.output = createDeniedToolResult(reason);
+      } else if (message.isError || output?.failure) {
+        const failure = output?.failure?.error ?? {
+          code: diagnostic?.code ?? 'tool_execution_error',
+          message: reason,
+          retryable: false,
+          origin: 'tool' as const,
+        };
+        part.state = 'error';
+        part.error = failure;
+        // Keep the failure envelope when present, otherwise project only the error.
+        part.output = output?.failure ? output : createErrorToolResult(failure);
+      } else {
+        part.state = 'output-available';
+        part.output = output ?? { value: fallbackValue(providerName), artifacts: [] };
+      }
+      if (cacheable) result.parts.set(part.id, markImmutableRuntimePart(part));
     }
-    for (const artifact of part.output.artifacts)
+    parts[index] = part;
+    for (const artifact of part.output!.artifacts)
       parts.push({
         id: `pi:${entry.id}:artifact:${artifact.ref.fileEntryId}`,
         type: 'file',
@@ -711,28 +760,31 @@ export function projectPiTurn(options: {
   for (const entry of entries) {
     if (
       PiCodemodeMcpResultEntry.is(entry) &&
-      toolsByCall.has(entry.data.parentCallId) &&
-      !toolsByCall.has(entry.data.callId)
+      toolIndexes.has(entry.data.parentCallId) &&
+      !toolIndexes.has(entry.data.callId)
     ) {
-      let output = committedMcpOutputs.get(entry);
-      if (!output) {
-        output = OutputSchema.parse(entry.data.output);
-        committedMcpOutputs.set(entry, output);
-      }
-      const part: ToolPart = {
-        id: `pi:${entry.id}:mcp-result`,
-        type: 'tool',
-        toolCallId: entry.data.callId,
-        toolRef: entry.data.ref,
-        providerName: entry.data.providerName,
-        displayName: entry.data.displayName,
-        input: entry.data.input,
-        output,
-        state: output.failure ? 'error' : 'output-available',
-        ...(output.failure ? { error: output.failure.error } : {}),
-      };
-      parts.push(part);
-      toolsByCall.set(part.toolCallId, part);
+      const id = `pi:${entry.id}:mcp-result`;
+      toolIndexes.set(entry.data.callId, parts.length);
+      parts.push(
+        committedPart(entry, id, () => {
+          const output = OutputSchema.parse(entry.data.output);
+          return {
+            id,
+            type: 'tool',
+            toolCallId: entry.data.callId,
+            ...(entry.data.parentCallId.length > 0
+              ? { parentToolCallId: entry.data.parentCallId }
+              : {}),
+            toolRef: entry.data.ref,
+            providerName: entry.data.providerName,
+            displayName: entry.data.displayName,
+            input: entry.data.input,
+            output,
+            state: output.failure ? 'error' : 'output-available',
+            ...(output.failure ? { error: output.failure.error } : {}),
+          };
+        }),
+      );
     }
     for (const message of entry.model ?? []) {
       if (message.role === 'assistant') assistant(message, `pi:${entry.id}`, false);
@@ -747,7 +799,7 @@ export function projectPiTurn(options: {
     parts.flatMap((part) => (part.type === 'file' ? [[part.ref.fileEntryId, part] as const] : [])),
   );
   for (const entry of entries) {
-    if (!PiCodemodeArtifactsEntry.is(entry) || !toolsByCall.has(entry.data.callId)) continue;
+    if (!PiCodemodeArtifactsEntry.is(entry) || !toolIndexes.has(entry.data.callId)) continue;
     for (const artifact of entry.data.artifacts) {
       const existing = files.get(artifact.ref.fileEntryId);
       if (existing) {
@@ -815,7 +867,7 @@ export function projectPiTurn(options: {
     !hasRetainedOutput &&
     !parts.some((part) =>
       part.type === 'text' || part.type === 'reasoning'
-        ? Boolean(part.text.trim() || part.hasText)
+        ? /\S/u.test(part.text) || part.hasText
         : part.type !== 'error',
     )
   ) {
@@ -832,7 +884,7 @@ export function projectPiTurn(options: {
   if (status !== 'running' && status !== 'queued')
     for (const part of parts) {
       if (part.type !== 'tool') continue;
-      delete part.progress;
+      if (part.progress !== undefined) delete part.progress;
       if (!part.output) {
         part.state = 'interrupted';
         part.output = createInterruptedToolResult(

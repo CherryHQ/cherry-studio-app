@@ -1,17 +1,26 @@
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
+
 import type { useApiClient } from '@/frontend/data';
+import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutput';
 import {
+  citableToolName,
   type CitationSource,
   collectScopedSourceUrlCitations,
-  collectToolCitationSources,
+  isCherryCitationOutput,
+  toolCitationSources,
 } from '@/frontend/utils/messageCitations';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import { isDeferredToolOutput } from '@/shared/contracts/agent';
+import { isDataApiError } from '@/shared/data/api/errors';
 import type {
   AgentSessionMessagePage,
   ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
+import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { toAgentMessageListItem } from './agentMessageProjection';
+import { toSourceUrlParts } from './agentMessageProjection';
 
+const ANCHORED_PAGE_LIMIT = 50;
+const OLDER_PAGE_LIMIT = 50;
 const MAX_CACHED_PAGES = 200;
 
 type CitationMessagesClient = Pick<ReturnType<typeof useApiClient>, 'get'>;
@@ -39,10 +48,52 @@ function toAbortError(signal: AbortSignal): unknown {
 function summarizePage(page: AgentSessionMessagePage): CachedCitationPage {
   return {
     entries: page.items.map((message) => {
-      const parts = toAgentMessageListItem(message)?.data.parts ?? [];
+      const nativeParts: CherryMessagePart[] = [];
+      const syntheticParts: CherryMessagePart[] = [];
+      const toolSources: CitationSource[] = [];
+      if (message.role === 'assistant' || message.role === 'user') {
+        for (const part of message.parts) {
+          if (part.type === 'source-url') {
+            nativeParts.push({
+              type: 'source-url',
+              sourceId: part.sourceId,
+              title: part.title || undefined,
+              url: part.url,
+            });
+            continue;
+          }
+          if (
+            part.type !== 'dynamic-tool' ||
+            (part.state !== 'output-available' && part.state !== 'error')
+          )
+            continue;
+          const { toolRef } = part;
+          const builtin = toolRef.source === 'builtin';
+          const name = citableToolName(part.toolName, part.input, true);
+          const projectsWebSources =
+            builtin &&
+            (toolRef.capabilityId === WEB_SEARCH_TOOL_NAME ||
+              toolRef.capabilityId === WEB_FETCH_TOOL_NAME);
+          if ((!name || part.state !== 'output-available') && !projectsWebSources) continue;
+
+          const output = part.output;
+          if (isDeferredToolOutput(output)) continue;
+          const result = readToolResult(output);
+          if (projectsWebSources) syntheticParts.push(...toSourceUrlParts(part, result));
+          if (part.state !== 'output-available') continue;
+          const value = unwrapToolOutput(output, result);
+          const toolName = citableToolName(
+            part.toolName,
+            part.input,
+            builtin || isCherryCitationOutput(value),
+          );
+          if (toolName) toolSources.push(...toolCitationSources(toolName, value));
+        }
+      }
       const sources = new Map<string, CitationSource>();
-      for (const source of collectScopedSourceUrlCitations(parts)) sources.set(source.id, source);
-      for (const source of collectToolCitationSources(parts)) sources.set(source.id, source);
+      for (const source of collectScopedSourceUrlCitations([...nativeParts, ...syntheticParts]))
+        sources.set(source.id, source);
+      for (const source of toolSources) sources.set(source.id, source);
       return {
         id: message.id,
         sources: Array.from(sources.values(), ({ id, title, url }) => ({
@@ -67,7 +118,6 @@ export function createLocalCitationReader(
   messageId: string,
   ids: readonly string[],
   signal: AbortSignal,
-  liveMessages?: readonly AgentMessageView[],
   revision?: number,
 ) => Promise<CitationSource[]> {
   const pageCache = new Map<string, CachedCitationPage>();
@@ -83,37 +133,51 @@ export function createLocalCitationReader(
     pageCache.set(cacheKey, page);
   };
 
+  const getPage = async (query: ListAgentSessionMessagesQueryParams, signal: AbortSignal) => {
+    const read = async (params: ListAgentSessionMessagesQueryParams) => {
+      signal.throwIfAborted();
+      const page = await apiClient.get(`/agent-sessions/${sessionId}/messages`, {
+        query: params,
+        signal,
+      });
+      signal.throwIfAborted();
+      return page;
+    };
+    if (!query.aroundMessageId) return read(query);
+    try {
+      const page = await read(query);
+      if (page.items.some(({ id }) => id === query.aroundMessageId)) return page;
+    } catch (error) {
+      signal.throwIfAborted();
+      if (!isDataApiError(error) || error.status !== 404) throw error;
+    }
+    return read({ limit: ANCHORED_PAGE_LIMIT });
+  };
+
   const fetchPage = async (
     query: ListAgentSessionMessagesQueryParams,
-    cacheKey: string | undefined,
-    inFlightKey: string,
+    cacheKey: string,
     requestRevision: number | undefined,
     signal: AbortSignal,
   ): Promise<CachedCitationPage> => {
     signal.throwIfAborted();
-    if (cacheKey) {
-      const cached = pageCache.get(cacheKey);
-      if (cached) {
-        rememberPage(cacheKey, cached);
-        return cached;
-      }
+    const cached = requestRevision === cachedRevision ? pageCache.get(cacheKey) : undefined;
+    if (cached) {
+      rememberPage(cacheKey, cached);
+      return cached;
     }
 
-    const requestInFlightKey = `${requestRevision ?? 0}:${inFlightKey}`;
+    const requestInFlightKey = `${requestRevision}:${cacheKey}`;
     let entry = inFlight.get(requestInFlightKey);
     if (!entry) {
       const controller = new AbortController();
       const created: InFlightPage = {
         controller,
         waiters: new Set(),
-        promise: apiClient
-          .get(`/agent-sessions/${sessionId}/messages`, {
-            query: { ...query, limit: 200 },
-            signal: controller.signal,
-          })
+        promise: getPage(query, controller.signal)
           .then((page) => {
             const summarized = summarizePage(page);
-            if (cacheKey && !controller.signal.aborted && requestRevision === cachedRevision) {
+            if (!controller.signal.aborted && requestRevision === cachedRevision) {
               rememberPage(cacheKey, summarized);
             }
             return summarized;
@@ -133,6 +197,7 @@ export function createLocalCitationReader(
       const onAbort = () => {
         if (settled) return;
         settled = true;
+        signal.removeEventListener('abort', onAbort);
         entry.waiters.delete(waiter);
         if (entry.waiters.size === 0) {
           if (inFlight.get(requestInFlightKey) === entry) inFlight.delete(requestInFlightKey);
@@ -141,6 +206,7 @@ export function createLocalCitationReader(
         reject(toAbortError(signal));
       };
       signal.addEventListener('abort', onAbort, { once: true });
+      if (signal.aborted) onAbort();
 
       entry.promise.then(
         (page) => {
@@ -165,28 +231,26 @@ export function createLocalCitationReader(
     });
   };
 
-  return async (messageId, ids, signal, liveMessages = [], revision) => {
+  return async (messageId, ids, signal, revision) => {
     signal.throwIfAborted();
     if (revision !== cachedRevision) {
       cachedRevision = revision;
       pageCache.clear();
     }
-    const requestRevision = revision;
     const missing = new Set(ids);
     if (!missing.size) return [];
     const sources: CitationSource[] = [];
-    let before = liveMessages.some(
-      (message) => message.id === messageId && message.status === 'streaming',
-    );
-    let query: ListAgentSessionMessagesQueryParams = before
-      ? {}
-      : { aroundMessageId: messageId, aroundMode: 'exact' };
-    let cacheKey: string | undefined = before ? undefined : `around:${messageId}`;
-    let inFlightKey = cacheKey ?? 'head';
     const visited = new Set<string>();
+    let page = await fetchPage(
+      { aroundMessageId: messageId, aroundMode: 'exact', limit: ANCHORED_PAGE_LIMIT },
+      JSON.stringify([messageId]),
+      revision,
+      signal,
+    );
+    // A live anchor can be missing from storage. The fallback page starts at the saved head.
+    let before = !page.entries.some(({ id }) => id === messageId);
 
     while (missing.size) {
-      const page = await fetchPage(query, cacheKey, inFlightKey, requestRevision, signal);
       signal.throwIfAborted();
       for (const entry of page.entries) {
         if (entry.id === messageId) {
@@ -199,11 +263,14 @@ export function createLocalCitationReader(
         }
         if (!missing.size) break;
       }
-      if (!page.nextCursor || visited.has(page.nextCursor)) break;
+      if (!missing.size || !page.nextCursor || visited.has(page.nextCursor)) break;
       visited.add(page.nextCursor);
-      query = { cursor: page.nextCursor, direction: 'older' };
-      cacheKey = `cursor:${page.nextCursor}`;
-      inFlightKey = cacheKey;
+      page = await fetchPage(
+        { cursor: page.nextCursor, direction: 'older', limit: OLDER_PAGE_LIMIT },
+        JSON.stringify([messageId, page.nextCursor]),
+        revision,
+        signal,
+      );
     }
 
     return sources;

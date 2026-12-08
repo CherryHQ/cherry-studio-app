@@ -109,6 +109,114 @@ function setup({
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
+test('a preview reuses speech cancellation and cleanup, and stops on backgrounding even after opt-in', async () => {
+  const cleanup = deferred();
+  const requestStarted = deferred<AbortSignal>();
+  const speech = speechEngine();
+  jest.mocked(speech.engine.speak).mockImplementationOnce(async ({ signal }) => {
+    requestStarted.resolve(signal);
+    await cleanup.promise;
+    signal.throwIfAborted();
+  });
+  const runtime = setup({ speech: { system: speech.engine }, canSpeakInBackground: () => true });
+  const first = runtime.module.speak('First sample.', {
+    preview: { engine: 'system', voiceId: 'first' },
+  });
+  const firstSignal = await requestStarted.promise;
+  const second = runtime.module.speak('Second sample.', {
+    preview: { engine: 'system', voiceId: 'second' },
+  });
+  await flush();
+  expect(runtime.module.getActivity()).toMatchObject({ kind: 'speaking', preview: true });
+  expect(firstSignal.aborted).toBe(true);
+  expect(speech.engine.speak).toHaveBeenCalledTimes(1);
+
+  cleanup.resolve();
+  await first;
+  await flush();
+  expect(speech.engine.speak).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({ voiceId: 'second', language: 'zh-CN' }),
+  );
+  runtime.background();
+  await second;
+  expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+  await runtime.dispose();
+});
+
+test('a preview from a stale picker cannot play through a different engine', async () => {
+  const system = speechEngine();
+  const deepseek = speechEngine();
+  const runtime = setup({
+    speech: { system: system.engine, deepseek: deepseek.engine },
+    selected: { speech: 'deepseek' },
+  });
+  await expect(
+    runtime.module.speak('Sample.', { preview: { engine: 'system', voiceId: 'first' } }),
+  ).rejects.toMatchObject({ code: 'failed' });
+  expect(system.engine.speak).not.toHaveBeenCalled();
+  expect(deepseek.engine.speak).not.toHaveBeenCalled();
+  await runtime.dispose();
+});
+
+test('a stale preview leaves background reading active and a valid preview replaces it', async () => {
+  const system = speechEngine();
+  const deepseek = speechEngine();
+  const selected: { speech: VoiceEngineId } = { speech: 'system' };
+  const end = jest.fn(async () => {});
+  let backgrounded = false;
+  const runtime = setup({
+    speech: { system: system.engine, deepseek: deepseek.engine },
+    selected,
+    isBackgrounded: () => backgrounded,
+    beginBackgroundPlayback: () => ({
+      admitted: Promise.resolve(true),
+      updateState: jest.fn(async () => {}),
+      end,
+    }),
+  });
+  const reading = runtime.module.speak('Reading aloud.', {
+    key: 'reading',
+    systemLabels: {
+      title: 'Read aloud',
+      subtitle: 'Cherry Studio',
+      channelName: 'Read aloud',
+      play: 'Resume',
+      pause: 'Pause',
+      stop: 'Stop',
+    },
+  });
+  await flush();
+  const readingSignal = jest.mocked(system.engine.speak).mock.calls[0]![0].signal;
+  backgrounded = true;
+  runtime.background();
+  backgrounded = false;
+
+  selected.speech = 'deepseek';
+  await expect(
+    runtime.module.speak('Sample.', { preview: { engine: 'system', voiceId: 'first' } }),
+  ).rejects.toMatchObject({
+    name: 'VoiceError',
+    code: 'failed',
+    message: 'The speech engine changed. Open the voice picker to retry.',
+  });
+  expect(readingSignal.aborted).toBe(false);
+  expect(end).not.toHaveBeenCalled();
+  expect(runtime.module.getActivity()).toMatchObject({ kind: 'speaking', key: 'reading' });
+
+  const preview = runtime.module.speak('Sample.', {
+    preview: { engine: 'deepseek', voiceId: 'tide' },
+  });
+  await flush();
+  expect(readingSignal.aborted).toBe(true);
+  await reading;
+  expect(end).toHaveBeenCalledTimes(1);
+  expect(deepseek.engine.speak).toHaveBeenCalledWith(expect.objectContaining({ voiceId: 'tide' }));
+  runtime.module.stopSpeaking();
+  await preview;
+  await runtime.dispose();
+});
+
 test('publishes transcription progress for its file and caller without reviving a cancelled task', async () => {
   const entered = deferred<NonNullable<AudioTranscriptionOptions['onProgress']>>();
   const native = deferred<AudioTranscriptionResult>();

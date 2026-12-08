@@ -7,6 +7,7 @@ export function speechVoiceOptions(voices: readonly SpeechVoice[]) {
   return voices.map((voice) => ({
     value: voice.id,
     label: voice.name,
+    language: voice.language,
     description:
       (counts.get(voice.name) ?? 0) > 1
         ? [voice.language, voice.id].filter(Boolean).join(' · ')

@@ -8,6 +8,8 @@
  * and the stage is testable without a Host instance.
  */
 
+import { WEB_FETCH_TOOL_NAME, WEB_SEARCH_TOOL_NAME } from '@cherrystudio/universal/ai/builtinTools';
+
 import type { AiUsageAttribution, AiUsageAttributionResolver } from '@/backend/ai/AiService';
 import type { PluginGuideSnapshot } from '@/backend/services/builtInMcp';
 import {
@@ -447,7 +449,10 @@ export async function prepareQueuedTurn(
   const isImage = activeConfiguration.kind === 'image';
   if (
     configuredAgent.mode === 'minimal' &&
-    (isImage || activeConfiguration.tools.length || activeConfiguration.mcpNamespaces?.length)
+    (isImage ||
+      activeConfiguration.tools.some((tool) => !isMinimalModeTool(tool)) ||
+      activeConfiguration.mcpNamespaces?.length ||
+      activeConfiguration.initialInstructions?.length)
   ) {
     fail('SESSION_BUSY', 'Wait for the current turn before switching to minimal mode.', true);
   }
@@ -569,6 +574,12 @@ export async function prepareQueuedTurn(
 function normalizeReasoningEffort(value: string | undefined) {
   if (value === 'default') return undefined;
   return value === 'off' ? 'none' : value;
+}
+
+const MINIMAL_MODE_TOOL_NAMES = new Set([WEB_SEARCH_TOOL_NAME, WEB_FETCH_TOOL_NAME]);
+
+function isMinimalModeTool(tool: RuntimeTool): boolean {
+  return tool.ref.source === 'builtin' && MINIMAL_MODE_TOOL_NAMES.has(tool.ref.capabilityId);
 }
 
 export async function prepareResolvedTurn(
@@ -796,6 +807,22 @@ export async function prepareResolvedTurn(
           include: expanding.include,
         }),
       ];
+    }
+  }
+  if (
+    agent.mode === 'minimal' &&
+    runtime.descriptor.capabilities.tools &&
+    modelPreflight.supportsTools
+  ) {
+    try {
+      systemTools = await raceAbort(
+        dependencies.systemCapabilities.getWebTools?.({ model: agent.model, resources }) ?? [],
+        signal,
+      );
+    } catch (error) {
+      signal.throwIfAborted();
+      systemCapabilitiesAll = true;
+      logger.warn('Failed to resolve web capabilities; continuing without them', error as Error);
     }
   }
   let tools = applyAgentToolApprovalMode(

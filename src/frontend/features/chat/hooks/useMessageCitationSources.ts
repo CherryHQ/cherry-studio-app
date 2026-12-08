@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 
 import {
   readToolCitations,
@@ -19,6 +19,30 @@ const rowMemoCache = new WeakMap<
   ConversationMessage,
   { sources: readonly CitationSource[]; row: ConversationMessage }
 >();
+
+type CitationRequest = { messageId: string; ids: readonly string[] };
+
+function extendCitationRequests(
+  requests: readonly CitationRequest[],
+  missing: readonly CitationRequest[],
+): readonly CitationRequest[] {
+  const unrequested = new Map(missing.map(({ messageId, ids }) => [messageId, new Set(ids)]));
+  const retained = requests.filter(({ messageId, ids }) => {
+    const remaining = unrequested.get(messageId);
+    if (!remaining) return false;
+    let stillNeeded = false;
+    for (const id of ids) {
+      if (remaining.delete(id)) stillNeeded = true;
+    }
+    return stillNeeded;
+  });
+  const additions = Array.from(unrequested).flatMap(([messageId, ids]) =>
+    ids.size ? [{ messageId, ids: [...ids] }] : [],
+  );
+  return retained.length === requests.length && !additions.length
+    ? requests
+    : [...retained, ...additions];
+}
 
 function areSourcesEqual(
   left: readonly CitationSource[],
@@ -94,7 +118,7 @@ export function useMessageCitationSources(
       })),
     );
   }, [messages, tasks, results.sources]);
-  const missing = useMemo(
+  const missing = useMemo<readonly CitationRequest[]>(
     () =>
       messages.flatMap((message) => {
         const parts = message.display.data.parts ?? EMPTY_PARTS;
@@ -109,8 +133,17 @@ export function useMessageCitationSources(
       }),
     [loadedRegistry, messages],
   );
+  const [lookup, setLookup] = useState(() => ({ scope, revision, requests: missing }));
+  const sameLookup = lookup.scope === scope && lookup.revision === revision;
+  // Keep each requested batch observed while its markers remain in the answer. New markers
+  // start a separate lookup without replacing the data already resolved for earlier markers.
+  const requests = useMemo(
+    () => (sameLookup ? extendCitationRequests(lookup.requests, missing) : missing),
+    [lookup.requests, missing, sameLookup],
+  );
+  if (!sameLookup || requests !== lookup.requests) setLookup({ scope, revision, requests });
   const history = useQueries({
-    queries: missing.map(({ messageId, ids }) => ({
+    queries: requests.map(({ messageId, ids }) => ({
       queryKey: ['conversation-resource', scope, revision, messageId, 'earlier-citations', ids],
       queryFn: ({ signal }: { signal: AbortSignal }) => readCitations!(messageId, ids, signal),
       enabled: Boolean(readCitations) && !results.pending,
@@ -122,12 +155,14 @@ export function useMessageCitationSources(
   });
   const registry = useMemo(() => {
     const next = new Map(loadedRegistry);
-    missing.forEach(({ messageId }, index) => {
-      const sources = history[index];
+    const unresolved = new Map(missing.map(({ messageId, ids }) => [messageId, new Set(ids)]));
+    requests.forEach(({ messageId }, index) => {
+      const ids = unresolved.get(messageId);
+      const sources = history[index]?.filter(({ id }) => ids?.delete(id));
       if (sources?.length) next.set(messageId, [...(next.get(messageId) ?? []), ...sources]);
     });
     return next;
-  }, [history, loadedRegistry, missing]);
+  }, [history, loadedRegistry, missing, requests]);
   return useMemo(() => {
     const next = messages.map((message) => {
       const sources = registry.get(message.key);

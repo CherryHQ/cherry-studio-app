@@ -46,16 +46,6 @@ type DotLayout = Readonly<{
   style: ViewStyle;
 }>;
 
-type DotMatrixDotProps = Readonly<{
-  className: string;
-  currentFrame: DerivedValue<number>;
-  frameOpacities: readonly number[];
-  idleOpacities: readonly number[];
-  index: number;
-  isAnimating: boolean;
-  style: ViewStyle;
-}>;
-
 export function DotMatrixBase({
   active = true,
   accessibilityLabel = 'Loading',
@@ -67,25 +57,6 @@ export function DotMatrixBase({
 }: DotMatrixBaseProps) {
   const reducedMotion = useReducedMotion();
   const isAnimating = active && !reducedMotion;
-  const progress = useSharedValue(0);
-  const frameCount = frameOpacities.length / DOT_MATRIX_CELL_COUNT;
-  const currentFrame = useDerivedValue(() => {
-    if (!isAnimating || frameCount === 0) return 0;
-    return Math.floor(progress.get() * frameCount) % frameCount;
-  }, [frameCount, isAnimating]);
-
-  useEffect(() => {
-    if (isAnimating) {
-      progress.set(0);
-      progress.set(
-        withRepeat(withTiming(1, { duration: cycleDurationMs, easing: easing.linear }), -1, false),
-      );
-    } else {
-      cancelAnimation(progress);
-    }
-
-    return () => cancelAnimation(progress);
-  }, [cycleDurationMs, isAnimating, progress]);
 
   const dotLayouts = useMemo<DotLayout[]>(() => {
     const cellSize = size / DOT_MATRIX_SIZE;
@@ -112,38 +83,82 @@ export function DotMatrixBase({
       accessible
       style={[styles.container, { height: size, width: size }]}
     >
-      {dotLayouts.map((dot) => (
-        <DotMatrixDot
-          className={dotClassName}
-          currentFrame={currentFrame}
+      {isAnimating ? (
+        <AnimatedDotMatrix
+          cycleDurationMs={cycleDurationMs}
+          dotClassName={dotClassName}
+          dotLayouts={dotLayouts}
           frameOpacities={frameOpacities}
           idleOpacities={idleOpacities}
-          index={dot.index}
-          isAnimating={isAnimating}
-          key={dot.index}
-          style={dot.style}
         />
-      ))}
+      ) : (
+        dotLayouts.map((dot) => (
+          <View
+            className={dotClassName}
+            key={dot.index}
+            style={[dot.style, { opacity: idleOpacities[dot.index] ?? 0 }]}
+          />
+        ))
+      )}
     </View>
   );
 }
 
-function DotMatrixDot({
+function AnimatedDotMatrix({
+  cycleDurationMs,
+  dotClassName,
+  dotLayouts,
+  frameOpacities,
+  idleOpacities,
+}: Pick<DotMatrixBaseProps, 'cycleDurationMs' | 'frameOpacities' | 'idleOpacities'> & {
+  dotClassName: string;
+  dotLayouts: DotLayout[];
+}) {
+  const progress = useSharedValue(0);
+  const frameCount = frameOpacities.length / DOT_MATRIX_CELL_COUNT;
+  const currentFrame = useDerivedValue(
+    () => (frameCount === 0 ? 0 : Math.floor(progress.get() * frameCount) % frameCount),
+    [frameCount, progress],
+  );
+
+  useEffect(() => {
+    progress.set(0);
+    progress.set(
+      withRepeat(withTiming(1, { duration: cycleDurationMs, easing: easing.linear }), -1, false),
+    );
+    return () => cancelAnimation(progress);
+  }, [cycleDurationMs, progress]);
+
+  return dotLayouts.map((dot) => (
+    <AnimatedDotMatrixDot
+      className={dotClassName}
+      currentFrame={currentFrame}
+      frameOpacities={frameOpacities}
+      idleOpacity={idleOpacities[dot.index] ?? 0}
+      index={dot.index}
+      key={dot.index}
+      style={dot.style}
+    />
+  ));
+}
+
+function AnimatedDotMatrixDot({
   className,
   currentFrame,
   frameOpacities,
-  idleOpacities,
+  idleOpacity,
   index,
-  isAnimating,
   style,
-}: DotMatrixDotProps) {
+}: DotLayout & {
+  className: string;
+  currentFrame: DerivedValue<number>;
+  frameOpacities: readonly number[];
+  idleOpacity: number;
+}) {
   const animatedStyle = useAnimatedStyle(() => {
-    const idleOpacity = idleOpacities[index] ?? 0;
-    if (!isAnimating) return { opacity: idleOpacity };
-
     const frameIndex = currentFrame.get() * DOT_MATRIX_CELL_COUNT + index;
     return { opacity: frameOpacities[frameIndex] ?? idleOpacity };
-  }, [currentFrame, frameOpacities, idleOpacities, index, isAnimating]);
+  }, [currentFrame, frameOpacities, idleOpacity, index]);
 
   return <Animated.View className={className} style={[style, animatedStyle]} />;
 }

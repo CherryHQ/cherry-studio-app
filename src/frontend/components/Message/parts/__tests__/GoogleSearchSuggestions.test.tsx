@@ -12,7 +12,6 @@ jest.mock('uniwind', () => ({ useUniwind: () => ({ theme: mockTheme }) }));
 jest.mock('react-native-webview', () => ({ WebView: () => null }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
 jest.mock('@cherrystudio/ui/components', () => ({
-  ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
   BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
 }));
 

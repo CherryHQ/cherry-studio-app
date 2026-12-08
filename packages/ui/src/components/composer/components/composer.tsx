@@ -96,13 +96,17 @@ function ComposerRoot({
 
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
-      <Animated.View pointerEvents="auto" style={[styles.surfaceBackground, surfaceFrameStyle]}>
+      <Animated.View
+        className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
+        pointerEvents="auto"
+        style={[
+          styles.surfaceBackground,
+          !isExpansionPresented && styles.surfaceShadowShape,
+          surfaceFrameStyle,
+        ]}
+      >
         <SurfaceFrame
-          className={
-            isExpansionPresented
-              ? 'bg-popover'
-              : 'border border-border bg-card ios:shadow-field android:shadow-sm'
-          }
+          className={isExpansionPresented ? 'bg-popover' : 'border border-border bg-card'}
           cornerRadius={surfaceRadius}
           style={styles.surfaceFill}
         >
@@ -142,6 +146,10 @@ const styles = StyleSheet.create({
   surfaceFill: {
     borderCurve: 'continuous',
     flex: 1,
+  },
+  surfaceShadowShape: {
+    borderCurve: 'continuous',
+    borderRadius: surfaceRadius,
   },
 });
 

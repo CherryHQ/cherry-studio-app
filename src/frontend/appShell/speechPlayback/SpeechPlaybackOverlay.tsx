@@ -78,7 +78,7 @@ export function SpeechPlaybackOverlay() {
   const metadata = activity.kind === 'speaking' ? activity.metadata : undefined;
   const conversationRef = toConversationRef(metadata?.source);
   const target = useConversationTarget(conversationRef?.source ?? LOCAL_SOURCE);
-  const isVisible = activity.kind === 'speaking';
+  const isVisible = activity.kind === 'speaking' && !activity.preview;
 
   useEffect(() => {
     if (!isVisible) setInset?.(0);
@@ -114,7 +114,7 @@ export function SpeechPlaybackOverlay() {
     voice.stopSpeaking();
   }, [voice]);
 
-  if (activity.kind !== 'speaking') {
+  if (!isVisible) {
     return null;
   }
 

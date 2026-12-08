@@ -20,23 +20,26 @@ export function toAgentErrorView(error: RuntimeError): AgentErrorView {
 }
 
 export function toAgentMessagePart(part: RuntimeOutputPart): AgentMessagePart {
+  return AgentMessagePartSchema.parse(buildAgentMessagePart(part));
+}
+
+export function buildAgentMessagePart(part: RuntimeOutputPart): AgentMessagePart {
   if (part.type === 'error')
-    return AgentMessagePartSchema.parse({
+    return {
       id: part.id,
       type: 'data-error',
       data: toAgentErrorView(part.error),
-    });
-  if (part.type === 'source-url' || part.type === 'data-search-suggestions')
-    return AgentMessagePartSchema.parse(part);
+    };
+  if (part.type === 'source-url' || part.type === 'data-search-suggestions') return part;
   if (part.type === 'file') {
-    return AgentMessagePartSchema.parse({
+    return {
       id: part.id,
       type: 'file',
       fileEntryId: part.ref.fileEntryId,
       mediaType: part.mediaType,
       filename: part.name,
       purpose: part.purpose,
-    });
+    };
   }
   if (part.type === 'tool') {
     const runtimeOutput = part.output
@@ -76,10 +79,11 @@ export function toAgentMessagePart(part: RuntimeOutputPart): AgentMessagePart {
               : {}),
           }
         : undefined;
-    return AgentMessagePartSchema.parse({
+    return {
       id: part.id,
       type: 'dynamic-tool',
       toolCallId: part.toolCallId,
+      ...(part.parentToolCallId !== undefined ? { parentToolCallId: part.parentToolCallId } : {}),
       toolRef: part.toolRef,
       toolName: part.providerName,
       title: part.displayName,
@@ -90,15 +94,15 @@ export function toAgentMessagePart(part: RuntimeOutputPart): AgentMessagePart {
       ...(output !== undefined ? { output } : {}),
       ...(part.approvalId !== undefined ? { approvalId: part.approvalId } : {}),
       ...(part.error !== undefined ? { error: toAgentErrorView(part.error) } : {}),
-    });
+    };
   }
-  return AgentMessagePartSchema.parse({
+  return {
     id: part.id,
     type: part.type,
     text: part.text,
     ...(part.type === 'reasoning' && part.hasText !== undefined ? { hasText: part.hasText } : {}),
     state: part.state,
-  });
+  };
 }
 
 export function toAgentApprovalView(

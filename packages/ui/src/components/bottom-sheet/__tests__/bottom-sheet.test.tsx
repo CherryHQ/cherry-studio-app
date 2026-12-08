@@ -10,6 +10,7 @@ import {
   Text,
 } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { BottomSheet, BottomSheetBoundsProvider } from '..';
 import { OverlayNavigationProvider, useOverlayNavigation } from '../../portal/overlay-navigation';
@@ -75,7 +76,7 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: () => ({ backgroundColor: 'rgba(0, 0, 0, 0.4)' }),
+  useResolveClassNames: jest.fn(() => ({ backgroundColor: 'rgba(0, 0, 0, 0.4)' })),
 }));
 
 describe('BottomSheet', () => {
@@ -85,6 +86,7 @@ describe('BottomSheet', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    jest.mocked(useResolveClassNames).mockClear();
     frames = [];
     animationFrameSpy = jest
       .spyOn(global, 'requestAnimationFrame')
@@ -102,6 +104,27 @@ describe('BottomSheet', () => {
         return { remove: () => handlers.splice(handlers.indexOf(listener), 1) };
       });
   });
+
+  test.each(['default', 'overlay'] as const)(
+    'subscribes to the scrim only after the %s sheet first opens',
+    (presentation) => {
+      const sheet = (open: boolean) => (
+        <BottomSheet onClose={jest.fn()} open={open} presentation={presentation} size="medium">
+          <Text>Content</Text>
+        </BottomSheet>
+      );
+
+      act(() => {
+        renderer = create(sheet(false));
+      });
+      expect(renderer!.root.findAllByType(ModalBottomSheet)).toHaveLength(0);
+      expect(useResolveClassNames).not.toHaveBeenCalled();
+
+      act(() => renderer!.update(sheet(true)));
+      expect(renderer!.root.findAllByType(ModalBottomSheet)).toHaveLength(1);
+      expect(useResolveClassNames).toHaveBeenCalledWith('bg-scrim');
+    },
+  );
 
   afterEach(() => {
     act(() => renderer?.unmount());

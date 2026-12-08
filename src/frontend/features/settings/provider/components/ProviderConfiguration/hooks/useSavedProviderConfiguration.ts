@@ -14,6 +14,7 @@ import type { UpdateProviderInput } from '@/shared/data/api/schemas/providers';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
 import { sha256HexOfText } from '@/shared/utils/sha256';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import { useProviderApiServiceQueries } from '../../../apiService/hooks/useProviderApiServiceQueries';
 import {
@@ -180,7 +181,9 @@ export function useSavedProviderConfiguration(providerId: string) {
       Object.keys(current.endpointConfigs ?? {}).filter(
         (type) =>
           current.endpointConfigs?.[type as EndpointType]?.baseUrl?.trim() &&
-          !updates.endpointConfigs[type as EndpointType]?.baseUrl?.trim(),
+          !updates.endpointConfigs[type as EndpointType]?.baseUrl?.trim() &&
+          (type !== updates.defaultChatEndpoint ||
+            !isVertexProjectEndpoint(current.authType, type)),
       ),
     );
     const referencedCount = models.filter((model) =>

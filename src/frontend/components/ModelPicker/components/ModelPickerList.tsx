@@ -411,7 +411,7 @@ const ModelPickerRow = memo(function ModelPickerRow({
         density === 'compact' ? 'min-h-11 py-2' : 'min-h-14 py-2.5',
         contentInset === 'default' && 'px-5',
         isSelected && 'bg-secondary',
-        isDisabled && 'opacity-40',
+        isDisabled && !item.description && 'opacity-40',
       )}
       disabled={isDisabled}
       onPress={() => onPressRow(item.key)}
@@ -429,7 +429,7 @@ const ModelPickerRow = memo(function ModelPickerRow({
       <View className="min-w-0 flex-1 gap-0.5">
         <Text
           className={cn(
-            'text-foreground',
+            isDisabled && item.description ? 'text-muted-foreground' : 'text-foreground',
             density === 'compact' ? 'text-sm' : 'text-base',
             isSelected ? 'font-semibold' : 'font-medium',
           )}
@@ -439,7 +439,10 @@ const ModelPickerRow = memo(function ModelPickerRow({
           {item.name}
         </Text>
         {item.description ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+          <Text
+            className="text-xs text-muted-foreground"
+            numberOfLines={item.disabled ? undefined : 1}
+          >
             {item.description}
           </Text>
         ) : null}

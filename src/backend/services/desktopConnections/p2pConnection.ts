@@ -47,6 +47,7 @@ export async function preferP2p(
   try {
     deadline.throwIfAborted();
     const { RTCPeerConnection } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- defer native WebRTC load until P2P negotiation
       require('react-native-webrtc') as typeof import('react-native-webrtc');
     peer = new RTCPeerConnection({ iceServers: [{ urls: stun }] }) as unknown as P2pPeer;
     const negotiation = new P2pNegotiation(peer);

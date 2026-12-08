@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputPrimaryAction } from '../ChatInputPrimaryAction';
@@ -20,7 +21,7 @@ jest.mock('react-native-reanimated', () => {
     LayoutAnimationConfig: Fragment,
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => true,
-    useSharedValue: (value: unknown) => ({ get: () => value, set: jest.fn() }),
+    useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),
     withTiming: (value: unknown) => value,
   };
 });
@@ -46,21 +47,25 @@ jest.mock('@/frontend/components/Composer', () => ({
 
 function render(streaming = false) {
   let renderer!: ReactTestRenderer;
-  act(() => {
-    renderer = create(
+  function Probe() {
+    const level = useSharedValue(0);
+    return (
       <ChatInputPrimaryAction
         canDictate={mockCanDictate}
         dictation={{
           state: mockDictationState,
-          level: 0,
+          level,
           start: jest.fn(),
           stop: jest.fn(),
           cancel: jest.fn(),
         }}
         send={<Text testID="send">send</Text>}
         streaming={streaming}
-      />,
+      />
     );
+  }
+  act(() => {
+    renderer = create(<Probe />);
   });
   const shows = (testID: string) => renderer.root.findAll((node) => node.props.testID === testID);
   return {

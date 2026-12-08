@@ -1,10 +1,21 @@
+import { useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Image } from '../../image';
 import { imageCropPreviewTransform } from './image-crop-preview-transform';
 import type { ImageCropPreviewProps } from './image-crop-preview.types';
 
-export function ImageCropPreview({ matrix, onError, scale, source }: ImageCropPreviewProps) {
+export function ImageCropPreview({
+  matrix,
+  onError,
+  onReadyChange,
+  scale,
+  source,
+}: ImageCropPreviewProps) {
+  useEffect(() => {
+    onReadyChange?.(true);
+  }, [onReadyChange]);
+
   return (
     <View pointerEvents="none" style={styles.viewport}>
       <View

@@ -31,8 +31,8 @@ export type ImageGenerationLoaderProps = Omit<ViewProps, 'children'> &
 /**
  * Active generation shows a holo card: a pearl sheen with a white glare that
  * crosses it, revealing fine foil lines and sparkles. A UI-thread clock drives
- * one shader. Inactive/background states pause it; Reduce Motion keeps the
- * neutral canvas without the light.
+ * one shader. Inactive, background, and Reduce Motion states show the neutral
+ * preview surface.
  */
 export function ImageGenerationLoader({
   accessibilityLabel = 'Generating image',
@@ -62,24 +62,6 @@ export function ImageGenerationLoader({
   const isAnimating = active && isForeground && !reducedMotion;
   const previewHeight = height ?? size;
   const previewWidth = width ?? size;
-  const time = useLoaderClock(isAnimating);
-  const surfaceColorValue = useCSSVariable('--color-background');
-  const foilEffect = getImageGenerationLoaderEffect();
-  const surfaceColor = useMemo(
-    () => Skia.Color(surfaceColorValue ?? '#f5f5f5'),
-    [surfaceColorValue],
-  );
-
-  const uniforms = useDerivedValue(
-    () => ({
-      uResolution: [previewWidth, previewHeight],
-      uStatic: isAnimating ? 0 : 1,
-      uSurfaceColor: surfaceColor,
-      uTime: time.get(),
-    }),
-    [isAnimating, previewHeight, previewWidth, surfaceColor, time],
-  );
-
   return (
     <View
       {...props}
@@ -93,17 +75,40 @@ export function ImageGenerationLoader({
         pointerEvents="none"
         style={{ height: previewHeight, width: previewWidth }}
       >
-        <Canvas style={StyleSheet.absoluteFill}>
-          <Rect height={previewHeight} width={previewWidth} x={0} y={0}>
-            <Shader source={foilEffect} uniforms={uniforms} />
-          </Rect>
-        </Canvas>
+        {isAnimating ? <AnimatedImagePreview height={previewHeight} width={previewWidth} /> : null}
       </View>
     </View>
   );
 }
 
-function useLoaderClock(active: boolean) {
+function AnimatedImagePreview({ height, width }: { height: number; width: number }) {
+  const time = useLoaderClock();
+  const surfaceColorValue = useCSSVariable('--color-background');
+  const foilEffect = getImageGenerationLoaderEffect();
+  const surfaceColor = useMemo(
+    () => Skia.Color(surfaceColorValue ?? '#f5f5f5'),
+    [surfaceColorValue],
+  );
+  const uniforms = useDerivedValue(
+    () => ({
+      uResolution: [width, height],
+      uStatic: 0,
+      uSurfaceColor: surfaceColor,
+      uTime: time.get(),
+    }),
+    [height, width, surfaceColor, time],
+  );
+
+  return (
+    <Canvas style={StyleSheet.absoluteFill}>
+      <Rect height={height} width={width} x={0} y={0}>
+        <Shader source={foilEffect} uniforms={uniforms} />
+      </Rect>
+    </Canvas>
+  );
+}
+
+function useLoaderClock() {
   const time = useSharedValue(0);
   const frame = useFrameCallback((frameInfo) => {
     'worklet';
@@ -112,11 +117,9 @@ function useLoaderClock(active: boolean) {
   }, false);
 
   useEffect(() => {
-    frame.setActive(active);
-    if (!active) time.set(0);
-
+    frame.setActive(true);
     return () => frame.setActive(false);
-  }, [active, frame, time]);
+  }, [frame]);
 
   return time;
 }

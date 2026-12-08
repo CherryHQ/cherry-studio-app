@@ -48,6 +48,7 @@ import {
 } from './AgentSessionChatClient';
 import { ChatComposers, type ComposerSeed, type PendingChatSend } from './ChatComposers';
 import { localImageResult } from './localImageResult';
+import { resetAgentMessageHistoryHead } from './useAgentMessageHistoryWindow';
 
 type AgentChatSendInput = AgentSubmitMessageInput & {
   agentId?: string;
@@ -158,6 +159,7 @@ export function ChatProvider({ children }: PropsWithChildren) {
     () =>
       new AgentSessionChatClient(agent, {
         onSessionChanged,
+        onBranchSelected: (sessionId) => resetAgentMessageHistoryHead(queryClient, sessionId),
         onTranscriptChanged: (sessionId) => {
           void queryClient.invalidateQueries({
             queryKey: queryKeys.agentSessions.messages(sessionId),

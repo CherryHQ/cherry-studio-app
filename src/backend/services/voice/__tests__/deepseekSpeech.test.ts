@@ -58,6 +58,33 @@ afterEach(() => {
   jest.restoreAllMocks();
 });
 
+test('auditions the requested DeepSeek voice and uses the saved voice for later reading', async () => {
+  const savedVoice = jest.fn(async () => 'stella');
+  const engine = createDeepseekSpeech(savedVoice);
+  const request = {
+    text: 'Hello.',
+    language: 'en-US',
+    signal: new AbortController().signal,
+  } as const;
+  const [previewStarted, readingStarted] = playbackGates(2);
+  mockRequest.mockResolvedValue(wav());
+
+  const preview = engine.speak({ ...request, voiceId: 'tide' });
+  await previewStarted.promise;
+  updatePlayback({ didJustFinish: true });
+  await preview;
+  expect(savedVoice).not.toHaveBeenCalled();
+
+  const reading = engine.speak(request);
+  await readingStarted.promise;
+  updatePlayback({ didJustFinish: true });
+  await reading;
+  expect(mockRequest.mock.calls.map(([options]) => options.body.voice_id)).toEqual([
+    'tide',
+    'stella',
+  ]);
+});
+
 test.each([
   { platform: 'ios', expected: ['remove listener', 'release', 'abort returned'] },
   { platform: 'android', expected: ['pause', 'abort returned', 'remove listener', 'release'] },

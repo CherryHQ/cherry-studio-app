@@ -76,6 +76,20 @@ it('keeps secrets out of SQLite and reuses the application and grant after resta
   expect(await method().getGrant(grant.id)).toEqual(grant);
 });
 
+it.each(['{', 'null'])(
+  'rejects an unreadable grant without changing its saved state (%s)',
+  async (raw) => {
+    await storage.connect(input);
+    const key = [...secrets.keys()][0]!;
+    secrets.set(key, raw);
+    const rows = sqlCredentials();
+
+    await expect(method().getGrant()).rejects.toMatchObject({ reason: 'storage' });
+    expect(secrets.get(key)).toBe(raw);
+    expect(sqlCredentials()).toEqual(rows);
+  },
+);
+
 it('cannot reuse another profile’s secret even when its grant reference is copied', async () => {
   await storage.connect(input);
   const original = (await method().getGrant())!;

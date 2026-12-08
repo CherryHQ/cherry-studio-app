@@ -7,7 +7,7 @@ import { ActionMenu } from '../action-menu.ios';
 type NativeMenuProps = {
   children?: ReactNode;
   items: unknown[];
-  onAction: (id: string) => void;
+  onAction: { f: (id: string) => void };
   trigger: string;
 };
 
@@ -16,7 +16,7 @@ jest.mock('react-native-nitro-modules', () => {
   const { View: NativeView } = jest.requireActual('react-native');
 
   return {
-    callback: (value: unknown) => value,
+    callback: (f: unknown) => ({ f }),
     getHostComponent:
       () =>
       ({ children, ...props }: NativeMenuProps) =>
@@ -80,9 +80,32 @@ describe('ActionMenu', () => {
       },
     ]);
 
-    act(() => menu.props.onAction('delete'));
+    act(() => menu.props.onAction.f('delete'));
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onEdit).not.toHaveBeenCalled();
+  });
+
+  it('keeps the native action callback stable while dispatching the latest item handler', () => {
+    const initialPress = jest.fn();
+    const latestPress = jest.fn();
+    const renderMenu = (onPress: () => void) => (
+      <ActionMenu items={[{ id: 'edit', label: 'Edit', onPress }]}>
+        <Text>Open</Text>
+      </ActionMenu>
+    );
+
+    act(() => {
+      renderer = create(renderMenu(initialPress));
+    });
+    const menu = renderer!.root.findByProps({ mockComponent: 'native-menu' });
+    const onAction = menu.props.onAction;
+
+    act(() => renderer!.update(renderMenu(latestPress)));
+    expect(menu.props.onAction).toBe(onAction);
+
+    act(() => onAction.f('edit'));
+    expect(latestPress).toHaveBeenCalledTimes(1);
+    expect(initialPress).not.toHaveBeenCalled();
   });
 
   it('preserves section groups and dispatches actions by id rather than group', () => {
@@ -113,7 +136,7 @@ describe('ActionMenu', () => {
       { group: 'manage', id: 'delete' },
     ]);
 
-    act(() => menu.props.onAction('share'));
+    act(() => menu.props.onAction.f('share'));
     expect(onShare).toHaveBeenCalledTimes(1);
     expect(onCopy).not.toHaveBeenCalled();
     expect(onDelete).not.toHaveBeenCalled();
@@ -134,7 +157,7 @@ describe('ActionMenu', () => {
     expect(menu.props.items[0].checked).toBe('none');
     expect(menu.props.items[0].icon).toBe('none');
 
-    act(() => menu.props.onAction('missing'));
+    act(() => menu.props.onAction.f('missing'));
     expect(onPress).not.toHaveBeenCalled();
   });
 
@@ -181,7 +204,7 @@ describe('ActionMenu', () => {
       renderer = create(renderMenu(false));
     });
     act(() =>
-      renderer!.root.findByProps({ mockComponent: 'native-menu' }).props.onAction('translate'),
+      renderer!.root.findByProps({ mockComponent: 'native-menu' }).props.onAction.f('translate'),
     );
     expect(onPress).toHaveBeenCalledTimes(1);
 
@@ -192,7 +215,7 @@ describe('ActionMenu', () => {
 
     act(() => renderer!.update(renderMenu(false)));
     act(() =>
-      renderer!.root.findByProps({ mockComponent: 'native-menu' }).props.onAction('translate'),
+      renderer!.root.findByProps({ mockComponent: 'native-menu' }).props.onAction.f('translate'),
     );
     expect(onPress).toHaveBeenCalledTimes(2);
   });

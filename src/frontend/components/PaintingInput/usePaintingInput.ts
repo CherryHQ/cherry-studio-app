@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 
 import {
   useComposerActions,
-  useComposerState,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerIsSubmitting,
   type ComposerSendPayload,
 } from '@/frontend/components/Composer';
 import {
@@ -13,6 +15,7 @@ import {
 import { useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { useBackendModule } from '@/frontend/data';
 import { FileAttachmentError, type FileAttachmentFact } from '@/shared/contracts/fileAttachment';
+import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model } from '@/shared/data/types/model';
 import {
   type ImageParamDraft,
@@ -28,6 +31,8 @@ import {
 
 import type { PaintingInputSubmission, PaintingPromptPreparation } from './PaintingInput';
 import { usePaintingInputSession } from './PaintingInputProvider';
+
+const selectHasNonEmptyDraft = (draft: string) => draft.trim().length > 0;
 
 export function usePaintingInput({
   model,
@@ -46,8 +51,10 @@ export function usePaintingInput({
   attachmentsEnabled?: boolean;
 }) {
   const file = useBackendModule('file');
-  const { attachments, draft, isSubmitting } = useComposerState();
-  const { removeAttachment } = useComposerActions();
+  const attachments = useComposerAttachments();
+  const isSubmitting = useComposerIsSubmitting();
+  const hasNonEmptyDraft = useComposerDraftSelector(selectHasNonEmptyDraft);
+  const { removeAttachment, replaceAttachment: replaceComposerAttachment } = useComposerActions();
   const session = usePaintingInputSession();
   const { reference } = session;
   const strategy = createPaintingGenerationStrategy(model);
@@ -112,10 +119,11 @@ export function usePaintingInput({
   // represents an operation; ComposerSurface will restore the draft and report
   // the typed issue if the strategy rejects it.
   const hasSendIntent =
-    draft.trim().length > 0 ||
+    hasNonEmptyDraft ||
     submittedAttachments.length > 0 ||
     !strategy.requiresPrompt(submittedAttachments.length);
-  const canSend = hasSendIntent && !isCheckingReference && !isReferenceUnavailable && !isSubmitting;
+  const canSend = hasSendIntent && !isCheckingReference && !isSubmitting;
+  const isParamDraftValid = isImageParamDraftValid(paramValues, resolvedMode);
 
   return {
     strategy,
@@ -124,19 +132,43 @@ export function usePaintingInput({
     attachments: submittedAttachments,
     paramValues,
     resolvedMode,
+    isParamDraftValid,
     isSubmitting,
     canSend,
-    setParamValue: (key: string, value: unknown) => {
-      if (model)
+    resetParams: () => {
+      if (model && resolvedMode) {
         session.setParameterDraft(parameterKey, {
           modelId: model.id,
-          values: updateImageParamDraft(paramValues, key, value, resolvedMode),
+          values: reconcileImageParamDraft({}, resolvedMode),
         });
+      }
+    },
+    setParamValue: (key: string, value: unknown) => {
+      if (model)
+        session.updateParameterDraft(parameterKey, model.id, paramValues, (current) =>
+          updateImageParamDraft(current, key, value, resolvedMode),
+        );
     },
     removeAttachment: (id: string) => {
       const attachment = submittedAttachments.find((item) => item.id === id);
       if (attachment?.fileEntryId === selection?.image.fileEntryId) reference.clear();
       removeAttachment(id);
+    },
+    replaceAttachment: (
+      attachmentId: string,
+      sourceId: FileEntryId,
+      replacement: ComposerAttachmentReady,
+    ) => {
+      if (referenceAttachment && attachmentId === referenceAttachment.id) {
+        reference.select({
+          fileEntryId: replacement.fileEntryId,
+          mediaType: replacement.mediaType,
+          name: replacement.name,
+          size: replacement.size,
+        });
+        return true;
+      }
+      return replaceComposerAttachment(attachmentId, sourceId, replacement);
     },
     async send({ attachments: manualAttachments, text }: ComposerSendPayload) {
       try {

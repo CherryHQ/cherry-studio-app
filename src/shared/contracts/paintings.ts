@@ -2,17 +2,30 @@ import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-re
 
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
-import type { Painting } from '@/shared/data/types/painting';
+import type {
+  CreationAnnotationSnapshot,
+  CreationKind,
+  CreationMediaSlots,
+  Painting,
+} from '@/shared/data/types/painting';
 
 import type { ResolvedFile } from './file';
 
 export type PaintingGenerationInput = {
+  /** Snapshot of unsent positional annotations captured when the attempt was submitted. */
+  annotations?: CreationAnnotationSnapshot;
   /** The board to grow; omitted for the first generation of a new board. */
   boardId?: string;
   /** Human-written request when the model prompt was expanded from it. */
   brief?: string;
   fileEntryIds: readonly FileEntryId[];
-  mode: ImageGenerationMode;
+  kind?: CreationKind;
+  /**
+   * Pass `mode` so an explicit mismatch fails with `mode-changed`. Omit it only
+   * when retrying a migrated receipt with a persisted `null` mode so admission
+   * resolves and persists the active route.
+   */
+  mode?: ImageGenerationMode;
   modelId: UniqueModelId;
   /** Display-name snapshot used by background presentation while the job runs. */
   modelName: string;
@@ -24,6 +37,7 @@ export type PaintingGenerationInput = {
   paintingId?: string;
   paramValues: ParamValues;
   prompt: string;
+  slots?: CreationMediaSlots;
 };
 
 export type PaintingGenerationOutput = {

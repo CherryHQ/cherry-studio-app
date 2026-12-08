@@ -32,7 +32,12 @@ export default function DrawingsStackLayout() {
         {/* The stage draws its own backdrop and grows out of the tapped card. */}
         <Stack.Screen
           name="templates"
-          options={{ animation: 'none', headerShown: false, presentation: 'transparentModal' }}
+          options={{
+            animation: 'none',
+            contentStyle: { backgroundColor: 'transparent' },
+            headerShown: false,
+            presentation: 'transparentModal',
+          }}
         />
       </Stack>
     </NavRouteHeaderScope>

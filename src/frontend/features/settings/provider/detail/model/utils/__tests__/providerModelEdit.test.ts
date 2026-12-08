@@ -18,7 +18,9 @@ const model = {
 
 describe('model editing', () => {
   it('only patches changed fields and preserves catalog limits and model identity', () => {
-    const initial = createModelEditDraft(model);
+    const notes = 'Use for writing\nAccepts long prompts';
+    const initial = createModelEditDraft({ ...model, notes });
+    expect(initial.notes).toBe(notes);
     expect(buildModelEditPatch(initial, { ...initial, name: ' My model ' })).toEqual({
       name: 'My model',
     });

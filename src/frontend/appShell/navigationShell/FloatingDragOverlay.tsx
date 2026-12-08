@@ -14,26 +14,40 @@ import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getNavTitleKey, resolveDockDragPreview } from './dockTabs';
 import { NavIcon } from './NavIcon';
-import { useNavigationShellLayout, useNavigationShellInteraction } from './state';
+import {
+  type NavDragPosition,
+  type NavDragState,
+  useNavigationShellInteraction,
+  useNavigationShellLayout,
+} from './state';
 
 const PILL_WIDTH = 156;
 
 /** Floating glass pill that tracks above the finger and hands off smoothly when entering the dock. */
 export function FloatingDragOverlay() {
+  const { dragPosition, dragState } = useNavigationShellInteraction();
+  if (!dragState) return null;
+  return <FloatingDragOverlayContent dragPosition={dragPosition} dragState={dragState} />;
+}
+
+function FloatingDragOverlayContent({
+  dragPosition,
+  dragState,
+}: {
+  dragPosition: NavDragPosition;
+  dragState: NavDragState;
+}) {
   const { t } = useTranslation();
   const { width: windowWidth } = useWindowDimensions();
   const { pinnedTabs } = useNavigationShellLayout();
-  const { dragPosition, dragState } = useNavigationShellInteraction();
   const foregroundColor = useThemeColor('foreground');
 
   const preview = useMemo(
-    () => (dragState ? resolveDockDragPreview(pinnedTabs, dragState) : null),
+    () => resolveDockDragPreview(pinnedTabs, dragState),
     [dragState, pinnedTabs],
   );
 
-  const shouldHideForDockPreview = Boolean(
-    dragState?.overDock && preview?.canDrop && !dragState.draggingOut,
-  );
+  const shouldHideForDockPreview = dragState.overDock && preview.canDrop && !dragState.draggingOut;
   const maxLeft = Math.max(12, windowWidth - PILL_WIDTH - 12);
 
   const pillOpacity = useSharedValue(1);
@@ -56,10 +70,6 @@ export function FloatingDragOverlay() {
       transform: [{ translateX: left }, { translateY: top }, { scale: pillScale.get() }],
     };
   });
-
-  if (!dragState) {
-    return null;
-  }
 
   const label = t(getNavTitleKey(dragState.id));
 

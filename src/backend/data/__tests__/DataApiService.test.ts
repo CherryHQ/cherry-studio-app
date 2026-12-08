@@ -150,6 +150,7 @@ describe('DataApiService', () => {
     const models = { update: jest.fn(), reorder: jest.fn(), reorderBatch: jest.fn() };
     const handlers = createModelHandlers(models as unknown as ModelService, {
       filter: async (items) => [...items],
+      forPainting: async (items) => [...items],
     });
     const service = createService(handlers);
 

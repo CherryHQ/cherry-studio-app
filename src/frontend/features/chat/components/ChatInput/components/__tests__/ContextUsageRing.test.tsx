@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { createAiFailure } from '@/shared/utils/createAiFailure';
 
 import { deriveContextUsage, resolveContextInputBudget } from '../../utils/contextUsage';
 import { ContextUsageRing } from '../ContextUsageRing';
@@ -187,6 +188,32 @@ describe('ContextUsageRing', () => {
         throw new AgentProtocolError({ code: 'SESSION_BUSY', message: 'busy', retryable: false });
       },
       { label: 'chat.compaction.unavailable' },
+    ],
+    [
+      'quota error',
+      async () => {
+        throw new AgentProtocolError({
+          code: 'EXECUTION_FAILED',
+          ...createAiFailure({
+            code: 'new_api_error',
+            message: 'Insufficient quota',
+            retryable: true,
+            origin: 'provider',
+            context: { statusCode: 403 },
+          }),
+        });
+      },
+      { label: 'chat.errorPart.reason.quota', variant: 'danger' },
+    ],
+    [
+      'unknown protocol error',
+      async () => {
+        throw new AgentProtocolError({
+          code: 'EXECUTION_FAILED',
+          ...createAiFailure({ code: 'model_error', message: 'Failed', retryable: true }),
+        });
+      },
+      { label: 'chat.compaction.failed', variant: 'danger' },
     ],
     [
       'unexpected error',

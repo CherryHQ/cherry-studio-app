@@ -1,16 +1,19 @@
 import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { LinearGradient } from 'expo-linear-gradient';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
-import { RouteHeader } from '@/frontend/appShell/header';
+import { mainHeaderRowHeight, RouteHeader } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { FileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { orderedSelection, toggleSelection } from '@/frontend/components/Selection';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export function PaintingImageSelection({
   fileIds,
@@ -24,13 +27,20 @@ export function PaintingImageSelection({
   onShare(ids: readonly string[]): void;
 }) {
   const { t } = useTranslation();
-  const { bottom, left, right } = useSafeAreaInsets();
+  const { bottom, left, right, top } = useSafeAreaInsets();
+  const background = useThemeColor('background');
+  const { backgroundColor: clearBackground } = useResolveClassNames('bg-background/0');
   const [ids] = useState(() => [...new Set(fileIds)]);
   const [selected, setSelected] = useState<ReadonlySet<string>>(
     () => new Set(initialId && ids.includes(initialId) ? [initialId] : []),
   );
+  const [footerHeight, setFooterHeight] = useState(0);
   const { width, onLayout } = useLayoutWidth();
-  const topInset = resolveHeaderContentInset(useHeaderHeight());
+  const fallbackHeaderHeight = top + mainHeaderRowHeight;
+  const topInset = Math.max(
+    resolveHeaderContentInset(useHeaderHeight(), fallbackHeaderHeight),
+    fallbackHeaderHeight,
+  );
   const size = Math.max(1, (width - 44) / 2);
   const toggle = useCallback(
     (id: string) => setSelected((current) => toggleSelection(current, id)),
@@ -53,10 +63,11 @@ export function PaintingImageSelection({
           initialNumToRender={8}
           maxToRenderPerBatch={8}
           windowSize={5}
+          contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{
             paddingTop: topInset + 12,
             paddingHorizontal: 16,
-            paddingBottom: 112,
+            paddingBottom: Math.max(footerHeight + 16, 112),
           }}
           columnWrapperStyle={{ gap: 12 }}
           renderItem={({ item, index }) => (
@@ -71,30 +82,43 @@ export function PaintingImageSelection({
         />
       </View>
       <View
-        className="absolute right-0 bottom-0 left-0 flex-row items-center gap-3 border-border-subtle border-t bg-background pt-3"
+        className="absolute right-0 bottom-0 left-0 pt-7"
+        onLayout={({ nativeEvent }) => setFooterHeight(nativeEvent.layout.height)}
         style={{
           paddingLeft: left + 16,
           paddingRight: right + 16,
           paddingBottom: Math.max(bottom, 12),
         }}
       >
-        <Button
-          onPress={() => setSelected(selected.size === ids.length ? new Set() : new Set(ids))}
-          variant="ghost"
-        >
-          {t(
-            selected.size === ids.length
-              ? 'common.selection.deselectAll'
-              : 'common.selection.selectAll',
-          )}
-        </Button>
-        <View className="flex-1">
+        <LinearGradient
+          colors={[clearBackground ?? 'transparent', background, background]}
+          locations={[0, 0.38, 1]}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+        <View className="flex-row items-center gap-3">
           <Button
-            disabled={!selected.size}
-            onPress={() => onShare(orderedSelection(selected, ids))}
+            onPress={() => setSelected(selected.size === ids.length ? new Set() : new Set(ids))}
+            shape="pill"
+            size="footer"
+            variant="tonal"
           >
-            {t('common.share')}
+            {t(
+              selected.size === ids.length
+                ? 'common.selection.deselectAll'
+                : 'common.selection.selectAll',
+            )}
           </Button>
+          <View className="flex-1">
+            <Button
+              disabled={!selected.size}
+              onPress={() => onShare(orderedSelection(selected, ids))}
+              shape="pill"
+              size="footer"
+            >
+              {t('common.share')}
+            </Button>
+          </View>
         </View>
       </View>
     </View>

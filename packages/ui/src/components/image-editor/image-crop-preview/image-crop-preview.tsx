@@ -1,4 +1,5 @@
 import { Canvas, Group, Image as SkiaImage, useImage } from '@shopify/react-native-skia';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { Image } from '../../image';
@@ -13,8 +14,18 @@ function isIdentityMatrix(matrix: readonly number[]) {
   );
 }
 
-function SkiaImageCropPreview({ matrix, onError, scale, source }: ImageCropPreviewProps) {
+function SkiaImageCropPreview({
+  matrix,
+  onError,
+  onReady,
+  scale,
+  source,
+}: ImageCropPreviewProps & { onReady: (uri: string) => void }) {
   const image = useImage(source.uri, onError);
+  const isReady = Boolean(image);
+  useEffect(() => {
+    if (isReady) onReady(source.uri);
+  }, [isReady, onReady, source.uri]);
 
   return (
     <Canvas accessible={false} style={StyleSheet.absoluteFill}>
@@ -35,19 +46,38 @@ function SkiaImageCropPreview({ matrix, onError, scale, source }: ImageCropPrevi
 }
 
 export function ImageCropPreview(props: ImageCropPreviewProps) {
-  if (isIdentityMatrix(props.matrix)) {
-    return (
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+  const { matrix, onError, onReadyChange, source } = props;
+  const [skia, setSkia] = useState<{ uri: string; isReady: boolean } | null>(null);
+  const identity = isIdentityMatrix(matrix);
+  const skiaUri = skia?.uri ?? null;
+  const nextSkiaUri = skiaUri === source.uri || !identity ? source.uri : null;
+  if (skiaUri !== nextSkiaUri) {
+    setSkia(nextSkiaUri === null ? null : { uri: nextSkiaUri, isReady: false });
+  }
+  const isSkiaReady = skia?.uri === source.uri && skia.isReady;
+  const isPreviewReady = identity || isSkiaReady;
+  useEffect(() => {
+    onReadyChange?.(isPreviewReady);
+  }, [isPreviewReady, onReadyChange]);
+  const markSkiaReady = useCallback((uri: string) => {
+    setSkia((current) => (current?.uri === uri ? { uri, isReady: true } : current));
+  }, []);
+
+  return (
+    <View pointerEvents="none" style={StyleSheet.absoluteFill}>
+      {/* Only show the unrotated fallback when the active frame also has an identity transform. */}
+      {identity && !isSkiaReady ? (
         <Image
           accessible={false}
           contentFit="fill"
-          onError={props.onError}
-          source={{ uri: props.source.uri }}
+          onError={onError}
+          source={{ uri: source.uri }}
           style={StyleSheet.absoluteFill}
         />
-      </View>
-    );
-  }
-
-  return <SkiaImageCropPreview {...props} />;
+      ) : null}
+      {skiaUri === source.uri ? (
+        <SkiaImageCropPreview key={source.uri} {...props} onReady={markSkiaReady} />
+      ) : null}
+    </View>
+  );
 }

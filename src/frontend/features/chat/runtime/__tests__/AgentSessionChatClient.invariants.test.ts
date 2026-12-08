@@ -1,3 +1,5 @@
+import * as fc from 'fast-check';
+
 import type {
   AgentApprovalView,
   AgentEvent,
@@ -6,24 +8,9 @@ import type {
   AgentSessionSnapshot,
   AgentTurnView,
 } from '@/shared/contracts/agent';
+import { fastCheckParams } from '@/shared/utils/__tests__/_fastCheck';
 
 import { AgentSessionChatClient, isAgentSessionBusy } from '../AgentSessionChatClient';
-
-/** Deterministic Mulberry32 PRNG so failures reproduce with the exact seed in CI. */
-function createPrng(seed: number) {
-  let state = seed >>> 0;
-  return {
-    next(): number {
-      state = (state + 0x6d2b79f5) >>> 0;
-      let t = Math.imul(state ^ (state >>> 15), 1 | state);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    },
-    int(maxExclusive: number): number {
-      return Math.floor(this.next() * maxExclusive);
-    },
-  };
-}
 
 function createEmptySnapshot(sessionId = 'session-1'): AgentSessionSnapshot {
   return {
@@ -127,6 +114,30 @@ const TERMINAL_TURN_STATUSES: readonly AgentTurnView['status'][] = [
   'interrupted',
 ];
 
+const action = fc.oneof(
+  { weight: 4, arbitrary: fc.record({ kind: fc.constant('message') }) },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constant('advance'), ms: fc.integer({ min: 50, max: 449 }) }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constant('request'), index: fc.integer({ min: 0, max: 2 }) }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({ kind: fc.constant('resolve'), index: fc.integer({ min: 0, max: 2 }) }),
+  },
+  {
+    weight: 1,
+    arbitrary: fc.record({
+      kind: fc.constant('finalize'),
+      status: fc.constantFrom(...TERMINAL_TURN_STATUSES),
+    }),
+  },
+  { weight: 1, arbitrary: fc.record({ kind: fc.constant('delete') }) },
+);
+
 describe('AgentSessionChatClient state-machine invariants', () => {
   beforeEach(() => {
     jest.useFakeTimers();
@@ -136,138 +147,144 @@ describe('AgentSessionChatClient state-machine invariants', () => {
     jest.useRealTimers();
   });
 
-  it('preserves invariants I1-I5 across 60 seeded randomized event sequences', async () => {
-    for (let seed = 1; seed <= 60; seed += 1) {
-      const rng = createPrng(seed * 9973);
-      let listener!: (event: AgentEvent) => void;
-      const protocol = createMockProtocol((_sessionId, nextListener) => {
-        listener = nextListener;
-      });
-      const client = new AgentSessionChatClient(protocol);
-      client.subscribe('session-1', () => {});
-
-      await client.observe('session-1');
-
-      const turnId = `turn-${seed}`;
-      const messageId = `assistant-${seed}`;
-      const partId = `${messageId}-text`;
-
-      // Reference model for lossless text tracking and approval uniqueness.
-      let expectedText = '';
-      let isCreated = false;
-      let isFinalized = false;
-      let isDeleted = false;
-      let isRuntimeFailed = false;
-      const expectedApprovals = new Set<string>();
-
-      const steps = 35;
-      for (let step = 0; step < steps; step += 1) {
-        if (isRuntimeFailed) break;
-        const action = rng.int(10);
-
-        if (!isCreated && action < 4) {
-          isCreated = true;
-          listener({ type: 'turn.updated', turn: createTurn(turnId, messageId, 'running') });
-          listener({
-            type: 'message.created',
-            message: createAssistantMessage(messageId, turnId, 'streaming', ''),
+  it('preserves invariants I1-I5 across generated event sequences', async () => {
+    await fc.assert(
+      fc.asyncProperty(
+        fc.array(action, { maxLength: 35, size: 'max' }),
+        fc.boolean(),
+        async (actions, failRuntime) => {
+          let listener!: (event: AgentEvent) => void;
+          const protocol = createMockProtocol((_sessionId, nextListener) => {
+            listener = nextListener;
           });
-        } else if (isCreated && !isFinalized && !isDeleted && action < 4) {
-          const chunk = `c${step}_`;
-          expectedText += chunk;
-          listener({
-            type: 'message.delta',
-            messageId,
-            delta: { op: 'text.append', partId, text: chunk },
-          });
-        } else if (action === 4) {
-          jest.advanceTimersByTime(rng.int(400) + 50);
-        } else if (isCreated && !isDeleted && action === 5) {
-          const approvalId = `approval-${rng.int(3)}`;
-          // Still emit late approval.requested after finalization to verify I2 rejects zombie gates.
-          if (!isFinalized) {
-            expectedApprovals.add(approvalId);
+          const client = new AgentSessionChatClient(protocol);
+          client.subscribe('session-1', () => {});
+
+          await client.observe('session-1');
+
+          const turnId = 'turn-1';
+          const messageId = 'assistant-1';
+          const partId = `${messageId}-text`;
+
+          // Reference model for lossless text tracking and approval uniqueness.
+          let expectedText = '';
+          let isCreated = false;
+          let isFinalized = false;
+          let isDeleted = false;
+          let isRuntimeFailed = false;
+          const expectedApprovals = new Set<string>();
+
+          const sequence = failRuntime ? [...actions, { kind: 'runtimeFailed' } as const] : actions;
+          try {
+            for (const [step, action] of sequence.entries()) {
+              if (!isCreated && action.kind === 'message') {
+                isCreated = true;
+                listener({ type: 'turn.updated', turn: createTurn(turnId, messageId, 'running') });
+                listener({
+                  type: 'message.created',
+                  message: createAssistantMessage(messageId, turnId, 'streaming', ''),
+                });
+              } else if (isCreated && !isFinalized && !isDeleted && action.kind === 'message') {
+                const chunk = `c${step}_`;
+                expectedText += chunk;
+                listener({
+                  type: 'message.delta',
+                  messageId,
+                  delta: { op: 'text.append', partId, text: chunk },
+                });
+              } else if (action.kind === 'advance') {
+                jest.advanceTimersByTime(action.ms);
+              } else if (isCreated && !isDeleted && action.kind === 'request') {
+                const approvalId = `approval-${action.index}`;
+                // Still emit late approval.requested after finalization to verify I2 rejects zombie gates.
+                if (!isFinalized) {
+                  expectedApprovals.add(approvalId);
+                }
+                listener({
+                  type: 'approval.requested',
+                  approval: createApproval(approvalId, turnId),
+                });
+              } else if (expectedApprovals.size > 0 && action.kind === 'resolve') {
+                const approvalId = [...expectedApprovals][action.index % expectedApprovals.size];
+                expectedApprovals.delete(approvalId);
+                listener({
+                  type: 'approval.resolved',
+                  approval: { ...createApproval(approvalId, turnId), status: 'approved' },
+                });
+              } else if (isCreated && !isFinalized && !isDeleted && action.kind === 'finalize') {
+                isFinalized = true;
+                listener({
+                  type: 'message.finalized',
+                  message: createAssistantMessage(messageId, turnId, 'success', expectedText),
+                });
+                listener({
+                  type: 'turn.updated',
+                  turn: createTurn(turnId, messageId, action.status),
+                });
+                expectedApprovals.clear();
+              } else if (isCreated && isFinalized && !isDeleted && action.kind === 'delete') {
+                isDeleted = true;
+                listener({
+                  type: 'turn.deleted',
+                  turnId,
+                  messageIds: [messageId],
+                });
+                expectedApprovals.clear();
+              } else if (action.kind === 'runtimeFailed') {
+                isRuntimeFailed = true;
+                listener({ type: 'runtime.failed' });
+                expectedApprovals.clear();
+              }
+
+              const state = client.getState('session-1');
+
+              // I3: pendingApprovals never has duplicate IDs and matches the reference set.
+              const approvalIds = state.pendingApprovals.map((a) => a.id);
+              expect(new Set(approvalIds).size).toBe(approvalIds.length);
+              if (!isRuntimeFailed && !isDeleted) {
+                expect(new Set(approvalIds)).toEqual(expectedApprovals);
+              }
+
+              // I2: terminal turns always clear pending approvals and pending questions.
+              if (state.activeTurn && TERMINAL_TURN_STATUSES.includes(state.activeTurn.status)) {
+                expect(state.pendingApprovals).toEqual([]);
+                expect(state.pendingQuestion).toBeNull();
+                expect(isAgentSessionBusy(state)).toBe(false);
+              }
+
+              // I4: deleted turns remove their messages and clear activeTurn.
+              if (isDeleted) {
+                expect(state.liveMessages.some((m) => m.id === messageId)).toBe(false);
+                expect(state.activeTurn).toBeNull();
+                expect(state.pendingApprovals).toEqual([]);
+                expect(state.pendingQuestion).toBeNull();
+              }
+
+              // I5: runtime.failed moves status to error and clears contextUsages.
+              if (isRuntimeFailed) {
+                expect(state.status).toBe('error');
+                expect(state.contextUsages).toEqual([]);
+              }
+            }
+
+            // Flush all pending timers and verify I1 (lossless text) for non-deleted messages.
+            jest.runAllTimers();
+            const settledState = client.getState('session-1');
+            if (isCreated && !isDeleted && !isRuntimeFailed) {
+              const msg = settledState.liveMessages.find((m) => m.id === messageId);
+              expect(msg).toBeDefined();
+              const textPart = msg?.parts.find((p) => p.type === 'text');
+              expect(textPart && textPart.type === 'text' ? textPart.text : undefined).toBe(
+                expectedText,
+              );
+            }
+          } finally {
+            client.dispose();
           }
-          listener({
-            type: 'approval.requested',
-            approval: createApproval(approvalId, turnId),
-          });
-        } else if (expectedApprovals.size > 0 && action === 6) {
-          const approvalId = [...expectedApprovals][rng.int(expectedApprovals.size)];
-          expectedApprovals.delete(approvalId);
-          listener({
-            type: 'approval.resolved',
-            approval: { ...createApproval(approvalId, turnId), status: 'approved' },
-          });
-        } else if (isCreated && !isFinalized && !isDeleted && action === 7) {
-          isFinalized = true;
-          const terminalStatus = TERMINAL_TURN_STATUSES[rng.int(TERMINAL_TURN_STATUSES.length)];
-          listener({
-            type: 'message.finalized',
-            message: createAssistantMessage(messageId, turnId, 'success', expectedText),
-          });
-          listener({
-            type: 'turn.updated',
-            turn: createTurn(turnId, messageId, terminalStatus),
-          });
-          expectedApprovals.clear();
-        } else if (isCreated && isFinalized && !isDeleted && action === 8) {
-          isDeleted = true;
-          listener({
-            type: 'turn.deleted',
-            turnId,
-            messageIds: [messageId],
-          });
-          expectedApprovals.clear();
-        } else if (action === 9 && step > 25) {
-          isRuntimeFailed = true;
-          listener({ type: 'runtime.failed' });
-          expectedApprovals.clear();
-        }
-
-        const state = client.getState('session-1');
-
-        // I3: pendingApprovals never has duplicate IDs and matches the reference set.
-        const approvalIds = state.pendingApprovals.map((a) => a.id);
-        expect(new Set(approvalIds).size).toBe(approvalIds.length);
-        if (!isRuntimeFailed && !isDeleted) {
-          expect(new Set(approvalIds)).toEqual(expectedApprovals);
-        }
-
-        // I2: terminal turns always clear pending approvals and pending questions.
-        if (state.activeTurn && TERMINAL_TURN_STATUSES.includes(state.activeTurn.status)) {
-          expect(state.pendingApprovals).toEqual([]);
-          expect(state.pendingQuestion).toBeNull();
-          expect(isAgentSessionBusy(state)).toBe(false);
-        }
-
-        // I4: deleted turns remove their messages and clear activeTurn.
-        if (isDeleted) {
-          expect(state.liveMessages.some((m) => m.id === messageId)).toBe(false);
-          expect(state.activeTurn).toBeNull();
-          expect(state.pendingApprovals).toEqual([]);
-          expect(state.pendingQuestion).toBeNull();
-        }
-
-        // I5: runtime.failed moves status to error and clears contextUsages.
-        if (isRuntimeFailed) {
-          expect(state.status).toBe('error');
-          expect(state.contextUsages).toEqual([]);
-        }
-      }
-
-      // Flush all pending timers and verify I1 (lossless text) for non-deleted messages.
-      jest.runAllTimers();
-      const settledState = client.getState('session-1');
-      if (isCreated && !isDeleted && !isRuntimeFailed) {
-        const msg = settledState.liveMessages.find((m) => m.id === messageId);
-        expect(msg).toBeDefined();
-        const textPart = msg?.parts.find((p) => p.type === 'text');
-        expect(textPart && textPart.type === 'text' ? textPart.text : undefined).toBe(expectedText);
-      }
-
-      client.dispose();
-    }
+        },
+      ),
+      fastCheckParams(9973, 60),
+    );
   });
 
   it('cancels a pending message flush when disposing an observed session (I6)', async () => {

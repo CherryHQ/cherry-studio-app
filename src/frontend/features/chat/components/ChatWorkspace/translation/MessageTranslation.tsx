@@ -7,7 +7,6 @@ import {
   ActionMenu,
   BackgroundPressExclusion,
   Button,
-  ContextMenuExclusion,
   DisclosureContent,
   MessagePart,
   useToast,
@@ -105,7 +104,7 @@ function VisibleMessageTranslation({
   };
   return (
     <BackgroundPressExclusion>
-      <ContextMenuExclusion className="w-full" testID="message-translation">
+      <View className="w-full" testID="message-translation">
         <MessagePart.Translation>
           {state.status === 'running' && !state.content ? (
             <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
@@ -182,7 +181,7 @@ function VisibleMessageTranslation({
             />
           </View>
         </MessagePart.Translation>
-      </ContextMenuExclusion>
+      </View>
     </BackgroundPressExclusion>
   );
 }

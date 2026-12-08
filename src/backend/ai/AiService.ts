@@ -270,6 +270,8 @@ export class AiService extends BaseService {
       providerService: this.services.provider,
       apiKeyOverride: request.apiKeyOverride,
       modality: 'image',
+      vertexAuth: this.services.vertexAuth,
+      signal,
     });
     const { structured, vendorBag } = splitImageParamValues(paramValues);
     const size = resolveImageRequestSize(structured.size);
@@ -350,6 +352,9 @@ export class AiService extends BaseService {
       'headers' in sdkConfig.providerSettings ? sdkConfig.providerSettings.headers : {};
     const failureSecrets = [
       apiKey,
+      'accessToken' in sdkConfig.providerSettings
+        ? sdkConfig.providerSettings.accessToken
+        : undefined,
       ...Object.values(configuredHeaders ?? {}),
       ...Object.values(headers ?? {}),
     ].flatMap((value) =>

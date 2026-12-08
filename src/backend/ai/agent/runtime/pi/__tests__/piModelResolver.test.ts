@@ -725,6 +725,45 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test.each([{}, { baseUrl: '' }])(
+    'routes Vertex Gemini chat to the project URL with Google config %o and an Anthropic proxy',
+    async (config) => {
+      const google = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const anthropic = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+      const provider: Provider = {
+        ...makeProvider(
+          anthropic,
+          'https://anthropic-proxy.example.com',
+          'google-vertex-anthropic',
+        ),
+        authType: 'iam-gcp',
+      };
+      provider.endpointConfigs = {
+        ...provider.endpointConfigs,
+        [google]: { adapterFamily: 'google-vertex', ...config },
+      };
+      mockGetProviderById.mockResolvedValue(provider);
+      mockGetModelById.mockResolvedValue(makeModel(google, { apiModelId: 'gemini-2.5-pro' }));
+      mockGetAuthConfig.mockResolvedValue({
+        type: 'iam-gcp',
+        project: 'project-id',
+        location: 'global',
+        credentials: {
+          client_email: 'svc@example.com',
+          private_key: '-----BEGIN PRIVATE KEY-----\nYWJjZA==\n-----END PRIVATE KEY-----',
+        },
+      });
+      const vertexResolver = createPiModelResolver(undefined, {
+        getAccessToken: jest.fn().mockResolvedValue('vertex-token'),
+      });
+
+      expect((await resolve(vertexResolver)).model).toMatchObject({
+        api: 'google-vertex',
+        baseUrl: 'https://aiplatform.googleapis.com/v1/projects/project-id/locations/global',
+      });
+    },
+  );
+
   test('translates with the OpenAI OAuth account and Codex transport when no API key exists', async () => {
     const oauthModel = Object.values(OPENAI_CODEX_MODELS)[0];
     jest.spyOn(piOAuthModels, 'resolveOAuthPiModel').mockResolvedValueOnce(oauthModel);

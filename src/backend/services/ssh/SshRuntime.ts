@@ -45,7 +45,6 @@ import {
   type SshFileResult,
   type SshAuthenticationRequest,
   type SshTransferProgress,
-  type SshCredential,
   type SshOutput,
   type SshProfile,
   type SshReference,
@@ -316,9 +315,8 @@ export class SshRuntime extends BaseService implements SshModule {
       const old = previous ? await this.profiles.getRow(previous) : undefined;
       if (!old && (await this.profiles.list()).length >= 100) throw new SshError('busy');
       if (
-        (!old && !credential) ||
         (credential && credential.authMethod !== profile.authMethod) ||
-        (old && old.authMethod !== profile.authMethod && !credential)
+        (!credential && profile.authMethod !== 'none' && old?.authMethod !== profile.authMethod)
       )
         throw new SshError('credential');
       const aiPermissions =
@@ -335,19 +333,24 @@ export class SshRuntime extends BaseService implements SshModule {
         old.isEnabled === profile.isEnabled &&
         (old.aiPermissions.read !== aiPermissions.read ||
           old.aiPermissions.writeAndExecute !== aiPermissions.writeAndExecute);
-      const reference = credential ? randomUUID() : old!.credentialReference;
+      const clearsStoredCredential = Boolean(
+        old && old.authMethod !== 'none' && profile.authMethod === 'none',
+      );
+      const reference =
+        credential || !old || clearsStoredCredential ? randomUUID() : old.credentialReference;
       if (previous && !isPermissionsOnlyEdit) {
         this.invalidate(previous.id);
         getSshNative()?.closePool(poolKey(previous));
       }
       let result: SshProfile;
       try {
-        if (credential)
+        if (credential) {
           await SecureStore.setItemAsync(
             secretKey(reference),
             JSON.stringify(credential),
             STORAGE_OPTIONS,
           );
+        }
         this.assertActive();
         result = await this.profiles.save(
           {
@@ -370,7 +373,8 @@ export class SshRuntime extends BaseService implements SshModule {
         this.invalidate(result.id, result);
         getSshNative()?.closePool(poolKey(result));
       }
-      if (credential && old) await this.removeSecret(old.credentialReference);
+      if ((credential || clearsStoredCredential) && old)
+        await this.removeSecret(old.credentialReference);
       this.changed();
       return result;
     });
@@ -873,17 +877,26 @@ export class SshRuntime extends BaseService implements SshModule {
       }
       // Same-target serialization prevents concurrent AI/manual changes interleaving.
       if ([...this.active].some((run) => run.profileId === row.id)) throw new SshError('busy');
-      let credential: SshCredential;
-      try {
-        const saved = await SecureStore.getItemAsync(
-          secretKey(row.credentialReference),
-          STORAGE_OPTIONS,
-        );
-        credential = getSshCredentialSchema().parse(JSON.parse(saved ?? 'null'));
-      } catch {
-        throw new SshError('credential');
+      let credentials: Pick<SshNativeOptions, 'password' | 'privateKey' | 'passphrase'> = {
+        password: '',
+        privateKey: '',
+      };
+      if (row.authMethod !== 'none') {
+        try {
+          const saved = await SecureStore.getItemAsync(
+            secretKey(row.credentialReference),
+            STORAGE_OPTIONS,
+          );
+          const credential = getSshCredentialSchema().parse(JSON.parse(saved ?? 'null'));
+          if (credential.authMethod !== row.authMethod) throw new SshError('credential');
+          credentials =
+            credential.authMethod === 'password'
+              ? { password: credential.password }
+              : { privateKey: credential.privateKey, passphrase: credential.passphrase ?? '' };
+        } catch {
+          throw new SshError('credential');
+        }
       }
-      if (credential.authMethod !== row.authMethod) throw new SshError('credential');
       this.assertActive();
       signal.throwIfAborted();
       if (agent) this.assertAgentTarget(agent.sessionId, agent.target);
@@ -895,9 +908,7 @@ export class SshRuntime extends BaseService implements SshModule {
             port: row.port,
             username: row.username,
             fingerprint: row.fingerprint,
-            ...(credential.authMethod === 'password'
-              ? { password: credential.password }
-              : { privateKey: credential.privateKey, passphrase: credential.passphrase ?? '' }),
+            ...credentials,
             ...operation,
             directory: row.remoteDirectory,
             poolKey: poolKey(reference),

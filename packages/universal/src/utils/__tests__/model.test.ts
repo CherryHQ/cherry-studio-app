@@ -1,4 +1,9 @@
-import { createUniqueModelId, ModelSchema, type Model } from '@shared/data/types/model';
+import {
+  createUniqueModelId,
+  ENDPOINT_TYPE,
+  ModelSchema,
+  type Model,
+} from '@shared/data/types/model';
 
 import {
   deriveModelGroupName,
@@ -10,7 +15,27 @@ import {
   isQwenModel,
   isSupportTemperatureModel,
   isSupportTopPModel,
+  supportsVertexImageEndpoint,
 } from '../model';
+
+describe('supportsVertexImageEndpoint', () => {
+  const google = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+  const anthropic = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+
+  test.each([
+    [google, {}, true],
+    [google, { [google]: { adapterFamily: 'anthropic' } }, false],
+    [anthropic, { [google]: { adapterFamily: 'google-vertex' } }, false],
+    [undefined, {}, false],
+  ] as const)(
+    'checks endpoint %s with config %o and an Anthropic default',
+    (endpoint, endpointConfigs, expected) => {
+      expect(
+        supportsVertexImageEndpoint({ defaultChatEndpoint: anthropic, endpointConfigs }, endpoint),
+      ).toBe(expected);
+    },
+  );
+});
 
 describe('deriveModelGroupName', () => {
   test.each([

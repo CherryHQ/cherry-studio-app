@@ -1,4 +1,12 @@
-import { type ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  memo,
+  type ReactNode,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { type LayoutChangeEvent, type StyleProp, type ViewStyle, View } from 'react-native';
 import Animated, {
   cancelAnimation,
@@ -25,6 +33,14 @@ export type DisclosureContentProps = {
   testID?: string;
 };
 
+// Keep the last committed subtree in place while its outer clip collapses.
+const DisclosureBody = memo(
+  function DisclosureBody({ children }: { children?: ReactNode; expanded: boolean }) {
+    return children;
+  },
+  (previous, next) => !next.expanded || Object.is(previous.children, next.children),
+);
+
 /** Measure only mounted content. A reversal retargets the clip from its current height. */
 export function DisclosureContent({
   animateOnMount = true,
@@ -35,11 +51,8 @@ export function DisclosureContent({
   testID,
 }: DisclosureContentProps) {
   const expanded = children !== null && children !== undefined && children !== false;
-  // Keep the outgoing frame in state until the collapse finishes; render the live children on reopen.
-  const [retained, setRetained] = useState<ReactNode>(() => (expanded ? children : null));
-  if (expanded && retained !== children) setRetained(children);
-  const displayed = expanded ? children : retained;
-  const mounted = displayed !== null && displayed !== undefined && displayed !== false;
+  const [mounted, setMounted] = useState(expanded);
+  if (expanded && !mounted) setMounted(true);
   const [measured, setMeasured] = useState(0);
   // Settled open renders in normal flow (`height: 'auto'`, non-absolute child) so nested
   // disclosures and streaming content grow without clipping or cascading height restarts.
@@ -82,7 +95,7 @@ export function DisclosureContent({
     const finishClose = () => {
       if (!current) return;
       measuredRef.current = 0;
-      setRetained(null);
+      setMounted(false);
       setMeasured(0);
       setAnimating(false);
       onClosedRef.current?.();
@@ -116,8 +129,7 @@ export function DisclosureContent({
       if (reduced) {
         opacity.set(1);
         height.set(targetHeight);
-        setIsSettledOpen(true);
-        setAnimating(false);
+        finishOpen();
       } else {
         isHeightControlled.set(true);
         setAnimating(true);
@@ -203,7 +215,7 @@ export function DisclosureContent({
           onLayout={measure}
           style={style}
         >
-          {displayed}
+          <DisclosureBody expanded={expanded}>{children}</DisclosureBody>
         </View>
       ) : null}
     </Animated.View>

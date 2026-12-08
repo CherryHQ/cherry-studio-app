@@ -51,7 +51,12 @@ import {
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
 } from '@/shared/utils/modelTokenLimits';
 
-import type { RuntimeModel, RuntimeModelPreflight, RuntimeOptions, RuntimeUsageContext } from '..';
+import type {
+  RuntimeModel,
+  RuntimeModelPreflight,
+  RuntimeOptions,
+  RuntimeUsageContext,
+} from '../types';
 import { formatDirectWebFailureGroup } from '../webFailureGroup';
 import { bindPiStream, resolvePiApiAdapter, type SupportedPiApi } from './piApiAdapters';
 import { withPiApiKeyFallback } from './piApiKeyFallback';

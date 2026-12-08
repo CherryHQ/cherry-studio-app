@@ -131,6 +131,63 @@ it('admits prose before deferred tool sources finish and resolves without openin
   client.clear();
 });
 
+it('keeps resolved citation markers visible as more IDs arrive during streaming', async () => {
+  const client = new QueryClient();
+  const first = { id: 'lookup-1', title: 'First source' };
+  const second = { id: 'lookup-2', title: 'Second source' };
+  let resolve!: (sources: (typeof second)[]) => void;
+  const reader = jest
+    .fn<ReturnType<ConversationCitationReader>, Parameters<ConversationCitationReader>>()
+    .mockResolvedValueOnce([first])
+    .mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+  const render = (text: string) => (
+    <QueryClientProvider client={client}>
+      <Probe
+        messages={[
+          {
+            ...answer,
+            state: 'pending',
+            display: {
+              ...answer.display,
+              data: { parts: [{ type: 'text', text }] },
+            },
+          },
+        ]}
+        reader={reader}
+      />
+    </QueryClientProvider>
+  );
+  let row!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      row = create(render('First [cite:lookup-1]'));
+    });
+    await act(settle);
+    expect(current[0].display.data.citationSources).toEqual([first]);
+
+    await act(async () => row.update(render('First [cite:lookup-1] then [cite:lookup-2]')));
+    expect(current[0].display.data.citationSources).toEqual([first]);
+    expect(reader.mock.calls.map(([, ids]) => ids)).toEqual([['lookup-1'], ['lookup-2']]);
+
+    await act(async () => {
+      resolve([second]);
+      await settle();
+    });
+    expect(current[0].display.data.citationSources).toEqual([first, second]);
+
+    await act(async () => row.update(render('Only [cite:lookup-2]')));
+    expect(current[0].display.data.citationSources).toEqual([second]);
+  } finally {
+    await act(async () => row?.unmount());
+    client.clear();
+  }
+});
+
 it('does not reuse earlier lookup facts across a history revision or desktop scope', async () => {
   const client = new QueryClient();
   let count = 0;

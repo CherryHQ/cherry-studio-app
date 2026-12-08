@@ -1,9 +1,16 @@
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import { type ImageGenerationMode, type ParamValues } from '@cherrystudio/provider-registry';
-import { Button, Composer, type ComposerInputProps } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Composer,
+  type ComposerInputProps,
+  useComposerExpansion,
+} from '@cherrystudio/ui/components';
+import MaskedView from '@react-native-masked-view/masked-view';
+import { LinearGradient } from 'expo-linear-gradient';
 import { type ReactNode, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import {
@@ -22,6 +29,7 @@ import {
   type ModelPickerModelItem,
 } from '@/frontend/components/ModelPicker';
 import { usePreference } from '@/frontend/data/hooks';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import type { Painting } from '@/shared/data/types/painting';
 import { getImageParamFields, type ImageParamDraft } from '@/shared/utils/imageGenerationParams';
@@ -65,6 +73,8 @@ type PaintingInputProps = {
   attachmentsEnabled?: boolean;
   canSend?: boolean;
   dismissKeyboardOnSend?: boolean;
+  /** Workspace presentation only: banner shown above the composer (e.g., retry edit mode). */
+  headerBanner?: ReactNode;
   initialParamValues?: ImageParamDraft;
   /** Chat presentation only: caller-owned media and conversation actions. */
   menu?: ReactNode;
@@ -94,6 +104,7 @@ function PaintingInputControls({
   attachmentsEnabled = true,
   canSend,
   dismissKeyboardOnSend,
+  headerBanner,
   initialParamValues,
   menu,
   modelSelection,
@@ -125,6 +136,9 @@ function PaintingInputControls({
     : (localModelId ?? initialModelId);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
+  const [modelMeasurement, setModelMeasurement] = useState<LabelMeasurement>();
+  const [settingsMeasurement, setSettingsMeasurement] = useState<LabelMeasurement>();
   const modelPickerData = useModelPickerData({ modelType: modelSelection ? 'all' : 'image' });
   const selectedModelItem = modelPickerData.getModelItem(selectedModelId);
   const selectedModel = selectedModelItem?.model;
@@ -148,17 +162,35 @@ function PaintingInputControls({
     : input.attachments.filter((item) => item.id !== input.referenceAttachment?.id);
   const paramFields = getImageParamFields(input.resolvedMode, input.paramValues);
   const settingsSummary = imageParamSummary(t, paramFields, input.paramValues);
-  const modelLabel =
-    selectedModel?.name ?? historicalModelLabel(painting) ?? t('settings.model.painting.title');
+  const selectedModelLabel = selectedModel?.name ?? historicalModelLabel(painting);
+  const measuredModelLabel = selectedModelLabel ?? t('chat.model.select');
+  const modelLabel = selectedModelLabel ?? t('settings.model.painting.title');
+  const modelTextWidth =
+    modelMeasurement?.label === measuredModelLabel ? modelMeasurement.width : 0;
+  const summaryWidth =
+    settingsMeasurement?.label === settingsSummary ? (settingsMeasurement?.width ?? 0) : 0;
+  const settingsLabel = settingsSummary
+    ? `${t('painting.settings.open')}: ${settingsSummary}`
+    : t('painting.settings.open');
   const handleModelSelect = useCallback(
     (item: ModelPickerModelItem) => {
       if (modelSelection) modelSelection.onSelect(item.modelId);
       else selectLocalModel(item.modelId);
       setIsModelPickerOpen(false);
+      if (reopenSettingsAfterModelPick) {
+        setReopenSettingsAfterModelPick(false);
+        setIsSettingsOpen(true);
+      }
     },
-    [modelSelection, selectLocalModel],
+    [modelSelection, reopenSettingsAfterModelPick, selectLocalModel],
   );
-  const closeModelPicker = useCallback(() => setIsModelPickerOpen(false), []);
+  const closeModelPicker = useCallback(() => {
+    setIsModelPickerOpen(false);
+    if (reopenSettingsAfterModelPick) {
+      setReopenSettingsAfterModelPick(false);
+      setIsSettingsOpen(true);
+    }
+  }, [reopenSettingsAfterModelPick]);
   const getSendErrorLabel = useCallback(
     (error: unknown) =>
       error instanceof PaintingGenerationError
@@ -166,6 +198,11 @@ function PaintingInputControls({
         : undefined,
     [t],
   );
+  const modelIcon = selectedModel ? (
+    <ModelPickerIcon model={selectedModel} provider={selectedModelItem?.provider} size={20} />
+  ) : undefined;
+  const hasSettings = Boolean(input.resolvedMode && paramFields.length > 0);
+  const openSettings = () => void runInputReplacement(() => setIsSettingsOpen(true));
 
   const composer = (
     <ComposerSurface
@@ -185,15 +222,81 @@ function PaintingInputControls({
         <PaintingWorkspaceEditor
           attachments={visibleAttachments}
           onAttachmentRemove={input.removeAttachment}
+          onAttachmentReplace={input.replaceAttachment}
           placeholder={placeholder ?? t('painting.workspace.placeholder')}
+          renderActions={({ active, toolbarWidth }) => {
+            // Two 32pt actions and up to three 8pt gaps frame the model and settings.
+            const fixedWidth = hasSettings ? 88 : 80;
+            // Allow for the model pill's icon, padding, gaps and optional lock mark.
+            const preferredModelWidth = Math.max(72, Math.ceil(modelTextWidth) + 68);
+            const wideSettingsWidth = Math.ceil(summaryWidth) + (input.isParamDraftValid ? 42 : 54);
+            const showSummary =
+              active &&
+              modelTextWidth > 0 &&
+              summaryWidth > 0 &&
+              toolbarWidth >= fixedWidth + preferredModelWidth + wideSettingsWidth;
+            const availableModelWidth =
+              toolbarWidth -
+              fixedWidth -
+              (hasSettings ? (showSummary ? wideSettingsWidth : 32) : 0);
+            return {
+              secondaryAction: (
+                <>
+                  <ComposerModelPill
+                    hideLabel={active && toolbarWidth > 0 && availableModelWidth < 72}
+                    icon={modelIcon}
+                    label={selectedModelLabel}
+                    onPress={() => setIsModelPickerOpen(true)}
+                    renderLabel={(label) => (
+                      <FadingModelLabel label={label} naturalWidth={modelTextWidth} />
+                    )}
+                  />
+                  <ToolbarLabelMeasure
+                    label={measuredModelLabel}
+                    onMeasure={setModelMeasurement}
+                    textClassName={MODEL_LABEL_CLASS}
+                  />
+                </>
+              ),
+              trailingAction: hasSettings ? (
+                <Pressable
+                  accessibilityLabel={settingsLabel}
+                  accessibilityRole="button"
+                  className={
+                    showSummary
+                      ? 'h-8 shrink-0 flex-row items-center gap-1.5 rounded-full bg-secondary px-2.5 active:opacity-70'
+                      : 'size-8 shrink-0 items-center justify-center rounded-full bg-secondary active:opacity-70'
+                  }
+                  hitSlop={6}
+                  onPress={openSettings}
+                  testID="painting-workspace-settings-button"
+                >
+                  <Settings2Icon className="size-3.5 shrink-0 text-foreground" />
+                  {showSummary ? (
+                    <Text className={SETTINGS_LABEL_CLASS}>{settingsSummary}</Text>
+                  ) : null}
+                  {settingsSummary ? (
+                    <ToolbarLabelMeasure
+                      label={settingsSummary}
+                      onMeasure={setSettingsMeasurement}
+                      textClassName={SETTINGS_LABEL_CLASS}
+                    />
+                  ) : null}
+                  {!input.isParamDraftValid ? (
+                    <View
+                      className={
+                        showSummary
+                          ? 'size-1.5 shrink-0 rounded-full bg-destructive'
+                          : 'absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive'
+                      }
+                    />
+                  ) : null}
+                </Pressable>
+              ) : undefined,
+            };
+          }}
         >
-          <ComposerMenu media="images">
-            <Composer.Menu.Item
-              icon={<Settings2Icon className="size-5 text-foreground" />}
-              label={t('painting.settings.title')}
-              onPress={() => void runInputReplacement(() => setIsSettingsOpen(true))}
-            />
-          </ComposerMenu>
+          <ComposerMenu media="images" />
         </PaintingWorkspaceEditor>
       ) : (
         <>
@@ -221,35 +324,30 @@ function PaintingInputControls({
               <ComposerAttachmentStrip
                 attachments={visibleAttachments}
                 onAttachmentRemove={input.removeAttachment}
+                onAttachmentReplace={input.replaceAttachment}
               />
             </View>
           ) : null}
           <ComposerField onLinkPress={onLinkPress} placeholder={t('painting.input.placeholder')} />
           <Composer.Toolbar>
             {menu ?? (attachmentsEnabled ? <ComposerMenu media="images" /> : null)}
-            {input.resolvedMode && paramFields.length > 0 ? (
+            {hasSettings ? (
               <Composer.Action
-                accessibilityLabel={
-                  settingsSummary
-                    ? `${t('painting.settings.open')}: ${settingsSummary}`
-                    : t('painting.settings.open')
-                }
-                onPress={() => void runInputReplacement(() => setIsSettingsOpen(true))}
+                accessibilityLabel={settingsLabel}
+                onPress={openSettings}
                 testID="painting-input-settings-button"
               >
                 <Settings2Icon className="size-4 text-foreground" />
+                {!input.isParamDraftValid ? (
+                  <View
+                    className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive"
+                    testID="painting-input-settings-invalid"
+                  />
+                ) : null}
               </Composer.Action>
             ) : null}
             <ComposerModelPill
-              icon={
-                selectedModel ? (
-                  <ModelPickerIcon
-                    model={selectedModel}
-                    provider={selectedModelItem?.provider}
-                    size={20}
-                  />
-                ) : undefined
-              }
+              icon={modelIcon}
               label={selectedModel?.name ?? historicalModelLabel(painting)}
               onPress={() => setIsModelPickerOpen(true)}
             />
@@ -262,17 +360,20 @@ function PaintingInputControls({
   return (
     <>
       {presentation === 'workspace' ? (
-        <PaintingRatioShortcuts
-          mode={input.resolvedMode}
-          onSelect={(choice) => {
-            for (const [key, value] of Object.entries(choice.paramValues)) {
-              input.setParamValue(key, value);
-            }
-            onRatioChange?.(choice.ratio);
-          }}
-          values={input.paramValues}
-          visible={isReferenceVisible && input.attachments.length > 0}
-        />
+        <>
+          <PaintingRatioShortcuts
+            mode={input.resolvedMode}
+            onSelect={(choice) => {
+              for (const [key, value] of Object.entries(choice.paramValues)) {
+                input.setParamValue(key, value);
+              }
+              onRatioChange?.(choice.ratio);
+            }}
+            values={input.paramValues}
+            visible={isReferenceVisible && input.attachments.length > 0}
+          />
+          {headerBanner ? <WorkspaceHeaderBanner banner={headerBanner} /> : null}
+        </>
       ) : null}
       {composer}
       {isSettingsOpen ? (
@@ -289,6 +390,7 @@ function PaintingInputControls({
                   ) : undefined,
                   label: modelLabel,
                   onPress: () => {
+                    setReopenSettingsAfterModelPick(true);
                     setIsSettingsOpen(false);
                     setIsModelPickerOpen(true);
                   },
@@ -297,6 +399,7 @@ function PaintingInputControls({
               : undefined
           }
           onDismiss={() => setIsSettingsOpen(false)}
+          onReset={input.resetParams}
           onValueChange={input.setParamValue}
           resolvedMode={input.resolvedMode}
           values={input.paramValues}
@@ -306,6 +409,7 @@ function PaintingInputControls({
         modelType={modelSelection ? 'all' : 'image'}
         open={isModelPickerOpen}
         onAddProvider={() => {
+          setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);
           openProviderSetup();
         }}
@@ -315,6 +419,100 @@ function PaintingInputControls({
         title={modelSelection ? undefined : t('settings.model.painting.title')}
       />
     </>
+  );
+}
+
+const MODEL_LABEL_CLASS = 'font-semibold text-foreground text-sm';
+const SETTINGS_LABEL_CLASS = 'font-medium text-foreground text-xs';
+
+type LabelMeasurement = { label: string; width: number };
+
+function ToolbarLabelMeasure({
+  label,
+  onMeasure,
+  textClassName,
+}: {
+  label: string;
+  onMeasure: (measurement: LabelMeasurement) => void;
+  textClassName: string;
+}) {
+  return (
+    <View
+      accessibilityElementsHidden
+      className="absolute start-0 top-0 flex-row opacity-0"
+      importantForAccessibility="no-hide-descendants"
+      pointerEvents="none"
+      style={styles.measureBox}
+    >
+      <Text
+        className={textClassName}
+        numberOfLines={1}
+        onLayout={(event) => onMeasure({ label, width: event.nativeEvent.layout.width })}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+}
+
+function FadingModelLabel({ label, naturalWidth }: { label: string; naturalWidth: number }) {
+  const foreground = useThemeColor('foreground');
+  const [{ width, height }, setTextBox] = useState({ width: 0, height: 0 });
+  const shouldFade = width > 0 && height > 0 && naturalWidth > width + 1;
+
+  return (
+    <View
+      className="min-w-0 shrink overflow-hidden"
+      onLayout={({ nativeEvent: { layout } }) => {
+        setTextBox((current) =>
+          current.width === layout.width && current.height === layout.height
+            ? current
+            : { width: layout.width, height: layout.height },
+        );
+      }}
+      style={naturalWidth > 0 ? { width: naturalWidth } : undefined}
+    >
+      {shouldFade ? (
+        <MaskedView
+          maskElement={
+            <LinearGradient
+              colors={[foreground, foreground, 'transparent']}
+              end={{ x: 1, y: 0.5 }}
+              locations={[0, Math.max(0, 1 - 16 / width), 1]}
+              start={{ x: 0, y: 0.5 }}
+              style={StyleSheet.absoluteFill}
+            />
+          }
+          style={{ height, width }}
+        >
+          <Text
+            className={MODEL_LABEL_CLASS}
+            ellipsizeMode="clip"
+            numberOfLines={1}
+            style={{ width: naturalWidth }}
+          >
+            {label}
+          </Text>
+        </MaskedView>
+      ) : (
+        <Text className={MODEL_LABEL_CLASS} ellipsizeMode="clip" numberOfLines={1}>
+          {label}
+        </Text>
+      )}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  measureBox: { width: 1000 },
+});
+
+function WorkspaceHeaderBanner({ banner }: { banner: ReactNode }) {
+  const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
+  return (
+    <Composer.ExpansionMeasure>
+      {!isEditorPresented ? <View className="pb-2">{banner}</View> : null}
+    </Composer.ExpansionMeasure>
   );
 }
 

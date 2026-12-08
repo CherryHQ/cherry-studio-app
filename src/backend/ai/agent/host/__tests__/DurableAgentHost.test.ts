@@ -2,6 +2,7 @@ import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { SkillsModule } from '@/shared/contracts/skills';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -1727,6 +1729,43 @@ describe('durable tool diagnostics', () => {
       });
     } finally {
       observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test.each(['completed', 'cancelled', 'failed', 'interrupted'] as const)(
+    'quiesce captures the current checkpoint on a %s turn that entered context',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      await f.host.initialize();
+      const checkpoint = { version: 1 as const, anchorTurnId: turn.identity.turnId, payload: {} };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockResolvedValue({ contextCheckpoint: checkpoint });
+      try {
+        await f.host.quiesce();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('quiesce skips a withdrawn turn that never entered context', async () => {
+    const f = fixture();
+    const turn = await f.reserve('cancelled');
+    turn.inputBoundary = null;
+    await f.host.initialize();
+    const exportTurn = jest.spyOn(f.conversations, 'exportTurn');
+    try {
+      await f.host.quiesce();
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).resolves.toBeNull();
+    } finally {
       await f.host.close();
     }
   });
@@ -3459,6 +3498,29 @@ describe('durable tool diagnostics', () => {
 });
 
 describe('Cherry-owned transcript and disposable execution recovery', () => {
+  const runJs = {
+    id: 'pi:41:block:0',
+    type: 'tool',
+    toolCallId: 'call_00_run|fc_run',
+    toolRef: { source: 'builtin', capabilityId: 'run_js' },
+    providerName: 'run_js',
+    displayName: 'Run JavaScript',
+    state: 'output-available',
+    input: { code: 'return "found";' },
+    output: { value: 'found', artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+  const nestedSearch = {
+    id: 'pi:42:mcp-result',
+    type: 'tool',
+    toolCallId: `${runJs.toolCallId}/c1`,
+    toolRef: { source: 'mcp', serverId: 'server-1', rawToolName: 'search' },
+    providerName: 'search',
+    displayName: 'Search',
+    state: 'output-available',
+    input: { query: 'example' },
+    output: { value: { items: ['found'] }, artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+
   const usageReceipt = {
     requestId: 'usage-receipt',
     usage: { inputTokens: 1 },
@@ -4574,9 +4636,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture({ shouldRecoverStorage: () => true });
     await state.reserve('running');
     await state.host.initialize();
-    jest
-      .spyOn(state.conversations, 'initialize')
-      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    const error = new Error('Storage unavailable');
+    jest.spyOn(state.conversations, 'initialize').mockRejectedValueOnce(error);
     let reportFailure!: (event: AgentEvent) => void;
     const failed = new Promise<AgentEvent>((resolve) => {
       reportFailure = resolve;
@@ -4584,6 +4645,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const observation = await state.host.observeSession(state.sessionId, (event) => {
       if (event.type === 'runtime.failed') reportFailure(event);
     });
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
     try {
       state.execution()!.onFailure!({
         code: 'runtime_storage_failed',
@@ -4593,7 +4658,22 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
+      expect(reporter).toHaveBeenCalledWith(error, {
+        module: 'DurableAgentHost',
+        operation: 'ai.storage_recovery',
+      });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          facts: expect.objectContaining({
+            operation: 'ai.storage_recovery',
+            'error.type': 'Error',
+          }),
+        }),
+      );
     } finally {
+      removeWriter();
+      removeReporter();
       observation.unsubscribe();
       await state.host.close();
     }
@@ -4893,6 +4973,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('shares a pending session read across frames starting the background reply', async () => {
+    const state = fixture();
+    const queued = await state.reserve('queued');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    const session = await state.store.getSession(state.sessionId);
+    const read = Promise.withResolvers<typeof session>();
+    const getSession = jest.spyOn(state.store, 'getSession').mockReturnValue(read.promise);
+    try {
+      const running = { ...queued, status: 'running' as const, parts: [] };
+      state.emit(running);
+      state.emit({ ...running, updatedAt: running.updatedAt + 1 });
+      state.emit({ ...running, updatedAt: running.updatedAt + 2 });
+      expect(getSession).toHaveBeenCalledTimes(1);
+      expect(state.background.startTurn).not.toHaveBeenCalled();
+
+      read.resolve(session);
+      await settle();
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      read.resolve(session);
+      getSession.mockRestore();
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('publishes trusted streaming deltas without reparsing or exposing the active message', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -4964,6 +5071,71 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('publishes preview-only tool updates and exposes the latest preview to new observers', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const deltas: Extract<AgentEvent, { type: 'message.delta' }>['delta'][] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type !== 'message.delta') return;
+      deltas.push(structuredClone(event.delta));
+      if (event.delta.op === 'tool.input.preview') event.delta.preview.text = 'listener mutation';
+    });
+    const tool = {
+      id: 'tool-preview',
+      type: 'tool',
+      toolCallId: 'call-preview',
+      toolRef: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write file',
+      state: 'input-streaming',
+    } satisfies RuntimeDurableTurn['parts'][number];
+    const emitTool = (part: RuntimeDurableTurn['parts'][number]) =>
+      state.emit({ ...turn, parts: [...turn.parts, part] });
+    try {
+      const named = { text: '', truncated: false, name: 'notes.md' };
+      const latest = { ...named, text: '# Notes' };
+      emitTool({ ...tool, inputPreview: { text: '', truncated: false } });
+      emitTool({ ...tool, inputPreview: named });
+      emitTool({ ...tool, inputPreview: latest });
+      emitTool({ ...tool, inputPreview: { ...latest } });
+      expect(deltas).toEqual([
+        expect.objectContaining({ op: 'part.add', index: turn.parts.length }),
+        { op: 'tool.input.preview', partId: tool.id, preview: named },
+        { op: 'tool.input.preview', partId: tool.id, preview: latest },
+      ]);
+
+      const attached = await state.host.observeSession(state.sessionId, () => {});
+      try {
+        expect(attached.snapshot.streamingMessage?.parts.at(-1)).toMatchObject({
+          id: tool.id,
+          inputPreview: latest,
+        });
+      } finally {
+        attached.unsubscribe();
+      }
+
+      deltas.length = 0;
+      const empty = { text: '', truncated: false };
+      emitTool({ ...tool, inputPreview: empty });
+      emitTool(tool);
+      emitTool({ ...tool, inputPreview: latest, input: { path: 'notes.md' } });
+      emitTool({ ...tool, inputPreview: latest, state: 'input-available' });
+      expect(deltas).toEqual([
+        { op: 'part.replace', part: expect.objectContaining({ inputPreview: empty }) },
+        {
+          op: 'part.replace',
+          part: expect.not.objectContaining({ inputPreview: expect.anything() }),
+        },
+        { op: 'part.replace', part: expect.objectContaining({ input: { path: 'notes.md' } }) },
+        { op: 'part.replace', part: expect.objectContaining({ state: 'input-available' }) },
+      ]);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('settles a live local reply after a transient transcript write failure', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -4973,6 +5145,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const events: AgentEvent[] = [];
     const onEvent = (event: AgentEvent) => events.push(event);
     const observed = await state.host.observeSession(state.sessionId, onEvent);
+    const parse = jest.spyOn(AgentEventSchema, 'parse');
     try {
       expect(observed.snapshot.activeTurn?.status).toBe('running');
       state.emit({ ...turn, status: 'completed' });
@@ -4985,7 +5158,18 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(events.findLast((event) => event.type === 'turn.updated')).toMatchObject({
         turn: { status: 'completed' },
       });
+      expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
+      expect(
+        parse.mock.calls.some(([event]) => (event as AgentEvent).type === 'message.finalized'),
+      ).toBe(false);
+      expect(() =>
+        state.host['publish'](state.sessionId, {
+          type: 'message.finalized',
+          message: { ...persisted!, id: '' },
+        }),
+      ).toThrow();
     } finally {
+      parse.mockRestore();
       observed.unsubscribe();
       await state.host.close();
     }
@@ -5075,8 +5259,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.quiesce();
       expect(save.mock.calls.map(([input]) => input.entries.map(({ seq }) => seq))).toEqual([
         [0],
-        [0, 2],
-        [0, 1, 2],
+        [2],
+        [1],
       ]);
       expect(settleMessage).toHaveBeenCalledTimes(1);
       expect(
@@ -5215,6 +5399,52 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
       ).toEqual(running.parts);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('retries only unconfirmed completed parts after a failed move and change', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const completed = (id: string, text: string) =>
+      ({ id, type: 'text', text, state: 'done' }) as const;
+    const first = completed('first', 'Original');
+    const second = completed('second', 'Move me');
+    const third = completed('third', 'Keep me');
+    state.emit({ ...running, updatedAt: 31, parts: [first, second, third] });
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    await state.host.initialize();
+    try {
+      await settle();
+      const write = [...state.host['completedPartWrites'].values()][0]!;
+      const updated = { ...first, text: 'Updated' };
+      const next = { ...running, updatedAt: 32, parts: [second, updated, third] };
+      save.mockRejectedValueOnce(new Error('Transient write failure'));
+      state.emit(next);
+      await settle();
+      expect(write.committedParts.get(first.id)).toEqual({ seq: 0, part: first });
+      expect(write.committedParts.get(second.id)).toEqual({ seq: 1, part: second });
+
+      state.emit(next);
+      await settle();
+      const sparse = [
+        { seq: 0, part: second },
+        { seq: 1, part: updated },
+      ];
+      expect(save.mock.calls.map(([input]) => input.entries)).toEqual([
+        [
+          { seq: 0, part: first },
+          { seq: 1, part: second },
+          { seq: 2, part: third },
+        ],
+        sparse,
+        sparse,
+      ]);
+      expect(write.committedParts.get(first.id)).toEqual(sparse[1]);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual(next.parts);
     } finally {
       await state.host.close();
     }
@@ -5431,12 +5661,17 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       parts: [{ id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' }],
     };
     const messageSpy = jest.spyOn(state.conversations, 'message');
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
     try {
-      state.emit({
+      const redacted: RuntimeDurableTurn = {
         ...running,
         updatedAt: 31,
         parts: [{ id: 'reasoning-2', type: 'reasoning', text: '', hasText: true, state: 'done' }],
-      });
+      };
+      state.emit(redacted);
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+      state.emit(redacted);
       state.copies.get(laneKey(runtimeLane(state.sessionId)))!.turns = [fullTurn];
       await settle();
       expect(messageSpy).toHaveBeenCalledWith(running.identity, running.assistantMessageId, {
@@ -5447,6 +5682,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ).toEqual([
         { id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' },
       ]);
+      state.emit(redacted);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(messageSpy).toHaveBeenCalledTimes(2);
     } finally {
       await state.host.close();
     }
@@ -5790,6 +6029,167 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           hasRetainedOutput: true,
         }),
       );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each([
+    { parentStatus: 'interrupted', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: false },
+  ])(
+    'retries a failed answer with a $parentStatus run_js (explicit receipt parent: $explicitParent)',
+    async ({ parentStatus, explicitParent }) => {
+      const state = fixture();
+      const original = await state.reserve('failed');
+      const parent =
+        parentStatus === 'completed'
+          ? runJs
+          : {
+              ...runJs,
+              state: 'interrupted' as const,
+              input: undefined,
+              output: {
+                value: { status: 'interrupted', reason: 'The app stopped.' },
+                artifacts: [],
+              },
+            };
+      const nested = explicitParent
+        ? { ...nestedSearch, parentToolCallId: runJs.toolCallId }
+        : nestedSearch;
+      state.emit({
+        ...original,
+        parts: [
+          parent,
+          { id: 'partial-answer', type: 'text', text: 'Unfinished answer', state: 'done' },
+          nested,
+        ],
+        error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+      });
+      const submit = jest.spyOn(state.conversations, 'submit');
+      await state.host.initialize();
+      try {
+        const saved = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        expect(saved?.parts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: nested.id, type: 'dynamic-tool' }),
+          ]),
+        );
+
+        await state.host.retryMessage({
+          sessionId: state.sessionId,
+          messageId: original.assistantMessageId,
+        });
+
+        const request = submit.mock.lastCall![1];
+        const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        if (parentStatus === 'completed') {
+          expect(retried?.parts).toMatchObject([
+            { toolCallId: parent.toolCallId, type: 'dynamic-tool' },
+            {
+              toolCallId: nested.toolCallId,
+              type: 'dynamic-tool',
+              ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
+            },
+          ]);
+          expect(request.metadata.retainedParts).toEqual(retried?.parts);
+          expect(request.resume).toMatchObject([
+            { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
+            { type: 'tool-result', toolCallId: parent.toolCallId },
+          ]);
+        } else {
+          expect(retried?.parts).toEqual([]);
+          expect(request.metadata.retainedParts).toBeUndefined();
+          expect(request.resume).toBeUndefined();
+        }
+      } finally {
+        await state.host.close();
+      }
+    },
+  );
+
+  test('retry keeps late file parts for retained tools and nested receipts', async () => {
+    const state = fixture();
+    const original = await state.reserve('failed');
+    const written: RuntimeArtifact = {
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      mediaType: 'text/plain',
+      name: 'notes.txt',
+      kind: 'created',
+    };
+    const nestedArtifact: RuntimeArtifact = {
+      ...written,
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      name: 'receipt.txt',
+    };
+    const writtenFile = {
+      id: 'written-file',
+      type: 'file',
+      purpose: 'artifact',
+      name: written.name,
+      mediaType: written.mediaType,
+      ref: written.ref,
+    } as const;
+    const nestedFile = {
+      ...writtenFile,
+      id: 'nested-file',
+      name: nestedArtifact.name,
+      ref: nestedArtifact.ref,
+    };
+    state.emit({
+      ...original,
+      parts: [
+        {
+          ...runJs,
+          id: 'write-part',
+          toolCallId: 'write-call',
+          toolRef: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          input: { filename: written.name, content: 'Notes' },
+          output: { value: 'Saved notes', artifacts: [written] },
+        },
+        runJs,
+        {
+          ...nestedSearch,
+          parentToolCallId: runJs.toolCallId,
+          output: { ...nestedSearch.output, artifacts: [nestedArtifact] },
+        },
+        writtenFile,
+        nestedFile,
+        {
+          ...writtenFile,
+          id: 'unrelated-file',
+          ref: { kind: 'managed-file', fileEntryId: uuid() },
+        },
+      ],
+      error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+    });
+    const submit = jest.spyOn(state.conversations, 'submit');
+    await state.host.initialize();
+    try {
+      await state.host.retryMessage({
+        sessionId: state.sessionId,
+        messageId: original.assistantMessageId,
+      });
+
+      const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+      expect(retried?.parts).toMatchObject([
+        { type: 'dynamic-tool', toolCallId: 'write-call' },
+        { type: 'dynamic-tool', toolCallId: runJs.toolCallId },
+        { type: 'dynamic-tool', toolCallId: nestedSearch.toolCallId },
+        { type: 'file', fileEntryId: written.ref.fileEntryId },
+        { type: 'file', fileEntryId: nestedArtifact.ref.fileEntryId },
+      ]);
+      const request = submit.mock.lastCall![1];
+      expect(request.metadata.retainedParts).toEqual(retried?.parts);
+      expect(request.resume).toMatchObject([
+        { type: 'tool-call', toolCallId: 'write-call' },
+        { type: 'tool-result', toolCallId: 'write-call' },
+        { type: 'tool-call', toolCallId: runJs.toolCallId },
+        { type: 'tool-result', toolCallId: runJs.toolCallId },
+      ]);
     } finally {
       await state.host.close();
     }
@@ -6561,8 +6961,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture();
     const original = await state.reserve('completed');
     await state.host.initialize();
+    const checkpoint = { version: 1 as const, anchorTurnId: original.identity.turnId, payload: {} };
+    const discard = jest.mocked(state.conversations.discardConversation);
+    const discardCopy = discard.getMockImplementation()!;
     try {
       for (let index = 0; index < LANES_PER_SESSION + 1; index++) {
+        if (index === LANES_PER_SESSION - 1) {
+          jest
+            .spyOn(state.conversations, 'exportTurn')
+            .mockImplementation(async (lane, requestId, options) => ({
+              contextCheckpoint:
+                lane.slot === 0 &&
+                requestId === original.identity.requestId &&
+                options?.currentContext
+                  ? checkpoint
+                  : null,
+            }));
+          discard.mockImplementationOnce(async (lane) => {
+            await expect(
+              state.store.getLatestContextCheckpoint(
+                state.sessionId,
+                undefined,
+                original.assistantMessageId,
+              ),
+            ).resolves.toEqual({ assistantMessageId: original.assistantMessageId, checkpoint });
+            await discardCopy(lane);
+          });
+        }
         await state.host.retryMessage({
           sessionId: state.sessionId,
           messageId: original.assistantMessageId,
@@ -6582,6 +7007,39 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (state.conversations.discardConversation as jest.Mock).mock.calls.map(([lane]) => lane),
       ).toEqual([runtimeLane(state.sessionId, 0), runtimeLane(state.sessionId, 1)]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('syncing an obsolete working copy retires it without saving its checkpoint', async () => {
+    const state = fixture();
+    const turn = await state.reserve();
+    const { sessionId } = state;
+    const { assistantMessageId } = turn;
+    await state.host.initialize();
+    try {
+      await state.store.editMessage({
+        sessionId,
+        messageId: assistantMessageId,
+        expectedRevision: 0,
+        parts: [{ id: 'answer', expectedText: 'Answer', text: 'Corrected' }],
+        contextCheckpoints: [],
+      });
+      const exportTurn = jest.spyOn(state.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: { version: 1, anchorTurnId: turn.identity.turnId, payload: {} },
+      });
+      await state.host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow up' }],
+      });
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(
+        state.store.getLatestContextCheckpoint(sessionId, undefined, assistantMessageId),
+      ).resolves.toBeNull();
     } finally {
       await state.host.close();
     }
@@ -6642,6 +7100,58 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       const history = JSON.stringify(seed.history?.history);
       expect(history).toContain('Sibling');
       expect(history).not.toContain('"Answer"');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('rebuilds after deleting a turn without replaying saved Code Mode receipts', async () => {
+    const state = fixture();
+    const codeMode = await state.reserve('completed');
+    state.emit({ ...codeMode, parts: [runJs, nestedSearch] });
+    const ensure = jest.spyOn(state.conversations, 'ensureConversation');
+    await state.host.initialize();
+    try {
+      const next = await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Delete this question' }],
+      });
+      const nextTurn = state.copies.get(state.sessionId)!.turns.at(-1)!;
+      state.emit({ ...nextTurn, status: 'completed', answerBoundary: 'pi:3' });
+      await state.host.quiesce();
+
+      await state.host.deleteTurn({ sessionId: state.sessionId, turnId: next.turnId });
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue using the saved result' }],
+      });
+
+      const saved = await state.store.getMessage(state.sessionId, codeMode.assistantMessageId);
+      expect(saved?.parts).toMatchObject([
+        { id: runJs.id, type: 'dynamic-tool', state: 'output-available' },
+        { id: nestedSearch.id, type: 'dynamic-tool', state: 'output-available' },
+      ]);
+      expect(await state.store.getMessage(state.sessionId, nextTurn.assistantMessageId)).toBeNull();
+      const seed = ensure.mock.lastCall![0];
+      expect(seed.history?.history).toMatchObject([
+        {
+          turnId: codeMode.identity.turnId,
+          messages: [
+            { role: 'user', parts: [{ type: 'text', text: 'Question' }] },
+            {
+              role: 'assistant',
+              parts: [
+                { type: 'tool-call', toolCallId: runJs.toolCallId, providerName: 'run_js' },
+                { type: 'tool-result', toolCallId: runJs.toolCallId },
+              ],
+            },
+          ],
+        },
+      ]);
     } finally {
       await state.host.close();
     }

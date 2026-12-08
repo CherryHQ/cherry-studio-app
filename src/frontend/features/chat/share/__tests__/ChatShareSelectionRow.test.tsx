@@ -25,7 +25,7 @@ jest.mock('uniwind', () => ({
 jest.mock('../../components/ChatWorkspace/context/ChatMessageRowContext', () => ({
   useChatMessageRow: () => ({}),
 }));
-jest.mock('../ChatShareDragSelection', () => ({ useChatShareDragRow: () => undefined }));
+jest.mock('../ChatShareDragSelection', () => ({ useChatShareDragRow: () => ({}) }));
 jest.mock('../chatShareSelection', () => ({
   useChatShareSelectionActions: () => ({}),
   useChatShareSelectionState: () => ({}),

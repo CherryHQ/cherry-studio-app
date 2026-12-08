@@ -12,7 +12,6 @@ jest.mock('../ReasoningPart', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  ContextMenuExclusion: (props: object) => jest.requireActual('react').createElement('View', props),
   MessagePart: {
     Pending: (props: object) => jest.requireActual('react').createElement('Pending', props),
     Status: (props: object) => jest.requireActual('react').createElement('Status', props),

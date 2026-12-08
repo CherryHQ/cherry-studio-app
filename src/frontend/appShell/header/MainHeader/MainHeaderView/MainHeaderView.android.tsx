@@ -1,5 +1,4 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
-import { ProgressiveBlur } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -20,7 +19,6 @@ export function MainHeaderView({
   onAgentPress,
   onAgentSwitch,
   onNewChat,
-  blurTarget,
   hidden,
   actions,
   selection,
@@ -34,7 +32,6 @@ export function MainHeaderView({
 
   return (
     <View className="absolute inset-x-0 top-0 z-20" pointerEvents="box-none">
-      <ProgressiveBlur blurTarget={blurTarget} edge="top" />
       <View pointerEvents="none" style={{ height: insets.top }} />
       {/* 56dp row matches the native-stack toolbar height, so the 36dp action
           surfaces keep the same clearance as native-header screens. */}
@@ -73,8 +70,7 @@ export function MainHeaderView({
             </Text>
           ) : agent ? (
             <View className="relative min-w-0 shrink rounded-full">
-              {/* The header already blurs the chat underneath. Keep this tint
-                  translucent so the capsule shares that blur without another pass. */}
+              {/* The transcript's top scrim keeps the area behind this translucent tint legible. */}
               <View className="absolute inset-0 rounded-full bg-card/70" pointerEvents="none" />
               <MainHeaderAgentLabel agent={agent} onPress={onAgentPress} />
             </View>

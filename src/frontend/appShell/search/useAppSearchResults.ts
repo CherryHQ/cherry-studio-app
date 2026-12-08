@@ -11,6 +11,7 @@ type StoredSearchRequest = AppSearchRequest<unknown, unknown, unknown>;
 /** Owns debounce, cancellation and independent group continuations for the search route. */
 export function useAppSearchResults(request: StoredSearchRequest) {
   const [query, setQuery] = useState('');
+  const [matchedQuery, setMatchedQuery] = useState('');
   const [filters, setFilters] = useState(() => request.filter?.initialValue);
   const [groups, setGroups] = useState<readonly AppSearchGroup<unknown>[]>([]);
   const [nextCursor, setNextCursor] = useState<string>();
@@ -41,6 +42,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
           (page) => {
             if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return;
             setGroups(page.groups);
+            setMatchedQuery(searchQuery);
             setNextCursor(page.nextCursor);
             setPhase('ready');
             setResultVersion((current) => current + 1);
@@ -48,6 +50,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
           () => {
             if (controller.signal.aborted || requestNumber !== requestNumberRef.current) return;
             setGroups([]);
+            setMatchedQuery('');
             setNextCursor(undefined);
             setPhase('error');
           },
@@ -75,7 +78,9 @@ export function useAppSearchResults(request: StoredSearchRequest) {
       if (value === query) return;
       cancelRequests();
       setQuery(value);
-      const nextPhase = value.trim() || request.loadRecent ? 'loading' : 'idle';
+      const searchQuery = value.trim();
+      if (!searchQuery) setMatchedQuery('');
+      const nextPhase = searchQuery || request.loadRecent ? 'loading' : 'idle';
       if (nextPhase === 'idle') setGroups([]);
       setPhase(nextPhase);
     },
@@ -135,6 +140,7 @@ export function useAppSearchResults(request: StoredSearchRequest) {
     groups,
     loadingGroupKey,
     loadMore,
+    matchedQuery,
     phase,
     query,
     resultVersion,

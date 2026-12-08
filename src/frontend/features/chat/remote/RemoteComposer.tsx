@@ -90,9 +90,6 @@ export function RemoteComposer({
   const needsDefaultModel =
     startAvailability?.state === 'disabled' && startAvailability.reason === 'model-unavailable';
   const action = existing ? snapshot.actions.send : draft.state?.start;
-  const agentModelRequired =
-    action?.availability.state === 'disabled' &&
-    action.availability.reason === 'agent-model-required';
   const upload = existing ? snapshot.upload : draft.state?.upload;
   const preparation = existing
     ? snapshot.attachmentPreparation
@@ -123,9 +120,7 @@ export function RemoteComposer({
     progress: workspaces.data,
     fetchNextPage: workspaces.fetchNextPage,
   });
-  const modelLocked =
-    !preparation?.reviseModel &&
-    (!!preparation?.draft || (attachments.length > 0 && !agentModelRequired));
+  const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
   const modelIdentity = (boundTarget ? stagedModel : selectedModel) ?? agent?.modelIdentity;
   const modelName =
     boundTarget && stagedModel
@@ -159,9 +154,8 @@ export function RemoteComposer({
     startAvailability?.state === 'disabled' &&
     startAvailability.reason === 'workspace-required';
   const stageAttachments = (items: typeof attachments) => {
-    if (preparation?.availability.state !== 'enabled') return;
     try {
-      preparation.stage(
+      preparation?.stage(
         items.flatMap((file) =>
           file.status === 'ready'
             ? [{ fileEntryId: file.fileEntryId, name: file.name, mediaType: file.mediaType }]
@@ -191,7 +185,7 @@ export function RemoteComposer({
       stageAttachments(attachments);
     }
   });
-  const canStageDraftAttachments = !existing && preparation?.availability.state === 'enabled';
+  const canStageDraftAttachments = !existing && !starting && Boolean(preparation);
   useLayoutEffect(() => {
     if (canStageDraftAttachments) stageDeferredAttachments();
   }, [canStageDraftAttachments, draftKey]);
@@ -255,17 +249,16 @@ export function RemoteComposer({
             : undefined
         }
         canSend={
-          (action?.availability.state === 'enabled' || agentModelRequired) &&
+          action?.availability.state === 'enabled' &&
           !upload &&
-          (uploadsReady || agentModelRequired) &&
+          uploadsReady &&
           hasContent &&
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
         dismissKeyboardOnSend={false}
         onSend={async (input) => {
-          if (!action || (action.availability.state !== 'enabled' && !agentModelRequired))
-            throw new Error('UNAVAILABLE');
+          if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
           const result = await action.execute({ parts: toAgentInputParts(input) });
           // A recorded rejection is held by the undelivered row; only unadmitted input returns here.
           if (result.state === 'rejected' && !result.operationId)
@@ -278,7 +271,7 @@ export function RemoteComposer({
         <ChatInputAccessories>
           <ComposerAttachments
             transfer={(file) => {
-              if (preparation?.availability.state !== 'enabled') return undefined;
+              if (!preparation) return undefined;
               const item = preparation.draft?.items.find(
                 (item) => item.fileEntryId === file.fileEntryId,
               );
@@ -311,7 +304,6 @@ export function RemoteComposer({
             }}
           />
           {!needsDefaultModel &&
-          preparation?.availability.state === 'enabled' &&
           preparation?.draft?.items.some((item) => item.state === 'failed') ? (
             <View className="flex-row items-center justify-end px-4">
               <Button

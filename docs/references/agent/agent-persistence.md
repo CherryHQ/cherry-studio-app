@@ -47,21 +47,20 @@ the selected branch into a new Session ([Agent Protocol](./agent-protocol.md#bra
 Out of scope: broader Pi provider coverage. Mobile Skill persistence and
 loading are documented in [Agent Skills](./agent-skills.md).
 The Host projects Agent-specific MCP bindings into each Runtime snapshot.
-Built-in tool availability resolves per turn and needs no per-Agent switches or Session persistence.
+Built-in tool availability resolves per turn from application settings and model support.
 The retired `disabled_capabilities` JSON column remains for storage compatibility; current Data API
 reads project it as an empty array, and create/update inputs no longer accept it.
 
 The Agent's `mode` is either `standard` (the creation and migration default) or
-`minimal`. Minimal mode supports text chat, direct images and provider-native web tools: the Host
-skips application tools, Skills, MCP discovery and plugin guides, rejects new document attachments
-and image generation,
-and uses a compact application prompt. Approval, Skill and MCP binding preferences stay
-stored when modes change, so switching back to standard restores them. Mode changes apply to
-subsequent turns; existing transcript content remains part of the conversation history.
-Provider-native web search and page reading follow the shared web policy in either mode. They
-remain available when the shared web policy and selected provider endpoint support them. Minimal
-mode never falls back to application-owned external web services. Mode selection does not bypass
-the shared web policy.
+`minimal`. Minimal mode supports chat, direct image understanding when the model supports it,
+and built-in web search and page reading by default. Both modes use the same web policy to route
+search and page reads through model-native or application-provided web tools according to the app's
+web settings and the selected model and provider. The Host skips all other application tools,
+Skills, MCP bindings and plugins in minimal mode. Queued input uses the active turn's web
+configuration, and the durable runtime saves the turn configuration for interrupted executions.
+Minimal mode rejects new document attachments and image generation and uses a compact application
+prompt. Approval, Skill and MCP binding preferences stay stored when modes change, so switching
+back to standard restores them. Mode changes apply to subsequent turns and preserve the transcript.
 
 ## Current limitations
 
@@ -290,7 +289,7 @@ reads indexed root recency directly, while individual Sessions retain their own 
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
-| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact; successful assistant terminal rows only |
+| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` writes `NULL` when status is other than `success`. Later capture after compaction, during quiescence, or before eviction of a current idle working copy can save a checkpoint on an eligible row. |
 | `modelId` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | Model selected when the assistant placeholder was reserved |
 | `inferenceSnapshot` | text (json) | NULL | Versioned Agent inference snapshot; raw JSON retained for unknown versions |
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
@@ -384,8 +383,8 @@ projection:
 - *Reserve* inserts the user message and assistant placeholder (shared fresh `turnId`) in one
   `DbService.withWriteTx()` transaction (invariant 2). *Finalize* settles the assistant message —
   status, parts, token counts in `stats`, `stats.runtimeTiming`, turn-level error and an optional validated context
-  checkpoint — in one write (invariant 5). Failed, cancelled, and interrupted terminal rows force
-  the checkpoint to `NULL`. Failed turns write the same `AgentErrorView` to the inline part and
+  checkpoint — in one write (invariant 5). Finalization writes `NULL` for the checkpoint on failed,
+  cancelled, and interrupted rows. Failed turns write the same `AgentErrorView` to the inline part and
   diagnostic column. Cancellation retains its reason only in the column; historical rows without
   a failure snapshot remain valid. Reservation advances
   Session `lastActivityAt` to the assistant placeholder's `createdAt`; normal finalization advances
@@ -481,7 +480,9 @@ projection:
   completion; deleting the latest activity allows recency to rewind. The FTS delete trigger keeps
   the index consistent with no extra work; `ai_usage_record` rows are a separate ledger and
   deliberately survive.
-- The latest assistant row with a non-null checkpoint is the replay candidate. The Host validates
+- The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
+  candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
+  that row's own checkpoint. The Host validates
   schema version, anchor membership, and the 256 KiB payload ceiling. Invalid, incompatible,
   oversized, or orphaned candidates are classified in logs and ignored; execution receives full
   history instead. The store resolves anchor membership and loads rows after the anchor directly;

@@ -1,1 +1,1 @@
-export { MarkdownText } from './components/MarkdownText';
+export { MarkdownText, MarkdownTextConfigProvider } from './components/MarkdownText';
