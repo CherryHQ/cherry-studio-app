@@ -1,5 +1,4 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import { BottomSheet, Button, Image } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +23,6 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
   checkoutPanel?: { body: ReactNode; footer?: ReactNode };
-  showExternalIcon?: boolean;
   storeChannel?: CloudStoreProvider;
   isBillingLoading?: boolean;
   legalFootnote?: string;
@@ -376,9 +374,6 @@ function SubscriptionSheetFooter({
       {showPrimary ? (
         <Button
           disabled={isPrimaryDisabled}
-          icon={
-            actionProps?.showExternalIcon && !isPrimaryDisabled ? <ExternalLinkIcon /> : undefined
-          }
           loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
           onPress={() => {
             if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
@@ -421,7 +416,7 @@ function SubscriptionSheetFooter({
               <>
                 <Pressable
                   accessibilityRole="link"
-                  className="flex-row items-center gap-1 active:opacity-60"
+                  className="active:opacity-60"
                   disabled={actionsBusy}
                   hitSlop={6}
                   onPress={onWebCheckout}
@@ -430,7 +425,6 @@ function SubscriptionSheetFooter({
                   <Text className="text-xs text-muted-foreground">
                     {t('cloud.billing.subscribeWeb')}
                   </Text>
-                  <ExternalLinkIcon className="size-3 text-muted-foreground" />
                 </Pressable>
                 <Text className="text-xs text-muted-foreground">·</Text>
               </>

@@ -530,7 +530,6 @@ export function CloudSubscriptionSheetHost() {
       return {
         ...sharedActions,
         isPrimaryDisabled: !effectiveManageUrl,
-        showExternalIcon: Boolean(effectiveManageUrl && !storeChannel),
         legalFootnote: manageUrl
           ? t('cloud.billing.managePlatformNote')
           : webManageUrl
@@ -593,7 +592,6 @@ export function CloudSubscriptionSheetHost() {
       ...sharedActions,
       isPrimaryDisabled,
       isBillingLoading,
-      showExternalIcon: !isPrimaryDisabled && primarySurface === 'web',
       unavailableNotice,
       legalFootnote: storeChannel ? t('cloud.billing.managePlatformNote') : undefined,
       storeDescription: isStorePurchase ? storeProduct?.description : undefined,

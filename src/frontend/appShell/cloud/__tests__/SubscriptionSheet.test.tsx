@@ -67,7 +67,6 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/external-link', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
 jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => undefined }));
@@ -261,22 +260,19 @@ test('starts with the requested plan and switches the price and action to the se
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
 
-test('shows the localized cloud.billing.subscribeWeb button with an external-link icon', () => {
+test('shows the localized cloud.billing.subscribeWeb button without an external-link icon', () => {
   const onPrimaryAction = jest.fn();
   const root = renderSheet({
     summary: { ...freeSummary, availablePaidPlans: [plusPlan], featuredAvailablePlan: plusPlan },
     actionProps: {
       primaryCtaLabel: i18n.t('cloud.billing.subscribeWeb'),
-      showExternalIcon: true,
       onPrimaryAction,
     },
   });
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
 
   expect(primary.props.children).toBe(en['cloud.billing.subscribeWeb']);
-  expect(primary.props.icon.type).toBe(
-    jest.requireMock('@cherrystudio/app-icons/icons/external-link'),
-  );
+  expect(primary.props.icon).toBeUndefined();
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -286,7 +282,7 @@ test('updates the billing action presentation when the selected plan changes', (
     summary: { ...freeSummary, availablePaidPlans: [plusPlan, proPlan] },
     actionProps: (plan) =>
       plan?.subscription_price?.currency === 'CNY'
-        ? { primaryCtaLabel: i18n.t('cloud.billing.subscribeWeb'), showExternalIcon: true }
+        ? { primaryCtaLabel: i18n.t('cloud.billing.subscribeWeb') }
         : {},
   });
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
@@ -298,7 +294,7 @@ test('updates the billing action presentation when the selected plan changes', (
   act(() => proTab.props.onPress());
 
   expect(primary.props.children).toBe(en['cloud.billing.subscribeWeb']);
-  expect(primary.props.icon).toBeDefined();
+  expect(primary.props.icon).toBeUndefined();
 });
 
 test('shows the active plan and merges footnote with privacy policy hyperlink', () => {
@@ -369,19 +365,18 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
   );
 });
 
-test('shows the web management footnote with external icon for an active APK subscription', () => {
+test('shows the web management footnote without an external icon for an active APK subscription', () => {
   const root = renderSheet({
     summary: { ...freeSummary, isSubscribed: true, activePlan: plusPlan },
     actionProps: {
       legalFootnote: i18n.t('cloud.billing.manageWebNote'),
-      showExternalIcon: true,
     },
   });
 
   expect(allTextStrings(root)).toContain(
     `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']}`,
   );
-  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeDefined();
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeUndefined();
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 });
 
@@ -401,13 +396,12 @@ test('gives signed-out users the sign-in action when rendered directly', () => {
   expect(onSignIn).toHaveBeenCalledTimes(1);
 });
 
-test('disables checkout, hides the external icon and announces the availability notice', () => {
+test('disables checkout and announces the availability notice', () => {
   const onPrimaryAction = jest.fn();
   const unavailableNotice = en['cloud.billing.verifyingMethods'];
   const root = renderSheet({
     actionProps: {
       isPrimaryDisabled: true,
-      showExternalIcon: true,
       unavailableNotice,
       onPrimaryAction,
     },
@@ -972,6 +966,8 @@ test('prioritizes native Alipay app checkout on APK and opens system browser fro
 
   const webLink = root.findByProps({ testID: 'subscription-sheet-secondary-cta' });
   expect(webLink.props.accessibilityRole).toBe('link');
+  expect(webLink.findAllByType(Text)).toHaveLength(1);
+  expect(webLink.children).toHaveLength(1);
   await act(async () => webLink.props.onPress());
   expect(createWebCheckout).toHaveBeenCalledWith('plus');
   expect(openSystemBrowserUrl).toHaveBeenCalledWith(checkoutUrl);
@@ -1007,7 +1003,7 @@ test('does not duplicate secondary web link when APK primary method is web-only'
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.icon).toBeDefined();
+  expect(primary.props.icon).toBeUndefined();
   expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
 });
 
@@ -1363,7 +1359,7 @@ test('opens the web account center in the system browser for subscribed APK buil
   const root = await renderHost();
   const manage = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(manage.props.disabled).toBe(false);
-  expect(manage.props.icon).toBeDefined();
+  expect(manage.props.icon).toBeUndefined();
   expect(allTextStrings(root)).toContain(
     `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']}`,
   );

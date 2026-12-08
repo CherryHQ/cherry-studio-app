@@ -1,4 +1,3 @@
-import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
@@ -21,7 +20,6 @@ import {
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
-import { resolveCloudDistributionChannel } from '@/shared/contracts/cloudDistributionChannel';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -65,12 +63,6 @@ export function CloudUsageScreen() {
   const displayModels = summary.includedModels.length > 0 ? summary.includedModels : state.models;
   const targetPlanName = summary.featuredAvailablePlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const requiresSignIn = state.accountIssue === 'reauth_required';
-  const distribution = resolveCloudDistributionChannel({
-    platform: Platform.OS,
-    updateChannel: state.distributionChannel,
-  });
-  const opensWebManagement =
-    distribution === 'production-apk' || distribution === 'production-domestic-stores';
   const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiry)
     ? new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
@@ -157,7 +149,6 @@ export function CloudUsageScreen() {
                   </View>
                 </View>
                 <Button
-                  icon={opensWebManagement ? <ExternalLinkIcon /> : undefined}
                   onPress={() => openSubscriptionSheet({ source: 'usage' })}
                   shape="pill"
                   size="sm"
