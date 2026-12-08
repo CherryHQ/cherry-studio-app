@@ -1,13 +1,41 @@
+import type { SkillAction } from '@/shared/data/types/skill';
+
 import { createMentionLabel } from '../mentionLabels';
 import { readPluginMentions } from '../pluginMentions';
 import {
   createSkillActionMention,
   createSkillMentionUrl,
+  readLastSkillAction,
   readSkillMentions,
   removeSkillMentions,
 } from '../skillMentions';
 
 const SKILL_ID = '00000000-0000-4000-8000-000000000001';
+const findMention = createSkillActionMention('find-and-install', 'Find [skills]');
+const createMention = createSkillActionMention('create', 'Create \\ skill');
+
+test.each<[string, SkillAction | undefined]>([
+  ['', undefined],
+  ['I want to find skills', undefined],
+  [`[Notes](${createSkillMentionUrl(SKILL_ID)})`, undefined],
+  ['[Unknown](skill://builtin/unknown)', undefined],
+  ['[Incomplete](skill://builtin/create-skill', undefined],
+  [findMention, 'find-and-install'],
+  [createMention.toUpperCase(), 'create'],
+  [`\\${createMention}`, undefined],
+  [`\\\\${createMention}`, 'create'],
+  [`${findMention} ${createMention}`, 'create'],
+  [
+    `${createMention} ${findMention} [Notes](${createSkillMentionUrl(SKILL_ID)})`,
+    'find-and-install',
+  ],
+  [`${findMention} \\${createMention} [](skill://builtin/create-skill)`, 'find-and-install'],
+  [`${findMention} ${createSkillActionMention('create', '')}`, 'find-and-install'],
+  [`[Multiline\nlabel](skill://builtin/create-skill)`, undefined],
+])('live action matches submit parsing for %j', (draft, expected) => {
+  expect(readLastSkillAction(draft)).toBe(expected);
+  expect(readLastSkillAction(draft)).toBe(readSkillMentions(draft).skillAction);
+});
 
 describe('composer Skill references', () => {
   test('a Skill reference keeps its identity and label without sending the inline icon marker', () => {

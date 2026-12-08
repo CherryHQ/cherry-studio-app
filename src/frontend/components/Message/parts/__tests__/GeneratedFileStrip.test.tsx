@@ -7,7 +7,6 @@ import { GeneratedFileStrip } from '../GeneratedFileStrip';
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: (props: object) =>
     jest.requireActual('react').createElement('View', props),
-  ContextMenuExclusion: (props: object) => jest.requireActual('react').createElement('View', props),
 }));
 
 const mockUseResolvedFile = jest.fn();

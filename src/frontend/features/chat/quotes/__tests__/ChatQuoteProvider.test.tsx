@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { Profiler, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -8,6 +8,7 @@ import {
 
 import { useChatQuoteActions, useChatQuoteState } from '../ChatQuoteContext';
 import { ChatQuoteProvider } from '../ChatQuoteProvider';
+import { MessageQuoteHighlight } from '../MessageQuoteHighlight';
 import { attachMessageQuote } from '../messageQuoteInput';
 import { createQuoteMention } from '../quoteMentions';
 
@@ -18,6 +19,13 @@ const mockMeta = {
 };
 const mockSubscribe = () => () => {};
 jest.mock('@cherrystudio/ui/components', () => ({ AnchoredInfoPopover: () => null }));
+jest.mock('@cherrystudio/ui/motion', () => ({ easing: { settle: jest.fn() } }));
+jest.mock('react-native-reanimated', () => ({
+  __esModule: true,
+  default: { View: 'AnimatedView' },
+  FadeOut: { duration: () => ({ easing: () => ({ reduceMotion: () => undefined }) }) },
+  ReduceMotion: { System: 'system' },
+}));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerMeta: () => mockMeta,
   useComposerEvents: jest.requireActual('@/frontend/components/Composer/hooks/useComposerEvents')
@@ -65,6 +73,40 @@ beforeEach(() => jest.clearAllMocks());
 const draft = () => (state.fields.quotes ?? []).map(createQuoteMention).join(' ') + ' Request';
 afterEach(() => {
   act(() => renderer?.unmount());
+});
+
+test('changing the quote highlight only rerenders the previous and next message highlights', () => {
+  const onRender = jest.fn();
+  const rows = ['first', 'second', 'unrelated'].map((messageId) => (
+    <Profiler key={messageId} id={messageId} onRender={onRender}>
+      <MessageQuoteHighlight messageId={messageId} />
+    </Profiler>
+  ));
+  const highlightedTree = (highlight?: string) => (
+    <ChatQuoteProvider enabled sessionId="A" openQuote={openQuote} highlight={highlight}>
+      {rows}
+    </ChatQuoteProvider>
+  );
+  act(() => {
+    renderer = create(highlightedTree('first'));
+  });
+  const [first, second, unrelated] = renderer.root.findAllByType(MessageQuoteHighlight);
+  expect(first.children).toHaveLength(1);
+  expect(second.children).toHaveLength(0);
+  expect(unrelated.children).toHaveLength(0);
+  expect(onRender).toHaveBeenCalledTimes(3);
+
+  onRender.mockClear();
+  act(() => renderer.update(highlightedTree('second')));
+  expect(first.children).toHaveLength(0);
+  expect(second.children).toHaveLength(1);
+  expect(unrelated.children).toHaveLength(0);
+  expect(onRender.mock.calls.map(([id]) => id)).toEqual(['first', 'second']);
+
+  onRender.mockClear();
+  act(() => renderer.update(highlightedTree()));
+  expect(second.children).toHaveLength(0);
+  expect(onRender.mock.calls.map(([id]) => id)).toEqual(['second']);
 });
 
 test('quoting a selection records the exact text and answer, then focuses on the next frame', () => {

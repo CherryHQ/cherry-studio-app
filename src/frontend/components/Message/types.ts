@@ -98,11 +98,22 @@ export type MessageListProps = {
   renderMessage: MessageRenderer;
 };
 
+export type MessageListVisibleRow = { id: string; top: number; bottom: number };
+
+export type MessageListVisibleRowSnapshot = {
+  dataKey?: string;
+  scrollOffset: number;
+  /** Measured rows in the render window, in scroll content coordinates. */
+  rows: readonly MessageListVisibleRow[];
+};
+
 /** Controlled direct manipulation without exposing the virtualized-list implementation. */
 export type MessageListHandle = {
   beginInteraction(): void;
   scrollBy(distance: number): void;
   endInteraction(): void;
+  getScrollOffset?(): number;
+  getVisibleRowSnapshot?(): MessageListVisibleRowSnapshot | null;
   scrollToMessage(messageId: string): Promise<boolean>;
 };
 

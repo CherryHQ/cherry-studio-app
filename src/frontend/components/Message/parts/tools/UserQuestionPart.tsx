@@ -1,4 +1,3 @@
-import { ContextMenuExclusion } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -39,7 +38,7 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
   );
 
   return (
-    <ContextMenuExclusion className="w-full gap-3" testID="user-question-part">
+    <View className="w-full gap-3" testID="user-question-part">
       {questions.map((question) => {
         const answer = answers.find((item) => item.questionId === question.id);
         const answerText =
@@ -70,6 +69,6 @@ export function UserQuestionPart({ part }: { part: ToolMessagePart }) {
           </View>
         );
       })}
-    </ContextMenuExclusion>
+    </View>
   );
 }

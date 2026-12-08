@@ -10,6 +10,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
@@ -25,7 +26,7 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useKeyedAsyncActions } from '@/frontend/hooks/useKeyedAsyncActions';
-import { useTransientValue } from '@/frontend/hooks/useTransientValue';
+import { createDebouncedAction } from '@/frontend/utils/scheduling';
 import type { SpeechSourceRef } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
@@ -66,7 +67,6 @@ function isRetryModelWithdrawn(
 
 type AssistantMessageActionsState = {
   toolbarConfig: AssistantMessageToolbarConfig;
-  copiedMessageId?: string;
   isAssistantToolbarEnabled: boolean;
   /** Conversation source owning active read-aloud state checks on message toolbars. */
   speechSource?: SpeechSourceRef;
@@ -115,6 +115,125 @@ const AssistantMessageActionsStateContext = createContext<AssistantMessageAction
   null,
 );
 const AssistantMessageActionsContext = createContext<AssistantMessageActions | null>(null);
+const CopiedMessageContext = createContext<ReturnType<typeof createCopiedMessageStore> | null>(
+  null,
+);
+
+function createCopiedMessageStore() {
+  let copiedId: string | undefined;
+  const listenersById = new Map<string, Set<() => void>>();
+
+  function setCopiedId(nextId: string | undefined) {
+    if (copiedId === nextId) return;
+    const previousId = copiedId;
+    copiedId = nextId;
+    if (previousId !== undefined) listenersById.get(previousId)?.forEach((listener) => listener());
+    if (nextId !== undefined) listenersById.get(nextId)?.forEach((listener) => listener());
+  }
+
+  const expiry = createDebouncedAction(() => setCopiedId(undefined), COPIED_FEEDBACK_DURATION_MS);
+  return {
+    isCopied: (messageId: string) => copiedId === messageId,
+    show(messageId: string) {
+      expiry.schedule();
+      setCopiedId(messageId);
+    },
+    clear() {
+      expiry.cancel();
+      setCopiedId(undefined);
+    },
+    subscribe(messageId: string, listener: () => void) {
+      let listeners = listenersById.get(messageId);
+      if (!listeners) {
+        listeners = new Set();
+        listenersById.set(messageId, listeners);
+      }
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+        if (listeners.size === 0) listenersById.delete(messageId);
+      };
+    },
+  };
+}
+
+function useStableMessageIds(ids: ReadonlySet<string>): ReadonlySet<string> {
+  const nextIds = ids.size ? ids : EMPTY_MESSAGE_IDS;
+  const [previousIds, setPreviousIds] = useState(nextIds);
+  if (previousIds === nextIds) return previousIds;
+  if (previousIds.size === nextIds.size) {
+    let match = true;
+    for (const id of nextIds) {
+      if (!previousIds.has(id)) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return previousIds;
+  }
+  setPreviousIds(nextIds);
+  return nextIds;
+}
+
+function useMessageActionEligibility(
+  messages: readonly ConversationMessage[],
+  allowedModelIds: ReadonlySet<string> | null,
+  isModelLocked: boolean,
+) {
+  const eligibility = useMemo(() => {
+    const retryableMessageIds = new Set<string>();
+    const answerableMessageIds = new Set<string>();
+    const editableAnswerIds = new Set<string>();
+    const editableQuestionIds = new Set<string>();
+    let hasDisabledEditAnswer = false;
+    let hasDisabledEditQuestion = false;
+    let hasFork = false;
+    let hasDelete = false;
+    let hasSelectBranch = false;
+    const canReplaceWithdrawnModel = allowedModelIds?.size === 1;
+
+    for (const message of messages) {
+      const { key, actions } = message;
+      const isWithdrawn = isRetryModelWithdrawn(message, allowedModelIds);
+      if (actions.retry && !isWithdrawn) retryableMessageIds.add(key);
+      if (actions.answerWith && (!isModelLocked || (canReplaceWithdrawnModel && isWithdrawn))) {
+        answerableMessageIds.add(key);
+      }
+      if (actions.editAnswer) {
+        editableAnswerIds.add(key);
+        hasDisabledEditAnswer ||= actions.editAnswer.availability.state !== 'enabled';
+      }
+      if (actions.editQuestion) {
+        editableQuestionIds.add(key);
+        hasDisabledEditQuestion ||= actions.editQuestion.availability.state !== 'enabled';
+      }
+      hasFork ||= Boolean(actions.fork);
+      hasDelete ||= Boolean(actions.remove);
+      hasSelectBranch ||= Boolean(actions.select);
+    }
+
+    return {
+      retryableMessageIds,
+      answerableMessageIds,
+      editableAnswerIds,
+      editableQuestionIds,
+      hasDisabledEditAnswer,
+      hasDisabledEditQuestion,
+      hasFork,
+      hasDelete,
+      hasSelectBranch,
+    };
+  }, [messages, allowedModelIds, isModelLocked]);
+
+  // A streamed transcript update keeps the row context stable when membership is unchanged.
+  return {
+    ...eligibility,
+    retryableMessageIds: useStableMessageIds(eligibility.retryableMessageIds),
+    answerableMessageIds: useStableMessageIds(eligibility.answerableMessageIds),
+    editableAnswerIds: useStableMessageIds(eligibility.editableAnswerIds),
+    editableQuestionIds: useStableMessageIds(eligibility.editableQuestionIds),
+  };
+}
 
 type AssistantMessageActionsProviderProps = PropsWithChildren<{
   assistantName?: string;
@@ -149,45 +268,17 @@ export function AssistantMessageActionsProvider({
   const { cloudAnswerMessage } = useLocalSearchParams<{ cloudAnswerMessage?: string }>();
   const answeringMessageId = cloudAnswerMessage || pickedMessageId;
   const { allowedModelIds, isLocked: isModelLocked } = useModelChoice();
-  // Keyed by content so streamed transcript updates keep the rows' state context stable.
-  const retryableKey = messages
-    .flatMap((message) =>
-      message.actions.retry && !isRetryModelWithdrawn(message, allowedModelIds)
-        ? [message.key]
-        : [],
-    )
-    .join('\n');
-  const retryableMessageIds = useMemo(
-    () => new Set(retryableKey ? retryableKey.split('\n') : []),
-    [retryableKey],
-  );
-  const answerableKey = messages
-    .flatMap((message) =>
-      message.actions.answerWith &&
-      (!isModelLocked ||
-        (allowedModelIds?.size === 1 && isRetryModelWithdrawn(message, allowedModelIds)))
-        ? [message.key]
-        : [],
-    )
-    .join('\n');
-  const answerableMessageIds = useMemo(
-    () => new Set(answerableKey ? answerableKey.split('\n') : []),
-    [answerableKey],
-  );
-  const editableAnswerKey = messages
-    .flatMap((message) => (message.actions.editAnswer ? [message.key] : []))
-    .join('\n');
-  const editableQuestionKey = messages
-    .flatMap((message) => (message.actions.editQuestion ? [message.key] : []))
-    .join('\n');
-  const editableAnswerIds = useMemo(
-    () => new Set(editableAnswerKey ? editableAnswerKey.split('\n') : []),
-    [editableAnswerKey],
-  );
-  const editableQuestionIds = useMemo(
-    () => new Set(editableQuestionKey ? editableQuestionKey.split('\n') : []),
-    [editableQuestionKey],
-  );
+  const {
+    retryableMessageIds,
+    answerableMessageIds,
+    editableAnswerIds,
+    editableQuestionIds,
+    hasDisabledEditAnswer,
+    hasDisabledEditQuestion,
+    hasFork,
+    hasDelete,
+    hasSelectBranch,
+  } = useMessageActionEligibility(messages, allowedModelIds, isModelLocked);
   const isBusy =
     isSelecting ||
     Boolean(snapshot.isSubmitting) ||
@@ -418,26 +509,12 @@ export function AssistantMessageActionsProvider({
       onEditAnswer={editableAnswerIds.size ? edit : undefined}
       editableAnswerIds={editableAnswerIds}
       editableQuestionIds={editableQuestionIds}
-      isEditAnswerDisabled={
-        isBusy ||
-        messages.some(
-          (message) =>
-            message.actions.editAnswer &&
-            message.actions.editAnswer.availability.state !== 'enabled',
-        )
-      }
-      isEditQuestionDisabled={
-        isBusy ||
-        messages.some(
-          (message) =>
-            message.actions.editQuestion &&
-            message.actions.editQuestion.availability.state !== 'enabled',
-        )
-      }
-      onFork={messages.some((message) => message.actions.fork) ? fork : undefined}
-      onDelete={messages.some((message) => message.actions.remove) ? remove : undefined}
+      isEditAnswerDisabled={isBusy || hasDisabledEditAnswer}
+      isEditQuestionDisabled={isBusy || hasDisabledEditQuestion}
+      onFork={hasFork ? fork : undefined}
+      onDelete={hasDelete ? remove : undefined}
       onRetry={retryableMessageIds.size ? retry : undefined}
-      onSelectBranch={messages.some((message) => message.actions.select) ? selectBranch : undefined}
+      onSelectBranch={hasSelectBranch ? selectBranch : undefined}
       onAnswerWithModel={answerableMessageIds.size ? answerWithModel : undefined}
       onEditQuestion={editableQuestionIds.size ? editQuestion : undefined}
       isDeleteDisabled={isBusy}
@@ -537,9 +614,8 @@ export function ChatMessageActionsProvider({
     },
     [setToolbarConfig, t, toast],
   );
-  const { value: copiedMessageId, show: showCopiedMessageId } = useTransientValue<string>(
-    COPIED_FEEDBACK_DURATION_MS,
-  );
+  const [copiedMessages] = useState(createCopiedMessageStore);
+  useLayoutEffect(() => copiedMessages.clear, [copiedMessages]);
   const { run: runCopy } = useAsyncAction({ mode: 'replace' });
 
   const copyAssistantMessage = useCallback(
@@ -552,7 +628,7 @@ export function ChatMessageActionsProvider({
         try {
           await Clipboard.setStringAsync(text);
           if (!isCurrent()) return;
-          showCopiedMessageId(messageId);
+          copiedMessages.show(messageId);
           if (notifySuccess) {
             toast.show({ label: t('chat.messageActions.copied'), variant: 'success' });
           }
@@ -564,13 +640,12 @@ export function ChatMessageActionsProvider({
         }
       });
     },
-    [runCopy, showCopiedMessageId, t, toast],
+    [copiedMessages, runCopy, t, toast],
   );
 
   const stateValue = useMemo(
     () => ({
       answerableMessageIds,
-      copiedMessageId,
       editableAnswerIds,
       editableQuestionIds,
       isAssistantToolbarEnabled,
@@ -584,7 +659,6 @@ export function ChatMessageActionsProvider({
     }),
     [
       answerableMessageIds,
-      copiedMessageId,
       editableAnswerIds,
       editableQuestionIds,
       isAssistantToolbarEnabled,
@@ -629,7 +703,7 @@ export function ChatMessageActionsProvider({
   return (
     <AssistantMessageActionsStateContext value={stateValue}>
       <AssistantMessageActionsContext value={actionsValue}>
-        {children}
+        <CopiedMessageContext value={copiedMessages}>{children}</CopiedMessageContext>
         {isToolbarManagerMounted ? (
           <AssistantToolbarManageSheet
             config={toolbarConfig}
@@ -654,6 +728,18 @@ export function useAssistantMessageActionsState() {
   }
 
   return context;
+}
+
+export function useIsMessageCopied(messageId: string) {
+  const store = use(CopiedMessageContext);
+  if (!store) throw new Error('useIsMessageCopied must be used within ChatMessageActionsProvider');
+
+  const subscribe = useCallback(
+    (listener: () => void) => store.subscribe(messageId, listener),
+    [messageId, store],
+  );
+  const getSnapshot = useCallback(() => store.isCopied(messageId), [messageId, store]);
+  return useSyncExternalStore(subscribe, getSnapshot, getSnapshot);
 }
 
 export function useAssistantMessageActions() {

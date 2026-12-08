@@ -49,7 +49,13 @@ export function useChatInputReasoningEffortSelection(
 
   useEffect(() => {
     // An unsent draft adapts its display without rewriting the Agent's remembered choice.
-    if (!sessionKey || reasoningEfforts === undefined) return;
+    if (
+      !sessionKey ||
+      reasoningEfforts === undefined ||
+      cachedEffort === undefined ||
+      cachedEffort === reasoningEffort
+    )
+      return;
     setEffortsByScope((current) => {
       const previous = current[sessionKey] ?? (agentId ? current[agentId] : undefined);
       if (previous === undefined) return current;
@@ -57,7 +63,7 @@ export function useChatInputReasoningEffortSelection(
       if (next === previous) return current;
       return setScopedEffort(current, { [sessionKey]: next });
     });
-  }, [agentId, reasoningEfforts, sessionKey, setEffortsByScope]);
+  }, [agentId, cachedEffort, reasoningEffort, reasoningEfforts, sessionKey, setEffortsByScope]);
 
   const selectReasoningEffort = useCallback(
     (reasoningEffort: ChatInputReasoningEffort) => {

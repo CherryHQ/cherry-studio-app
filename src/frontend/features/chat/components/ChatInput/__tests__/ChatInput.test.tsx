@@ -192,8 +192,8 @@ jest.mock('../ChatInputSurface', () => ({
 }));
 jest.mock('../components/AudioAttachmentNotice', () => ({ AudioAttachmentNotice: () => null }));
 jest.mock('../components/ChatInputEffortOverlay', () => ({
-  ChatInputEffortOverlay: ({ children }: { children: (value?: undefined) => ReactNode }) =>
-    children(),
+  ChatInputEffortOverlay: ({ children }: { children: ReactNode }) => children,
+  ChatInputEffortTrigger: () => null,
 }));
 jest.mock('../components/ChatInputMenu', () => ({ ChatInputMenu: () => null }));
 jest.mock('../components/ChatInputModelPill', () => ({ ChatInputModelPill: () => null }));
