@@ -1,15 +1,36 @@
-import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
+import { Button, Dialog, Input, TextField, useToast } from '@cherrystudio/ui/shell';
 import { randomUUID } from 'expo-crypto';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { useSshAuthentication } from '@/frontend/hooks/ssh';
+import type { DefaultSshFailure } from '@/shared/contracts/ssh';
 import type { SshAuthenticationRequest } from '@/shared/data/types/ssh';
+
+const defaultTargetNoticeKeys = {
+  missing: 'ssh.defaultTargetCleared.missing',
+  disabled: 'ssh.defaultTargetCleared.disabled',
+  'host-key': 'ssh.defaultTargetCleared.hostKey',
+} as const satisfies Record<DefaultSshFailure, string>;
 
 /** Backend-owned authentication queue, presented outside model and transcript state. */
 export function SshAuthenticationDialog() {
+  const { t } = useTranslation();
+  const { toast } = useToast();
+  const ssh = useBackendModule('ssh');
+  const notices = useSyncExternalStore(
+    ssh.subscribeDefaultTargetNotices,
+    ssh.getDefaultTargetNotices,
+  );
+  useEffect(() => {
+    for (const { id } of notices) {
+      const notice = ssh.takeDefaultTargetNotice(id);
+      if (notice)
+        toast.show({ label: t(defaultTargetNoticeKeys[notice.reason]), variant: 'warning' });
+    }
+  }, [notices, ssh, t, toast]);
   const requests = useSshAuthentication();
   const pending = requests[0];
   return pending ? <AuthenticationForm key={pending.id} request={pending} /> : null;

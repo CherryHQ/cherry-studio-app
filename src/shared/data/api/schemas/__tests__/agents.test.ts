@@ -33,6 +33,23 @@ describe('agent api schemas', () => {
     expect(UpdateAgentSchema.parse({ name: 'Renamed' })).toEqual({ name: 'Renamed' });
   });
 
+  test.each([CreateAgentSchema, UpdateAgentSchema])(
+    'accepts a profile id or an explicit clear',
+    (schema) => {
+      const defaultSshProfileId = '00000000-0000-4000-8000-000000000001';
+      expect(schema.parse({ name: 'Agent', defaultSshProfileId })).toMatchObject({
+        defaultSshProfileId,
+      });
+      expect(schema.parse({ name: 'Agent', defaultSshProfileId: null })).toMatchObject({
+        defaultSshProfileId: null,
+      });
+      expect(schema.parse({ name: 'Agent' })).not.toHaveProperty('defaultSshProfileId');
+      expect(schema.safeParse({ name: 'Agent', defaultSshProfileId: 'router.local' }).success).toBe(
+        false,
+      );
+    },
+  );
+
   test('fills agent list pagination defaults', () => {
     expect(ListAgentsQuerySchema.parse({})).toMatchObject({
       limit: 100,

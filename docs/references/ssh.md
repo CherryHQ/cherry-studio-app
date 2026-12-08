@@ -126,12 +126,20 @@ mention can send without a target and forget the previous selection. Changed or 
 cannot be restored from old references. Draft bindings are copied to the Session allocated by its
 first send; a failed admission removes that Session's binding and remembered selection.
 
+Standard Agents can store a default SSH profile ID. Opening a draft checks the current profile
+and probes the server's host key without authenticating. The first send waits for this check and
+copies the live target before starting the Session. This binding adds no composer mention or
+remembered selection. Manually choosing or disconnecting a connection takes precedence for the
+current draft or Session. A missing or disabled profile or a failed host-key check clears a
+matching Agent default and shows one notice. Transport errors keep the default available for a retry.
+
 The runtime admits one native operation per target and at most four native operations overall. A busy
 target reports busy instead of silently queueing commands. Transfers retain a separate four-operation
 bound through local file publication. Profiles are limited to 100, remembered
 conversation/draft bindings to 64, pending admission/storage work to 16, and pending trust probes
 to 16. Up to four connections can be retained for five idle minutes, with 15-second keepalive
-maintenance while the app is scheduled. There are no startup probes or background retries. An explicit command may reconnect once if
+maintenance while the app is scheduled. Default-target probes follow the active draft, and there are
+no background retries. An explicit command may reconnect once if
 a reused connection fails before execution, using only its remaining deadline and rechecking the
 profile, target and cancellation state. Unknown outcomes are never replayed. Pooling does not preserve shell state or recover an interrupted task.
 The Agent runtime already marks tool side effects unsafe to replay after uncertain recovery.

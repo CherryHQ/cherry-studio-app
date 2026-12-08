@@ -144,10 +144,13 @@ function ResolvedChatContent({
   const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
-  const sshProfile =
+  const sshDraftId =
+    target.kind === 'draft' ? (target.sshDraftId ?? composerSession.sshDraftId) : undefined;
+  const sshHandoffTarget =
     target.kind === 'draft' && target.sshDraftId
-      ? ssh.getTarget(`draft:${target.sshDraftId}`)?.profile
+      ? ssh.getTarget(`draft:${target.sshDraftId}`)
       : undefined;
+  const sshProfile = sshHandoffTarget?.defaultAgentId ? undefined : sshHandoffTarget?.profile;
   const handoffDraft = getHandoffDraft(composerHandoff, t);
   const initialDraft =
     sshProfile && !composerHandoff?.skillAction && !composerHandoff?.selection
@@ -161,7 +164,7 @@ function ResolvedChatContent({
     initialDraft,
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
-    sshDraftId: target.kind === 'draft' ? target.sshDraftId : undefined,
+    sshDraftId: isPreview ? undefined : sshDraftId,
     workspaceFolderId: !sessionId ? workspace.folderId : undefined,
   });
   const handoffToken =
@@ -370,7 +373,6 @@ function ResolvedChatContent({
     [messageWindow.hasNewerMessages, messageWindow.messages],
   );
   const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
-  const sshDraftId = target.kind === 'draft' ? target.sshDraftId : undefined;
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
     () => (

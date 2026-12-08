@@ -9,7 +9,8 @@ import type { OffsetPaginationResponse } from '@/shared/data/api/types';
 import type { Agent } from '@/shared/data/types/agent';
 
 import { createChatComposerHandoff } from './chatComposerHandoff';
-import { type ChatRouteParamsInput, chatRouteParams, parseChatRoute } from './chatRoute';
+import { type ChatRouteParamsInput, parseChatRoute } from './chatRoute';
+import { createNewConversationHref } from './conversationRoute';
 
 const agentsQuery = { limit: AGENTS_MAX_LIMIT };
 const agentsQueryKey = ['/agents', agentsQuery] as const;
@@ -24,7 +25,7 @@ export function useStartNewChat() {
     target?.kind === 'session'
       ? `session:${target.sessionId}`
       : target?.kind === 'draft'
-        ? `draft:${target.agentId}`
+        ? `draft:${target.agentId}:${target.draftId ?? ''}`
         : route.status;
   const isFocused = useIsFocused();
   const currentSession = useAgentSession(target?.kind === 'session' ? target.sessionId : undefined);
@@ -80,12 +81,10 @@ export function useStartNewChat() {
       return;
     }
 
-    router.setParams(
-      chatRouteParams({
-        agentId,
-        kind: 'draft',
-        composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
-      }),
-    );
+    const { params } = createNewConversationHref({ agentId, source: { kind: 'local' } });
+    router.setParams({
+      ...params,
+      composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
+    });
   }, [api, currentAgentId, queryClient, router]);
 }

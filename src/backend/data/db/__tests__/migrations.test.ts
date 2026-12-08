@@ -6,6 +6,34 @@ type MigrationJournal = {
 };
 
 describe('bundled SQLite migrations', () => {
+  test('upgrades existing Agents with an empty SSH default and preserves their settings', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0023_agent_default_ssh_profile',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`INSERT INTO agent (id, name, instructions, mode, order_key, created_at, updated_at)
+        VALUES ('agent', 'Chat', 'Existing instructions', 'minimal', 'a0', 1, 2)`);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(
+        database
+          .prepare('SELECT name, instructions, mode, updated_at, default_ssh_profile_id FROM agent')
+          .get(),
+      ).toEqual({
+        name: 'Chat',
+        instructions: 'Existing instructions',
+        mode: 'minimal',
+        updated_at: 2,
+        default_ssh_profile_id: null,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   test('adds optional session model overrides without changing existing sessions and resets on model delete', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -1105,6 +1133,7 @@ describe('bundled SQLite migrations', () => {
         'managed_remote_id',
         'default_model_id',
         'allowed_model_ids',
+        'default_ssh_profile_id',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',
