@@ -328,7 +328,7 @@ describe('Markdown table copy menu labels', () => {
       expect(shared).toContain(action + '?: string');
       expect(shared).toContain('{ label: selectionMenuLabels.' + action + ' }');
     }
-    expect(product).toContain('selectionMenuLabels={selectionMenuLabels}');
+    expect(product).toContain('selectionMenuLabels={config.selectionMenuLabels}');
     expect(shared).toContain('selectionMenuConfig={selectionMenuConfig}');
   });
 });

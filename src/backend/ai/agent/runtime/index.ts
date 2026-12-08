@@ -60,7 +60,11 @@ export type {
 } from './types';
 
 export { RuntimeContextCheckpointSchema, RuntimeJsonValueSchema } from './runtimeSchemas';
-export { RUNTIME_EXECUTION_LIMIT_CODE } from './types';
+export {
+  isImmutableRuntimePart,
+  RuntimeCompactionError,
+  RUNTIME_EXECUTION_LIMIT_CODE,
+} from './types';
 
 export type {
   FakeExecutionController,
@@ -73,6 +77,7 @@ export {
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  canAnchorCurrentContextCheckpoint,
   isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,

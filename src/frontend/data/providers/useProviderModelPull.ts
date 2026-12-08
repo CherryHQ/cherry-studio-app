@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useBackendModule } from '@/frontend/data';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import {
   ModelPullError,
@@ -14,6 +13,7 @@ import {
 } from '@/shared/contracts';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 
+import { useBackendModule } from '../BackendProvider';
 import { refreshProviderModelQueries } from './refreshProviderModelQueries';
 
 export type ProviderModelPullLoadResult =

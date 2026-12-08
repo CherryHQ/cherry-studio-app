@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AgentReadReasoningInput } from '@/shared/contracts/agent';
@@ -25,6 +26,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     MessagePart: {
       Detail: ({ children, ...props }: { children: ReactNode }) =>
         React.createElement('ReasoningDetail', props, children),
+      SectionBody: ({ children }: { children: ReactNode }) => children,
       TextBody: (props: object) => React.createElement('ReasoningPreviewText', props),
       ToolGroup: ({ children, ...props }: { children: ReactNode }) => {
         const [open, setOpen] = React.useState(false);
@@ -127,6 +129,34 @@ describe('ReasoningPart', () => {
     render(longReasoning, false);
     expect(markdown.props.isStreaming).toBe(false);
     expect(shown()).toBe(longReasoning);
+  });
+
+  test('uses bounded native text for short settled reasoning and still opens the full reader', () => {
+    const text = 'First\nSecond\nThird\nFourth\nFifth';
+    render(text);
+    open();
+
+    const preview = renderer!.root.findByType('ReasoningPreview' as never);
+    expect(preview.findByType(Text).props).toMatchObject({ children: text, numberOfLines: 5 });
+    expect(preview.findAllByType('ReasoningPreviewText' as never)).toHaveLength(0);
+    expect(renderer!.root.findAllByType('MarkdownText' as never)).toHaveLength(0);
+
+    openDetail();
+    expect(shown()).toBe(text);
+  });
+
+  test.each([
+    { description: 'short active', text: 'Still thinking', isStreaming: true },
+    { description: 'long settled', text: 'a'.repeat(281), isStreaming: false },
+    { description: 'six-line settled', text: 'a\nb\nc\nd\ne\nf', isStreaming: false },
+  ])('keeps the scrolling body for $description reasoning', ({ text, isStreaming }) => {
+    render(text, isStreaming);
+    open();
+
+    expect(renderer!.root.findByType('ReasoningPreviewText' as never).props).toMatchObject({
+      value: text,
+      variant: 'preview',
+    });
   });
 
   test('updates the open sheet even when the chat live tail is off screen and reopens current text', () => {

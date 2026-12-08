@@ -22,6 +22,8 @@ vertical movement yields to the sheet, and cancelled flings never change the ind
 items, index, translated labels, content, selection, conversion, file access and delivery. Background
 slots must disable irrelevant interactions. The default `fill` layout lets a single item occupy
 its whole frame without pagination space; `compact` keeps the bounded media geometry for one item.
+`surface` defaults to `'card'` (`bg-card` container and dark-mode hairline border) and accepts `'none'`
+when content (such as original photos fitted to their own aspect ratio) owns its frame directly.
 Collections use 290-point cards when available, without rotation or overlapping stack layers.
 
 

@@ -76,7 +76,7 @@ function DictationButton({ state, level, start, stop }: Dictation) {
   const discStyle = useAnimatedStyle(() => {
     const target =
       state === 'listening' && !reducedMotion
-        ? QUIET_SCALE + Math.min(1, level) * (1 - QUIET_SCALE)
+        ? QUIET_SCALE + Math.min(1, level.get()) * (1 - QUIET_SCALE)
         : 1;
     return { transform: [{ scale: withTiming(target, { duration: 100, easing: easing.settle }) }] };
   });

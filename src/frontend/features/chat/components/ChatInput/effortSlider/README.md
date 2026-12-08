@@ -15,8 +15,8 @@ model renders 5–6 detents.
   tap-to-seek, drag magnetism toward stops (`utils/effortSliderMath.ts`, a
   smoothstep pull that bites through the middle of each gap), a 200 ms
   ease-out snap to the nearest stop on release, and a light `expo-haptics`
-  selection tick on every crossed stop. Commit fires as soon as the active
-  stop changes.
+  selection tick and label preview on every crossed stop. A successful release
+  commits the final stop. Cancelling restores the committed stop and label.
 - **Geometry** — the sampled reference is a 64dp outer capsule with a centered
   44dp progress pill, a 36dp thumb, and 10dp stop dots. Stop
   dots share the thumb's endpoint centers, derived by

@@ -1,8 +1,5 @@
-import { createHash } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
-
-import { parse, parseAllDocuments } from 'yaml';
 
 // EAS reinstalls after prebuild, and a non-trivial pnpm install re-applies patches in place. A
 // patched file whose every hunk still matches the patched source then receives the change twice
@@ -36,57 +33,43 @@ function contains(source: string[], block: string[]): boolean {
   return source.some((_, start) => block.every((line, offset) => source[start + offset] === line));
 }
 
-function virtualStoreEntry(snapshot: string, maxLength: number): string {
-  // Match pnpm 12's virtual-store directory naming, including short names.
-  const filename = snapshot
-    .replace(/[\\/:*?"<>|]/g, '+')
-    .replace(/\)$/, '')
-    .replace(/\)\(|[()]/g, '_');
-  if (filename.length <= maxLength && filename === filename.toLowerCase()) return filename;
-  const hash = createHash('sha256').update(filename).digest('hex').slice(0, 32);
-  return `${filename.slice(0, maxLength - hash.length - 1)}_${hash}`;
+const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
+const patches = [...workspace.matchAll(/^ {2}['"]?(.+?)['"]?: (patches\/\S+\.patch)$/gm)].map(
+  ([, spec, path]) => ({ spec, path }),
+);
+const virtualStore = 'node_modules/.pnpm';
+const installations = readdirSync(virtualStore, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => join(virtualStore, entry.name, 'node_modules'));
+
+function installedRoots(name: string, version: string): string[] {
+  // The virtual store may hash both the patch suffix and the peer variant.
+  const roots = new Set<string>();
+  for (const installation of installations) {
+    const root = join(installation, name);
+    const manifest = join(root, 'package.json');
+    if (!existsSync(manifest)) continue;
+    const installed = JSON.parse(readFileSync(manifest, 'utf8'));
+    if (installed.name === name && installed.version === version) roots.add(realpathSync(root));
+  }
+  return [...roots];
 }
 
-const workspace = parse(readFileSync('pnpm-workspace.yaml', 'utf8')) as {
-  patchedDependencies: Record<string, string>;
-  virtualStoreDirMaxLength: number;
-};
-const lockfile = parseAllDocuments(readFileSync('pnpm-lock.yaml', 'utf8')).at(-1)?.toJS() as {
-  patchedDependencies: Record<string, string>;
-  snapshots: Record<string, unknown>;
-};
-const patches = Object.entries(workspace.patchedDependencies).map(([spec, path]) => ({
-  spec,
-  path,
-}));
-
 test.each(patches)('$path cannot apply twice to its installed package', ({ spec, path }) => {
-  const name = spec.slice(0, spec.lastIndexOf('@'));
-  const prefix = `${spec}(patch_hash=${lockfile.patchedDependencies[spec]})`;
-  const roots = Object.keys(lockfile.snapshots)
-    .filter((snapshot) => snapshot.startsWith(prefix))
-    .map((snapshot) =>
-      join(
-        'node_modules/.pnpm',
-        virtualStoreEntry(snapshot, workspace.virtualStoreDirMaxLength),
-        'node_modules',
-        name,
-      ),
-    )
-    .filter((root) => existsSync(join(root, 'package.json')));
+  const at = spec.lastIndexOf('@');
+  const roots = installedRoots(spec.slice(0, at), spec.slice(at + 1));
   expect(roots.length).toBeGreaterThan(0);
 
-  const reapplicable = [...patchedFiles(readFileSync(path, 'utf8'))]
-    .filter(([file, hunks]) => {
-      if (!hunks.some((hunk) => hunk.adds)) return false;
-      return roots.some((root) => {
-        const target = join(root, file);
-        if (!existsSync(target)) return false;
-        const source = readFileSync(target, 'utf8').split('\n');
-        return hunks.every((hunk) => contains(source, hunk.original));
-      });
-    })
-    .map(([file]) => file);
+  const files = patchedFiles(readFileSync(path, 'utf8'));
+  const reapplicable = [];
+  for (const root of roots) {
+    for (const [file, hunks] of files) {
+      const target = join(root, file);
+      if (!existsSync(target) || !hunks.some((hunk) => hunk.adds)) continue;
+      const source = readFileSync(target, 'utf8').split('\n');
+      if (hunks.every((hunk) => contains(source, hunk.original))) reapplicable.push(target);
+    }
+  }
 
   expect(reapplicable).toEqual([]);
 });

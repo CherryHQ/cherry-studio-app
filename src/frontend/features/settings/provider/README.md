@@ -93,10 +93,11 @@ Device discovery, pairing, repair, and removal stay in `DeviceConnectionsScreen`
 only selects a paired source, fetches the providers enabled on that PC, lets the user choose which
 ones to synchronize, and refreshes provider/model queries after the import transaction succeeds.
 Selected providers receive the PC configuration and are enabled, including already installed
-presets with no missing models. Only enabled PC models are compared by provider ID and model ID;
-missing models are added and existing model rows remain unchanged. Mobile-only providers and models
-are retained. Custom providers also retain endpoint entries absent from the PC so existing mobile
-models can keep using them; matching endpoint entries use the PC configuration.
+presets with no missing models. Only enabled PC models are compared by provider ID and model ID.
+Missing models are added with their remarks. For existing models, a non-blank PC remark updates the
+mobile Notes field. Missing or blank remarks leave the saved note intact. Mobile-only providers and
+models are retained. Custom providers also retain endpoint entries absent from the PC so existing
+mobile models can keep using them. Matching endpoint entries use the PC configuration.
 The PC lists every endpoint a model supports, but Mobile routes on the first entry: a custom
 provider's model moves the first endpoint that provider can serve to the front, and a model whose
 listed endpoints are all chat endpoints without a Base URL is left out of preview and import. A

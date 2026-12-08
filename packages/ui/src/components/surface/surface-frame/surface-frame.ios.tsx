@@ -1,7 +1,7 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
 import { useMemo } from 'react';
-import { type StyleProp, View, type ViewStyle } from 'react-native';
-import { useUniwind } from 'uniwind';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
+import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import type { SurfaceFrameProps } from './surface-frame.types';
 
@@ -17,16 +17,22 @@ function getShapeStyle(cornerRadius: number) {
   return cached;
 }
 
+type GlassSurfaceFrameProps = Pick<
+  SurfaceFrameProps,
+  'children' | 'cornerRadius' | 'interactive' | 'style' | 'testID' | 'tintColor'
+>;
+
 function GlassSurfaceFrame({
   children,
-  frameStyle,
+  cornerRadius,
   interactive,
+  style,
   testID,
   tintColor,
-}: Pick<SurfaceFrameProps, 'children' | 'interactive' | 'testID' | 'tintColor'> & {
-  frameStyle: StyleProp<ViewStyle>;
-}) {
+}: GlassSurfaceFrameProps) {
   const { theme } = useUniwind();
+  const shape = getShapeStyle(cornerRadius);
+  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
 
   return (
     <GlassView
@@ -42,34 +48,80 @@ function GlassSurfaceFrame({
   );
 }
 
+function TintedGlassSurfaceFrame({
+  tintClassName,
+  ...props
+}: Omit<GlassSurfaceFrameProps, 'tintColor'> & { tintClassName: string }) {
+  const { backgroundColor } = useResolveClassNames(tintClassName);
+  return (
+    <GlassSurfaceFrame
+      {...props}
+      tintColor={typeof backgroundColor === 'string' ? backgroundColor : undefined}
+    />
+  );
+}
+
 export function SurfaceFrame({
   children,
   className,
   cornerRadius,
+  fallbackOverlayClassName,
   interactive,
   style,
   testID,
+  tintClassName,
   tintColor,
 }: SurfaceFrameProps) {
-  const shape = getShapeStyle(cornerRadius);
-  const frameStyle = useMemo(() => (style ? [shape, style] : shape), [shape, style]);
-
   if (supportsGlass) {
-    return (
-      <GlassSurfaceFrame
-        frameStyle={frameStyle}
-        interactive={interactive}
-        testID={testID}
-        tintColor={tintColor}
-      >
-        {children}
-      </GlassSurfaceFrame>
+    const glassProps = { children, cornerRadius, interactive, style, testID };
+    return tintClassName !== undefined && tintColor === undefined ? (
+      <TintedGlassSurfaceFrame {...glassProps} tintClassName={tintClassName} />
+    ) : (
+      <GlassSurfaceFrame {...glassProps} tintColor={tintColor} />
     );
   }
 
+  const {
+    alignContent,
+    alignItems,
+    columnGap,
+    flexDirection,
+    flexWrap,
+    gap,
+    justifyContent,
+    overflow: _overflow,
+    rowGap,
+    ...geometry
+  } = StyleSheet.flatten(style) ?? {};
+  const outerStyle: ViewStyle = { borderRadius: cornerRadius, ...geometry };
+  const innerClipStyle: ViewStyle = {
+    alignContent,
+    alignItems,
+    borderCurve: geometry.borderCurve,
+    borderRadius: outerStyle.borderRadius,
+    columnGap,
+    flexDirection,
+    flexGrow: 1,
+    flexShrink: 1,
+    flexWrap,
+    gap,
+    justifyContent,
+    overflow: 'hidden',
+    rowGap,
+  };
+
   return (
-    <View className={className} style={frameStyle} testID={testID}>
-      {children}
+    <View className={className} style={outerStyle} testID={testID}>
+      <View style={innerClipStyle}>
+        {fallbackOverlayClassName ? (
+          <View
+            className={fallbackOverlayClassName}
+            pointerEvents="none"
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+        {children}
+      </View>
     </View>
   );
 }

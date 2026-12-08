@@ -1,10 +1,6 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import {
-  BackgroundPressExclusion,
-  Button,
-  ContextMenuExclusion,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
 import type { PropsWithChildren } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -67,7 +63,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
 
   return (
     <BackgroundPressExclusion>
-      <ContextMenuExclusion className="w-full flex-row items-center gap-2">
+      <View className="w-full flex-row items-center gap-2">
         {model ? <ModelAvatar model={model.model} provider={model.provider} size={24} /> : null}
         <Text className="min-w-0 flex-1 font-semibold text-foreground text-sm" numberOfLines={1}>
           {names[index]}
@@ -103,7 +99,7 @@ function AnswerNavigation({ message }: { message: MessageListItem }) {
             variant="ghost"
           />
         </View>
-      </ContextMenuExclusion>
+      </View>
     </BackgroundPressExclusion>
   );
 }

@@ -8,7 +8,7 @@ import { FilePart } from '../FilePart';
 
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: (props: object) =>
-    jest.requireActual('react').createElement('View', props),
+    jest.requireActual('react').createElement('BackgroundPressExclusion', props),
 }));
 
 jest.mock('@/frontend/hooks/file', () => ({
@@ -24,7 +24,7 @@ jest.mock('@/frontend/components/FileEntryPreview', () => {
 });
 
 describe('FilePart', () => {
-  test('delegates managed attachments to FileEntryPreview', () => {
+  test('protects a standalone managed attachment from background presses', () => {
     const part = {
       ...filePart('application/pdf'),
       providerMetadata: {
@@ -33,7 +33,8 @@ describe('FilePart', () => {
     };
     const renderer = render(<FilePart part={part} />);
 
-    expect(renderer.root.findByType('FileEntryPreview').props).toMatchObject({
+    const exclusion = renderer.root.findByType('BackgroundPressExclusion');
+    expect(exclusion.findByType('FileEntryPreview').props).toMatchObject({
       entryId: '00000000-0000-7000-8000-000000000001',
       variant: 'attachment',
     });

@@ -3,7 +3,7 @@ import { KeyboardController, KeyboardEvents } from 'react-native-keyboard-contro
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MenuContent } from '../menu-content';
-import { menuSlideDistance } from '../menu-motion';
+import { menuRestingScale, menuSlideDistance } from '../menu-motion';
 import { MenuPanel } from '../menu-panel';
 
 const mockOpenChange = jest.fn();
@@ -151,9 +151,15 @@ describe.each([false, true])('MenuContent (native presses: %s)', (shouldUseNativ
       const panel = renderer!.root.find(
         (node) => node.type === View && typeof node.props.onLayout === 'function',
       );
-      expect(StyleSheet.flatten(panel.props.style).transform).toContainEqual({
-        translateX: (menuSlideDistance * direction) / 2,
+      const style = StyleSheet.flatten(panel.props.style);
+      expect(style).toMatchObject({
+        opacity: 0.5,
+        transform: [
+          { translateX: (menuSlideDistance * direction) / 2 },
+          { scale: menuRestingScale + (1 - menuRestingScale) / 2 },
+        ],
       });
+      expect(style).not.toHaveProperty('filter');
     },
   );
 

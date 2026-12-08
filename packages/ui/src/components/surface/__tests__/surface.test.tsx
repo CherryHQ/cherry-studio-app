@@ -1,5 +1,6 @@
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { Surface } from '../surface';
 
@@ -13,7 +14,7 @@ jest.mock('../surface-frame/surface-frame', () => {
 });
 
 jest.mock('uniwind', () => ({
-  useResolveClassNames: (className: string) => ({ backgroundColor: `resolved:${className}` }),
+  useResolveClassNames: jest.fn(),
 }));
 
 describe('Surface', () => {
@@ -22,24 +23,13 @@ describe('Surface', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.clearAllMocks();
   });
 
   test.each([
-    [
-      'circle',
-      'sidebar-accent',
-      'bg-sidebar-accent rounded-full',
-      9999,
-      'resolved:bg-sidebar-accent',
-    ],
-    [
-      'pill',
-      'sidebar-primary',
-      'bg-sidebar-primary rounded-full',
-      9999,
-      'resolved:bg-sidebar-primary',
-    ],
-    ['rounded', 'default', 'bg-card rounded-2xl', 16, 'resolved:bg-card'],
+    ['circle', 'sidebar-accent', 'bg-sidebar-accent rounded-full', 9999, 'bg-sidebar-accent'],
+    ['pill', 'sidebar-primary', 'bg-sidebar-primary rounded-full', 9999, 'bg-sidebar-primary'],
+    ['rounded', 'default', 'bg-card rounded-2xl', 16, 'bg-card'],
     ['pill', 'chrome', 'bg-card/95 border border-border rounded-full', 9999, undefined],
     [
       'card',
@@ -50,7 +40,7 @@ describe('Surface', () => {
     ],
   ] as const)(
     'maps %s and %s to one fallback and glass specification',
-    (shape, tone, className, cornerRadius, tintColor) => {
+    (shape, tone, className, cornerRadius, tintClassName) => {
       act(() => {
         renderer = create(
           <Surface interactive shape={shape} testID="surface" tone={tone}>
@@ -64,8 +54,9 @@ describe('Surface', () => {
         cornerRadius,
         interactive: true,
         testID: 'surface',
-        tintColor,
+        tintClassName,
       });
+      expect(useResolveClassNames).not.toHaveBeenCalled();
       expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
     },
   );
@@ -83,7 +74,7 @@ describe('Surface', () => {
       className: 'border border-border-subtle bg-popover shadow-md rounded-2xl h-11 w-9',
       cornerRadius: 16,
       style: { opacity: 0.9 },
-      tintColor: undefined,
+      tintClassName: undefined,
     });
   });
 
@@ -95,7 +86,7 @@ describe('Surface', () => {
     expect(renderer!.root.findByType('SurfaceFrame').props).toMatchObject({
       className: 'bg-card rounded-2xl',
       cornerRadius: 16,
-      tintColor: 'resolved:bg-card',
+      tintClassName: 'bg-card',
     });
   });
 });

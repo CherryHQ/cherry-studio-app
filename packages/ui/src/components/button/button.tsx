@@ -13,6 +13,7 @@ import {
   type PressableProps,
   type TextProps,
   type TextInstance,
+  View,
   type ViewInstance,
 } from 'react-native';
 import {
@@ -122,14 +123,16 @@ const sizeStyles: Record<
   },
 };
 
-const variantStyles: Record<ButtonVariant, { label: string; root: string }> = {
+const variantStyles: Record<ButtonVariant, { label: string; root: string; shadow?: string }> = {
   default: {
     label: 'text-background',
-    root: 'bg-foreground shadow-xs',
+    root: 'bg-foreground',
+    shadow: 'shadow-xs',
   },
   destructive: {
     label: 'text-destructive-foreground',
-    root: 'bg-destructive shadow-xs',
+    root: 'bg-destructive',
+    shadow: 'shadow-xs',
   },
   ghost: {
     label: 'text-foreground',
@@ -262,22 +265,30 @@ function ButtonRoot({
     </>
   );
 
-  const renderSurface = (pressed: boolean, interactionClassName?: string) => (
-    <Animated.View
-      className={cn(
-        surfaceBaseStyles,
-        variantStyles[variant].root,
-        shapeStyles[shape],
-        sizeStyles[resolvedSize].root,
-        isIconOnly ? sizeStyles[resolvedSize].iconOnly : undefined,
-        pressed && variant === 'ghost' && 'bg-secondary',
-        interactionClassName,
-      )}
-      style={animatedStyle}
-    >
-      {content}
-    </Animated.View>
-  );
+  const renderSurface = (pressed: boolean, interactionClassName?: string) => {
+    const { root, shadow } = variantStyles[variant];
+    const surfaceClassName = cn(
+      surfaceBaseStyles,
+      root,
+      shapeStyles[shape],
+      sizeStyles[resolvedSize].root,
+      isIconOnly ? sizeStyles[resolvedSize].iconOnly : undefined,
+      pressed && variant === 'ghost' && 'bg-secondary',
+    );
+
+    return shadow ? (
+      <Animated.View
+        className={cn(shapeStyles[shape], root, shadow, interactionClassName)}
+        style={animatedStyle}
+      >
+        <View className={surfaceClassName}>{content}</View>
+      </Animated.View>
+    ) : (
+      <Animated.View className={cn(surfaceClassName, interactionClassName)} style={animatedStyle}>
+        {content}
+      </Animated.View>
+    );
+  };
 
   const handlePressIn: PressableProps['onPressIn'] = (event) => {
     handleTactilePressIn();

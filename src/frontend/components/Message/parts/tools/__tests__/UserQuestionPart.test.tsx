@@ -5,12 +5,6 @@ import type { ToolMessagePart } from '../toolPartState';
 import { UserQuestionPart } from '../UserQuestionPart';
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    ContextMenuExclusion: (props: object) => createElement('Exclusion', props),
-  };
-});
 jest.mock('../GenericToolPart', () => ({ GenericToolPart: () => null }));
 
 let renderer: ReactTestRenderer;

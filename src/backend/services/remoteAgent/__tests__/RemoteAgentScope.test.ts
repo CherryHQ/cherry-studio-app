@@ -1471,6 +1471,107 @@ it.each(['inline', 'content-ref'] as const)(
   },
 );
 
+it.each([
+  ['form', '{'],
+  ['form', 'null'],
+  ['question', '{'],
+  ['question', 'null'],
+  ['question', '{"questions":{}}'],
+] as const)('rejects invalid %s JSON as a protocol error (%s)', async (kind, text) => {
+  const test = backgroundFixture();
+  const bytes = new TextEncoder().encode(text);
+  const ref = {
+    contentId: 'form-content',
+    revision: '1',
+    byteLength: String(bytes.length),
+    mediaType: 'application/json',
+    sha256: integrity.sha256(bytes),
+  };
+  const interaction = {
+    interactionId: 'interaction',
+    executionId: 'e',
+    toolCallId: 'call',
+    revision: '1',
+    status: 'pending' as const,
+    kind: kind === 'form' ? ('decision' as const) : ('question' as const),
+    summary: 'Choose',
+    hasForm: kind === 'form',
+    inputDigest: ref.sha256,
+  };
+  test.projection.interactions.interaction = interaction;
+  test.projection.executions.e = { executionId: 'e', status: 'awaiting-approval', durable: false };
+  const request = test.request.getMockImplementation()!;
+  test.request.mockImplementation(async (method, params) => {
+    if (method === 'agent.interactions.get')
+      return {
+        interaction: {
+          ...interaction,
+          input: { text },
+          form: kind === 'form' ? { ref } : undefined,
+        },
+      };
+    if (method === 'agent.content.read')
+      return {
+        ...ref,
+        offset: '0',
+        nextOffset: ref.byteLength,
+        dataBase64: fromByteArray(bytes),
+        eof: true,
+      };
+    return request(method, params);
+  });
+  let snapshot: RemoteSessionSnapshot | undefined;
+  test.source.observe('s', (value) => {
+    snapshot = value;
+  });
+  try {
+    await settle();
+    await expect(
+      test.source.readResource(snapshot!.interactions[0].input, new AbortController().signal),
+    ).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
+  } finally {
+    test.source.dispose();
+    await test.source.drain();
+  }
+});
+
+it.each(['{', 'null', '[]', '{"filename":42}'])(
+  'rejects invalid file metadata as a protocol error (%s)',
+  async (text) => {
+    const test = fixture();
+    test.projection.messages.m = {
+      messageId: 'm',
+      revision: '1',
+      role: 'assistant',
+      status: 'success',
+      partIds: ['p'],
+    };
+    test.projection.parts.p = {
+      partId: 'p',
+      revision: '1',
+      kind: 'data',
+      name: 'file',
+      state: 'completed',
+      content: { text },
+    };
+    let snapshot: RemoteSessionSnapshot | undefined;
+    test.source.observe('s', (value) => {
+      snapshot = value;
+    });
+    try {
+      await settle();
+      const part = snapshot!.messages[0].parts[0];
+      if (part.kind !== 'file') throw new Error('Expected a file part');
+      await expect(
+        test.source.readResource(part.resource, new AbortController().signal),
+      ).rejects.toMatchObject({ code: 'PROTOCOL_ERROR' });
+    } finally {
+      test.source.dispose();
+      await test.source.drain();
+    }
+  },
+);
+
 it('materializes a question only from its bound input revision and preserves the response target', async () => {
   const test = backgroundFixture();
   const input = {

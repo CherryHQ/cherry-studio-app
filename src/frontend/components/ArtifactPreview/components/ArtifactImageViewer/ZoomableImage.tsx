@@ -1,6 +1,6 @@
 import { Image } from '@cherrystudio/ui/components';
-import { type ComponentProps, useState } from 'react';
-import { StyleSheet } from 'react-native';
+import { type ComponentProps, useMemo, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
@@ -10,6 +10,7 @@ import { useImageZoom } from '@/frontend/hooks/useImageZoom';
 // rest so it does not compete with the navigation gesture.
 export function ZoomableImage({
   accessibilityLabel,
+  bottomBalanceInset = 0,
   height,
   onError,
   onLoad,
@@ -19,6 +20,7 @@ export function ZoomableImage({
   sourceResolution = 'display',
 }: {
   accessibilityLabel: string;
+  bottomBalanceInset?: number;
   height: number;
   onError?: () => void;
   onLoad?: ComponentProps<typeof Image>['onLoad'];
@@ -28,9 +30,10 @@ export function ZoomableImage({
   sourceResolution?: 'original' | 'display';
 }) {
   const [isZoomed, setIsZoomed] = useState(false);
+  const contentHeight = Math.max(1, height - Math.max(0, bottomBalanceInset));
 
-  const { animatedStyle, doubleTap, panBy, pinch, settlePan } = useImageZoom({
-    height,
+  const { animatedStyle, beginPan, doubleTap, panBy, pinch, settlePan } = useImageZoom({
+    height: contentHeight,
     width,
     onZoomChange: (zoomed) => {
       setIsZoomed(zoomed);
@@ -38,31 +41,39 @@ export function ZoomableImage({
     },
     resetNotification: 'animation-end',
   });
-  const pan = Gesture.Pan()
-    .enabled(isZoomed)
-    .onUpdate((event) => {
-      panBy(event.translationX, event.translationY);
-    })
-    .onEnd(() => {
-      settlePan();
-    });
-  const gesture = Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+  const gesture = useMemo(() => {
+    const pan = Gesture.Pan()
+      .enabled(isZoomed)
+      .maxPointers(1)
+      .onStart(() => {
+        beginPan();
+      })
+      .onUpdate((event) => {
+        panBy(event.translationX, event.translationY);
+      })
+      .onEnd(() => {
+        settlePan();
+      });
+    return Gesture.Race(doubleTap, Gesture.Simultaneous(pinch, pan));
+  }, [beginPan, doubleTap, isZoomed, panBy, pinch, settlePan]);
 
   return (
     <GestureDetector gesture={gesture}>
-      <Animated.View style={[{ height, width }, animatedStyle]}>
-        <Image
-          accessibilityLabel={accessibilityLabel}
-          allowDownscaling={sourceResolution !== 'original'}
-          cachePolicy={sourceResolution === 'original' ? 'disk' : 'memory-disk'}
-          contentFit="contain"
-          onError={onError}
-          onLoad={onLoad}
-          source={uri}
-          style={styles.image}
-          transition={120}
-        />
-      </Animated.View>
+      <View style={{ height, width }}>
+        <Animated.View style={[{ height: contentHeight, width }, animatedStyle]}>
+          <Image
+            accessibilityLabel={accessibilityLabel}
+            allowDownscaling={sourceResolution !== 'original'}
+            cachePolicy={sourceResolution === 'original' ? 'disk' : 'memory-disk'}
+            contentFit="contain"
+            onError={onError}
+            onLoad={onLoad}
+            source={uri}
+            style={styles.image}
+            transition={120}
+          />
+        </Animated.View>
+      </View>
     </GestureDetector>
   );
 }

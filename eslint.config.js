@@ -167,8 +167,6 @@ const retiredImports = [
 // Pre-existing callers predating `@cherrystudio/ui/haptics`. Do not add new files; shrink by migrating.
 const legacyDirectHapticsFiles = [
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
-  'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx',
-  'src/frontend/features/chat/voice/DictationCancelAction.tsx',
 ];
 
 const aliasRoots = (roots) =>
@@ -241,14 +239,31 @@ const backendPublicSurfaceZones = [
 ];
 
 // Reuse the same layer declarations for resolved paths, so relative imports,
-// @src aliases, re-exports, require(), and dynamic imports cannot bypass them.
+// re-exports, require(), and dynamic imports cannot bypass them.
 const eagerReExport = {
   selector: 'ExportAllDeclaration',
   message:
     'Star re-exports eagerly load their modules during startup. Use named re-exports so Metro can load modules on first use.',
 };
 
-const restrictedImportRules = (patterns, zones = [], syntax = [eagerReExport]) => ({
+const literalModuleLoadSelectors = (source) => [
+  `ImportExpression[source.value=/${source}/]`,
+  `ImportExpression[source.type=TemplateLiteral][source.expressions.length=0][source.quasis.0.value.cooked=/${source}/]`,
+  `CallExpression[callee.name=require][arguments.0.value=/${source}/]`,
+  `CallExpression[callee.name=require][arguments.0.type=TemplateLiteral][arguments.0.expressions.length=0][arguments.0.quasis.0.value.cooked=/${source}/]`,
+];
+
+const parentRelativeAssetsSource = String.raw`^\.\.\u002F(?:[^\u002F]+\u002F)*assets\u002F`;
+const parentRelativeAssets = {
+  selector: [
+    `:matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/${parentRelativeAssetsSource}/]`,
+    ...literalModuleLoadSelectors(parentRelativeAssetsSource),
+  ].join(', '),
+  message: 'Use @/assets/... instead of traversing parent directories to load assets.',
+};
+const appRestrictedSyntax = [eagerReExport, parentRelativeAssets];
+
+const restrictedImportRules = (patterns, zones = [], syntax = appRestrictedSyntax) => ({
   '@typescript-eslint/no-restricted-imports': ['error', { patterns }],
   // Package restrictions have no app-local target for no-restricted-paths.
   // Apply their same regex to literal import()/require() loads as well.
@@ -261,12 +276,7 @@ const restrictedImportRules = (patterns, zones = [], syntax = [eagerReExport]) =
         // esquery uses / as its regex delimiter; a Unicode escape keeps package slashes literal.
         const source = regex.replaceAll('/', '\\u002F');
         return {
-          selector: [
-            `ImportExpression[source.value=/${source}/]`,
-            `ImportExpression[source.type=TemplateLiteral][source.expressions.length=0][source.quasis.0.value.cooked=/${source}/]`,
-            `CallExpression[callee.name=require][arguments.0.value=/${source}/]`,
-            `CallExpression[callee.name=require][arguments.0.type=TemplateLiteral][arguments.0.expressions.length=0][arguments.0.quasis.0.value.cooked=/${source}/]`,
-          ].join(', '),
+          selector: literalModuleLoadSelectors(source).join(', '),
           message,
         };
       }),
@@ -420,8 +430,7 @@ const sharedLayer = layerPattern(
 
 const sharedPlatformIndependence = {
   regex: '^(?:react(?:/|$)|react-native(?:[-/]|$)|expo(?:[-/]|$)|@expo/)',
-  message:
-    'Shared contracts, data, AI rules, and utilities must remain platform- and React-independent.',
+  message: 'These shared modules must remain platform- and React-independent.',
 };
 
 const sharedFrontendDirectories = [
@@ -542,7 +551,13 @@ module.exports = defineConfig([
     files: ['src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { paths: retiredImports, patterns: tombstonePatterns }],
+      'no-restricted-syntax': ['error', ...appRestrictedSyntax],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'src/shared/core/logger/LoggerService.ts'],
+    rules: { 'no-console': 'error' },
   },
   {
     // src/shared/data/types re-exports the entity declarations that stay in
@@ -616,12 +631,22 @@ module.exports = defineConfig([
     ],
   ),
   restrictedImports(
+    ['src/bootstrap/profile/**/*.{ts,tsx}'],
+    [
+      layerPattern(
+        ['app', 'bootstrap/preboot'],
+        'Bootstrap profile code must not depend on app routes or rerun preboot modules.',
+      ),
+    ],
+  ),
+  restrictedImports(
     ['src/app/**/*.{ts,tsx}'],
     [
       layerPattern(
         ['app', 'backend'],
         'Expo Router files may depend only on bootstrap, frontend, and shared modules.',
       ),
+      frontendImplementationPackages,
     ],
   ),
   {
@@ -653,6 +678,7 @@ module.exports = defineConfig([
       enterpriseIsolation,
       runtimeContractLayer,
       sharedPlatformIndependence,
+      aiSdkGenerationPrivacy,
       ...piIsolation,
     ]),
   },
@@ -673,20 +699,22 @@ module.exports = defineConfig([
       enterpriseIsolation,
       runtimeContractLayer,
       sharedPlatformIndependence,
+      aiSdkGenerationPrivacy,
     ]),
   },
   // `piModelResolver.ts` bridges app model records to Pi; `PiProviderAccountAdapter`
   // bridges native account storage, fetch, and crypto. The model resolver
   // reads Provider and Model records and materializes an Expo-backed fetch,
   // which is precisely what the contract layer may not do. Pi runtime tests
-  // arrange fixtures with node builtins. These files keep only the backend layer rule.
+  // arrange fixtures with node builtins. These files are exempt from the
+  // Runtime contract restrictions but still respect the backend boundaries.
   restrictedImports(
     [
       'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
       'src/backend/ai/agent/runtime/pi/PiProviderAccountAdapter.ts',
       'src/backend/ai/agent/runtime/pi/__tests__/**/*.{ts,tsx}',
     ],
-    [backendLayer, enterpriseIsolation],
+    [backendLayer, enterpriseIsolation, aiSdkGenerationPrivacy],
   ),
   restrictedImports(
     ['src/backend/services/**/*.{ts,tsx}'],
@@ -751,14 +779,14 @@ module.exports = defineConfig([
   },
   restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
   restrictedImports(
-    ['src/shared/{contracts,data,utils}/**/*.{ts,tsx}'],
+    ['src/shared/{backgroundActivity,contracts,core,data,notifications,utils}/**/*.{ts,tsx}'],
     [sharedLayer, sharedPlatformIndependence],
   ),
   restrictedImports(
     ['packages/universal/src/**/*.{ts,tsx}'],
     [
       {
-        group: ['@/*', '@/*/**', '@src/*', '@src/*/**', '@logger'],
+        group: ['@/*', '@/*/**', '@logger'],
         message:
           '@cherrystudio/universal must not depend on app code; the dependency direction is app -> package.',
       },

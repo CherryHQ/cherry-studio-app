@@ -1,7 +1,13 @@
-import { useState } from 'react';
+import { useLayoutEffect, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import {
+  useComposerActions,
+  useComposerDraftSelector,
+  useComposerIsSubmitting,
+} from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
+import type { CreationAnnotationSnapshot } from '@/shared/data/types/painting';
 
 import {
   preparePaintingAnnotationPrompts,
@@ -19,6 +25,35 @@ type AnnotationState = {
 
 const noAnnotations: readonly PaintingAnnotation[] = [];
 
+function withSelectedText(
+  annotations: readonly PaintingAnnotation[],
+  selectedId: number | null,
+  text: string,
+): readonly PaintingAnnotation[] {
+  if (selectedId === null) return annotations;
+  let changed = false;
+  const next = annotations.map((annotation) => {
+    if (annotation.id !== selectedId || annotation.text === text) return annotation;
+    changed = true;
+    return { ...annotation, text };
+  });
+  return changed ? next : annotations;
+}
+
+function savedSelection(current: AnnotationState, draft: string): AnnotationState {
+  if (current.selectedId === null || current.imageKey === null) {
+    return { ...current, generalDraft: draft };
+  }
+  const currentAnnotations = current.byImage[current.imageKey] ?? noAnnotations;
+  return {
+    ...current,
+    byImage: {
+      ...current.byImage,
+      [current.imageKey]: withSelectedText(currentAnnotations, current.selectedId, draft),
+    },
+  };
+}
+
 /**
  * Positional notes on the focused image. The composer has one text field, so
  * selecting an annotation swaps the field to that note's text and selecting
@@ -28,39 +63,39 @@ const noAnnotations: readonly PaintingAnnotation[] = [];
  */
 export function usePaintingAnnotationDraft(imageKey: string | null) {
   const { t } = useTranslation();
-  const { draft, isSubmitting } = useComposerState();
-  const { setDraft } = useComposerActions();
-  const [state, setState] = useState<AnnotationState>(() => ({
-    byImage: {},
-    generalDraft: draft,
-    imageKey,
-    selectedId: null,
-  }));
+  const isSubmitting = useComposerIsSubmitting();
+  const { getState, setDraft } = useComposerActions();
+  const [annotationDraft] = useState(() =>
+    createComposerValue<AnnotationState>({
+      byImage: {},
+      generalDraft: getState().draft,
+      imageKey,
+      selectedId: null,
+    }),
+  );
+  const state = useSyncExternalStore(
+    annotationDraft.subscribe,
+    annotationDraft.get,
+    annotationDraft.get,
+  );
 
-  function savedSelection(current: AnnotationState): AnnotationState {
-    if (current.selectedId === null || current.imageKey === null) {
-      return { ...current, generalDraft: draft };
-    }
-    const annotations = current.byImage[current.imageKey] ?? noAnnotations;
-    return {
-      ...current,
-      byImage: {
-        ...current.byImage,
-        [current.imageKey]: annotations.map((annotation) =>
-          annotation.id === current.selectedId ? { ...annotation, text: draft } : annotation,
-        ),
-      },
-    };
-  }
+  useLayoutEffect(() => {
+    const current = annotationDraft.get();
+    // ComposerSurface restores a failed submission before releasing isSubmitting.
+    if (current.imageKey === imageKey || isSubmitting) return;
+    const saved = savedSelection(current, getState().draft);
+    annotationDraft.set({ ...saved, imageKey, selectedId: null });
+    if (current.selectedId !== null) setDraft(saved.generalDraft);
+  }, [annotationDraft, getState, imageKey, isSubmitting, setDraft]);
 
-  // Render-phase adjustment: the guard makes it converge in one extra pass.
-  if (state.imageKey !== imageKey) {
-    const saved = savedSelection(state);
-    if (state.selectedId !== null) setDraft(saved.generalDraft);
-    setState({ ...saved, imageKey, selectedId: null });
-  }
-
-  const annotations = (imageKey && state.byImage[imageKey]) || noAnnotations;
+  const selectedId = state.imageKey === imageKey ? state.selectedId : null;
+  // Subscribe to live draft only while an annotation pin is selected so general prompt typing never re-renders.
+  const selectedDraft = useComposerDraftSelector((draft) => (selectedId !== null ? draft : null));
+  const storedAnnotations = (imageKey && state.byImage[imageKey]) || noAnnotations;
+  const annotations =
+    selectedId !== null
+      ? withSelectedText(storedAnnotations, selectedId, selectedDraft ?? '')
+      : storedAnnotations;
 
   function update(next: readonly PaintingAnnotation[], current: AnnotationState) {
     if (!current.imageKey) return current;
@@ -70,32 +105,37 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
   return {
     annotations,
     isSubmitting,
-    selectedId: state.selectedId,
+    selectedId,
     addAnnotation(x: number, y: number) {
-      if (isSubmitting || !imageKey) return;
-      const saved = savedSelection(state);
+      if (isSubmitting || !imageKey || state.imageKey !== imageKey) return;
+      const saved = savedSelection(state, getState().draft);
       const existing = saved.byImage[imageKey] ?? noAnnotations;
       const id = existing.reduce((highest, item) => Math.max(highest, item.id), 0) + 1;
-      setState({ ...update([...existing, { id, text: '', x, y }], saved), selectedId: id });
+      annotationDraft.set({
+        ...update([...existing, { id, text: '', x, y }], saved),
+        selectedId: id,
+      });
       setDraft('');
     },
     selectAnnotation(id: number | null) {
-      if (isSubmitting || id === state.selectedId) return;
-      const saved = savedSelection(state);
-      setState({ ...saved, selectedId: id });
+      if (isSubmitting || state.imageKey !== imageKey || id === selectedId) return;
+      const saved = savedSelection(state, getState().draft);
+      annotationDraft.set({ ...saved, selectedId: id });
       const current = (imageKey && saved.byImage[imageKey]) || noAnnotations;
       setDraft(
         id === null ? saved.generalDraft : (current.find((item) => item.id === id)?.text ?? ''),
       );
     },
     removeAnnotation(id: number) {
-      if (isSubmitting) return;
-      const saved = savedSelection(state);
-      const remaining = annotations.filter((annotation) => annotation.id !== id);
-      const wasSelected = state.selectedId === id;
-      setState({
+      if (isSubmitting || !imageKey || state.imageKey !== imageKey) return;
+      const saved = savedSelection(state, getState().draft);
+      const remaining = (saved.byImage[imageKey] ?? noAnnotations).filter(
+        (annotation) => annotation.id !== id,
+      );
+      const wasSelected = selectedId === id;
+      annotationDraft.set({
         ...update(remaining, saved),
-        selectedId: wasSelected ? null : state.selectedId,
+        selectedId: wasSelected ? null : selectedId,
       });
       if (wasSelected) setDraft(saved.generalDraft);
     },
@@ -104,29 +144,45 @@ export function usePaintingAnnotationDraft(imageKey: string | null) {
      * instructions, the board shows the human brief.
      */
     preparePrompt(text: string) {
-      const notes =
-        state.selectedId === null
-          ? annotations
-          : annotations.map((annotation) =>
-              annotation.id === state.selectedId ? { ...annotation, text } : annotation,
-            );
+      const notes = withSelectedText(storedAnnotations, selectedId, text);
       return preparePaintingAnnotationPrompts(
         t,
-        state.selectedId === null ? text : state.generalDraft,
+        selectedId === null ? text : state.generalDraft,
         notes,
       );
     },
+    /** Captures unsent positional annotations alongside the whole-image prompt before submission. */
+    getSnapshot(text: string): CreationAnnotationSnapshot | undefined {
+      const notes = withSelectedText(storedAnnotations, selectedId, text);
+      if (!notes.some((annotation) => annotation.text.trim().length > 0)) {
+        return undefined;
+      }
+      return {
+        generalDraft: selectedId === null ? text : state.generalDraft,
+        items: notes.map(({ id, text: itemText, x, y }) => ({ id, text: itemText, x, y })),
+      };
+    },
+    /** Restores saved annotations and whole-image draft onto an image after cancellation. */
+    restoreSnapshot(targetImageKey: string, snapshot: CreationAnnotationSnapshot) {
+      const current = annotationDraft.get();
+      annotationDraft.set({
+        ...current,
+        byImage: { ...current.byImage, [targetImageKey]: snapshot.items },
+        generalDraft: snapshot.generalDraft,
+        selectedId: current.imageKey === targetImageKey ? null : current.selectedId,
+      });
+      setDraft((currentDraft) => (currentDraft.trim() ? currentDraft : snapshot.generalDraft));
+    },
     /** A sent request consumes the image's notes; a rejected one keeps them. */
     clearSubmitted(submittedKey: string) {
-      setState((current) => {
-        const byImage = { ...current.byImage };
-        delete byImage[submittedKey];
-        return {
-          ...current,
-          byImage,
-          generalDraft: '',
-          selectedId: current.imageKey === submittedKey ? null : current.selectedId,
-        };
+      const current = annotationDraft.get();
+      const byImage = { ...current.byImage };
+      delete byImage[submittedKey];
+      annotationDraft.set({
+        ...current,
+        byImage,
+        generalDraft: '',
+        selectedId: current.imageKey === submittedKey ? null : current.selectedId,
       });
     },
   };

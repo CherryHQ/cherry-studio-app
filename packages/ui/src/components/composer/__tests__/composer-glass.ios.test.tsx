@@ -1,8 +1,9 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Composer } from '../components/composer';
+import { surfaceRadius } from '../utils/composer-layout';
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 jest.mock('../../button/use-button-reduced-motion', () => ({
@@ -93,6 +94,16 @@ describe('Composer Liquid Glass (iOS 26+)', () => {
     // Single native Liquid Glass capsule on Composer; no glass-inside-glass on toolbar controls.
     expect(glassViews).toHaveLength(1);
     expect(glassViews[0].props.isInteractive).toBeUndefined();
+
+    const shadow = renderer!.root.find(
+      (node) => node.type === View && node.props.className === 'ios:shadow-field android:shadow-sm',
+    );
+    expect(shadow.findByType('GlassView' as never)).toBe(glassViews[0]);
+    expect(StyleSheet.flatten(shadow.props.style)).toMatchObject({
+      borderCurve: 'continuous',
+      borderRadius: surfaceRadius,
+    });
+    expect(StyleSheet.flatten(shadow.props.style).overflow).toBeUndefined();
 
     expect(
       renderer!.root.findByProps({ testID: 'inside-action' }).findAllByType('GlassView' as never),

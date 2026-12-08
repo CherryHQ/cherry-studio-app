@@ -9,10 +9,11 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 type FilePartProps = {
+  excludeBackgroundPress?: boolean;
   part: Extract<CherryMessagePart, { type: 'file' }>;
 };
 
-export function FilePart({ part }: FilePartProps) {
+export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps) {
   const { t, i18n } = useTranslation();
   const fileEntryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
   const transcription = useAudioTranscriptionActivity(fileEntryId);
@@ -55,32 +56,37 @@ export function FilePart({ part }: FilePartProps) {
           : t('attachments.ocr.queuedLabel'),
       };
 
-  return fileEntryId ? (
-    <BackgroundPressExclusion>
-      <FileEntryPreview
-        badge={
-          transcription ? (
-            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-              {transcriptionLabel}
-            </Text>
-          ) : ocr ? (
-            <Text
-              // Fixed-width page counts do not shift as recognition advances.
-              className={`${recognizing?.kind === 'image' ? '' : 'font-mono '}text-muted-foreground text-xs`}
-              numberOfLines={1}
-            >
-              {recognizing
-                ? recognizing.kind === 'image'
-                  ? t('attachments.ocr.recognizingImage')
-                  : `${recognizing.completedPages}/${recognizing.totalPages}`
-                : t('attachments.ocr.queued')}
-            </Text>
-          ) : undefined
-        }
-        entryId={fileEntryId}
-        transfer={transfer}
-        variant="attachment"
-      />
-    </BackgroundPressExclusion>
-  ) : null;
+  if (!fileEntryId) return null;
+
+  const preview = (
+    <FileEntryPreview
+      badge={
+        transcription ? (
+          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+            {transcriptionLabel}
+          </Text>
+        ) : ocr ? (
+          <Text
+            // Fixed-width page counts do not shift as recognition advances.
+            className={`${recognizing?.kind === 'image' ? '' : 'font-mono '}text-muted-foreground text-xs`}
+            numberOfLines={1}
+          >
+            {recognizing
+              ? recognizing.kind === 'image'
+                ? t('attachments.ocr.recognizingImage')
+                : `${recognizing.completedPages}/${recognizing.totalPages}`
+              : t('attachments.ocr.queued')}
+          </Text>
+        ) : undefined
+      }
+      entryId={fileEntryId}
+      transfer={transfer}
+      variant="attachment"
+    />
+  );
+  return excludeBackgroundPress ? (
+    <BackgroundPressExclusion>{preview}</BackgroundPressExclusion>
+  ) : (
+    preview
+  );
 }

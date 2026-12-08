@@ -4,15 +4,24 @@ import type { Painting } from '@/shared/data/types/painting';
 import { paintingBoardCover } from '../paintingBoardCover';
 
 const painting = (id: string): Painting => ({
+  annotations: null,
   boardId: 'board',
   brief: null,
+  canvasW: null,
+  canvasX: null,
+  canvasY: null,
   createdAt: '2026-10-19T00:00:00.000Z',
   files: { input: [], output: [] },
+  groupId: null,
   id,
+  kind: 'image',
+  mode: 'generate',
   modelId: null,
   orderKey: id,
+  params: {},
   prompt: 'prompt',
   providerId: 'provider',
+  status: null,
   updatedAt: '2026-10-19T00:00:00.000Z',
 });
 const output = (id: string) => ({ entry: { id }, uri: `file:///${id}.png` }) as ResolvedFile;

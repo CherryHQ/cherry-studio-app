@@ -36,7 +36,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     BackgroundPressExclusion: (props: object) => createElement('BackgroundPressExclusion', props),
     Button,
-    ContextMenuExclusion: (props: object) => createElement('ContextMenuExclusion', props),
   };
 });
 
@@ -151,8 +150,8 @@ describe('AgentManagementToolPart', () => {
     });
 
     expect(root.findAllByType('GenericToolPart')).toHaveLength(0);
-    expect(root.findByType('BackgroundPressExclusion')).toBeDefined();
-    expect(root.findByType('ContextMenuExclusion')).toBeDefined();
+    const exclusion = root.findByType('BackgroundPressExclusion');
+    expect(exclusion.findAllByProps({ testID: 'agent-tool-card' })).not.toHaveLength(0);
     expect(root.findByType('CheckIcon')).toBeDefined();
     expect(root.findByType('AgentAvatar').props).toMatchObject({
       avatar: undefined,

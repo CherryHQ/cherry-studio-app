@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { View, type ViewStyle } from 'react-native';
+import { StyleSheet, View, type ViewStyle } from 'react-native';
 
 import type { SurfaceFrameProps } from './surface-frame.types';
 
@@ -20,6 +20,7 @@ export function SurfaceFrame({
   children,
   className,
   cornerRadius,
+  fallbackOverlayClassName,
   style,
   testID,
 }: SurfaceFrameProps) {
@@ -28,6 +29,13 @@ export function SurfaceFrame({
 
   return (
     <View className={className} style={frameStyle} testID={testID}>
+      {fallbackOverlayClassName ? (
+        <View
+          className={fallbackOverlayClassName}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       {children}
     </View>
   );

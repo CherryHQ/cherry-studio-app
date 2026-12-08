@@ -8,6 +8,7 @@ import {
   type Provider,
 } from '@/shared/data/types/provider';
 
+import { buildLocalModelPickerList } from '../buildLocalModelPickerList';
 import { buildModelPickerGroups, getModelPickerModelItem } from '../modelPickerData';
 import { buildModelPickerListItems } from '../modelPickerListItems';
 
@@ -244,6 +245,42 @@ describe('model picker data helpers', () => {
     expect(groups.flatMap((group) => group.items.map((item) => item.modelId))).toEqual([
       'openai::gpt-image-2',
     ]);
+  });
+
+  test('keeps Vertex image models visible but blocks selection while their credentials are incomplete', () => {
+    const vertex = createProvider({ id: 'vertexai', name: 'Vertex AI' });
+    const model = createModel({
+      providerId: vertex.id,
+      modelId: 'gemini-3-pro-image',
+      name: 'Gemini 3 Pro Image',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      outputModalities: [MODALITY.IMAGE],
+    });
+    const query = {
+      modelType: 'image' as const,
+      models: [{ ...model, paintingIssue: 'invalid-service-account' as const }],
+      providers: [vertex],
+    };
+    const onSelect = jest.fn();
+    const t = ((key: string) => key) as Parameters<typeof buildLocalModelPickerList>[1]['t'];
+    const { listItems, onPressRow } = buildLocalModelPickerList(
+      buildModelPickerGroups({ ...query, searchText: 'Gemini' }),
+      { onSelect, t },
+    );
+    expect(listItems).toContainEqual(
+      expect.objectContaining({
+        key: `${model.id}:provider`,
+        name: model.name,
+        description: 'settings.provider.setup.issues.invalid-service-account',
+        disabled: true,
+      }),
+    );
+    onPressRow(`${model.id}:provider`);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(getModelPickerModelItem(model.id, query)).toBeUndefined();
+    expect(getModelPickerModelItem(model.id, { ...query, models: [model] })).toMatchObject({
+      modelId: model.id,
+    });
   });
 
   test('builds list items up to the visible limit without a trailing empty group', () => {

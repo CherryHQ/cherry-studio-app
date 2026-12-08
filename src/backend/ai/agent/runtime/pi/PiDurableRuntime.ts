@@ -39,6 +39,7 @@ import type { RuntimeInputParent, RuntimeQueueSelection } from '../durableTypes'
 import { RuntimeOptionsSchema } from '../runtimeSchemas';
 import type { RuntimeOptions } from '../types';
 import { estimatePiContextUsage } from './modelMessages';
+import { PiCompactionError, readPiCompactionFailure } from './piCompaction';
 import { PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { PI_REPLY_EDIT_KIND } from './piReplyEditing';
 import { ToolInstructions } from './piToolInstructions';
@@ -1281,8 +1282,15 @@ export class PiDurableRuntime {
     try {
       const task = background ?? (await conversation.compact(undefined, context));
       const { state } = await this.harness.waitForTask(task, context);
-      if (state.outcome.status !== 'completed')
+      if (state.outcome.status !== 'completed') {
+        const failure =
+          state.outcome.status === 'failed'
+            ? (readPiCompactionFailure(state.outcome.error.detail) ??
+              readPiCompactionFailure(state.outcome.error.message))
+            : undefined;
+        if (failure) throw new PiCompactionError(failure);
         throw new Error('The conversation could not be summarized.');
+      }
       const { entryId, submissionId } = state.outcome.result;
       if (submissionId !== undefined) {
         const submission = await this.harness.submission(submissionId, context);

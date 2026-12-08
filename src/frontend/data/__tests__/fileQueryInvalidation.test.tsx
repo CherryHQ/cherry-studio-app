@@ -1,4 +1,10 @@
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import {
+  InfiniteQueryObserver,
+  QueryClient,
+  QueryClientProvider,
+  QueryObserver,
+  useQuery,
+} from '@tanstack/react-query';
 import { Image as ExpoImage } from 'expo-image';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -28,15 +34,24 @@ const file: ResolvedFile = {
   uri: 'file:///generated.png',
 };
 const painting: Painting = {
+  annotations: null,
   boardId: 'board-1',
   brief: null,
+  canvasW: null,
+  canvasX: null,
+  canvasY: null,
   createdAt: '2026-10-15T00:00:00.000Z',
   files: { input: ['input-1'], output: [file.entry.id] },
+  groupId: null,
   id: 'painting-1',
+  kind: 'image',
+  mode: 'generate',
   modelId: 'provider::image',
   orderKey: 'a0',
+  params: {},
   prompt: 'A miniature city',
   providerId: 'provider',
+  status: 'succeeded',
   updatedAt: '2026-10-15T00:00:00.000Z',
 };
 const unrelatedPainting: Painting = {
@@ -231,6 +246,209 @@ it.each([false, true])(
     expect(unsubscribe).toHaveBeenCalledTimes(1);
   },
 );
+
+it('coalesces transcript invalidations with immediate turn-settle refreshes', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const active = [path, { limit: 12 }];
+  const completed = [path, { limit: 50 }];
+  const inactive = [path, { limit: 30 }];
+  const otherPath = '/agent-sessions/other/messages';
+  for (const key of [active, completed, inactive, [otherPath]]) client.setQueryData(key, []);
+  let resolveActive!: (data: string[]) => void;
+  const activeRead = jest.fn(
+    ({ signal }: { signal: AbortSignal }) =>
+      new Promise<string[]>((resolve) => {
+        resolveActive = resolve;
+        expect(signal.aborted).toBe(false);
+      }),
+  );
+  const observer = new QueryObserver(client, { queryKey: active, queryFn: activeRead });
+  const release = observer.subscribe(() => {});
+  const completedRead = jest.fn(async () => ['persisted']);
+  const releaseCompleted = new QueryObserver(client, {
+    queryKey: completed,
+    queryFn: completedRead,
+  }).subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+    changed([path, otherPath]);
+    // ChatProvider already refreshed both active windows for this session.
+    const refresh = client.invalidateQueries({ queryKey: [path], type: 'active' });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(activeRead).toHaveBeenCalledTimes(1);
+    expect(completedRead).toHaveBeenCalledTimes(1);
+    expect(client.getQueryState(completed)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(inactive)?.isInvalidated).toBe(true);
+    expect(client.getQueryState([otherPath])?.isInvalidated).toBe(true);
+
+    resolveActive(['persisted']);
+    await refresh;
+    expect(client.getQueryData(active)).toEqual(['persisted']);
+
+    // Another committed change without a live observer callback still refreshes active history.
+    changed([path]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(activeRead).toHaveBeenCalledTimes(2);
+    expect(completedRead).toHaveBeenCalledTimes(2);
+    resolveActive(['new persisted']);
+  } finally {
+    releaseCompleted();
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
+
+it('does not let pagination fetches within the coalescing window suppress committed transcript invalidations', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const key = [path, { limit: 12 }];
+  client.setQueryData(key, {
+    pageParams: [undefined],
+    pages: [{ items: ['head-v1'], nextCursor: 'cursor-1' }],
+  });
+  const queryFn = jest.fn(async ({ pageParam }: { pageParam?: string }) =>
+    pageParam === 'cursor-1'
+      ? { items: ['older-page'], nextCursor: undefined }
+      : { items: ['head-v2-translated'], nextCursor: 'cursor-1' },
+  );
+  const observer = new InfiniteQueryObserver(client, {
+    getNextPageParam: (lastPage: { nextCursor?: string }) => lastPage.nextCursor,
+    initialPageParam: undefined as string | undefined,
+    queryFn,
+    queryKey: key,
+  });
+  const release = observer.subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+
+    changed([path]);
+    await act(async () => {
+      await observer.fetchNextPage();
+    });
+    expect(queryFn).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+    expect(queryFn).toHaveBeenCalledTimes(3);
+    expect(client.getQueryData<{ pages: { items: string[] }[] }>(key)?.pages[0].items).toEqual([
+      'head-v2-translated',
+    ]);
+  } finally {
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
+
+it('still invalidates transcript queries whose full refetch started before the write notification', async () => {
+  jest.useFakeTimers();
+  const client = new QueryClient({
+    defaultOptions: { queries: { retry: false, staleTime: Infinity, gcTime: Infinity } },
+  });
+  let changed!: (paths: readonly string[]) => void;
+  const api: ApiClient = {
+    ...dataApi,
+    subscribeChanges: (listener) => {
+      changed = listener;
+      return () => {};
+    },
+  };
+  const path = '/agent-sessions/session/messages';
+  const key = [path, { limit: 12 }];
+  client.setQueryData(key, ['v1']);
+  let resolveFirstFetch!: (data: string[]) => void;
+  let fetchCount = 0;
+  const queryFn = jest.fn(
+    () =>
+      new Promise<string[]>((resolve) => {
+        fetchCount += 1;
+        if (fetchCount === 1) {
+          resolveFirstFetch = resolve;
+          return;
+        }
+        resolve(['v2-after-write']);
+      }),
+  );
+  const observer = new QueryObserver(client, { queryKey: key, queryFn });
+  const release = observer.subscribe(() => {});
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={client}>
+          <DataApiProvider dataApi={api} />
+        </QueryClientProvider>,
+      );
+    });
+
+    const staleRefetch = observer.refetch();
+    expect(client.getQueryState(key)?.fetchStatus).toBe('fetching');
+
+    // Write happens while the earlier full refetch is still in flight.
+    changed([path]);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(300);
+    });
+
+    expect(queryFn).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(key)).toEqual(['v2-after-write']);
+    await act(async () => {
+      resolveFirstFetch(['v1-stale']);
+      await staleRefetch;
+    });
+    expect(client.getQueryData(key)).toEqual(['v2-after-write']);
+  } finally {
+    release();
+    await act(async () => renderer?.unmount());
+    client.clear();
+    jest.useRealTimers();
+  }
+});
 
 async function waitForCondition(predicate: () => boolean) {
   for (let index = 0; index < 20; index += 1) {

@@ -66,7 +66,7 @@ import {
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema,
 } from './listModelsSchemas';
-import { isVertexMaasModelId } from './vertex';
+import { getVertexImageModelMetadata, isVertexMaasModelId, isVertexProvider } from './vertex';
 
 // ── Types ──
 
@@ -193,16 +193,12 @@ function isOllamaProvider(provider: Provider): boolean {
 }
 
 function isGeminiProvider(provider: Provider): boolean {
-  if (provider.authType === 'iam-gcp') return false;
+  if (isVertexProvider(provider)) return false;
   return (
     matchesPreset(provider, 'gemini') ||
     matchesPreset(provider, 'google') ||
     provider.defaultChatEndpoint === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT
   );
-}
-
-function isVertexProvider(provider: Provider): boolean {
-  return provider.authType === 'iam-gcp' || matchesPreset(provider, 'vertexai');
 }
 
 function isAIGatewayProvider(provider: Provider): boolean {
@@ -557,7 +553,9 @@ const vertexFetcher: ModelFetcher = {
       // models (Gemini/Gemma/embeddings) keep their bare id.
       const publisherModelId = `${ownedBy}/${bareId}`;
       const apiModelId = isVertexMaasModelId(publisherModelId) ? publisherModelId : bareId;
+      const image = ownedBy === 'google' ? getVertexImageModelMetadata(apiModelId) : undefined;
       return toModel(apiModelId, provider, {
+        ...(image && { ...image, endpointTypes: [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT] }),
         name: pickPreferredString([model.displayName, bareId]) || bareId,
         description: model.description,
         ownedBy,

@@ -138,6 +138,10 @@ Full test coverage runs automatically outside ordinary PRs:
   Root Jest covers Mobile registry loading, compatibility projections, and consumed behavior.
 - `scripts/__tests__/` suites are enabled in both `pnpm test:changed` and remote full CI runs
   (nightly, release tags, `ci:full`, and manual `workflow_dispatch`).
+  `scripts/__tests__/patchReapplication.test.ts` checks each installed copy of every registered
+  patch's package version, including peer variants in hashed `.pnpm` directories. The
+  [patch authoring guide](./development.md#dependencies) keeps the rule that at least one hunk per
+  patched file must stop matching after application.
 - `scripts/__tests__/enrichedMarkdownInputMeasurement.test.ts` guards the iOS input measurement
   patch; its native `.mm` regression requires an explicitly selected simulator as described in
   [Development](./development.md#enriched-markdown-patch).

@@ -60,20 +60,47 @@ import {
   type TokenhubProviderSettings,
 } from './custom/tokenhub/tokenhub-provider';
 import { createZhipuProvider, type ZhipuProviderSettings } from './custom/zhipuProvider';
+import { resolveVertexImageModel } from './vertex';
+
+type GoogleVertexSettings = GoogleVertexProviderSettings & { accessToken?: string };
 
 // Factory closures also defer local adapters and their SDK imports under Metro.
 export const GoogleVertexExtension = ProviderExtension.create({
   name: 'google-vertex',
-  aliases: ['vertexai'] as const,
+  aliases: ['vertexai', 'vertex'] as const,
   supportsImageGeneration: true,
-  create: (settings) => {
+  create: (settings?: GoogleVertexSettings) => {
     const sdk: typeof import('@ai-sdk/google-vertex/edge') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
       require('@ai-sdk/google-vertex/edge');
-    return sdk.createVertex(settings);
+    const { accessToken, fetch: customFetch, ...options } = settings ?? {};
+    if (!accessToken) return sdk.createVertex(settings);
+
+    // The SDK's Express mode skips its Web Crypto sign-in. Use its request/response adapters
+    // with the project URL and replace the Express header at the transport boundary.
+    const provider = sdk.createVertex({
+      ...options,
+      apiKey: 'host-managed',
+      fetch: (input, init) => {
+        const headers = new Headers(init?.headers);
+        for (const name of ['x-goog-api-key', 'x-api-key', 'api-key']) headers.delete(name);
+        headers.set('Authorization', `Bearer ${accessToken}`);
+        return (customFetch ?? globalThis.fetch)(input, { ...init, headers, redirect: 'error' });
+      },
+    });
+    const image = provider.image;
+    provider.image = provider.imageModel = (modelId) => {
+      const model = image(modelId);
+      if (resolveVertexImageModel(modelId)?.family === 'gemini') {
+        // Gemini returns one image per SDK call. Let generateImage split larger batches.
+        Object.defineProperty(model, 'maxImagesPerCall', { value: 1 });
+      }
+      return model;
+    };
+    return provider;
   },
 } as const satisfies ProviderExtensionConfig<
-  GoogleVertexProviderSettings,
+  GoogleVertexSettings,
   GoogleVertexProvider,
   'google-vertex'
 >);
@@ -81,7 +108,7 @@ export const GoogleVertexExtension = ProviderExtension.create({
 export const GoogleVertexAnthropicExtension = ProviderExtension.create({
   name: 'google-vertex-anthropic',
   aliases: ['vertexai-anthropic'] as const,
-  supportsImageGeneration: true,
+  supportsImageGeneration: false,
   create: (settings) => {
     const sdk: typeof import('@ai-sdk/google-vertex/anthropic/edge') =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider

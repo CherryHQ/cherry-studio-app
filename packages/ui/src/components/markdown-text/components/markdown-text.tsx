@@ -5,6 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
   use,
+  useCallback,
   useMemo,
   useState,
 } from 'react';
@@ -380,7 +381,7 @@ function ThemedMarkdownContent({
   // Its native streaming mode still ends with the part, releasing pending tail
   // blocks and forcing a final layout even when the Markdown hasn't changed.
   const MarkdownRenderer = isStreaming || hasStreamed ? StreamdownText : EnrichedMarkdownText;
-  const handleLinkPress = ({ url }: LinkPressEvent) => onLinkPress(url);
+  const handleLinkPress = useCallback(({ url }: LinkPressEvent) => onLinkPress(url), [onLinkPress]);
   const selectionMenuConfig = useMemo(
     () =>
       selectionMenuLabels && {

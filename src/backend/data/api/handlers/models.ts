@@ -7,6 +7,7 @@ import {
   DeleteModelsQuerySchema,
   ListModelsQuerySchema,
   type ModelSchemas,
+  type PaintingModelListItem,
   OrderBatchRequestSchema,
   OrderRequestSchema,
   ResolveProviderModelsQuerySchema,
@@ -22,6 +23,7 @@ import {
 
 export type SystemModelSupportFilter = {
   filter(models: readonly Model[]): Promise<Model[]>;
+  forPainting(models: readonly Model[]): Promise<PaintingModelListItem[]>;
 };
 
 function parseUniqueId(uniqueModelId: string) {
@@ -52,9 +54,12 @@ export function createModelHandlers(
         await service.bulkDelete(parsed.ids.map(parseUniqueId));
       },
       GET: async ({ query }) => {
-        const { isSystemSupported, ...listQuery } = ListModelsQuerySchema.parse(query ?? {});
+        const { forPainting, isSystemSupported, ...listQuery } = ListModelsQuerySchema.parse(
+          query ?? {},
+        );
         const models = await service.list(listQuery);
 
+        if (forPainting) return systemModelSupport.forPainting(models);
         if (isSystemSupported === undefined) {
           return models;
         }

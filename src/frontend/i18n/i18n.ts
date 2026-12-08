@@ -1,3 +1,4 @@
+import { loggerService } from '@logger';
 import { getLocales } from 'expo-localization';
 import { createInstance, type Resource } from 'i18next';
 import { initReactI18next } from 'react-i18next';
@@ -72,7 +73,7 @@ export function initI18n(language?: LanguageVarious | null): Promise<void> {
         },
         saveMissing: __DEV__,
         missingKeyHandler: (_languages, _namespace, key) => {
-          console.warn(`[i18n] Missing key: ${key}`);
+          loggerService.withContext('i18n').warn(`Missing key: ${key}`);
         },
       });
     } else if (i18n.language !== nextLanguage) {

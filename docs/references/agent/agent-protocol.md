@@ -250,6 +250,7 @@ type AgentMessagePart =
       id: string
       type: 'dynamic-tool'
       toolCallId: string
+      parentToolCallId?: string
       toolRef: AgentMessageToolRef
       toolName: string
       title: string
@@ -348,6 +349,16 @@ a paired normalized `RuntimeToolResult` JSON projection. A built-in result may r
 in the system context; runtime-only instruction contribution metadata is not a protocol field.
 Optional MCP `modelContent`, host-issued `mcpApp` linkage, and `mcpSource` resource fingerprints
 survive persistence; these grant no authority without current connection and Agent checks.
+A non-empty `parentToolCallId` marks a display-only nested receipt, such as a Code Mode MCP result.
+The Host excludes these receipts and their model attachments from history replay and retry requests.
+On retry, the transcript retains a receipt only when its top-level parent call is retained.
+In older transcripts, a Pi `pi:<entryId>:mcp-result` part is always a display-only receipt. The Host
+recovers its parent when the call ID has the `<parentToolCallId>/cN` form and the prefix matches a
+top-level Code Mode call in the same message. For other legacy parts without an explicit parent,
+that suffix identifies a nested receipt only when the tool source is `mcp`, the part ID does not
+match the top-level Pi block form `pi:<entryId>:block:<blockIndex>`, and the prefix matches a top-level
+Code Mode call in the same message. A Code Mode parent has the built-in `run_js` capability or a
+tool name of `run_js` or `codemode`.
 No finalized message contains a tool left
 in `input-streaming`, `input-available`, `awaiting-approval`, or `running`. A failed catalog dispatch
 persists only its requested target name and normalized error, never unresolved parameters.

@@ -1,5 +1,6 @@
 import * as z from 'zod';
 
+import type { ProviderConfigurationIssue } from '@/shared/contracts/providers';
 import {
   ENDPOINT_TYPE,
   type ImageGenerationSupport,
@@ -29,10 +30,15 @@ export const ListModelsQuerySchema = z.object({
   enabled: z.boolean().optional(),
   id: UniqueModelIdSchema.optional(),
   isSystemSupported: z.boolean().optional(),
+  forPainting: z.boolean().optional(),
   providerId: z.string().optional(),
 });
 export type ListModelsQuery = z.infer<typeof ListModelsQuerySchema>;
-export type ModelListQuery = Omit<ListModelsQuery, 'isSystemSupported'>;
+export type ModelListQuery = Omit<ListModelsQuery, 'isSystemSupported' | 'forPainting'>;
+
+export type PaintingModelListItem = Model & {
+  paintingIssue?: ProviderConfigurationIssue | 'unsupported-vertex-image';
+};
 
 export const CreateModelSchema = z.strictObject({
   capabilities: z.array(z.enum(objectValues(MODEL_CAPABILITY))).optional(),
@@ -124,7 +130,7 @@ export type ModelSchemas = {
     };
     GET: {
       query: ListModelsQuery;
-      response: Model[];
+      response: PaintingModelListItem[];
     };
     PATCH: {
       body: BulkUpdateModelsDto;

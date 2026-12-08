@@ -3,6 +3,7 @@ import { ENDPOINT_TYPE } from '@cherrystudio/provider-registry';
 import type { EndpointType } from '@/shared/data/types/model';
 import type { ApiKeyEntry, Provider } from '@/shared/data/types/provider';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import { areApiKeyEntriesEqual } from '../../../apiService/utils/providerApiServiceApiKeys';
 import {
@@ -74,10 +75,11 @@ export function createProviderConfigurationValues({
     return {
       apiKeys,
       avatarUri,
-      defaultChatEndpoint: normalizeCustomProviderDefaultEndpoint(
-        endpointUrls,
-        provider.defaultChatEndpoint,
-      ),
+      defaultChatEndpoint:
+        provider.defaultChatEndpoint &&
+        isVertexProjectEndpoint(provider.authType, provider.defaultChatEndpoint)
+          ? provider.defaultChatEndpoint
+          : normalizeCustomProviderDefaultEndpoint(endpointUrls, provider.defaultChatEndpoint),
       endpointUrls,
       name: provider.name,
     };
@@ -95,7 +97,10 @@ export function createProviderConfigurationValues({
 }
 
 export function providerDefaultEndpointNeedsRepair(provider: Provider): boolean {
-  if (!isFullyCustomProvider(provider)) {
+  if (
+    !isFullyCustomProvider(provider) ||
+    isVertexProjectEndpoint(provider.authType, provider.defaultChatEndpoint)
+  ) {
     return false;
   }
 

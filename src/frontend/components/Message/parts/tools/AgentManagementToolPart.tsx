@@ -1,10 +1,6 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import {
-  BackgroundPressExclusion,
-  Button,
-  ContextMenuExclusion,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -59,82 +55,78 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
 
   return (
     <BackgroundPressExclusion>
-      <ContextMenuExclusion>
-        <View className={CARD_CLASS} style={CARD_STYLE} testID="agent-tool-card">
-          <View className="flex-row items-center gap-2.5">
-            <AgentAvatar
-              avatar={liveAgent?.avatar}
-              name={agent.name}
-              size={36}
-              uri={liveAgent?.avatarUri}
-            />
-            <Text
-              className="min-w-0 flex-1 font-semibold text-base text-foreground"
-              numberOfLines={1}
-              selectable
-            >
-              {agent.name}
+      <View className={CARD_CLASS} style={CARD_STYLE} testID="agent-tool-card">
+        <View className="flex-row items-center gap-2.5">
+          <AgentAvatar
+            avatar={liveAgent?.avatar}
+            name={agent.name}
+            size={36}
+            uri={liveAgent?.avatarUri}
+          />
+          <Text
+            className="min-w-0 flex-1 font-semibold text-base text-foreground"
+            numberOfLines={1}
+            selectable
+          >
+            {agent.name}
+          </Text>
+          <View className="shrink-0 flex-row items-center gap-1">
+            <CheckIcon className="size-3.5 shrink-0 text-success" />
+            <Text className="text-muted-foreground text-xs" numberOfLines={1}>
+              {statusLabel}
             </Text>
-            <View className="shrink-0 flex-row items-center gap-1">
-              <CheckIcon className="size-3.5 shrink-0 text-success" />
-              <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-                {statusLabel}
-              </Text>
-            </View>
           </View>
-
-          {summary ? (
-            <Text className="text-muted-foreground text-xs" numberOfLines={2} selectable>
-              {summary}
-            </Text>
-          ) : null}
-
-          <View className={FOOTER_CLASS}>
-            <Text className="min-w-0 flex-1 text-foreground-tertiary text-xs" numberOfLines={1}>
-              {modelLabel}
-            </Text>
-            <View className="shrink-0 flex-row items-center gap-1.5">
-              {agent.model ? (
-                <>
-                  <Button
-                    haptic="light"
-                    onPress={openEdit}
-                    shape="pill"
-                    size="sm"
-                    testID="agent-tool-edit-button"
-                    variant="ghost"
-                  >
-                    <Button.Label numberOfLines={1}>{t('common.edit')}</Button.Label>
-                  </Button>
-                  <Button
-                    accessibilityLabel={t('chat.agentTool.chatWithAgent', { name: agent.name })}
-                    haptic="light"
-                    onPress={openChat}
-                    shape="pill"
-                    size="sm"
-                    testID="agent-tool-chat-button"
-                    variant="default"
-                  >
-                    <Button.Label numberOfLines={1}>{t('chat.agentTool.chat')}</Button.Label>
-                  </Button>
-                </>
-              ) : (
+        </View>
+        {summary ? (
+          <Text className="text-muted-foreground text-xs" numberOfLines={2} selectable>
+            {summary}
+          </Text>
+        ) : null}
+        <View className={FOOTER_CLASS}>
+          <Text className="min-w-0 flex-1 text-foreground-tertiary text-xs" numberOfLines={1}>
+            {modelLabel}
+          </Text>
+          <View className="shrink-0 flex-row items-center gap-1.5">
+            {agent.model ? (
+              <>
                 <Button
                   haptic="light"
                   onPress={openEdit}
                   shape="pill"
                   size="sm"
                   testID="agent-tool-edit-button"
-                  variant="outline"
+                  variant="ghost"
                 >
-                  <Button.Label numberOfLines={1}>{t('agent.edit.title')}</Button.Label>
-                  <ChevronRightIcon className="size-3.5 shrink-0 text-foreground" />
+                  <Button.Label numberOfLines={1}>{t('common.edit')}</Button.Label>
                 </Button>
-              )}
-            </View>
+                <Button
+                  accessibilityLabel={t('chat.agentTool.chatWithAgent', { name: agent.name })}
+                  haptic="light"
+                  onPress={openChat}
+                  shape="pill"
+                  size="sm"
+                  testID="agent-tool-chat-button"
+                  variant="default"
+                >
+                  <Button.Label numberOfLines={1}>{t('chat.agentTool.chat')}</Button.Label>
+                </Button>
+              </>
+            ) : (
+              <Button
+                haptic="light"
+                onPress={openEdit}
+                shape="pill"
+                size="sm"
+                testID="agent-tool-edit-button"
+                variant="outline"
+              >
+                <Button.Label numberOfLines={1}>{t('agent.edit.title')}</Button.Label>
+                <ChevronRightIcon className="size-3.5 shrink-0 text-foreground" />
+              </Button>
+            )}
           </View>
         </View>
-      </ContextMenuExclusion>
+      </View>
     </BackgroundPressExclusion>
   );
 }

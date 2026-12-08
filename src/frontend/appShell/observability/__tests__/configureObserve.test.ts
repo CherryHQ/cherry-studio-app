@@ -33,7 +33,16 @@ test.each([false, true])('optional Observe SDK (linked: %s)', (isLinked) => {
         dispatchInDebug: false,
         integrations: {
           'expo-router': {
-            filteredParams: ['anonymous_device_id', 'nonce', 'request_id'],
+            filteredParams: [
+              'anonymous_device_id',
+              'code',
+              'error',
+              'hash',
+              'iss',
+              'nonce',
+              'request_id',
+              'state',
+            ],
           },
         },
       });

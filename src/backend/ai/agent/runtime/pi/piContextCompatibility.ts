@@ -13,9 +13,14 @@ import type {
 
 import type { Model } from '@/shared/data/types/model';
 
+import { stripRebuiltNestedCodemodeCalls } from './modelMessages';
+
 const ANTHROPIC_THINKING_BINDING_BETA = 'thinking-binding-controls-2026-08-01';
 const ANTHROPIC_THINKING_BINDING_MODEL =
   /^claude-(?:(?:opus|sonnet|haiku)-5-5|(?:fable|mythos)-5-[12])(?:-\d{8})?$/;
+// These Pi Responses providers support replaying both the call ID and the item ID.
+const OPENAI_TOOL_CALL_PROVIDERS = new Set(['openai', 'openai-codex', 'opencode']);
+const AZURE_TOOL_CALL_PROVIDERS = new Set([...OPENAI_TOOL_CALL_PROVIDERS, 'azure']);
 
 type CompatibilityModel = Pick<PiModel<Api>, 'api' | 'baseUrl' | 'id' | 'provider'>;
 
@@ -25,19 +30,33 @@ export function applyPiContextCompatibility(
   catalogModel?: Model,
   providerId?: string,
 ): TranscriptContext {
-  if (model.api !== 'openai-responses') return context;
+  const strippedMessages = stripRebuiltNestedCodemodeCalls(context.messages);
+  const stripped =
+    strippedMessages === context.messages
+      ? context
+      : { ...context, messages: [...strippedMessages] };
+  if (model.api === 'azure-openai-responses') {
+    return AZURE_TOOL_CALL_PROVIDERS.has(model.provider)
+      ? stripped
+      : normalizeRebuiltResponsesToolIds(stripped);
+  }
+  if (model.api !== 'openai-responses') return stripped;
 
+  const compatible = OPENAI_TOOL_CALL_PROVIDERS.has(model.provider)
+    ? stripped
+    : normalizeRebuiltResponsesToolIds(stripped);
   const stripThinking = isHuggingFace(model, providerId);
   const reorderTools =
     isDeepSeekModel(catalogModel) ||
     VENDOR_PATTERNS.deepseek.test(getLowerBaseModelName(model.id ?? ''));
-  if (!stripThinking && !reorderTools) return context;
+  if (!stripThinking && !reorderTools) return compatible;
 
-  const messages = context.messages.map((message, index, history) => {
+  const messages = compatible.messages.map((message, index, history) => {
     if (message.role !== 'assistant') return message;
-    let content = stripThinking
-      ? message.content.filter((part) => part.type !== 'thinking')
-      : message.content;
+    let content =
+      stripThinking && message.content.some((part) => part.type === 'thinking')
+        ? message.content.filter((part) => part.type !== 'thinking')
+        : message.content;
     if (reorderTools && history[index + 1]?.role === 'toolResult') {
       const resultIds = new Set<string>();
       for (let next = index + 1; next < history.length; next++) {
@@ -48,6 +67,83 @@ export function applyPiContextCompatibility(
       content = orderDeepSeekToolCalls(content, resultIds);
     }
     return content === message.content ? message : { ...message, content };
+  });
+  return messages.every((message, index) => message === compatible.messages[index])
+    ? compatible
+    : { ...compatible, messages };
+}
+
+/** Match Pi's Responses renderer when comparing IDs that will be sent to the provider. */
+function normalizeResponsesIdPart(part: string): string {
+  const sanitized = part.replace(/[^a-zA-Z0-9_-]/g, '_');
+  const normalized = sanitized.length > 64 ? sanitized.slice(0, 64) : sanitized;
+  return normalized.replace(/_+$/, '');
+}
+
+function normalizeRebuiltResponsesToolIds(context: TranscriptContext): TranscriptContext {
+  // Pi sanitizes the whole composite ID for custom Responses providers. Recover the original
+  // call prefix when doing so leaves it unique after Pi's sanitization.
+  const liveToolCallIds = new Set<string>();
+  const originalsByWireId = new Map<string, string | null>();
+  const rewrites = new Map<string, string>();
+
+  function reserve(part: string, id: string) {
+    const wireId = normalizeResponsesIdPart(part);
+    if (!wireId) return;
+    const original = originalsByWireId.get(wireId);
+    originalsByWireId.set(wireId, original === undefined || original === id ? id : null);
+  }
+
+  for (const message of context.messages) {
+    if (message.role !== 'assistant') continue;
+    for (const part of message.content) {
+      if (part.type !== 'toolCall') continue;
+      const { id } = part;
+      const separator = id.indexOf('|');
+      const prefix = separator < 0 ? id : id.slice(0, separator);
+      reserve(prefix, id);
+      if (message.api !== 'cherry') {
+        liveToolCallIds.add(id);
+        if (separator > 0) reserve(id, id);
+      } else if (separator > 0) {
+        rewrites.set(id, prefix);
+      }
+    }
+  }
+  if (rewrites.size === 0) return context;
+
+  for (const message of context.messages) {
+    if (message.role !== 'toolResult') continue;
+    const id = message.toolCallId;
+    // A paired rebuilt result moves with its call. Orphan and live results keep their IDs.
+    if (rewrites.has(id) && !liveToolCallIds.has(id)) continue;
+    reserve(id, id);
+    const separator = id.indexOf('|');
+    if (separator > 0) reserve(id.slice(0, separator), id);
+  }
+  for (const [id, prefix] of rewrites) {
+    const wireId = normalizeResponsesIdPart(prefix);
+    if (!wireId || liveToolCallIds.has(id) || originalsByWireId.get(wireId) !== id) {
+      rewrites.delete(id);
+    }
+  }
+  if (rewrites.size === 0) return context;
+
+  const messages = context.messages.map((message) => {
+    if (message.role === 'toolResult') {
+      const callId = rewrites.get(message.toolCallId);
+      return callId === undefined ? message : { ...message, toolCallId: callId };
+    }
+    if (message.role !== 'assistant' || message.api !== 'cherry') return message;
+    let changed = false;
+    const content = message.content.map((part) => {
+      if (part.type !== 'toolCall') return part;
+      const callId = rewrites.get(part.id);
+      if (callId === undefined) return part;
+      changed = true;
+      return { ...part, id: callId };
+    });
+    return changed ? { ...message, content } : message;
   });
   return { ...context, messages };
 }

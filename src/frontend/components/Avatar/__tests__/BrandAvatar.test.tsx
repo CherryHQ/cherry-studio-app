@@ -27,10 +27,10 @@ jest.mock('@/frontend/hooks/useAvatar', () => ({
   useAvatar: () => 'profile-avatar-source',
 }));
 
-const mockUseProviderAvatar = jest.fn((_providerId: string): string | undefined => undefined);
+const mockUseProviderAvatar = jest.fn((_providerId?: string): string | undefined => undefined);
 
 jest.mock('@/frontend/hooks/useProviderAvatar', () => ({
-  useProviderAvatar: (providerId: string) => mockUseProviderAvatar(providerId),
+  useProviderAvatar: (providerId?: string) => mockUseProviderAvatar(providerId),
 }));
 
 jest.mock('@cherrystudio/ui/icons', () => {
@@ -50,6 +50,7 @@ describe('BrandAvatar', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseProviderAvatar.mockReset();
     mockResolveProviderIcon.mockImplementation(
       jest.requireActual('@cherrystudio/ui/icons').resolveProviderIcon,
     );
@@ -205,8 +206,8 @@ describe('BrandAvatar', () => {
     );
   });
 
-  it('keeps a model icon ahead of the uploaded provider avatar', () => {
-    mockUseProviderAvatar.mockReturnValue('file:///relay.png');
+  it('disables the provider avatar lookup for a model with its own icon', () => {
+    mockUseProviderAvatar.mockImplementation((id) => (id ? 'file:///relay.png' : undefined));
 
     render(
       <ModelAvatar
@@ -219,9 +220,28 @@ describe('BrandAvatar', () => {
       />,
     );
 
+    expect(mockUseProviderAvatar).toHaveBeenCalledWith(undefined);
     expect(mockAvatarImage).toHaveBeenCalledWith(
       expect.not.objectContaining({ source: { uri: 'file:///relay.png' } }),
     );
+  });
+
+  it('disables the provider avatar lookup in builtin-only mode and uses the preset icon', () => {
+    mockResolveProviderIcon.mockReturnValue({ dark: 2, light: 1 });
+    mockUseProviderAvatar.mockImplementation((id) => (id ? 'file:///relay.png' : undefined));
+    const model = { modelId: 'my-model', name: 'My Model', providerId: 'relay' };
+    const provider = { id: 'custom-relay', presetProviderId: 'openai' };
+
+    render(<ModelAvatar model={model} provider={provider} />);
+    expect(mockUseProviderAvatar).toHaveBeenLastCalledWith('custom-relay');
+    expect(mockAvatarImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ source: { uri: 'file:///relay.png' } }),
+    );
+
+    act(() => renderer!.update(<ModelAvatar builtinOnly model={model} provider={provider} />));
+    expect(mockUseProviderAvatar).toHaveBeenLastCalledWith(undefined);
+    expect(mockResolveProviderIcon).toHaveBeenLastCalledWith('openai');
+    expect(mockAvatarImage).toHaveBeenLastCalledWith(expect.objectContaining({ source: 1 }));
   });
 
   function render(element: React.ReactElement) {

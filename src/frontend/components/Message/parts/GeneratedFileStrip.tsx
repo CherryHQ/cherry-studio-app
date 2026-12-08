@@ -1,5 +1,4 @@
-import { BackgroundPressExclusion, ContextMenuExclusion } from '@cherrystudio/ui/components';
-import type { PropsWithChildren } from 'react';
+import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
 
 import {
   FileEntryAttachment,
@@ -32,7 +31,11 @@ export function GeneratedFileStrip({
     if (renderFile) {
       const key = partKeys?.[index] ?? part.url;
       const content = renderFile(key, part);
-      return content ? <SourceFile key={key}>{content}</SourceFile> : null;
+      return content ? (
+        <BackgroundPressExclusion className="w-full" key={key}>
+          {content}
+        </BackgroundPressExclusion>
+      ) : null;
     }
     const entryId = readCherryMeta(part)?.fileEntryId as FileEntryId | undefined;
     return entryId ? (
@@ -57,18 +60,8 @@ function GeneratedFile({
   if (!isLoading && !data && !(entry && fileEntryPreviewKind(entry) === 'image')) return null;
 
   return (
-    <BackgroundPressExclusion>
-      <ContextMenuExclusion className="w-full">
-        <FileEntryAttachment entryId={entryId} initialAspectRatio={initialAspectRatio} />
-      </ContextMenuExclusion>
-    </BackgroundPressExclusion>
-  );
-}
-
-function SourceFile({ children }: PropsWithChildren) {
-  return (
-    <BackgroundPressExclusion>
-      <ContextMenuExclusion className="w-full">{children}</ContextMenuExclusion>
+    <BackgroundPressExclusion className="w-full">
+      <FileEntryAttachment entryId={entryId} initialAspectRatio={initialAspectRatio} />
     </BackgroundPressExclusion>
   );
 }

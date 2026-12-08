@@ -15,6 +15,23 @@ export function createSkillActionMention(action: SkillAction, label: string): st
   return `[${escapedLabel}](skill://builtin/${action === 'create' ? 'create-skill' : 'find-skills'})`;
 }
 
+function readBuiltinAction(builtin: string): SkillAction {
+  return builtin.toLowerCase() === 'create-skill' ? 'create' : 'find-and-install';
+}
+
+/** The live editor only needs the last action to choose its placeholder and composer mode. */
+export function readLastSkillAction(draft: string): SkillAction | undefined {
+  if (!/skill:\/\/builtin\//i.test(draft)) return undefined;
+  let skillAction: SkillAction | undefined;
+  for (const match of draft.matchAll(SKILL_MENTION_PATTERN)) {
+    const [, rawLabel, builtin] = match;
+    if (builtin && !isMentionEscaped(draft, match.index) && readMentionLabel(rawLabel)) {
+      skillAction = readBuiltinAction(builtin);
+    }
+  }
+  return skillAction;
+}
+
 /** The editor owns references; submission separates their identity from plain prompt text. */
 export function readSkillMentions(
   draft: string,
@@ -40,7 +57,7 @@ export function readSkillMentions(
     text += draft.slice(cursor, match.index);
     const offset = text.length;
     if (builtin) {
-      skillAction = builtin.toLowerCase() === 'create-skill' ? 'create' : 'find-and-install';
+      skillAction = readBuiltinAction(builtin);
       skillReferences.push({ type: 'skill-action', action: skillAction, label, offset });
     } else {
       const id = skillId.toLowerCase();

@@ -1098,6 +1098,20 @@ index bfe17c5a33..9b5d5d16e8 100644
  /**
   * Probe the HTTP status, first numeric hit wins, in SDK-field order:
   * `statusCode` (Mistral) → `status` (`openai`, `@google/genai`) →
+diff --git a/dist/utils/overflow.js b/dist/utils/overflow.js
+index 0000000000..1111111111 100644
+--- a/dist/utils/overflow.js
++++ b/dist/utils/overflow.js
+@@ -40,7 +40,8 @@ const OVERFLOW_PATTERNS = [
+     /prompt exceeds max length/i, // z.ai CN endpoint token overflow
+     /(?<![a-z0-9_])request_too_large(?![a-z0-9_])/i, // Anthropic request byte-size error code, not a longer identifier
+     /decoded body exceeds \d+ bytes/i, // OpenCode Go request byte-size limit, sent as HTTP 400
+-    /input is too long for requested model/i, // Amazon Bedrock
++    /\binput is too long for requested model\b/i, // Amazon Bedrock
++    /\buser input (?:is )?too long\b/i, // DeepSeek
+     /exceeds the context window/i, // OpenAI (Completions & Responses API)
+     /exceeds (?:the )?(?:model'?s )?maximum context length(?: of [\d,]+ tokens?|\s*\([\d,]+\))/i, // OpenAI-compatible proxies (LiteLLM)
+     /context window exceeded/i, // LiteLLM pre-call check (ContextWindowExceededError)
 diff --git a/dist/utils/retry.js b/dist/utils/retry.js
 index 10ac5feffd..fbdffdc5b4 100644
 --- a/dist/utils/retry.js

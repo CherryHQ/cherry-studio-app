@@ -1,5 +1,5 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
-import type { ReactNode, Ref } from 'react';
+import { createRef, type ReactNode, type Ref } from 'react';
 import { Platform, Pressable, type LayoutChangeEvent } from 'react-native';
 import {
   KeyboardController,
@@ -12,7 +12,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { cacheService } from '@/frontend/data/CacheService';
 
 import { MessageList } from '../../MessageList';
-import type { MessageListItem, MessageListProps } from '../../types';
+import type { MessageListHandle, MessageListItem, MessageListProps } from '../../types';
 import { useMessageListDisclosureToggle } from '../MessageListDisclosureContext';
 
 jest.mock('heroui-native/utils', () => ({
@@ -72,11 +72,14 @@ const mockListScrollToEnd = jest.fn(
 const mockListScrollToIndex = jest.fn(async () => undefined);
 let mockListState = {
   contentLength: 900,
+  endBuffered: 2,
   isAtEnd: true,
   positionAtIndex: (index: number) => index * 200,
   scroll: 500,
   scrollLength: 400,
+  sizeAtIndex: (_index: number): number | undefined => 200,
   start: 2,
+  startBuffered: 0,
 };
 
 function scrollEvent() {
@@ -188,6 +191,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => `translated:${key}` }),
 }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {
@@ -308,12 +312,16 @@ describe('MessageList scroll-controller ownership', () => {
       mockKeyboardHandlers = handlers;
     });
     mockListState = {
+      ...mockListState,
       contentLength: 900,
+      endBuffered: 2,
       isAtEnd: true,
       positionAtIndex: (index: number) => index * 200,
       scroll: 500,
       scrollLength: 400,
+      sizeAtIndex: () => 200,
       start: 2,
+      startBuffered: 0,
     };
     frameCallbacks = new Map();
     nextFrameId = 1;
@@ -434,6 +442,93 @@ describe('MessageList scroll-controller ownership', () => {
       getState.mockRestore();
       set.mockRestore();
     }
+  });
+
+  test('samples moving offsets about every 40 ms and captures drag and momentum ends immediately', async () => {
+    const key = 'chat.scroll_anchor.session-1';
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    dateNowSpy = jest.spyOn(Date, 'now');
+    const getState = jest.spyOn(mockLegendListRef, 'getState');
+    const scrollAt = (elapsed: number, offset: number) => {
+      dateNowSpy!.mockReturnValue(1_000 + elapsed);
+      mockListState = { ...mockListState, scroll: offset, start: 0 };
+      act(() => mockLatestListProps?.onScroll?.(scrollEvent()));
+    };
+    try {
+      act(() => mockLatestListProps?.onScrollBeginDrag?.());
+      scrollAt(0, 20);
+      scrollAt(16, 40);
+      scrollAt(32, 60);
+      expect(getState).toHaveBeenCalledTimes(1);
+      scrollAt(48, 80);
+      expect(getState).toHaveBeenCalledTimes(2);
+      expect(cacheService.get(key)).toEqual({ key: 'user-1', offset: 20 });
+
+      scrollAt(64, 100);
+      expect(getState).toHaveBeenCalledTimes(2);
+      act(() => mockLatestListProps?.onScrollEndDrag?.());
+      expect(cacheService.get(key)).toEqual({ key: 'user-1', offset: 100 });
+
+      act(() => mockLatestListProps?.onMomentumScrollBegin?.());
+      getState.mockClear();
+      scrollAt(80, 120);
+      expect(getState).not.toHaveBeenCalled();
+      act(() => mockLatestListProps?.onMomentumScrollEnd?.());
+      expect(cacheService.get(key)).toEqual({ key: 'user-1', offset: 120 });
+    } finally {
+      getState.mockRestore();
+    }
+  });
+
+  test('snapshots only measured buffered rows in scroll content coordinates', () => {
+    const ref = createRef<MessageListHandle>();
+    const messages = Array.from({ length: 7 }, (_, index) => createMessage(`row-${index}`, 'user'));
+    const positionAtIndex = jest.fn((index: number) => (index === 3 ? NaN : index * 200));
+    mockListState = {
+      ...mockListState,
+      startBuffered: 1,
+      endBuffered: 5,
+      scroll: 245,
+      positionAtIndex,
+      sizeAtIndex: (index) => [200, 180, undefined, 200, 0, 250][index],
+    };
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages, { ref })} />);
+    });
+    expect(ref.current?.getVisibleRowSnapshot?.()).toEqual({
+      dataKey: 'session-1',
+      scrollOffset: 245,
+      rows: [
+        { id: 'row-1', top: 256, bottom: 436 },
+        { id: 'row-5', top: 1056, bottom: 1306 },
+      ],
+    });
+    expect(positionAtIndex.mock.calls.flat()).toEqual([1, 2, 3, 4, 5]);
+  });
+
+  test('captures an unsampled scroll offset when the list unmounts mid-drag', async () => {
+    const key = 'chat.scroll_anchor.session-1';
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(1_000);
+    mockListState = { ...mockListState, scroll: 25, start: 0 };
+    act(() => {
+      mockLatestListProps?.onScrollBeginDrag?.();
+      mockLatestListProps?.onScroll?.(scrollEvent());
+    });
+    dateNowSpy.mockReturnValue(1_016);
+    mockListState = { ...mockListState, scroll: 60 };
+    act(() => mockLatestListProps?.onScroll?.(scrollEvent()));
+    expect(cacheService.get(key)).toEqual({ key: 'user-1', offset: 25 });
+
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    expect(cacheService.get(key)).toEqual({ key: 'user-1', offset: 60 });
   });
 
   test('waits for history readiness before restoring the viewport', async () => {
@@ -1329,6 +1424,7 @@ describe('MessageList scroll-controller ownership', () => {
     });
 
     mockListState = { ...mockListState, scroll: 380 };
+    dateNowSpy.mockReturnValue(1_016);
     act(() => mockLatestListProps?.onScroll?.(scrollEvent()));
     expect(cacheService.get('chat.scroll_anchor.session-1')).toEqual({
       key: 'assistant-1',

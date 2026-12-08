@@ -1,5 +1,6 @@
 import {
   DesktopPairingQrSchema,
+  DesktopProviderModelSchema,
   DesktopProvidersSnapshotSchema,
   PairDesktopConnectionSchema,
   parseSupportedAuthConfig,
@@ -155,6 +156,7 @@ describe('desktop connection api schemas', () => {
               isDeprecated: true,
               isEnabled: false,
               isHidden: true,
+              notes: '  Work deployment\nPrefer for long documents  ',
               presetModelId: 'gpt-5',
               providerId: 'openai-work',
             },
@@ -181,7 +183,41 @@ describe('desktop connection api schemas', () => {
       isHidden: true,
       modelId: 'deployment-gpt-5',
       presetModelId: 'gpt-5',
+      remark: 'Work deployment\nPrefer for long documents',
     });
+    expect(snapshot.providers[0]?.models[0]).not.toHaveProperty('notes');
+  });
+
+  test.each([
+    [{ remark: '  Legacy remark  ' }, 'Legacy remark'],
+    [{ notes: '  Desktop notes  ', remark: 'Legacy remark' }, 'Desktop notes'],
+    [{ notes: '  \n', remark: '  Legacy remark  ' }, 'Legacy remark'],
+    [{ notes: null, remark: '  Legacy remark  ' }, 'Legacy remark'],
+  ])('normalizes desktop model notes and legacy remarks (%j)', (fields, remark) => {
+    const model = DesktopProviderModelSchema.parse({
+      apiModelId: 'gpt-5',
+      id: 'openai::gpt-5',
+      providerId: 'openai',
+      ...fields,
+    });
+    expect(model.remark).toBe(remark);
+    expect(model).not.toHaveProperty('notes');
+  });
+
+  test.each([
+    {},
+    { notes: null, remark: null },
+    { notes: '', remark: '' },
+    { notes: '  \n', remark: '  \n' },
+  ])('parses missing, null, or blank model notes and remarks as no update (%j)', (fields) => {
+    const model = DesktopProviderModelSchema.parse({
+      apiModelId: 'gpt-5',
+      id: 'openai::gpt-5',
+      providerId: 'openai',
+      ...fields,
+    });
+    expect(model).toMatchObject({ modelId: 'gpt-5' });
+    expect(model.remark).toBeUndefined();
   });
 
   test('retains unsupported OAuth metadata without treating it as mobile auth config', () => {

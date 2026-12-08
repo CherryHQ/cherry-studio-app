@@ -436,7 +436,7 @@ function SidebarCurrentSessionList(props: SidebarSessionsProps) {
     <SidebarSessionList
       key={isSessionTreeEnabled ? 'tree' : 'flat'}
       {...props}
-      activePath={path.items}
+      activePath={isSessionTreeEnabled ? path.items : noSessionPath}
       selectedSessionId={selectedSessionId}
       visible={visible}
       isSessionTreeEnabled={isSessionTreeEnabled}
@@ -518,6 +518,7 @@ function SidebarSessionList({
     return { keys: [...keys] };
   }, [includedRoot, retainedRoots]);
   const canShowBranches = isSessionTreeEnabled && Boolean(source.catalog.listSessionChildren);
+  const treeVisible = canShowBranches && visible;
   const renderSession = useCallback(
     (session: ConversationSummary) => {
       const id = session.ref.sessionId;
@@ -530,7 +531,7 @@ function SidebarSessionList({
             onSelect={onSelect}
             activePath={activePath}
             selectedSessionId={selectedSessionId}
-            visible={visible}
+            visible={treeVisible}
             retainRoot={retainRoot}
           />
         );
@@ -559,7 +560,7 @@ function SidebarSessionList({
       retainRoot,
       selectedSessionId,
       source.scope,
-      visible,
+      treeVisible,
     ],
   );
   const renderItem = useCallback(
@@ -569,8 +570,8 @@ function SidebarSessionList({
     [renderSession],
   );
   const extraData = useMemo(
-    () => ({ activePath, selectedSessionId, visible, canShowBranches }),
-    [activePath, selectedSessionId, visible, canShowBranches],
+    () => ({ activePath, selectedSessionId, treeVisible, canShowBranches }),
+    [activePath, selectedSessionId, treeVisible, canShowBranches],
   );
   const loadMore = useCallback(() => {
     if (isFetchingNextPage || isError || (limit >= sessions.length && !hasNextPage)) return;

@@ -1,5 +1,5 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePreference } from '@/frontend/data/hooks';
@@ -66,6 +66,7 @@ export function ProcessGroupPart({
   const [isAutoCollapseEnabled] = usePreference('chat.process.auto_collapse');
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const [expandedGroups, setExpandedGroups] = useState<Record<string, boolean>>({});
+  const [userExpanded, setUserExpanded] = useState<boolean>();
   const isStreaming = message.status === 'pending';
   const groups = groupMessageProcessItems(items);
   const latestActivityPart = findLatestActivityPart(messageParts);
@@ -107,51 +108,43 @@ export function ProcessGroupPart({
     );
   });
 
+  let title: string;
+  let statusText: ReactNode;
   if (isStreaming) {
     const startedAt =
       message.stats?.runtimeTiming?.startedAt ??
       (message.createdAt ? Date.parse(message.createdAt) : undefined);
-    return (
-      <MessagePart.Process
-        key="running"
-        state="running"
-        statusText={
-          startedAt !== undefined && Number.isFinite(startedAt) ? (
-            <ProcessElapsedLabel startedAt={startedAt} />
-          ) : undefined
-        }
-        title={t('chat.process.processing')}
-      >
-        {content}
-      </MessagePart.Process>
+    title = t('chat.process.processing');
+    if (startedAt !== undefined && Number.isFinite(startedAt)) {
+      statusText = <ProcessElapsedLabel startedAt={startedAt} />;
+    }
+  } else {
+    const count = groups.reduce(
+      (total, group) => total + (group.kind === 'tools' ? group.tools.length : 0),
+      0,
     );
+    const durationMs = getProcessDuration(
+      message.stats,
+      items.map(({ part }) => part),
+    );
+    title = count > 0 ? t('chat.process.toolCalls', { count }) : t('chat.process.processed');
+    if (durationMs !== undefined) {
+      statusText = t('chat.process.elapsed', {
+        seconds: Math.max(1, Math.round(durationMs / 1000)),
+      });
+    }
   }
 
-  const count = groups.reduce(
-    (total, group) => total + (group.kind === 'tools' ? group.tools.length : 0),
-    0,
-  );
-  const durationMs = getProcessDuration(
-    message.stats,
-    items.map(({ part }) => part),
-  );
-
+  const expanded =
+    isStreaming || (userExpanded ?? (message.status !== 'success' || !isAutoCollapseEnabled));
   return (
     <MessagePart.Process
-      key="complete"
-      defaultExpanded={
-        message.status === 'success'
-          ? !isAutoCollapseEnabled
-          : Object.values(expandedGroups).some(Boolean)
-      }
+      expanded={expanded}
       onDisclosureToggle={handleDisclosureToggle}
-      state="complete"
-      statusText={
-        durationMs === undefined
-          ? undefined
-          : t('chat.process.elapsed', { seconds: Math.max(1, Math.round(durationMs / 1000)) })
-      }
-      title={count > 0 ? t('chat.process.toolCalls', { count }) : t('chat.process.processed')}
+      onExpandedChange={setUserExpanded}
+      state={isStreaming ? 'running' : 'complete'}
+      statusText={statusText}
+      title={title}
     >
       {content}
     </MessagePart.Process>

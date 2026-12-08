@@ -1,5 +1,4 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
-import { BlurTargetView } from 'expo-blur';
 import { type ComponentType, type PropsWithChildren, type RefObject, useRef } from 'react';
 import { Platform, View, type ViewInstance } from 'react-native';
 import Animated, { Extrapolation, interpolate, useAnimatedStyle } from 'react-native-reanimated';
@@ -68,13 +67,9 @@ function ChatScreenContent({
         <ChatScreenDockGuard hidden={Boolean(expansion?.state.isPresented || isShareSelecting)} />
       ) : null}
       {headerPlacement === 'inline' ? <ChatHeader header={Header} blurTarget={blurTarget} /> : null}
-      <BlurTargetView ref={blurTarget} style={{ flex: 1 }}>
-        <View
-          className={surface === 'sheet' ? 'flex-1 bg-transparent' : 'flex-1 bg-chat-background'}
-        >
-          <ReadingContentFrame>{children}</ReadingContentFrame>
-        </View>
-      </BlurTargetView>
+      <View className={surface === 'sheet' ? 'flex-1 bg-transparent' : 'flex-1 bg-chat-background'}>
+        <ReadingContentFrame>{children}</ReadingContentFrame>
+      </View>
       {headerPlacement === 'inline' ? null : Platform.OS === 'android' ? (
         // Android draws its header in the app, so it fades with the layer's motion on the UI
         // thread; removing it partway through would stall the motion and pop.

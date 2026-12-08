@@ -8,9 +8,8 @@ jest.mock('@cherrystudio/app-icons/icons/tool-case', () => () => null);
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('../GenericToolPart', () => ({ GenericToolPart: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Text: MockText, View: MockView } = jest.requireActual('react-native');
+  const { Text: MockText } = jest.requireActual('react-native');
   return {
-    ContextMenuExclusion: MockView,
     // A closed detail reader must not make its contents appear in the transcript.
     MessagePart: { Tool: ({ title }: { title: string }) => <MockText>{title}</MockText> },
   };
