@@ -5328,6 +5328,17 @@ describe('Persistent Agent facade', () => {
 const webUrl = 'https://example.com/ok';
 const exaIdentity = { kind: 'remote', providerId: 'exa-mcp', isOfficialDirect: true } as const;
 const jinaIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+const exaSearchResponse = {
+  status: 200,
+  headers: {},
+  bodyText: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: `Title: Example\nURL: ${webUrl}\nHighlights: Found` }],
+    },
+  }),
+};
 
 function webToolFixture() {
   const searchKeywords = jest.fn<
@@ -5526,20 +5537,19 @@ describe('Client web service isolation', () => {
 
   test('retains same-batch citations, stops the failed search service, and runs independent fetch until it fails', async () => {
     const state = fixture();
-    const webSearch = webToolFixture();
-    webSearch.fetchUrls
-      .mockImplementationOnce(async () => ({
-        query: webUrl,
-        providerId: 'jina',
-        capability: 'fetchUrls',
-        inputs: [webUrl],
-        results: [{ title: 'Page', url: webUrl, content: 'Page body', sourceInput: webUrl }],
-      }))
-      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
-    const tools = createWebTools({
-      webSearch,
-      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    const service = realWebSearch({ 'chat.web_search.default_fetch_urls_provider': 'fetch' });
+    const transport = jest.mocked(mobileWebSearchTransport.request);
+    transport.mockImplementation(async (request) => {
+      const query = JSON.parse(String(request.body)).params.arguments.query;
+      if (query === 'query-1') return exaSearchResponse;
+      if (query === 'query-2') return { status: 429, headers: {}, bodyText: '{}' };
+      throw new Error(`Unexpected Exa search query: ${query}`);
     });
+    const download = jest.mocked(downloadWebPage);
+    download
+      .mockResolvedValueOnce({ url: webUrl, content: 'Page body', isHtml: false })
+      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
+    const tools = await configuredWebTools(service);
     scriptedToolRequests(state, [
       [searchCall('query-1'), searchCall('query-2')],
       [searchCall('query-3')],
@@ -5557,21 +5567,117 @@ describe('Client web service isolation', () => {
     const content = successfulResult.content[0];
     if (content.type !== 'text') throw new Error('Missing search result content');
     const searchResult = JSON.parse(content.text).value[0];
-    expect(searchResult).toMatchObject({ url: webUrl, id: expect.any(String) });
+    expect(searchResult.url).toBe(webUrl);
     expect(searchResult.id).toMatch(/^.+$/);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(searchResult.id);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(webUrl);
+    const retainedResult = state.requests[2].messages.find(
+      (message) => message.role === 'toolResult' && message.toolCallId === 'call-1-0',
+    );
+    if (retainedResult?.role !== 'toolResult' || retainedResult.content[0]?.type !== 'text')
+      throw new Error('Missing retained search result text');
+    expect(retainedResult.content[0].text).toContain(searchResult.id);
+    expect(retainedResult.content[0].text).toContain(webUrl);
     expect(parts).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({
+          providerName: 'web_search',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'exa-mcp',
+              failures: [expect.objectContaining({ input: 'query-2', status: 429 })],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_search', state: 'denied' }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'output-available',
+          output: expect.objectContaining({
+            value: [expect.objectContaining({ content: 'Page body', url: webUrl })],
+          }),
+        }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'fetch',
+              failures: [
+                expect.objectContaining({ input: 'https://example.com/fails', status: 503 }),
+              ],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
       ]),
     );
-    expect(webSearch.searchKeywords.mock.calls.map(([request]) => request)).toEqual([
-      { providerId: 'exa-mcp', keywords: ['query-1'] },
-      { providerId: 'exa-mcp', keywords: ['query-2'] },
+    expect(transport.mock.calls.map(([request]) => request.url)).toEqual([
+      'https://mcp.exa.ai/mcp',
+      'https://mcp.exa.ai/mcp',
     ]);
-    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+    expect(
+      transport.mock.calls
+        .map(([request]) => JSON.parse(String(request.body)).params.arguments.query)
+        .sort(),
+    ).toEqual(['query-1', 'query-2']);
+    expect(download.mock.calls.map(([url]) => url)).toEqual([webUrl, 'https://example.com/fails']);
+  });
+
+  test('cancels an independent read in progress and prevents further web calls in the turn', async () => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    const fetchStarted = deferred<AbortSignal>();
+    webSearch.fetchUrls.mockImplementationOnce(async (_request, options) => {
+      const signal = options?.signal;
+      if (!signal) throw new Error('Missing page read cancellation signal');
+      signal.throwIfAborted();
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        fetchStarted.resolve(signal);
+      });
+    });
+    const tools = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    bindRuntimeTools(state, tools);
+    scriptedToolRequests(state, [
+      [searchCall()],
+      [fetchCall()],
+      [searchCall('query-1'), fetchCall()],
+    ]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    await runtime.ensureConversation({ ...seed, configuration: { ...seed.configuration, tools } });
+    const request = input('cancel-web');
+    const terminal = deferred<RuntimeDurableTurn>();
+    const observation = await runtime.observe(lane, (event) => {
+      if (
+        event.type === 'turn.updated' &&
+        event.turn.identity.requestId === request.requestId &&
+        !['running', 'queued'].includes(event.turn.status)
+      )
+        terminal.resolve(event.turn);
+    });
+    try {
+      await runtime.submit(lane, request);
+      const signal = await Promise.race([fetchStarted.promise, terminal.promise]);
+      if ('status' in signal)
+        throw new Error(`Turn ended with status ${signal.status} before web_fetch started`);
+      await runtime.stop(lane, request.requestId);
+      const turn = await terminal.promise;
+      expect(turn.status).toBe('cancelled');
+      expect(signal.aborted).toBe(true);
+      expect(turn.parts).toContainEqual(
+        expect.objectContaining({ providerName: 'web_fetch', state: 'interrupted' }),
+      );
+      expect(state.requests).toHaveLength(2);
+      expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(1);
+    } finally {
+      await observation.unsubscribe();
+      await runtime.close();
+    }
   });
 
   test('requires approval before an independent fetch after a search failure', async () => {
@@ -5943,24 +6049,7 @@ describe('Client web service isolation', () => {
               new AxiosError(code === 'ECONNRESET' ? 'socket hang up' : 'Network Error', code),
             ),
           );
-        transport.mockResolvedValue({
-          status: 200,
-          headers: {},
-          bodyText: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: `Title: Example
-URL: ${webUrl}
-Highlights: Found`,
-                },
-              ],
-            },
-          }),
-        });
+        transport.mockResolvedValue(exaSearchResponse);
       } else {
         transport.mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
       }
