@@ -2,7 +2,9 @@ import { useEffect } from 'react';
 
 import {
   useComposerActions,
-  useComposerState,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerIsSubmitting,
   type ComposerSendPayload,
 } from '@/frontend/components/Composer';
 import {
@@ -30,6 +32,8 @@ import {
 import type { PaintingInputSubmission, PaintingPromptPreparation } from './PaintingInput';
 import { usePaintingInputSession } from './PaintingInputProvider';
 
+const selectHasNonEmptyDraft = (draft: string) => draft.trim().length > 0;
+
 export function usePaintingInput({
   model,
   initialParamValues,
@@ -47,7 +51,9 @@ export function usePaintingInput({
   attachmentsEnabled?: boolean;
 }) {
   const file = useBackendModule('file');
-  const { attachments, draft, isSubmitting } = useComposerState();
+  const attachments = useComposerAttachments();
+  const isSubmitting = useComposerIsSubmitting();
+  const hasNonEmptyDraft = useComposerDraftSelector(selectHasNonEmptyDraft);
   const { removeAttachment, replaceAttachment: replaceComposerAttachment } = useComposerActions();
   const session = usePaintingInputSession();
   const { reference } = session;
@@ -113,7 +119,7 @@ export function usePaintingInput({
   // represents an operation; ComposerSurface will restore the draft and report
   // the typed issue if the strategy rejects it.
   const hasSendIntent =
-    draft.trim().length > 0 ||
+    hasNonEmptyDraft ||
     submittedAttachments.length > 0 ||
     !strategy.requiresPrompt(submittedAttachments.length);
   const canSend = hasSendIntent && !isCheckingReference && !isSubmitting;

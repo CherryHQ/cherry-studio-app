@@ -1,5 +1,5 @@
 import { useQueries } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 
 import { useBackendModule, useQuery } from '@/frontend/data';
 import {
@@ -57,13 +57,21 @@ export function usePaintingBoard(boardId: string | undefined): PaintingBoardData
     params: { id: boardId ?? '' },
   });
   const paintings = paintingsQuery.data ?? emptyPaintings;
-  const jobs = usePaintingJobs();
-  const files = useQueries({
-    queries: paintings.map((painting) =>
-      resolvedPaintingFilesQueryOptions(paintingsBackend, painting),
-    ),
-    combine: (results) => results.map((result) => result.data),
-  });
+  const {
+    activeByPaintingId,
+    interruptedByPaintingId,
+    isLoading: isJobsLoading,
+  } = usePaintingJobs();
+  const queries = useMemo(
+    () =>
+      paintings.map((painting) => resolvedPaintingFilesQueryOptions(paintingsBackend, painting)),
+    [paintingsBackend, paintings],
+  );
+  const combine = useCallback(
+    (results: readonly { data?: ResolvedPaintingFiles }[]) => results.map((result) => result.data),
+    [],
+  );
+  const files = useQueries({ combine, queries });
   const graph = useMemo(() => buildPaintingBoardGraph(paintings), [paintings]);
 
   const nodes = useMemo(() => {
@@ -78,6 +86,7 @@ export function usePaintingBoard(boardId: string | undefined): PaintingBoardData
         });
       }
     }
+    const jobs = { activeByPaintingId, interruptedByPaintingId, isLoading: isJobsLoading };
     const result = new Map<string, PaintingBoardNode>();
     for (const ref of graph.nodes) {
       if (ref.kind === 'import') {
@@ -100,7 +109,7 @@ export function usePaintingBoard(boardId: string | undefined): PaintingBoardData
       });
     }
     return result;
-  }, [files, graph, jobs, paintings]);
+  }, [activeByPaintingId, files, graph, interruptedByPaintingId, isJobsLoading, paintings]);
 
   return {
     board: boardQuery.data,

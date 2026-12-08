@@ -125,7 +125,17 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
     (boardId: string) => router.push({ params: { boardId }, pathname: '/paintings' }),
     [router],
   );
-  const [latest, ...rest] = cards;
+  const latest = cards[0];
+  const rest = useMemo(() => cards.slice(1), [cards]);
+  const paddingHorizontal = horizontalInset - columnGap / 2;
+  const contentContainerStyle = useMemo(
+    () => ({ paddingBottom, paddingHorizontal }),
+    [paddingBottom, paddingHorizontal],
+  );
+  const listHeaderStyle = useMemo(
+    () => ({ marginHorizontal: -paddingHorizontal }),
+    [paddingHorizontal],
+  );
   const extraData = useMemo<BoardListExtraData>(
     () => ({
       active: isFocused,
@@ -202,10 +212,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
       >
         <FlashList
           key={columns}
-          contentContainerStyle={{
-            paddingBottom,
-            paddingHorizontal: horizontalInset - columnGap / 2,
-          }}
+          contentContainerStyle={contentContainerStyle}
           contentInsetAdjustmentBehavior="automatic"
           data={rest}
           extraData={extraData}
@@ -221,7 +228,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
             ) : null
           }
           ListHeaderComponent={header}
-          ListHeaderComponentStyle={{ marginHorizontal: -(horizontalInset - columnGap / 2) }}
+          ListHeaderComponentStyle={listHeaderStyle}
           numColumns={columns}
           onEndReached={boards.loadMore}
           onEndReachedThreshold={0.7}

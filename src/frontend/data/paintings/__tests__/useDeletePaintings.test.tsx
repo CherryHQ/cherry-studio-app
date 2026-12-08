@@ -2,17 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { BackendProvider, useQuery } from '@/frontend/data';
+import { queryKeys, useQuery } from '@/frontend/data';
 import { DataApiProvider } from '@/frontend/data/DataApiProvider';
-import type { Backend } from '@/shared/contracts';
 import type { ApiClient } from '@/shared/data/api/types';
 import type { Painting } from '@/shared/data/types/painting';
 
 import { useDeletePaintings } from '../usePaintings';
-
-jest.mock('../usePaintingJobs', () => ({
-  usePaintingJobs: () => ({ activeByPaintingId: new Map() }),
-}));
 
 const root: Painting = {
   annotations: null,
@@ -41,7 +36,6 @@ const child: Painting = {
   id: 'child',
   orderKey: 'a1',
 };
-const backend = { paintings: {} } as Backend;
 let storedPaintings: Painting[];
 const dataApi = {
   delete: jest.fn(async (_path: string, options?: { query?: { ids: readonly string[] } }) => {
@@ -75,16 +69,17 @@ beforeEach(async () => {
   storedPaintings = [root, child];
   visibleIds = [];
   queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false, staleTime: Infinity } },
+    defaultOptions: {
+      mutations: { gcTime: Infinity },
+      queries: { retry: false, staleTime: Infinity },
+    },
   });
   await act(async () => {
     renderer = create(
       <QueryClientProvider client={queryClient}>
-        <BackendProvider backend={backend}>
-          <DataApiProvider dataApi={dataApi}>
-            <Probe />
-          </DataApiProvider>
-        </BackendProvider>
+        <DataApiProvider dataApi={dataApi}>
+          <Probe />
+        </DataApiProvider>
       </QueryClientProvider>,
     );
   });
@@ -105,6 +100,23 @@ it('refreshes the visible board after deleting a completed version', async () =>
 
   expect(visibleIds).toEqual(['root']);
   expect(dataApi.delete).toHaveBeenCalledWith('/paintings', { query: { ids: ['child'] } });
+});
+
+it('sends one delete per unique receipt and evicts only its detail and resolved files', async () => {
+  const childDetail = queryKeys.paintings.detail(child.id);
+  const childFiles = queryKeys.paintings.resolvedFilesRevision(child.id, child.updatedAt);
+  const rootDetail = queryKeys.paintings.detail(root.id);
+  queryClient.setQueryData(childDetail, child);
+  queryClient.setQueryData(childFiles, { inputs: [], outputs: [] });
+  queryClient.setQueryData(rootDetail, root);
+
+  await act(async () => deletePaintings(['child', 'child']));
+
+  expect(dataApi.delete).toHaveBeenCalledTimes(1);
+  expect(dataApi.delete).toHaveBeenCalledWith('/paintings', { query: { ids: ['child'] } });
+  expect(queryClient.getQueryData(childDetail)).toBeUndefined();
+  expect(queryClient.getQueryData(childFiles)).toBeUndefined();
+  expect(queryClient.getQueryData(rootDetail)).toEqual(root);
 });
 
 async function waitForCondition(predicate: () => boolean) {

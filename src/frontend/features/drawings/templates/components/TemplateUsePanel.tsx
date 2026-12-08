@@ -12,7 +12,7 @@ import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import {
   type ComposerAttachmentDraft,
   createPhotoAttachmentDraft,
@@ -45,7 +45,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
   const { toast } = useToast();
   const { bottom } = useSafeAreaInsets();
   const placeholderColor = useThemeColor('foreground-tertiary');
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   const { addAttachments, clearAttachments } = useComposerActions();
   const { input, modelItem, selectedModelId, selectModel } = useTemplateGeneration(template);
   const openProviderSetup = useOpenProviderSetup('/drawings');
