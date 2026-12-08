@@ -890,6 +890,8 @@
   "common.close": "Đóng",
   "common.copy": "Sao chép",
   "common.copyAsMarkdown": "Sao chép dưới dạng Markdown",
+  "common.copyCell": "Sao chép ô",
+  "common.copyRow": "Sao chép hàng",
   "common.delete": "Xóa",
   "common.discard": "Loại bỏ",
   "common.done": "Xong",

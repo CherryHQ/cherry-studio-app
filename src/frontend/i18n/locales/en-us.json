@@ -902,6 +902,8 @@
   "common.close": "Close",
   "common.copy": "Copy",
   "common.copyAsMarkdown": "Copy as Markdown",
+  "common.copyCell": "Copy cell",
+  "common.copyRow": "Copy row",
   "common.delete": "Delete",
   "common.discard": "Discard",
   "common.done": "Done",

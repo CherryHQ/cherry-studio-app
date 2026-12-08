@@ -902,6 +902,8 @@
   "common.close": "Kapat",
   "common.copy": "Kopyala",
   "common.copyAsMarkdown": "Markdown olarak kopyala",
+  "common.copyCell": "Hücreyi kopyala",
+  "common.copyRow": "Satırı kopyala",
   "common.delete": "Sil",
   "common.discard": "At",
   "common.done": "Bitti",

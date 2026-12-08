@@ -902,6 +902,8 @@
   "common.close": "Κλείσιμο",
   "common.copy": "Αντιγραφή",
   "common.copyAsMarkdown": "Αντιγραφή ως Markdown",
+  "common.copyCell": "Αντιγραφή κελιού",
+  "common.copyRow": "Αντιγραφή γραμμής",
   "common.delete": "Διαγραφή",
   "common.discard": "Απορρίψτε",
   "common.done": "Έγινε",
