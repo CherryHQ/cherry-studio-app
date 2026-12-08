@@ -57,6 +57,7 @@ import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useModelPickerData } from '@/frontend/components/ModelPicker';
 import {
   createPaintingOutputAttachmentDraft,
+  paintingInputIssueLabel,
   PaintingInputProvider,
   type PaintingInputSubmission,
   PaintingWorkspaceInput,
@@ -75,8 +76,15 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { type ImageParamDraft, imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
-import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
+import {
+  hydrateImageParamDraft,
+  type ImageParamDraft,
+  imageParamsAspectRatio,
+} from '@/shared/utils/imageGenerationParams';
+import {
+  createPaintingGenerationStrategy,
+  PaintingGenerationError,
+} from '@/shared/utils/paintingGenerationStrategy';
 
 import { usePaintingAnnotationDraft } from '../hooks/usePaintingAnnotationDraft';
 import {
@@ -174,7 +182,13 @@ function PaintingBoardContent({
   }, []);
   const deletePaintings = useDeletePaintings();
   const paintingsBackend = useBackendModule('paintings');
-  const reportError = useComposerSendError({ sendFailedLabel: t('painting.input.generateFailed') });
+  const reportError = useComposerSendError({
+    getSendErrorLabel: (error) =>
+      error instanceof PaintingGenerationError
+        ? paintingInputIssueLabel(t, error.issue)
+        : undefined,
+    sendFailedLabel: t('painting.input.generateFailed'),
+  });
   const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
   const { openPhotoLibrary } = useComposerMediaActions();
   const { inputRef } = useComposerMeta();
@@ -314,19 +328,22 @@ function PaintingBoardContent({
     (source: Painting, inputCount: number) => {
       if (!source.modelId || !isUniqueModelId(source.modelId)) return;
       selectLocalModel(source.modelId);
-      const resolvedMode = createPaintingGenerationStrategy(
-        models.getModelItem(source.modelId)?.model,
-      ).resolveMode(inputCount);
+      const strategy = createPaintingGenerationStrategy(models.getModelItem(source.modelId)?.model);
+      const resolvedParameters = strategy.resolveParameters(inputCount);
       const fallbackMode =
         source.mode === 'edit' || source.mode === 'generate'
           ? source.mode
           : inputCount > 0
             ? 'edit'
             : 'generate';
-      const targetMode = resolvedMode ?? fallbackMode;
-      if (Object.keys(source.params).length > 0) {
-        applyParameterDraft(source.modelId, targetMode, source.params);
-      }
+      const targetMode = resolvedParameters?.mode ?? fallbackMode;
+      applyParameterDraft(
+        source.modelId,
+        targetMode,
+        resolvedParameters
+          ? hydrateImageParamDraft(source.params, resolvedParameters)
+          : source.params,
+      );
     },
     [applyParameterDraft, models, selectLocalModel],
   );

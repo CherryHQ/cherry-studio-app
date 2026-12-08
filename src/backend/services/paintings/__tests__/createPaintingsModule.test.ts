@@ -412,6 +412,40 @@ describe('createPaintingsModule', () => {
     );
   });
 
+  it('resolves and persists the generate mode when retrying a migrated receipt with a reference image', async () => {
+    const { backend, dependencies } = createSubject();
+    jest.mocked(dependencies.getModel).mockResolvedValue({
+      id: modelId,
+      inputModalities: ['text', 'image'],
+      imageGeneration: { modes: { generate: { maxInputImages: 3, supports: {} } } },
+    } as Model);
+
+    await expect(
+      backend.startGeneration({
+        ...generationInput,
+        fileEntryIds: [inputFileId],
+        mode: undefined,
+        paintingId: 'painting-7',
+      }),
+    ).resolves.toEqual({ boardId: 'board-1', jobId: 'job-1', paintingId: 'painting-7' });
+
+    expect(dependencies.paintings.createTx).not.toHaveBeenCalled();
+    expect(dependencies.paintings.resetForRetryTx).toHaveBeenCalledWith(
+      tx,
+      'painting-7',
+      expect.objectContaining({ inputFileIds: [inputFileId], mode: 'generate' }),
+    );
+    expect(dependencies.jobs.enqueueGenerateTx).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        images: [{ fileEntryId: inputFileId }],
+        mode: 'generate',
+        paintingId: 'painting-7',
+      }),
+      { idempotencyKey: expect.stringContaining('"mode":"generate"') },
+    );
+  });
+
   it('rejects a stale mode before creating a painting receipt', async () => {
     const { backend, dependencies } = createSubject();
     await expect(

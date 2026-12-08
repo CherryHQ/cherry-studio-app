@@ -116,7 +116,7 @@ export function usePaintingInput({
     draft.trim().length > 0 ||
     submittedAttachments.length > 0 ||
     !strategy.requiresPrompt(submittedAttachments.length);
-  const canSend = hasSendIntent && !isCheckingReference && !isReferenceUnavailable && !isSubmitting;
+  const canSend = hasSendIntent && !isCheckingReference && !isSubmitting;
   const isParamDraftValid = isImageParamDraftValid(paramValues, resolvedMode);
 
   return {
@@ -139,10 +139,9 @@ export function usePaintingInput({
     },
     setParamValue: (key: string, value: unknown) => {
       if (model)
-        session.setParameterDraft(parameterKey, {
-          modelId: model.id,
-          values: updateImageParamDraft(paramValues, key, value, resolvedMode),
-        });
+        session.updateParameterDraft(parameterKey, model.id, paramValues, (current) =>
+          updateImageParamDraft(current, key, value, resolvedMode),
+        );
     },
     removeAttachment: (id: string) => {
       const attachment = submittedAttachments.find((item) => item.id === id);

@@ -5,6 +5,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ComposerSurface } from '@/frontend/components/Composer';
 import type { ComposerAttachmentReady } from '@/frontend/components/Composer/utils/composerAttachments';
+import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 import type { Model } from '@/shared/data/types/model';
 
 import {
@@ -13,6 +14,7 @@ import {
   type PaintingPromptPreparation,
 } from '../PaintingInput';
 import { PaintingInputProvider, usePaintingInputSession } from '../PaintingInputProvider';
+import { PaintingSettingsBottomSheet } from '../PaintingSettingsBottomSheet';
 
 let mockSurfaceProps: ComponentProps<typeof ComposerSurface>;
 let mockSession: ReturnType<typeof usePaintingInputSession>;
@@ -28,6 +30,10 @@ const mockReplaceComposerAttachment = jest.fn(() => true);
 const mockPrepareAttachments = jest.fn(
   async ({ fileEntryIds }: { fileEntryIds: readonly string[] }) => fileEntryIds.map(mockFile),
 );
+const mockUseResolvedFile = jest.fn<
+  { data: ReturnType<typeof mockFile> | null; isLoading: boolean },
+  [id: string | undefined]
+>();
 function mockFile(id: string) {
   return {
     entry: { id, filename: `${id}.png`, size: 100, mediaType: 'image/png' },
@@ -78,10 +84,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({
   FileEntryPreview: () => null,
-  useResolvedFile: (id: string | undefined) => ({
-    data: id ? mockFile(id) : null,
-    isLoading: false,
-  }),
+  useResolvedFile: (id: string | undefined) => mockUseResolvedFile(id),
 }));
 jest.mock('../PaintingSettingsBottomSheet', () => ({
   PaintingSettingsBottomSheet: () =>
@@ -187,6 +190,10 @@ describe('capability-aware painting input', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSelectedModelId = 'provider::image';
+    mockUseResolvedFile.mockReset().mockImplementation((id) => ({
+      data: id ? mockFile(id) : null,
+      isLoading: false,
+    }));
     mockComposerState = { attachments: [], draft: 'Make it blue' };
     mockModel = {
       id: 'provider::image',
@@ -397,6 +404,20 @@ describe('capability-aware painting input', () => {
     await expect(send()).rejects.toThrow('images-unsupported');
   });
 
+  it('keeps Send available for an unavailable explicit reference and reports its attachment issue', async () => {
+    mockUseResolvedFile.mockReturnValue({ data: null, isLoading: false });
+    act(() => mockSession.reference.select(image('first')));
+
+    expect(mockSurfaceProps.canSend).toBe(true);
+    const failure = send();
+    await expect(failure).rejects.toBeInstanceOf(FileAttachmentError);
+    await expect(failure).rejects.toMatchObject({
+      issue: { code: 'unavailable', fileEntryId: 'first' },
+    });
+    expect(mockPrepareAttachments).not.toHaveBeenCalled();
+    expect(referenceIds()).toEqual(['first']);
+  });
+
   it('gives manual images priority without exceeding a single-image model limit', async () => {
     mockComposerState = { draft: 'Make it blue', attachments: [attachment('manual')] };
     update();
@@ -452,6 +473,44 @@ describe('capability-aware painting input', () => {
     update();
     expect(mockSession.parameterDrafts[key].values).toEqual({ numImages: 20 });
     expect(mockSurfaceProps.canSend).toBe(true);
+  });
+
+  it('preserves synchronous settings updates and submits the complete custom size', async () => {
+    mockModel = {
+      ...mockModel,
+      id: 'provider::custom-size',
+      imageGeneration: {
+        modes: {
+          edit: {
+            supports: {
+              size: { type: 'enum', options: ['auto'], default: 'auto' },
+              customSize: { type: 'size', minSide: 512, maxSide: 2048 },
+            },
+          },
+        },
+      },
+    };
+    update();
+    act(() =>
+      renderer.root.findByProps({ testID: 'painting-input-settings-button' }).props.onPress(),
+    );
+    const { onValueChange } = renderer.root.findByType(PaintingSettingsBottomSheet).props;
+    act(() => {
+      onValueChange('size', 'custom');
+      onValueChange('customSize_width', '1200');
+      onValueChange('customSize_height', '900');
+    });
+
+    const key = JSON.stringify([mockModel.id, 'edit']);
+    expect(mockSession.parameterDrafts[key].values).toEqual({
+      size: 'custom',
+      customSize_width: '1200',
+      customSize_height: '900',
+    });
+    await send();
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({ paramValues: { size: '1200x900' } }),
+    );
   });
 
   it('restores a visited mode default after editing the other mode', () => {
