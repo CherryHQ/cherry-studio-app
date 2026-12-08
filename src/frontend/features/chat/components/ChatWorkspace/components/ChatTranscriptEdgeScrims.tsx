@@ -27,7 +27,16 @@ type ChatTranscriptEdgeScrimsProps = {
  * cleanly behind the floating header/status bar and never bleeds through the gap
  * between the floating composer capsule and bottom tab bar.
  */
-export function ChatTranscriptEdgeScrims({
+export function ChatTranscriptEdgeScrims(props: ChatTranscriptEdgeScrimsProps) {
+  // On iOS 26+ Liquid Glass, native UIScrollEdgeEffect and floating glass chrome handle edge
+  // legibility directly without synthetic gradient/progressive-blur overlays.
+  if (Platform.OS === 'ios' && isLiquidGlassAvailable) {
+    return null;
+  }
+  return <ChatTranscriptEdgeScrimsContent {...props} />;
+}
+
+function ChatTranscriptEdgeScrimsContent({
   bottomAccessoryHeight,
   contentTopInset,
   statusBarInset,
@@ -69,12 +78,6 @@ export function ChatTranscriptEdgeScrims({
       opacity: height > 0 ? 1 : 0,
     };
   }, [bottomAccessoryHeight]);
-
-  // On iOS 26+ Liquid Glass, native UIScrollEdgeEffect and floating glass chrome handle edge
-  // legibility directly without synthetic gradient/progressive-blur overlays.
-  if (Platform.OS === 'ios' && isLiquidGlassAvailable) {
-    return null;
-  }
 
   return (
     <>

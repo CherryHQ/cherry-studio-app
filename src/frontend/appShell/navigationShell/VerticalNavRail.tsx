@@ -21,17 +21,21 @@ import { useNavigationShell, useNavigationShellInteraction } from './state';
  * the trailing edge, leaving top native toolbar actions visible above the bottom glass capsule.
  */
 export function VerticalNavRail() {
+  const shell = useNavigationShell();
+  if (shell.isOnboardingBlocking || shell.shellMode !== 'vertical-rail') return null;
+  return <VerticalNavRailContent shell={shell} />;
+}
+
+function VerticalNavRailContent({ shell }: { shell: ReturnType<typeof useNavigationShell> }) {
   const outerInsets = useSafeAreaInsets();
   const {
     activeDockTab,
     isAtRoot,
-    isOnboardingBlocking,
     isVerticalRailVisible,
     navigateToDestination,
     pinnedTabs,
     registerDockRect,
-    shellMode,
-  } = useNavigationShell();
+  } = shell;
   const { dragState } = useNavigationShellInteraction();
   const [foregroundColor, mutedForegroundColor] = useThemeColor(['foreground', 'muted-foreground']);
   const capsuleRef = useRef<ViewInstance>(null);
@@ -62,15 +66,11 @@ export function VerticalNavRail() {
 
   const measureCapsuleBounds = useMeasureNavBounds(
     capsuleRef,
-    isVerticalRailVisible && shellMode === 'vertical-rail' && isAtRoot,
+    isVerticalRailVisible && isAtRoot,
     preview.tabs.length,
     Boolean(dragState),
     registerDockRect,
   );
-
-  if (isOnboardingBlocking || shellMode !== 'vertical-rail') {
-    return null;
-  }
 
   const railWidth = outerInsets.right > 0 ? outerInsets.right : VERTICAL_RAIL_WIDTH;
   const bottomPadding = Math.max(outerInsets.bottom, 18);

@@ -1,5 +1,5 @@
 import { duration, easing } from '@cherrystudio/ui/motion';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, createContext, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AppSearchOutcome, AppSearchRequest } from '@/frontend/appShell/search';
@@ -41,20 +41,28 @@ let mockContentStack: { index: number; key: string; routes?: unknown[] } | undef
 let mockActions: SidebarActions;
 let mockDrawerStatus: 'open' | 'closed' = 'open';
 let mockCoverVisible = false;
+const mockRouteContext = createContext<{ page: string[]; params: Record<string, string> } | null>(
+  null,
+);
 
-jest.mock('expo-router', () => ({
-  useSegments: () =>
-    mockPage[0] === 'settings'
-      ? ['(drawer)', ...mockPage]
-      : ['(drawer)', '(content)', '(main)', ...mockPage],
-  useGlobalSearchParams: () => mockParams,
-  useRouter: () => ({
-    dismissTo: mockDismissTo,
-    navigate: mockNavigate,
-    push: mockPush,
-    replace: mockReplace,
-  }),
-}));
+jest.mock('expo-router', () => {
+  const { use } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useSegments: () => {
+      const page = use(mockRouteContext)?.page ?? mockPage;
+      return page[0] === 'settings'
+        ? ['(drawer)', ...page]
+        : ['(drawer)', '(content)', '(main)', ...page];
+    },
+    useGlobalSearchParams: () => use(mockRouteContext)?.params ?? mockParams,
+    useRouter: () => ({
+      dismissTo: mockDismissTo,
+      navigate: mockNavigate,
+      push: mockPush,
+      replace: mockReplace,
+    }),
+  };
+});
 
 jest.mock('expo-router/drawer', () => ({ useDrawerStatus: () => mockDrawerStatus }));
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -122,16 +130,18 @@ const mockCreateNewConversationHref = jest.fn(
         },
 );
 
+const mockUseChatSource = jest.fn(() => ({
+  source: mockSource,
+  remoteTarget: { connectionId: mockConnectionId },
+  viewMode: 'sessions',
+}));
+
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useConversationTarget: () => ({}),
   chatHref: ({ sessionId }: { sessionId: string }) => ({ pathname: '/', params: { sessionId } }),
   createNewConversationHref: (target: Parameters<typeof mockCreateNewConversationHref>[0]) =>
     mockCreateNewConversationHref(target),
-  useChatSource: () => ({
-    source: mockSource,
-    remoteTarget: { connectionId: mockConnectionId },
-    viewMode: 'sessions',
-  }),
+  useChatSource: () => mockUseChatSource(),
 }));
 
 let mockUseShellActions = false;
@@ -228,6 +238,28 @@ describe('Sidebar', () => {
       renderer = create(sidebar(searchPanel));
     });
   }
+
+  it('cancels pending navigation without rendering the sidebar again for uncovered chat routes', () => {
+    const content = sidebar();
+    const atRoute = (value: { page: string[]; params: Record<string, string> }) => (
+      <mockRouteContext.Provider value={value}>{content}</mockRouteContext.Provider>
+    );
+    act(() => {
+      renderer = create(atRoute({ page: ['(chat)'], params: { sessionId: 'one' } }));
+    });
+    const contentRenderCount = mockUseChatSource.mock.calls.length;
+    const bodyRenderCount = mockBodyMountCount;
+    mockCancelPending.mockClear();
+
+    act(() => renderer.update(atRoute({ page: ['(chat)'], params: { sessionId: 'two' } })));
+    act(() =>
+      renderer.update(atRoute({ page: ['(chat)', 'remote'], params: { sessionId: 'three' } })),
+    );
+
+    expect(mockCancelPending).toHaveBeenCalledTimes(2);
+    expect(mockUseChatSource).toHaveBeenCalledTimes(contentRenderCount);
+    expect(mockBodyMountCount).toBe(bodyRenderCount);
+  });
 
   it('retains sidebar actions across navigation and uses the route at press time', () => {
     mockSource = 'remote';
