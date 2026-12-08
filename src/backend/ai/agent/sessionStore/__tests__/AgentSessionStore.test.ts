@@ -445,6 +445,7 @@ describe('SqliteAgentSessionStore conformance', () => {
       parts: [{ id: 'text-1', expectedText: 're: Earlier', text: 'Corrected' }],
       contextCheckpoints: [
         { assistantMessageId: later.assistantMessage.id, checkpoint: refreshed },
+        { assistantMessageId: later.userMessage.id, checkpoint: refreshed },
       ],
     });
     expect(result.status).toBe('edited');
@@ -458,6 +459,11 @@ describe('SqliteAgentSessionStore conformance', () => {
       assistantMessageId: later.assistantMessage.id,
       checkpoint: refreshed,
     });
+    expect(
+      harness.raw
+        .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+        .get(later.userMessage.id),
+    ).toEqual({ context_checkpoint: null });
     // Regenerating the latest answer rebuilds through the middle one: only the earlier context remains.
     expect(
       await store.getLatestContextCheckpoint(session.id, undefined, middle.assistantMessage.id),
@@ -1999,6 +2005,51 @@ describe('SqliteAgentSessionStore conformance', () => {
     });
     expect(await store.getLatestContextCheckpoint('missing')).toBeNull();
   });
+
+  test.each(['cancelled', 'error', 'interrupted'] as const)(
+    'saves and reads a checkpoint only on the settled %s assistant row',
+    async (status) => {
+      const session = await harness.createEmptySession({ agentId });
+      const { turnId, userMessage, assistantMessage } = await store.reserveSubmission({
+        ...messageIds(),
+        ...RESERVATION_FACTS,
+        sessionId: session.id,
+        userParts: [{ id: 'input-0', type: 'text', text: 'Question', state: 'done' }],
+      });
+      const checkpoint = {
+        version: 1 as const,
+        anchorTurnId: turnId,
+        payload: { summary: 'Saved' },
+      };
+      const readCheckpoint = (id: string) =>
+        harness.raw
+          .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+          .get(id);
+
+      await store.saveContextCheckpoint(assistantMessage.id, turnId, checkpoint);
+      expect(readCheckpoint(assistantMessage.id)).toEqual({ context_checkpoint: null });
+      await store.finalizeAssistantMessage({
+        assistantMessageId: assistantMessage.id,
+        turnId,
+        status,
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: terminalTiming() },
+      });
+      await store.saveContextCheckpoint(userMessage.id, turnId, checkpoint);
+      expect(readCheckpoint(userMessage.id)).toEqual({ context_checkpoint: null });
+      await store.saveContextCheckpoint(assistantMessage.id, turnId, checkpoint);
+      await expect(store.getLatestContextCheckpoint(session.id)).resolves.toEqual({
+        assistantMessageId: assistantMessage.id,
+        checkpoint,
+      });
+      await expect(
+        store.getLatestContextCheckpoint(session.id, assistantMessage.id),
+      ).resolves.toBeNull();
+    },
+  );
 
   test('a retry reissues the turn, bumps only its own revision and rejects the replaced execution', async () => {
     const session = await harness.createEmptySession({ agentId });

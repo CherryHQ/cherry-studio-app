@@ -2,6 +2,7 @@ import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
 import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
@@ -14,6 +15,7 @@ import {
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { SkillsModule } from '@/shared/contracts/skills';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -1727,6 +1729,43 @@ describe('durable tool diagnostics', () => {
       });
     } finally {
       observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test.each(['completed', 'cancelled', 'failed', 'interrupted'] as const)(
+    'quiesce captures the current checkpoint on a %s turn that entered context',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      await f.host.initialize();
+      const checkpoint = { version: 1 as const, anchorTurnId: turn.identity.turnId, payload: {} };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockResolvedValue({ contextCheckpoint: checkpoint });
+      try {
+        await f.host.quiesce();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('quiesce skips a withdrawn turn that never entered context', async () => {
+    const f = fixture();
+    const turn = await f.reserve('cancelled');
+    turn.inputBoundary = null;
+    await f.host.initialize();
+    const exportTurn = jest.spyOn(f.conversations, 'exportTurn');
+    try {
+      await f.host.quiesce();
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).resolves.toBeNull();
+    } finally {
       await f.host.close();
     }
   });
@@ -4597,9 +4636,8 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture({ shouldRecoverStorage: () => true });
     await state.reserve('running');
     await state.host.initialize();
-    jest
-      .spyOn(state.conversations, 'initialize')
-      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    const error = new Error('Storage unavailable');
+    jest.spyOn(state.conversations, 'initialize').mockRejectedValueOnce(error);
     let reportFailure!: (event: AgentEvent) => void;
     const failed = new Promise<AgentEvent>((resolve) => {
       reportFailure = resolve;
@@ -4607,6 +4645,10 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const observation = await state.host.observeSession(state.sessionId, (event) => {
       if (event.type === 'runtime.failed') reportFailure(event);
     });
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
     try {
       state.execution()!.onFailure!({
         code: 'runtime_storage_failed',
@@ -4616,7 +4658,22 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
+      expect(reporter).toHaveBeenCalledWith(error, {
+        module: 'DurableAgentHost',
+        operation: 'ai.storage_recovery',
+      });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          facts: expect.objectContaining({
+            operation: 'ai.storage_recovery',
+            'error.type': 'Error',
+          }),
+        }),
+      );
     } finally {
+      removeWriter();
+      removeReporter();
       observation.unsubscribe();
       await state.host.close();
     }
@@ -6904,8 +6961,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture();
     const original = await state.reserve('completed');
     await state.host.initialize();
+    const checkpoint = { version: 1 as const, anchorTurnId: original.identity.turnId, payload: {} };
+    const discard = jest.mocked(state.conversations.discardConversation);
+    const discardCopy = discard.getMockImplementation()!;
     try {
       for (let index = 0; index < LANES_PER_SESSION + 1; index++) {
+        if (index === LANES_PER_SESSION - 1) {
+          jest
+            .spyOn(state.conversations, 'exportTurn')
+            .mockImplementation(async (lane, requestId, options) => ({
+              contextCheckpoint:
+                lane.slot === 0 &&
+                requestId === original.identity.requestId &&
+                options?.currentContext
+                  ? checkpoint
+                  : null,
+            }));
+          discard.mockImplementationOnce(async (lane) => {
+            await expect(
+              state.store.getLatestContextCheckpoint(
+                state.sessionId,
+                undefined,
+                original.assistantMessageId,
+              ),
+            ).resolves.toEqual({ assistantMessageId: original.assistantMessageId, checkpoint });
+            await discardCopy(lane);
+          });
+        }
         await state.host.retryMessage({
           sessionId: state.sessionId,
           messageId: original.assistantMessageId,
@@ -6925,6 +7007,39 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (state.conversations.discardConversation as jest.Mock).mock.calls.map(([lane]) => lane),
       ).toEqual([runtimeLane(state.sessionId, 0), runtimeLane(state.sessionId, 1)]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('syncing an obsolete working copy retires it without saving its checkpoint', async () => {
+    const state = fixture();
+    const turn = await state.reserve();
+    const { sessionId } = state;
+    const { assistantMessageId } = turn;
+    await state.host.initialize();
+    try {
+      await state.store.editMessage({
+        sessionId,
+        messageId: assistantMessageId,
+        expectedRevision: 0,
+        parts: [{ id: 'answer', expectedText: 'Answer', text: 'Corrected' }],
+        contextCheckpoints: [],
+      });
+      const exportTurn = jest.spyOn(state.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: { version: 1, anchorTurnId: turn.identity.turnId, payload: {} },
+      });
+      await state.host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow up' }],
+      });
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(
+        state.store.getLatestContextCheckpoint(sessionId, undefined, assistantMessageId),
+      ).resolves.toBeNull();
     } finally {
       await state.host.close();
     }

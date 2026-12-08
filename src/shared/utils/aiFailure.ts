@@ -313,7 +313,7 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
   if (
     resolvedStatusCode === 413 ||
     /\b(?:payload|request)_too_large\b/u.test(text) ||
-    /\b(?:entity|body) too large\b/u.test(text) ||
+    /\b(?:entity|body|payload) too large\b/u.test(text) ||
     /\b(?:request|payload|body)\b[^\n]{0,60}\bexceeds?\b[^\n]{0,60}\b\d[\d,.]*\s*(?:bytes?|[kmgt]i?b)\b/u.test(
       text,
     )
@@ -326,14 +326,26 @@ export function classifyAiFailureReason(facts: AiFailureFacts): AiFailureReason 
       'too many tokens',
       'maximum context length',
       'context window',
-      'prompt is too long',
-      'input is too long',
     ])
   ) {
     return 'context_length';
   }
   if (/\b(?:payload|request) too large\b/u.test(text)) {
     return 'payload_too_large';
+  }
+  const hasNonContextParameter =
+    provider.parameter !== undefined &&
+    provider.parameter !== 'messages' &&
+    provider.parameter !== 'input' &&
+    provider.parameter !== 'contents';
+  if (
+    !hasNonContextParameter &&
+    (/\bprompt\s+(?:is\s+)?too long\b/u.test(text) ||
+      /\buser\s+input\s+(?:is\s+)?too long\b/u.test(text) ||
+      /\binput\s+is\s+too long\b/u.test(text) ||
+      /(?:^|[\n:(["',;]\s*)input\s+too long\b/u.test(text))
+  ) {
+    return 'context_length';
   }
   if (
     resolvedStatusCode === 529 ||

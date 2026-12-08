@@ -323,7 +323,7 @@ function durableHostFixture(
 
   const runtime = state.create();
   const host = new DurableAgentHost(harness.store, ports, background, runtime);
-  return { host, runtime, harness, sessionId, agentId };
+  return { host, runtime, harness, sessionId, agentId, ports };
 }
 
 async function submitAndWait(
@@ -2747,9 +2747,7 @@ describe('Persistent Agent facade', () => {
       await submitAndWait(runtime, input('three'));
       expect(answers()).toEqual(['Corrected', 'Response 2']);
       expect(f.providerSessions[2]).toBe(f.providerSessions[0]);
-      // The fork inherits the edit natively, and can edit that inherited answer again.
-      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
-      expect(answers()).toEqual(['Corrected', 'Response 2']);
+      // A fresh fork can edit its inherited answer before it owns any input records.
       expect(
         await runtime.editReply(fork, {
           messageId: 'answer-one',
@@ -2757,6 +2755,8 @@ describe('Persistent Agent facade', () => {
           parts: [{ id: text!.id, expectedText: 'Corrected', text: 'Inherited edit' }],
         }),
       ).toBeDefined();
+      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
+      expect(answers()).toEqual(['Inherited edit', 'Response 2']);
       await submitAndWait(runtime, input('fork-two'), 'completed', fork);
       expect(answers()).toEqual(['Inherited edit', 'Response 2', 'Response 4']);
       // The source copy keeps its own history.
@@ -4393,7 +4393,7 @@ describe('Persistent Agent facade', () => {
     }
   });
 
-  test('stopping a streamed partial settles the task and preserves the answer across reopen', async () => {
+  test('stopping a streamed partial preserves the answer and restored context across reopen', async () => {
     const state = fixture();
     const resolveModel = state.dependencies.resolveModel;
     let signal: AbortSignal | undefined;
@@ -4413,7 +4413,19 @@ describe('Persistent Agent facade', () => {
     });
     let runtime = state.create();
     await runtime.initialize(state.database, state.ports);
-    await runtime.ensureConversation(seed);
+    const summary = { role: 'user', content: 'Saved summary', timestamp: 0 };
+    await runtime.ensureConversation({
+      ...seed,
+      history: {
+        history: [],
+        referencedFileEntryIds: [],
+        contextCheckpoint: {
+          version: 1,
+          anchorTurnId: 'previous-turn',
+          payload: { kind: 'pi-durable-context-v1', messages: [summary] },
+        },
+      },
+    });
     const partial = deferred<void>();
     const stopped = deferred<void>();
     const observation = await runtime.observe(lane, (event) => {
@@ -4436,6 +4448,19 @@ describe('Persistent Agent facade', () => {
       expect((await runtime.message(lane, 'answer-stopped'))?.turn).toMatchObject({
         status: 'cancelled',
         parts: [{ type: 'text', text: 'Partial answer', state: 'done' }],
+      });
+      await expect(
+        runtime.exportTurn(lane, 'stopped', { currentContext: true }),
+      ).resolves.toMatchObject({
+        contextCheckpoint: {
+          anchorTurnId: 'turn-stopped',
+          payload: {
+            messages: expect.arrayContaining([
+              summary,
+              expect.objectContaining({ role: 'user', content: 'Question stopped' }),
+            ]),
+          },
+        },
       });
       expect(await runtime.hasUnfinishedWork()).toBe(false);
     } finally {
@@ -4807,6 +4832,182 @@ describe('Persistent Agent facade', () => {
       harness.cleanup();
     }
   });
+
+  test.each(['reuse', 'rebuild', 'retry', 'edit-and-rebuild'] as const)(
+    'compacts after a cancelled turn and handles the next request through %s',
+    async (next) => {
+      const state = fixture();
+      let storage = state.storage;
+      state.create = () => new PiDurableAgentRuntime(state.dependencies, async () => storage);
+      const cancelledQuestion = 'Question to cancel';
+      const started = deferred<void>();
+      let held = false;
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.resolveModel = async (...args) => {
+        const resolved = await resolveModel(...args);
+        return {
+          ...resolved,
+          streamFn: (model, context, options) => {
+            const lastUser = context.messages.findLast(({ role }) => role === 'user');
+            if (!held && lastUser?.content === cancelledQuestion) {
+              held = true;
+              state.requests.push(context);
+              const stream = new AssistantMessageEventStream();
+              options?.signal?.addEventListener(
+                'abort',
+                () => {
+                  stream.push({
+                    type: 'error',
+                    reason: 'aborted',
+                    error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+                  });
+                },
+                { once: true },
+              );
+              started.resolve();
+              return stream;
+            }
+            return resolved.streamFn(model, context, options);
+          },
+        };
+      };
+      const { host, runtime, harness, agentId, ports } = durableHostFixture(state, {
+        resolve: async () => ({ tools: [], pluginGuides: [] }),
+      });
+      const { store } = harness;
+      const { id: sessionId } = await harness.createEmptySession({ agentId });
+      const target = runtimeLane(sessionId);
+      const finalized = new Map<string, (status: string) => void>();
+      const whenFinalized = (id: string) => {
+        const result = deferred<string>();
+        finalized.set(id, result.resolve);
+        return result.promise;
+      };
+      const send = (text: string, assistantMessageId = uuid()) =>
+        host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId,
+          parts: [{ type: 'text', text }],
+        });
+      let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+      try {
+        await host.initialize();
+        observation = await host.observeSession(sessionId, (event) => {
+          if (event.type === 'message.finalized')
+            finalized.get(event.message.id)?.(event.message.status);
+        });
+        const oldQuestion = 'Question in the summarized prefix';
+        const recentQuestion = 'recent material '.repeat(2_000);
+        const recentAnswerId = uuid();
+        for (const [question, id] of [
+          [oldQuestion, uuid()],
+          [recentQuestion, recentAnswerId],
+        ] as const) {
+          const finished = whenFinalized(id);
+          await send(question, id);
+          await expect(finished).resolves.toBe('success');
+        }
+
+        const id = uuid();
+        const cancelled = whenFinalized(id);
+        const submission = await send(cancelledQuestion, id);
+        await started.promise;
+        const withdrawn = await send('Queued question to withdraw');
+        const queued = (await runtime.message(target, withdrawn.assistantMessageId))!.turn;
+        expect(queued).toMatchObject({ status: 'queued', inputBoundary: null });
+        await expect(host.cancelQueuedInput({ sessionId, turnId: withdrawn.turnId })).resolves.toBe(
+          'withdrawn',
+        );
+        await host.cancelTurn({ sessionId, turnId: submission.turnId });
+        await expect(cancelled).resolves.toBe('cancelled');
+        const turn = (await runtime.message(target, id))!.turn;
+        expect(turn).toMatchObject({ status: 'cancelled', inputBoundary: expect.any(String) });
+
+        await expect(host.compactContext({ sessionId, messageId: id })).resolves.toBe('compacted');
+        await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toMatchObject({
+          assistantMessageId: id,
+          checkpoint: { anchorTurnId: turn.identity.turnId },
+        });
+        await expect(runtime.exportTurn(target, turn.identity.requestId)).resolves.toEqual({
+          contextCheckpoint: null,
+        });
+        await expect(
+          runtime.exportTurn(target, queued.identity.requestId, { currentContext: true }),
+        ).resolves.toEqual({
+          contextCheckpoint: null,
+        });
+
+        const expectedAnswer =
+          next === 'edit-and-rebuild' ? 'Corrected recent answer' : 'Response 2';
+        if (next === 'edit-and-rebuild') {
+          const recent = await store.getMessage(sessionId, recentAnswerId);
+          const text = recent!.parts.find((part) => part.type === 'text')!;
+          await host.editMessage({
+            sessionId,
+            messageId: recentAnswerId,
+            parts: [{ id: text.id, expectedText: 'Response 2', text: expectedAnswer }],
+          });
+          await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toMatchObject({
+            assistantMessageId: id,
+            checkpoint: {
+              anchorTurnId: turn.identity.turnId,
+              payload: {
+                messages: expect.arrayContaining([
+                  expect.objectContaining({
+                    role: 'assistant',
+                    content: [{ type: 'text', text: expectedAnswer }],
+                  }),
+                ]),
+              },
+            },
+          });
+        }
+
+        if (next === 'rebuild' || next === 'edit-and-rebuild') {
+          jest.spyOn(ports.durableStorage!, 'discard').mockImplementation(() => {
+            storage = new ReopenableMemoryStorage();
+          });
+          await host.clearWorkingStorage();
+          await expect(runtime.hasConversation(target)).resolves.toBe(false);
+        }
+        const loadCheckpoint = jest.spyOn(store, 'getLatestContextCheckpoint');
+        const nextId = next === 'retry' ? id : uuid();
+        const finished = whenFinalized(nextId);
+        if (next === 'retry') {
+          await host.retryMessage({ sessionId, messageId: id });
+          expect(loadCheckpoint).toHaveBeenCalledWith(sessionId, id, expect.any(String));
+        } else {
+          await send('Next question', nextId);
+          if (next === 'reuse') expect(loadCheckpoint).not.toHaveBeenCalled();
+        }
+        await expect(finished).resolves.toBe('success');
+
+        const messages = state.requests.at(-1)!.messages;
+        const users = messages.filter(({ role }) => role === 'user').map(({ content }) => content);
+        if (next === 'retry') {
+          expect(users).toEqual([oldQuestion, recentQuestion, cancelledQuestion]);
+        } else {
+          expect(users).toEqual([
+            [{ type: 'text', text: expect.stringContaining('Response 4') }],
+            recentQuestion,
+            cancelledQuestion,
+            'Next question',
+          ]);
+          expect(messages).toContainEqual(
+            expect.objectContaining({
+              role: 'assistant',
+              content: [{ type: 'text', text: expectedAnswer }],
+            }),
+          );
+        }
+      } finally {
+        observation?.unsubscribe();
+        await host.close();
+        harness.cleanup();
+      }
+    },
+  );
 
   test('reopens an existing working copy and continues without replaying tools', async () => {
     const fixtureState = fixture();

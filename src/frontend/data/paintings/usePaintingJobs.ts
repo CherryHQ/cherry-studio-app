@@ -2,9 +2,11 @@ import type { ParamValues } from '@cherrystudio/provider-registry';
 import { focusManager, matchQuery, type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo } from 'react';
 
-import { queryKeys, useQuery } from '@/frontend/data';
 import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
+
+import { useQuery } from '../hooks/useDataApi';
+import { queryKeys } from '../queryKeys';
 
 export const PAINTING_GENERATE_JOB_TYPE = 'painting.generate';
 
