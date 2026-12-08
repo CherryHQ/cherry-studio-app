@@ -502,6 +502,13 @@ export type RuntimeError = {
   context?: RuntimeErrorContext;
 };
 
+export class RuntimeCompactionError extends Error {
+  constructor(readonly runtimeError: RuntimeError) {
+    super(runtimeError.message);
+    this.name = 'RuntimeCompactionError';
+  }
+}
+
 export type RuntimeEvent =
   | { type: 'part.add'; index: number; part: RuntimeOutputPart }
   | { type: 'text.delta'; partId: string; text: string }

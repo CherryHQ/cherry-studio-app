@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
@@ -166,12 +167,17 @@ function ContextCompactionButton({
         toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
       }
     } catch (error) {
-      if (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') return;
-      if (error instanceof AgentProtocolError && error.view.code === 'SESSION_BUSY') {
-        toast.show({ label: t('chat.compaction.unavailable') });
-        return;
+      let messageKey = 'chat.compaction.failed';
+      if (error instanceof AgentProtocolError) {
+        if (error.view.code === 'CANCELLED') return;
+        if (error.view.code === 'SESSION_BUSY') {
+          toast.show({ label: t('chat.compaction.unavailable') });
+          return;
+        }
+        const reason = error.view.failure?.reasonCode;
+        if (reason !== 'unknown') messageKey = aiFailureReasonTitleKey(reason) ?? messageKey;
       }
-      toast.show({ label: t('chat.compaction.failed'), variant: 'danger' });
+      toast.show({ label: t(messageKey), variant: 'danger' });
     } finally {
       setCompacting(false);
     }

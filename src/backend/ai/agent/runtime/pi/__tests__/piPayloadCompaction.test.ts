@@ -7,6 +7,7 @@ import { isContextOverflow } from '@earendil-works/pi-ai/utils/overflow';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 import { MemoryStorage } from '@earendil-works/pi-durable';
 
+import { toAgentErrorView } from '../../../host/runtimeProjection';
 import {
   runtimeLane,
   type RuntimeDurableSubmission,
@@ -15,7 +16,10 @@ import {
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import {
   DEFAULT_MAX_REQUEST_PAYLOAD_BYTES as limit,
+  formatPiCompactionFailureMessage,
   planPiOverflowCompaction,
+  readPiCompactionFailure,
+  serializePiCompactionFailure,
 } from '../piCompaction';
 import { withPiDeepseekFiles } from '../piDeepseekFiles';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
@@ -167,6 +171,122 @@ async function submitAndWait(
 
 const isSummaryRequest = (body: string) => body.includes('Write a conversation summary');
 const summaryRequests = (sent: string[]) => sent.filter(isSummaryRequest);
+
+describe('Pi compaction failure details', () => {
+  test.each([
+    ['non_streaming_mode_unsupported', 'The summarization model requires streaming.'],
+    [
+      'non_streaming_response_invalid',
+      'The provider returned an invalid non-streaming summary response.',
+    ],
+  ])('preserves the persisted text for %s', (code, message) => {
+    const error = { code, message, retryable: false, origin: 'provider' as const };
+    expect(formatPiCompactionFailureMessage({ ...error, message: 'Raw provider text' })).toBe(
+      message,
+    );
+    expect(readPiCompactionFailure(message)).toEqual(error);
+    expect(readPiCompactionFailure(`Compaction failed: ${message}`)).toEqual(error);
+    expect(readPiCompactionFailure(serializePiCompactionFailure(error))).toEqual(error);
+  });
+
+  test.each([
+    [401, 'auth'],
+    [403, 'permission'],
+    [429, 'rate_limit'],
+    [503, 'provider_unavailable'],
+  ])('round-trips HTTP %i in submission and task outcome details', (statusCode, reasonCode) => {
+    const error = {
+      code: 'provider_error',
+      message: 'Request rejected',
+      retryable: true,
+      origin: 'provider' as const,
+      context: { statusCode, providerId: 'provider', modelId: 'wire-model' },
+    };
+    const failure = serializePiCompactionFailure(error);
+    expect(failure).toStrictEqual({ kind: 'pi_compaction_failure', version: 1, error });
+    expect(formatPiCompactionFailureMessage(error)).toBe(error.message);
+    for (const detail of [failure, { reason: 'model_error', failure }]) {
+      const decoded = readPiCompactionFailure(detail);
+      expect(decoded).toEqual(error);
+      expect(toAgentErrorView(decoded!).failure?.reasonCode).toBe(reasonCode);
+    }
+  });
+
+  test('removes credential patterns and bounds diagnostics before persisting them', () => {
+    const error = {
+      code: 'x'.repeat(300),
+      message: `Quota exhausted for Bearer test-only-token ${'x'.repeat(4_100)}`,
+      retryable: false,
+      context: {
+        providerId: 'x'.repeat(300),
+        modelId: 'api_key=private-model-key',
+        statusCode: 600,
+        responseBody: 'password=secret-value',
+      },
+    };
+    const detail = serializePiCompactionFailure(error);
+    const decoded = readPiCompactionFailure(detail);
+    const message = formatPiCompactionFailureMessage(error);
+    expect(message).toContain('Quota exhausted for Bearer [REDACTED]');
+    expect(message).toHaveLength(4_000);
+    expect(JSON.stringify(detail)).not.toMatch(/test-only-token|secret-value|private-model-key/);
+    expect(detail).toStrictEqual(JSON.parse(JSON.stringify(detail)));
+    expect(decoded?.message).toHaveLength(4_000);
+    expect(decoded?.code).toHaveLength(128);
+    expect(decoded?.context?.providerId).toHaveLength(256);
+    expect(decoded?.context?.statusCode).toBeUndefined();
+  });
+
+  test('uses the generic message for empty error text', () => {
+    const error = { code: 'provider_error', message: ' ', retryable: false };
+    expect(formatPiCompactionFailureMessage(error)).toBe(
+      'The conversation could not be summarized.',
+    );
+  });
+
+  test('bounds the serialized UTF-8 size even for strings that require JSON escaping', () => {
+    const text = '界\u0001'.repeat(12_000);
+    const failure = serializePiCompactionFailure({
+      code: text,
+      message: text,
+      name: text,
+      retryable: false,
+      context: { providerId: text, modelId: text, finishReason: text, responseBody: text },
+    });
+    expect(Buffer.byteLength(JSON.stringify(failure), 'utf8')).toBeLessThanOrEqual(64 * 1024);
+    expect(readPiCompactionFailure(failure)).toStrictEqual(failure.error);
+
+    const oversized = { ...failure, error: { ...failure.error, message: text } };
+    expect(Buffer.byteLength(JSON.stringify(oversized), 'utf8')).toBeGreaterThan(64 * 1024);
+    expect(readPiCompactionFailure(oversized)).toBeUndefined();
+    expect(readPiCompactionFailure({ reason: 'model_error', failure: oversized })).toBeUndefined();
+  });
+
+  const error = { code: 'provider_error', message: 'Blocked', retryable: true };
+  const failure = { kind: 'pi_compaction_failure', version: 1, error };
+  const malformedDetails = [
+    null,
+    [failure],
+    JSON.stringify(failure),
+    `Compaction failed: cherry_pi_compaction_error:v1:${JSON.stringify(error)}`,
+    'Compaction failed: Blocked',
+    { message: 'The conversation could not be summarized.' },
+    { ...failure, version: 2 },
+    { ...failure, error: { ...error, retryable: 'true' } },
+    { ...failure, error: { ...error, raw: 'Unexpected field' } },
+    { ...failure, error: { ...error, context: { statusCode: '403' } } },
+    { ...failure, error: { ...error, context: { requestUrl: 'https://provider.test' } } },
+    { reason: 'overflow', failure },
+    { reason: 'model_error', failure, extra: true },
+    { reason: 'model_error', failure: 'Blocked' },
+  ];
+  test.each(malformedDetails.map((detail) => [detail] as const))(
+    'ignores malformed or unsupported failure details %#',
+    (detail) => {
+      expect(readPiCompactionFailure(detail)).toBeUndefined();
+    },
+  );
+});
 
 describe('planPiOverflowCompaction', () => {
   test.each([
@@ -333,6 +453,48 @@ describe('Pi request payload compaction', () => {
       }
     },
   );
+
+  test('reports the summary quota failure after an upstream payload overflow', async () => {
+    const { runtime, sent } = await fixture((body) => {
+      if (isSummaryRequest(body)) return rejected(403, 'new_api_error', 'Insufficient quota');
+      if (body.includes('Overflowing question'))
+        return rejected(413, 'payload_too_large', 'Gateway size limit');
+      return chatReply('Answer');
+    });
+    try {
+      expect((await submitAndWait(runtime, 'Older history')).status).toBe('completed');
+      const turn = await submitAndWait(runtime, 'Overflowing question');
+      expect(turn).toMatchObject({
+        status: 'failed',
+        error: { origin: 'provider', code: 'new_api_error', context: { statusCode: 403 } },
+      });
+      expect(toAgentErrorView(turn.error!).failure?.reasonCode).toBe('quota');
+      expect(sent).toHaveLength(3);
+      expect(sent[1]).toContain('Overflowing question');
+      expect(summaryRequests(sent)).toEqual([sent[2]]);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('reports the original payload error when the summary itself cannot fit', async () => {
+    const { runtime, sent } = await fixture((body) => {
+      if (isSummaryRequest(body)) return rejected(413, 'payload_too_large', 'Summary size limit');
+      if (body.includes('Overflowing question'))
+        return rejected(413, 'payload_too_large', 'Gateway size limit');
+      return chatReply('Answer');
+    });
+    try {
+      expect((await submitAndWait(runtime, 'Older history')).status).toBe('completed');
+      const turn = await submitAndWait(runtime, 'Overflowing question');
+      expect(turn.status).toBe('failed');
+      expect(turn.error?.message).toContain('Gateway size limit');
+      expect(summaryRequests(sent).length).toBeGreaterThan(0);
+      expect(sent.filter((body) => body.includes('Overflowing question'))).toHaveLength(1);
+    } finally {
+      await runtime.close();
+    }
+  });
 
   test('keeps token context overflow to one compaction even when prior history remains', async () => {
     const { runtime, sent } = await fixture((body) => {
