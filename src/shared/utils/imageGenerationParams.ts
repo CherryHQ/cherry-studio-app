@@ -153,11 +153,13 @@ export function hydrateImageParamDraft(
   resolvedMode: ResolvedImageGenerationMode | undefined,
 ): ImageParamDraft {
   const customSize = decodeCanonicalCustomSize(values, getImageParamFields(resolvedMode, values));
-  if (customSize) {
-    const pairedValue = values[customSize.pairedKey];
-    if (customSize.pairedKey === 'size' || pairedValue === undefined || pairedValue === 'custom') {
-      return reconcileImageParamDraft(customSize.draft, resolvedMode);
-    }
+  if (
+    customSize &&
+    (customSize.pairedKey === 'size' ||
+      customSize.pairedValue === undefined ||
+      customSize.pairedValue === 'custom')
+  ) {
+    return reconcileImageParamDraft(customSize.draft, resolvedMode);
   }
   return reconcileImageParamDraft(values, resolvedMode);
 }
@@ -297,7 +299,7 @@ export function prepareImageParamRequest(
   if (fields.some((field) => field.spec.type === 'size')) requestKeys.add('size');
   if (Object.keys(values).some((key) => !requestKeys.has(key))) return undefined;
   const customSize = decodeCanonicalCustomSize(values, fields);
-  if (customSize && customSize.pairedKey !== 'size' && values[customSize.pairedKey] !== undefined)
+  if (customSize && customSize.pairedKey !== 'size' && customSize.pairedValue !== undefined)
     return undefined;
   const draft = customSize?.draft ?? values;
   if (!isImageParamDraftValid(draft, resolvedMode)) return undefined;
@@ -330,7 +332,7 @@ function decodeCanonicalCustomSize(values: ImageParamDraft, fields: ImageParamFi
     [`${field.key}_height`]: String(height),
   };
   if (pairedKey !== 'size') delete draft.size;
-  return { draft, pairedKey };
+  return { draft, pairedKey, pairedValue: values[pairedKey] };
 }
 
 function copyCustomSizeDraft(
