@@ -95,8 +95,8 @@
     "typecheck": "pnpm typecheck:packages && pnpm typecheck:app",
     "typecheck:app": "tsc --noEmit",
     "typecheck:packages": "pnpm --filter @cherrystudio/ai-runtime typecheck && pnpm --filter @cherrystudio/file-preview-webview typecheck && pnpm --filter @cherrystudio/mermaid-webview typecheck",
-    "lint": "oxlint && expo lint && eslint --no-inline-config --quiet --config eslint.todo.config.js packages scripts",
-    "lint:fix": "oxlint --fix && expo lint --fix && eslint --no-inline-config --quiet --config eslint.todo.config.js packages scripts",
+    "lint": "oxlint && expo lint && eslint --no-inline-config --quiet --config eslint.todo.config.js packages scripts modules plugins .rnstorybook",
+    "lint:fix": "oxlint --fix && expo lint --fix && eslint --no-inline-config --quiet --config eslint.todo.config.js packages scripts modules plugins .rnstorybook",
     "format": "oxfmt .",
     "format:check": "oxfmt --check .",
     "prepare": "node scripts/installGitHooks.ts"
