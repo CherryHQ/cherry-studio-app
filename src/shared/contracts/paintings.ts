@@ -20,7 +20,12 @@ export type PaintingGenerationInput = {
   brief?: string;
   fileEntryIds: readonly FileEntryId[];
   kind?: CreationKind;
-  mode: ImageGenerationMode;
+  /**
+   * Pass `mode` so an explicit mismatch fails with `mode-changed`. Omit it only
+   * when retrying a migrated receipt with a persisted `null` mode so admission
+   * resolves and persists the active route.
+   */
+  mode?: ImageGenerationMode;
   modelId: UniqueModelId;
   /** Display-name snapshot used by background presentation while the job runs. */
   modelName: string;

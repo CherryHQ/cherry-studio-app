@@ -239,7 +239,9 @@ function activeJobBoardId(jobInput: unknown): string {
  * inputs, different intent, and the idempotency hit would silently hand the
  * caller back the wrong receipt.
  */
-function generationSignature(input: PaintingGenerationInput): string {
+function generationSignature(
+  input: PaintingGenerationInput & { mode: ImageGenerationMode },
+): string {
   return JSON.stringify({
     annotations: input.annotations ?? null,
     boardId: input.boardId ?? null,
