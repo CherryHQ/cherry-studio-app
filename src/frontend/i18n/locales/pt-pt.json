@@ -1311,6 +1311,7 @@
   "modelPicker.providerMarker": "Fornecedor",
   "modelPicker.searchPlaceholder": "Pesquisar modelos",
   "modelPicker.title": "Selecione o modelo",
+  "modelPicker.unsupportedVertexImage": "Seleciona um modelo de imagem Gemini ou um modelo de geração Imagen com um endpoint do Vertex AI.",
   "models.all": "Todos",
   "models.badge.free": "grátis",
   "models.capability.free": "Grátis",

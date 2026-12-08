@@ -285,5 +285,13 @@ export {
   VercelGatewayModelsResponseSchema,
   VertexPublisherModelsResponseSchema,
 } from './listModelsSchemas';
-export { isVertexMaasModelId, normalizeVertexCredentials, resolveVertexUrls } from './vertex';
+export {
+  getVertexImageModelMetadata,
+  isVertexMaasModelId,
+  isVertexProvider,
+  normalizeVertexCredentials,
+  resolveVertexImageModel,
+  resolveVertexUrls,
+  supportsVertexImageEndpoint,
+} from './vertex';
 export { transformZhipuRequestBody } from './zhipuWebSearch';

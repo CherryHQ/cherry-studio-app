@@ -129,6 +129,10 @@ export function createBackend(
   });
   const getSystemModelSupport = deferModule(
     (): SystemModelSupportFilter => ({
+      forPainting: async (models) =>
+        getModelSupport().listPaintingModels(models, await services.provider.list(), (id) =>
+          services.provider.getAuthConfig(id),
+        ),
       filter: async (candidateModels) =>
         getModelSupport().filterModelsSupportedBySystem(
           candidateModels,

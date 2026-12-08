@@ -1296,6 +1296,7 @@
   "modelPicker.providerMarker": "Sağlayıcı",
   "modelPicker.searchPlaceholder": "Modelleri ara",
   "modelPicker.title": "Modeli seçin",
+  "modelPicker.unsupportedVertexImage": "Vertex AI uç noktasına sahip bir Gemini görüntü modeli veya Imagen üretim modeli seçin.",
   "models.all": "Tümü",
   "models.badge.free": "ücretsiz",
   "models.capability.free": "Ücretsiz",

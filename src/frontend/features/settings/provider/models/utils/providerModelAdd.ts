@@ -4,6 +4,10 @@ import {
   MODALITY,
   MODEL_CAPABILITY,
 } from '@cherrystudio/provider-registry';
+import {
+  resolveVertexImageModel,
+  supportsVertexImageEndpoint,
+} from '@cherrystudio/universal/utils/model';
 
 import type { CreateModelDto } from '@/shared/data/api/schemas/models';
 import {
@@ -149,9 +153,15 @@ export function isProviderModelImageEndpoint(
   );
 }
 
-/** Only the existing OpenAI-compatible fallback may supply a generic image URL. */
 export function getProviderModelAddEndpointOptions(provider: Provider) {
   return providerModelAddEndpointOptions.filter(({ id }) => {
+    if (provider.authType === 'iam-gcp' && id === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT) {
+      return Boolean(
+        provider.endpointConfigs?.[id] ||
+        !provider.defaultChatEndpoint ||
+        provider.defaultChatEndpoint === id,
+      );
+    }
     if (provider.endpointConfigs?.[id]?.baseUrl?.trim()) return true;
     const fallback = provider.defaultChatEndpoint;
     return (
@@ -360,6 +370,8 @@ export function buildProviderModelCapabilityFields(
   const visionOverride = form.capabilities.vision;
   const drawingOverride = form.capabilities.drawing;
   const inheritedDrawing = baseline ? isImageGenerationModel(baseline) : false;
+  const vertex = provider.authType === 'iam-gcp';
+  const saveVertexImageMetadata = vertex && inheritedDrawing && !baseline?.presetModelId;
   const explicitEndpoint = form.endpointType === 'auto' ? undefined : form.endpointType;
   const endpoints = explicitEndpoint ? [explicitEndpoint] : baseline?.endpointTypes;
   const imageEndpoint = endpoints?.some(isProviderModelImageEndpoint) ?? false;
@@ -376,7 +388,14 @@ export function buildProviderModelCapabilityFields(
   }
   if (drawingOverride === false && imageEndpoint)
     endpointError = 'settings.provider.models.addImageEndpointConflict';
-  if (drawing && !imageEndpoint) {
+  if (drawing && vertex) {
+    const vertexModelId = baseline?.apiModelId ?? (form.modelId.trim() || baseline?.modelId || '');
+    if (
+      !resolveVertexImageModel(vertexModelId) ||
+      !supportsVertexImageEndpoint(provider, endpoints?.[0])
+    )
+      endpointError = 'modelPicker.unsupportedVertexImage';
+  } else if (drawing && !imageEndpoint) {
     // Registered native image routes (including language protocols) remain owned by the catalog.
     const keepsNativeRoute =
       inheritedDrawing && (!explicitEndpoint || explicitEndpoint === baseline?.endpointTypes?.[0]);
@@ -419,6 +438,7 @@ export function buildProviderModelCapabilityFields(
     else capabilities.delete(MODEL_CAPABILITY.IMAGE_GENERATION);
   }
   if (
+    saveVertexImageMetadata ||
     capabilities.size !== baseline?.capabilities.length ||
     [...capabilities].some((capability) => !baseline?.capabilities.includes(capability))
   ) {
@@ -439,7 +459,8 @@ export function buildProviderModelCapabilityFields(
   if (
     visionOverride !== undefined ||
     drawingOverride === false ||
-    fields.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT)
+    fields.endpointTypes?.includes(ENDPOINT_TYPE.OPENAI_IMAGE_EDIT) ||
+    saveVertexImageMetadata
   ) {
     const modalities = new Set(inheritedInputModalities);
     if (needsImageInput) modalities.add(MODALITY.IMAGE);
@@ -447,7 +468,11 @@ export function buildProviderModelCapabilityFields(
     if (modalities.size === 0) modalities.add(MODALITY.TEXT);
     fields.inputModalities = [...modalities];
   }
-  if (drawingOverride !== undefined || (explicitEndpoint && imageEndpoint)) {
+  if (
+    drawingOverride !== undefined ||
+    (explicitEndpoint && imageEndpoint) ||
+    saveVertexImageMetadata
+  ) {
     const modalities = new Set(baseline?.outputModalities ?? []);
     if (drawing) modalities.add(MODALITY.IMAGE);
     else modalities.delete(MODALITY.IMAGE);

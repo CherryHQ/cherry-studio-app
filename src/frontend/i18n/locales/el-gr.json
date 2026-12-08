@@ -1296,6 +1296,7 @@
   "modelPicker.providerMarker": "Πάροχος",
   "modelPicker.searchPlaceholder": "Αναζήτηση μοντέλων",
   "modelPicker.title": "Επιλέξτε μοντέλο",
+  "modelPicker.unsupportedVertexImage": "Επίλεξε ένα μοντέλο εικόνας Gemini ή ένα μοντέλο δημιουργίας Imagen με τελικό σημείο Vertex AI.",
   "models.all": "Όλα",
   "models.badge.free": "δωρεάν",
   "models.capability.free": "δωρεάν",

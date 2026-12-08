@@ -1326,6 +1326,7 @@
   "modelPicker.providerMarker": "Поставщик",
   "modelPicker.searchPlaceholder": "Поиск моделей",
   "modelPicker.title": "Выберите модель",
+  "modelPicker.unsupportedVertexImage": "Выберите модель изображений Gemini или генеративную модель Imagen с конечной точкой Vertex AI.",
   "models.all": "Все",
   "models.badge.free": "бесплатно",
   "models.capability.free": "Бесплатные",
