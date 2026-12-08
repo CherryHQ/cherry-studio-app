@@ -129,3 +129,36 @@ export function formatSubscriptionPrice(
       };
   }
 }
+
+export function formatStoreBillingPeriod(
+  billingPeriod: string | undefined,
+  displayPrice: string,
+  t: TFunction,
+): { intervalLabel?: string; combinedLabel: string } {
+  const normalized = billingPeriod?.trim().toUpperCase();
+  switch (normalized) {
+    case 'P1M':
+      return {
+        intervalLabel: t('cloud.billingMonthly'),
+        combinedLabel: t('cloud.pricePerMonth', { price: displayPrice }),
+      };
+    case 'P1Y':
+      return {
+        intervalLabel: t('cloud.billingYearly'),
+        combinedLabel: t('cloud.pricePerYear', { price: displayPrice }),
+      };
+    case 'P1W':
+      return {
+        intervalLabel: t('cloud.weeklyQuota'),
+        combinedLabel: t('cloud.pricePerPeriod', {
+          price: displayPrice,
+          interval: t('cloud.quotaWeekShort'),
+        }),
+      };
+    default:
+      return {
+        intervalLabel: undefined,
+        combinedLabel: displayPrice,
+      };
+  }
+}

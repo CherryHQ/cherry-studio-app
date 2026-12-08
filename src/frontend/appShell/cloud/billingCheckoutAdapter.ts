@@ -32,7 +32,10 @@ export type CloudBillingActionResult = Readonly<{
 }>;
 
 export type CloudBillingCheckoutAdapter = Readonly<{
-  openManageSubscription(params: { manageUrl?: string }): Promise<CloudBillingActionResult>;
+  openManageSubscription(params: {
+    manageUrl?: string;
+    storeChannel?: CloudStoreProvider;
+  }): Promise<CloudBillingActionResult>;
   restorePurchases(params?: {
     storeChannel?: CloudStoreProvider;
   }): Promise<CloudBillingActionResult>;
@@ -119,6 +122,46 @@ export function createCloudBillingCheckoutAdapter({
     }
   }
 
+  async function reconcileStoreRecords({
+    storeChannel,
+    accountId,
+  }: {
+    storeChannel: CloudStoreProvider;
+    accountId: string;
+  }): Promise<CloudBillingActionResult | undefined> {
+    if (!nativeBilling) return undefined;
+    const accountChanged = () => cloud.getState().account?.account.id !== accountId;
+    const records = await nativeBilling.getCurrentEntitlements();
+    if (accountChanged()) return { status: 'cancelled' };
+    let sawActive = false;
+    let sawPending = false;
+    let failure: CloudBillingActionResult | undefined;
+    for (const record of records) {
+      if (record.provider !== storeChannel) continue;
+      if (record.state === 'pending') sawPending = true;
+      if (record.state !== 'purchased') continue;
+      try {
+        const result = await verifyAndFinishStoreTransaction({
+          cloud,
+          native: nativeBilling,
+          provider: storeChannel,
+          purchaseReference: record.purchaseReference,
+          intent: 'restore',
+          expectedAccountId: accountId,
+        });
+        if (!result) return { status: 'cancelled' };
+        if (result.status === 'active') sawActive = true;
+        if (result.status === 'pending') sawPending = true;
+      } catch (error) {
+        failure ??= billingActionFailure(error);
+      }
+    }
+    if (sawActive) return { status: 'synced_active' };
+    if (sawPending) return { status: 'pending' };
+    if (failure) return failure;
+    return undefined;
+  }
+
   async function restorePurchases({
     storeChannel,
   }: { storeChannel?: CloudStoreProvider } = {}): Promise<CloudBillingActionResult> {
@@ -132,34 +175,8 @@ export function createCloudBillingCheckoutAdapter({
       if (storeChannel && nativeBilling && accountId) {
         if (storeChannel === 'app_store') await nativeBilling.syncAppStore();
         if (accountChanged()) return { status: 'cancelled' };
-        const records = await nativeBilling.getCurrentEntitlements();
-        if (accountChanged()) return { status: 'cancelled' };
-        let sawActive = false;
-        let sawPending = false;
-        let failure: CloudBillingActionResult | undefined;
-        for (const record of records) {
-          if (record.provider !== storeChannel) continue;
-          if (record.state === 'pending') sawPending = true;
-          if (record.state !== 'purchased') continue;
-          try {
-            const result = await verifyAndFinishStoreTransaction({
-              cloud,
-              native: nativeBilling,
-              provider: storeChannel,
-              purchaseReference: record.purchaseReference,
-              intent: 'restore',
-              expectedAccountId: accountId,
-            });
-            if (!result) return { status: 'cancelled' };
-            if (result.status === 'active') sawActive = true;
-            if (result.status === 'pending') sawPending = true;
-          } catch (error) {
-            failure ??= billingActionFailure(error);
-          }
-        }
-        if (sawActive) return { status: 'synced_active' };
-        if (sawPending) return { status: 'pending' };
-        if (failure) return failure;
+        const reconciled = await reconcileStoreRecords({ storeChannel, accountId });
+        if (reconciled) return reconciled;
       }
       await refreshCloudBillingAccount(cloud);
       if (accountChanged()) return { status: 'cancelled' };
@@ -231,7 +248,18 @@ export function createCloudBillingCheckoutAdapter({
   }
 
   return {
-    async openManageSubscription({ manageUrl }) {
+    async openManageSubscription({ manageUrl, storeChannel }) {
+      if (storeChannel === 'app_store' && nativeBilling?.showManageSubscriptions) {
+        markReturnPending?.();
+        try {
+          await nativeBilling.showManageSubscriptions();
+          await refreshCloudBillingAccount(cloud).catch(() => {});
+          return { status: 'opened_external' };
+        } catch {
+          clearReturnPending?.();
+          if (!manageUrl) return { status: 'failed' };
+        }
+      }
       return manageUrl ? openCheckoutUrl(manageUrl) : { status: 'not_configured' };
     },
     restorePurchases,

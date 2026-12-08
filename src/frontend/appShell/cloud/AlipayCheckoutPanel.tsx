@@ -1,8 +1,11 @@
-import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
+import { Button, Image, SelectionIndicator } from '@cherrystudio/ui/components';
 import { useState } from 'react';
-import { useTranslation } from 'react-i18next';
+import { Trans, useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
+import { getAppLogo } from '@/frontend/appShell/branding';
+import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { CloudAlipayQuote } from '@/shared/contracts/cloud';
 
@@ -37,87 +40,138 @@ const OUTCOME_KEYS = {
 function AlipayQuoteForm({
   quote,
   planTitle,
-  busy,
-  canConfirm,
-  onConfirm,
-  onDismiss,
+  intervalLabel,
 }: {
   quote: CloudAlipayQuote;
   planTitle: string;
+  intervalLabel?: string;
+}) {
+  const { t } = useTranslation();
+  const firstCycle = formatCnyFen(quote.first_cycle_amount_fen);
+  const details = [
+    { label: t('cloud.alipay.firstCycleLabel'), value: firstCycle },
+    { label: t('cloud.alipay.renewalLabel'), value: formatCnyFen(quote.recurring_amount_fen) },
+    { label: t('cloud.alipay.paymentMethodLabel'), value: t('cloud.billing.channelAlipayApp') },
+  ];
+
+  return (
+    <>
+      <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+        <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+          <View className="size-9 shrink-0 overflow-hidden rounded-lg border border-border bg-secondary">
+            <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
+          </View>
+          <View className="min-w-0 flex-1">
+            <Text className="font-semibold text-foreground">{planTitle}</Text>
+            {intervalLabel ? (
+              <Text className="text-xs text-muted-foreground">{intervalLabel}</Text>
+            ) : null}
+          </View>
+        </View>
+        <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
+          {firstCycle}
+        </Text>
+      </View>
+      <View className="rounded-2xl border border-border bg-card">
+        {details.map(({ label, value }, index) => (
+          <View key={label}>
+            {index > 0 ? <View className="h-px bg-border/60" /> : null}
+            <View className="flex-row items-center justify-between gap-3 px-4 py-2.5">
+              <Text className="shrink text-sm text-muted-foreground">{label}</Text>
+              <Text className="shrink text-right text-sm font-medium text-foreground tabular-nums">
+                {value}
+              </Text>
+            </View>
+          </View>
+        ))}
+      </View>
+    </>
+  );
+}
+
+export function AlipayQuoteFooter({
+  quote,
+  busy,
+  canConfirm,
+  onConfirm,
+}: {
+  quote: CloudAlipayQuote;
   busy: boolean;
   canConfirm: boolean;
   onConfirm: (accepted: boolean) => void;
-  onDismiss: () => void;
 }) {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const [acceptedQuote, setAcceptedQuote] = useState<CloudAlipayQuote>();
   const accepted = acceptedQuote === quote;
   const { service_terms_url, renewal_terms_url } = quote.agreement_documents ?? {};
   const hasAgreements = hasValidAlipayAgreements(quote);
+  const canPay = accepted && hasAgreements && canConfirm && !busy;
+  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
 
   return (
     <View className="gap-2.5">
-      <View className="gap-1 rounded-2xl border border-border bg-card p-3">
-        <Text accessibilityRole="header" className="text-base font-semibold text-foreground">
-          {planTitle}
-        </Text>
-        <Text className="text-sm text-foreground tabular-nums">
-          {t('cloud.alipay.firstCycle', { price: formatCnyFen(quote.first_cycle_amount_fen) })}
-        </Text>
-        <Text className="text-sm text-muted-foreground tabular-nums">
-          {t('cloud.alipay.renewal', { price: formatCnyFen(quote.recurring_amount_fen) })}
-        </Text>
-      </View>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
-        <>
-          <View className="flex-row flex-wrap gap-1">
-            <Button
-              accessibilityRole="link"
-              onPress={() => void openExternalUrl(service_terms_url)}
-              size="sm"
-              variant="link"
-            >
-              {t('cloud.alipay.serviceTerms')}
-            </Button>
-            <Button
-              accessibilityRole="link"
-              onPress={() => void openExternalUrl(renewal_terms_url)}
-              size="sm"
-              variant="link"
-            >
-              {t('cloud.alipay.renewalTerms')}
-            </Button>
-          </View>
+        <View className="flex-row items-center gap-2">
           <Pressable
+            accessibilityLabel={t('cloud.alipay.consent')}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: accepted, disabled: busy }}
-            className="min-h-11 flex-row items-center gap-2 px-1"
+            className="min-h-11 items-center justify-center px-1 active:opacity-60"
             disabled={busy}
+            hitSlop={6}
             onPress={() => setAcceptedQuote(accepted ? undefined : quote)}
             testID="alipay-checkout-consent"
           >
             <SelectionIndicator control="checkbox" disabled={busy} selected={accepted} />
-            <Text className="flex-1 text-sm text-foreground">{t('cloud.alipay.consent')}</Text>
           </Pressable>
-        </>
+          <Text className="flex-1 text-sm text-foreground">
+            <Trans
+              components={{
+                service: (
+                  <Text
+                    accessibilityRole="link"
+                    className="underline"
+                    onPress={() => void openExternalUrl(service_terms_url)}
+                  />
+                ),
+                renewal: (
+                  <Text
+                    accessibilityRole="link"
+                    className="underline"
+                    onPress={() => void openExternalUrl(renewal_terms_url)}
+                  />
+                ),
+              }}
+              i18nKey="cloud.alipay.consentWithLinks"
+              t={t}
+            />
+          </Text>
+        </View>
       ) : (
         <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
           {t('cloud.alipay.agreementsUnavailable')}
         </Text>
       )}
       <Button
-        disabled={busy || !canConfirm || !accepted || !hasAgreements}
+        disabled={!canPay}
         loading={busy}
-        onPress={() => onConfirm(accepted)}
+        onPress={() => {
+          if (canPay) onConfirm(accepted);
+        }}
         shape="pill"
         size="lg"
         testID="alipay-checkout-confirm"
+        variant="default"
       >
         {t('cloud.alipay.confirmAndPay')}
       </Button>
-      <Button disabled={busy} onPress={onDismiss} size="sm" variant="ghost">
-        {t('common.back')}
-      </Button>
+      <Text
+        accessibilityRole="link"
+        className="self-center text-xs text-muted-foreground underline"
+        onPress={() => void openExternalUrl(privacyUrl)}
+      >
+        {t('cloud.sheet.privacyPolicy')}
+      </Text>
     </View>
   );
 }
@@ -127,9 +181,9 @@ export function AlipayCheckoutPanel({
   busy,
   canConfirm,
   canContinueOnWeb,
+  intervalLabel,
   errorLabel,
   webContinueErrorLabel,
-  onConfirm,
   onPurchaseAction,
   onOpenAccountCenter,
   onContinueOnWeb,
@@ -139,11 +193,11 @@ export function AlipayCheckoutPanel({
 }: {
   view: AlipayCheckoutView;
   busy: boolean;
+  intervalLabel?: string;
   canConfirm: boolean;
   canContinueOnWeb: boolean;
   errorLabel?: string;
   webContinueErrorLabel?: string;
-  onConfirm: (accepted: boolean) => void;
   onPurchaseAction: (action: 'check' | 'open' | 'refresh' | 'cancel', purchaseId?: string) => void;
   onOpenAccountCenter: () => void;
   onContinueOnWeb: () => void;
@@ -152,24 +206,42 @@ export function AlipayCheckoutPanel({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
-  if (view.type === 'loading') {
+  if (view.type !== 'outcome') {
     return (
-      <Text accessibilityLiveRegion="polite" className="p-3 text-center text-muted-foreground">
-        {t('cloud.alipay.loadingQuote')}
-      </Text>
-    );
-  }
-
-  if (view.type === 'quote') {
-    return (
-      <AlipayQuoteForm
-        busy={busy}
-        canConfirm={canConfirm}
-        onConfirm={onConfirm}
-        onDismiss={onDismiss}
-        planTitle={view.selection.planTitle}
-        quote={view.quote}
-      />
+      <>
+        <View className="flex-row items-center gap-2">
+          <View className="w-11 items-center">
+            <Button
+              accessibilityLabel={t('common.back')}
+              disabled={busy}
+              hitSlop={5}
+              icon={<ChevronLeftIcon />}
+              onPress={onDismiss}
+              shape="pill"
+              size="sm"
+              variant="tonal"
+            />
+          </View>
+          <Text
+            accessibilityRole="header"
+            className="flex-1 text-center text-base font-semibold text-foreground"
+          >
+            {t('cloud.billing.channelAlipayApp')}
+          </Text>
+          <View className="w-11" />
+        </View>
+        {view.type === 'loading' ? (
+          <Text accessibilityLiveRegion="polite" className="p-3 text-center text-muted-foreground">
+            {t('cloud.alipay.loadingQuote')}
+          </Text>
+        ) : (
+          <AlipayQuoteForm
+            intervalLabel={intervalLabel}
+            planTitle={view.selection.planTitle}
+            quote={view.quote}
+          />
+        )}
+      </>
     );
   }
 

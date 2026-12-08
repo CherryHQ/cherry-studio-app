@@ -1,6 +1,7 @@
 import type {
   CloudAccount,
   CloudModel,
+  CloudPlanDisplay,
   CloudPlans,
   CloudQuotaWindow,
   CloudState,
@@ -20,6 +21,26 @@ export type CloudQuotaWindowEntry = Readonly<{
 
 export type CloudPlanSummary = CloudPlans['available_plans'][number];
 export type CloudPlanEntitlementSummary = CloudPlans['entitlements'][number];
+
+export function resolveCloudPlanDisplay(
+  display: CloudPlanDisplay | undefined,
+  language: string,
+): { badge?: string; subtitle?: string; highlights: readonly string[] } | undefined {
+  if (!display) return undefined;
+  const tag = language.toLowerCase();
+  const localized =
+    tag === 'zh-cn' || /^zh-hans(?:-|$)/.test(tag)
+      ? display.localizations?.['zh-CN']
+      : /^en(?:-|$)/.test(tag)
+        ? display.localizations?.en
+        : undefined;
+
+  const badge = localized?.badge ?? display.badge;
+  const subtitle = localized?.subtitle ?? display.subtitle;
+  const highlights = (localized?.highlights ?? display.highlights ?? []).slice(0, 6);
+  if (!badge && !subtitle && highlights.length === 0) return undefined;
+  return { badge, subtitle, highlights };
+}
 
 export type CloudSubscriptionSummary = Readonly<{
   isEligible: boolean;
@@ -43,7 +64,12 @@ const QUOTA_WINDOW_RANK: Record<CloudQuotaWindow['window_type'], number> = {
 
 export function selectCloudSubscriptionSummary(
   state: CloudState,
-  options: { isEnterprise: boolean; requestedModelId?: string; now?: number },
+  options: {
+    isEnterprise: boolean;
+    requestedModelId?: string;
+    selectedPlanId?: string;
+    now?: number;
+  },
 ): CloudSubscriptionSummary {
   if (options.isEnterprise) {
     return {
@@ -82,6 +108,8 @@ export function selectCloudSubscriptionSummary(
           plan.models?.some((model) => model.id === requestedModelId),
         );
   const featuredAvailablePlan = requestedPlan ?? availablePaidPlans[0];
+  const selectedPlan =
+    availablePaidPlans.find((plan) => plan.id === options.selectedPlanId) ?? featuredAvailablePlan;
 
   const accountPools = state.account?.quota_pools ?? [];
   const planPools = activePlanEntry?.quota_pools;
@@ -111,7 +139,7 @@ export function selectCloudSubscriptionSummary(
           ...activeEntitlements.flatMap((entry) => entry.model_ids),
           ...(activePlanEntry?.plan.models?.map((model) => model.id) ?? []),
         ]
-      : featuredAvailablePlan?.models?.map((model) => model.id),
+      : selectedPlan?.models?.map((model) => model.id),
   );
   const includedModels = state.models.filter((model) =>
     modelIds.size ? modelIds.has(model.id) : model.requires_plan && !model.is_free,

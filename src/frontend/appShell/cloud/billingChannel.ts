@@ -44,7 +44,7 @@ export type CloudBillingResolution = Readonly<{
   storeChannel?: CloudStoreProvider;
 }>;
 
-const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_web', 'alipay_app', 'stripe_web'];
+const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_app', 'alipay_web', 'stripe_web'];
 const PACKAGE_METHODS: Record<CloudDistributionChannel, readonly CloudBillingMethod[]> = {
   'production-ios': ['app_store'],
   'production-google-play': ['google_play'],
@@ -127,10 +127,10 @@ export function resolveCloudBillingResolution({
   const eligibleMethods = [...availableMethods].filter((method) =>
     implementedMethods.includes(method),
   );
-  const alipayWebIndex = eligibleMethods.indexOf('alipay_web');
-  if (alipayWebIndex > 0 && eligibleMethods.includes('alipay_app')) {
-    eligibleMethods.splice(alipayWebIndex, 1);
-    eligibleMethods.unshift('alipay_web');
+  const alipayAppIndex = eligibleMethods.indexOf('alipay_app');
+  if (alipayAppIndex > 0) {
+    eligibleMethods.splice(alipayAppIndex, 1);
+    eligibleMethods.unshift('alipay_app');
   }
 
   let unavailableReason: CloudBillingUnavailableReason | undefined;

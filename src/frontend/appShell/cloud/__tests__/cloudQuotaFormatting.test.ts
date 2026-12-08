@@ -7,6 +7,7 @@ import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
 import {
   formatQuotaPercent,
   formatQuotaResetLabel,
+  formatStoreBillingPeriod,
   formatSubscriptionPrice,
   getQuotaRemainingRatio,
 } from '../cloudQuotaFormatting';
@@ -169,5 +170,24 @@ test('falls back to the uppercase currency code when Intl rejects it', () => {
     formattedAmount: 'USD! 12.50',
     intervalLabel: 'Monthly',
     combinedLabel: 'USD! 12.50/mo',
+  });
+});
+
+test('formats store ISO-8601 billing periods dynamically with fallback when absent', () => {
+  expect(formatStoreBillingPeriod('P1M', '$9.99', i18n.t)).toEqual({
+    intervalLabel: 'Monthly',
+    combinedLabel: '$9.99/mo',
+  });
+  expect(formatStoreBillingPeriod(' p1y ', '¥368', i18n.getFixedT('zh-CN'))).toEqual({
+    intervalLabel: '按年订阅',
+    combinedLabel: '¥368/年',
+  });
+  expect(formatStoreBillingPeriod('P1W', '$2.99', i18n.t)).toEqual({
+    intervalLabel: 'Weekly allowance',
+    combinedLabel: '$2.99/Wk.',
+  });
+  expect(formatStoreBillingPeriod(undefined, '8,49 €', i18n.t)).toEqual({
+    intervalLabel: undefined,
+    combinedLabel: '8,49 €',
   });
 });

@@ -6,9 +6,24 @@ import SettingsScreen from '../SettingsScreen';
 
 let mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
 let mockSpeechInset = 0;
+const mockPush = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
+let mockAccount = { isEnterprise: false, isSignedIn: false };
+let mockSummary: {
+  activePlan?: { display_name: string };
+  activePlanEntry?: unknown;
+  activeQuotaWindows: unknown[];
+  availablePaidPlans: unknown[];
+  featuredAvailablePlan?: unknown;
+  freeModels: unknown[];
+  includedModels: unknown[];
+  isEligible: boolean;
+  isSubscribed: boolean;
+  primaryQuotaWindow?: { ratio: number };
+};
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -31,25 +46,14 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@/frontend/appShell/account', () => ({
   accountSignInHref: (returnTo: string) => returnTo,
   organizationLabel: () => undefined,
-  useAccount: () => ({ state: { isEnterprise: false, isSignedIn: false } }),
+  useAccount: () => ({ state: mockAccount }),
 }));
 
 jest.mock('@/frontend/appShell/cloud', () => ({
   CloudAvatarRing: ({ children }: { children?: ReactNode }) => children ?? null,
-  formatQuotaPercent: () => '100%',
-  openSubscriptionSheet: jest.fn(),
-  selectCloudSubscriptionSummary: () => ({
-    activePlan: undefined,
-    activePlanEntry: undefined,
-    activeQuotaWindows: [],
-    availablePaidPlans: [],
-    featuredAvailablePlan: undefined,
-    freeModels: [],
-    includedModels: [],
-    isEligible: true,
-    isSubscribed: false,
-    primaryQuotaWindow: undefined,
-  }),
+  formatQuotaPercent: () => '82%',
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+  selectCloudSubscriptionSummary: () => mockSummary,
 }));
 
 jest.mock('@/frontend/appShell/header', () => ({
@@ -95,8 +99,23 @@ describe('SettingsScreen', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    mockAccount = { isEnterprise: false, isSignedIn: false };
     mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
     mockSpeechInset = 0;
+    mockPush.mockClear();
+    mockOpenSubscriptionSheet.mockClear();
+    mockSummary = {
+      activePlan: undefined,
+      activePlanEntry: undefined,
+      activeQuotaWindows: [],
+      availablePaidPlans: [],
+      featuredAvailablePlan: undefined,
+      freeModels: [],
+      includedModels: [],
+      isEligible: true,
+      isSubscribed: false,
+      primaryQuotaWindow: undefined,
+    };
   });
 
   afterEach(() => {
@@ -117,5 +136,46 @@ describe('SettingsScreen', () => {
       paddingBottom: 58,
       paddingTop: 12,
     });
+  });
+
+  it('merges subscription into a single row while keeping AI usage stats independent', () => {
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+
+    expect(renderer!.root.findAllByProps({ testID: 'settings-cloud-usage' })).toHaveLength(0);
+
+    const subRow = renderer!.root.findByProps({ testID: 'settings-cloud-subscription' });
+    expect(subRow.props.label).toBe('cloud.subscription');
+    expect(subRow.props.trailing.props.children).toBe('cloud.upgrade');
+
+    act(() => subRow.props.onPress());
+    expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'settings' });
+    expect(mockPush).not.toHaveBeenCalled();
+
+    const aiUsageRow = renderer!.root.findByProps({ testID: 'settings-ai-usage' });
+    act(() => aiUsageRow.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/home/ai-usage');
+  });
+
+  it('navigates the merged subscription row to details when signed in and subscribed', () => {
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    mockSummary = {
+      ...mockSummary,
+      activePlan: { display_name: 'Cherry Plus' },
+      isSubscribed: true,
+      primaryQuotaWindow: { ratio: 0.82 },
+    };
+
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+
+    const subRow = renderer!.root.findByProps({ testID: 'settings-cloud-subscription' });
+    expect(subRow.props.trailing.props.children).toBe('Cherry Plus · cloud.remainingPercent');
+
+    act(() => subRow.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/usage');
+    expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
   });
 });

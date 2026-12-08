@@ -65,14 +65,16 @@ class StoreBillingModule : Module() {
             val details = byId[productId] ?: return@mapNotNull null
             val offer = resolveOffer(details, nonBlank(item["basePlanId"])) ?: return@mapNotNull null
             val phase = offer.pricingPhases.pricingPhaseList.firstOrNull() ?: return@mapNotNull null
-            mapOf(
-              "productId" to details.productId,
-              "basePlanId" to offer.basePlanId,
-              "offerToken" to offer.offerToken,
-              "displayPrice" to phase.formattedPrice,
-              "currencyCode" to phase.priceCurrencyCode,
-              "displayName" to details.name
-            )
+            buildMap<String, String> {
+              put("productId", details.productId)
+              put("basePlanId", offer.basePlanId)
+              put("offerToken", offer.offerToken)
+              put("displayPrice", phase.formattedPrice)
+              put("currencyCode", phase.priceCurrencyCode)
+              put("displayName", details.name)
+              nonBlank(details.description)?.let { put("description", it) }
+              nonBlank(phase.billingPeriod)?.let { put("billingPeriod", it) }
+            }
           })
         }
       }

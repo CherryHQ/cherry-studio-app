@@ -4,6 +4,7 @@ import { CLOUD_PROVIDER_ID, CloudModelSchema } from '@/shared/contracts/cloud';
 import type { CloudPlanEntitlementSummary, CloudPlanSummary } from '../cloudSubscriptionSummary';
 import {
   classifyCloudFailureAction,
+  resolveCloudPlanDisplay,
   selectCloudSubscriptionSummary,
 } from '../cloudSubscriptionSummary';
 
@@ -291,4 +292,45 @@ test.each<
   [{}, undefined],
 ])('classifies %j as %s', (params, expected) => {
   expect(classifyCloudFailureAction(params)).toBe(expected);
+});
+
+test('resolves localized plan display with per-field and whole-array highlight fallbacks', () => {
+  const display = {
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+    sort_order: 10,
+    localizations: {
+      en: {
+        subtitle: 'For everyday use',
+        badge: 'Recommended',
+      },
+      'zh-CN': {
+        highlights: ['简体中文卖点一', '简体中文卖点二'],
+      },
+    },
+  };
+
+  expect(resolveCloudPlanDisplay(display, 'en-US')).toEqual({
+    subtitle: 'For everyday use',
+    badge: 'Recommended',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'zh-Hans-HK')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['简体中文卖点一', '简体中文卖点二'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'zh-TW')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'ja-JP')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay({ sort_order: 10 }, 'zh-CN')).toBeUndefined();
+  expect(resolveCloudPlanDisplay(undefined, 'en-US')).toBeUndefined();
 });

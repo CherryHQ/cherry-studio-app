@@ -3,36 +3,41 @@ import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import { BottomSheet, Button, Image } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
+import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { AccountState } from '@/shared/contracts/account';
-import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
 
 import { toCloudModelPreview } from './cloudModelPreview';
 import { formatSubscriptionPrice } from './cloudQuotaFormatting';
-import type { CloudPlanSummary, CloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import {
+  type CloudPlanSummary,
+  type CloudSubscriptionSummary,
+  resolveCloudPlanDisplay,
+} from './cloudSubscriptionSummary';
 import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
-  secondaryCtaLabel?: string;
-  isSecondaryDisabled?: boolean;
-  isSecondaryBusy?: boolean;
-  onSecondaryAction?: (selectedPlan: CloudPlanSummary | undefined) => void;
-  checkoutPanel?: ReactNode;
+  checkoutPanel?: { body: ReactNode; footer?: ReactNode; showPlanTabs?: boolean };
   showExternalIcon?: boolean;
-  channelSummaryLabel?: string;
+  storeChannel?: CloudStoreProvider;
+  isBillingLoading?: boolean;
   legalFootnote?: string;
-  showRestore?: boolean;
   isPrimaryDisabled?: boolean;
   isPrimaryBusy?: boolean;
   isRestoreBusy?: boolean;
   unavailableNotice?: string;
   priceOverrideLabel?: string;
+  storeDescription?: string;
+  storeIntervalLabel?: string;
   onPrimaryAction?: (selectedPlan: CloudPlanSummary | undefined) => void;
   onRestore?: () => void;
+  onWebCheckout?: () => void;
 }>;
 
 type SubscriptionSheetProps = {
@@ -49,6 +54,7 @@ type SubscriptionSheetProps = {
   onSignIn?: () => void;
 };
 
+const APPLE_TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
 const MAX_VISIBLE_MODELS = 5;
 const MODEL_PILL_CLASS =
   'max-w-full flex-row items-center gap-1.5 rounded-full border border-border bg-secondary px-2.5 py-1';
@@ -85,83 +91,95 @@ export function SubscriptionSheet({
   const actionPlan = isSubscribed ? activePlan : selectedPlan;
   const actionProps =
     typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions;
-  const planTitle = activePlan?.display_name ?? selectedPlan?.display_name ?? CLOUD_PROVIDER_NAME;
+  const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
+  const language = i18n.resolvedLanguage ?? i18n.language;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiryTime)
-    ? new Intl.DateTimeFormat(i18n.language, { dateStyle: 'medium' }).format(expiryTime)
+    ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(expiryTime)
     : undefined;
+  const display = isSubscribed
+    ? undefined
+    : resolveCloudPlanDisplay(selectedPlan?.display, language);
+  const subtitle =
+    !isSubscribed && request?.modelName
+      ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
+      : display?.subtitle;
+  const badge = display?.badge;
+  const highlightCounts = new Map<string, number>();
+  const highlightItems = (display?.highlights ?? []).map((text) => {
+    const count = (highlightCounts.get(text) ?? 0) + 1;
+    highlightCounts.set(text, count);
+    return { key: `${text}:${count}`, text };
+  });
+  const price =
+    !actionProps?.storeChannel && actionPlan?.subscription_price
+      ? formatSubscriptionPrice(actionPlan.subscription_price, language, t)
+      : undefined;
+  const isLoading = actionProps?.isBillingLoading;
+  const priceLabel = isLoading
+    ? undefined
+    : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
+  const offerLabel = isSubscribed
+    ? t('cloud.sheet.currentPlan')
+    : (actionProps?.storeIntervalLabel ?? price?.intervalLabel ?? planTitle);
+  const inlineBadge = Boolean(priceLabel && badge && [...badge].length <= 10);
+  const storeDescription = !isSubscribed && !subtitle ? actionProps?.storeDescription : undefined;
+  const hasOfferDetails = Boolean(priceLabel || badge || isLoading || storeDescription);
+  const checkout = actionProps?.checkoutPanel;
 
   return (
     <BottomSheet
-      bodyInset="none"
-      closeAction={{ accessibilityLabel: t('common.close') }}
       dismissible
       footer={
-        <SubscriptionSheetFooter
-          account={account}
-          actionProps={actionProps}
-          activePlan={activePlan}
-          expiryDate={expiryDate}
-          isSubscribed={isSubscribed}
-          onSignIn={onSignIn}
-          planTitle={planTitle}
-          selectedPlan={selectedPlan}
-        />
-      }
-      headerAction={
-        actionProps?.showRestore && account.isSignedIn && actionProps.onRestore ? (
-          <Button
-            disabled={actionProps.isPrimaryBusy}
-            loading={actionProps.isRestoreBusy}
-            onPress={actionProps.onRestore}
-            size="sm"
-            testID="subscription-sheet-restore"
-            variant="ghost"
-          >
-            <Button.Label>{t('cloud.sheet.restorePurchases')}</Button.Label>
-          </Button>
-        ) : undefined
+        checkout ? (
+          checkout.footer
+        ) : (
+          <SubscriptionSheetFooter
+            account={account}
+            actionProps={actionProps}
+            isSubscribed={isSubscribed}
+            onSignIn={onSignIn}
+            plan={actionPlan}
+            planTitle={planTitle}
+          />
+        )
       }
       onClose={onClose}
       open={open}
-      size="large"
+      size="content"
     >
-      <ScrollView
-        className="flex-1"
-        contentContainerClassName="gap-3.5 px-4 pb-4 pt-1"
-        showsVerticalScrollIndicator={false}
-      >
-        <View className="items-center gap-1.5 px-2 pb-1">
-          <View className="size-10 overflow-hidden rounded-xl border border-border bg-secondary">
-            <Image accessibilityIgnoresInvertColors className="size-10" source={getAppLogo()} />
-          </View>
-          <Text
-            accessibilityRole="header"
-            className="text-center text-2xl font-bold text-foreground"
-          >
-            {planTitle}
-          </Text>
-          {request?.modelName ? (
-            <Text className="text-center text-sm text-muted-foreground">
-              {t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })}
-            </Text>
-          ) : isSubscribed ? (
-            <View className="flex-row items-center justify-center gap-1.5">
-              <View className="size-2 shrink-0 rounded-full bg-success" />
-              <Text className="shrink text-center text-sm text-muted-foreground">
-                {expiryDate
-                  ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                  : t('cloud.sheet.activeStatus')}
-              </Text>
+      <View className="gap-3.5 px-4 pb-4 pt-2">
+        {!checkout ? (
+          <View className="items-center gap-2.5 px-2 pb-1">
+            <View className="size-12 overflow-hidden rounded-xl border border-border bg-secondary">
+              <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
             </View>
-          ) : (
-            <Text className="text-center text-sm text-muted-foreground">
-              {t('cloud.sheet.upgradeSubtitle')}
-            </Text>
-          )}
-        </View>
+            <View className="w-full items-center gap-1">
+              <Text
+                accessibilityRole="header"
+                className="text-center text-2xl font-bold text-foreground"
+              >
+                {planTitle}
+              </Text>
+              {isSubscribed ? (
+                <View className="flex-row items-center justify-center gap-1.5">
+                  <View className="size-2 shrink-0 rounded-full bg-success" />
+                  <Text className="shrink text-center text-sm text-muted-foreground">
+                    {expiryDate
+                      ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                      : t('cloud.sheet.activeStatus')}
+                  </Text>
+                </View>
+              ) : subtitle ? (
+                <Text className="text-center text-sm text-muted-foreground" numberOfLines={3}>
+                  {subtitle}
+                </Text>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
 
-        {!isSubscribed && availablePaidPlans.length > 1 ? (
+        {(!checkout || checkout.showPlanTabs) && !isSubscribed && availablePaidPlans.length > 1 ? (
           <View
             accessibilityRole="tablist"
             className="flex-row gap-1 rounded-full bg-secondary p-1"
@@ -191,77 +209,126 @@ export function SubscriptionSheet({
           </View>
         ) : null}
 
-        <View className="gap-3.5 rounded-2xl border border-border bg-card p-4">
-          <View className="gap-0.5">
-            <Text className="text-lg font-bold text-foreground">
-              {t('cloud.sheet.featureHeadline')}
-            </Text>
-            <Text className="text-sm text-muted-foreground">
-              {t('cloud.sheet.featureSubheadline')}
-            </Text>
-          </View>
-          {includedModels.length > 0 ? (
-            <View className="flex-row flex-wrap gap-1.5">
-              {includedModels.slice(0, MAX_VISIBLE_MODELS).map((model) => (
-                <View className={MODEL_PILL_CLASS} key={model.id}>
-                  <ModelAvatar model={toCloudModelPreview(model)} size={16} />
-                  <Text className="shrink text-xs font-medium text-foreground" numberOfLines={1}>
-                    {model.display_name}
+        {checkout ? (
+          checkout.body
+        ) : hasOfferDetails || highlightItems.length > 0 || includedModels.length > 0 ? (
+          <View className="gap-3 rounded-2xl border border-border bg-card p-4">
+            {priceLabel ? (
+              <View className="flex-row items-center justify-between gap-3">
+                <View className="min-w-0 flex-1 flex-row flex-wrap items-center gap-1.5">
+                  <Text className="shrink text-sm font-medium text-muted-foreground">
+                    {offerLabel}
                   </Text>
+                  {inlineBadge ? (
+                    <View className="max-w-full rounded-full bg-foreground px-2 py-0.5">
+                      <Text
+                        className="text-[11px] font-semibold text-background"
+                        numberOfLines={1}
+                        testID="subscription-sheet-inline-badge"
+                      >
+                        {badge}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
-              ))}
-              {includedModels.length > MAX_VISIBLE_MODELS ? (
-                <View className={MODEL_PILL_CLASS}>
-                  <Text className="text-xs font-medium text-foreground">
-                    +
-                    {new Intl.NumberFormat(i18n.language).format(
-                      includedModels.length - MAX_VISIBLE_MODELS,
-                    )}
-                  </Text>
+                <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
+                  {priceLabel}
+                </Text>
+              </View>
+            ) : isLoading ? (
+              <View
+                accessibilityElementsHidden
+                className="flex-row items-center justify-between"
+                importantForAccessibility="no-hide-descendants"
+                testID="subscription-sheet-price-placeholder"
+              >
+                <View className="h-3.5 w-16 rounded-full bg-secondary" />
+                <View className="h-6 w-24 rounded-full bg-secondary" />
+              </View>
+            ) : null}
+            {badge && !inlineBadge ? (
+              <View className="max-w-full self-start rounded-full bg-secondary px-2 py-0.5">
+                <Text
+                  className="text-[11px] font-medium text-foreground"
+                  numberOfLines={1}
+                  testID="subscription-sheet-stacked-badge"
+                >
+                  {badge}
+                </Text>
+              </View>
+            ) : null}
+            {storeDescription ? (
+              <Text className="text-xs text-muted-foreground" numberOfLines={2}>
+                {storeDescription}
+              </Text>
+            ) : null}
+            {highlightItems.length > 0 ? (
+              <>
+                {hasOfferDetails ? <View className="h-px bg-border/60" /> : null}
+                <View className="gap-2.5">
+                  {highlightItems.map((item) => (
+                    <View className="flex-row items-start gap-2.5" key={item.key}>
+                      <View className="mt-0.5 size-4 items-center justify-center rounded-full bg-secondary">
+                        <CheckIcon className="size-3 text-foreground" />
+                      </View>
+                      <Text className="flex-1 text-sm text-foreground">{item.text}</Text>
+                    </View>
+                  ))}
                 </View>
-              ) : null}
-            </View>
-          ) : null}
-          <View className="h-px bg-border" />
-          <View className="gap-2">
-            <Text className="text-xs font-medium text-muted-foreground">
-              {t('cloud.sheet.coreBenefits')}
-            </Text>
-            <SubscriptionBenefit>{t('cloud.sheet.benefitDualPool')}</SubscriptionBenefit>
-            <SubscriptionBenefit>{t('cloud.sheet.benefitCrossDevice')}</SubscriptionBenefit>
-            <SubscriptionBenefit>{t('cloud.sheet.benefitManageAnytime')}</SubscriptionBenefit>
+              </>
+            ) : null}
+            {includedModels.length > 0 ? (
+              <>
+                {hasOfferDetails || highlightItems.length > 0 ? (
+                  <View className="h-px bg-border/60" />
+                ) : null}
+                <Text className="text-xs font-medium text-muted-foreground">
+                  {t('cloud.usage.includedModels')}
+                </Text>
+                <View className="flex-row flex-wrap gap-1.5">
+                  {includedModels.slice(0, MAX_VISIBLE_MODELS).map((model) => (
+                    <View className={MODEL_PILL_CLASS} key={model.id}>
+                      <ModelAvatar model={toCloudModelPreview(model)} size={16} />
+                      <Text
+                        className="shrink text-xs font-medium text-foreground"
+                        numberOfLines={1}
+                      >
+                        {model.display_name}
+                      </Text>
+                    </View>
+                  ))}
+                  {includedModels.length > MAX_VISIBLE_MODELS ? (
+                    <View className={MODEL_PILL_CLASS}>
+                      <Text className="text-xs font-medium text-foreground">
+                        +
+                        {new Intl.NumberFormat(language).format(
+                          includedModels.length - MAX_VISIBLE_MODELS,
+                        )}
+                      </Text>
+                    </View>
+                  ) : null}
+                </View>
+              </>
+            ) : null}
           </View>
-        </View>
-      </ScrollView>
+        ) : null}
+      </View>
     </BottomSheet>
-  );
-}
-
-function SubscriptionBenefit({ children }: { children: string }) {
-  return (
-    <View className="flex-row items-start gap-2.5">
-      <CheckIcon className="mt-0.5 size-4 shrink-0 text-foreground" />
-      <Text className="flex-1 text-sm text-foreground">{children}</Text>
-    </View>
   );
 }
 
 function SubscriptionSheetFooter({
   account,
   actionProps,
-  activePlan,
-  expiryDate,
   isSubscribed,
   onSignIn,
   planTitle,
-  selectedPlan,
+  plan,
 }: Pick<SubscriptionSheetProps, 'account' | 'onSignIn'> & {
   actionProps?: SubscriptionSheetActionProps;
-  activePlan?: CloudPlanSummary;
-  expiryDate?: string;
   isSubscribed: boolean;
   planTitle: string;
-  selectedPlan?: CloudPlanSummary;
+  plan?: CloudPlanSummary;
 }) {
   const { t, i18n } = useTranslation();
   if (!account.isSignedIn) {
@@ -285,70 +352,34 @@ function SubscriptionSheetFooter({
     );
   }
 
-  if (actionProps?.checkoutPanel !== undefined) return actionProps.checkoutPanel;
-
-  const plan = isSubscribed ? activePlan : selectedPlan;
-  const price = plan?.subscription_price
-    ? formatSubscriptionPrice(plan.subscription_price, i18n.language, t)
-    : undefined;
-  const priceLabel = actionProps?.priceOverrideLabel ?? price?.combinedLabel;
   const showPrimary =
-    !isSubscribed || !actionProps?.isPrimaryDisabled || actionProps.onPrimaryAction;
+    !isSubscribed || !actionProps?.isPrimaryDisabled || Boolean(actionProps?.onPrimaryAction);
   const isPrimaryDisabled =
     actionProps?.isPrimaryDisabled ||
     actionProps?.isRestoreBusy ||
-    (!isSubscribed && !selectedPlan && !actionProps?.onPrimaryAction);
-  const isSecondaryDisabled =
-    actionProps?.isSecondaryDisabled ||
-    actionProps?.isPrimaryBusy ||
-    actionProps?.isRestoreBusy ||
-    !plan;
+    (!isSubscribed && !plan && !actionProps?.onPrimaryAction);
   const primaryLabel =
     actionProps?.primaryCtaLabel ??
     (isSubscribed
       ? t('cloud.sheet.manageSubscription')
       : t('cloud.sheet.upgradeToPlan', { plan: planTitle }));
   const footnote =
-    actionProps?.legalFootnote ??
-    (isSubscribed ? t('cloud.sheet.manageFootnote') : t('cloud.sheet.legalFootnote'));
+    actionProps?.legalFootnote ?? (isSubscribed ? t('cloud.sheet.manageFootnote') : undefined);
+  const actionsBusy = actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy;
+  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
+  const showAppleTerms = !isSubscribed && actionProps?.storeChannel === 'app_store';
+  const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
+  const onWebCheckout = !isSubscribed ? actionProps?.onWebCheckout : undefined;
 
   return (
     <View className="gap-2.5">
-      {isSubscribed ? (
-        <View className="flex-row items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
-          <Text className="shrink text-sm text-muted-foreground">
-            {actionProps?.channelSummaryLabel ?? t('cloud.sheet.currentPlan')}
-          </Text>
-          <View className="shrink items-end">
-            <Text className="text-right font-medium text-foreground tabular-nums">
-              {priceLabel ?? activePlan?.display_name ?? CLOUD_PROVIDER_NAME}
-            </Text>
-            {expiryDate ? (
-              <Text className="text-right text-xs text-muted-foreground tabular-nums">
-                {t('cloud.sheet.expiresOn', { date: expiryDate })}
-              </Text>
-            ) : null}
-          </View>
-        </View>
-      ) : (
-        <View className="flex-row items-center justify-between gap-3 rounded-2xl border-2 border-foreground bg-card px-4 py-3">
-          <Text className="min-w-0 flex-1 font-medium text-foreground">
-            {price?.intervalLabel ?? (priceLabel ? planTitle : t('cloud.sheet.pricingUnavailable'))}
-          </Text>
-          {priceLabel ? (
-            <Text className="shrink text-right text-lg font-bold text-foreground tabular-nums">
-              {priceLabel}
-            </Text>
-          ) : null}
-        </View>
-      )}
       {showPrimary ? (
         <Button
           disabled={isPrimaryDisabled}
           icon={
             actionProps?.showExternalIcon && !isPrimaryDisabled ? <ExternalLinkIcon /> : undefined
           }
-          loading={actionProps?.isPrimaryBusy}
+          loading={actionProps?.isBillingLoading || actionProps?.isPrimaryBusy}
           onPress={() => {
             if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
           }}
@@ -360,28 +391,90 @@ function SubscriptionSheetFooter({
           {primaryLabel}
         </Button>
       ) : null}
-      {actionProps?.secondaryCtaLabel && actionProps.onSecondaryAction ? (
-        <Button
-          disabled={isSecondaryDisabled}
-          loading={actionProps.isSecondaryBusy}
-          onPress={() => {
-            if (!isSecondaryDisabled) actionProps.onSecondaryAction?.(plan);
-          }}
-          shape="pill"
-          testID="subscription-sheet-secondary-cta"
-          variant="outline"
-        >
-          {actionProps.secondaryCtaLabel}
-        </Button>
-      ) : null}
-      {showPrimary || actionProps?.unavailableNotice ? (
+      {actionProps?.unavailableNotice ? (
         <Text
           accessibilityLiveRegion="polite"
           className="text-center text-xs text-muted-foreground"
         >
-          {actionProps?.unavailableNotice ?? footnote}
+          {actionProps.unavailableNotice}
         </Text>
       ) : null}
+      {footnote && !isSubscribed ? (
+        <Text className="text-center text-xs text-muted-foreground">{footnote}</Text>
+      ) : null}
+      <View className="flex-row flex-wrap items-center justify-center gap-x-2 gap-y-1">
+        {footnote && isSubscribed ? (
+          <Text className="shrink text-center text-xs text-muted-foreground">
+            {footnote}
+            {' · '}
+            <Text
+              accessibilityRole="link"
+              className="underline"
+              onPress={() => void openExternalUrl(privacyUrl)}
+            >
+              {t('cloud.sheet.privacyPolicy')}
+            </Text>
+          </Text>
+        ) : (
+          <>
+            {onWebCheckout ? (
+              <>
+                <Pressable
+                  accessibilityRole="link"
+                  className="flex-row items-center gap-1 active:opacity-60"
+                  disabled={actionsBusy}
+                  hitSlop={6}
+                  onPress={onWebCheckout}
+                  testID="subscription-sheet-secondary-cta"
+                >
+                  <Text className="text-xs text-muted-foreground">
+                    {t('cloud.billing.subscribeWeb')}
+                  </Text>
+                  <ExternalLinkIcon className="size-3 text-muted-foreground" />
+                </Pressable>
+                <Text className="text-xs text-muted-foreground">·</Text>
+              </>
+            ) : null}
+            {onRestore ? (
+              <>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ busy: actionProps?.isRestoreBusy, disabled: actionsBusy }}
+                  className="active:opacity-60"
+                  disabled={actionsBusy}
+                  hitSlop={6}
+                  onPress={onRestore}
+                  testID="subscription-sheet-restore"
+                >
+                  <Text className="text-xs text-muted-foreground">
+                    {t('cloud.sheet.restorePurchases')}
+                  </Text>
+                </Pressable>
+                <Text className="text-xs text-muted-foreground">·</Text>
+              </>
+            ) : null}
+            <Text
+              accessibilityRole="link"
+              className="text-xs text-muted-foreground underline"
+              onPress={() => void openExternalUrl(privacyUrl)}
+            >
+              {t('cloud.sheet.privacyPolicy')}
+            </Text>
+            {showAppleTerms ? (
+              <>
+                <Text className="text-xs text-muted-foreground">·</Text>
+                <Text
+                  accessibilityRole="link"
+                  className="text-xs text-muted-foreground underline"
+                  onPress={() => void openExternalUrl(APPLE_TERMS_URL)}
+                >
+                  {t('cloud.sheet.termsOfUse')}
+                </Text>
+              </>
+            ) : null}
+          </>
+        )}
+      </View>
     </View>
   );
 }

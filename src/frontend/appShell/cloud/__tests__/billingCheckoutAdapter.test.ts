@@ -446,3 +446,42 @@ test('does not lock subsequent store purchase attempts after a native pending re
   await expect(buy()).resolves.toEqual({ status: 'purchased_active' });
   expect(native.purchase).toHaveBeenCalledTimes(2);
 });
+
+test('uses native App Store management sheet when available and falls back to manageUrl on failure', async () => {
+  const showManageSubscriptions = jest.fn(async () => {});
+  const cloud = {
+    getState: jest.fn(() => freeState),
+    refresh: jest.fn(async () => {}),
+    refreshProvider: jest.fn(async () => {}),
+    refreshBillingMethods: jest.fn(async () => {}),
+    createWebCheckout: jest.fn(),
+    associateStoreAccount: jest.fn(),
+    verifyStorePurchase: jest.fn(),
+  };
+  const native = {
+    ...storeMocks('app_store').native,
+    showManageSubscriptions,
+  };
+  const markReturnPending = jest.fn();
+  const clearReturnPending = jest.fn();
+  const adapter = createCloudBillingCheckoutAdapter({
+    cloud,
+    nativeBilling: native,
+    markReturnPending,
+    clearReturnPending,
+  });
+
+  await expect(
+    adapter.openManageSubscription({ manageUrl: storeUrl, storeChannel: 'app_store' }),
+  ).resolves.toEqual({ status: 'opened_external' });
+  expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
+  expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
+  expect(systemBrowser).not.toHaveBeenCalled();
+
+  showManageSubscriptions.mockRejectedValueOnce(new Error('Unavailable'));
+  await expect(
+    adapter.openManageSubscription({ manageUrl: storeUrl, storeChannel: 'app_store' }),
+  ).resolves.toEqual({ status: 'opened_external' });
+  expect(clearReturnPending).toHaveBeenCalledTimes(1);
+  expect(systemBrowser).toHaveBeenCalledWith(storeUrl);
+});

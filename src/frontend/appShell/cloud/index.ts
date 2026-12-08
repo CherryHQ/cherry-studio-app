@@ -46,6 +46,7 @@ export {
   formatQuotaResetLabel,
   formatQuotaWindow,
   formatQuotaWindowShort,
+  formatStoreBillingPeriod,
   formatSubscriptionPrice,
   getQuotaRemainingRatio,
 } from './cloudQuotaFormatting';

@@ -39,12 +39,49 @@ export const CloudQuotaPoolSchema = z
     (pool) => pool.measurement_kind !== 'money' || pool.currency !== undefined,
     'Money pools require a currency',
   );
-const PlanSchema = z.object({
+function planDisplayText(maxLength: number) {
+  return z
+    .string()
+    .refine((value) => !/\p{Cc}/u.test(value))
+    .trim()
+    .refine((value) => value.length > 0 && [...value].length <= maxLength)
+    .optional()
+    .catch(undefined);
+}
+
+const PlanDisplayTextSchema = z.object({
+  subtitle: planDisplayText(160),
+  badge: planDisplayText(32),
+  highlights: z
+    .array(planDisplayText(120))
+    .transform((items) => {
+      const valid = items.filter((item) => item !== undefined).slice(0, 6);
+      return valid.length === 0 ? undefined : valid;
+    })
+    .optional()
+    .catch(undefined),
+});
+
+const PlanDisplaySchema = PlanDisplayTextSchema.extend({
+  sort_order: z.number().int().min(0).max(9999).optional().catch(undefined),
+  localizations: z
+    .object({
+      en: PlanDisplayTextSchema.optional().catch(undefined),
+      'zh-CN': PlanDisplayTextSchema.optional().catch(undefined),
+    })
+    .optional()
+    .catch(undefined),
+});
+
+export type CloudPlanDisplay = z.infer<typeof PlanDisplaySchema>;
+
+export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
   models: z.array(z.object({ id: z.string().min(1) })).optional(),
+  display: PlanDisplaySchema.optional().catch(undefined),
   subscription_price: z
     .object({
       product_name: z.string(),

@@ -79,8 +79,8 @@ test.each(['production-apk', 'production-domestic-stores'] as const)(
   },
 );
 
-test('prioritizes Alipay Web over Alipay App when both are eligible and implemented', () => {
-  const billingState = ready({ payment_methods: [stripe, alipayApp, alipayWeb] });
+test('prioritizes Alipay App over Alipay Web when both are eligible and implemented', () => {
+  const billingState = ready({ payment_methods: [stripe, alipayWeb, alipayApp] });
   expect(
     resolveCloudBillingResolution({
       ...apk,
@@ -88,8 +88,9 @@ test('prioritizes Alipay Web over Alipay App when both are eligible and implemen
       implementedMethods: ['stripe_web', 'alipay_app', 'alipay_web'],
     }),
   ).toMatchObject({
-    primaryMethod: 'alipay_web',
-    secondaryMethods: ['stripe_web', 'alipay_app'],
+    primaryMethod: 'alipay_app',
+    primarySurface: 'native',
+    secondaryMethods: ['stripe_web', 'alipay_web'],
   });
   expect(
     resolveCloudBillingResolution({

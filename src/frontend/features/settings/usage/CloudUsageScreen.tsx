@@ -1,12 +1,13 @@
-import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
+import ExternalLinkIcon from '@cherrystudio/app-icons/icons/external-link';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { ContentState, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
+import { getAppLogo } from '@/frontend/appShell/branding';
 import {
   formatQuotaPercent,
   formatQuotaResetLabel,
@@ -19,6 +20,7 @@ import {
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
+import { resolveCloudDistributionChannel } from '@/shared/contracts/cloudDistributionChannel';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
@@ -27,7 +29,7 @@ import { ProviderModelRow } from '../provider/models/components/ProviderModelRow
 const USAGE_PATH = '/settings/usage';
 
 export function CloudUsageScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
@@ -57,12 +59,24 @@ export function CloudUsageScreen() {
   const displayModels = summary.includedModels.length > 0 ? summary.includedModels : state.models;
   const targetPlanName = summary.featuredAvailablePlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const requiresSignIn = state.accountIssue === 'reauth_required';
+  const distribution = resolveCloudDistributionChannel({
+    platform: Platform.OS,
+    updateChannel: state.distributionChannel,
+  });
+  const opensWebManagement =
+    distribution === 'production-apk' || distribution === 'production-domestic-stores';
+  const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
+  const expiryDate = Number.isFinite(expiry)
+    ? new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
+        dateStyle: 'medium',
+      }).format(expiry)
+    : undefined;
 
   return (
     <SettingsScrollPage
       contentClassName="gap-6"
       headerProps={{
-        title: t('cloud.usage.title'),
+        title: t('cloud.subscription'),
         rightActions: [
           {
             accessibilityLabel: t('settings.provider.models.syncTitle'),
@@ -110,6 +124,44 @@ export function CloudUsageScreen() {
       ) : (
         <>
           <Section>
+            {summary.isSubscribed ? (
+              <View className="flex-row flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <View className="size-10 shrink-0 overflow-hidden rounded-xl border border-border bg-secondary">
+                    <Image
+                      accessibilityIgnoresInvertColors
+                      className="size-full"
+                      source={getAppLogo()}
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    {summary.activePlan ? (
+                      <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
+                        {summary.activePlan.display_name}
+                      </Text>
+                    ) : null}
+                    <View className="flex-row items-center gap-1.5">
+                      <View className="size-2 shrink-0 rounded-full bg-success" />
+                      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+                        {expiryDate
+                          ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                          : t('cloud.sheet.activeStatus')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <Button
+                  icon={opensWebManagement ? <ExternalLinkIcon /> : undefined}
+                  onPress={() => openSubscriptionSheet({ source: 'usage' })}
+                  shape="pill"
+                  size="sm"
+                  testID="cloud-usage-manage-subscription"
+                  variant="tonal"
+                >
+                  {t('cloud.sheet.manageSubscription')}
+                </Button>
+              </View>
+            ) : null}
             {summary.activeQuotaWindows.map((entry) => (
               <CloudQuotaBlock
                 entry={entry}
@@ -119,15 +171,13 @@ export function CloudUsageScreen() {
             {summary.activeQuotaWindows.length === 0 ? (
               <Section.Item label={t('cloud.usage.noActiveQuota')} showChevron={false} />
             ) : null}
-            <Section.Item
-              label={
-                summary.isSubscribed
-                  ? t('cloud.sheet.manageSubscription')
-                  : t('cloud.usage.upgradeToPlan', { plan: targetPlanName })
-              }
-              onPress={() => openSubscriptionSheet({ source: 'usage' })}
-              testID="cloud-usage-manage-subscription"
-            />
+            {!summary.isSubscribed ? (
+              <Section.Item
+                label={t('cloud.usage.upgradeToPlan', { plan: targetPlanName })}
+                onPress={() => openSubscriptionSheet({ source: 'usage' })}
+                testID="cloud-usage-manage-subscription"
+              />
+            ) : null}
           </Section>
 
           <Section
@@ -170,16 +220,6 @@ export function CloudUsageScreen() {
           </Section>
         </>
       )}
-
-      <Section>
-        <Section.Item
-          description={t('cloud.usage.allProvidersDescription')}
-          label={t('aiUsage.title')}
-          leading={<ActivityIcon className="size-4 text-foreground" />}
-          onPress={() => router.push('/home/ai-usage')}
-          testID="cloud-usage-local-stats"
-        />
-      </Section>
     </SettingsScrollPage>
   );
 }

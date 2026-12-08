@@ -3,7 +3,6 @@ import BellIcon from '@cherrystudio/app-icons/icons/bell';
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
 import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
-import GaugeIcon from '@cherrystudio/app-icons/icons/gauge';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
@@ -76,6 +75,21 @@ export default function SettingsScreen() {
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
   }, [router]);
+  const subscriptionTrailing = useMemo(() => {
+    if (!summary.isSubscribed) return t('cloud.upgrade');
+    const planLabel = summary.activePlan?.display_name?.trim() || t('cloud.subscribed');
+    if (!summary.primaryQuotaWindow) return planLabel;
+    const remaining = t('cloud.remainingPercent', {
+      percent: formatQuotaPercent(summary.primaryQuotaWindow.ratio, i18n.language),
+    });
+    return `${planLabel} · ${remaining}`;
+  }, [
+    i18n.language,
+    summary.activePlan?.display_name,
+    summary.isSubscribed,
+    summary.primaryQuotaWindow,
+    t,
+  ]);
   const contentContainerStyle = useMemo(
     () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
     [insets.bottom, speechInset],
@@ -127,41 +141,20 @@ export default function SettingsScreen() {
                 ) : undefined
               }
             />
-            {!account.isEnterprise && account.isSignedIn ? (
-              <Section.Item
-                label={t('cloud.usage.title')}
-                leading={<GaugeIcon className="size-4 text-foreground" />}
-                onPress={() => router.push('/settings/usage')}
-                showChevron
-                testID="settings-cloud-usage"
-                trailing={
-                  summary.primaryQuotaWindow ? (
-                    <Text className="text-sm text-muted-foreground tabular-nums">
-                      {t('cloud.remainingPercent', {
-                        percent: formatQuotaPercent(
-                          summary.primaryQuotaWindow.ratio,
-                          i18n.language,
-                        ),
-                      })}
-                    </Text>
-                  ) : undefined
-                }
-              />
-            ) : null}
             {!account.isEnterprise ? (
               <Section.Item
-                label={
-                  summary.activePlan?.display_name?.trim() ||
-                  summary.featuredAvailablePlan?.display_name?.trim() ||
-                  t('cloud.title')
-                }
+                label={t('cloud.subscription')}
                 leading={<SparklesIcon className="size-4 text-foreground" />}
-                onPress={() => openSubscriptionSheet({ source: 'settings' })}
+                onPress={() =>
+                  account.isSignedIn && summary.isSubscribed
+                    ? router.push('/settings/usage')
+                    : openSubscriptionSheet({ source: 'settings' })
+                }
                 showChevron
                 testID="settings-cloud-subscription"
                 trailing={
-                  <Text className="text-sm text-muted-foreground">
-                    {summary.isSubscribed ? t('cloud.subscribed') : t('cloud.upgrade')}
+                  <Text className="text-sm text-muted-foreground tabular-nums">
+                    {subscriptionTrailing}
                   </Text>
                 }
               />
