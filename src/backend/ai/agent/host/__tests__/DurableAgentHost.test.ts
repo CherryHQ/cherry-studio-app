@@ -1733,6 +1733,43 @@ describe('durable tool diagnostics', () => {
     }
   });
 
+  test.each(['completed', 'cancelled', 'failed', 'interrupted'] as const)(
+    'quiesce captures the current checkpoint on a %s turn that entered context',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      await f.host.initialize();
+      const checkpoint = { version: 1 as const, anchorTurnId: turn.identity.turnId, payload: {} };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockResolvedValue({ contextCheckpoint: checkpoint });
+      try {
+        await f.host.quiesce();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('quiesce skips a withdrawn turn that never entered context', async () => {
+    const f = fixture();
+    const turn = await f.reserve('cancelled');
+    turn.inputBoundary = null;
+    await f.host.initialize();
+    const exportTurn = jest.spyOn(f.conversations, 'exportTurn');
+    try {
+      await f.host.quiesce();
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).resolves.toBeNull();
+    } finally {
+      await f.host.close();
+    }
+  });
+
   test('editing a completed answer invalidates an uneditable copy and publishes only committed text', async () => {
     const f = fixture();
     const turn = await f.reserve();
@@ -6924,8 +6961,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture();
     const original = await state.reserve('completed');
     await state.host.initialize();
+    const checkpoint = { version: 1 as const, anchorTurnId: original.identity.turnId, payload: {} };
+    const discard = jest.mocked(state.conversations.discardConversation);
+    const discardCopy = discard.getMockImplementation()!;
     try {
       for (let index = 0; index < LANES_PER_SESSION + 1; index++) {
+        if (index === LANES_PER_SESSION - 1) {
+          jest
+            .spyOn(state.conversations, 'exportTurn')
+            .mockImplementation(async (lane, requestId, options) => ({
+              contextCheckpoint:
+                lane.slot === 0 &&
+                requestId === original.identity.requestId &&
+                options?.currentContext
+                  ? checkpoint
+                  : null,
+            }));
+          discard.mockImplementationOnce(async (lane) => {
+            await expect(
+              state.store.getLatestContextCheckpoint(
+                state.sessionId,
+                undefined,
+                original.assistantMessageId,
+              ),
+            ).resolves.toEqual({ assistantMessageId: original.assistantMessageId, checkpoint });
+            await discardCopy(lane);
+          });
+        }
         await state.host.retryMessage({
           sessionId: state.sessionId,
           messageId: original.assistantMessageId,
@@ -6945,6 +7007,39 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (state.conversations.discardConversation as jest.Mock).mock.calls.map(([lane]) => lane),
       ).toEqual([runtimeLane(state.sessionId, 0), runtimeLane(state.sessionId, 1)]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('syncing an obsolete working copy retires it without saving its checkpoint', async () => {
+    const state = fixture();
+    const turn = await state.reserve();
+    const { sessionId } = state;
+    const { assistantMessageId } = turn;
+    await state.host.initialize();
+    try {
+      await state.store.editMessage({
+        sessionId,
+        messageId: assistantMessageId,
+        expectedRevision: 0,
+        parts: [{ id: 'answer', expectedText: 'Answer', text: 'Corrected' }],
+        contextCheckpoints: [],
+      });
+      const exportTurn = jest.spyOn(state.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: { version: 1, anchorTurnId: turn.identity.turnId, payload: {} },
+      });
+      await state.host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow up' }],
+      });
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(
+        state.store.getLatestContextCheckpoint(sessionId, undefined, assistantMessageId),
+      ).resolves.toBeNull();
     } finally {
       await state.host.close();
     }

@@ -78,6 +78,7 @@ import {
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  canAnchorCurrentContextCheckpoint,
   isStorageOutOfMemoryError,
   laneKey,
   raceAbort,
@@ -1828,9 +1829,20 @@ export class DurableAgentHost implements AgentProtocol {
   ) {
     // A new copy may take over the slot of a least recently used one. Retiring a copy drains
     // its usage, so it stays serial.
-    for (const target of targets)
-      if (target.mode !== 'native' && (await this.conversations.hasConversation(target.lane)))
-        await this.detachLane(target.lane);
+    for (const target of targets) {
+      const { lane } = target;
+      if (target.mode === 'native' || !(await this.conversations.hasConversation(lane))) continue;
+      if ((await this.isCurrentConversation(lane)) && !this.live.get(laneKey(lane))?.active) {
+        const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
+        if (latest && canAnchorCurrentContextCheckpoint(latest))
+          await this.captureCheckpoint(lane, latest).catch((error: unknown) =>
+            logger.warn('Could not save the Agent checkpoint before eviction', error as Error, {
+              sessionId,
+            }),
+          );
+      }
+      await this.detachLane(lane);
+    }
     const rebuilds = targets.filter((target) => target.mode === 'rebuild');
     const source =
       rebuilds.length > 1
@@ -1968,7 +1980,7 @@ export class DurableAgentHost implements AgentProtocol {
           return 'unavailable' as const;
         const outcome = await this.conversations.compactContext(lane, signal);
         if (outcome === 'busy') fail('SESSION_BUSY', 'The conversation is already compacting.');
-        if (outcome === 'compacted' && latest.status === 'completed') {
+        if (outcome === 'compacted' && canAnchorCurrentContextCheckpoint(latest)) {
           await this.captureCheckpoint(lane, latest).catch((error: unknown) => {
             logger.warn('Could not save the compacted Agent checkpoint', error as Error, {
               sessionId,
@@ -3254,7 +3266,7 @@ export class DurableAgentHost implements AgentProtocol {
     for (const { lane } of await this.conversations.sessions()) {
       if (!(await this.isCurrentConversation(lane))) continue;
       const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
-      if (latest?.status !== 'completed') continue;
+      if (!latest || !canAnchorCurrentContextCheckpoint(latest)) continue;
       await this.captureCheckpoint(lane, latest);
     }
   }
