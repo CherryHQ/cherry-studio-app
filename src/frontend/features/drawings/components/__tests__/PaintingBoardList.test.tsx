@@ -92,8 +92,6 @@ jest.mock('@/frontend/appShell/layout', () => ({
 }));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellLayout: () => ({ restingDockClearance: 64, restingDockHeight: 64 }),
-  useOptionalNavigationShellVisibility: () => ({ isDockVisible: true }),
-  usesNativeCompactTabBar: () => true,
 }));
 jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration: () => null }));
 jest.mock('@/frontend/components/Selection', () => ({

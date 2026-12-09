@@ -1,4 +1,3 @@
-import { ContextMenu } from '@cherrystudio/ui/components';
 import { ScrollView } from 'react-native';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -7,7 +6,6 @@ import type { NavigationShellLayoutState } from '@/frontend/appShell/navigationS
 import { MoreScreen } from '../MoreScreen';
 
 const mockPush = jest.fn();
-const mockPinTabToDock = jest.fn();
 const mockUsePinDragGesture = jest.fn();
 let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockShellMode: NavigationShellLayoutState['shellMode'];
@@ -29,7 +27,6 @@ jest.mock('react-native', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    ContextMenu: 'ContextMenu',
     ScrollInteractionBoundary: ({
       children,
     }: {
@@ -62,9 +59,6 @@ jest.mock('@/frontend/appShell/layout', () => ({
 }));
 jest.mock('@/frontend/appShell/navigationShell', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
-  useNavigationShellActions: () => ({
-    pinTabToDock: mockPinTabToDock,
-  }),
   useNavigationShellLayout: () => ({ pinnedTabs: mockPinnedTabs, shellMode: mockShellMode }),
   useNavigationShellInteraction: () => ({ dragState: null }),
   usePinDragGesture: (...args: unknown[]) => mockUsePinDragGesture(...args),
@@ -94,52 +88,38 @@ describe('MoreScreen tab customization', () => {
     renderer = undefined;
   });
 
-  test('keeps unpinned cards clean on iOS compact mode with native ContextMenu pin and automatic inset', () => {
+  test('renders draggable unpinned cards on iOS compact mode with dock clearance padding', () => {
     const screen = render();
     const [card] = screen.findAllByProps({ testID: 'more-module-card-plugins' });
-    expect(mockUsePinDragGesture).not.toHaveBeenCalled();
-    expect(screen.findAllByType('GestureDetector' as never)).toHaveLength(0);
-
-    const menus = screen.findAllByType(ContextMenu);
-    const pluginsMenu = menus.find(
-      (menu) => menu.findAllByProps({ testID: 'more-module-card-plugins' }).length > 0,
-    );
-    expect(pluginsMenu?.props.items).toEqual([
-      expect.objectContaining({ id: 'pin', label: 'navigation.pinToDock' }),
-    ]);
+    expect(mockUsePinDragGesture).toHaveBeenCalledWith('plugins', 'more', expect.any(Object));
+    expect(screen.findAllByType('GestureDetector' as never).length).toBeGreaterThan(0);
 
     act(() => {
       card.props.onPress();
-      pluginsMenu!.props.items[0].onPress();
     });
     expect(mockPush).toHaveBeenCalledWith('/plugins');
-    expect(mockPinTabToDock).toHaveBeenCalledWith('plugins');
     expect(screen.findAllByType('ScrollInteractionBoundary' as never)).toHaveLength(1);
     expect(screen.findByType(ScrollView).props).toMatchObject({
       contentInsetAdjustmentBehavior: 'automatic',
-      contentContainerStyle: { paddingBottom: 24 },
+      contentContainerStyle: { paddingBottom: 126 },
       onScrollBeginDrag: expect.any(Function),
       scrollEnabled: true,
     });
     expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
-      'navigation.moreHintNative',
+      'navigation.moreHint',
     );
   });
 
-  test('hides the Pin to Dock context menu action and shows the full hint when the iOS bottom bar is full', () => {
+  test('shows the full hint when the bottom bar is full', () => {
     mockPinnedTabs = ['agents', 'plugins', 'files'];
     const screen = render();
     expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(
       'navigation.moreHintFull',
     );
-    const menus = screen.findAllByType(ContextMenu);
-    expect(menus.length).toBeGreaterThan(0);
-    for (const menu of menus) {
-      expect(menu.props.items).toEqual([]);
-    }
   });
 
   test.each([
+    ['ios', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
     ['android', 'compact-dock', ['agents'], 'navigation.moreHint', 126],
     ['ios', 'vertical-rail', ['agents', 'plugins', 'files'], 'navigation.moreHintFull', 58],
   ] as const)(
@@ -158,7 +138,6 @@ describe('MoreScreen tab customization', () => {
         expect((directChild.type as { name?: string }).name).toBe('Pressable');
         expect(directChild.props.testID).toMatch(/^more-module-card-/);
       }
-      expect(screen.findAllByType(ContextMenu)).toHaveLength(0);
       expect(screen.findAllByProps({ testID: 'more-pin-hint' })[0].props.children).toBe(hint);
       expect(screen.findByType(ScrollView).props.contentContainerStyle.paddingBottom).toBe(
         paddingBottom,

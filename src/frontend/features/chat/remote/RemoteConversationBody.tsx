@@ -46,7 +46,6 @@ import { useBackendModule } from '@/frontend/data';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
-import { ChatTabBarMinimizeGuard } from '../components/ChatTabBarMinimizeGuard';
 import {
   ChatComposerClearance,
   ChatWorkspace,
@@ -376,16 +375,6 @@ export function RemoteConversationBody({
           initialDraft={() => readRemoteDraft(draftKey)}
           isFocused={isFocused}
         >
-          {!isSheet ? (
-            <ChatTabBarMinimizeGuard
-              locked={
-                !hasComposer ||
-                messages.length === 0 ||
-                availability.state !== 'enabled' ||
-                Boolean(existing ? snapshot.undelivered : draft.state?.undelivered)
-              }
-            />
-          ) : null}
           <ComposerDropArea enabled={hasComposer && supportsAttachments}>
             <FullScreenLayerHost>
               {/* Native background taps yield to scrolling and excluded message content. */}

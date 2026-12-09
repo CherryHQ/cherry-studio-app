@@ -13,16 +13,12 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
-import {
-  useOptionalNavigationShellLayout,
-  useOptionalNavigationShellVisibility,
-  usesNativeCompactTabBar,
-} from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import {
   areAllSelected,
@@ -91,18 +87,9 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const layout = useOptionalNavigationShellLayout();
-  const isDockVisible = useOptionalNavigationShellVisibility()?.isDockVisible;
   const dockClearance = layout?.restingDockClearance ?? 0;
   const effectiveBottomInset = Math.max(bottomInset, dockClearance);
-  const usesAutomaticBottomInset =
-    usesNativeCompactTabBar(Platform.OS) && layout?.shellMode === 'compact-dock';
-  // The list already receives the safe area and visible tab bar height from UIKit.
-  const nativeTabBarHeight = isDockVisible ? (layout?.restingDockHeight ?? 0) : 0;
-  const paddingBottom = isEditing
-    ? selectionFooterHeight + 16
-    : usesAutomaticBottomInset
-      ? Math.max(16, effectiveBottomInset - bottom - nativeTabBarHeight + 16)
-      : effectiveBottomInset + 16;
+  const paddingBottom = isEditing ? selectionFooterHeight + 16 : effectiveBottomInset + 16;
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
   const galleryWidth = Math.min(width, 880);

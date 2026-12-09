@@ -18,7 +18,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFoldRegionLayout, useWindowClass } from '@/frontend/appShell/layout';
 import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import { usePreference } from '@/frontend/data/hooks/usePreference';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
 import {
@@ -40,13 +39,11 @@ import {
 import { sameDragMetrics } from './dragMetrics';
 import {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
-  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
-  usesNativeCompactTabBar,
 } from './shellMode';
 import {
-  DEFAULT_TAB_BAR_INLINE_METRICS,
   type DockRect,
   type MainNavigatorHandler,
   type MiddleColumnSource,
@@ -64,12 +61,9 @@ import {
   type NavigationShellLayoutState,
   NavigationShellLocalBackContext,
   type NavigationShellState,
-  NavigationShellTabBarInlineContext,
-  NavigationShellTabBarMinimizeContext,
   NavigationShellVisibilityContext,
   type NavigationShellVisibilityState,
   type NavPinPopoverState,
-  type TabBarInlineMetrics,
 } from './state';
 
 export function NavigationShellProvider({ children }: PropsWithChildren) {
@@ -106,16 +100,12 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   );
 
   const [hideDockCount, setHideDockCount] = useState(0);
-  const [lockTabBarMinimizeCount, setLockTabBarMinimizeCount] = useState(0);
   const [hasLocalEdgeBack, setHasLocalEdgeBack] = useState(false);
   const localBackHandlersRef = useRef<{ id: number; handler: () => void }[]>([]);
   const nextLocalBackIdRef = useRef(0);
-  const tabBarInlineMetrics = useSharedValue<TabBarInlineMetrics>(DEFAULT_TAB_BAR_INLINE_METRICS);
   const platform = Platform?.OS ?? 'ios';
   const [restingDockHeight, setRestingDockHeight] = useState(
-    usesNativeCompactTabBar(platform)
-      ? DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT
-      : DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+    platform === 'ios' ? DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT : DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
   );
   const [columnWidths, setColumnWidths] = useState<{ files: number; sidebar: number }>({
     files: 0,
@@ -172,17 +162,11 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
   const isOnboardingBlocking = useFirstUseAdmission() !== 'admitted';
   const isDockVisible =
     !isOnboardingBlocking && shellMode === 'compact-dock' && isAtRoot && hideDockCount === 0;
-  const isTabBarMinimizeLocked = lockTabBarMinimizeCount > 0;
   const isVerticalRailVisible =
     !isOnboardingBlocking && shellMode === 'vertical-rail' && isAtRoot && hideDockCount === 0;
   const restingDockClearance =
     shellMode === 'compact-dock'
-      ? resolveFloatingDockClearance(
-          restingDockHeight,
-          insets.bottom,
-          platform,
-          isLiquidGlassAvailable,
-        )
+      ? resolveFloatingDockClearance(restingDockHeight, insets.bottom, platform)
       : 0;
   const dockClearance = isAtRoot && !isOnboardingBlocking ? restingDockClearance : 0;
 
@@ -213,21 +197,10 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
           ? columnWidths.sidebar
           : 0;
 
-  useEffect(() => {
-    tabBarInlineMetrics.set(DEFAULT_TAB_BAR_INLINE_METRICS);
-  }, [activeDockTab, isDockVisible, shellMode, tabBarInlineMetrics]);
-
   const registerHideDock = useCallback(() => {
     setHideDockCount((count) => count + 1);
     return () => {
       setHideDockCount((count) => Math.max(0, count - 1));
-    };
-  }, []);
-
-  const registerLockTabBarMinimize = useCallback(() => {
-    setLockTabBarMinimizeCount((count) => count + 1);
-    return () => {
-      setLockTabBarMinimizeCount((count) => Math.max(0, count - 1));
     };
   }, []);
 
@@ -249,14 +222,6 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     entry.handler();
     return true;
   }, []);
-
-  const reportTabBarInlineMetrics = useCallback(
-    (metrics: TabBarInlineMetrics) => {
-      tabBarInlineMetrics.set(metrics);
-    },
-    [tabBarInlineMetrics],
-  );
-
   const reportDockHeight = useCallback((nextHeight: number) => {
     if (nextHeight <= 0) return;
     setRestingDockHeight((prev) =>
@@ -488,12 +453,10 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       registerDockRect,
       registerHideDock,
       registerLocalBackHandler,
-      registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
       reportDockHeight,
       reportMiddleColumnWidth,
-      reportTabBarInlineMetrics,
       setFileListCollapsed,
       toggleFileListCollapsed,
       unpinTabFromDock,
@@ -509,12 +472,10 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       registerDockRect,
       registerHideDock,
       registerLocalBackHandler,
-      registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
       reportDockHeight,
       reportMiddleColumnWidth,
-      reportTabBarInlineMetrics,
       toggleFileListCollapsed,
       unpinTabFromDock,
     ],
@@ -553,13 +514,9 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
           <NavigationShellContext value={stateValue}>
             <NavigationShellDragContext value={dragController}>
               <NavigationShellInteractionContext value={interactionValue}>
-                <NavigationShellTabBarInlineContext value={tabBarInlineMetrics}>
-                  <NavigationShellTabBarMinimizeContext value={isTabBarMinimizeLocked}>
-                    <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
-                      {children}
-                    </NavigationShellLocalBackContext>
-                  </NavigationShellTabBarMinimizeContext>
-                </NavigationShellTabBarInlineContext>
+                <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
+                  {children}
+                </NavigationShellLocalBackContext>
               </NavigationShellInteractionContext>
             </NavigationShellDragContext>
           </NavigationShellContext>

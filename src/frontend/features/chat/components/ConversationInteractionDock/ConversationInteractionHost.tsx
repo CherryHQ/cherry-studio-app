@@ -18,10 +18,7 @@ import {
   type ResourceValue,
   useConversationResourceValue,
 } from '@/frontend/appShell/conversation';
-import {
-  useHideFloatingDock,
-  useLockTabBarMinimize,
-} from '@/frontend/appShell/navigationShell/state';
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
@@ -169,7 +166,6 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
-  useLockTabBarMinimize(!isSheet && (showExpandedDock || showCollapsedBanner));
 
   const expansion = useComposerExpansion();
   const composerHeightRef = useRef(0);

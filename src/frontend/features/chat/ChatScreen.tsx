@@ -46,7 +46,6 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
-import { ChatTabBarMinimizeGuard } from './components/ChatTabBarMinimizeGuard';
 import {
   AssistantMessageUsage,
   ChatComposerClearance,
@@ -97,12 +96,6 @@ function ChatRouteContent() {
   ) : (
     <ChatRouteResolver restoreState={restoreState} retry={retry} />
   );
-}
-
-/** Leaf observer bridging local message-edit mode into the shared minimize lock. */
-function LocalChatTabBarMinimizeGuard({ locked }: { locked: boolean }) {
-  const { editing } = useChatEditing();
-  return <ChatTabBarMinimizeGuard locked={locked || Boolean(editing)} />;
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
@@ -417,7 +410,6 @@ function ResolvedChatContent({
         isFocused={isFocused}
       >
         <ChatEditingProvider>
-          <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
             <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
           ) : null}

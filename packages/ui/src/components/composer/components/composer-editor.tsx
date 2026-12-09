@@ -10,7 +10,7 @@ import {
   useMemo,
   useRef,
 } from 'react';
-import { I18nManager, type LayoutChangeEvent, Pressable, View } from 'react-native';
+import { type LayoutChangeEvent, Pressable, View } from 'react-native';
 import Animated, {
   Extrapolation,
   interpolate,
@@ -31,7 +31,6 @@ import {
   composerActionSize,
   COMPOSER_MAX_TEXT_HEIGHT,
 } from '../utils/composer-layout';
-import { useComposerInlineLeadingOffset } from './composer-dock';
 import { ComposerExpansionMeasure, useComposerExpansion } from './composer-expansion';
 
 const restingInputHeight = composerActionSize;
@@ -129,13 +128,6 @@ export function ComposerEditor({
     right: editingTarget.get() ? 0 : restingActionSlotWidth * restingTrailingActionCount,
   }));
   const compactAccessoryStyle = useAnimatedStyle(() => ({ opacity: 1 - activeProgress.get() }));
-  const inlineLeadingOffset = useComposerInlineLeadingOffset();
-  const inlineSlideStyle = useAnimatedStyle(() => {
-    const offset = inlineLeadingOffset?.get() ?? 0;
-    return {
-      transform: [{ translateX: I18nManager.isRTL ? -offset : offset }],
-    };
-  }, [inlineLeadingOffset]);
   const handleFieldLayout = useCallback(
     (event: LayoutChangeEvent) => {
       const nextHeight = Math.max(
@@ -171,7 +163,7 @@ export function ComposerEditor({
             }
             onLayout={isExpanded ? undefined : handleFieldLayout}
             pointerEvents="box-none"
-            style={[fieldContentStyle, inlineSlideStyle]}
+            style={fieldContentStyle}
           >
             {field}
           </Animated.View>
@@ -182,7 +174,7 @@ export function ComposerEditor({
             className="absolute bottom-0 size-8"
             importantForAccessibility={isInputActive ? 'no-hide-descendants' : 'auto'}
             pointerEvents={isInputActive ? 'none' : 'auto'}
-            style={[{ left: restingActionSlotWidth }, compactAccessoryStyle, inlineSlideStyle]}
+            style={[{ left: restingActionSlotWidth }, compactAccessoryStyle]}
           >
             {compactAccessory}
           </Animated.View>
@@ -230,19 +222,12 @@ export function useComposerEditorInput(
   };
 }
 
-/** Slides the leading toolbar slot with the inline dock inset purely on the GPU. */
+/** Preserves the leading toolbar slot structure inside `Composer.Editor`. */
 export function ComposerEditorLeading({ children }: PropsWithChildren) {
-  const inlineLeadingOffset = useComposerInlineLeadingOffset();
-  const style = useAnimatedStyle(() => {
-    const offset = inlineLeadingOffset?.get() ?? 0;
-    return {
-      transform: [{ translateX: I18nManager.isRTL ? -offset : offset }],
-    };
-  }, [inlineLeadingOffset]);
   return (
-    <Animated.View className="shrink-0" pointerEvents="box-none" style={style}>
+    <View className="shrink-0" pointerEvents="box-none">
       {children}
-    </Animated.View>
+    </View>
   );
 }
 

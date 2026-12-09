@@ -14,7 +14,6 @@ import {
   parseChatRoute,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
-import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerAttachments,
   type ComposerSendPayload,
@@ -338,7 +337,6 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
-  useLockTabBarMinimize(isPaintingMode);
 
   return (
     <PaintingInputProvider result={latestImageResult}>

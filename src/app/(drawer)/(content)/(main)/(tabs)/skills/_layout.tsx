@@ -8,7 +8,6 @@ import {
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 
 export default function SkillsStackLayout() {
@@ -24,7 +23,6 @@ export default function SkillsStackLayout() {
           headerTransparent: false,
           headerTintColor: foreground,
           contentStyle: { backgroundColor: background },
-          scrollEdgeEffects: isLiquidGlassAvailable ? ({ bottom: 'soft' } as const) : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >

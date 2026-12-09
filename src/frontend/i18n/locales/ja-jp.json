@@ -1320,7 +1320,6 @@
   "navigation.moreEmpty": "すべてのモジュールはすでに下部バーに固定されています",
   "navigation.moreHint": "長押しして固定、または下部バーへドラッグ",
   "navigation.moreHintFull": "下部バーがいっぱいです — 下部アイコンを長押しして解除または並べ替えできます",
-  "navigation.moreHintNative": "モジュールを長押しすると、下部バーに固定できます。",
   "navigation.moveLeft": "左へ移動",
   "navigation.moveRight": "右へ移動",
   "navigation.new": "新規作成",

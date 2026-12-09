@@ -66,7 +66,6 @@ let mockMessages: unknown[] = [];
 let mockEditing: unknown = undefined;
 const mockSessionRefetch = jest.fn();
 const mockDismissInput = jest.fn();
-let mockActiveLockCount = 0;
 const initialAppState = AppState.currentState;
 const appStateListeners = new Set<(state: AppStateStatus) => void>();
 const changeAppState = (state: AppStateStatus) => {
@@ -93,16 +92,6 @@ jest.mock('heroui-native/utils', () => ({
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   ...jest.requireActual('@/frontend/appShell/navigationShell/state'),
   useNavigationDockClearance: () => mockDockClearance,
-  useLockTabBarMinimize: (locked: boolean) => {
-    const { useEffect } = jest.requireActual<typeof import('react')>('react');
-    useEffect(() => {
-      if (!locked) return;
-      mockActiveLockCount += 1;
-      return () => {
-        mockActiveLockCount = Math.max(0, mockActiveLockCount - 1);
-      };
-    }, [locked]);
-  },
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -341,7 +330,6 @@ describe('ChatScreen composer dock wiring', () => {
     mockIsSelecting = false;
     mockMessages = [];
     mockEditing = undefined;
-    mockActiveLockCount = 0;
     AppState.currentState = 'active';
     jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
       appStateListeners.add(listener);
@@ -700,43 +688,4 @@ describe('ChatScreen composer dock wiring', () => {
       expect(dockProps?.backgroundClassName).toBeUndefined();
     },
   );
-
-  it('locks tab bar minimize when empty, drafting, attaching, selecting, or editing', () => {
-    act(() => {
-      renderer = create(<ChatScreen />);
-    });
-    expect(mockActiveLockCount).toBeGreaterThan(0);
-
-    mockMessages = [{ display: { role: 'user' } }];
-    act(() => renderer?.update(<ChatScreen />));
-    expect(mockActiveLockCount).toBe(0);
-
-    mockDraftText = 'Draft';
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBeGreaterThan(0);
-
-    mockDraftText = '';
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBe(0);
-
-    mockAttachments = [{ id: 'a1' }];
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBeGreaterThan(0);
-
-    mockAttachments = [];
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBe(0);
-
-    mockIsSelecting = true;
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBeGreaterThan(0);
-
-    mockIsSelecting = false;
-    act(() => notifyTestStore());
-    expect(mockActiveLockCount).toBe(0);
-
-    mockEditing = { messageId: 'm1', initialText: 'hi' };
-    act(() => renderer?.update(<ChatScreen />));
-    expect(mockActiveLockCount).toBeGreaterThan(0);
-  });
 });

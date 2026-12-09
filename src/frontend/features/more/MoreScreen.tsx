@@ -1,9 +1,9 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
-import { ContextMenu, type MenuItem, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
+import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -16,12 +16,10 @@ import {
   type MoreModuleId,
   NavCardBadge,
   resolveMoreModules,
-  useNavigationShellActions,
   useNavigationShellInteraction,
   useNavigationShellLayout,
   usePinDragGesture,
   useRootNavigationDockClearance,
-  usesNativeCompactTabBar,
 } from '@/frontend/appShell/navigationShell';
 
 function chunkItems<T>(items: readonly T[], columns: number): T[][] {
@@ -49,49 +47,6 @@ function MoreModuleCardBody({ id, label }: { id: MoreModuleId; label: string }) 
         {label}
       </Text>
     </>
-  );
-}
-
-function NativeMoreModuleCard({
-  id,
-  isDockFull,
-  onPress,
-}: {
-  id: MoreModuleId;
-  isDockFull: boolean;
-  onPress: () => void;
-}) {
-  const { t } = useTranslation();
-  const label = t(getNavTitleKey(id));
-  const { pinTabToDock } = useNavigationShellActions();
-  const menuItems = useMemo<MenuItem[]>(
-    () =>
-      isDockFull
-        ? []
-        : [
-            {
-              id: 'pin',
-              label: t('navigation.pinToDock'),
-              onPress: () => {
-                pinTabToDock(id);
-              },
-            },
-          ],
-    [id, isDockFull, pinTabToDock, t],
-  );
-
-  return (
-    <ContextMenu items={menuItems}>
-      <Pressable
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        className={getMoreCardClassName()}
-        onPress={onPress}
-        testID={`more-module-card-${id}`}
-      >
-        <MoreModuleCardBody id={id} label={label} />
-      </Pressable>
-    </ContextMenu>
   );
 }
 
@@ -139,9 +94,7 @@ export function MoreScreen() {
   const windowClass = useWindowClass();
   const fold = useFoldRegion();
   const dockClearance = useRootNavigationDockClearance();
-  const { pinnedTabs, shellMode } = useNavigationShellLayout();
-  const isNativeCompactTabBar =
-    usesNativeCompactTabBar(Platform.OS) && shellMode === 'compact-dock';
+  const { pinnedTabs } = useNavigationShellLayout();
   const { dragState } = useNavigationShellInteraction();
   const [armedCardId, setArmedCardId] = useState<MoreModuleId | null>(null);
 
@@ -153,9 +106,7 @@ export function MoreScreen() {
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
   const isDockFull = pinnedTabs.length >= MAX_MIDDLE_TABS;
-  const hint = isDockFull
-    ? t('navigation.moreHintFull')
-    : t(isNativeCompactTabBar ? 'navigation.moreHintNative' : 'navigation.moreHint');
+  const hint = isDockFull ? t('navigation.moreHintFull') : t('navigation.moreHint');
   const rows = useMemo(() => chunkItems(modules, columns), [columns, modules]);
 
   const rightActions = useMemo(
@@ -181,13 +132,13 @@ export function MoreScreen() {
             {...scrollHandlers}
             contentContainerStyle={{
               flexGrow: 1,
-              paddingBottom: isNativeCompactTabBar ? 24 : insets.bottom + dockClearance + 24,
+              paddingBottom: insets.bottom + dockClearance + 24,
               paddingLeft: insets.left + 16,
               paddingRight: insets.right + 16,
               paddingTop: 12,
             }}
             contentInsetAdjustmentBehavior="automatic"
-            scrollEnabled={isNativeCompactTabBar || (!dragState && !armedCardId)}
+            scrollEnabled={!dragState && !armedCardId}
             showsVerticalScrollIndicator={false}
           >
             <View className="mx-auto w-full max-w-[720px] pb-2">
@@ -205,21 +156,13 @@ export function MoreScreen() {
                         const openModule = () => router.push(getNavHref(id) as Href);
                         return (
                           <View key={id} className="flex-1">
-                            {isNativeCompactTabBar ? (
-                              <NativeMoreModuleCard
-                                id={id}
-                                isDockFull={isDockFull}
-                                onPress={openModule}
-                              />
-                            ) : (
-                              <DraggableMoreModuleCard
-                                id={id}
-                                isArmed={armedCardId === id}
-                                isDragged={dragState?.source === 'more' && dragState.id === id}
-                                onArmedChange={handleCardArmedChange}
-                                onPress={openModule}
-                              />
-                            )}
+                            <DraggableMoreModuleCard
+                              id={id}
+                              isArmed={armedCardId === id}
+                              isDragged={dragState?.source === 'more' && dragState.id === id}
+                              onArmedChange={handleCardArmedChange}
+                              onPress={openModule}
+                            />
                           </View>
                         );
                       })}
