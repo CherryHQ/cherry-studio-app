@@ -8,8 +8,8 @@ unanswered or declined disclosure does not delay or disable the lookup, and chan
 does not cancel detection or clear its cache.
 
 Config Service's `POST /v1/resolve` endpoint (`CONFIG_SERVICE_ORIGIN`) supplies `region` (`CN` or
-`GLOBAL`) anonymously over the shared HTTP client (`requestConfigServiceResolve`, shared with cloud
-login discovery) with a five-second timeout and a 32 KiB response cap. When `CONFIG_SERVICE_ORIGIN`
+`GLOBAL`) anonymously over the shared HTTP client (`requestConfigServiceResolve`, shared with guest
+Cloud catalog discovery) with a five-second timeout and a 32 KiB response cap. When `CONFIG_SERVICE_ORIGIN`
 is absent or invalid, or on unsupported platforms, no lookup is issued and the region remains
 unknown.
 
