@@ -35,7 +35,28 @@ export type PlaybackRequest = {
   deepLinkUrl?: string;
 };
 
+export type DuplexAudioMode = 'playback' | 'duplex';
+
+export type DuplexAudioRoute = 'speaker' | 'earpiece' | 'bluetooth';
+
+export type DuplexStartOptions = {
+  id: string;
+  mode: DuplexAudioMode;
+  playbackSampleRate?: number;
+  route?: DuplexAudioRoute;
+};
+
+export type DuplexPcmEvent = { id: string; pcmBase64: string; level: number };
+
+export type DuplexLifecycleEvent = {
+  id: string;
+  type: 'interrupted' | 'resumed' | 'route-changed';
+  route?: DuplexAudioRoute;
+};
+
 type VoiceInputEvents = {
+  duplexPcm: (event: DuplexPcmEvent) => void;
+  duplexEvent: (event: DuplexLifecycleEvent) => void;
   playbackCommand: (event: { id: string; action: PlaybackCommandAction }) => void;
   finished: (event: VoiceRecordingResult) => void;
   level: (event: { id: string; value: number }) => void;
@@ -50,6 +71,17 @@ type VoiceInputModule = {
   requestPlaybackFocus?(id: string): Promise<boolean>;
   updatePlaybackState?(id: string, state: PlaybackState): Promise<void>;
   endPlayback?(id: string): Promise<void>;
+  startDuplexAudio?(options: DuplexStartOptions): Promise<void>;
+  writePlaybackPcm?(id: string, generation: number, pcmBase64: string): Promise<void>;
+  flushPlayback?(id: string): Promise<number>;
+  getPlaybackProgress?(
+    id: string,
+    generation: number,
+  ): { playedFrames: number; pendingFrames: number };
+  setPlaybackGain?(id: string, gain: number): Promise<void>;
+  setAudioRoute?(id: string, route: DuplexAudioRoute): Promise<void>;
+  setCaptureMuted?(id: string, muted: boolean): Promise<void>;
+  stopDuplexAudio?(id: string): Promise<void>;
   /** Persistent model storage excluded from OS backup. */
   modelDirectory(): Promise<string>;
   /** Decodes at most 30 seconds to a temporary mono PCM16 WAV without microphone access. */
