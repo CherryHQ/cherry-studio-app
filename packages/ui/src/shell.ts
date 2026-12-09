@@ -59,3 +59,12 @@ export type {
   ToastShowOptions,
   ToastVariant,
 } from './components/toast';
+export {
+  useVisualThemeAmbientPause,
+  useVisualThemePack,
+  useVisualThemePaused,
+  VisualThemeActivityProvider,
+  VisualThemeProvider,
+  type VisualThemeProviderProps,
+} from './visual-theme-contract';
+export type { VisualThemeId, VisualThemePack } from './visual-theme-contract';
