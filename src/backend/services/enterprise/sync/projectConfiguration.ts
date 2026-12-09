@@ -136,6 +136,7 @@ export async function projectConfiguration(tx: Database, input: ProjectionInput)
         presetModelId: null,
         name: model.name,
         capabilities: model.capabilities,
+        capabilitiesExplicit: true,
         endpointTypes: model.endpointTypes,
         supportsStreaming: true,
         reasoning:
