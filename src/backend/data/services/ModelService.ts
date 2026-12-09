@@ -911,7 +911,7 @@ export class ModelService {
       (updates as Record<string, unknown>)[dbKey] = storedValue;
     }
     if (dto.capabilities !== undefined) {
-      updates.capabilitiesExplicit = true;
+      updates.capabilitiesExplicit = updates.capabilities !== null;
     }
     if (dto.inputModalities !== undefined) {
       updates.inputModalitiesExplicit = true;
