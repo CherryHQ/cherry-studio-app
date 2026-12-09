@@ -1,4 +1,3 @@
-import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import Trash2Icon from '@cherrystudio/app-icons/icons/trash-2';
 import { Button, ContentState, Section, useAlert, useToast } from '@cherrystudio/ui/components';
@@ -20,14 +19,12 @@ import { cloudBackupListKey, persistCloudBackupChange } from './cloudBackupQuery
 interface CloudBackupListSectionProps {
   provider: CloudBackupProvider;
   revision: string | null;
-  hasUnsavedChanges: boolean;
   disabled: boolean;
 }
 
 export function CloudBackupListSection({
   provider,
   revision,
-  hasUnsavedChanges,
   disabled,
 }: CloudBackupListSectionProps) {
   const { t, i18n } = useTranslation();
@@ -37,7 +34,7 @@ export function CloudBackupListSection({
   const queryClient = useQueryClient();
   const { backup } = useBackupState();
   const { isRunning: deleting, run: runDelete } = useAsyncAction();
-  const canQuery = revision !== null && !hasUnsavedChanges;
+  const canQuery = revision !== null;
   const listKey = cloudBackupListKey(provider, revision);
 
   const listQuery = useQuery({
@@ -52,13 +49,17 @@ export function CloudBackupListSection({
     refetchOnWindowFocus: false,
   });
 
+  if (revision === null) return null;
+
   const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
     dateStyle: 'medium',
     timeStyle: 'short',
   });
 
+  const formatEntryTitle = (entry: CloudBackupEntry) =>
+    entry.modifiedAt ? dateFormatter.format(new Date(entry.modifiedAt)) : entry.name;
+
   const deleteEntry = async (entry: CloudBackupEntry) => {
-    if (revision === null) return;
     await runDelete(async ({ signal, isCurrent }) => {
       try {
         await persistCloudBackupChange(
@@ -78,7 +79,7 @@ export function CloudBackupListSection({
   const confirmDelete = (entry: CloudBackupEntry) => {
     alert.confirm({
       title: t('backup.cloud.list.deleteTitle'),
-      description: t('backup.cloud.list.deleteDescription', { name: entry.name }),
+      description: t('backup.cloud.list.deleteDescription', { name: formatEntryTitle(entry) }),
       confirmLabel: t('common.delete'),
       role: 'destructive',
       onConfirm: () => void deleteEntry(entry),
@@ -86,8 +87,8 @@ export function CloudBackupListSection({
   };
 
   const entries = listQuery.data ?? [];
-  const isInitialLoading = canQuery && listQuery.isPending;
-  const listError = canQuery && listQuery.isError ? listQuery.error : null;
+  const isInitialLoading = listQuery.isPending;
+  const listError = listQuery.isError ? listQuery.error : null;
 
   const listErrorDescription =
     listError instanceof BackupError && listError.code === 'cloud-auth'
@@ -98,18 +99,17 @@ export function CloudBackupListSection({
           ? t('backup.cloud.error.network')
           : t('backup.cloud.list.loadFailedDescription');
 
-  const showCardPadding =
-    !canQuery || isInitialLoading || Boolean(listError) || entries.length === 0;
+  const showCardPadding = isInitialLoading || Boolean(listError) || entries.length === 0;
 
   return (
     <Section
       contentClassName={showCardPadding ? 'p-4' : undefined}
-      footer={t('backup.cloud.list.footer')}
+      footer={entries.length > 0 ? t('backup.cloud.list.footer') : undefined}
     >
       <Section.Header title={t('backup.cloud.list.title')}>
         <Button
           accessibilityLabel={t('backup.cloud.list.refresh')}
-          disabled={disabled || deleting || !canQuery || listQuery.isFetching}
+          disabled={disabled || deleting || listQuery.isFetching}
           icon={<RefreshCwIcon />}
           onPress={() => void listQuery.refetch()}
           size="sm"
@@ -117,28 +117,8 @@ export function CloudBackupListSection({
           variant="ghost"
         />
       </Section.Header>
-      {revision === null ? (
-        <ContentState.Empty
-          description={t('backup.cloud.list.saveToBrowse')}
-          icon={
-            <ContentState.Icon>
-              <CloudIcon className="size-7 text-muted-foreground" />
-            </ContentState.Icon>
-          }
-          title={t('backup.cloud.notConfigured')}
-        />
-      ) : hasUnsavedChanges ? (
-        <ContentState.Empty
-          description={t('backup.cloud.list.unsavedChanges')}
-          icon={
-            <ContentState.Icon>
-              <CloudIcon className="size-7 text-muted-foreground" />
-            </ContentState.Icon>
-          }
-          title={t('backup.cloud.list.title')}
-        />
-      ) : isInitialLoading ? (
-        <ContentState.Loading title={t('backup.cloud.list.loading')} />
+      {isInitialLoading ? (
+        <ContentState.Loading layout="row" title={t('backup.cloud.list.loading')} />
       ) : listError ? (
         <ContentState.Error
           description={listErrorDescription}
@@ -149,35 +129,20 @@ export function CloudBackupListSection({
           title={t('backup.cloud.list.loadFailed')}
         />
       ) : entries.length === 0 ? (
-        <ContentState.Empty
-          description={t('backup.cloud.list.emptyDescription')}
-          icon={
-            <ContentState.Icon>
-              <CloudIcon className="size-7 text-muted-foreground" />
-            </ContentState.Icon>
-          }
-          title={t('backup.cloud.list.empty')}
-        />
+        <ContentState.Empty description={t('backup.cloud.list.empty')} />
       ) : (
         entries.map((entry) => {
-          const formattedTime = entry.modifiedAt
-            ? dateFormatter.format(new Date(entry.modifiedAt))
-            : null;
+          const displayName = formatEntryTitle(entry);
           const sizeLabel =
             entry.size !== null ? formatStorageSize(entry.size, t, i18n.language) : null;
-          const description = formattedTime
-            ? sizeLabel
-              ? `${entry.name} · ${sizeLabel}`
-              : entry.name
-            : (sizeLabel ?? undefined);
 
           return (
             <Section.Item
               accessibilityActions={[{ name: 'delete', label: t('common.delete') }]}
               description={
-                description ? (
+                sizeLabel ? (
                   <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-                    {description}
+                    {sizeLabel}
                   </Text>
                 ) : undefined
               }
@@ -185,7 +150,7 @@ export function CloudBackupListSection({
               key={entry.name}
               label={
                 <Text className="text-base text-foreground" numberOfLines={1}>
-                  {formattedTime ?? entry.name}
+                  {displayName}
                 </Text>
               }
               onAccessibilityAction={({ nativeEvent }) => {
@@ -201,7 +166,7 @@ export function CloudBackupListSection({
               trailing={
                 <Button
                   accessibilityLabel={t('backup.cloud.list.deleteAccessibility', {
-                    name: entry.name,
+                    name: displayName,
                   })}
                   disabled={disabled || deleting}
                   icon={<Trash2Icon />}

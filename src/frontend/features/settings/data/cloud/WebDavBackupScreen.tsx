@@ -27,6 +27,14 @@ import { CLOUD_BACKUP_SETTINGS_KEY, persistCloudBackupChange } from './cloudBack
 
 const NUTSTORE_WEBDAV_URL = 'https://dav.jianguoyun.com/dav';
 
+function formatHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
+
 function formRevisionKey(summary: WebDavBackupConfigSummary | null): string {
   if (!summary) return 'empty';
   return `${summary.url}|${summary.username}|${summary.path}|${summary.hasPassword ? '1' : '0'}`;
@@ -75,7 +83,7 @@ export function WebDavBackupScreen() {
 }
 
 function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();
@@ -86,6 +94,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
   const [username, setUsername] = useState(summary?.username ?? '');
   const [password, setPassword] = useState('');
   const [path, setPath] = useState(summary?.path ?? DEFAULT_WEBDAV_BACKUP_PATH);
+  const [isEditing, setIsEditing] = useState(false);
 
   const { isRunning: saving, run: runSave } = useAsyncAction();
   const { isRunning: testing, run: runTest } = useAsyncAction();
@@ -98,22 +107,20 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
     normalizeCloudBackupServerUrl(url) === summary.url &&
     username.trim() === summary.username;
   const normalizedDraftPath = path.trim() || DEFAULT_WEBDAV_BACKUP_PATH;
-  const hasUnsavedChanges = summary
-    ? url.trim() !== summary.url ||
-      username.trim() !== summary.username ||
-      normalizedDraftPath !== summary.path ||
-      password.length > 0
-    : false;
   const busy = state.phase !== 'idle' || saving || testing || clearing || uploading;
-
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
 
   const applyNutstorePreset = () => {
     setUrl(NUTSTORE_WEBDAV_URL);
     if (!path.trim()) setPath(DEFAULT_WEBDAV_BACKUP_PATH);
+  };
+
+  const handleCancel = () => {
+    Keyboard.dismiss();
+    setUrl(summary?.url ?? '');
+    setUsername(summary?.username ?? '');
+    setPath(summary?.path ?? DEFAULT_WEBDAV_BACKUP_PATH);
+    setPassword('');
+    setIsEditing(false);
   };
 
   const handleSave = () => {
@@ -135,6 +142,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
         setUsername(saved.username);
         setPath(saved.path);
         setPassword('');
+        setIsEditing(false);
         toast.show({ label: t('backup.cloud.saved'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -197,29 +205,51 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
     });
   };
 
+  if (isConfigured && !isEditing) {
+    return (
+      <>
+        <Button
+          disabled={busy}
+          loading={uploading}
+          onPress={handleUpload}
+          testID="cloud-backup-upload-webdav"
+        >
+          {t('backup.cloud.uploadNow')}
+        </Button>
+
+        <CloudBackupListSection disabled={busy} provider="webdav" revision={summary.revision} />
+
+        <Section title={t('backup.cloud.connectionTitle')}>
+          <Section.Item
+            description={`${summary.username} · ${summary.path}`}
+            disabled={busy}
+            label={formatHost(summary.url)}
+            onPress={() => setIsEditing(true)}
+            showChevron
+            testID="cloud-backup-edit-webdav"
+            trailing={<Text className="text-muted-foreground">{t('common.edit')}</Text>}
+          />
+        </Section>
+      </>
+    );
+  }
+
   return (
     <>
       <View className="gap-4">
-        <View className="flex-row items-center justify-between gap-2">
-          <Text className="text-sm font-medium text-muted-foreground">
-            {t('backup.cloud.webdav.presetTitle')}
-          </Text>
-          <Button
-            disabled={busy}
-            onPress={applyNutstorePreset}
-            size="sm"
-            testID="webdav-preset-nutstore"
-            variant="outline"
-          >
-            {t('backup.cloud.webdav.nutstorePreset')}
-          </Button>
-        </View>
-        <Text className="text-xs text-muted-foreground">
-          {t('backup.cloud.webdav.nutstoreHint')}
-        </Text>
-
         <TextField disabled={busy}>
-          <TextField.Label>{t('backup.cloud.webdav.urlLabel')}</TextField.Label>
+          <View className="flex-row items-center justify-between gap-2">
+            <TextField.Label>{t('backup.cloud.webdav.urlLabel')}</TextField.Label>
+            <Button
+              disabled={busy}
+              onPress={applyNutstorePreset}
+              size="inline"
+              testID="webdav-preset-nutstore"
+              variant="text"
+            >
+              {t('backup.cloud.webdav.nutstorePreset')}
+            </Button>
+          </View>
           <Input
             accessibilityLabel={t('backup.cloud.webdav.urlLabel')}
             autoCapitalize="none"
@@ -305,43 +335,27 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
         {isConfigured ? (
           <Button
             disabled={busy}
-            loading={clearing}
-            onPress={confirmClear}
-            testID="cloud-backup-clear-webdav"
+            onPress={handleCancel}
+            testID="cloud-backup-cancel-webdav"
             variant="ghost"
           >
-            {t('backup.cloud.clearConfig')}
+            {t('common.cancel')}
           </Button>
         ) : null}
       </View>
 
-      {isConfigured && !hasUnsavedChanges ? (
-        <Section
-          footer={
-            summary?.lastBackupAt
-              ? t('backup.cloud.lastBackupAt', {
-                  time: dateFormatter.format(new Date(summary.lastBackupAt)),
-                })
-              : undefined
-          }
-          title={t('backup.cloud.actionsTitle')}
-        >
+      {isConfigured ? (
+        <Section>
           <Section.Item
-            disabled={busy}
-            label={t('backup.cloud.uploadNow')}
-            onPress={handleUpload}
+            destructive
+            disabled={busy || clearing}
+            label={t('backup.cloud.clearConfig')}
+            onPress={confirmClear}
             showChevron={false}
-            testID="cloud-backup-upload-webdav"
+            testID="cloud-backup-clear-webdav"
           />
         </Section>
       ) : null}
-
-      <CloudBackupListSection
-        disabled={busy}
-        hasUnsavedChanges={hasUnsavedChanges}
-        provider="webdav"
-        revision={summary?.revision ?? null}
-      />
     </>
   );
 }

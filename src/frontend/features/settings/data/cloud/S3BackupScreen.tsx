@@ -10,7 +10,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
@@ -18,13 +18,20 @@ import { useBackupState } from '@/frontend/hooks/useBackupState';
 import {
   DEFAULT_S3_BACKUP_ROOT,
   normalizeCloudBackupServerUrl,
-  normalizeS3RootInput,
   type S3BackupConfigSummary,
 } from '@/shared/contracts/backup';
 
 import { SettingsScrollPage } from '../../components/SettingsScrollPage';
 import { CloudBackupListSection } from './CloudBackupListSection';
 import { CLOUD_BACKUP_SETTINGS_KEY, persistCloudBackupChange } from './cloudBackupQueryKeys';
+
+function formatHost(rawUrl: string): string {
+  try {
+    return new URL(rawUrl).host || rawUrl;
+  } catch {
+    return rawUrl;
+  }
+}
 
 function formRevisionKey(summary: S3BackupConfigSummary | null): string {
   if (!summary) return 'empty';
@@ -74,7 +81,7 @@ export function S3BackupScreen() {
 }
 
 function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
   const report = useBackupErrorReporter();
@@ -89,6 +96,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
   const [root, setRoot] = useState(
     summary ? (summary.root === '' ? '/' : summary.root) : DEFAULT_S3_BACKUP_ROOT,
   );
+  const [isEditing, setIsEditing] = useState(false);
 
   const { isRunning: saving, run: runSave } = useAsyncAction();
   const { isRunning: testing, run: runTest } = useAsyncAction();
@@ -100,26 +108,18 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
     summary?.hasSecretAccessKey &&
     normalizeCloudBackupServerUrl(endpoint) === summary.endpoint &&
     accessKeyId.trim() === summary.accessKeyId;
-  let normalizedDraftRoot: string | null;
-  try {
-    normalizedDraftRoot = normalizeS3RootInput(root);
-  } catch {
-    normalizedDraftRoot = null;
-  }
-  const hasUnsavedChanges = summary
-    ? endpoint.trim() !== summary.endpoint ||
-      region.trim() !== summary.region ||
-      bucket.trim() !== summary.bucket ||
-      accessKeyId.trim() !== summary.accessKeyId ||
-      normalizedDraftRoot !== summary.root ||
-      secretAccessKey.length > 0
-    : false;
   const busy = state.phase !== 'idle' || saving || testing || clearing || uploading;
 
-  const dateFormatter = new Intl.DateTimeFormat(i18n.language, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  });
+  const handleCancel = () => {
+    Keyboard.dismiss();
+    setEndpoint(summary?.endpoint ?? '');
+    setRegion(summary?.region ?? '');
+    setBucket(summary?.bucket ?? '');
+    setAccessKeyId(summary?.accessKeyId ?? '');
+    setRoot(summary ? (summary.root === '' ? '/' : summary.root) : DEFAULT_S3_BACKUP_ROOT);
+    setSecretAccessKey('');
+    setIsEditing(false);
+  };
 
   const handleSave = () => {
     Keyboard.dismiss();
@@ -144,6 +144,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
         setAccessKeyId(saved.accessKeyId);
         setRoot(saved.root === '' ? '/' : saved.root);
         setSecretAccessKey('');
+        setIsEditing(false);
         toast.show({ label: t('backup.cloud.saved'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -207,6 +208,39 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
       }
     });
   };
+
+  if (isConfigured && !isEditing) {
+    return (
+      <>
+        <Button
+          disabled={busy}
+          loading={uploading}
+          onPress={handleUpload}
+          testID="cloud-backup-upload-s3"
+        >
+          {t('backup.cloud.uploadNow')}
+        </Button>
+
+        <CloudBackupListSection disabled={busy} provider="s3" revision={summary.revision} />
+
+        <Section title={t('backup.cloud.connectionTitle')}>
+          <Section.Item
+            description={
+              summary.root
+                ? `${formatHost(summary.endpoint)} · ${summary.root}`
+                : formatHost(summary.endpoint)
+            }
+            disabled={busy}
+            label={summary.bucket}
+            onPress={() => setIsEditing(true)}
+            showChevron
+            testID="cloud-backup-edit-s3"
+            trailing={<Text className="text-muted-foreground">{t('common.edit')}</Text>}
+          />
+        </Section>
+      </>
+    );
+  }
 
   return (
     <>
@@ -324,43 +358,27 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
         {isConfigured ? (
           <Button
             disabled={busy}
-            loading={clearing}
-            onPress={confirmClear}
-            testID="cloud-backup-clear-s3"
+            onPress={handleCancel}
+            testID="cloud-backup-cancel-s3"
             variant="ghost"
           >
-            {t('backup.cloud.clearConfig')}
+            {t('common.cancel')}
           </Button>
         ) : null}
       </View>
 
-      {isConfigured && !hasUnsavedChanges ? (
-        <Section
-          footer={
-            summary?.lastBackupAt
-              ? t('backup.cloud.lastBackupAt', {
-                  time: dateFormatter.format(new Date(summary.lastBackupAt)),
-                })
-              : undefined
-          }
-          title={t('backup.cloud.actionsTitle')}
-        >
+      {isConfigured ? (
+        <Section>
           <Section.Item
-            disabled={busy}
-            label={t('backup.cloud.uploadNow')}
-            onPress={handleUpload}
+            destructive
+            disabled={busy || clearing}
+            label={t('backup.cloud.clearConfig')}
+            onPress={confirmClear}
             showChevron={false}
-            testID="cloud-backup-upload-s3"
+            testID="cloud-backup-clear-s3"
           />
         </Section>
       ) : null}
-
-      <CloudBackupListSection
-        disabled={busy}
-        hasUnsavedChanges={hasUnsavedChanges}
-        provider="s3"
-        revision={summary?.revision ?? null}
-      />
     </>
   );
 }

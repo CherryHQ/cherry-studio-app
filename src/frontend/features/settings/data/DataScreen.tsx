@@ -96,24 +96,24 @@ export function DataScreen() {
           label={t('backup.cloud.webdav.title')}
           onPress={() => router.push('/settings/data/webdav')}
           disabled={!available || busy}
+          showChevron
           testID="settings-data-cloud-webdav"
           trailing={
-            <Text className="text-muted-foreground">
-              {cloudSettings?.webdav
-                ? t('backup.cloud.configured')
-                : t('backup.cloud.notConfigured')}
-            </Text>
+            cloudSettings?.webdav ? (
+              <Text className="text-muted-foreground">{t('backup.cloud.configured')}</Text>
+            ) : undefined
           }
         />
         <Section.Item
           label={t('backup.cloud.s3.title')}
           onPress={() => router.push('/settings/data/s3')}
           disabled={!available || busy}
+          showChevron
           testID="settings-data-cloud-s3"
           trailing={
-            <Text className="text-muted-foreground">
-              {cloudSettings?.s3 ? t('backup.cloud.configured') : t('backup.cloud.notConfigured')}
-            </Text>
+            cloudSettings?.s3 ? (
+              <Text className="text-muted-foreground">{t('backup.cloud.configured')}</Text>
+            ) : undefined
           }
         />
       </Section>
