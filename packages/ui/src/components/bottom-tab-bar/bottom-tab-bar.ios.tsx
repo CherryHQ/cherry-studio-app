@@ -93,11 +93,16 @@ function createTabBarNavigationCoordinator<TValue extends string>(
   let lastAnimatedIndex = -1;
   let scrubActive = false;
   let pendingRaf: number | null = null;
+  let pendingTimeout: ReturnType<typeof setTimeout> | null = null;
 
   const cancel = () => {
     if (pendingRaf !== null) {
       cancelAnimationFrame(pendingRaf);
       pendingRaf = null;
+    }
+    if (pendingTimeout !== null) {
+      clearTimeout(pendingTimeout);
+      pendingTimeout = null;
     }
   };
 
@@ -122,7 +127,7 @@ function createTabBarNavigationCoordinator<TValue extends string>(
       run: () => void,
       options: ScheduleNavigationOptions,
     ) => {
-      const hadPendingRaf = pendingRaf !== null;
+      const hadPendingNavigation = pendingRaf !== null || pendingTimeout !== null;
       cancel();
 
       const dispatch = () => {
@@ -149,7 +154,7 @@ function createTabBarNavigationCoordinator<TValue extends string>(
       const isRapidBurst =
         !options.skipCoalesce &&
         (hasInFlightDispatch ||
-          hadPendingRaf ||
+          hadPendingNavigation ||
           (lastTapTimestamp > 0 && now - lastTapTimestamp < RAPID_TAP_WINDOW_MS));
       lastTapTimestamp = now;
 
@@ -184,16 +189,10 @@ function createTabBarNavigationCoordinator<TValue extends string>(
         return;
       }
 
-      const scheduledAt = now;
-      const waitForCoalesce = () => {
-        if (Date.now() - scheduledAt >= RAPID_TAP_COALESCE_MS) {
-          pendingRaf = null;
-          dispatch();
-          return;
-        }
-        pendingRaf = requestAnimationFrame(waitForCoalesce);
-      };
-      pendingRaf = requestAnimationFrame(waitForCoalesce);
+      pendingTimeout = setTimeout(() => {
+        pendingTimeout = null;
+        dispatch();
+      }, RAPID_TAP_COALESCE_MS);
     },
     setLastAnimatedIndex: (index: number) => {
       lastAnimatedIndex = index;
@@ -619,18 +618,13 @@ export function BottomTabBar<TValue extends string>({
       velocityX.set(withSpring(0, spring.tactile));
       lensProgress.set(withTiming(0, LOUPE_SETTLE_TIMING));
 
+      const committedValue = navCoordinator.getValue();
       const targetItem = commit && logicalIndex >= 0 ? visibleItems[logicalIndex] : undefined;
-      const targetValue = targetItem && !targetItem.disabled ? targetItem.value : value;
+      const targetValue = targetItem && !targetItem.disabled ? targetItem.value : committedValue;
       const resolvedIndex = visibleItems.findIndex((item) => item.value === targetValue);
-      const targetX = computeSlotPillX(
-        resolvedIndex >= 0 ? resolvedIndex : committedVisibleIndex,
-        slotCount,
-        rowWidth,
-        pillWidth,
-        isRTL,
-      );
 
       if (resolvedIndex >= 0 && rowWidth > 0) {
+        const targetX = computeSlotPillX(resolvedIndex, slotCount, rowWidth, pillWidth, isRTL);
         pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
         if (commit) {
           navCoordinator.setLastAnimatedIndex(resolvedIndex);
@@ -639,7 +633,7 @@ export function BottomTabBar<TValue extends string>({
 
       setScrubHoveredValue(null);
 
-      if (commit && targetValue !== undefined && targetValue !== navCoordinator.getValue()) {
+      if (commit && targetValue !== undefined && targetValue !== committedValue) {
         commitTabChange(targetValue, {
           immediate: reducedMotion,
           isTabSwitch: true,
@@ -649,7 +643,6 @@ export function BottomTabBar<TValue extends string>({
     },
     [
       commitTabChange,
-      committedVisibleIndex,
       isRTL,
       lensProgress,
       navCoordinator,
@@ -658,7 +651,6 @@ export function BottomTabBar<TValue extends string>({
       reducedMotion,
       rowWidth,
       slotCount,
-      value,
       velocityStretch,
       velocityX,
       visibleItems,
@@ -782,7 +774,7 @@ export function BottomTabBar<TValue extends string>({
           onLayout={handleStripLayout}
           testID={testID ? `${testID}-strip` : undefined}
         >
-          {shouldCaptureSnapshot ? (
+          {shouldCaptureSnapshot && !hasMatchingSnapshot ? (
             <View
               ref={captureRef}
               accessibilityElementsHidden

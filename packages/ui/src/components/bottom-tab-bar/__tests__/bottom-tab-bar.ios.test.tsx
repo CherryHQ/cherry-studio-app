@@ -532,6 +532,63 @@ describe('BottomTabBar.ios', () => {
     expect(mockHapticsSelection).not.toHaveBeenCalled();
   });
 
+  it('keeps the same scrub gesture when the selected tab changes', () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    const gesture = renderer!.root.findByType('GestureDetector' as never).props.gesture;
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="agents" />,
+      );
+    });
+
+    expect(renderer!.root.findByType('GestureDetector' as never).props.gesture).toBe(gesture);
+  });
+
+  it.each(['row width', 'visible items'])(
+    'recaptures only while the snapshot is missing after a change to %s',
+    async (change) => {
+      const items = makeItems();
+      const onValueChange = jest.fn();
+      act(() => {
+        renderer = create(
+          <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+        );
+      });
+      measureStrip();
+      expect(renderer!.root.findByProps({ testID: 'dock-capture' })).toBeTruthy();
+      await flushCaptureFrames();
+      expect(mockMakeImageFromView).toHaveBeenCalledTimes(1);
+      expect(renderer!.root.findAllByProps({ testID: 'dock-capture' })).toHaveLength(0);
+
+      if (change === 'row width') {
+        measureStrip(360);
+      } else {
+        act(() => {
+          renderer!.update(
+            <BottomTabBar
+              items={makeItems({ drawings: {} })}
+              onValueChange={onValueChange}
+              testID="dock"
+              value="chat"
+            />,
+          );
+        });
+      }
+      expect(renderer!.root.findByProps({ testID: 'dock-capture' })).toBeTruthy();
+      await flushCaptureFrames();
+      expect(mockMakeImageFromView).toHaveBeenCalledTimes(2);
+      expect(renderer!.root.findAllByProps({ testID: 'dock-capture' })).toHaveLength(0);
+    },
+  );
+
   it.each(['suppressed', 'reduced motion'])(
     'unmounts the canvas and skips capture while %s',
     async (mode) => {
