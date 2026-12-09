@@ -17,7 +17,11 @@ export {
   INHERITABLE_PREFERENCE_KEYS,
   PreferenceDefaults,
 } from './preferenceSchema';
-export type { LanguageVarious, PreferenceUpdateOptions } from './preferenceTypes';
+export type {
+  LanguageVarious,
+  PreferenceUpdateOptions,
+  VisualMaterialThemeId,
+} from './preferenceTypes';
 export { ThemeMode } from './preferenceTypes';
 export {
   getDefaultValue,

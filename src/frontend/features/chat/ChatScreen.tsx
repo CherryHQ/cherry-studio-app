@@ -3,6 +3,7 @@ import {
   ContentState,
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
+import { VisualThemeActivityProvider } from '@cherrystudio/ui/visual-theme-contract';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -408,135 +409,139 @@ function ResolvedChatContent({
     : 0;
 
   return (
-    <ChatShareSelectionProvider target={shareTarget} messages={messages}>
-      <ComposerSessionProvider
-        workspaceSessionId={sessionId}
-        workspaceFolderId={!sessionId ? workspace.folderId : undefined}
-        key={composerSession.key}
-        draftStore={controls.composer.draft}
-        isFocused={isFocused}
-      >
-        <ChatEditingProvider>
-          <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
-          {handoffToken && handoffToken !== controls.composer.handoffToken ? (
-            <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
-          ) : null}
-          <ChatQuoteProvider
-            store={controls.composer.quote}
-            sessionId={sessionId}
-            enabled={hasComposer}
-            authorName={agent.agent?.name}
-            openQuote={quoteNavigation.openQuote}
-            highlight={quoteNavigation.highlight}
-          >
-            <McpAppConversationProvider
-              enabled={hasComposer && agent.agent?.mode !== 'minimal'}
-              agentId={resolvedAgentId}
+    <VisualThemeActivityProvider paused={!isFocused}>
+      <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+        <ComposerSessionProvider
+          workspaceSessionId={sessionId}
+          workspaceFolderId={!sessionId ? workspace.folderId : undefined}
+          key={composerSession.key}
+          draftStore={controls.composer.draft}
+          isFocused={isFocused}
+        >
+          <ChatEditingProvider>
+            <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
+            {handoffToken && handoffToken !== controls.composer.handoffToken ? (
+              <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
+            ) : null}
+            <ChatQuoteProvider
+              store={controls.composer.quote}
+              sessionId={sessionId}
+              enabled={hasComposer}
+              authorName={agent.agent?.name}
+              openQuote={quoteNavigation.openQuote}
+              highlight={quoteNavigation.highlight}
             >
-              {/* An organization Agent's composer and answer pickers follow its policy. */}
-              <PolicyScope policy={agentPolicy(agent.agent)}>
-                {/* A drop without a composer could import files with nothing to attach
+              <McpAppConversationProvider
+                enabled={hasComposer && agent.agent?.mode !== 'minimal'}
+                agentId={resolvedAgentId}
+              >
+                {/* An organization Agent's composer and answer pickers follow its policy. */}
+                <PolicyScope policy={agentPolicy(agent.agent)}>
+                  {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
-                <ChatComposerDropArea enabled={hasComposer}>
-                  {!isPreview && sessionId && session.data && !session.error ? (
-                    <InterruptedSessionTracker
-                      sessionId={sessionId}
-                      isRouteCommitted={isRouteCommitted}
-                    />
-                  ) : null}
-                  {!isPreview &&
-                  sessionId &&
-                  session.data &&
-                  !session.error &&
-                  !messageWindow.isLoadingInitial &&
-                  !messageWindow.error ? (
-                    <SessionReadReceipt sessionId={sessionId} />
-                  ) : null}
-                  <FullScreenLayerHost>
-                    {/* Native background taps yield to scrolling and excluded message content. */}
-                    <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
-                      {sessionId && session.error ? (
-                        <ChatComposerClearance className="flex-1">
-                          <View className="flex-1 justify-center px-8 py-16">
-                            <ContentState.Error
-                              primaryAction={{
-                                children: t('agent.actions.retry'),
-                                onPress: () => void session.refetch(),
-                              }}
-                              prominence="prominent"
-                              title={t('navigation.chatsLoadFailed')}
-                            />
-                          </View>
-                        </ChatComposerClearance>
-                      ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
-                        <ChatWorkspace
-                          executionSource="local"
-                          turnNavigator={turnNavigator}
-                          onQuoteTargetRestored={
-                            quoteNavigation.navigation
-                              ? quoteNavigation.onTargetRestored
-                              : undefined
-                          }
-                          onQuoteWindowReady={
-                            quoteNavigation.navigation ? quoteNavigation.onReady : undefined
-                          }
-                          onQuoteTakeover={quoteNavigation.cancel}
-                          feedbackHintBottomOffset={composerHeight}
-                          isTranslationEnabled
-                          renderUsage={renderLocalUsage}
-                          snapshot={snapshot}
-                          messages={messages}
-                          pendingSend={controls.pendingSend}
-                          enteringUserMessageId={controls.enteringUserMessageId}
-                          onPendingSendDisplayed={controls.completePendingSend}
-                          assistantAvatar={agent.agent?.avatar}
-                          assistantAvatarUri={agent.agent?.avatarUri}
-                          assistantName={agent.agent?.name}
-                          isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
-                          isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
-                          artifactsMessages={liveResourceMessages}
-                          contentBottomInset={contentBottomInset}
-                          draftModelSetup={
-                            hasComposer && target.kind === 'draft' && agent.agent
-                              ? {
-                                  modelId: agent.agent.model,
-                                  modelType: agent.agent.mode === 'minimal' ? 'text' : 'all',
-                                  returnTo: chatReturnToHref(target),
-                                }
-                              : undefined
-                          }
-                          forkBoundaryMessageId={session.data?.forkBoundaryMessageId ?? undefined}
-                          forkedFromSessionId={session.data?.forkedFromSessionId ?? undefined}
-                          keyboardOffset={keyboardOffset}
-                          messageWindow={messageWindow}
-                          sessionId={sessionId}
-                        />
-                      ) : (
-                        <ChatEmptyState contentBottomInset={contentBottomInset} />
-                      )}
-                    </ComposerDismissArea>
-                  </FullScreenLayerHost>
-                  {/* The transcript keeps its viewport; the keyboard adapter reserves the dock inset. */}
-                  {!hasComposer && sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-                  {hasComposer ? (
-                    <ChatShareComposerGuard>
-                      <ConversationInteractionHost
-                        composerDockProps={composerDockProps}
+                  <ChatComposerDropArea enabled={hasComposer}>
+                    {!isPreview && sessionId && session.data && !session.error ? (
+                      <InterruptedSessionTracker
                         sessionId={sessionId}
-                        snapshot={interactionSnapshot}
-                      >
-                        {composerChildren}
-                      </ConversationInteractionHost>
-                    </ChatShareComposerGuard>
-                  ) : null}
-                  <ChatShareSelectionControls />
-                </ChatComposerDropArea>
-              </PolicyScope>
-            </McpAppConversationProvider>
-          </ChatQuoteProvider>
-        </ChatEditingProvider>
-      </ComposerSessionProvider>
-    </ChatShareSelectionProvider>
+                        isRouteCommitted={isRouteCommitted}
+                      />
+                    ) : null}
+                    {!isPreview &&
+                    sessionId &&
+                    session.data &&
+                    !session.error &&
+                    !messageWindow.isLoadingInitial &&
+                    !messageWindow.error ? (
+                      <SessionReadReceipt sessionId={sessionId} />
+                    ) : null}
+                    <FullScreenLayerHost>
+                      {/* Native background taps yield to scrolling and excluded message content. */}
+                      <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
+                        {sessionId && session.error ? (
+                          <ChatComposerClearance className="flex-1">
+                            <View className="flex-1 justify-center px-8 py-16">
+                              <ContentState.Error
+                                primaryAction={{
+                                  children: t('agent.actions.retry'),
+                                  onPress: () => void session.refetch(),
+                                }}
+                                prominence="prominent"
+                                title={t('navigation.chatsLoadFailed')}
+                              />
+                            </View>
+                          </ChatComposerClearance>
+                        ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
+                          <ChatWorkspace
+                            executionSource="local"
+                            turnNavigator={turnNavigator}
+                            onQuoteTargetRestored={
+                              quoteNavigation.navigation
+                                ? quoteNavigation.onTargetRestored
+                                : undefined
+                            }
+                            onQuoteWindowReady={
+                              quoteNavigation.navigation ? quoteNavigation.onReady : undefined
+                            }
+                            onQuoteTakeover={quoteNavigation.cancel}
+                            feedbackHintBottomOffset={composerHeight}
+                            isTranslationEnabled
+                            renderUsage={renderLocalUsage}
+                            snapshot={snapshot}
+                            messages={messages}
+                            pendingSend={controls.pendingSend}
+                            enteringUserMessageId={controls.enteringUserMessageId}
+                            onPendingSendDisplayed={controls.completePendingSend}
+                            assistantAvatar={agent.agent?.avatar}
+                            assistantAvatarUri={agent.agent?.avatarUri}
+                            assistantName={agent.agent?.name}
+                            isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
+                            isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
+                            artifactsMessages={liveResourceMessages}
+                            contentBottomInset={contentBottomInset}
+                            draftModelSetup={
+                              hasComposer && target.kind === 'draft' && agent.agent
+                                ? {
+                                    modelId: agent.agent.model,
+                                    modelType: agent.agent.mode === 'minimal' ? 'text' : 'all',
+                                    returnTo: chatReturnToHref(target),
+                                  }
+                                : undefined
+                            }
+                            forkBoundaryMessageId={session.data?.forkBoundaryMessageId ?? undefined}
+                            forkedFromSessionId={session.data?.forkedFromSessionId ?? undefined}
+                            keyboardOffset={keyboardOffset}
+                            messageWindow={messageWindow}
+                            sessionId={sessionId}
+                          />
+                        ) : (
+                          <ChatEmptyState contentBottomInset={contentBottomInset} />
+                        )}
+                      </ComposerDismissArea>
+                    </FullScreenLayerHost>
+                    {/* The transcript keeps its viewport; the keyboard adapter reserves the dock inset. */}
+                    {!hasComposer && sessionId ? (
+                      <LocalRuntimeStatus sessionId={sessionId} />
+                    ) : null}
+                    {hasComposer ? (
+                      <ChatShareComposerGuard>
+                        <ConversationInteractionHost
+                          composerDockProps={composerDockProps}
+                          sessionId={sessionId}
+                          snapshot={interactionSnapshot}
+                        >
+                          {composerChildren}
+                        </ConversationInteractionHost>
+                      </ChatShareComposerGuard>
+                    ) : null}
+                    <ChatShareSelectionControls />
+                  </ChatComposerDropArea>
+                </PolicyScope>
+              </McpAppConversationProvider>
+            </ChatQuoteProvider>
+          </ChatEditingProvider>
+        </ComposerSessionProvider>
+      </ChatShareSelectionProvider>
+    </VisualThemeActivityProvider>
   );
 }
 

@@ -27,6 +27,7 @@ import type { CherryMessagePart } from '@/shared/data/types/message';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import { useMessageListDisclosureToggle } from '../list/MessageListDisclosureContext';
+import { useMessageListLiveTailVisible } from '../list/MessageListLiveTailContext';
 import type { MessageListItem } from '../types';
 import { findLatestActivityPart } from './partitionMessageParts';
 
@@ -108,6 +109,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const isThinking = isStreaming && part.state === 'streaming';
+  const isLiveTailVisible = useMessageListLiveTailVisible(isThinking);
   const statusText = t(
     isThinking ? 'chat.reasoningStatus.thinking' : 'chat.reasoningStatus.thought',
   );
@@ -126,6 +128,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
     <>
       <MessagePart.ToolGroup
         onDisclosureToggle={handleDisclosureToggle}
+        paused={!isLiveTailVisible}
         state={isThinking ? 'running' : 'complete'}
         testID="reasoning"
         title={statusText}

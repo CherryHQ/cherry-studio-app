@@ -72,6 +72,7 @@ export function LocalQuestionDock({
 
   return (
     <DockCardSurface
+      attentionVariant="question"
       avoidKeyboard={avoidKeyboard}
       footer={
         form.isReview ? (

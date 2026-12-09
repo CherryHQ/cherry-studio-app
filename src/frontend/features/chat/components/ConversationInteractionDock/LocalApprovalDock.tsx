@@ -111,6 +111,7 @@ export function LocalApprovalDock({
   return (
     <DockCardSurface
       avoidKeyboard={avoidKeyboard}
+      isSubmitting={response.isSubmitting}
       footer={
         <View className="gap-2.5">
           <DockActionPill
