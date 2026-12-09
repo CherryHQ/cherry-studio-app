@@ -73,12 +73,13 @@ Tests mirror the ownership boundary described in
 Run `pnpm ui:check-boundaries` when changing CherryUI exports, direct provider imports, or a private
 platform adapter family.
 
-## Before Creating A PR
+## Before Requesting Review
 
-Run targeted unit tests covering the changed files and affected consumers (using `pnpm test:changed`
-or explicit file paths such as `pnpm test:app -- path/to/file.test.ts --runInBand` and
-`pnpm --filter @cherrystudio/ai-runtime test src/path/to/file.test.ts`), then run the incremental
-static and typecheck gate matching PR CI:
+Run applicable targeted unit tests covering the changed code and affected consumers using
+`pnpm test:changed` or explicit file paths such as
+`pnpm test:app -- path/to/file.test.ts --runInBand` and
+`pnpm --filter @cherrystudio/ai-runtime test src/path/to/file.test.ts`. Run the incremental static
+and typecheck gate matching PR CI:
 
 ```bash
 pnpm check:changed
@@ -110,17 +111,21 @@ pnpm dedupe
 This is not a one-time cleanup — every dependency change re-splits the graph, so it belongs to the
 same commit as the change itself.
 
-## Ready For Review
+## Pull Request CI
 
-Open a completed PR as ready for review (non-draft) once its local gates pass; use a draft PR only
-while work is still in progress or when the user asks for one. If a draft PR changed after its local
-gates, rerun your targeted tests and `pnpm check:changed` on the final head before marking it ready.
-[PR CI](../../.github/workflows/pr-ci.yml) shares `scripts/changedChecks.ts` with `--no-tests` for
-non-draft PRs targeting `main` (draft PRs skip PR CI): it runs scoped typechecks, incremental
-lint/format, and triggered specialized checks while skipping unit tests and bypassing `pnpm install`
-on workflow-only PRs (Markdown doc changes still install dependencies to run `docs:check-links`).
-Add the `ci:full` label before the next non-draft PR event (push, reopen, or ready-for-review), or
-dispatch `pr-ci.yml` with `mode: full`, when you want a full remote test run on that PR. A new push cancels the PR's previous run, and
+[PR CI](../../.github/workflows/pr-ci.yml) runs on non-draft PRs targeting `main` when they open,
+receive new commits, reopen, or are marked ready for review. By default, it uses
+`scripts/changedChecks.ts` with `--no-tests` to run scoped typechecks, incremental lint and format
+checks, and triggered specialized checks. This path skips unit tests.
+
+The `lint` job installs project dependencies when the plan calls for Node-based checks. Markdown
+changes and file deletions select `docs:check-links` and require this install. A plan limited to
+`actionlint` skips project dependency installation.
+
+For a full PR run, add `ci:full` before the next qualifying PR event. For a manual full run,
+dispatch `pr-ci.yml` with `mode: full` on the ref you want to validate.
+
+A new push cancels the PR's previous run.
 [Cancel closed PR CI](../../.github/workflows/ci-cancel-closed-pr.yml) cancels unfinished PR CI runs
 when a PR closes. The `CI` job succeeds only when planning succeeds and every planned `test`,
 `typecheck`, and `lint` job reports success without unexpected skips; use `CI` as the required check

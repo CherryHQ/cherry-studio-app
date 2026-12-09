@@ -31,25 +31,26 @@ Otherwise, keep both changes in the same PR. See [UI Development](./ui-developme
 
 ## Pull Request Lifecycle
 
-1. Run targeted local tests (`pnpm test:changed` or explicit test paths) plus the change-aware
-   static gate (`pnpm check:changed`) in [Testing And CI](./testing-and-ci.md).
-2. Create a normal PR as ready for review (non-draft) once implementation and local gates are
-   complete so remote PR CI runs immediately. Create a draft PR only when the change is still in
-   progress, expects follow-up commits before review, or the user explicitly asks for a draft. If
-   an automated agent cannot run required local checks or its platform only allows creating
-   drafts, record the skipped checks as `inconclusive` with the blocker and note that a
-   maintainer needs to mark the PR ready for review. For a user-requested stack, submit all layers
-   with `gh stack submit --auto` (add `--open` only when the whole stack is ready for review;
-   otherwise mark individual layers ready as they finish, noting that PR CI only runs on non-draft
-   layers targeting `main`).
+1. Complete the [applicable local checks](./testing-and-ci.md#before-requesting-review) before
+   requesting review. If a required check cannot run, record it as `inconclusive` in the PR with
+   the blocker and the verification still needed.
+2. Open completed PRs as ready for review by default once their applicable local checks pass.
+   Use a draft while work is in progress or when the user explicitly requests one. If a tool limit
+   forces you to create an otherwise review-ready PR as a draft, mark it ready with `gh pr ready`
+   or another available control. If the transition is blocked, record the blocker and note that a
+   maintainer needs to mark the PR ready.
 3. After successful PR or stack creation, close device sessions, stop this workspace's Metro, and
    delete its temporary device using [Parallel Device Testing](./parallel-device-testing.md#cleanup).
-4. If a PR started as a draft and changed after its local gates, rerun targeted tests and
-   `pnpm check:changed` on the final head before marking it ready for review.
-5. Treat remote PR CI (incremental static checks with `--no-tests`) plus nightly and release full
-   runs as the remote gate in [Testing And CI](./testing-and-ci.md).
+4. Before marking a draft ready, complete pending local checks. If the draft changed after its
+   checks passed, rerun the applicable checks on the latest revision.
+5. Follow [Testing And CI](./testing-and-ci.md#pull-request-ci) for remote checks and merge readiness.
 
-For a stack, release resources once after all layers have been submitted, not after each layer.
+For a user-requested stack, use `gh stack submit --auto --open` when all layers are ready for
+review. If any layer should stay in draft, use `gh stack submit --auto` and mark ready layers
+individually. PR CI runs on qualifying events for ready layers targeting `main`. After retargeting
+an already-ready layer to `main`, confirm that a qualifying event, such as pushing a new commit,
+starts a fresh run. A base change alone does not trigger PR CI. Release resources once after all
+layers have been submitted.
 
 ## Case-Only Renames
 
