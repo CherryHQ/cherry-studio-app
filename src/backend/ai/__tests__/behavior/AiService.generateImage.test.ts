@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { APICallError, type ImageModelV3CallOptions, type ProviderV3 } from '@ai-sdk/provider';
 import { ProviderExtension, extensionRegistry } from '@cherrystudio/ai-core/provider';
+import { createCherryIn } from '@cherrystudio/ai-sdk-provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { MockImageModelV3, MockProviderV3 } from 'ai/test';
 import * as Crypto from 'expo-crypto';
@@ -696,6 +697,108 @@ describe('AiService.generateImage AI SDK contract', () => {
     fetch.mockClear().mockRejectedValue(new TypeError('Connection lost'));
     await expect(service.generateImage(request)).rejects.toBeInstanceOf(AiRequestError);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('uses multipart /images/edits for MiniMax-H3-Image edit requests', async () => {
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'MiniMax-H3-Image',
+      modelOverrides: {
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
+      },
+      providerOverrides: {
+        id: 'minimax',
+        presetProviderId: 'minimax',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://api.minimaxi.com/v1/',
+          },
+        },
+      },
+    });
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2B8AAAAASUVORK5CYII=';
+    nativeFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [{ b64_json: png }] }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'edit',
+        uniqueModelId: fixture.model.id,
+        prompt: 'Turn day into night.',
+        inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+        paramValues: { size: '1024x1024', addWatermark: false },
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: png, mediaType: 'image/png' }],
+    });
+    expect(nativeFetch.mock.calls[0][0]).toBe('https://api.minimax.cn/v1/images/edits');
+    const body = nativeFetch.mock.calls[0][1]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('model')).toBe('MiniMax-H3-Image');
+    expect((body as FormData).get('prompt')).toBe('Turn day into night.');
+    expect((body as FormData).get('size')).toBe('1024x1024');
+    expect((body as FormData).get('aigc_watermark')).toBe('false');
+    expect((body as FormData).get('image')).toBeInstanceOf(Blob);
+  });
+
+  test('routes CherryIN Nano Banana 2.1 on default chat endpoint through Gemini generateContent', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-2.1',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { aspectRatio: '16:9', imageResolution: '2K' },
+        prompt: 'A red apple on a white table.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-2.1:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+    });
   });
 
   test('rejects Seedream 5.5 through a saved DMXAPI instance before resolving credentials', async () => {

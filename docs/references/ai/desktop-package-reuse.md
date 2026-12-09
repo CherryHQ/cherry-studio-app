@@ -1,9 +1,9 @@
 # Desktop AI Reuse
 
-Status: **Mobile declares published `@cherrystudio/ai-core@2.6.2` and
-`@cherrystudio/ai-sdk-provider@0.1.13`; Expo and device acceptance
+Status: **Mobile declares published `@cherrystudio/ai-core@2.6.3` and
+`@cherrystudio/ai-sdk-provider@0.1.14`; Expo and device acceptance
 of those artifacts is pending. Mobile does not mirror Desktop's conversation Runtime.
-Mobile consumes `@cherrystudio/provider-registry@0.9.0` for catalog schemas, queries, and trusted
+Mobile consumes `@cherrystudio/provider-registry@0.10.1` for catalog schemas, queries, and trusted
 provider data. Mobile retains its loader, product extensions, and persisted-data projection.
 The registry compatibility baseline is `2.1.11`; device acceptance is separate from package
 and Metro checks.**
@@ -66,7 +66,8 @@ OpenAI adapter. The existing OpenRouter reranking-model factory remains availabl
 
 Version `2.5.0` adds chunked context compaction, context-overflow detection, cancellation and
 summary completion checks. Version `2.6.2` includes updated context-overflow detection and depends
-on DeepSeek SDK `2.0.79` for reasoning replay on follow-up requests in the AI SDK path.
+on DeepSeek SDK `2.0.79` for reasoning replay on follow-up requests in the AI SDK path. Version
+`2.6.3` picks up `@cherrystudio/ai-sdk-provider@0.1.14`.
 
 ### `@cherrystudio/ai-sdk-provider`
 
@@ -75,11 +76,14 @@ reranking, reasoning-model token conversion, and embedding. New versions require
 dependency review before the pinned version changes.
 
 Version `0.1.11` requires the GPT Image 2.6-capable OpenAI adapter. CherryIN's Anthropic endpoint
-continues to omit the unsupported strict-tool field. Mobile's conversation tools remain on the Pi path.
+continues to omit the unsupported strict-tool field. Version `0.1.14` routes Gemini Nano Banana
+image requests (including `gemini-nano-banana-2.1`) through `generateContent` while preserving the
+full model ID when CherryIN uses its default chat endpoint. Mobile's conversation tools remain on
+the Pi path.
 
 ### Dependency resolution
 
-The published `ai-core@2.6.2` and `ai-sdk-provider@0.1.13` require OpenAI SDK `3.0.137` or newer
+The published `ai-core@2.6.3` and `ai-sdk-provider@0.1.14` require OpenAI SDK `3.0.137` or newer
 within AI SDK 6. Mobile pins `3.0.137` with Azure `3.0.148`, which uses that same OpenAI version,
 and carries the matching image-URL response patch across all four published JavaScript entries.
 The shared SDK dependencies are pinned to `@ai-sdk/provider@3.0.19` and
@@ -91,7 +95,7 @@ by itself is not a reason to change the Mobile graph.
 
 ## Published Provider Registry
 
-`@cherrystudio/provider-registry@0.9.0` supplies pure schemas, reasoning rules, and `createRegistry`
+`@cherrystudio/provider-registry@0.10.1` supplies pure schemas, reasoning rules, and `createRegistry`
 through its root entry. Mobile bundles trusted providers through `./data/providers`; the `./node`
 filesystem loader and the complete model catalog stay outside the application bundle. Test-only
 fixtures use the package's JSON exports.
@@ -101,6 +105,14 @@ checks, delegating model queries to the package. `mobileProviderCatalog.ts` adds
 OAuth metadata, adapter differences, and legacy flags. `providerRegistryProjection.ts` retains the
 existing persisted endpoint and feature shapes. Portable URL rules live in the existing
 `@cherrystudio/universal/utils/url` owner. Mobile does not retain the upstream source or generator.
+
+The `0.10.1` upgrade aligns Seedream 5.5's `addWatermark` default to `false` (matching Mobile's
+request contract), adds `MiniMax-M4` (with five reasoning efforts and strict sampling restrictions,
+including `topK: { supported: false }` and `stopSequences: false` honored by Pi) and
+`MiniMax-H3-Image` (generation and `/images/edits` form-data support in Mobile's MiniMax H3
+adapter), configures always-on effort reasoning and native web search for `GLM-5.4`, adds StepFun
+`step-5` with 5-level reasoning effort, and updates AMD GPU Cloud (`radeon-cloud`) sign-up
+attribution links and its 13 served model mappings.
 
 The `0.6.1` upgrade adds Gemini 4 Carbon/Hydrogen reasoning controls and Hydrogen native-tool
 eligibility and function-tool mixing rules. It also removes several Gemini TTS/Live models from
