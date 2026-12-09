@@ -9,6 +9,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { useImageZoom } from '@/frontend/hooks/useImageZoom';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import {
   fitPaintingImage,
@@ -45,7 +46,7 @@ type PaintingFocusCanvasProps = {
  */
 export function PaintingFocusCanvas(props: PaintingFocusCanvasProps) {
   const mediaType = props.mediaType.split(';')[0].trim().toLowerCase();
-  if (mediaType === 'image/gif') {
+  if (mediaType === 'image/gif' || isSvgMediaType(props.mediaType)) {
     return <PaintingFocusCanvasContent {...props} imageSource={props.uri} />;
   }
   return <StillPaintingFocusCanvas {...props} />;

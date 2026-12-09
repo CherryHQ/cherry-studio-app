@@ -27,6 +27,8 @@ export function PaintingGenerationInfoSheet({
     return formatted ? [{ key, ...formatted }] : [];
   });
 
+  const promptText = (painting.brief ?? painting.prompt).trim();
+
   return (
     <BottomSheet
       closeAction={{ accessibilityLabel: t('common.close') }}
@@ -37,15 +39,25 @@ export function PaintingGenerationInfoSheet({
       title={t('painting.focus.info.title')}
     >
       <ScrollView contentContainerClassName="gap-5 px-5 pb-8 pt-2">
-        <View className="gap-2">
-          <Text className="font-medium text-muted-foreground text-xs">
-            {t('painting.focus.info.prompt')}
-          </Text>
-          <Text className="text-base text-foreground" selectable>
-            {painting.brief ?? painting.prompt}
-          </Text>
-        </View>
+        {promptText ? (
+          <View className="gap-2">
+            <Text className="font-medium text-muted-foreground text-xs">
+              {t('painting.focus.info.prompt')}
+            </Text>
+            <Text className="text-base text-foreground" selectable>
+              {painting.brief ?? painting.prompt}
+            </Text>
+          </View>
+        ) : null}
         <Section>
+          {painting.mode === 'upscale' ? (
+            <Section.Item
+              label={t('painting.focus.info.mode')}
+              trailing={
+                <Text className="text-base text-foreground">{t('painting.mode.upscale')}</Text>
+              }
+            />
+          ) : null}
           <Section.Item
             label={t('painting.focus.info.model')}
             trailing={

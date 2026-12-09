@@ -139,7 +139,9 @@ export function imageParamOptionLabel(t: TFunction, key: CanonicalParamKey, valu
   if (pixels) return `${ratio} · ${pixels}`;
   if (ratio && key === 'aspectRatio') return ratio;
   const translationKey = OPTION_LABEL_KEYS[key]?.[value];
-  return translationKey ? t(translationKey) : value;
+  if (translationKey) return t(translationKey);
+  if (key === 'outputFormat' && value === 'svg') return 'SVG';
+  return value;
 }
 
 const PIXEL_SIZE_KEYS = new Set<CanonicalParamKey>(['size', 'imageResolution']);

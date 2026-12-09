@@ -65,6 +65,7 @@ import {
   usePaintingInputSession,
 } from '@/frontend/components/PaintingInput';
 import { useBackendModule, useMutation } from '@/frontend/data';
+import { usePreference } from '@/frontend/data/hooks';
 import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
 import {
   paintingJobParamValues,
@@ -76,6 +77,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import {
   hydrateImageParamDraft,
   type ImageParamDraft,
@@ -192,10 +194,17 @@ function PaintingBoardContent({
   const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
   const { openPhotoLibrary } = useComposerMediaActions();
   const { inputRef } = useComposerMeta();
-  const { applyParameterDraft, selectLocalModel } = usePaintingInputSession();
+  const {
+    applyParameterDraft,
+    localModelId,
+    selectLocalModel,
+    setExplicitMode,
+    setIsSettingsOpen,
+  } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
   const models = useModelPickerData({ modelType: 'image' });
+  const [defaultPaintingModelId] = usePreference('feature.paintings.default_model_id');
   // A board opened as a whole lands on its canvas; a specific image opens on that image.
   const [mode, setMode] = useState<'focus' | 'overview'>(() =>
     initialBoardId && !initialFocus ? 'overview' : 'focus',
@@ -225,6 +234,24 @@ function PaintingBoardContent({
   const previewNode = previewNodeId ? board.nodes.get(previewNodeId) : undefined;
   const shownImage = previewNode?.images[0] ?? focusedImage;
   const focusedPainting = focusedNode?.painting;
+  const activeModelId =
+    localModelId ??
+    (focusedPainting?.modelId && isUniqueModelId(focusedPainting.modelId)
+      ? focusedPainting.modelId
+      : isUniqueModelId(defaultPaintingModelId)
+        ? defaultPaintingModelId
+        : null);
+  const canUpscaleFocused = Boolean(
+    focusedNode?.status.kind === 'ready' &&
+    focusedImage &&
+    !isSvgMediaType(focusedImage.mediaType) &&
+    createPaintingGenerationStrategy(models.getModelItem(activeModelId)?.model).canUpscale,
+  );
+  const handleUpscaleFocused = useCallback(() => {
+    Keyboard.dismiss();
+    setExplicitMode('upscale');
+    setIsSettingsOpen(true);
+  }, [setExplicitMode, setIsSettingsOpen]);
   if (editingRetryTarget && focusedPainting?.id !== editingRetryTarget.id) {
     setEditingRetryTarget(null);
   }
@@ -329,13 +356,18 @@ function PaintingBoardContent({
       if (!source.modelId || !isUniqueModelId(source.modelId)) return;
       selectLocalModel(source.modelId);
       const strategy = createPaintingGenerationStrategy(models.getModelItem(source.modelId)?.model);
-      const resolvedParameters = strategy.resolveParameters(inputCount);
+      const explicitSourceMode =
+        source.mode === 'upscale' && strategy.canUpscale ? 'upscale' : undefined;
+      setExplicitMode(explicitSourceMode);
+      const resolvedParameters = strategy.resolveParameters(inputCount, explicitSourceMode);
       const fallbackMode =
-        source.mode === 'edit' || source.mode === 'generate'
-          ? source.mode
-          : inputCount > 0
-            ? 'edit'
-            : 'generate';
+        explicitSourceMode === 'upscale'
+          ? 'upscale'
+          : source.mode === 'edit' || source.mode === 'generate'
+            ? source.mode
+            : inputCount > 0
+              ? 'edit'
+              : 'generate';
       const targetMode = resolvedParameters?.mode ?? fallbackMode;
       applyParameterDraft(
         source.modelId,
@@ -345,7 +377,7 @@ function PaintingBoardContent({
           : source.params,
       );
     },
-    [applyParameterDraft, models, selectLocalModel],
+    [applyParameterDraft, models, selectLocalModel, setExplicitMode],
   );
 
   const loadRecipeIntoComposer = useCallback(
@@ -730,6 +762,7 @@ function PaintingBoardContent({
                 onNewImage={() => {
                   setIsSelectionCleared(true);
                   setEditingRetryTarget(null);
+                  setExplicitMode(undefined);
                   inputRef.current?.focus();
                 }}
                 onRename={renameBoard}
@@ -752,6 +785,7 @@ function PaintingBoardContent({
                 onDelete={focusedPainting ? confirmDeleteNode : undefined}
                 onOpenOverview={boardId ? openCanvas : undefined}
                 onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+                onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
               />
             )
           ) : null}
@@ -791,6 +825,7 @@ function PaintingBoardContent({
               onOpenOverview={boardId ? openCanvas : undefined}
               onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
               onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+              onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
             />
           ) : null}
           {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
