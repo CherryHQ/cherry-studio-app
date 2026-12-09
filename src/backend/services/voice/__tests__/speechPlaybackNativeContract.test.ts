@@ -26,7 +26,9 @@ test('Android SpeechPlaybackService uses Record bridge, public silent Notificati
   );
   expect(voiceModule).toContain('AsyncFunction("requestPlaybackFocus")');
   expect(voiceModule).toContain('AsyncFunction("endPlayback") { id: String, promise: Promise ->');
-  expect(voiceModule).toContain('Events("finished", "level", "playbackCommand")');
+  expect(voiceModule).toContain(
+    'Events("finished", "level", "playbackCommand", "duplexPcm", "duplexEvent")',
+  );
   expect(voiceModule).toContain('updatePlaybackState');
 
   // Public NotificationChannel silence instead of @hide Notification.Builder.setSilent.
@@ -74,7 +76,9 @@ test('iOS VoiceInput uses Record bridge, main-queue remote commands, semantic in
   expect(podspec).toContain("'MediaPlayer'");
   expect(voiceModule).toContain('struct PlaybackRequest: Record');
   expect(voiceModule).toContain('AsyncFunction("beginPlayback") { (request: PlaybackRequest) in');
-  expect(voiceModule).toContain('Events("finished", "level", "playbackCommand")');
+  expect(voiceModule).toContain(
+    'Events("finished", "level", "playbackCommand", "duplexPcm", "duplexEvent")',
+  );
   expect(voiceModule).toContain('self.playback.endAll()');
 
   expect(controls).toContain('private static weak var activeOwner: SpeechPlaybackControls?');
