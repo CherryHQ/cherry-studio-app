@@ -19,7 +19,7 @@ export function deepseekUpload(file: File, purpose?: string, expiresAfter?: numb
 
 /** Finite JSON services use the existing bounded, cancellable HTTP transport without retries. */
 export async function requestDeepseekJson<T>(
-  connection: DeepseekConnection,
+  connection: Pick<DeepseekConnection, 'baseUrl' | 'headers'>,
   path: string,
   body: unknown,
   schema: z.ZodType<T>,

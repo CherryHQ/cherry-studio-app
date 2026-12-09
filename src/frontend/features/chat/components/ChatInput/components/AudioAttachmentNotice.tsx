@@ -6,6 +6,7 @@ import { Text, View } from 'react-native';
 
 import { useComposerAttachments } from '@/frontend/components/Composer';
 import { useBackendModule, usePreference } from '@/frontend/data';
+import type { VoiceEngineId } from '@/shared/contracts/voice';
 import { isAudioMediaType } from '@/shared/utils/audioFileTypes';
 
 /** Local chat owns transcription guidance; remote attachments keep their server's capabilities. */
@@ -16,9 +17,8 @@ export function AudioAttachmentNotice() {
   ) : null;
 }
 
-function useTranscriptionAvailability() {
+function useTranscriptionAvailability(engine: VoiceEngineId) {
   const voice = useBackendModule('voice');
-  const [engine] = usePreference('feature.voice.transcription_engine');
   const [language] = usePreference('feature.voice.transcription_language');
   const [appLanguage] = usePreference('app.language');
   return useQuery({
@@ -33,7 +33,9 @@ function useTranscriptionAvailability() {
 function TranscriptionAvailability() {
   const { t } = useTranslation();
   const router = useRouter();
-  const status = useTranscriptionAvailability();
+  const [engine] = usePreference('feature.voice.transcription_engine');
+  const status = useTranscriptionAvailability(engine);
+  const needsDeepseek = status.data === 'needs-service' && engine === 'deepseek';
   const needsModel = status.data === 'needs-model';
   const needsSettings = !status.isPending && status.data !== 'ready';
   const label = status.isPending
@@ -43,7 +45,7 @@ function TranscriptionAvailability() {
       : status.data === 'ready'
         ? t('attachments.audio.ready')
         : status.data === 'needs-service'
-          ? t('deepseek.setupRequired')
+          ? t(needsDeepseek ? 'deepseek.setupRequired' : 'voice.error.serviceNotConfigured')
           : status.data === 'needs-setup'
             ? t('voice.error.offlineRecognitionUnavailable')
             : t('voice.error.unsupported');
@@ -57,7 +59,7 @@ function TranscriptionAvailability() {
             variant="outline"
             onPress={() =>
               router.push(
-                status.data === 'needs-service'
+                needsDeepseek
                   ? {
                       pathname: '/settings/provider/[providerId]',
                       params: { providerId: 'deepseek', providerName: 'DeepSeek' },
@@ -66,11 +68,7 @@ function TranscriptionAvailability() {
               )
             }
           >
-            {t(
-              status.data === 'needs-service'
-                ? 'settings.items.modelService'
-                : 'settings.voice.title',
-            )}
+            {t(needsDeepseek ? 'settings.items.modelService' : 'settings.voice.title')}
           </Button>
         </View>
       ) : null}

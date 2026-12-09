@@ -3,15 +3,15 @@ import { File, Paths } from 'expo-file-system';
 import { Platform } from 'react-native';
 
 import { createHttpClient } from '@/backend/services/http';
-import {
-  isDeepseekConfigured,
-  resolveDeepseekConnection,
-} from '@/backend/services/providers/deepseekConnection';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import { VoiceError } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { voiceAudioSession } from './audioSession';
+import {
+  isDeepseekVoiceConfigured,
+  resolveDeepseekVoiceConnection,
+} from './deepseekVoiceConnection';
 import type { SpeechEngine, SpeechPlaybackControls } from './engines';
 import { createSpeechPauseGate } from './speechPauseGate';
 import { splitSpeechText } from './speechText';
@@ -251,7 +251,7 @@ async function play(
 export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine {
   return {
     async status(signal) {
-      return (await isDeepseekConfigured(signal)) ? 'ready' : 'needs-service';
+      return (await isDeepseekVoiceConfigured(signal)) ? 'ready' : 'needs-service';
     },
     async listVoices(_language, signal) {
       signal.throwIfAborted();
@@ -267,7 +267,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
       signal.throwIfAborted();
       if (selectedId !== 'stella' && selectedId !== 'tide')
         throw new VoiceError('invalid-voice', 'The selected DeepSeek voice is unavailable.');
-      const connection = await resolveDeepseekConnection(signal);
+      const connection = await resolveDeepseekVoiceConnection(signal);
       signal.throwIfAborted();
       const api = createHttpClient({ baseUrl: connection.baseUrl, timeoutMs: 180_000 });
 

@@ -16,7 +16,15 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId, VoiceVendorId } from '@/shared/contracts/voice';
+import type {
+  VoiceCallMode,
+  VoiceCallRoute,
+  VoiceCallVendorId,
+  VoiceEngineId,
+  VoiceStreamingSttVendor,
+  VoiceStreamingTtsVendor,
+  VoiceVendorId,
+} from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
@@ -143,6 +151,14 @@ export interface PreferenceSchema {
     >
   >;
   'feature.voice.cloud_voices': Partial<Record<VoiceVendorId, string>>;
+  'feature.voice.call_mode': VoiceCallMode;
+  'feature.voice.call_vendor': VoiceCallVendorId;
+  'feature.voice.call_model': Partial<Record<VoiceCallVendorId, string>>;
+  'feature.voice.call_voice': Partial<Record<VoiceCallVendorId, string>>;
+  'feature.voice.call_route': VoiceCallRoute;
+  'feature.voice.call_delegation': boolean;
+  'feature.voice.call_cascade_stt': VoiceStreamingSttVendor;
+  'feature.voice.call_cascade_tts': VoiceStreamingTtsVendor;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -209,6 +225,14 @@ export const PreferenceDefaults = {
   'feature.voice.cloud_voices': {},
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
+  'feature.voice.call_mode': 's2s',
+  'feature.voice.call_vendor': 'openai',
+  'feature.voice.call_model': {},
+  'feature.voice.call_voice': {},
+  'feature.voice.call_route': 'speaker',
+  'feature.voice.call_delegation': true,
+  'feature.voice.call_cascade_stt': 'openai',
+  'feature.voice.call_cascade_tts': 'openai',
 
   'file.document_parser.mode': DEFAULT_DOCUMENT_PARSER_MODE,
   'file.ocr.engine': 'local',
@@ -275,5 +299,13 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.system_voice',
   'feature.voice.cloud_models',
   'feature.voice.cloud_voices',
+  'feature.voice.call_mode',
+  'feature.voice.call_vendor',
+  'feature.voice.call_model',
+  'feature.voice.call_voice',
+  'feature.voice.call_route',
+  'feature.voice.call_delegation',
+  'feature.voice.call_cascade_stt',
+  'feature.voice.call_cascade_tts',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

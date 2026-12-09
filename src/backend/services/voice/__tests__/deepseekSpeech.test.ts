@@ -5,6 +5,13 @@ import { createDeepseekSpeech } from '../deepseekSpeech';
 import type { SpeechPlaybackControls } from '../engines';
 
 const mockRequest = jest.fn();
+const mockRequireVoiceCredential = jest.fn<
+  Promise<{ apiKey: string; baseUrl: string }>,
+  [string, AbortSignal]
+>(async () => ({
+  apiKey: 'voice-key',
+  baseUrl: 'https://example.test',
+}));
 const mockPlayer = {
   currentStatus: { playbackState: 'ready' },
   addListener: jest.fn(),
@@ -32,7 +39,13 @@ jest.mock('@/backend/services/http', () => ({
   createHttpClient: () => ({ request: mockRequest }),
 }));
 jest.mock('@/backend/services/providers/deepseekConnection', () => ({
-  resolveDeepseekConnection: async () => ({ baseUrl: 'https://example.test', headers: {} }),
+  deepseekServiceBaseUrl: (url: string) => url,
+}));
+jest.mock('../voiceAccountResolver', () => ({
+  voiceAccountResolver: {
+    requireVoiceCredential: (id: string, signal: AbortSignal) =>
+      mockRequireVoiceCredential(id, signal),
+  },
 }));
 jest.mock('../audioSession', () => ({
   voiceAudioSession: {
@@ -74,6 +87,10 @@ test('auditions the requested DeepSeek voice and uses the saved voice for later 
   updatePlayback({ didJustFinish: true });
   await preview;
   expect(savedVoice).not.toHaveBeenCalled();
+  expect(mockRequireVoiceCredential).toHaveBeenCalledWith('deepseek', request.signal);
+  expect(mockRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ headers: { Authorization: 'Bearer voice-key' } }),
+  );
 
   const reading = engine.speak(request);
   await readingStarted.promise;

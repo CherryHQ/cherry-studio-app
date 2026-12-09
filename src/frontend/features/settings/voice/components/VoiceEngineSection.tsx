@@ -1,8 +1,8 @@
 import { BottomSheet, Section, useToast } from '@cherrystudio/ui/components';
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
 import { useBackendModule, usePreference } from '@/frontend/data';
@@ -10,19 +10,28 @@ import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
   VOICE_ENGINE_PREFERENCE,
   type VoiceEngineId,
-  type VoiceEngineStatus,
+  type VoiceVendorId,
 } from '@/shared/contracts/voice';
 
-const LEGACY_VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
+import { CloudModelSetting } from './CloudModelSetting';
+import { VOICE_ENGINES_BY_CAPABILITY, VOICE_VENDOR_SETTINGS } from './voiceSettingsCatalog';
+
+function engineLabelKey(engine: VoiceEngineId) {
+  if (engine === 'system') return 'settings.voice.engine.system';
+  if (engine === 'sensevoice') return 'settings.voice.engine.sensevoice';
+  return VOICE_VENDOR_SETTINGS[engine].labelKey;
+}
 
 /** Unsupported engines stay visible but cannot be chosen, so the device limit is explained. */
 export function VoiceEngineSection({
   capability,
   effectiveEngine,
+  onConfigure,
   children,
 }: {
   capability: 'dictation' | 'transcription' | 'speech';
   effectiveEngine: VoiceEngineId | null;
+  onConfigure: (vendor: VoiceVendorId) => void;
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -39,31 +48,31 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = LEGACY_VOICE_ENGINES.filter(
-    (engine) => capability !== 'speech' || engine !== 'sensevoice',
-  );
-  const legacyEngine = LEGACY_VOICE_ENGINES.find((engine) => engine === effectiveEngine);
+  const engines: readonly VoiceEngineId[] = VOICE_ENGINES_BY_CAPABILITY[capability];
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
   const [, setSelected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
-  const statuses = useQuery({
-    queryKey: ['voice', 'engine-status', capability, language, appLanguage],
-    queryFn: async ({ signal }) =>
-      Object.fromEntries(
-        await Promise.all(
-          LEGACY_VOICE_ENGINES.map(
-            async (engine) =>
-              [engine, await voice.getEngineStatus(capability, engine, { signal })] as const,
-          ),
-        ),
-      ) as Partial<Record<VoiceEngineId, VoiceEngineStatus>>,
-    placeholderData: keepPreviousData,
-    staleTime: 0,
+  const statuses = useQueries({
+    queries: engines.map((engine) => ({
+      queryKey: ['voice', 'engine-status', capability, engine, language, appLanguage],
+      queryFn: ({ signal }) => voice.getEngineStatus(capability, engine, { signal }),
+    })),
   });
+  const engineStatus = (engine: VoiceEngineId) => statuses[engines.indexOf(engine)];
+  const cloudVendor =
+    effectiveEngine && effectiveEngine !== 'system' && effectiveEngine !== 'sensevoice'
+      ? effectiveEngine
+      : null;
+  const needsService = cloudVendor && engineStatus(cloudVendor)?.data === 'needs-service';
   const describe = (engine: VoiceEngineId) => {
-    const status = statuses.data?.[engine];
-    if (status === 'needs-service') return t('deepseek.setupRequired');
+    const query = engineStatus(engine);
+    const status = query?.data;
+    if (query?.isError) return t('voice.error.failed');
+    if (status === 'needs-service')
+      return t(
+        engine === 'deepseek' ? 'deepseek.setupRequired' : 'voice.error.serviceNotConfigured',
+      );
     if (status === 'needs-setup')
       return t(
         capability === 'transcription'
@@ -81,7 +90,6 @@ export function VoiceEngineSection({
     return undefined;
   };
   const select = (engine: VoiceEngineId | null) => {
-    if (capability === 'transcription' && engine === null) return;
     void setSelected(engine)
       .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
       .catch(() => {
@@ -105,25 +113,37 @@ export function VoiceEngineSection({
           onPress={() => setIsPickerOpen(true)}
           testID={`settings-voice-${capability}-engine`}
           value={
-            legacyEngine
-              ? t(`settings.voice.engine.${legacyEngine}`)
-              : (effectiveEngine ?? t('settings.voice.engine.off'))
+            effectiveEngine ? t(engineLabelKey(effectiveEngine)) : t('settings.voice.engine.off')
           }
         />
-        {children}
-        {effectiveEngine === 'deepseek' ? (
+        {cloudVendor === 'deepseek' && needsService ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}
-        {capability === 'transcription' && effectiveEngine !== 'deepseek' ? (
+        {cloudVendor && cloudVendor !== 'deepseek' && needsService ? (
           <Section.Item
-            description={t('settings.voice.transcription.description')}
+            label={t('settings.voice.services.configure')}
+            onPress={() => onConfigure(cloudVendor)}
+          />
+        ) : null}
+        {cloudVendor && cloudVendor !== 'deepseek' && engines.includes(cloudVendor) ? (
+          <CloudModelSetting capability={capability} vendorId={cloudVendor} />
+        ) : null}
+        {children}
+        {capability === 'transcription' &&
+        (effectiveEngine === 'system' || effectiveEngine === 'sensevoice') ? (
+          <Section.Item
+            description={
+              effectiveEngine === 'system'
+                ? t('settings.voice.transcription.description')
+                : undefined
+            }
             label={t('settings.voice.transcription.offline')}
           />
         ) : null}
         {capability === 'dictation' && effectiveEngine === 'system' && Platform.OS === 'android' ? (
           <Section.Item
             label={t('settings.voice.dictation.systemSettings')}
-            onPress={() => showDictationSetup(statuses.data?.system)}
+            onPress={() => showDictationSetup(engineStatus('system')?.data)}
             testID="settings-voice-dictation-system-settings"
           />
         ) : null}
@@ -131,36 +151,40 @@ export function VoiceEngineSection({
       <BottomSheet
         onClose={() => setIsPickerOpen(false)}
         open={isPickerOpen}
-        size="compact"
+        size="medium"
         title={engineLabel}
       >
-        <Section variant="plain">
-          {capability === 'dictation' ? (
-            <Section.RadioItem
-              label={t('settings.voice.engine.off')}
-              onPress={() => {
-                select(null);
-                setIsPickerOpen(false);
-              }}
-              selected={effectiveEngine === null}
-              testID="settings-voice-dictation-off"
-            />
-          ) : null}
-          {engines.map((engine) => (
-            <Section.RadioItem
-              description={describe(engine)}
-              disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
-              key={engine}
-              label={t(`settings.voice.engine.${engine}`)}
-              onPress={() => {
-                select(engine);
-                setIsPickerOpen(false);
-              }}
-              selected={effectiveEngine === engine}
-              testID={`settings-voice-${capability}-${engine}`}
-            />
-          ))}
-        </Section>
+        <ScrollView contentContainerClassName="pt-2" showsVerticalScrollIndicator={false}>
+          <Section variant="plain">
+            {capability === 'dictation' ? (
+              <Section.RadioItem
+                label={t('settings.voice.engine.off')}
+                onPress={() => {
+                  select(null);
+                  setIsPickerOpen(false);
+                }}
+                selected={effectiveEngine === null}
+                testID="settings-voice-dictation-off"
+              />
+            ) : null}
+            {engines.map((engine) => (
+              <Section.RadioItem
+                description={describe(engine)}
+                disabled={
+                  engineStatus(engine)?.isPending || engineStatus(engine)?.data === 'unsupported'
+                }
+                key={engine}
+                label={t(engineLabelKey(engine))}
+                onPress={() => {
+                  select(engine);
+                  setIsPickerOpen(false);
+                }}
+                selected={effectiveEngine === engine}
+                testID={`settings-voice-${capability}-${engine}`}
+              />
+            ))}
+          </Section>
+        </ScrollView>
       </BottomSheet>
     </>
   );

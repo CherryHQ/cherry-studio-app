@@ -11,6 +11,7 @@ import { SpeechVoiceSetting } from '../SpeechVoiceSetting';
 
 const mockSetSystemVoice = jest.fn(async () => {});
 const mockSetDeepseekVoice = jest.fn(async () => {});
+const mockSetCloudVoices = jest.fn(async () => {});
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promise(() => {}));
 const mockVoice = { speak: mockSpeak };
 
@@ -19,7 +20,9 @@ jest.mock('@/frontend/data', () => ({
   usePreference: (key: string) =>
     key === 'feature.voice.system_voice'
       ? ['saved', mockSetSystemVoice]
-      : ['stella', mockSetDeepseekVoice],
+      : key === 'feature.voice.deepseek_voice'
+        ? ['stella', mockSetDeepseekVoice]
+        : [{ openai: 'saved', minimax: 'other' }, mockSetCloudVoices],
 }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#ffffff' }));
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
@@ -116,6 +119,34 @@ test('the leading icon-only preview leaves the saved choice and picker open unti
     expect(mockSetSystemVoice).toHaveBeenCalledWith('candidate');
     expect(mockSpeak.mock.calls[0]![1].signal?.aborted).toBe(true);
     expect(renderer.root.findByType(BottomSheet).props.open).toBe(false);
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+test.each([
+  ['Candidate', 'candidate', { openai: 'candidate', minimax: 'other' }],
+  ['settings.voice.selection.default', '', { minimax: 'other' }],
+])('persists cloud speech voice selection %s for the active vendor', (label, voiceId, expected) => {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SpeechVoiceSetting engine="openai" />);
+  });
+  try {
+    act(() => renderer.root.findByType(Section.SelectItem).props.onPress());
+    const choice = renderer.root
+      .findAllByType(Section.RadioItem)
+      .find((item) => item.props.label === label)!;
+    const preview = renderer.root
+      .findAllByType(Button)
+      .find((item) => item.props.testID === `settings-voice-preview-${voiceId || 'default'}`)!;
+    act(() => preview.props.onPress());
+    expect(mockSpeak).toHaveBeenLastCalledWith(
+      expect.any(String),
+      expect.objectContaining({ preview: { engine: 'openai', voiceId } }),
+    );
+    act(() => choice.props.onPress());
+    expect(mockSetCloudVoices).toHaveBeenLastCalledWith(expected);
   } finally {
     act(() => renderer.unmount());
   }

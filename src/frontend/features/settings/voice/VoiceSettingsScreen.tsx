@@ -1,17 +1,25 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
-import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
+import {
+  VOICE_ENGINE_PREFERENCE,
+  type VoiceCapability,
+  type VoiceVendorId,
+} from '@/shared/contracts/voice';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { BackgroundReadingSetting } from './components/BackgroundReadingSetting';
 import { OfflineModelSetting } from './components/OfflineModelSetting';
 import { RecognitionLanguageSetting } from './components/RecognitionLanguageSetting';
 import { SpeechVoiceSetting } from './components/SpeechVoiceSetting';
+import { VoiceCallSettingsSection } from './components/VoiceCallSettingsSection';
+import { VoiceCredentialSheet } from './components/VoiceCredentialSheet';
 import { VoiceEngineSection } from './components/VoiceEngineSection';
+import { VoiceServicesSection } from './components/VoiceServicesSection';
+import { VOICE_ENGINES_BY_CAPABILITY } from './components/voiceSettingsCatalog';
 
 function useEffectiveEngine(capability: VoiceCapability) {
   const voice = useBackendModule('voice');
@@ -37,16 +45,32 @@ export default function VoiceSettingsScreen() {
   const dictationEngine = useEffectiveEngine('dictation');
   const transcriptionEngine = useEffectiveEngine('transcription');
   const speechEngine = useEffectiveEngine('speech');
+  const speechVoiceEngine = VOICE_ENGINES_BY_CAPABILITY.speech.find(
+    (engine) => engine === speechEngine,
+  );
+  const [credentialEditor, setCredentialEditor] = useState<{
+    vendorId: VoiceVendorId;
+    open: boolean;
+  } | null>(null);
+  const configure = (vendorId: VoiceVendorId) => setCredentialEditor({ vendorId, open: true });
 
   return (
     <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
-      <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
+      <VoiceEngineSection
+        capability="dictation"
+        effectiveEngine={dictationEngine ?? null}
+        onConfigure={configure}
+      >
         {dictationEngine === 'system' ? (
           <RecognitionLanguageSetting capability="dictation" />
         ) : null}
         {dictationEngine === 'sensevoice' ? <OfflineModelSetting /> : null}
       </VoiceEngineSection>
-      <VoiceEngineSection capability="transcription" effectiveEngine={transcriptionEngine ?? null}>
+      <VoiceEngineSection
+        capability="transcription"
+        effectiveEngine={transcriptionEngine ?? null}
+        onConfigure={configure}
+      >
         {transcriptionEngine === 'system' ? (
           <RecognitionLanguageSetting capability="transcription" />
         ) : null}
@@ -54,10 +78,27 @@ export default function VoiceSettingsScreen() {
           <OfflineModelSetting />
         ) : null}
       </VoiceEngineSection>
-      <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
-        {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
+      <VoiceEngineSection
+        capability="speech"
+        effectiveEngine={speechEngine ?? null}
+        onConfigure={configure}
+      >
+        {speechVoiceEngine ? (
+          <SpeechVoiceSetting engine={speechVoiceEngine} key={speechVoiceEngine} />
+        ) : null}
         <BackgroundReadingSetting />
       </VoiceEngineSection>
+      <VoiceCallSettingsSection />
+      <VoiceServicesSection onConfigure={configure} />
+      {credentialEditor ? (
+        <VoiceCredentialSheet
+          key={credentialEditor.vendorId}
+          onClose={() => setCredentialEditor({ ...credentialEditor, open: false })}
+          onClosed={() => setCredentialEditor((current) => (current?.open ? current : null))}
+          open={credentialEditor.open}
+          vendorId={credentialEditor.vendorId}
+        />
+      ) : null}
     </SettingsScrollPage>
   );
 }

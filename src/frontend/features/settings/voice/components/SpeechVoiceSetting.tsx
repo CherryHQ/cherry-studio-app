@@ -1,6 +1,6 @@
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import SquareIcon from '@cherrystudio/app-icons/icons/square';
-import { BottomSheet, Button, Section, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
@@ -9,20 +9,26 @@ import { ScrollView, View } from 'react-native';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
 
 import { useSpeechVoicePreview } from '../hooks/useSpeechVoicePreview';
+import { useVoiceSettingSave } from '../hooks/useVoiceSettingSave';
 import { speechVoiceOptions } from './speechVoiceOptions';
+import type { SpeechSettingsEngine } from './voiceSettingsCatalog';
 
-/** Lists installed system voices for the app language. */
-export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
+export function SpeechVoiceSetting({ engine }: { engine: SpeechSettingsEngine }) {
   const { t, i18n } = useTranslation();
   const backgroundColor = useThemeColor('background');
-  const { toast } = useToast();
+  const save = useVoiceSettingSave();
   const voice = useBackendModule('voice');
   const [systemVoice, setSystemVoice] = usePreference('feature.voice.system_voice');
   const [deepseekVoice, setDeepseekVoice] = usePreference('feature.voice.deepseek_voice');
-  const selected = engine === 'deepseek' ? deepseekVoice : systemVoice;
+  const [cloudVoices, setCloudVoices] = usePreference('feature.voice.cloud_voices');
+  const selected =
+    engine === 'system'
+      ? systemVoice
+      : engine === 'deepseek'
+        ? deepseekVoice
+        : (cloudVoices[engine] ?? '');
   const [isPickerOpen, setIsPickerOpen] = useState(false);
   const { activeVoice, stop, toggle } = useSpeechVoicePreview(engine);
   const closePicker = () => {
@@ -45,7 +51,11 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
       : [
           {
             value: '',
-            label: t('settings.voice.defaultVoice'),
+            label: t(
+              engine === 'system'
+                ? 'settings.voice.defaultVoice'
+                : 'settings.voice.selection.default',
+            ),
             description: undefined,
             language: undefined,
           },
@@ -53,13 +63,16 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
     ...speechVoiceOptions(voices.data ?? []),
   ];
   const change = (value: string) => {
-    const save =
-      engine === 'deepseek' && (value === 'stella' || value === 'tide')
-        ? setDeepseekVoice(value)
-        : setSystemVoice(value);
-    void save.catch(() => {
-      toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
-    });
+    if (engine === 'system') {
+      save(setSystemVoice(value));
+    } else if (engine === 'deepseek') {
+      if (value === 'stella' || value === 'tide') save(setDeepseekVoice(value));
+    } else {
+      const next = { ...cloudVoices };
+      if (value) next[engine] = value;
+      else delete next[engine];
+      save(setCloudVoices(next));
+    }
   };
   const invalid = Boolean(
     selected && voices.data && !options.some((option) => option.value === selected),
@@ -70,13 +83,25 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
         label={t('settings.voice.voice')}
         description={
           status.data === 'needs-service'
-            ? t('deepseek.setupRequired')
+            ? t(
+                engine === 'deepseek'
+                  ? 'deepseek.setupRequired'
+                  : 'voice.error.serviceNotConfigured',
+              )
             : unavailable
-              ? t('settings.voice.speech.systemUnavailable')
+              ? t(
+                  engine === 'system'
+                    ? 'settings.voice.speech.systemUnavailable'
+                    : 'voice.error.unsupported',
+                )
               : status.isError || voices.isError
                 ? t('settings.voice.loadVoicesFailed')
                 : invalid
-                  ? t('voice.error.invalidVoice')
+                  ? t(
+                      engine === 'system'
+                        ? 'voice.error.invalidVoice'
+                        : 'settings.voice.unavailableSelection',
+                    )
                   : undefined
         }
         disabled={status.isPending || voices.isLoading || unavailable}

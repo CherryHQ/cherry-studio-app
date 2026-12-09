@@ -1,10 +1,6 @@
 import { File, Paths } from 'expo-file-system';
 import * as z from 'zod';
 
-import {
-  isDeepseekConfigured,
-  resolveDeepseekConnection,
-} from '@/backend/services/providers/deepseekConnection';
 import { deepseekUpload, requestDeepseekJson } from '@/backend/services/providers/deepseekHttp';
 import {
   VoiceError,
@@ -15,6 +11,10 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 import { normalizeDeepseekAudio } from './deepseekAudio';
+import {
+  isDeepseekVoiceConfigured,
+  resolveDeepseekVoiceConnection,
+} from './deepseekVoiceConnection';
 import type { SystemPromptQueue } from './microphoneAccess';
 import { createRecordedDictationEngine } from './recordedDictation';
 import { transcribeAudioChunks } from './transcribeAudioChunks';
@@ -27,11 +27,11 @@ const logger = loggerService.withContext('DeepseekRecognition');
 
 async function status(signal: AbortSignal): Promise<VoiceEngineStatus> {
   if (!getVoiceInput()) return 'unsupported';
-  return (await isDeepseekConfigured(signal)) ? 'ready' : 'needs-service';
+  return (await isDeepseekVoiceConfigured(signal)) ? 'ready' : 'needs-service';
 }
 
 async function openRecognizer(signal: AbortSignal, options?: { normalizeSampleRate: boolean }) {
-  const connection = await resolveDeepseekConnection(signal);
+  const connection = await resolveDeepseekVoiceConnection(signal);
   return {
     async recognize(uri: string): Promise<string> {
       signal.throwIfAborted();
