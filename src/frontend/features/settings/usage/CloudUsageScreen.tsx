@@ -17,6 +17,7 @@ import {
   toCloudModelPreview,
   type CloudQuotaWindowEntry,
 } from '@/frontend/appShell/cloud';
+import { formatMediumDate } from '@/frontend/appShell/cloud/cloudQuotaFormatting';
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
@@ -39,15 +40,18 @@ export function CloudUsageScreen() {
   }, [cloud, isEnterprise, isRestoring]);
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      if (isEnterprise || isRestoring) return;
+      const refreshIfStale = () => {
+        void cloud.refresh('if-stale').catch(() => {});
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+      };
+      refreshIfStale();
       const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refresh();
+        if (appState === 'active') refreshIfStale();
       });
       return () => subscription.remove();
-    }, [refresh]),
+    }, [cloud, isEnterprise, isRestoring]),
   );
-
-  if (isEnterprise) return <Redirect href="/settings" />;
 
   const summary = selectCloudSubscriptionSummary(state, { isEnterprise });
   const canShowUpgrade = canShowCloudUpgradeEntries({
@@ -65,10 +69,10 @@ export function CloudUsageScreen() {
   const requiresSignIn = state.accountIssue === 'reauth_required';
   const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiry)
-    ? new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
-        dateStyle: 'medium',
-      }).format(expiry)
+    ? formatMediumDate(expiry, i18n.resolvedLanguage ?? i18n.language)
     : undefined;
+
+  if (isEnterprise) return <Redirect href="/settings" />;
 
   return (
     <SettingsScrollPage

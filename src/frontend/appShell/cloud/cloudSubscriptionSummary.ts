@@ -68,6 +68,7 @@ export function selectCloudSubscriptionSummary(
     isEnterprise: boolean;
     requestedModelId?: string;
     selectedPlanId?: string;
+    includeModels?: boolean;
     now?: number;
   },
 ): CloudSubscriptionSummary {
@@ -113,9 +114,6 @@ export function selectCloudSubscriptionSummary(
           plan.models?.some((model) => model.id === requestedModelId),
         );
   const featuredAvailablePlan = requestedPlan ?? availablePaidPlans[0];
-  const selectedPlan =
-    availablePaidPlans.find((plan) => plan.id === options.selectedPlanId) ?? featuredAvailablePlan;
-
   const accountPools = state.account?.quota_pools ?? [];
   const planPools = activePlanEntry?.quota_pools;
   const allocationIds = new Set(planPools?.map((pool) => pool.allocation_id));
@@ -138,14 +136,20 @@ export function selectCloudSubscriptionSummary(
       b.window.duration_seconds - a.window.duration_seconds,
   );
 
-  const modelIds = new Set(
-    isSubscribed
-      ? activeEntitlements.flatMap((entry) => entry.model_ids)
-      : selectedPlan?.models?.map((model) => model.id),
-  );
-  const includedModels = modelIds.size
-    ? state.models.filter((model) => modelIds.has(model.id))
-    : [];
+  let includedModels: CloudModel[] = [];
+  let freeModels: CloudModel[] = [];
+  if (options.includeModels !== false) {
+    const selectedPlan =
+      availablePaidPlans.find((plan) => plan.id === options.selectedPlanId) ??
+      featuredAvailablePlan;
+    const modelIds = new Set(
+      isSubscribed
+        ? activeEntitlements.flatMap((entry) => entry.model_ids)
+        : selectedPlan?.models?.map((model) => model.id),
+    );
+    if (modelIds.size) includedModels = state.models.filter((model) => modelIds.has(model.id));
+    freeModels = state.models.filter((model) => model.is_free);
+  }
 
   return {
     isEligible: true,
@@ -158,7 +162,7 @@ export function selectCloudSubscriptionSummary(
     activeQuotaWindows,
     primaryQuotaWindow: activeQuotaWindows[0],
     includedModels,
-    freeModels: state.models.filter((model) => model.is_free),
+    freeModels,
   };
 }
 

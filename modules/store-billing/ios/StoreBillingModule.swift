@@ -15,10 +15,9 @@ public final class StoreBillingModule: Module {
 
     AsyncFunction("getProducts") { (items: [[String: Any]], promise: Promise) -> Void in
       let productIds = items.compactMap { nonBlank($0["productId"]) }
-      Task {
+      Task { [coordinator] in
         do {
-          let products = try await Product.products(for: Set(productIds))
-          let byId = Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0) })
+          let byId = try await coordinator.getProducts(productIds)
           promise.resolve(productIds.compactMap { id -> [String: String]? in
             guard let product = byId[id] else { return nil }
             var item: [String: String] = [
@@ -52,7 +51,7 @@ public final class StoreBillingModule: Module {
       }
       Task { [coordinator] in
         do {
-          guard let product = try await Product.products(for: [productId]).first else {
+          guard let product = try await coordinator.product(for: productId) else {
             promise.reject("ERR_PRODUCT_NOT_FOUND", "App Store product not found")
             return
           }
@@ -185,9 +184,26 @@ private struct StoreEntitlement: Sendable {
 }
 
 private actor StoreKitCoordinator {
+  private var productsById: [String: Product] = [:]
   private var updatesTask: Task<Void, Never>?
   private var unfinishedTransactions: [String: Transaction] = [:]
   private var finishingTransactions: Set<String> = []
+
+  func getProducts(_ productIds: [String]) async throws -> [String: Product] {
+    let products = try await Product.products(for: Set(productIds))
+    let byId = Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0) })
+    for id in productIds {
+      productsById[id] = byId[id]
+    }
+    return byId
+  }
+
+  func product(for productId: String) async throws -> Product? {
+    if let product = productsById[productId] {
+      return product
+    }
+    return try await Product.products(for: [productId]).first
+  }
 
   func remember(_ transaction: Transaction) {
     let id = String(transaction.id)

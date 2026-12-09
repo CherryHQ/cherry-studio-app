@@ -109,6 +109,76 @@ test.each([
   }
 });
 
+test('shares the 429 cooldown across parameterized requests with the same log path', async () => {
+  const { session } = setup();
+  const logPath = '/api/v1/account/billing/alipay/quote';
+  const firstPath = `${logPath}?plan_id=plus`;
+  const secondPath = `${logPath}?plan_id=pro`;
+  const failure = Object.assign(new Error('Rate limited'), {
+    name: 'HttpError',
+    status: 429,
+    retryAfter: '5',
+  });
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  try {
+    mockRequest
+      .mockResolvedValueOnce(entry())
+      .mockRejectedValueOnce(failure)
+      .mockResolvedValue({ data: {} });
+    await expect(session.get(firstPath, { logPath })).rejects.toBe(failure);
+    await expect(session.get(secondPath, { logPath })).rejects.toMatchObject({
+      statusCode: 429,
+      code: 'RATE_LIMITED',
+    });
+    expect(mockRequest).toHaveBeenCalledTimes(2);
+
+    clock.mockReturnValue(now + 5_000);
+    await expect(session.get(secondPath, { logPath })).resolves.toEqual({});
+    expect(mockRequest).toHaveBeenLastCalledWith(expect.objectContaining({ path: secondPath }));
+  } finally {
+    clock.mockRestore();
+  }
+});
+
+test('keeps the longer 429 cooldown when a concurrent response arrives with a shorter delay', async () => {
+  const { session } = setup();
+  const path = '/api/v1/account';
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+  const longer = Promise.withResolvers<never>();
+  const shorter = Promise.withResolvers<never>();
+  const bothStarted = Promise.withResolvers<void>();
+  const rateLimit = (retryAfter: string) =>
+    Object.assign(new Error('Rate limited'), { name: 'HttpError', status: 429, retryAfter });
+  try {
+    mockRequest
+      .mockResolvedValueOnce(entry())
+      .mockReturnValueOnce(longer.promise)
+      .mockImplementationOnce(() => {
+        bothStarted.resolve();
+        return shorter.promise;
+      })
+      .mockResolvedValue({ data: {} });
+    const first = expect(session.get(path)).rejects.toMatchObject({ retryAfter: '60' });
+    const second = expect(session.get(path)).rejects.toMatchObject({ retryAfter: '5' });
+    await bothStarted.promise;
+    longer.reject(rateLimit('60'));
+    await first;
+    shorter.reject(rateLimit('5'));
+    await second;
+
+    clock.mockReturnValue(now + 59_999);
+    await expect(session.get(path)).rejects.toMatchObject({ code: 'RATE_LIMITED' });
+    expect(mockRequest).toHaveBeenCalledTimes(3);
+
+    clock.mockReturnValue(now + 60_000);
+    await expect(session.get(path)).resolves.toEqual({});
+  } finally {
+    clock.mockRestore();
+  }
+});
+
 test('concurrent reads share device-bound product entry and never send IdP credentials to model routes', async () => {
   const { session } = setup();
   mockRequest.mockImplementation(async ({ path }) =>

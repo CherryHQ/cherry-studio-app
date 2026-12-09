@@ -164,8 +164,9 @@ export class CloudSession {
 
   private async requestSigned<T>(request: SignedRequest): Promise<T> {
     const { method, path } = request;
+    const retryKey = request.logPath ?? path;
     const body = request.method === 'POST' ? request.body : undefined;
-    if ((this.retryUntil.get(path) ?? 0) > Date.now())
+    if ((this.retryUntil.get(retryKey) ?? 0) > Date.now())
       throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
     for (let attempt = 0; ; attempt++) {
       const headers = await this.headers(method, path, body);
@@ -187,7 +188,13 @@ export class CloudSession {
         if (attempt === 0 && this.recoverRequest(error.status, error.code, headers.authorization))
           continue;
         if (error.status === 429)
-          this.retryUntil.set(path, cloudRetryDeadline(error.retryAfter, Date.now()));
+          this.retryUntil.set(
+            retryKey,
+            Math.max(
+              this.retryUntil.get(retryKey) ?? 0,
+              cloudRetryDeadline(error.retryAfter, Date.now()),
+            ),
+          );
         throw error;
       }
     }

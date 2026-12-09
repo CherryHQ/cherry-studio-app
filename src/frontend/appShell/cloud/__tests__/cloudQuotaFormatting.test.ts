@@ -5,6 +5,7 @@ import zh from '@/frontend/i18n/locales/zh-cn.json';
 import type { CloudQuotaWindow } from '@/shared/contracts/cloud';
 
 import {
+  formatMediumDate,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatStoreBillingPeriod,
@@ -46,6 +47,24 @@ test.each([
 test('formats and rounds a whole percent with locale-specific spacing', () => {
   expect(formatQuotaPercent(0.256, 'en-US')).toBe('26%');
   expect(formatQuotaPercent(0.256, 'fr-FR')).toBe('26\u00a0%');
+});
+
+test('formats a medium date in the current timezone after the device timezone changes', () => {
+  const DateTimeFormat = Intl.DateTimeFormat;
+  let timeZone = 'UTC';
+  const formatter = jest
+    .spyOn(Intl, 'DateTimeFormat')
+    .mockImplementation(
+      (language, options) => new DateTimeFormat(language, { timeZone, ...options }),
+    );
+  const timestamp = Date.parse('2026-12-02T03:00:00Z');
+  try {
+    expect(formatMediumDate(timestamp, 'en-US')).toBe('Dec 2, 2026');
+    timeZone = 'America/Los_Angeles';
+    expect(formatMediumDate(timestamp, 'en-US')).toBe('Dec 1, 2026');
+  } finally {
+    formatter.mockRestore();
+  }
 });
 
 const minute = 60_000;

@@ -11,7 +11,11 @@ import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
 
 import { toCloudModelPreview } from './cloudModelPreview';
-import { formatSubscriptionPrice } from './cloudQuotaFormatting';
+import {
+  formatCloudNumber,
+  formatMediumDate,
+  formatSubscriptionPrice,
+} from './cloudQuotaFormatting';
 import {
   type CloudPlanSummary,
   type CloudSubscriptionSummary,
@@ -40,6 +44,7 @@ export type SubscriptionSheetActionProps = Readonly<{
 type SubscriptionSheetProps = {
   open: boolean;
   onClose: () => void;
+  onClosed?: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
   selectedPlanId?: string;
@@ -57,6 +62,7 @@ const MODEL_PILL_CLASS =
 export function SubscriptionSheet({
   open,
   onClose,
+  onClosed,
   request,
   summary,
   selectedPlanId: controlledPlanId,
@@ -88,7 +94,7 @@ export function SubscriptionSheet({
   const language = i18n.resolvedLanguage ?? i18n.language;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiryTime)
-    ? new Intl.DateTimeFormat(language, { dateStyle: 'medium' }).format(expiryTime)
+    ? formatMediumDate(expiryTime, language)
     : undefined;
   const display = isSubscribed
     ? undefined
@@ -138,6 +144,7 @@ export function SubscriptionSheet({
         )
       }
       onClose={onClose}
+      onClosed={onClosed}
       open={open}
       size="content"
     >
@@ -187,7 +194,7 @@ export function SubscriptionSheet({
                   className={`min-h-9 min-w-0 flex-1 items-center justify-center rounded-full px-2 py-1 active:opacity-60 ${isSelected ? 'bg-card' : ''}`}
                   key={plan.id}
                   onPress={() => {
-                    setSelection({ request, id: plan.id });
+                    if (controlledPlanId === undefined) setSelection({ request, id: plan.id });
                     onSelectPlan?.(plan.id);
                   }}
                 >
@@ -293,10 +300,7 @@ export function SubscriptionSheet({
                   {includedModels.length > MAX_VISIBLE_MODELS ? (
                     <View className={MODEL_PILL_CLASS}>
                       <Text className="text-xs font-medium text-foreground">
-                        +
-                        {new Intl.NumberFormat(language).format(
-                          includedModels.length - MAX_VISIBLE_MODELS,
-                        )}
+                        +{formatCloudNumber(includedModels.length - MAX_VISIBLE_MODELS, language)}
                       </Text>
                     </View>
                   ) : null}

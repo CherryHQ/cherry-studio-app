@@ -1,6 +1,17 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
-import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import {
+  type Dispatch,
+  type RefObject,
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { AppState, Platform } from 'react-native';
 
@@ -40,9 +51,12 @@ import {
   clearSubscriptionLoginReturn,
   closeSubscriptionSheet,
   consumeSubscriptionLoginReturn,
+  getSubscriptionSheetState,
   matchesSubscriptionLoginReturn,
   openSubscriptionSheet,
   rememberSubscriptionLoginReturn,
+  type SubscriptionSheetRequest,
+  type SubscriptionSheetState,
   useSubscriptionSheetState,
 } from './subscriptionSheetStore';
 import { useAlipayCheckout } from './useAlipayCheckout';
@@ -58,12 +72,23 @@ const UNAVAILABLE_NOTICE_KEYS = {
   region_unavailable: 'cloud.billing.purchasesDisabled',
 } as const satisfies Record<CloudBillingUnavailableReason, string>;
 
+const STORE_PRODUCTS_TTL_MS = 60_000;
+
 type BillingAction = 'submitting' | 'restoring';
 type StoreProducts = {
-  key?: string;
-  status: 'idle' | 'loading' | 'ready' | 'error';
+  key: string;
+  status: 'ready' | 'error';
   byPlanId: Record<string, StoreProductInfo>;
+  fetchedAt: number;
+  complete: boolean;
 };
+type SheetPresentation = {
+  request: SubscriptionSheetRequest;
+  wasSubscribedOnOpen: boolean;
+  isPresented: boolean;
+};
+type ReSignIn = (request: SubscriptionSheetRequest | null) => void;
+
 function billingErrorKey(code: string | undefined) {
   switch (code) {
     case 'ALIPAY_LAUNCH_FAILED':
@@ -91,8 +116,32 @@ function billingErrorKey(code: string | undefined) {
 }
 
 export function CloudSubscriptionSheetHost() {
+  const pendingReturnRef = useRef(false);
+  const reSignInRef = useRef<ReSignIn>(null);
+  const retryStoreProductsRef = useRef<() => void>(null);
+  return (
+    <>
+      <CloudSubscriptionLoginReturnObserver reSignInRef={reSignInRef} />
+      <CloudSubscriptionBillingBridgeHost
+        pendingReturnRef={pendingReturnRef}
+        retryStoreProductsRef={retryStoreProductsRef}
+      />
+      <CloudSubscriptionSheetPresentation
+        pendingReturnRef={pendingReturnRef}
+        reSignInRef={reSignInRef}
+        retryStoreProductsRef={retryStoreProductsRef}
+      />
+    </>
+  );
+}
+
+function CloudSubscriptionLoginReturnObserver({
+  reSignInRef,
+}: {
+  reSignInRef: RefObject<ReSignIn | null>;
+}) {
   const sheet = useSubscriptionSheetState();
-  const { cloud, state: cloudState } = useCloud();
+  const { state: cloudState } = useCloud();
   const { state: account } = useAccount();
   const router = useRouter();
   const pathname = usePathname();
@@ -102,21 +151,189 @@ export function CloudSubscriptionSheetHost() {
   const returnTo = readAccountReturnTo(pathname)
     ? accountSessionReturnTo(pathname, routeParams, segments)
     : '/settings';
-  const { toast } = useToast();
-  const { t, i18n } = useTranslation();
   const { isEnterprise, isSignedIn, needsSignIn } = account;
   const isRestoring = account.isRestoringSession || account.isRestoringCommunitySession;
-  const { kind, run } = useAsyncAction<BillingAction>({ mode: 'drop' });
-  const pendingReturnRef = useRef(false);
-  const iosLaunchedSessionRef = useRef(false);
   const sawAccountRoute = useRef(false);
+  const isSubscribed = getActiveCloudEntitlements(cloudState).length > 0;
+  const hideUpgradeSheet =
+    !isSubscribed &&
+    !canShowCloudUpgradeEntries({
+      platform: Platform.OS,
+      distributionChannel: cloudState.distributionChannel ?? null,
+      billingState: cloudState.billing,
+    });
+
+  useImperativeHandle(
+    reSignInRef,
+    () => (request) => {
+      const destination = request ? rememberSubscriptionLoginReturn(returnTo, request) : returnTo;
+      closeSubscriptionSheet();
+      router.push(accountSignInHref(destination, { purpose: 'sign-in', cancelTo: returnTo }));
+    },
+    [returnTo, router],
+  );
+
+  useEffect(() => {
+    if (isEnterprise || hideUpgradeSheet) {
+      clearSubscriptionLoginReturn();
+      return;
+    }
+    if (isAccountRoute(pathname)) {
+      sawAccountRoute.current = true;
+      return;
+    }
+    if (isRestoring) return;
+
+    const matchesReturn = matchesSubscriptionLoginReturn(pathname, returnToken);
+    if (!isSignedIn) {
+      if (sawAccountRoute.current || matchesReturn) {
+        clearSubscriptionLoginReturn();
+        if (returnToken) router.setParams?.({ subscriptionReturn: undefined });
+      }
+      sawAccountRoute.current = false;
+      if (sheet.open && sheet.request) {
+        const destination = rememberSubscriptionLoginReturn(returnTo, sheet.request);
+        closeSubscriptionSheet();
+        router.push(accountSignInHref(destination, { cancelTo: returnTo }));
+      }
+      return;
+    }
+    sawAccountRoute.current = false;
+    if (!matchesReturn || needsSignIn || cloudState.accountIssue || cloudState.phase !== 'ready')
+      return;
+    const request = consumeSubscriptionLoginReturn(pathname, returnToken);
+    router.setParams?.({ subscriptionReturn: undefined });
+    if (!request) return;
+    if (isSubscribed && request.source === 'settings') router.push('/settings/usage');
+    else openSubscriptionSheet(request);
+  }, [
+    cloudState.accountIssue,
+    cloudState.phase,
+    hideUpgradeSheet,
+    isEnterprise,
+    isRestoring,
+    isSignedIn,
+    needsSignIn,
+    pathname,
+    returnTo,
+    returnToken,
+    router,
+    sheet.open,
+    sheet.request,
+    isSubscribed,
+  ]);
+
+  return null;
+}
+
+function CloudSubscriptionBillingBridgeHost({
+  pendingReturnRef,
+  retryStoreProductsRef,
+}: {
+  pendingReturnRef: RefObject<boolean>;
+  retryStoreProductsRef: RefObject<(() => void) | null>;
+}) {
+  const { cloud, state } = useCloud();
+  const { state: account } = useAccount();
+  const { isEnterprise, isSignedIn } = account;
+  const { distributionChannel, storeChannel } = resolveCloudBillingResolution({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel ?? null,
+    billingState: state.billing,
+  });
+  const foregroundContext = useRef({ cloud, distributionChannel, isEnterprise, isSignedIn });
+  useLayoutEffect(() => {
+    foregroundContext.current = { cloud, distributionChannel, isEnterprise, isSignedIn };
+    if (isEnterprise || !isSignedIn) pendingReturnRef.current = false;
+  }, [cloud, distributionChannel, isEnterprise, isSignedIn, pendingReturnRef]);
+  useEffect(() => {
+    const subscription = AppState.addEventListener('change', (appState) => {
+      const current = foregroundContext.current;
+      if (appState !== 'active' || current.isEnterprise || !current.isSignedIn) return;
+      const { open } = getSubscriptionSheetState();
+      if (pendingReturnRef.current) {
+        pendingReturnRef.current = false;
+        void refreshCloudBillingAccount(current.cloud).catch(() => {});
+      } else if (open || current.distributionChannel === 'production-google-play') {
+        void current.cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+      }
+      if (open) retryStoreProductsRef.current?.();
+    });
+    return () => subscription.remove();
+  }, [pendingReturnRef, retryStoreProductsRef]);
+
+  return (
+    <CloudStoreBillingBridge
+      accountId={state.account?.account.id}
+      isEnterprise={isEnterprise}
+      isSignedIn={isSignedIn}
+      storeChannel={storeChannel}
+    />
+  );
+}
+
+function CloudSubscriptionSheetPresentation({
+  pendingReturnRef,
+  reSignInRef,
+  retryStoreProductsRef,
+}: {
+  pendingReturnRef: RefObject<boolean>;
+  reSignInRef: RefObject<ReSignIn | null>;
+  retryStoreProductsRef: RefObject<(() => void) | null>;
+}) {
+  const sheet = useSubscriptionSheetState();
+  const [presentation, setPresentation] = useState<SheetPresentation>();
+  const [cachedStoreProducts, setCachedStoreProducts] = useState<StoreProducts>();
+  // Store actions can finish and report feedback after the sheet is dismissed.
+  const billingAction = useAsyncAction<BillingAction>({ mode: 'drop' });
+
+  if (!sheet.open && !presentation?.isPresented) return null;
+  return (
+    <CloudSubscriptionSheetContent
+      billingAction={billingAction}
+      cachedStoreProducts={cachedStoreProducts}
+      onPresentationChange={setPresentation}
+      pendingReturnRef={pendingReturnRef}
+      presentation={presentation}
+      reSignInRef={reSignInRef}
+      retryStoreProductsRef={retryStoreProductsRef}
+      setCachedStoreProducts={setCachedStoreProducts}
+      sheet={sheet}
+    />
+  );
+}
+
+function CloudSubscriptionSheetContent({
+  billingAction: { kind, run },
+  cachedStoreProducts,
+  onPresentationChange,
+  pendingReturnRef,
+  presentation,
+  reSignInRef,
+  retryStoreProductsRef,
+  setCachedStoreProducts,
+  sheet,
+}: {
+  billingAction: ReturnType<typeof useAsyncAction<BillingAction>>;
+  cachedStoreProducts: StoreProducts | undefined;
+  onPresentationChange: (presentation: SheetPresentation | undefined) => void;
+  pendingReturnRef: RefObject<boolean>;
+  presentation: SheetPresentation | undefined;
+  reSignInRef: RefObject<ReSignIn | null>;
+  retryStoreProductsRef: RefObject<(() => void) | null>;
+  setCachedStoreProducts: Dispatch<SetStateAction<StoreProducts | undefined>>;
+  sheet: SubscriptionSheetState;
+}) {
+  const { cloud, state: cloudState } = useCloud();
+  const { state: account } = useAccount();
+  const { toast } = useToast();
+  const { t, i18n } = useTranslation();
+  const { isEnterprise, isSignedIn } = account;
+  const iosLaunchedSessionRef = useRef(false);
   const [selectedPlanState, setSelectedPlanState] = useState<{
     request: typeof sheet.request;
     id: string;
   }>();
-  if (selectedPlanState && (!sheet.open || selectedPlanState.request !== sheet.request)) {
-    setSelectedPlanState(undefined);
-  }
 
   const accountId = cloudState.account?.account.id;
   const billingState = cloudState.billing;
@@ -164,55 +381,6 @@ export function CloudSubscriptionSheetHost() {
     cloud.getAlipayQuote &&
     cloud.createAlipayPurchase,
   );
-  useEffect(() => {
-    if (isEnterprise || hideUpgradeSheet) {
-      clearSubscriptionLoginReturn();
-      return;
-    }
-    if (isAccountRoute(pathname)) {
-      sawAccountRoute.current = true;
-      return;
-    }
-    if (isRestoring) return;
-
-    const matchesReturn = matchesSubscriptionLoginReturn(pathname, returnToken);
-    if (!isSignedIn) {
-      if (sawAccountRoute.current || matchesReturn) {
-        clearSubscriptionLoginReturn();
-        if (returnToken) router.setParams?.({ subscriptionReturn: undefined });
-      }
-      sawAccountRoute.current = false;
-      if (sheet.open && sheet.request) {
-        const destination = rememberSubscriptionLoginReturn(returnTo, sheet.request);
-        closeSubscriptionSheet();
-        router.push(accountSignInHref(destination, { cancelTo: returnTo }));
-      }
-      return;
-    }
-    sawAccountRoute.current = false;
-    if (!matchesReturn || needsSignIn || cloudState.accountIssue || cloudState.phase !== 'ready')
-      return;
-    const request = consumeSubscriptionLoginReturn(pathname, returnToken);
-    router.setParams?.({ subscriptionReturn: undefined });
-    if (!request) return;
-    if (summary.isSubscribed && request.source === 'settings') router.push('/settings/usage');
-    else openSubscriptionSheet(request);
-  }, [
-    cloudState.accountIssue,
-    cloudState.phase,
-    hideUpgradeSheet,
-    isEnterprise,
-    isRestoring,
-    isSignedIn,
-    needsSignIn,
-    pathname,
-    returnTo,
-    returnToken,
-    router,
-    sheet.open,
-    sheet.request,
-    summary.isSubscribed,
-  ]);
 
   const selectedPlan =
     summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
@@ -274,20 +442,32 @@ export function CloudSubscriptionSheetHost() {
     summary.isSubscribed &&
     nativeStore?.showManageSubscriptions,
   );
-  const [iosManageSheetSession, setIosManageSheetSession] = useState<{
-    request: typeof sheet.request;
-    eligible: boolean;
-  }>();
-  if (!sheet.open && iosManageSheetSession) {
-    setIosManageSheetSession(undefined);
-  } else if (sheet.open && iosManageSheetSession?.request !== sheet.request) {
-    setIosManageSheetSession({ request: sheet.request, eligible: summary.isSubscribed });
-  }
-  const shouldAutoOpenIosManage = Boolean(
-    useIosNativeManage &&
-    iosManageSheetSession?.request === sheet.request &&
-    iosManageSheetSession.eligible,
-  );
+  const wasSubscribedOnOpen =
+    presentation?.request === sheet.request
+      ? presentation.wasSubscribedOnOpen
+      : summary.isSubscribed;
+  const shouldAutoOpenIosManage = sheet.open && useIosNativeManage && wasSubscribedOnOpen;
+  const showSheet = !isEnterprise && isSignedIn && !shouldAutoOpenIosManage && !hideUpgradeSheet;
+  useLayoutEffect(() => {
+    if (sheet.open && sheet.request) {
+      if (presentation?.request !== sheet.request || presentation.isPresented !== showSheet) {
+        onPresentationChange({
+          request: sheet.request,
+          wasSubscribedOnOpen,
+          isPresented: showSheet,
+        });
+      }
+    } else if (!showSheet && presentation?.isPresented) {
+      onPresentationChange(undefined);
+    }
+  }, [
+    onPresentationChange,
+    presentation,
+    sheet.open,
+    sheet.request,
+    showSheet,
+    wasSubscribedOnOpen,
+  ]);
   const webManageUrl =
     supportsAlipay &&
     !storeChannel &&
@@ -297,7 +477,6 @@ export function CloudSubscriptionSheetHost() {
       : undefined;
   const hasSecondaryWebCheckoutMethod =
     secondaryMethods.includes('alipay_web') || secondaryMethods.includes('stripe_web');
-  const [storeProductsRetry, setStoreProductsRetry] = useState(0);
   const storeProductsKey =
     sheet.open &&
     !isEnterprise &&
@@ -307,74 +486,82 @@ export function CloudSubscriptionSheetHost() {
     !shouldAutoOpenIosManage &&
     mappings.length > 0 &&
     isNativeStoreBillingAvailable(Platform.OS)
-      ? JSON.stringify([accountId, storeChannel, mappings, storeProductsRetry])
+      ? JSON.stringify([accountId, storeChannel, mappings])
       : undefined;
-  const [storeProducts, setStoreProducts] = useState<StoreProducts>({
-    status: 'idle',
-    byPlanId: {},
-  });
-  if (storeProducts.key !== storeProductsKey) {
-    setStoreProducts({
-      key: storeProductsKey,
-      status: storeProductsKey ? 'loading' : 'idle',
-      byPlanId: {},
-    });
-  }
+  const storeProducts =
+    cachedStoreProducts?.key === storeProductsKey ? cachedStoreProducts : undefined;
+  const [storeProductsRetry, setStoreProductsRetry] = useState(0);
+  const retryStoreProducts = useCallback(() => {
+    setCachedStoreProducts((cached) =>
+      cached && Object.keys(cached.byPlanId).length > 0 ? cached : undefined,
+    );
+    setStoreProductsRetry((retry) => retry + 1);
+  }, [setCachedStoreProducts]);
+  useImperativeHandle(
+    retryStoreProductsRef,
+    () => () => {
+      if (storeProducts?.status === 'error') retryStoreProducts();
+    },
+    [retryStoreProducts, storeProducts?.status],
+  );
+  const readStoreProducts = useEffectEvent(() => storeProducts);
   const queryStoreProducts = useEffectEvent(async () => {
     const native = getNativeStoreBilling();
-    if (!native) return {};
-    const products = await native.getProducts(
-      mappings.map(({ product_id, base_plan_id }) => ({
-        productId: product_id,
-        basePlanId: base_plan_id,
-      })),
-    );
-    return Object.fromEntries(
-      mappings.flatMap((mapping) => {
-        const product = products.find(
-          (item) =>
-            item.productId === mapping.product_id &&
-            (!mapping.base_plan_id || !item.basePlanId || item.basePlanId === mapping.base_plan_id),
-        );
-        return product ? [[mapping.plan_id, product] as const] : [];
-      }),
-    );
+    const products = native
+      ? await native.getProducts(
+          mappings.map(({ product_id, base_plan_id }) => ({
+            productId: product_id,
+            basePlanId: base_plan_id,
+          })),
+        )
+      : [];
+    const matches = mappings.flatMap((mapping) => {
+      const product = products.find(
+        (item) =>
+          item.productId === mapping.product_id &&
+          (!mapping.base_plan_id || !item.basePlanId || item.basePlanId === mapping.base_plan_id),
+      );
+      return product ? [[mapping.plan_id, product] as const] : [];
+    });
+    return { byPlanId: Object.fromEntries(matches), complete: matches.length === mappings.length };
   });
   useEffect(() => {
     if (!storeProductsKey) return;
+    const cached = readStoreProducts();
+    if (
+      cached?.status === 'ready' &&
+      cached.complete &&
+      Date.now() - cached.fetchedAt < STORE_PRODUCTS_TTL_MS
+    )
+      return;
+
     let cancelled = false;
     void queryStoreProducts().then(
-      (byPlanId) => {
-        if (!cancelled) setStoreProducts({ key: storeProductsKey, status: 'ready', byPlanId });
+      ({ byPlanId, complete }) => {
+        if (!cancelled)
+          setCachedStoreProducts({
+            key: storeProductsKey,
+            status: 'ready',
+            byPlanId,
+            complete,
+            fetchedAt: Date.now(),
+          });
       },
       () => {
-        if (!cancelled) setStoreProducts({ key: storeProductsKey, status: 'error', byPlanId: {} });
+        if (!cancelled)
+          setCachedStoreProducts({
+            key: storeProductsKey,
+            status: 'error',
+            byPlanId: cached?.byPlanId ?? {},
+            complete: false,
+            fetchedAt: cached?.fetchedAt ?? 0,
+          });
       },
     );
     return () => {
       cancelled = true;
     };
-  }, [storeProductsKey]);
-
-  useEffect(() => {
-    if (isEnterprise || !isSignedIn) {
-      pendingReturnRef.current = false;
-      return;
-    }
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      if (pendingReturnRef.current) {
-        pendingReturnRef.current = false;
-        void refreshCloudBillingAccount(cloud).catch(() => {});
-      } else if (sheet.open || distributionChannel === 'production-google-play') {
-        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
-      }
-      if (sheet.open && storeProducts.status === 'error') {
-        setStoreProductsRetry((n) => n + 1);
-      }
-    });
-    return () => subscription.remove();
-  }, [cloud, distributionChannel, isEnterprise, isSignedIn, sheet.open, storeProducts.status]);
+  }, [setCachedStoreProducts, storeProductsKey, storeProductsRetry]);
 
   const launchIosNativeManage = useEffectEvent(async () => {
     await runBillingAction('submitting', () =>
@@ -451,14 +638,6 @@ export function CloudSubscriptionSheetHost() {
     }
   }
 
-  function openReSignIn() {
-    const destination = sheet.request
-      ? rememberSubscriptionLoginReturn(returnTo, sheet.request)
-      : returnTo;
-    closeSubscriptionSheet();
-    router.push(accountSignInHref(destination, { purpose: 'sign-in', cancelTo: returnTo }));
-  }
-
   function beginAlipay(plan?: CloudPlanSummary) {
     if (plan && !kind) alipay.begin({ planId: plan.id, planTitle: plan.display_name });
   }
@@ -472,7 +651,7 @@ export function CloudSubscriptionSheetHost() {
     const { manageUrl, primaryMethod, primarySurface, supportsRestore, unavailableReason } =
       resolution;
     const storeProduct =
-      plan && Object.hasOwn(storeProducts.byPlanId, plan.id)
+      storeProducts && plan && Object.hasOwn(storeProducts.byPlanId, plan.id)
         ? storeProducts.byPlanId[plan.id]
         : undefined;
     const formattedStorePrice = storeProduct
@@ -535,7 +714,7 @@ export function CloudSubscriptionSheetHost() {
             ? 'cloud.billing.legacySession'
             : 'cloud.billing.errorReauthRequired',
         ),
-        onPrimaryAction: openReSignIn,
+        onPrimaryAction: () => reSignInRef.current?.(sheet.request),
       };
     }
 
@@ -565,11 +744,10 @@ export function CloudSubscriptionSheetHost() {
     const planUnavailable = primarySurface === 'web' && plan?.purchase_available === false;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
     const storeProductQueryFailed =
-      isStorePurchase && !storeProduct && storeProducts.status === 'error';
+      isStorePurchase && !storeProduct && storeProducts?.status === 'error';
     const canRetryStoreProducts =
       storeProductQueryFailed && Boolean(plan) && !cloudState.accountIssue && !unavailableReason;
-    const loadingStoreProduct =
-      isStorePurchase && Boolean(storeProductsKey) && storeProducts.status === 'loading';
+    const loadingStoreProduct = isStorePurchase && Boolean(storeProductsKey) && !storeProducts;
     const isBillingLoading = unavailableReason === 'loading' || loadingStoreProduct;
     const isPrimaryDisabled =
       !resolution.canPurchase ||
@@ -631,7 +809,7 @@ export function CloudSubscriptionSheetHost() {
           }
         : undefined,
       onPrimaryAction: canRetryStoreProducts
-        ? () => setStoreProductsRetry((n) => n + 1)
+        ? retryStoreProducts
         : isPrimaryDisabled
           ? undefined
           : primaryMethod === 'alipay_app'
@@ -649,25 +827,18 @@ export function CloudSubscriptionSheetHost() {
     };
   }
 
-  return (
-    <>
-      <CloudStoreBillingBridge
-        accountId={accountId}
-        isEnterprise={isEnterprise}
-        isSignedIn={isSignedIn}
-        storeChannel={storeChannel}
-      />
-      {!isEnterprise && isSignedIn && !shouldAutoOpenIosManage && !hideUpgradeSheet ? (
-        <SubscriptionSheet
-          actionProps={resolveActions}
-          onClose={closeSheet}
-          onSelectPlan={(id) => setSelectedPlanState({ request: sheet.request, id })}
-          open={sheet.open}
-          request={sheet.request}
-          selectedPlanId={selectedPlan?.id}
-          summary={summary}
-        />
-      ) : null}
-    </>
-  );
+  return showSheet && (sheet.open || presentation?.isPresented) ? (
+    <SubscriptionSheet
+      actionProps={resolveActions}
+      onClose={closeSheet}
+      onClosed={() => {
+        if (!getSubscriptionSheetState().open) onPresentationChange(undefined);
+      }}
+      onSelectPlan={(id) => setSelectedPlanState({ request: sheet.request, id })}
+      open={sheet.open}
+      request={sheet.request}
+      selectedPlanId={selectedPlan?.id}
+      summary={summary}
+    />
+  ) : null;
 }

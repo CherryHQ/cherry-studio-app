@@ -1,16 +1,26 @@
+import { useFocusEffect } from 'expo-router';
 import type { ReactNode } from 'react';
-import { Platform, ScrollView } from 'react-native';
+import { AppState, type AppStateStatus, Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
+import { SettingsScrollPage } from '../components/SettingsScrollPage';
+import { CloudProviderDetail } from '../provider/detail/components/CloudProviderDetail';
 import SettingsScreen from '../SettingsScreen';
 import { CloudUsageScreen } from '../usage/CloudUsageScreen';
 
 let mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
 let mockSpeechInset = 0;
 const mockPush = jest.fn();
+const mockCloud = {
+  getState: () => mockCloudState,
+  refresh: jest.fn(async () => {}),
+  refreshAmd: jest.fn(async () => {}),
+  refreshBillingMethods: jest.fn(async () => {}),
+  refreshProvider: jest.fn(async () => {}),
+};
 const mockOpenSubscriptionSheet = jest.fn();
 let mockAccount = { isEnterprise: false, isSignedIn: false };
 let mockCloudState: CloudState = {
@@ -54,7 +64,10 @@ jest.mock('@cherrystudio/ui/components', () => {
   Section.Item = (props: object) => createElement('SectionItem', props);
   return {
     Button,
-    ContentState: { Error: (props: object) => createElement('ContentError', props) },
+    ContentState: {
+      Empty: () => null,
+      Error: (props: object) => createElement('ContentError', props),
+    },
     Section,
   };
 });
@@ -74,6 +87,12 @@ jest.mock('@/frontend/appShell/cloud', () => ({
   selectCloudSubscriptionSummary: () => mockSummary,
   toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
     .toCloudModelPreview,
+  useCloudModelBrowser: () => ({
+    accountState: mockAccount,
+    state: mockCloudState,
+    offers: new Map(),
+  }),
+  useReturnedCloudModel: () => {},
 }));
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
@@ -104,6 +123,7 @@ jest.mock('@/frontend/data/hooks', () => ({
 
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({
+    cloud: mockCloud,
     state: mockCloudState,
   }),
 }));
@@ -233,6 +253,63 @@ describe('SettingsScreen', () => {
     act(() => subRow.props.onPress());
     expect(mockPush).toHaveBeenCalledWith('/settings/usage');
     expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+  });
+
+  it('refreshes stale usage on focus and foreground and forces refresh from the header', () => {
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    mockCloudState = { ...mockCloudState, phase: 'ready' };
+    const { refresh, refreshBillingMethods, refreshProvider } = mockCloud;
+    refresh.mockClear();
+    refreshBillingMethods.mockClear();
+    refreshProvider.mockClear();
+    let onAppStateChange: ((state: AppStateStatus) => void) | undefined;
+    const remove = jest.fn();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      onAppStateChange = listener;
+      return { remove };
+    });
+
+    act(() => {
+      renderer = create(<CloudUsageScreen />);
+    });
+    const focus = jest.mocked(useFocusEffect).mock.lastCall?.[0];
+    const blur = focus?.();
+    expect(refresh).toHaveBeenCalledWith('if-stale');
+    expect(refreshBillingMethods).toHaveBeenCalledWith('if-stale');
+    onAppStateChange?.('background');
+    expect(refresh).toHaveBeenCalledTimes(1);
+    onAppStateChange?.('active');
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(refreshBillingMethods).toHaveBeenCalledTimes(2);
+    expect(refreshProvider).not.toHaveBeenCalled();
+
+    const { rightActions } = renderer!.root.findByType(SettingsScrollPage).props.headerProps;
+    rightActions[0].onPress();
+    expect(refreshProvider).toHaveBeenCalledTimes(1);
+    blur?.();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries AMD availability on provider focus and foreground when recovery is needed', () => {
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    mockCloudState = { ...mockCloudState, phase: 'ready' };
+    mockCloud.refreshAmd.mockClear();
+    const lifecycle = jest.spyOn(AppState, 'addEventListener');
+    act(() => {
+      renderer = create(<CloudProviderDetail />);
+    });
+    const blur = jest.mocked(useFocusEffect).mock.lastCall?.[0]();
+    try {
+      expect(mockCloud.refreshAmd).toHaveBeenCalledTimes(1);
+      const resume = lifecycle.mock.lastCall?.[1];
+      for (const phase of ['error', 'unsupported', 'loading'] as const) {
+        mockCloudState = { ...mockCloudState, amd: { phase } };
+        resume?.('active');
+        expect(mockCloud.refreshAmd).toHaveBeenCalledTimes(phase === 'error' ? 2 : 3);
+      }
+    } finally {
+      blur?.();
+    }
   });
 
   it.each(['account_disabled', 'reauth_required'] as const)(

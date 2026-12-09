@@ -29,6 +29,7 @@ import {
   CloudAlipayQuoteSchema,
   CloudAmdStatusSchema,
   CloudBillingMethodsSchema,
+  type CloudBillingMethodsState,
   CloudModelCatalogSchema,
   CloudPlansSchema,
   CloudStoreAccountSchema,
@@ -241,11 +242,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
     if (mode === 'manual') return this.refreshState('manual');
+    if (!this.identityKey) {
+      return mode === 'if-stale' && this.needsModelRefresh()
+        ? this.refreshState('background')
+        : Promise.resolve();
+    }
     if (
-      !this.identityKey ||
-      (mode === 'if-stale' &&
-        this.refreshedQuotaRevision === this.quotaRevision &&
-        !this.needsModelRefresh())
+      mode === 'if-stale' &&
+      this.refreshedQuotaRevision === this.quotaRevision &&
+      !this.needsModelRefresh()
     )
       return Promise.resolve();
     return this.refreshState('background');
@@ -289,7 +294,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
       if (this.loadingBillingMethods === attempt) this.loadingBillingMethods = undefined;
     });
     this.loadingBillingMethods = attempt;
-    if (this.snapshot.billing?.phase !== 'ready') {
+    const phase = this.snapshot.billing?.phase;
+    if (phase !== 'ready' && phase !== 'loading') {
       this.publish({ ...this.snapshot, billing: { phase: 'loading' } });
     }
     return attempt;
@@ -314,10 +320,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
 
       this.billingRefreshedAt = Date.now();
-      this.publish({
-        ...this.snapshot,
-        billing: result.success ? { phase: 'ready', data: result.data } : { phase: 'unsupported' },
-      });
+      const billing: CloudBillingMethodsState = result.success
+        ? { phase: 'ready', data: result.data }
+        : { phase: 'unsupported' };
+      if (JSON.stringify(billing) !== JSON.stringify(this.snapshot.billing)) {
+        this.publish({ ...this.snapshot, billing });
+      }
     } catch (error) {
       if (signal.aborted) return;
       if (isHttpError(error) && error.status === 404) {

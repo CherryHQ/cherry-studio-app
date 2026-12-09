@@ -46,6 +46,7 @@ export default function SettingsScreen() {
   const { state: cloudState } = useCloud();
   const summary = selectCloudSubscriptionSummary(cloudState, {
     isEnterprise: account.isEnterprise,
+    includeModels: false,
   });
   const canShowUpgrade = canShowCloudUpgradeEntries({
     platform: Platform.OS,
@@ -86,21 +87,18 @@ export default function SettingsScreen() {
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
   }, [router]);
+  const { isSubscribed } = summary;
+  const planName = summary.activePlan?.display_name;
+  const quotaRatio = summary.primaryQuotaWindow?.ratio;
   const subscriptionTrailing = useMemo(() => {
-    if (!summary.isSubscribed) return t('cloud.upgrade');
-    const planLabel = summary.activePlan?.display_name?.trim() || t('cloud.subscribed');
-    if (!summary.primaryQuotaWindow) return planLabel;
+    if (!isSubscribed) return t('cloud.upgrade');
+    const planLabel = planName?.trim() || t('cloud.subscribed');
+    if (quotaRatio === undefined) return planLabel;
     const remaining = t('cloud.remainingPercent', {
-      percent: formatQuotaPercent(summary.primaryQuotaWindow.ratio, i18n.language),
+      percent: formatQuotaPercent(quotaRatio, i18n.language),
     });
     return `${planLabel} · ${remaining}`;
-  }, [
-    i18n.language,
-    summary.activePlan?.display_name,
-    summary.isSubscribed,
-    summary.primaryQuotaWindow,
-    t,
-  ]);
+  }, [isSubscribed, planName, quotaRatio, i18n.language, t]);
   const contentContainerStyle = useMemo(
     () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
     [insets.bottom, speechInset],

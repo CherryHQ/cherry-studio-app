@@ -1,10 +1,14 @@
 import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { cacheService } from '@/frontend/data/CacheService';
+
 import {
+  clearSubscriptionLoginReturn,
   closeSubscriptionSheet,
   getSubscriptionSheetState,
   openSubscriptionSheet,
+  rememberSubscriptionLoginReturn,
   resetSubscriptionSheetStore,
   subscribeSubscriptionSheet,
   useSubscriptionSheetState,
@@ -19,6 +23,21 @@ const request = {
 } as const;
 
 afterEach(resetSubscriptionSheetStore);
+
+test('delegates repeated login return clears to the persistent cache so failed deletes can retry', () => {
+  rememberSubscriptionLoginReturn('/settings', request);
+  const setPersist = jest.spyOn(cacheService, 'setPersist');
+  try {
+    clearSubscriptionLoginReturn();
+    clearSubscriptionLoginReturn();
+    expect(setPersist.mock.calls).toEqual([
+      ['cloud.subscription_login_return', null],
+      ['cloud.subscription_login_return', null],
+    ]);
+  } finally {
+    setPersist.mockRestore();
+  }
+});
 
 test('opens with the request, replaces it when reopened, and clears it on close', () => {
   const initial = getSubscriptionSheetState();

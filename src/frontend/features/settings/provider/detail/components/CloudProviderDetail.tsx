@@ -17,6 +17,7 @@ import {
   useReturnedCloudModel,
 } from '@/frontend/appShell/cloud';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
@@ -39,14 +40,24 @@ export function CloudProviderDetail() {
     autoRefresh: false,
     source: 'provider_detail',
   });
+  const { cloud } = useCloud({ enabled: false });
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      if (isEnterprise || account.isEnterprise || account.isRestoringSession) return;
+      const refreshIfStale = () => {
+        void cloud.refresh('if-stale').catch(() => {});
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+        const amdPhase = cloud.getState().amd?.phase;
+        if (!amdPhase || amdPhase === 'error' || amdPhase === 'unsupported') {
+          void cloud.refreshAmd().catch(() => {});
+        }
+      };
+      refreshIfStale();
       const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refresh();
+        if (appState === 'active') refreshIfStale();
       });
       return () => subscription.remove();
-    }, [refresh]),
+    }, [account.isEnterprise, account.isRestoringSession, cloud, isEnterprise]),
   );
   useReturnedCloudModel({
     enabled: true,
@@ -58,6 +69,7 @@ export function CloudProviderDetail() {
   });
   const summary = selectCloudSubscriptionSummary(state, {
     isEnterprise: account.isEnterprise || isEnterprise,
+    includeModels: false,
   });
   const canShowUpgrade = canShowCloudUpgradeEntries({
     platform: Platform.OS,

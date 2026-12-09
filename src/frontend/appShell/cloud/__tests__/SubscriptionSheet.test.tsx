@@ -1,3 +1,4 @@
+import { BottomSheet } from '@cherrystudio/ui/components';
 import { createInstance } from 'i18next';
 import type { ComponentProps, ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
@@ -564,6 +565,92 @@ async function renderHost() {
   return renderer.root;
 }
 
+test('mounts the sheet only for an open request and keeps it mounted until dismissal settles', async () => {
+  setupHost();
+  closeSubscriptionSheet();
+  simulateAppReturn();
+  const root = await renderHost();
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+  const listenerRegistrations = jest.mocked(AppState.addEventListener).mock.calls.length;
+
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(root.findByType(SubscriptionSheet).props.open).toBe(true);
+
+  act(closeSubscriptionSheet);
+  expect(root.findByType(SubscriptionSheet).props.open).toBe(false);
+  act(() => root.findByType(BottomSheet).props.onClosed());
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+  expect(AppState.addEventListener).toHaveBeenCalledTimes(listenerRegistrations);
+});
+
+test('retains loaded store prices across dismissal and refetches for a different account', async () => {
+  setupHost();
+  mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
+  const root = await renderHost();
+  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+
+  act(closeSubscriptionSheet);
+  act(() => root.findByType(BottomSheet).props.onClosed());
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
+
+  mockSnapshot = { ...mockSnapshot, account: storeState('other').account };
+  await act(async () => {
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <CloudSubscriptionSheetHost />
+      </I18nextProvider>,
+    );
+  });
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(allTextStrings(root)).not.toContain(localPrice.displayPrice);
+});
+
+test.each(['incomplete', 'stale'] as const)(
+  'keeps %s cached store prices visible while refreshing on reopen',
+  async (cacheState) => {
+    setupHost();
+    const clock = jest.spyOn(Date, 'now');
+    const now = Date.now();
+    clock.mockReturnValue(now);
+    const billing = mockSnapshot.billing;
+    if (cacheState === 'incomplete' && billing?.phase === 'ready') {
+      mockSnapshot = {
+        ...mockSnapshot,
+        billing: {
+          ...billing,
+          data: {
+            ...billing.data,
+            payment_methods: billing.data.payment_methods.map((method) => ({
+              ...method,
+              products: [...(method.products ?? []), { plan_id: 'pro', product_id: 'store-pro' }],
+            })),
+          },
+        },
+      };
+    }
+    const prices = Promise.withResolvers<StoreProductInfo[]>();
+    mockStore.native.getProducts
+      .mockResolvedValueOnce([localPrice])
+      .mockReturnValueOnce(prices.promise);
+    const root = await renderHost();
+    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+
+    act(closeSubscriptionSheet);
+    act(() => root.findByType(BottomSheet).props.onClosed());
+    if (cacheState === 'stale') clock.mockReturnValue(now + 60_000);
+    await act(async () => openSubscriptionSheet({ source: 'usage' }));
+    expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(allTextStrings(root)).not.toContain(en['cloud.billing.loadingStoreProducts']);
+
+    await act(async () => prices.resolve([{ ...localPrice, displayPrice: '9,49 €' }]));
+    expect(allTextStrings(root)).toContain('9,49 €');
+    expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  },
+);
+
 test('loads localized store pricing and allows a plan with web purchasing disabled', async () => {
   setupHost();
   const prices = Promise.withResolvers<StoreProductInfo[]>();
@@ -651,7 +738,8 @@ test('discards a store price that resolves after the sheet closes', async () => 
   const previousPrices = Promise.withResolvers<StoreProductInfo[]>();
   mockStore.native.getProducts.mockReturnValueOnce(previousPrices.promise);
   const root = await renderHost();
-  act(() => closeSubscriptionSheet());
+  act(closeSubscriptionSheet);
+  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => previousPrices.resolve([localPrice]));
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
@@ -799,10 +887,12 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
     en['cloud.sheet.manageSubscription'],
   );
 
-  act(() => closeSubscriptionSheet());
+  act(closeSubscriptionSheet);
+  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
   expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
 test('redirects signed-out users directly to /login and auto-resumes once after sign-in', async () => {
@@ -810,8 +900,9 @@ test('redirects signed-out users directly to /login and auto-resumes once after 
   mockAccount = { ...signedIn, isSignedIn: false };
   mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
 
-  await renderHost();
+  const root = await renderHost();
   expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
   expect(mockRouterPush).toHaveBeenCalledTimes(1);
   const pushed = mockRouterPush.mock.calls[0][0] as {
     pathname: string;

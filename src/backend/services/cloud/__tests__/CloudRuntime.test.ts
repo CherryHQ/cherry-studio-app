@@ -901,6 +901,25 @@ test('withdraws persisted model availability on signed-out cold start', async ()
   }
 });
 
+test('if-stale refresh can recover a signed-out catalog after a failed cold start', async () => {
+  mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+  mockPublicRequest
+    .mockRejectedValueOnce(new Error('Temporarily unavailable'))
+    .mockResolvedValue({ data: { data: [] } });
+  const { runtime } = await setup(null);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().guestCatalog).toBe('error');
+
+    await runtime.refresh('if-stale');
+    expect(runtime.getState().guestCatalog).toBe('ready');
+    await runtime.refresh('if-stale');
+    expect(mockPublicRequest).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
 test('background refresh publishes new quota silently and coalesces concurrent reads', async () => {
   const { runtime } = await setup();
   await jest.advanceTimersByTimeAsync(0);
@@ -2038,6 +2057,27 @@ test('coalesces billing method reads and upgrades a legacy session once per iden
     expect(runtime.getState().distributionChannel).toBe('production-apk');
   } finally {
     releaseRead(billingMethods);
+    await runtime._doStop();
+  }
+});
+
+test('fetches billing methods without publishing another snapshot for unchanged data', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  const onChange = jest.fn();
+  const unsubscribe = runtime.subscribe(onChange);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    await runtime.refreshBillingMethods();
+    const initial = runtime.getState();
+    expect(initial.billing).toEqual({ phase: 'ready', data: billingMethods });
+    onChange.mockClear();
+
+    await runtime.refreshBillingMethods('manual');
+    expect(mockGet.mock.calls.filter(([, path]) => path === billingPath)).toHaveLength(2);
+    expect(runtime.getState()).toBe(initial);
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
     await runtime._doStop();
   }
 });

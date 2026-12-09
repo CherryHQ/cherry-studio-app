@@ -1,6 +1,7 @@
 package expo.modules.storebilling
 
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClient.BillingResponseCode
@@ -14,23 +15,29 @@ import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import expo.modules.kotlin.Promise
-import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 private const val PENDING_PURCHASE_RECOVERY_DELAY_MS = 2_500L
 
 class StoreBillingModule : Module() {
-  // The main queue owns connection state, cached products, and the active purchase.
-  private val handler = Handler(Looper.getMainLooper())
+  @Volatile private var workerStarted = false
+  private val workerThread by lazy {
+    HandlerThread("StoreBilling").apply {
+      start()
+      workerStarted = true
+    }
+  }
+  private val workerHandler by lazy { Handler(workerThread.looper) }
+  private val mainHandler = Handler(Looper.getMainLooper())
   private var billingClient: BillingClient? = null
   private var connecting = false
   private var connectionAttempt = 0
   private var isObserving = false
-  private var destroyed = false
+  @Volatile private var destroyed = false
   private val connectionRequests = mutableListOf<ConnectionRequest>()
   private val productsById = mutableMapOf<String, ProductDetails>()
-  private var pendingPurchase: PendingPurchase? = null
+  @Volatile private var pendingPurchase: PendingPurchase? = null
 
   private class ConnectionRequest(
     val onReady: (BillingClient) -> Unit,
@@ -38,12 +45,13 @@ class StoreBillingModule : Module() {
   )
 
   private class PendingPurchase(val productId: String, val promise: Promise) {
-    var launched = false
+    @Volatile var launched = false
+    var launch: Runnable? = null
     var recoveryCheck: Runnable? = null
   }
 
   private val purchasesUpdatedListener = PurchasesUpdatedListener { result, purchases ->
-    handler.post { handlePurchaseUpdate(result, purchases.orEmpty()) }
+    workerHandler.post { handlePurchaseUpdate(result, purchases.orEmpty()) }
   }
 
   override fun definition() = ModuleDefinition {
@@ -52,73 +60,88 @@ class StoreBillingModule : Module() {
     Events("purchaseUpdate")
 
     AsyncFunction("getProducts") { items: List<Map<String, Any?>>, promise: Promise ->
-      val productIds = items.mapNotNull { nonBlank(it["productId"]) }.distinct()
-      if (productIds.isEmpty()) {
-        promise.resolve(emptyList<Map<String, Any?>>())
-        return@AsyncFunction
-      }
-      ensureConnected(onError = { reject(promise, it) }) { client ->
-        queryProducts(client, productIds, onError = { reject(promise, it) }) { products ->
-          val byId = products.associateBy { it.productId }
-          promise.resolve(items.mapNotNull { item ->
-            val productId = nonBlank(item["productId"]) ?: return@mapNotNull null
-            val details = byId[productId] ?: return@mapNotNull null
-            val offer = resolveOffer(details, nonBlank(item["basePlanId"])) ?: return@mapNotNull null
-            val phase = offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return@mapNotNull null
-            buildMap<String, String> {
-              put("productId", details.productId)
-              put("basePlanId", offer.basePlanId)
-              put("offerToken", offer.offerToken)
-              put("displayPrice", phase.formattedPrice)
-              put("currencyCode", phase.priceCurrencyCode)
-              put("displayName", details.name)
-              nonBlank(details.description)?.let { put("description", it) }
-              nonBlank(phase.billingPeriod)?.let { put("billingPeriod", it) }
-            }
-          })
+      workerHandler.post {
+        val productIds = items.mapNotNull { nonBlank(it["productId"]) }.distinct()
+        if (productIds.isEmpty()) {
+          promise.resolve(emptyList<Map<String, Any?>>())
+          return@post
+        }
+        ensureConnected(onError = { reject(promise, it) }) { client ->
+          queryProducts(client, productIds, onError = { reject(promise, it) }) { products ->
+            val byId = products.associateBy { it.productId }
+            promise.resolve(items.mapNotNull { item ->
+              val productId = nonBlank(item["productId"]) ?: return@mapNotNull null
+              val details = byId[productId] ?: return@mapNotNull null
+              val offer = resolveOffer(details, nonBlank(item["basePlanId"])) ?: return@mapNotNull null
+              val phase = offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return@mapNotNull null
+              buildMap<String, String> {
+                put("productId", details.productId)
+                put("basePlanId", offer.basePlanId)
+                put("offerToken", offer.offerToken)
+                put("displayPrice", phase.formattedPrice)
+                put("currencyCode", phase.priceCurrencyCode)
+                put("displayName", details.name)
+                nonBlank(details.description)?.let { put("description", it) }
+                nonBlank(phase.billingPeriod)?.let { put("billingPeriod", it) }
+              }
+            })
+          }
         }
       }
-    }.runOnQueue(Queues.MAIN)
+    }
 
     AsyncFunction("purchase") { input: Map<String, Any?>, promise: Promise ->
-      purchase(input, promise)
-    }.runOnQueue(Queues.MAIN)
+      workerHandler.post {
+        purchase(input, promise)
+      }
+    }
 
     AsyncFunction("getCurrentEntitlements") { promise: Promise ->
-      ensureConnected(onError = { reject(promise, it) }) { client ->
-        val params = QueryPurchasesParams.newBuilder()
-          .setProductType(BillingClient.ProductType.SUBS)
-          .build()
-        client.queryPurchasesAsync(params) { result, purchases ->
-          handler.post {
-            when {
-              destroyed -> reject(promise, "ERR_PLAY_UNAVAILABLE")
-              result.responseCode != BillingResponseCode.OK ->
-                reject(promise, billingErrorCode(result.responseCode))
-              else -> promise.resolve(purchases.flatMap(::entitlementRecords))
+      workerHandler.post {
+        ensureConnected(onError = { reject(promise, it) }) { client ->
+          val params = QueryPurchasesParams.newBuilder()
+            .setProductType(BillingClient.ProductType.SUBS)
+            .build()
+          client.queryPurchasesAsync(params) { result, purchases ->
+            workerHandler.post {
+              when {
+                destroyed -> reject(promise, "ERR_PLAY_UNAVAILABLE")
+                result.responseCode != BillingResponseCode.OK ->
+                  reject(promise, billingErrorCode(result.responseCode))
+                else -> promise.resolve(purchases.flatMap(::entitlementRecords))
+              }
             }
           }
         }
       }
-    }.runOnQueue(Queues.MAIN)
+    }
 
     // Cloud acknowledges Play purchases after granting the entitlement.
-    AsyncFunction("finishTransaction") { _: String -> false }
-    AsyncFunction("syncAppStore") { Unit }
+    AsyncFunction("finishTransaction") { _: String, promise: Promise ->
+      workerHandler.post { promise.resolve(false) }
+    }
+    AsyncFunction("syncAppStore") { promise: Promise ->
+      workerHandler.post { promise.resolve() }
+    }
 
-    OnStartObserving("purchaseUpdate") { handler.post { isObserving = !destroyed } }
-    OnStopObserving("purchaseUpdate") { handler.post { isObserving = false } }
-    OnActivityEntersForeground { handler.post { schedulePendingPurchaseRecovery() } }
-    OnActivityEntersBackground { handler.post { cancelPendingPurchaseRecovery() } }
+    OnStartObserving("purchaseUpdate") { workerHandler.post { isObserving = !destroyed } }
+    OnStopObserving("purchaseUpdate") { workerHandler.post { isObserving = false } }
+    OnActivityEntersForeground {
+      if (workerStarted) workerHandler.post { schedulePendingPurchaseRecovery() }
+    }
+    OnActivityEntersBackground {
+      if (workerStarted) workerHandler.post { cancelPendingPurchaseRecovery() }
+    }
     OnDestroy {
-      handler.post {
-        destroyed = true
+      destroyed = true
+      if (workerStarted) workerHandler.post {
         isObserving = false
         pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
         settleConnection(null, "ERR_PLAY_UNAVAILABLE")
         billingClient?.endConnection()
         billingClient = null
         productsById.clear()
+        workerThread.quitSafely()
       }
     }
   }
@@ -150,7 +173,7 @@ class StoreBillingModule : Module() {
     val attempt = ++connectionAttempt
     client.startConnection(object : BillingClientStateListener {
       override fun onBillingSetupFinished(result: BillingResult) {
-        handler.post {
+        workerHandler.post {
           if (destroyed || attempt != connectionAttempt) return@post
           if (result.responseCode == BillingResponseCode.OK && client.isReady) {
             settleConnection(client)
@@ -161,7 +184,7 @@ class StoreBillingModule : Module() {
       }
 
       override fun onBillingServiceDisconnected() {
-        handler.post {
+        workerHandler.post {
           if (destroyed) return@post
           pendingPurchase?.let { failPurchase(it, "ERR_PLAY_UNAVAILABLE") }
           if (attempt == connectionAttempt) settleConnection(null, "ERR_PLAY_UNAVAILABLE")
@@ -194,7 +217,7 @@ class StoreBillingModule : Module() {
       })
       .build()
     client.queryProductDetailsAsync(params) { result, queryResult ->
-      handler.post {
+      workerHandler.post {
         when {
           destroyed -> onError("ERR_PLAY_UNAVAILABLE")
           result.responseCode != BillingResponseCode.OK -> onError(billingErrorCode(result.responseCode))
@@ -226,7 +249,6 @@ class StoreBillingModule : Module() {
     if (accountToken == null || accountToken.length > 64) {
       return reject(promise, "ERR_INVALID_ACCOUNT_TOKEN")
     }
-    if (appContext.currentActivity == null) return reject(promise, "ERR_NO_ACTIVITY")
     if (pendingPurchase != null) return reject(promise, "ERR_PURCHASE_IN_PROGRESS")
 
     val basePlanId = nonBlank(input["basePlanId"])
@@ -258,10 +280,6 @@ class StoreBillingModule : Module() {
     if (pendingPurchase !== pending) return
     val offer = resolveOffer(details, basePlanId, offerToken)
       ?: return failPurchase(pending, "ERR_OFFER_NOT_FOUND")
-    val activity = appContext.currentActivity
-    if (activity == null || activity.isFinishing || activity.isDestroyed) {
-      return failPurchase(pending, "ERR_NO_ACTIVITY")
-    }
     val product = BillingFlowParams.ProductDetailsParams.newBuilder()
       .setProductDetails(details)
       .setOfferToken(offer.offerToken)
@@ -270,13 +288,23 @@ class StoreBillingModule : Module() {
       .setProductDetailsParamsList(listOf(product))
       .setObfuscatedAccountId(accountToken)
       .build()
-    pending.launched = true
-    val result = client.launchBillingFlow(activity, params)
-    if (result.responseCode != BillingResponseCode.OK) {
-      if (clearPendingPurchase(pending)) {
-        settlePurchaseResponse(pending.promise, result.responseCode)
+    val launch = Runnable {
+      if (destroyed || pendingPurchase !== pending) return@Runnable
+      val activity = appContext.currentActivity
+      if (activity == null || activity.isFinishing || activity.isDestroyed) {
+        workerHandler.post { failPurchase(pending, "ERR_NO_ACTIVITY") }
+        return@Runnable
+      }
+      pending.launched = true
+      val code = client.launchBillingFlow(activity, params).responseCode
+      if (code != BillingResponseCode.OK) {
+        workerHandler.post {
+          if (clearPendingPurchase(pending)) settlePurchaseResponse(pending.promise, code)
+        }
       }
     }
+    pending.launch = launch
+    mainHandler.post(launch)
   }
 
   private fun schedulePendingPurchaseRecovery() {
@@ -287,12 +315,12 @@ class StoreBillingModule : Module() {
       recoverStalePendingPurchase(active)
     }
     active.recoveryCheck = check
-    handler.postDelayed(check, PENDING_PURCHASE_RECOVERY_DELAY_MS)
+    workerHandler.postDelayed(check, PENDING_PURCHASE_RECOVERY_DELAY_MS)
   }
 
   private fun cancelPendingPurchaseRecovery() {
     val active = pendingPurchase ?: return
-    active.recoveryCheck?.let { handler.removeCallbacks(it) }
+    active.recoveryCheck?.let { workerHandler.removeCallbacks(it) }
     active.recoveryCheck = null
   }
 
@@ -304,7 +332,7 @@ class StoreBillingModule : Module() {
         .setProductType(BillingClient.ProductType.SUBS)
         .build()
       client.queryPurchasesAsync(params) { result, purchases ->
-        handler.post {
+        workerHandler.post {
           if (destroyed || pendingPurchase !== active) return@post
           if (result.responseCode != BillingResponseCode.OK) {
             failPurchase(active, billingErrorCode(result.responseCode))
@@ -397,7 +425,8 @@ class StoreBillingModule : Module() {
 
   private fun clearPendingPurchase(pending: PendingPurchase): Boolean {
     if (pendingPurchase !== pending) return false
-    pending.recoveryCheck?.let { handler.removeCallbacks(it) }
+    pending.launch?.let { mainHandler.removeCallbacks(it) }
+    pending.recoveryCheck?.let { workerHandler.removeCallbacks(it) }
     pending.recoveryCheck = null
     pendingPurchase = null
     return true

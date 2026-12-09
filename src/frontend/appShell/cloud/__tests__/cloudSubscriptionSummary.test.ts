@@ -196,6 +196,17 @@ test('defaults to the first paid plan and leaves included models empty without p
   }
 });
 
+test('can omit model lists without reading the catalog or changing subscription and quota data', () => {
+  const readModels = jest.fn(() => paidState.models);
+  const state = Object.defineProperty({ ...paidState }, 'models', { get: readModels });
+  expect(selectCloudSubscriptionSummary(state, { ...options, includeModels: false })).toEqual({
+    ...selectCloudSubscriptionSummary(paidState, options),
+    includedModels: [],
+    freeModels: [],
+  });
+  expect(readModels).not.toHaveBeenCalled();
+});
+
 test('uses account quota and entitlement IDs, with matching plan metadata for display', () => {
   const summary = selectCloudSubscriptionSummary(paidState, options);
 
