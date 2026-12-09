@@ -10,6 +10,13 @@ filename with middle truncation, optional secondary metadata, and a caller-compo
 It keeps the preview outside touch and accessibility handling so opening, selection and context-menu
 actions belong to the row. Callers own file data, translated descriptions, menus and loading.
 
+`BottomTabBar` renders a borderless compact horizontal tab row (`px-6`, `48pt` row height)
+with a centered `76×44pt` neutral capsule selection pill at rest and, on iOS, a GPU-accelerated
+Skia SkSL Liquid Glass loupe (zero GPU draw at rest; analytic capsule SDF, curved Snell dome
+refraction, RGB chromatic dispersion, Fresnel specular rim, and floating shadow during tab switches
+and horizontal tab scrubbing). Callers own tab routes, translated accessibility labels, icons, and
+optional item gesture wrappers.
+
 `Breadcrumbs` presents a caller-owned path with shared separators, ancestor press targets and
 current-location emphasis. It scrolls to the end as the path changes. Each item has a key, a label
 and an optional `onPress`; omit the action for the current location. `disabled` blocks ancestor
