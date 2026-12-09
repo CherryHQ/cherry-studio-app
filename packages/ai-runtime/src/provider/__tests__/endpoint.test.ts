@@ -317,6 +317,22 @@ describe('resolveProviderVariant', () => {
 });
 
 describe('resolveEffectiveEndpoint', () => {
+  it.each([{}, { baseUrl: '' }])('keeps the Vertex Google URL empty with config %o', (config) => {
+    const endpointType = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const provider = makeProvider({
+      authType: 'iam-gcp',
+      defaultChatEndpoint: ENDPOINT_TYPE.ANTHROPIC_MESSAGES,
+      endpointConfigs: {
+        [endpointType]: config,
+        [ENDPOINT_TYPE.ANTHROPIC_MESSAGES]: { baseUrl: 'https://anthropic-proxy.example.com' },
+      },
+    });
+
+    expect(
+      resolveEffectiveEndpoint(provider, makeModel({ endpointTypes: [endpointType] })),
+    ).toMatchObject({ endpointType, baseUrl: '' });
+  });
+
   it('prefers model.endpointTypes[0] over provider.defaultChatEndpoint', () => {
     const provider = makeProvider({
       id: 'minimax',

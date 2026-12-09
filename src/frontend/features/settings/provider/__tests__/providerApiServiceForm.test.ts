@@ -263,6 +263,35 @@ describe('provider API service form helpers', () => {
     });
   });
 
+  it('keeps Vertex endpoint metadata and drops URL-only endpoints when clearing addresses', () => {
+    expect(
+      buildProviderTextEndpointUpdates({
+        defaultChatEndpoint: 'google-generate-content',
+        endpointUrls: {
+          'google-generate-content': '',
+          'anthropic-messages': 'https://relay.example.com/vertex',
+          'openai-chat-completions': '',
+        },
+        provider: {
+          authType: 'iam-gcp',
+          endpointConfigs: {
+            'google-generate-content': {
+              baseUrl: 'https://gemini.example.com',
+              adapterFamily: 'google-vertex',
+            },
+            'openai-chat-completions': { baseUrl: 'https://chat.example.com' },
+          },
+        } as never,
+      }),
+    ).toEqual({
+      defaultChatEndpoint: 'google-generate-content',
+      endpointConfigs: {
+        'google-generate-content': { adapterFamily: 'google-vertex' },
+        'anthropic-messages': { baseUrl: 'https://relay.example.com/vertex' },
+      },
+    });
+  });
+
   it('trims values while retaining key IDs, labels, enabled states, and order', () => {
     expect(
       normalizeApiKeyEntries([

@@ -17,6 +17,7 @@ import {
 import { type FileWorkspaceAddress, useFileWorkspace } from '@/frontend/hooks/file';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import type { AgentMode } from '@/shared/data/types/agent';
 
 import { FileWorkspaceSheet } from '../../FileWorkspaceSheet';
 import { useChatInputMcpPrompts } from '../hooks/useChatInputMcpPrompts';
@@ -33,9 +34,11 @@ type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'rea
 /** The tool menu stays mounted beneath its independently dismissible child sheet. */
 export function ChatInputMenu({
   agentId,
+  canClearDefaultSsh,
   enabled,
   media,
   mediaDisabled = false,
+  mode = 'standard',
   onPickSsh,
   promptAgentId,
   showPlugins = false,
@@ -43,9 +46,11 @@ export function ChatInputMenu({
   sshContextId,
 }: {
   agentId?: string;
+  canClearDefaultSsh?: boolean;
   enabled: boolean;
   media: 'all' | 'images';
   mediaDisabled?: boolean;
+  mode?: AgentMode;
   onPickSsh?: () => void;
   promptAgentId?: string;
   showPlugins?: boolean;
@@ -86,6 +91,18 @@ export function ChatInputMenu({
       setWorkspaceAddress({ workspaceDraftId });
     }
     openPanel('workspace');
+  }
+
+  if (mode === 'minimal') {
+    return (
+      <ChatToolsMenu
+        allowCreateFolder={false}
+        dismissToken={selectionHandoff}
+        enabled={enabled}
+        media={media}
+        mediaDisabled={mediaDisabled}
+      />
+    );
   }
 
   return (
@@ -200,6 +217,7 @@ export function ChatInputMenu({
           ) : null}
           {menu.panel === 'ssh' && onPickSsh ? (
             <ChatInputSshSheet
+              canClearDefault={canClearDefaultSsh}
               contextId={sshContextId}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}

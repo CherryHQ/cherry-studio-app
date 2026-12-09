@@ -240,6 +240,7 @@ function toPiTextAttachment(part: RuntimeTextAttachmentPart): PiProviderDocument
             fileEntryId: part.fileEntryId,
             mediaType: part.mediaType,
             ...(part.revision !== undefined ? { revision: part.revision } : {}),
+            ...(part.inlinePdf ? { inlinePdfName: part.name } : {}),
           },
         }
       : {}),

@@ -49,6 +49,17 @@ export function buildLocalModelPickerList(
             trailing: { content: <CloudModelLock label={label} />, label },
           };
         }
+        if (item.paintingIssue) {
+          return {
+            ...display,
+            disabled: true,
+            description: t(
+              item.paintingIssue === 'unsupported-vertex-image'
+                ? 'modelPicker.unsupportedVertexImage'
+                : `settings.provider.setup.issues.${item.paintingIssue}`,
+            ),
+          };
+        }
         return { ...display, selectionId: item.modelId };
       }),
     })),
@@ -60,7 +71,7 @@ export function buildLocalModelPickerList(
       const item = byKey.get(key);
       if (!item) return;
       if ('offer' in item) onCloudOffer?.(item.model.modelId);
-      else onSelect(item);
+      else if (!item.paintingIssue) onSelect(item);
     },
   };
 }

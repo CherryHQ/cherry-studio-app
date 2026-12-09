@@ -348,11 +348,20 @@ export function useComposerPresentationState() {
 
 export function useComposerPresentationSignals() {
   const context = use(ComposerPresentationSignalsContext);
+
   if (!context) {
     throw new Error('useComposerPresentationSignals must be used within ComposerSessionProvider');
   }
 
   return context;
+}
+
+export function useOptionalComposerPresentationSignals() {
+  return use(ComposerPresentationSignalsContext);
+}
+
+export function useOptionalComposerPresentationState() {
+  return use(ComposerPresentationStateContext);
 }
 
 export function useComposerPresentationActions() {

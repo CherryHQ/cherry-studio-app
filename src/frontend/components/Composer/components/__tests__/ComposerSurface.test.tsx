@@ -2,6 +2,7 @@ import { type ReactNode, useEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { AgentProtocolError } from '@/shared/contracts/agent';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 
 import { ComposerDraft } from '../../ComposerDraft';
@@ -375,45 +376,59 @@ describe('ComposerSurface', () => {
     });
   });
 
-  it('explains attachment rejection once and preserves content typed while send was pending', async () => {
-    const pending = deferred<void>();
-    const original = readyAttachment();
-    const added = readyAttachment({
-      id: 'file:new',
-      name: 'new.pdf',
-      fileEntryId: '00000000-0000-7000-8000-000000000039',
-    });
-    render(
-      <ComposerSurface onSend={() => pending.promise} onStop={jest.fn()} streaming={false}>
-        <StateProbe />
-      </ComposerSurface>,
-      'original',
-      [original],
-    );
-    let send: Promise<void> | undefined;
-    act(() => {
-      send = Promise.resolve(mockComposerProps?.onSend());
-    });
-    act(() => {
-      mockComposerActions?.setDraft('new text');
-      mockComposerActions?.addAttachments([added]);
-    });
-    await act(async () => {
-      pending.reject(new FileAttachmentError({ code: 'document-empty', name: 'scan.pdf' }));
-      await send;
-    });
-    expect(mockComposerState).toEqual({
-      draft: 'original\nnew text',
-      attachments: [added, original],
-      isSubmitting: false,
-    });
-    expect(mockAlertShow).toHaveBeenCalledTimes(1);
-    expect(mockAlertShow).toHaveBeenCalledWith({
-      title: 'attachments.sendRejected',
-      description: 'scan.pdf\n\nattachments.issue.document-empty\n\nattachments.draftKept',
-    });
-    expect(mockToastShow).not.toHaveBeenCalled();
-  });
+  it.each([
+    ['document-empty', new FileAttachmentError({ code: 'document-empty', name: 'scan.pdf' })],
+    [
+      'model-unsupported',
+      new AgentProtocolError({
+        code: 'CAPABILITY_UNSUPPORTED',
+        message: 'The selected model cannot use the attached file.',
+        retryable: false,
+        attachmentIssue: { code: 'model-unsupported', name: 'scan.pdf' },
+      }),
+    ],
+  ])(
+    'explains %s once and preserves content typed while send was pending',
+    async (issue, error) => {
+      const pending = deferred<void>();
+      const original = readyAttachment();
+      const added = readyAttachment({
+        id: 'file:new',
+        name: 'new.pdf',
+        fileEntryId: '00000000-0000-7000-8000-000000000039',
+      });
+      render(
+        <ComposerSurface onSend={() => pending.promise} onStop={jest.fn()} streaming={false}>
+          <StateProbe />
+        </ComposerSurface>,
+        'original',
+        [original],
+      );
+      let send: Promise<void> | undefined;
+      act(() => {
+        send = Promise.resolve(mockComposerProps?.onSend());
+      });
+      act(() => {
+        mockComposerActions?.setDraft('new text');
+        mockComposerActions?.addAttachments([added]);
+      });
+      await act(async () => {
+        pending.reject(error);
+        await send;
+      });
+      expect(mockComposerState).toEqual({
+        draft: 'original\nnew text',
+        attachments: [added, original],
+        isSubmitting: false,
+      });
+      expect(mockAlertShow).toHaveBeenCalledTimes(1);
+      expect(mockAlertShow).toHaveBeenCalledWith({
+        title: 'attachments.sendRejected',
+        description: `scan.pdf\n\nattachments.issue.${issue}\n\nattachments.draftKept`,
+      });
+      expect(mockToastShow).not.toHaveBeenCalled();
+    },
+  );
 
   it('uses caller-owned action and failure labels', async () => {
     const onSend = jest.fn(async () => {

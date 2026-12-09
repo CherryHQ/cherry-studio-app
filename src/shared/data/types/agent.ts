@@ -2,11 +2,11 @@ import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 
-/** Minimal Agents exclude app tools; provider-native web tools follow the web policy. */
+/** Minimal mode shares standard mode's web policy and skips other application capabilities. */
 export const AgentModeSchema = z
   .enum(['standard', 'minimal'])
   .describe(
-    'standard allows configured tools and plugins; minimal supports chat, direct image understanding and available provider-native web tools, without app tools, Skills or plugins.',
+    'standard allows configured tools and plugins; minimal supports chat, direct image understanding, and built-in web search and page reading by default under the shared web policy for model-native and application-provided web tools. Minimal skips all other application tools, Skills, MCP bindings, and plugins.',
   );
 export type AgentMode = z.infer<typeof AgentModeSchema>;
 export const DEFAULT_AGENT_MODE: AgentMode = 'standard';
@@ -38,6 +38,8 @@ export const AgentSchema = z.strictObject({
    */
   avatarUri: z.string().nullable(),
   createdAt: z.iso.datetime(),
+  /** Device-local SSH profile selected for new conversations. */
+  defaultSshProfileId: z.uuid().nullable().optional(),
   /** Retired switches are projected as empty for existing Data API readers. */
   disabledCapabilities: z.array(z.string()).max(0),
   id: AgentIdSchema,
@@ -60,6 +62,7 @@ export type Agent = z.infer<typeof AgentSchema>;
 
 /** Fields a user may still change on an Agent the enterprise server manages. */
 export const MANAGED_AGENT_EDITABLE_FIELDS = [
+  'defaultSshProfileId',
   'model',
   'mode',
   'toolApprovalMode',

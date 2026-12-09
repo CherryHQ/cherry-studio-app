@@ -302,6 +302,9 @@ export class AgentSessionChatClient {
   }
 
   async resumeObservedSessions(): Promise<void> {
+    if (!this.isObservationPaused) {
+      return;
+    }
     this.isObservationPaused = false;
     await Promise.allSettled(
       [...this.sessions.entries()]

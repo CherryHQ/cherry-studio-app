@@ -101,11 +101,40 @@ async function pruneFileTextCache(folder: Directory): Promise<void> {
 }
 
 export function deleteFileTextCache(entry: Pick<FileEntry, 'id'>): void {
+  deleteFileTextCaches([entry]);
+}
+
+export function deleteFileTextCaches(entries: readonly Pick<FileEntry, 'id'>[]): void {
+  if (entries.length === 0) return;
   const folder = directory();
   if (!folder.exists) return;
-  for (const file of folder.list()) {
-    if (file.name.startsWith(`${entry.id}.`)) file.delete();
+
+  const ids = new Set<string>();
+  const dottedPrefixes: string[] = [];
+  for (const { id } of entries) {
+    if (id.includes('.')) dottedPrefixes.push(`${id}.`);
+    else ids.add(id);
   }
+
+  let firstError: { cause: unknown } | undefined;
+  for (const file of folder.list()) {
+    if (!(file instanceof File)) continue;
+    const name = file.name;
+    const dotIndex = name.indexOf('.');
+    if (dotIndex === -1) continue;
+    if (
+      !ids.has(name.slice(0, dotIndex)) &&
+      !dottedPrefixes.some((prefix) => name.startsWith(prefix))
+    ) {
+      continue;
+    }
+    try {
+      file.delete();
+    } catch (error) {
+      firstError ??= { cause: error };
+    }
+  }
+  if (firstError) throw firstError.cause;
 }
 
 /** Called at the cold-start restore gate, before file readers exist. */

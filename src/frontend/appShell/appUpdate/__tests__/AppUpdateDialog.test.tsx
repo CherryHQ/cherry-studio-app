@@ -26,7 +26,10 @@ jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
 jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en-us' } }),
+  useTranslation: () => ({
+    t: (key: string) => (key.startsWith('common.copy') ? `translated ${key}` : key),
+    i18n: { language: 'en-us' },
+  }),
 }));
 jest.mock('@cherrystudio/ui/shell', () => ({
   Dialog: ({ open, children }: { open: boolean; children: ReactNode }) => (open ? children : null),
@@ -142,7 +145,15 @@ test('the OPPO update dialog renders GitHub release notes as Markdown', async ()
   });
   await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-  expect(renderer.root.findByType(MarkdownText).props.markdown).toBe(notes);
+  expect(renderer.root.findByType(MarkdownText).props).toMatchObject({
+    markdown: notes,
+    selectionMenuLabels: {
+      copy: 'translated common.copy',
+      copyAsMarkdown: 'translated common.copyAsMarkdown',
+      copyCell: 'translated common.copyCell',
+      copyRow: 'translated common.copyRow',
+    },
+  });
 });
 
 test('reopening an update dialog shows cached notes without another request', async () => {

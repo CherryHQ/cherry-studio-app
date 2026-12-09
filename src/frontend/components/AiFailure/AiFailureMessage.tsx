@@ -21,6 +21,7 @@ const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>
   context_length: 'chat.errorPart.message.contextLength',
   model_not_found: 'chat.errorPart.message.modelNotFound',
   payload_too_large: 'chat.errorPart.message.payloadTooLarge',
+  permission: 'chat.errorPart.message.permission',
   quota: 'chat.errorPart.message.quota',
 };
 
@@ -73,6 +74,12 @@ export function AiFailureMessage({
     code === 'stream_disconnected' &&
     (reasonCode === 'network' || reasonCode === 'stream_interrupted');
   const streamingRequired = code === 'non_streaming_mode_unsupported';
+  const attachmentMessage =
+    code === 'attachment_model_unsupported'
+      ? t('attachments.issue.model-unsupported')
+      : code === 'attachment_unavailable'
+        ? t('attachments.issue.unavailable')
+        : undefined;
   const titleKey = streamingRequired
     ? 'chat.errorPart.reason.streamingRequired'
     : rejectedRequest
@@ -114,14 +121,18 @@ export function AiFailureMessage({
             ? 'cloud.amd.activationRequired'
             : code === 'amd_credential_invalid'
               ? 'cloud.amd.checkStatus'
-              : rejectedRequest
-                ? 'chat.errorPart.message.requestRejected'
-                : streamDisconnected
-                  ? 'chat.errorPart.message.streamInterrupted'
-                  : providerName
-                    ? 'chat.errorPart.message.providerQuota'
-                    : (failureMessageKey ??
-                      (retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message')),
+              : code === 'amd_access_denied'
+                ? 'cloud.amd.accessDenied'
+                : rejectedRequest
+                  ? 'chat.errorPart.message.requestRejected'
+                  : streamDisconnected
+                    ? 'chat.errorPart.message.streamInterrupted'
+                    : providerName
+                      ? 'chat.errorPart.message.providerQuota'
+                      : (failureMessageKey ??
+                        (retryable === true
+                          ? 'chat.errorPart.retryable'
+                          : 'chat.errorPart.message')),
           { provider: providerName },
         ));
 
@@ -129,9 +140,9 @@ export function AiFailureMessage({
     <>
       <MessagePart.Error
         accessibilityHint={t('chat.errorPart.detail.hint')}
-        message={message}
+        message={attachmentMessage ?? message}
         onPress={() => setIsDetailOpen(true)}
-        title={title}
+        title={attachmentMessage !== undefined ? t('attachments.sendRejected') : title}
       />
       {isDetailOpen ? (
         <AiFailureDetailSheet

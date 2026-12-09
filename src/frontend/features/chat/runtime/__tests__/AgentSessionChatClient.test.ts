@@ -484,6 +484,55 @@ describe('AgentSessionChatClient', () => {
     }
   });
 
+  test('only refreshes subscribed sessions after observation has been paused', async () => {
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: snapshot(),
+      unsubscribe() {},
+    }));
+    const client = new AgentSessionChatClient(protocol);
+    const refresh = jest.spyOn(client, 'refresh');
+    const subscribeAppState = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
+    const release = client.subscribe('session-1', () => {});
+    let lifecycle: ReactTestRenderer | undefined;
+    function Lifecycle() {
+      useConversationClientLifecycle(client);
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        lifecycle = create(createElement(Lifecycle));
+      });
+      const [, changeAppState] = subscribeAppState.mock.calls[0]!;
+      await client.observe('session-1');
+      const originalRevision = client.getState('session-1').transcriptRevision;
+
+      await client.resumeObservedSessions();
+      await act(async () => {
+        changeAppState('inactive');
+        changeAppState('active');
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      expect(protocol.observeSession).toHaveBeenCalledTimes(1);
+      expect(client.getState('session-1').transcriptRevision).toBe(originalRevision);
+
+      client.pauseObservedSessions();
+      await client.resumeObservedSessions();
+      const resumedRevision = client.getState('session-1').transcriptRevision;
+      expect(resumedRevision).toBe((originalRevision ?? 0) + 1);
+      await client.resumeObservedSessions();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(protocol.observeSession).toHaveBeenCalledTimes(2);
+      expect(client.getState('session-1').transcriptRevision).toBe(resumedRevision);
+    } finally {
+      release();
+      await act(async () => lifecycle?.unmount());
+      subscribeAppState.mockRestore();
+    }
+  });
+
   test('pauses live observation in background and restores missed text from the next snapshot', async () => {
     let publish!: (event: AgentEvent) => void;
     let snapshotText = 'before';
@@ -511,7 +560,9 @@ describe('AgentSessionChatClient', () => {
       useConversationClientLifecycle(client);
       return null;
     }
-    const subscribeAppState = jest.spyOn(AppState, 'addEventListener');
+    const subscribeAppState = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
     let lifecycle: ReactTestRenderer | undefined;
     const release = client.subscribe('session-1', () => undefined);
     try {

@@ -43,7 +43,7 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
-import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
+import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -144,6 +144,9 @@ export const ChatInput = memo(function ChatInput({
   );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
+  const isDraftSshCleared = useSshTargetCleared(
+    !sessionId && sshDraftId ? `draft:${sshDraftId}` : undefined,
+  );
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
     mode === 'standard' ? readLastSkillAction(draft) : undefined,
@@ -419,6 +422,9 @@ export const ChatInput = memo(function ChatInput({
         ) : (
           <TextChatInput
             sessionId={sessionId}
+            canClearDefaultSsh={Boolean(
+              !sessionId && agent?.defaultSshProfileId && !isDraftSshCleared,
+            )}
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}
@@ -455,6 +461,7 @@ const TextChatInput = memo(function TextChatInput({
   contextUsage,
   sshDraftId,
   canSendEdit,
+  canClearDefaultSsh,
   edit,
   agentModelAnswersInParallel,
   skillAction,
@@ -474,6 +481,7 @@ const TextChatInput = memo(function TextChatInput({
   draftModelId?: UniqueModelId;
   mode: AgentMode;
   canSendEdit: boolean;
+  canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
   edit: ChatEditDraft;
   skillAction?: SkillAction;
@@ -743,7 +751,7 @@ const TextChatInput = memo(function TextChatInput({
             <ChatInputAccessories>
               <View>
                 <ComposerAttachments />
-                <AudioAttachmentNotice />
+                {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                 {mode === 'standard' ? <McpAppContextNotice /> : null}
               </View>
             </ChatInputAccessories>
@@ -765,16 +773,18 @@ const TextChatInput = memo(function TextChatInput({
               onStop={handleStop}
               leadingAction={
                 <ChatInputMenu
-                  key={agentId}
+                  key={`${agentId}:${mode}`}
                   agentId={agentId}
                   enabled={!isApprovalPending}
-                  media={mode === 'minimal' ? 'images' : 'all'}
+                  media="all"
                   mediaDisabled={Boolean(editing)}
+                  mode={mode}
                   onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
                   promptAgentId={mode === 'standard' ? agentId : undefined}
                   showPlugins={mode === 'standard' && !isParallel && !editing}
                   skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
                   sshContextId={sshPickerContext ?? sshContextId}
+                  canClearDefaultSsh={canClearDefaultSsh}
                 />
               }
               secondaryAction={

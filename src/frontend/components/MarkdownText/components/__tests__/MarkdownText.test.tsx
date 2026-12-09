@@ -44,6 +44,8 @@ describe('MarkdownText adapter', () => {
         selectionMenuLabels: {
           copy: 'translated:common.copy',
           copyAsMarkdown: 'translated:common.copyAsMarkdown',
+          copyCell: 'translated:common.copyCell',
+          copyRow: 'translated:common.copyRow',
         },
       }),
     );

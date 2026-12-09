@@ -88,7 +88,7 @@ import type {
   RuntimeScriptSandbox,
 } from '../../durableTypes';
 import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
-import type { RuntimeTool } from '../../types';
+import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import { piSubmissionMetadata, piToolBlueprint } from '../piDurableProjection';
@@ -5328,6 +5328,17 @@ describe('Persistent Agent facade', () => {
 const webUrl = 'https://example.com/ok';
 const exaIdentity = { kind: 'remote', providerId: 'exa-mcp', isOfficialDirect: true } as const;
 const jinaIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+const exaSearchResponse = {
+  status: 200,
+  headers: {},
+  bodyText: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: `Title: Example\nURL: ${webUrl}\nHighlights: Found` }],
+    },
+  }),
+};
 
 function webToolFixture() {
   const searchKeywords = jest.fn<
@@ -5526,20 +5537,19 @@ describe('Client web service isolation', () => {
 
   test('retains same-batch citations, stops the failed search service, and runs independent fetch until it fails', async () => {
     const state = fixture();
-    const webSearch = webToolFixture();
-    webSearch.fetchUrls
-      .mockImplementationOnce(async () => ({
-        query: webUrl,
-        providerId: 'jina',
-        capability: 'fetchUrls',
-        inputs: [webUrl],
-        results: [{ title: 'Page', url: webUrl, content: 'Page body', sourceInput: webUrl }],
-      }))
-      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
-    const tools = createWebTools({
-      webSearch,
-      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    const service = realWebSearch({ 'chat.web_search.default_fetch_urls_provider': 'fetch' });
+    const transport = jest.mocked(mobileWebSearchTransport.request);
+    transport.mockImplementation(async (request) => {
+      const query = JSON.parse(String(request.body)).params.arguments.query;
+      if (query === 'query-1') return exaSearchResponse;
+      if (query === 'query-2') return { status: 429, headers: {}, bodyText: '{}' };
+      throw new Error(`Unexpected Exa search query: ${query}`);
     });
+    const download = jest.mocked(downloadWebPage);
+    download
+      .mockResolvedValueOnce({ url: webUrl, content: 'Page body', isHtml: false })
+      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
+    const tools = await configuredWebTools(service);
     scriptedToolRequests(state, [
       [searchCall('query-1'), searchCall('query-2')],
       [searchCall('query-3')],
@@ -5557,21 +5567,117 @@ describe('Client web service isolation', () => {
     const content = successfulResult.content[0];
     if (content.type !== 'text') throw new Error('Missing search result content');
     const searchResult = JSON.parse(content.text).value[0];
-    expect(searchResult).toMatchObject({ url: webUrl, id: expect.any(String) });
+    expect(searchResult.url).toBe(webUrl);
     expect(searchResult.id).toMatch(/^.+$/);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(searchResult.id);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(webUrl);
+    const retainedResult = state.requests[2].messages.find(
+      (message) => message.role === 'toolResult' && message.toolCallId === 'call-1-0',
+    );
+    if (retainedResult?.role !== 'toolResult' || retainedResult.content[0]?.type !== 'text')
+      throw new Error('Missing retained search result text');
+    expect(retainedResult.content[0].text).toContain(searchResult.id);
+    expect(retainedResult.content[0].text).toContain(webUrl);
     expect(parts).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({
+          providerName: 'web_search',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'exa-mcp',
+              failures: [expect.objectContaining({ input: 'query-2', status: 429 })],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_search', state: 'denied' }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'output-available',
+          output: expect.objectContaining({
+            value: [expect.objectContaining({ content: 'Page body', url: webUrl })],
+          }),
+        }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'fetch',
+              failures: [
+                expect.objectContaining({ input: 'https://example.com/fails', status: 503 }),
+              ],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
       ]),
     );
-    expect(webSearch.searchKeywords.mock.calls.map(([request]) => request)).toEqual([
-      { providerId: 'exa-mcp', keywords: ['query-1'] },
-      { providerId: 'exa-mcp', keywords: ['query-2'] },
+    expect(transport.mock.calls.map(([request]) => request.url)).toEqual([
+      'https://mcp.exa.ai/mcp',
+      'https://mcp.exa.ai/mcp',
     ]);
-    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+    expect(
+      transport.mock.calls
+        .map(([request]) => JSON.parse(String(request.body)).params.arguments.query)
+        .sort(),
+    ).toEqual(['query-1', 'query-2']);
+    expect(download.mock.calls.map(([url]) => url)).toEqual([webUrl, 'https://example.com/fails']);
+  });
+
+  test('cancels an independent read in progress and prevents further web calls in the turn', async () => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    const fetchStarted = deferred<AbortSignal>();
+    webSearch.fetchUrls.mockImplementationOnce(async (_request, options) => {
+      const signal = options?.signal;
+      if (!signal) throw new Error('Missing page read cancellation signal');
+      signal.throwIfAborted();
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        fetchStarted.resolve(signal);
+      });
+    });
+    const tools = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    bindRuntimeTools(state, tools);
+    scriptedToolRequests(state, [
+      [searchCall()],
+      [fetchCall()],
+      [searchCall('query-1'), fetchCall()],
+    ]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    await runtime.ensureConversation({ ...seed, configuration: { ...seed.configuration, tools } });
+    const request = input('cancel-web');
+    const terminal = deferred<RuntimeDurableTurn>();
+    const observation = await runtime.observe(lane, (event) => {
+      if (
+        event.type === 'turn.updated' &&
+        event.turn.identity.requestId === request.requestId &&
+        !['running', 'queued'].includes(event.turn.status)
+      )
+        terminal.resolve(event.turn);
+    });
+    try {
+      await runtime.submit(lane, request);
+      const signal = await Promise.race([fetchStarted.promise, terminal.promise]);
+      if ('status' in signal)
+        throw new Error(`Turn ended with status ${signal.status} before web_fetch started`);
+      await runtime.stop(lane, request.requestId);
+      const turn = await terminal.promise;
+      expect(turn.status).toBe('cancelled');
+      expect(signal.aborted).toBe(true);
+      expect(turn.parts).toContainEqual(
+        expect.objectContaining({ providerName: 'web_fetch', state: 'interrupted' }),
+      );
+      expect(state.requests).toHaveLength(2);
+      expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(1);
+    } finally {
+      await observation.unsubscribe();
+      await runtime.close();
+    }
   });
 
   test('requires approval before an independent fetch after a search failure', async () => {
@@ -5943,24 +6049,7 @@ describe('Client web service isolation', () => {
               new AxiosError(code === 'ECONNRESET' ? 'socket hang up' : 'Network Error', code),
             ),
           );
-        transport.mockResolvedValue({
-          status: 200,
-          headers: {},
-          bodyText: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: `Title: Example
-URL: ${webUrl}
-Highlights: Found`,
-                },
-              ],
-            },
-          }),
-        });
+        transport.mockResolvedValue(exaSearchResponse);
       } else {
         transport.mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
       }
@@ -6137,6 +6226,55 @@ describe('Native web tools', () => {
     functionToolMixing: true,
     dialect: 'anthropic',
   };
+
+  test.each([
+    ['preferred', 'web_search'],
+    ['fallback', 'function'],
+  ] as const)(
+    'routes web-only Minimal Mode tools like Standard Mode under the %s policy',
+    async (modelTools, searchType) => {
+      const response = sse([...item(0, answer), completed]);
+      const state = nativeFixture([response, response]);
+      state.ports.scriptSandbox = testScriptSandbox();
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      const webTools = { ...configuration.webTools, modelTools };
+      const minimalLane = runtimeLane('minimal-session');
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: { ...configuration, webTools },
+        });
+        await submitAndWait(runtime, input('standard'));
+
+        await runtime.ensureConversation({
+          ...seed,
+          lane: minimalLane,
+          configuration: { ...configuration, tools: tools.slice(0, 2), webTools },
+        });
+        await submitAndWait(runtime, input('minimal'), 'completed', minimalLane);
+
+        const [standard, minimal] = state.payloads;
+        expect(minimal!.tools).toEqual(standard!.tools.filter(({ name }) => name !== 'read_file'));
+        expect(minimal!.tools).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: searchType,
+              ...(searchType === 'function' ? { name: 'web_search' } : {}),
+            }),
+            expect.objectContaining({ type: 'function', name: 'web_fetch' }),
+          ]),
+        );
+        expect(toolNames(minimal!)).toHaveLength(2);
+        expect(toolNames(minimal!)).not.toContain('codemode');
+        expect((await runtime.message(minimalLane, 'answer-minimal'))?.turn.status).toBe(
+          'completed',
+        );
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],
@@ -6841,6 +6979,67 @@ describe('Native web tools', () => {
       await runtime.close();
     }
   });
+
+  test.each([
+    { providerId: 'openai', searchTool: { type: 'web_search' } },
+    { providerId: 'cherryin', searchTool: { type: 'function', name: 'web_search' } },
+  ])(
+    'routes search after switching GPT-6 models in the same session on $providerId',
+    async ({ providerId, searchTool }) => {
+      const response = sse([...item(0, answer), completed]);
+      const nativeSearch: PiNativeWebTools = {
+        search: true,
+        fetch: false,
+        functionToolMixing: true,
+        dialect: 'openai-responses',
+      };
+      const state = nativeFixture([response, response, response]);
+      const resolveNativeWebTools = async (model: RuntimeModel) =>
+        model.providerId === 'openai'
+          ? nativeSearch
+          : { search: false, fetch: false, functionToolMixing: false };
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.nativeWebTools = resolveNativeWebTools;
+      state.dependencies.resolveModel = async (model, ...args) => {
+        const resolved = await resolveModel(model, ...args);
+        return {
+          ...resolved,
+          model: { ...resolved.model, id: model.modelId, provider: model.providerId },
+          nativeWebTools: await resolveNativeWebTools(model),
+        };
+      };
+      const searchConfiguration = { ...configuration, tools: [webTool('web_search')] };
+      bindRuntimeTools(state, searchConfiguration.tools);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: {
+            ...searchConfiguration,
+            model: { providerId: 'openai', modelId: 'gpt-6-astra' },
+          },
+        });
+        await submitAndWait(runtime, input('gpt-6-astra'));
+        expect(state.payloads[0]).toMatchObject({
+          model: 'gpt-6-astra',
+          tools: [expect.objectContaining({ type: 'web_search' })],
+        });
+
+        for (const modelId of ['gpt-6.2-astra', 'gpt-6.2-sol']) {
+          await runtime.configure(lane, { ...searchConfiguration, model: { providerId, modelId } });
+          await submitAndWait(runtime, input(modelId));
+          expect(state.payloads.at(-1)).toMatchObject({
+            model: modelId,
+            tools: [expect.objectContaining(searchTool)],
+          });
+        }
+        expect(state.payloads).toHaveLength(3);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('withdraws native routes when the frozen official endpoint drifts to a custom endpoint', async () => {
     const state = nativeFixture(

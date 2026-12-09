@@ -1,5 +1,15 @@
 import { z } from 'zod';
 
+import { ENDPOINT_TYPE, type EndpointType } from '@/shared/data/types/model';
+import type { AuthType } from '@/shared/data/types/provider';
+
+export function isVertexProjectEndpoint(
+  authType: AuthType | undefined,
+  endpointType: EndpointType | null | undefined,
+): boolean {
+  return authType === 'iam-gcp' && endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+}
+
 export const VertexAuthFieldsSchema = z.object({
   project: z
     .string()

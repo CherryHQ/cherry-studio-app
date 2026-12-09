@@ -1,10 +1,12 @@
 import { useCallback, useState } from 'react';
+import { v7 as uuidv7 } from 'uuid';
 
 import type { ChatTarget, AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 
 export type ChatComposerSessionState = Readonly<{
   draftAgentId?: string;
   key: number;
+  sshDraftId?: string;
   /** The handoff the mounted composer was seeded from, so it is seeded only once. */
   seedHandoff?: string;
   /** The latest append stays recorded after acknowledgement to prevent route replays. */
@@ -19,6 +21,7 @@ export function useChatComposerSession(
 ) {
   const [sessionState, setSessionState] = useState<ChatComposerSessionState>(() => ({
     key: 0,
+    sshDraftId: target.kind === 'draft' ? (target.draftId ?? uuidv7()) : undefined,
     ...(target.composerHandoff ? { seedHandoff: target.composerHandoff } : {}),
     target,
   }));
@@ -49,7 +52,12 @@ function resolveChatComposerSessionState(
     if (isSameChatTarget(current.target, target)) {
       return { ...current, appendHandoff: seedHandoff, pendingAppend: seedHandoff, target };
     }
-    return { key: current.key + 1, seedHandoff, target };
+    return {
+      key: current.key + 1,
+      seedHandoff,
+      sshDraftId: target.kind === 'draft' ? (target.draftId ?? uuidv7()) : undefined,
+      target,
+    };
   }
 
   if (isSameChatTarget(current.target, target)) {
@@ -73,8 +81,12 @@ function resolveChatComposerSessionState(
     draftHandoff.sessionId === target.sessionId;
 
   return preservesDraftComposer
-    ? { ...current, draftAgentId: current.target.agentId, target }
-    : { key: current.key + 1, target };
+    ? { ...current, draftAgentId: current.target.agentId, sshDraftId: undefined, target }
+    : {
+        key: current.key + 1,
+        sshDraftId: target.kind === 'draft' ? (target.draftId ?? uuidv7()) : undefined,
+        target,
+      };
 }
 
 function isSameChatTarget(left: ChatTarget, right: ChatTarget) {

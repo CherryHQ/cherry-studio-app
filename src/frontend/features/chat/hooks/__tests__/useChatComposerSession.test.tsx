@@ -139,20 +139,28 @@ describe('useChatComposerSession', () => {
       renderer?.update(<Probe target={shared} />);
     });
 
-    expect(current()).toEqual({ key: draftKey + 1, seedHandoff: 'share-1', target: shared });
+    expect(current()).toMatchObject({ key: draftKey + 1, seedHandoff: 'share-1', target: shared });
 
     // The shared text and attachments belong to the user, not to the Agent they arrived under.
     act(() => {
       renderer?.update(<Probe target={retargeted} />);
     });
 
-    expect(current()).toEqual({ key: draftKey + 1, seedHandoff: 'share-1', target: retargeted });
+    expect(current()).toMatchObject({
+      key: draftKey + 1,
+      seedHandoff: 'share-1',
+      target: retargeted,
+    });
 
     act(() => {
       renderer?.update(<Probe target={nextShare} />);
     });
 
-    expect(current()).toEqual({ key: draftKey + 2, seedHandoff: 'share-2', target: nextShare });
+    expect(current()).toMatchObject({
+      key: draftKey + 2,
+      seedHandoff: 'share-2',
+      target: nextShare,
+    });
   });
 
   it('seeds a fresh composer when a handoff targets another Session', () => {
@@ -199,7 +207,7 @@ describe('useChatComposerSession', () => {
       renderer?.update(<Probe target={draftTarget} />);
     });
 
-    expect(current()).toEqual({ key: draftKey + 3, target: draftTarget });
+    expect(current()).toMatchObject({ key: draftKey + 3, target: draftTarget });
   });
 
   it.each([
@@ -222,6 +230,7 @@ describe('useChatComposerSession', () => {
       renderer = create(<Probe target={initialDraft} />);
     });
     const initialKey = current().key;
+    const initialSshDraftId = current().sshDraftId;
 
     // A system share handoff without draftId appends onto the mounted draft composer.
     act(() => {
@@ -240,6 +249,7 @@ describe('useChatComposerSession', () => {
       renderer?.update(<Probe target={{ agentId: 'agent-2', kind: 'draft' }} />);
     });
     expect(current().key).toBe(initialKey);
+    expect(current().sshDraftId).toBe(initialSshDraftId);
 
     // Explicit new session with a fresh draftId resets the composer even for the same Agent.
     act(() => {
@@ -248,6 +258,7 @@ describe('useChatComposerSession', () => {
       );
     });
     expect(current().key).toBe(initialKey + 1);
+    expect(current().sshDraftId).toBe('draft-2');
 
     // Another new session under a different Agent also gets a fresh composer.
     act(() => {

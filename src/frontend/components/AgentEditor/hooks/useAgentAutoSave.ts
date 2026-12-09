@@ -36,6 +36,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
   const isSaving = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [hasFailedSave, setHasFailedSave] = useState(false);
+  const [hasUnsavedDefaultSshProfile, setHasUnsavedDefaultSshProfile] = useState(false);
 
   const drain = useCallback(async () => {
     if (isSaving.current) return;
@@ -50,6 +51,9 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
 
         try {
           await save();
+          if (key === 'defaultSshProfileId' && latest.current.get(key) === save) {
+            setHasUnsavedDefaultSshProfile(false);
+          }
         } catch (error) {
           logger.error('Failed to auto-save agent field', error as Error, { agentId, key });
           // A newer draft supersedes this failed write and will get its own attempt.
@@ -92,6 +96,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
       setHasFailedSave(failed.current.size > 0);
 
       if (save) {
+        if (key === 'defaultSshProfileId') setHasUnsavedDefaultSshProfile(true);
         if (shouldDebounce) {
           deferred.current.set(key, save);
         } else {
@@ -195,6 +200,7 @@ export function useAgentAutoSave(agentId: string | undefined, isFocused: boolean
   return {
     flush,
     hasFailedSave,
+    hasUnsavedDefaultSshProfile,
     retry,
     saveField,
     saveSkillBindings,

@@ -47,6 +47,131 @@ describe('AiService.generateImage AI SDK contract', () => {
   });
 
   test.each([
+    {
+      id: 'vertex',
+      modelId: 'publishers/google/models/gemini-2-5-flash-image',
+      wireModelId: 'gemini-2.5-flash-image',
+      location: 'global',
+      serviceUrl: 'https://aiplatform.googleapis.com/v1',
+      action: 'generateContent',
+      mode: 'edit',
+    },
+    {
+      id: 'vertexai',
+      modelId: 'imagen-4.0-generate-001',
+      wireModelId: 'imagen-4.0-generate-001',
+      location: 'us-central1',
+      serviceUrl: 'https://relay.example.com/vertex/v1beta1',
+      baseUrl: 'https://relay.example.com/vertex/v1beta1/projects/project-id/locations/us-central1',
+      action: 'predict',
+      mode: 'generate',
+    },
+  ] as const)('generates $modelId through the Vertex project under $id', async (scenario) => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      modelId: scenario.modelId,
+      providerOverrides: {
+        id: scenario.id,
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: {
+          [endpoint]: { baseUrl: 'baseUrl' in scenario ? scenario.baseUrl : undefined },
+        },
+        settings: { extraHeaders: { 'X-Provider': 'vertex-custom', 'X-Goog-Api-Key': 'stale' } },
+      },
+    });
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----';
+    jest.mocked(fixture.services.provider.getAuthConfig).mockResolvedValue({
+      type: 'iam-gcp',
+      project: ' project-id ',
+      location: scenario.location,
+      credentials: { client_email: 'svc@example.com', private_key: privateKey },
+    });
+    const isGemini = scenario.action === 'generateContent';
+    const fetch = isGemini ? nativeFetch : jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(async () =>
+      Response.json(
+        isGemini
+          ? {
+              candidates: [
+                {
+                  content: {
+                    parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+                    role: 'model',
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }
+          : { predictions: [{ bytesBase64Encoded: PNG_BASE64, mimeType: 'image/png' }] },
+      ),
+    );
+    const signal = new AbortController().signal;
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: scenario.mode,
+        inputImages: isGemini ? [`data:image/png;base64,${PNG_BASE64}`] : [],
+        paramValues: {
+          aspectRatio: '16:9',
+          ...(isGemini && { imageResolution: '2K', numImages: 2 }),
+        },
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+        requestOptions: {
+          signal,
+          headers: { Authorization: 'Bearer stale', 'X-Api-Key': 'stale' },
+        },
+      }),
+    ).resolves.toMatchObject({
+      images: Array.from({ length: isGemini ? 2 : 1 }, () => ({
+        base64: PNG_BASE64,
+        mediaType: 'image/png',
+      })),
+    });
+
+    expect(fixture.services.vertexAuth.getAccessToken).toHaveBeenCalledWith(
+      {
+        providerId: scenario.id,
+        projectId: 'project-id',
+        serviceAccount: { clientEmail: 'svc@example.com', privateKey },
+      },
+      signal,
+    );
+    expect(fixture.spies.resolveApiKey).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(isGemini ? 2 : 1);
+    const [url, request] = fetch.mock.calls[0]!;
+    expect(url).toBe(
+      `${scenario.serviceUrl}/projects/project-id/locations/${scenario.location}/publishers/google/models/${scenario.wireModelId}:${scenario.action}`,
+    );
+    const headers = new Headers(request?.headers);
+    expect(headers.get('authorization')).toBe('Bearer vertex-token');
+    expect(headers.get('x-provider')).toBe('vertex-custom');
+    expect(headers.has('x-goog-api-key')).toBe(false);
+    expect(headers.has('x-api-key')).toBe(false);
+    expect(request?.redirect).toBe('error');
+    expect(JSON.parse(request?.body as string)).toMatchObject(
+      isGemini
+        ? {
+            contents: [
+              {
+                parts: expect.arrayContaining([
+                  { inlineData: { mimeType: 'image/png', data: PNG_BASE64 } },
+                ]),
+              },
+            ],
+            generationConfig: {
+              responseModalities: ['IMAGE'],
+              imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+            },
+          }
+        : {
+            instances: [{ prompt: 'A cherry tree.' }],
+            parameters: { aspectRatio: '16:9', sampleCount: 1 },
+          },
+    );
+  });
+
+  test.each([
     ['cherryin', 'cherryin', 'gemini-nano-banana-2.1'],
     ['new-api', 'newapi', 'nano-banana-2'],
   ])(

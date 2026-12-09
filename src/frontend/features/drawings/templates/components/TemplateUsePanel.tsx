@@ -8,7 +8,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, TextInput, View } from 'react-native';
-import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
+import { KeyboardAwareScrollView, KeyboardController } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -95,6 +95,7 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
     setCustomPrompt(null);
   };
   const generate = async () => {
+    void KeyboardController.dismiss();
     const images = attachments.filter(isComposerAttachmentReady);
     setIsSending(true);
     try {

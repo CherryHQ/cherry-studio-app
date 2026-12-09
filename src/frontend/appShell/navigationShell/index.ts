@@ -1,4 +1,5 @@
 export { AppStatusBar } from './AppStatusBar';
+export { BackgroundKeyboardDismissBridge } from './BackgroundKeyboardDismissBridge';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
 export { MainTabsNavigator } from './MainTabsNavigator';

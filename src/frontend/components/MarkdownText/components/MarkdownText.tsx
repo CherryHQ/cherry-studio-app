@@ -34,8 +34,15 @@ const MarkdownTextConfigContext = createContext<MarkdownTextConfig | null>(null)
 function useMarkdownTextConfig() {
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const { t } = useTranslation();
+  // The renderer presents its own copy menus natively, so it needs the labels up
+  // front rather than reporting a press back to product code.
   const selectionMenuLabels = useMemo(
-    () => ({ copy: t('common.copy'), copyAsMarkdown: t('common.copyAsMarkdown') }),
+    () => ({
+      copy: t('common.copy'),
+      copyAsMarkdown: t('common.copyAsMarkdown'),
+      copyCell: t('common.copyCell'),
+      copyRow: t('common.copyRow'),
+    }),
     [t],
   );
   return useMemo(

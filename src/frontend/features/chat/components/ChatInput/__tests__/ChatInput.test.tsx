@@ -7,10 +7,13 @@ import { PolicyScope } from '@/frontend/components/Policy';
 import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
+import type { AgentMode } from '@/shared/data/types/agent';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
 import { ChatInput } from '../ChatInput';
+import { ChatInputSshSheet } from '../components/ChatInputSsh';
 import { createPluginMentionUrl } from '../utils/pluginMentions';
 import { createSelectionMention } from '../utils/selectionMentions';
 import { createSkillMentionUrl } from '../utils/skillMentions';
@@ -20,6 +23,7 @@ let mockDraft = '';
 const mockEditMessage = jest.fn();
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
+  BottomSheet: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
   Surface: ({ children, ...props }: { children?: ReactNode }) =>
@@ -37,6 +41,7 @@ jest.mock('../hooks/useChatEditDraft', () => ({
 let mockImageMode = false;
 let mockFields: QuoteFields;
 let mockAgentModel: UniqueModelId | null | undefined;
+let mockAgentMode: AgentMode = 'standard';
 let mockHasLoadedCatalog = false;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
@@ -78,12 +83,21 @@ const mockSshProfile = {
   revision: '22222222-2222-4222-8222-222222222222',
 };
 let mockSshTarget: { profile: typeof mockSshProfile } | null = null;
+let mockSshClearedContextId: string | undefined;
+const mockSshTargetListeners = new Set<() => void>();
 let mockSshAvailable = false;
 const mockGetRememberedTarget = jest.fn();
 const mockDecideRememberedTarget = jest.fn();
 const mockSsh = {
   isAvailable: () => mockSshAvailable,
   getTarget: () => mockSshTarget,
+  isTargetCleared: (contextId: string) => contextId === mockSshClearedContextId,
+  subscribeTargets: (listener: () => void) => {
+    mockSshTargetListeners.add(listener);
+    return () => {
+      mockSshTargetListeners.delete(listener);
+    };
+  },
   getRememberedTarget: mockGetRememberedTarget,
   decideRememberedTarget: mockDecideRememberedTarget,
 };
@@ -111,7 +125,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (id?: string) => ({
     agent: {
       id: id ?? 'a',
-      mode: 'standard',
+      mode: mockAgentMode,
       ...(mockAgentModel !== undefined ? { model: mockAgentModel } : {}),
     },
   }),
@@ -125,6 +139,8 @@ jest.mock('@/frontend/hooks/plugin', () => ({
 jest.mock('@/frontend/hooks/ssh', () => ({
   ...jest.requireActual('@/frontend/hooks/ssh'),
   sshErrorLabel: () => 'ssh.error.connection',
+  useSshAction: () => ({ busy: false }),
+  useSshProfiles: () => ({ data: [] }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
   useChatInputReasoningEffortSelection: () => ({ selectReasoningEffort: mockNoop }),
@@ -138,6 +154,8 @@ jest.mock('@/frontend/components/Composer', () => ({
   }),
   useComposerAttachments: () => [],
   useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
+  useComposerMeta: () => ({ inputRef: { current: null } }),
+  useComposerPickerSession: () => ({ close: mockNoop }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
 }));
@@ -228,11 +246,13 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockImageMode = false;
   mockAgentModel = undefined;
+  mockAgentMode = 'standard';
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
   mockSshTarget = null;
+  mockSshClearedContextId = undefined;
   mockSshAvailable = false;
   mockGetRememberedTarget.mockReset();
   mockDecideRememberedTarget.mockReset();
@@ -274,6 +294,64 @@ test('keeps the local draft and Stop accessible during approval while blocking s
   expect(mockSend).not.toHaveBeenCalled();
 });
 
+test('the SSH picker hides disconnect after the draft explicitly opts out', () => {
+  const contextId = 'draft:ssh-draft';
+  act(() => {
+    renderer = create(
+      <ChatInputSshSheet
+        canClearDefault
+        contextId={contextId}
+        onClose={mockNoop}
+        onSelect={mockNoop}
+        open
+      />,
+    );
+  });
+  const disconnectButton = () =>
+    renderer.root
+      .findAllByType('Button' as never)
+      .find((node) => node.props.children === 'ssh.clearTarget');
+  expect(disconnectButton()).toBeDefined();
+
+  act(() => {
+    mockSshClearedContextId = contextId;
+    for (const listener of mockSshTargetListeners) listener();
+  });
+  expect(disconnectButton()).toBeUndefined();
+});
+
+test.each(['minimal', 'standard'] as const)(
+  '%s chat submits a managed PDF attachment',
+  async (mode) => {
+    mockAgentMode = mode;
+    mockFields = {};
+    await mount();
+    const fileEntryId = FileEntryIdSchema.parse('00000000-0000-7000-8000-000000000001');
+    await act(async () => {
+      await renderer.root.findByType('TextComposer' as never).props.onSend({
+        text: 'Summarize the PDF',
+        attachments: [
+          {
+            fileEntryId,
+            id: 'file:ready',
+            kind: 'file',
+            mediaType: 'application/pdf',
+            name: 'report.pdf',
+            size: 128,
+            status: 'ready',
+            uri: 'file:///private/managed/report.pdf',
+          },
+        ],
+      } satisfies ComposerSendPayload);
+    });
+    expect(mockSend).toHaveBeenCalledWith({
+      parts: [
+        { type: 'text', text: 'Summarize the PDF' },
+        { type: 'file', fileEntryId, mediaType: 'application/pdf', filename: 'report.pdf' },
+      ],
+    });
+  },
+);
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;
   mockSend.mockReturnValueOnce(
