@@ -145,6 +145,8 @@ export const ChatInput = memo(function ChatInput({
   );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
+  const defaultFolderId =
+    !sessionId && agent?.mode === 'standard' ? agent.defaultWorkspaceFolderId : null;
   const isDraftSshCleared = useSshTargetCleared(
     !sessionId && sshDraftId ? `draft:${sshDraftId}` : undefined,
   );
@@ -401,6 +403,7 @@ export const ChatInput = memo(function ChatInput({
               <ChatInputMenu
                 key={agentId}
                 agentId={agentId}
+                defaultFolderId={defaultFolderId}
                 enabled={!controls.isApprovalPending}
                 media="images"
                 mediaDisabled={Boolean(editing)}
@@ -417,6 +420,7 @@ export const ChatInput = memo(function ChatInput({
         ) : (
           <TextChatInput
             sessionId={sessionId}
+            defaultFolderId={defaultFolderId}
             canClearDefaultSsh={Boolean(
               !sessionId && agent?.defaultSshProfileId && !isDraftSshCleared,
             )}
@@ -450,6 +454,7 @@ export const ChatInput = memo(function ChatInput({
 
 const TextChatInput = memo(function TextChatInput({
   sessionId,
+  defaultFolderId,
   draftModelId,
   mode,
   agentId,
@@ -473,6 +478,7 @@ const TextChatInput = memo(function TextChatInput({
   selectModel,
   setReplyModels,
 }: ChatInputProps & {
+  defaultFolderId: string | null;
   draftModelId?: UniqueModelId;
   mode: AgentMode;
   canSendEdit: boolean;
@@ -777,6 +783,7 @@ const TextChatInput = memo(function TextChatInput({
                 <ChatInputMenu
                   key={`${agentId}:${mode}`}
                   agentId={agentId}
+                  defaultFolderId={defaultFolderId}
                   enabled={!isApprovalPending}
                   media="all"
                   mediaDisabled={Boolean(editing)}

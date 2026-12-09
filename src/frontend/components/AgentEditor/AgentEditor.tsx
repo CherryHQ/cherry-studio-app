@@ -32,6 +32,7 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
+import { fileFolderAncestors } from '@/frontend/components/FileFolderBreadcrumbs';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -50,7 +51,7 @@ import {
   useModelChoice,
   withCapability,
 } from '@/frontend/components/Policy';
-import { usePreference } from '@/frontend/data/hooks';
+import { usePreference, useQuery } from '@/frontend/data/hooks';
 import {
   useAgentApiById,
   useAgentMutations,
@@ -271,6 +272,7 @@ function AgentEditForm({
     flush,
     hasFailedSave,
     hasUnsavedDefaultSshProfile,
+    hasUnsavedDefaultWorkspaceFolder,
     retry,
     saveField,
     saveSkillBindings,
@@ -288,6 +290,7 @@ function AgentEditForm({
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
   const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
+  const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content),
@@ -302,6 +305,50 @@ function AgentEditForm({
       setForm({ ...form, defaultSshProfileId: null });
     }
   }
+  const serverDefaultFolderId = agent?.defaultWorkspaceFolderId ?? null;
+  const [syncedDefaultFolderId, setSyncedDefaultFolderId] = useState(serverDefaultFolderId);
+  if (serverDefaultFolderId !== syncedDefaultFolderId) {
+    setSyncedDefaultFolderId(serverDefaultFolderId);
+    if (
+      !serverDefaultFolderId &&
+      form.defaultWorkspaceFolderId &&
+      !hasUnsavedDefaultWorkspaceFolder
+    ) {
+      setForm((current) => ({ ...current, defaultWorkspaceFolderId: null }));
+    }
+  }
+  const defaultFolderId = form.defaultWorkspaceFolderId;
+  const defaultFolder = useQuery('/files/folders/:id', {
+    enabled: form.mode === 'standard' && Boolean(defaultFolderId),
+    params: { id: defaultFolderId ?? '' },
+    queryKey: ['/files/folders', { folderId: defaultFolderId }],
+  });
+  const workspaceFolders = useQuery('/files/folders', {
+    enabled: form.mode === 'standard' && isWorkspacePickerOpen,
+  });
+  const selectedWorkspaceName =
+    defaultFolder.data?.deletedAt === null && !defaultFolder.error
+      ? defaultFolder.data.name
+      : t(
+          defaultFolderId
+            ? defaultFolder.isLoading
+              ? 'library.loading'
+              : 'workspace.unavailable'
+            : 'workspace.none',
+        );
+  const workspaceOptions = useMemo(() => {
+    const folders = workspaceFolders.data ?? [];
+    const byId = new Map(folders.map((folder) => [folder.id, folder]));
+    return [
+      { label: t('workspace.none'), value: '' },
+      ...folders.map((folder) => ({
+        label: fileFolderAncestors(folder.id, byId)
+          .map((ancestor) => ancestor.name)
+          .join(' / '),
+        value: folder.id,
+      })),
+    ];
+  }, [t, workspaceFolders.data]);
   const sshProfiles = useSshProfiles(form.mode === 'standard');
   const selectedSshProfile = sshProfiles.data?.find(
     (profile) =>
@@ -742,6 +789,17 @@ function AgentEditForm({
                     }
                   />
                 ) : null}
+                {form.mode === 'standard' ? (
+                  <Section.SelectItem
+                    label={t('agent.form.defaultWorkspaceFolder')}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsWorkspacePickerOpen(true);
+                      if (defaultFolder.error) void defaultFolder.refetch();
+                    }}
+                    value={selectedWorkspaceName}
+                  />
+                ) : null}
               </Section>
               {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
                 <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
@@ -880,6 +938,24 @@ function AgentEditForm({
           selectedValue={form.defaultSshProfileId ?? ''}
           size="large"
           title={t('agent.form.defaultSsh')}
+        />
+      ) : null}
+      {form.mode === 'standard' ? (
+        <OptionPickerBottomSheet
+          helperText={
+            workspaceFolders.error
+              ? t('library.loadFailed')
+              : workspaceFolders.isLoading
+                ? t('library.loading')
+                : undefined
+          }
+          onClose={() => setIsWorkspacePickerOpen(false)}
+          onValueChange={(value) => updateForm('defaultWorkspaceFolderId', value || null)}
+          open={isWorkspacePickerOpen}
+          options={workspaceOptions}
+          selectedValue={defaultFolderId ?? ''}
+          size="large"
+          title={t('agent.form.defaultWorkspaceFolder')}
         />
       ) : null}
     </>

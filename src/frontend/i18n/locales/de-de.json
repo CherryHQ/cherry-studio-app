@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Standard-SSH-Verbindung",
   "agent.form.defaultSshNone": "Keine",
   "agent.form.defaultSshUnavailable": "Nicht verfügbar",
+  "agent.form.defaultWorkspaceFolder": "Standardordner für den Arbeitsbereich",
   "agent.form.instructions": "Anweisungen",
   "agent.form.instructionsPlaceholder": "Anweisungen des Agentensystems",
   "agent.form.loadFailed": "Der Agent konnte nicht geladen werden.",
@@ -3228,6 +3229,7 @@
   "voice.speech.start": "Vorlesen",
   "voice.speech.stop": "Vorlesen beenden",
   "workspace.collapse": "„{{name}}“ zuklappen",
+  "workspace.defaultLoadFailed": "Der Standardordner für den Arbeitsbereich konnte nicht geladen werden.",
   "workspace.expand": "„{{name}}“ aufklappen",
   "workspace.find": "Dateien im Arbeitsbereich suchen",
   "workspace.list": "Arbeitsbereich auflisten",
@@ -3237,5 +3239,6 @@
   "workspace.openCurrent": "Datei-Arbeitsbereich: {{name}}",
   "workspace.preview": "Vorschau von {{name}}",
   "workspace.runningHint": "Die aktuelle Aufgabe behält ihren ursprünglichen Arbeitsbereich. Der Wechsel gilt für nachfolgende Aufgaben.",
-  "workspace.unavailable": "Dieser Arbeitsbereich ist im Papierkorb. Stellen Sie ihn wieder her oder wählen Sie einen anderen Ordner, um neue Dateien zu speichern."
+  "workspace.unavailable": "Arbeitsbereich nicht verfügbar",
+  "workspace.unavailableHint": "Stelle den Ordner aus dem Papierkorb wieder her oder wähle einen anderen Ordner."
 }

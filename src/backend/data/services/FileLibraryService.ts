@@ -8,6 +8,7 @@ import type { Database, DbService } from '@/backend/data/db/DbService';
 import { readSqliteRows, sqliteSelection } from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionTable,
+  agentTable,
   fileEntryTable,
   fileFolderTable,
   libraryFileTable,
@@ -657,20 +658,21 @@ export class FileLibraryService {
           .select({ id: fileFolderTable.id })
           .from(fileFolderTable)
           .where(or(eq(fileFolderTable.id, item.id), eq(fileFolderTable.trashedWith, item.id)));
+        const folderIds = folders.map((folder) => folder.id);
         const sessions = await tx
           .select({ id: agentSessionTable.id })
           .from(agentSessionTable)
-          .where(
-            inArray(
-              agentSessionTable.workspaceFolderId,
-              folders.map((folder) => folder.id),
-            ),
-          );
+          .where(inArray(agentSessionTable.workspaceFolderId, folderIds));
         if (sessions.length)
           paths.push(
             '/agent-sessions',
             ...sessions.map((session) => `/agent-sessions/${session.id}`),
           );
+        const agents = await tx
+          .select({ id: agentTable.id })
+          .from(agentTable)
+          .where(inArray(agentTable.defaultWorkspaceFolderId, folderIds));
+        if (agents.length) paths.push('/agents', ...agents.map((agent) => `/agents/${agent.id}`));
         await tx
           .delete(fileFolderTable)
           .where(or(eq(fileFolderTable.id, item.id), eq(fileFolderTable.trashedWith, item.id)));

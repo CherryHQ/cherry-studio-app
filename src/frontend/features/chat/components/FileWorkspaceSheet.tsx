@@ -130,9 +130,16 @@ export function FileWorkspaceSheet({
       toggleFolder,
     ],
   );
-  const unavailable = Boolean(
-    workspace.folderId && !folders.some((folder) => folder.id === workspace.folderId),
-  );
+  const listError = address.sessionId ? workspace.error : workspace.folders.error;
+  const isListLoading = address.sessionId ? workspace.isLoading : workspace.folders.isLoading;
+  const defaultFolderError = !address.sessionId && workspace.defaultFolderError;
+  const unavailable =
+    workspace.isDefaultUnavailable ||
+    Boolean(
+      workspace.folderId &&
+      ((workspace.workspace && workspace.workspace.deletedAt !== null) ||
+        (workspace.folders.data && !folders.some((folder) => folder.id === workspace.folderId))),
+    );
 
   return (
     <BottomSheet
@@ -158,14 +165,24 @@ export function FileWorkspaceSheet({
     >
       {address.sessionId ? <WorkspaceTaskNotice sessionId={address.sessionId} /> : null}
       {unavailable ? (
-        <Text className="px-5 pb-2 text-sm text-warning">{t('workspace.unavailable')}</Text>
+        <Text className="px-5 pb-2 text-sm text-warning">{t('workspace.unavailableHint')}</Text>
       ) : null}
-      {workspace.error ? (
+      {defaultFolderError ? (
+        <View className="flex-row items-center gap-2 px-5 pb-2">
+          <Text className="min-w-0 flex-1 text-sm text-muted-foreground">
+            {t('workspace.defaultLoadFailed')}
+          </Text>
+          <Button onPress={() => void workspace.refetchDefaultFolder()} size="sm" variant="ghost">
+            {t('common.retry')}
+          </Button>
+        </View>
+      ) : null}
+      {listError ? (
         <ContentState.Error
           title={t('library.loadFailed')}
           primaryAction={{ children: t('common.retry'), onPress: () => void workspace.refetch() }}
         />
-      ) : workspace.isLoading ? (
+      ) : isListLoading ? (
         <ContentState.Loading title={t('library.loading')} />
       ) : (
         <LegendList

@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Default SSH connection",
   "agent.form.defaultSshNone": "None",
   "agent.form.defaultSshUnavailable": "Unavailable",
+  "agent.form.defaultWorkspaceFolder": "Default workspace folder",
   "agent.form.instructions": "Instructions",
   "agent.form.instructionsPlaceholder": "Agent system instructions",
   "agent.form.loadFailed": "Agent could not be loaded.",
@@ -3228,6 +3229,7 @@
   "voice.speech.start": "Read aloud",
   "voice.speech.stop": "Stop reading",
   "workspace.collapse": "Collapse {{name}}",
+  "workspace.defaultLoadFailed": "Could not load the default workspace folder.",
   "workspace.expand": "Expand {{name}}",
   "workspace.find": "Find workspace files",
   "workspace.list": "List workspace",
@@ -3237,5 +3239,6 @@
   "workspace.openCurrent": "File workspace: {{name}}",
   "workspace.preview": "Preview {{name}}",
   "workspace.runningHint": "The current task keeps the workspace it started with. Switching applies to subsequent tasks.",
-  "workspace.unavailable": "This workspace is in the trash. Restore it or choose another folder to save new files."
+  "workspace.unavailable": "Workspace unavailable",
+  "workspace.unavailableHint": "Restore the folder from the trash or choose another folder."
 }

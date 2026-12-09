@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "默认 SSH 连接",
   "agent.form.defaultSshNone": "无",
   "agent.form.defaultSshUnavailable": "不可用",
+  "agent.form.defaultWorkspaceFolder": "默认工作区文件夹",
   "agent.form.instructions": "指令",
   "agent.form.instructionsPlaceholder": "智能体系统指令",
   "agent.form.loadFailed": "无法加载智能体。",
@@ -3199,6 +3200,7 @@
   "voice.speech.start": "朗读",
   "voice.speech.stop": "停止朗读",
   "workspace.collapse": "收起 {{name}}",
+  "workspace.defaultLoadFailed": "无法加载默认工作区文件夹。",
   "workspace.expand": "展开 {{name}}",
   "workspace.find": "查找工作区文件",
   "workspace.list": "列出工作区",
@@ -3208,5 +3210,6 @@
   "workspace.openCurrent": "文件工作区：{{name}}",
   "workspace.preview": "预览 {{name}}",
   "workspace.runningHint": "当前任务继续使用开始时的工作区，切换对后续任务生效。",
-  "workspace.unavailable": "此工作区已在回收站中。请还原它或选择其他文件夹以保存新文件。"
+  "workspace.unavailable": "工作区不可用",
+  "workspace.unavailableHint": "请从回收站还原此文件夹，或选择其他文件夹。"
 }

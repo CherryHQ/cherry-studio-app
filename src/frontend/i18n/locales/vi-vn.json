@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Kết nối SSH mặc định",
   "agent.form.defaultSshNone": "Không có",
   "agent.form.defaultSshUnavailable": "Không khả dụng",
+  "agent.form.defaultWorkspaceFolder": "Thư mục mặc định của không gian làm việc",
   "agent.form.instructions": "Hướng dẫn",
   "agent.form.instructionsPlaceholder": "Hướng dẫn hệ thống tác nhân",
   "agent.form.loadFailed": "Không thể tải tác nhân.",
@@ -3199,6 +3200,7 @@
   "voice.speech.start": "Đọc to",
   "voice.speech.stop": "Dừng đọc",
   "workspace.collapse": "Thu gọn {{name}}",
+  "workspace.defaultLoadFailed": "Không thể tải thư mục mặc định của không gian làm việc.",
   "workspace.expand": "Mở rộng {{name}}",
   "workspace.find": "Tìm tệp trong không gian làm việc",
   "workspace.list": "Liệt kê không gian làm việc",
@@ -3208,5 +3210,6 @@
   "workspace.openCurrent": "Không gian tệp: {{name}}",
   "workspace.preview": "Xem trước {{name}}",
   "workspace.runningHint": "Tác vụ hiện tại tiếp tục dùng không gian làm việc ban đầu. Thay đổi áp dụng cho các tác vụ tiếp theo.",
-  "workspace.unavailable": "Không gian làm việc này nằm trong thùng rác. Hãy khôi phục hoặc chọn thư mục khác để lưu tệp mới."
+  "workspace.unavailable": "Không gian làm việc không khả dụng",
+  "workspace.unavailableHint": "Hãy khôi phục thư mục từ thùng rác hoặc chọn thư mục khác."
 }

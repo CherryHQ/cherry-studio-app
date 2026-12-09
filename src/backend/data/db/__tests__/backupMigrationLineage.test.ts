@@ -340,6 +340,41 @@ test('operation cleanup removes temporary databases when normalization cleanup f
   expect(readdirSync(mockCacheDirectory)).toEqual([]);
 });
 
+test('normalizes and restores a backup with a dangling Agent workspace default', async () => {
+  const path = join(workDirectory, 'dangling-workspace.db');
+  const database = createAppDatabase(path, currentBundle);
+  try {
+    database.exec(`
+      PRAGMA foreign_keys = OFF;
+      INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at)
+      VALUES ('trashed', 'Reports', 'reports', 1, 1, 2);
+      INSERT INTO agent (id, name, order_key, created_at, updated_at, default_workspace_folder_id)
+      VALUES ('orphan', 'Orphan', 'a0', 1, 1, 'missing'), ('preserved', 'Preserved', 'a1', 1, 1, 'trashed');
+    `);
+  } finally {
+    database.close();
+  }
+
+  const file = new File(path);
+  const version = await captureVersion(currentBundle);
+  await normalizeBackupDatabase(file, version);
+  await prepareRestoredDatabase(file, []);
+  await validateBackupDatabase(file, version);
+
+  const restored = new DatabaseSync(path);
+  try {
+    expect(
+      restored.prepare('SELECT id, default_workspace_folder_id FROM agent ORDER BY id').all(),
+    ).toEqual([
+      { id: 'orphan', default_workspace_folder_id: null },
+      { id: 'preserved', default_workspace_folder_id: 'trashed' },
+    ]);
+    expect(restored.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+  } finally {
+    restored.close();
+  }
+});
+
 test('rebuilds a standard copy, preserving known records and defaulting missing optional columns', async () => {
   const originalPath = join(workDirectory, 'original.db');
   const path = join(workDirectory, 'copy with spaces.db');

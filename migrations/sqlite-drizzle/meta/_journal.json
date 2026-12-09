@@ -176,6 +176,13 @@
       "when": 1796791286494,
       "tag": "0024_user_model_capabilities_explicit",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796806961086,
+      "tag": "0025_agent_default_workspace_folder",
+      "breakpoints": true
     }
   ]
 }

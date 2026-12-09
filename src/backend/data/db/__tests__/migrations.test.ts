@@ -2,10 +2,49 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 type MigrationJournal = {
-  entries: { idx: number; tag: string }[];
+  entries: { idx: number; tag: string; when: number }[];
 };
 
 describe('bundled SQLite migrations', () => {
+  test('upgrades existing Agents with no workspace and clears the reference on folder deletion', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const { entries } = readMigrationJournal();
+      const index = entries.findIndex(({ tag }) => tag === '0025_agent_default_workspace_folder');
+      expect(entries[index]).toMatchObject({ idx: 25 });
+      expect(entries[index]!.when).toBeGreaterThan(entries[index - 1]!.when);
+      const files = readMigrationSqlFiles();
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at, default_ssh_profile_id)
+        VALUES ('agent', 'Existing', 'a0', 1, 2, 'ssh');
+        INSERT INTO file_folder (id, name, name_key, created_at, updated_at)
+        VALUES ('folder', 'Reports', 'reports', 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      const settings = database.prepare(
+        'SELECT default_workspace_folder_id, default_ssh_profile_id FROM agent',
+      );
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("UPDATE agent SET default_workspace_folder_id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: 'folder',
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("DELETE FROM file_folder WHERE id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
+
   test('defaults existing custom model capabilities to implicit without rewriting the array', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -1160,6 +1199,7 @@ describe('bundled SQLite migrations', () => {
         'default_model_id',
         'allowed_model_ids',
         'default_ssh_profile_id',
+        'default_workspace_folder_id',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',

@@ -6,6 +6,7 @@ import type { RuntimeJsonValue } from '../../runtime';
 import { createAgentManagementTools, type AgentManagementData } from '../agentManagementTools';
 
 const agent: Agent = {
+  defaultWorkspaceFolderId: null,
   id: '00000000-0000-4000-8000-000000000001',
   name: 'Writer',
   instructions: 'Write clearly.',
@@ -86,10 +87,10 @@ describe('Agent management tools', () => {
     for (const schema of Object.values(schemas)) {
       expect(JSON.stringify(schema)).not.toMatch(/"(?:anyOf|oneOf)"/);
     }
-    expect(schemas.agent_create).not.toHaveProperty('properties.defaultSshProfileId');
-    expect(schemas.agent_update).not.toHaveProperty(
-      'properties.changes.properties.defaultSshProfileId',
-    );
+    for (const field of ['defaultSshProfileId', 'defaultWorkspaceFolderId']) {
+      expect(schemas.agent_create).not.toHaveProperty(`properties.${field}`);
+      expect(schemas.agent_update).not.toHaveProperty(`properties.changes.properties.${field}`);
+    }
   });
 
   test('creation leaves default-model resolution to storage without capability switches', async () => {
@@ -288,22 +289,25 @@ describe('Agent management tools', () => {
     expect(data.update).not.toHaveBeenCalled();
   });
 
-  test('rejects default SSH profiles on create and update before mutating', async () => {
-    const { data, invoke } = setup();
-    const defaultSshProfileId = '00000000-0000-4000-8000-000000000002';
-    expect(
-      await invoke('agent_create', { name: 'Test', instructions: '', defaultSshProfileId }),
-    ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
-    expect(
-      await invoke('agent_update', {
-        agent_id: agent.id,
-        expected_updated_at: agent.updatedAt,
-        changes: { name: 'New name', defaultSshProfileId },
-      }),
-    ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
-    expect(data.create).not.toHaveBeenCalled();
-    expect(data.update).not.toHaveBeenCalled();
-  });
+  test.each(['defaultSshProfileId', 'defaultWorkspaceFolderId'])(
+    'rejects %s on create and update before mutating',
+    async (field) => {
+      const { data, invoke } = setup();
+      const id = '00000000-0000-4000-8000-000000000002';
+      expect(
+        await invoke('agent_create', { name: 'Test', instructions: '', [field]: id }),
+      ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
+      expect(
+        await invoke('agent_update', {
+          agent_id: agent.id,
+          expected_updated_at: agent.updatedAt,
+          changes: { name: 'New name', [field]: id },
+        }),
+      ).toMatchObject({ failure: { error: { code: 'agent_invalid_input' } } });
+      expect(data.create).not.toHaveBeenCalled();
+      expect(data.update).not.toHaveBeenCalled();
+    },
+  );
 
   test('lists compact paginated records and resolves current without leaking avatar paths', async () => {
     const { data, invoke } = setup();

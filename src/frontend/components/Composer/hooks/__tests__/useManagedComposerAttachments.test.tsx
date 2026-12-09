@@ -6,12 +6,14 @@ import type {
   ComposerAttachmentSource,
   ComposerInitialAttachment,
 } from '@/frontend/components/Composer/utils/composerAttachments';
+import { useFileWorkspace } from '@/frontend/hooks/file/useFileWorkspace';
 import { type FileEntryId, FileEntrySchema } from '@/shared/data/types/file';
 
 import { ComposerDraft } from '../../ComposerDraft';
 import { useManagedComposerAttachments } from '../useManagedComposerAttachments';
 
 const mockCreateInternalEntry = jest.fn();
+const trashedFolderId = '00000000-0000-7000-8000-000000000097';
 const mockDeleteEntry = jest.fn(async () => true);
 const mockToastShow = jest.fn();
 const mockLoggerWarn = jest.fn();
@@ -24,6 +26,10 @@ const mockFileModule = {
 
 jest.mock('@/frontend/data', () => ({
   useBackendModule: () => mockFileModule,
+  useCache: () => [null, jest.fn()],
+  useMutation: () => ({ trigger: jest.fn() }),
+  useQuery: (path: string) =>
+    path === '/files/folders/:id' ? { data: { id: trashedFolderId, deletedAt: 2 } } : {},
 }));
 
 jest.mock('@/frontend/components/Composer/utils/composerAttachments', () => ({
@@ -375,6 +381,36 @@ describe('useManagedComposerAttachments', () => {
     ]);
   });
 
+  it('imports an incoming shared file when the inherited folder is in the trash', async () => {
+    const shared = source('shared.pdf');
+    const importedId = '00000000-0000-7000-8000-000000000098';
+    mockCreateInternalEntry.mockImplementation(async ({ folderId }) => {
+      if (folderId === trashedFolderId) throw new Error('Folder is in the trash');
+      return resolvedFile(importedId, shared.name);
+    });
+    function SharedDraft() {
+      const workspace = useFileWorkspace(
+        { defaultFolderId: trashedFolderId },
+        { loadFolders: false },
+      );
+      return <Probe initialAttachments={[shared]} workspaceFolderId={workspace.activeFolderId} />;
+    }
+    await act(async () => {
+      renderer = create(<SharedDraft />);
+    });
+    await act(flushPromises);
+
+    expect(mockCreateInternalEntry).toHaveBeenCalledWith({
+      mediaType: shared.mediaType,
+      name: shared.name,
+      uri: shared.uri,
+    });
+    expect(snapshot?.attachments).toEqual([
+      expect.objectContaining({ fileEntryId: importedId, status: 'ready' }),
+    ]);
+    expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
   it('uses managed entry metadata after importing a transient source', async () => {
     mockCreateInternalEntry.mockResolvedValue({
       ...resolvedFile('00000000-0000-7000-8000-000000000018', 'managed-name.md'),
@@ -564,12 +600,14 @@ describe('useManagedComposerAttachments', () => {
 function Probe({
   initialAttachments,
   buffer,
+  workspaceFolderId,
 }: {
   buffer?: ComposerDraft;
+  workspaceFolderId?: string | null;
   initialAttachments: readonly ComposerInitialAttachment[];
 }) {
   const [draft] = useState(() => buffer ?? new ComposerDraft('', initialAttachments));
-  const store = useManagedComposerAttachments(draft);
+  const store = useManagedComposerAttachments(draft, undefined, workspaceFolderId);
 
   useEffect(() => {
     snapshot = store;

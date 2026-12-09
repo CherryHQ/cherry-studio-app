@@ -847,6 +847,27 @@ describe('SqliteAgentSessionStore conformance', () => {
     },
   );
 
+  test('rejects first-message reservation in a trashed workspace without creating a Session', async () => {
+    const folderId = uuidv7();
+    harness.raw
+      .prepare(
+        'INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 1, 2, 2)',
+      )
+      .run(folderId, 'Trashed', 'trashed');
+    const ids = { sessionId: uuidv7(), ...messageIds() };
+    await expect(
+      store.reserveInitialSubmission({
+        ...ids,
+        ...RESERVATION_FACTS,
+        agentId,
+        workspaceFolderId: folderId,
+        userParts: [{ id: 'input-0', type: 'text', text: 'Hello.', state: 'done' }],
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(store.getSession(ids.sessionId)).resolves.toBeNull();
+    await expect(store.listMessages(ids.sessionId)).resolves.toEqual([]);
+  });
+
   test('reserveInitialSubmission validates sessionModelId pool membership and drops unregistered models', async () => {
     const unmanagedAgentId = agentId;
     const managedAgentId = await harness.makeAgentId();

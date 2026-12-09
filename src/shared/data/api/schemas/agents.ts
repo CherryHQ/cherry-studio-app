@@ -16,6 +16,7 @@ import { type OrderEndpoints } from './endpointHelpers';
  */
 const AGENT_MUTABLE_FIELDS = {
   defaultSshProfileId: true,
+  defaultWorkspaceFolderId: true,
   instructions: true,
   mode: true,
   model: true,

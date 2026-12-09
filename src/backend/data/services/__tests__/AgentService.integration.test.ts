@@ -108,6 +108,47 @@ describe('AgentService persistence', () => {
     });
   });
 
+  it('validates new default folders while allowing edits and clears after a folder is trashed', async () => {
+    const activeId = mockRandomUUID();
+    const otherId = mockRandomUUID();
+    const missingId = mockRandomUUID();
+    const insertFolder = sqlite.prepare(
+      'INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 1, 1, ?)',
+    );
+    insertFolder.run(activeId, 'Reports', 'reports', null);
+    insertFolder.run(otherId, 'Old', 'old', 2);
+    for (const id of [missingId, otherId]) {
+      await expect(
+        agentService.create({ name: 'Writer', defaultWorkspaceFolderId: id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    const agent = await agentService.create({ name: 'Writer', defaultWorkspaceFolderId: activeId });
+    expect(agent.defaultWorkspaceFolderId).toBe(activeId);
+    sqlite.prepare('UPDATE file_folder SET deleted_at = 2 WHERE id = ?').run(activeId);
+    await expect(
+      agentService.update(agent.id, { name: 'Renamed', defaultWorkspaceFolderId: activeId }),
+    ).resolves.toMatchObject({ name: 'Renamed', defaultWorkspaceFolderId: activeId });
+    for (const id of [missingId, otherId]) {
+      await expect(
+        agentService.update(agent.id, { defaultWorkspaceFolderId: id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: null }),
+    ).resolves.toMatchObject({
+      defaultWorkspaceFolderId: null,
+    });
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: activeId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    sqlite.prepare('UPDATE file_folder SET deleted_at = NULL WHERE id = ?').run(activeId);
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: activeId }),
+    ).resolves.toMatchObject({
+      defaultWorkspaceFolderId: activeId,
+    });
+  });
+
   it('rejects stale edits and only notifies caches after successful writes', async () => {
     const changed = jest.fn();
     const unsubscribe = subscribeDataApiChanges(changed);

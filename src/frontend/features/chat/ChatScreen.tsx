@@ -132,16 +132,20 @@ function ResolvedChatContent({
   const isFocused = useIsFocused() && !isPreview;
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
+  const draftHandoff = useAgentChatDraftHandoff(sessionId);
+  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
+  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const agent = useAgentApiById(resolvedAgentId);
+  const defaultFolderId =
+    !sessionId && agent.agent?.mode === 'standard' ? agent.agent.defaultWorkspaceFolderId : null;
   const workspace = useFileWorkspace(
     {
+      defaultFolderId,
       sessionId,
       workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
     },
     { loadFolders: false },
   );
-  const draftHandoff = useAgentChatDraftHandoff(sessionId);
-  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
   const sshDraftId =
@@ -165,7 +169,9 @@ function ResolvedChatContent({
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
     sshDraftId: isPreview ? undefined : sshDraftId,
-    workspaceFolderId: !sessionId ? workspace.folderId : undefined,
+    workspaceFolderId: !sessionId ? workspace.activeFolderId : undefined,
+    defaultWorkspaceFolderId:
+      !sessionId && !workspace.hasDraftOverride ? defaultFolderId : undefined,
   });
   const handoffToken =
     composerSession.pendingAppend ??
@@ -177,7 +183,6 @@ function ResolvedChatContent({
     },
     [completeAppend, controls.composer],
   );
-  const agent = useAgentApiById(resolvedAgentId);
   const quoteNavigation = useChatQuoteNavigation(
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
@@ -411,7 +416,7 @@ function ResolvedChatContent({
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
-        workspaceFolderId={!sessionId ? workspace.folderId : undefined}
+        workspaceFolderId={!sessionId ? workspace.activeFolderId : undefined}
         key={composerSession.key}
         draftStore={controls.composer.draft}
         isFocused={isFocused}
