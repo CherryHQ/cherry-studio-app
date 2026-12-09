@@ -77,15 +77,15 @@ export function MessagePartProcess({
           <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         ) : null}
       </MessagePartStatus>
-      {isRunning ? (
-        <View className="gap-1">{children}</View>
-      ) : (
-        <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
-          <MessagePartStatusDensityScope density="compact">
-            {children}
-          </MessagePartStatusDensityScope>
-        </MessagePartCollapsible>
-      )}
+      <MessagePartCollapsible
+        className="gap-1"
+        isOpen={isRunning || isOpen}
+        testID={`${testID}-detail`}
+      >
+        <MessagePartStatusDensityScope density={isRunning ? 'default' : 'compact'}>
+          {children}
+        </MessagePartStatusDensityScope>
+      </MessagePartCollapsible>
     </View>
   );
 }

@@ -1,15 +1,20 @@
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
-import { StyleSheet, Text } from 'react-native';
+import { AccessibilityInfo, AppState, type AppStateStatus, StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
 import { ShimmerText } from '../shimmer-text';
 
-let mockReducedMotion = false;
 const mockCancelAnimation = jest.fn();
 const mockWithRepeat = jest.fn(
-  (animation: unknown, _numberOfReps?: number, _reverse?: boolean) => animation,
+  (
+    animation: unknown,
+    _numberOfReps?: number,
+    _reverse?: boolean,
+    _callback?: unknown,
+    _reduceMotion?: unknown,
+  ) => animation,
 );
 const mockWithTiming = jest.fn((value: unknown, _config?: unknown) => value);
 
@@ -70,33 +75,46 @@ jest.mock('react-native-reanimated', () => {
     cancelAnimation: (value: unknown) => mockCancelAnimation(value),
     default: { View },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
-    useReducedMotion: () => mockReducedMotion,
+    useReducedMotion: () => false,
     useSharedValue,
-    withRepeat: (animation: unknown, numberOfReps?: number, reverse?: boolean) =>
-      mockWithRepeat(animation, numberOfReps, reverse),
+    withRepeat: (...args: Parameters<typeof mockWithRepeat>) => mockWithRepeat(...args),
     withTiming: (value: unknown, config?: unknown) => mockWithTiming(value, config),
   };
 });
 
 describe('ShimmerText', () => {
   let renderer: ReactTestRenderer | undefined;
+  const initialAppState = AppState.currentState;
+  const removeAppState = jest.fn();
+  const removeMotion = jest.fn();
+  let onAppState: (state: AppStateStatus) => void;
+  let onReduceMotion: (enabled: boolean) => void;
 
   beforeEach(() => {
-    mockReducedMotion = false;
-    mockCancelAnimation.mockClear();
-    mockWithRepeat.mockClear();
-    mockWithTiming.mockClear();
-    jest.mocked(useResolveClassNames).mockClear();
+    jest.clearAllMocks();
+    AppState.currentState = 'active';
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      onAppState = listener;
+      return { remove: removeAppState };
+    });
+    jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation((_event, listener) => {
+      onReduceMotion = listener as typeof onReduceMotion;
+      return { remove: removeMotion };
+    });
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    AppState.currentState = initialAppState;
+    jest.restoreAllMocks();
   });
 
-  it('sweeps a soft token-colored gradient through the text glyphs', () => {
-    act(() => {
+  it('sweeps a soft token-colored gradient through the text glyphs', async () => {
+    await act(async () => {
       renderer = create(
         <ShimmerText className="font-mono text-xs" numberOfLines={1} testID="status">
           Generating image
@@ -147,7 +165,7 @@ describe('ShimmerText', () => {
       duration: 2000,
       easing: 'linear',
     });
-    expect(mockWithRepeat).toHaveBeenCalledWith(100, -1, false);
+    expect(mockWithRepeat).toHaveBeenCalledWith(100, -1, false, undefined, 'never');
 
     act(() => renderer!.update(<ShimmerText active={false}>Generating image</ShimmerText>));
     expect(renderer!.root.findAllByType(LinearGradient)).toHaveLength(0);
@@ -157,10 +175,10 @@ describe('ShimmerText', () => {
   it.each([
     ['inactive', false, false],
     ['Reduce Motion', true, true],
-  ])('shows static foreground text when %s', (_case, active, reducedMotion) => {
-    mockReducedMotion = reducedMotion;
+  ])('shows static foreground text when %s', async (_case, active, reducedMotion) => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(reducedMotion);
 
-    act(() => {
+    await act(async () => {
       renderer = create(<ShimmerText active={active}>Generating image</ShimmerText>);
     });
     const baseText = renderer!.root.findByType(Text);
@@ -174,5 +192,46 @@ describe('ShimmerText', () => {
     expect(useResolveClassNames).not.toHaveBeenCalled();
     expect(mockWithTiming).not.toHaveBeenCalled();
     expect(mockCancelAnimation).not.toHaveBeenCalled();
+  });
+
+  it('shares subscriptions and pauses for background or a live Reduce Motion change', async () => {
+    await act(async () => {
+      renderer = create(
+        <>
+          <ShimmerText>First</ShimmerText>
+          <ShimmerText>Second</ShimmerText>
+        </>,
+      );
+    });
+    act(() => {
+      for (const text of renderer!.root.findAllByType(Text)) {
+        text.props.onLayout({ nativeEvent: { layout: { width: 100 } } });
+      }
+    });
+    const highlights = () => renderer!.root.findAllByType(MaskedView);
+    expect(highlights()).toHaveLength(2);
+    expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
+    expect(AccessibilityInfo.addEventListener).toHaveBeenCalledTimes(1);
+    expect(AccessibilityInfo.isReduceMotionEnabled).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      AppState.currentState = 'background';
+      onAppState('background');
+    });
+    expect(highlights()).toHaveLength(0);
+    expect(mockCancelAnimation).toHaveBeenCalledTimes(2);
+    act(() => onReduceMotion(true));
+    act(() => {
+      AppState.currentState = 'active';
+      onAppState('active');
+    });
+    expect(highlights()).toHaveLength(0);
+    act(() => onReduceMotion(false));
+    expect(highlights()).toHaveLength(2);
+
+    act(() => renderer!.unmount());
+    renderer = undefined;
+    expect(removeAppState).toHaveBeenCalledTimes(1);
+    expect(removeMotion).toHaveBeenCalledTimes(1);
   });
 });

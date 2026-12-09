@@ -92,6 +92,9 @@ type ComposerMetaContextValue = {
 };
 
 type ComposerPresentationStateContextValue = ReturnType<typeof useComposerPresentation>['state'];
+type ComposerPresentationSignalsContextValue = ReturnType<
+  typeof useComposerPresentation
+>['signals'];
 type ComposerPresentationActionsContextValue = ReturnType<
   typeof useComposerPresentation
 >['actions'];
@@ -103,6 +106,8 @@ const ComposerActionsContext = createContext<ComposerActionsContextValue | null>
 const ComposerMetaContext = createContext<ComposerMetaContextValue | null>(null);
 const ComposerPresentationStateContext =
   createContext<ComposerPresentationStateContextValue | null>(null);
+const ComposerPresentationSignalsContext =
+  createContext<ComposerPresentationSignalsContextValue | null>(null);
 const ComposerPresentationActionsContext =
   createContext<ComposerPresentationActionsContextValue | null>(null);
 
@@ -237,11 +242,13 @@ export function ComposerProvider({
         <ComposerActionsContext value={actionsValue}>
           <ComposerMetaContext value={metaValue}>
             <ComposerPresentationStateContext value={presentation.state}>
-              <ComposerPresentationActionsContext value={presentation.actions}>
-                <ComposerStateProvider attachments={attachments} buffer={buffer}>
-                  {children}
-                </ComposerStateProvider>
-              </ComposerPresentationActionsContext>
+              <ComposerPresentationSignalsContext value={presentation.signals}>
+                <ComposerPresentationActionsContext value={presentation.actions}>
+                  <ComposerStateProvider attachments={attachments} buffer={buffer}>
+                    {children}
+                  </ComposerStateProvider>
+                </ComposerPresentationActionsContext>
+              </ComposerPresentationSignalsContext>
             </ComposerPresentationStateContext>
           </ComposerMetaContext>
         </ComposerActionsContext>
@@ -337,6 +344,20 @@ export function useComposerPresentationState() {
   }
 
   return context;
+}
+
+export function useComposerPresentationSignals() {
+  const context = use(ComposerPresentationSignalsContext);
+
+  if (!context) {
+    throw new Error('useComposerPresentationSignals must be used within ComposerSessionProvider');
+  }
+
+  return context;
+}
+
+export function useOptionalComposerPresentationSignals() {
+  return use(ComposerPresentationSignalsContext);
 }
 
 export function useOptionalComposerPresentationState() {

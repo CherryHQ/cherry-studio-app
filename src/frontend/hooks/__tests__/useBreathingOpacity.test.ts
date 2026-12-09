@@ -1,4 +1,5 @@
 import { createElement } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { ReduceMotion } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -10,6 +11,12 @@ const mockRead = jest.fn<Promise<boolean>, []>();
 const mockSubscribe = jest.fn((_event: string, _listener: (enabled: boolean) => void) => ({
   remove: mockRemoveListener,
 }));
+const mockRemoveAppState = jest.fn();
+const mockSubscribeAppState = jest.fn(
+  (_event: string, _listener: (state: AppStateStatus) => void) => ({
+    remove: mockRemoveAppState,
+  }),
+);
 const mockOpacity = { set: jest.fn() };
 const mockCancelAnimation = jest.fn();
 const mockWithRepeat = jest.fn(
@@ -30,6 +37,11 @@ let mockAccessibilityInfo: {
 jest.mock('react-native', () => ({
   get AccessibilityInfo() {
     return mockAccessibilityInfo;
+  },
+  AppState: {
+    currentState: 'active',
+    addEventListener: (...args: Parameters<typeof mockSubscribeAppState>) =>
+      mockSubscribeAppState(...args),
   },
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
@@ -55,6 +67,7 @@ let renderer: ReactTestRenderer | undefined;
 beforeEach(() => {
   jest.clearAllMocks();
   mockInitialReducedMotion = false;
+  AppState.currentState = 'active';
   mockRead.mockResolvedValue(false);
   mockAccessibilityInfo = { isReduceMotionEnabled: mockRead, addEventListener: mockSubscribe };
 });
@@ -121,6 +134,28 @@ it('uses live changes even if the initial native read is still pending', async (
   act(() => renderer!.unmount());
   renderer = undefined;
   expect(mockRemoveListener).toHaveBeenCalledTimes(1);
+  expect(mockRemoveAppState).toHaveBeenCalledTimes(1);
+});
+
+it('rests in the background and only resumes in the foreground while the owner is active', async () => {
+  AppState.currentState = 'background';
+  await act(async () => render());
+  expect(mockWithRepeat).not.toHaveBeenCalled();
+  const [event, listener] = mockSubscribeAppState.mock.calls[0];
+  expect(event).toBe('change');
+  const changeAppState = (state: AppStateStatus) =>
+    act(() => {
+      AppState.currentState = state;
+      listener(state);
+    });
+  changeAppState('active');
+  expect(mockWithRepeat).toHaveBeenCalledTimes(1);
+  changeAppState('inactive');
+  expect(mockCancelAnimation).toHaveBeenCalledWith(mockOpacity);
+  expect(mockOpacity.set).toHaveBeenLastCalledWith(RESTING_OPACITY);
+  act(() => renderer!.update(createElement(BreathingOpacity, { active: false })));
+  changeAppState('active');
+  expect(mockWithRepeat).toHaveBeenCalledTimes(1);
 });
 
 it('honors the native initial read and only restarts while active', async () => {

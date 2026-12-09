@@ -13,7 +13,9 @@ import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
   useIsMessageCopied,
+  useMessageActionsBusy,
 } from '../context/AssistantMessageActionsProvider';
+import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
 import { ActionIconMorph } from './ActionIconMorph';
 
@@ -29,8 +31,8 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
 }: UserMessageToolbarProps) {
   const { t } = useTranslation();
-  const { editableQuestionIds, isAssistantToolbarEnabled, isEditQuestionDisabled } =
-    useAssistantMessageActionsState();
+  const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
+  const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =
     useAssistantMessageActions();
   const isCopied = useIsMessageCopied(message.id);
@@ -47,7 +49,7 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   }
 
   const onEditQuestion =
-    copyText && editQuestion && editableQuestionIds.has(message.id)
+    copyText && editQuestion && canEditQuestion
       ? () => editQuestion({ messageId: message.id })
       : undefined;
 
@@ -72,14 +74,10 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         />
       ) : null}
       {onEditQuestion ? (
-        <Button
-          accessibilityLabel={t('chat.messageActions.editQuestionAction')}
-          disabled={isEditQuestionDisabled}
-          icon={<PencilIcon className="text-muted-foreground" size={15} />}
+        <EditQuestionButton
+          isUnavailable={isEditQuestionUnavailable}
+          label={t('chat.messageActions.editQuestionAction')}
           onPress={onEditQuestion}
-          size="xs"
-          testID="user-message-edit"
-          variant="ghost"
         />
       ) : null}
       <Button
@@ -93,3 +91,26 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
     </View>
   );
 });
+
+function EditQuestionButton({
+  isUnavailable,
+  label,
+  onPress,
+}: {
+  isUnavailable?: boolean;
+  label: string;
+  onPress: () => void;
+}) {
+  const isBusy = useMessageActionsBusy();
+  return (
+    <Button
+      accessibilityLabel={label}
+      disabled={isBusy || isUnavailable}
+      icon={<PencilIcon className="text-muted-foreground" size={15} />}
+      onPress={onPress}
+      size="xs"
+      testID="user-message-edit"
+      variant="ghost"
+    />
+  );
+}

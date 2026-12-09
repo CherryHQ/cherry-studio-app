@@ -6,7 +6,16 @@ import {
   MessagePart,
 } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
+import {
+  createContext,
+  type PropsWithChildren,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -37,13 +46,14 @@ export function ReasoningDetailProvider({
   const { t } = useTranslation();
   const [openedPhase, setOpenedPhase] = useState<number>();
   const phases = useMemo(() => items.filter((item) => item.part.type === 'reasoning'), [items]);
-  const openDetail = useCallback(
-    (partId: string) => {
-      const index = phases.findIndex((item) => item.key === partId);
-      if (index >= 0) setOpenedPhase(index);
-    },
-    [phases],
-  );
+  const latestPhases = useRef(phases);
+  useLayoutEffect(() => {
+    latestPhases.current = phases;
+  }, [phases]);
+  const openDetail = useCallback((partId: string) => {
+    const index = latestPhases.current.findIndex((item) => item.key === partId);
+    if (index >= 0) setOpenedPhase(index);
+  }, []);
   // A streamed part receives its committed ID on settlement; its phase position stays the same.
   const selected = openedPhase === undefined ? undefined : phases[openedPhase];
   const part = selected?.part.type === 'reasoning' ? selected.part : undefined;

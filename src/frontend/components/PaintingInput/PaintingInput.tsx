@@ -61,6 +61,7 @@ export type PaintingPromptPreparation = (
 ) => string | { prompt: string; displayPrompt: string };
 
 type PaintingModelSelection = {
+  disabled?: boolean;
   modelId: UniqueModelId | null;
   onSelect: (modelId: UniqueModelId) => void;
   providerSetupReturnTo: string;
@@ -136,6 +137,11 @@ function PaintingInputControls({
     ? modelSelection.modelId
     : (localModelId ?? initialModelId);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
+  const isModelSelectionDisabled = modelSelection?.disabled;
+  if (isModelSelectionDisabled && isModelPickerOpen) setIsModelPickerOpen(false);
+  const openModelPicker = useCallback(() => {
+    if (!isModelSelectionDisabled) setIsModelPickerOpen(true);
+  }, [isModelSelectionDisabled]);
   const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
   const [modelMeasurement, setModelMeasurement] = useState<LabelMeasurement>();
   const [settingsMeasurement, setSettingsMeasurement] = useState<LabelMeasurement>();
@@ -180,6 +186,7 @@ function PaintingInputControls({
     : t('painting.settings.open');
   const handleModelSelect = useCallback(
     (item: ModelPickerModelItem) => {
+      if (modelSelection?.disabled) return;
       if (modelSelection) modelSelection.onSelect(item.modelId);
       else selectLocalModel(item.modelId);
       setIsModelPickerOpen(false);
@@ -255,10 +262,11 @@ function PaintingInputControls({
               secondaryAction: (
                 <>
                   <ComposerModelPill
+                    disabled={isModelSelectionDisabled}
                     hideLabel={active && toolbarWidth > 0 && availableModelWidth < 72}
                     icon={modelIcon}
                     label={selectedModelLabel}
-                    onPress={() => setIsModelPickerOpen(true)}
+                    onPress={openModelPicker}
                     renderLabel={(label) => (
                       <FadingModelLabel label={label} naturalWidth={modelTextWidth} />
                     )}
@@ -371,9 +379,10 @@ function PaintingInputControls({
               </Composer.Action>
             ) : null}
             <ComposerModelPill
+              disabled={isModelSelectionDisabled}
               icon={modelIcon}
               label={selectedModel?.name ?? historicalModelLabel(painting)}
-              onPress={() => setIsModelPickerOpen(true)}
+              onPress={openModelPicker}
             />
             <Composer.Send />
           </Composer.Toolbar>
@@ -414,9 +423,10 @@ function PaintingInputControls({
                   ) : undefined,
                   label: modelLabel,
                   onPress: () => {
+                    if (isModelSelectionDisabled) return;
                     setReopenSettingsAfterModelPick(true);
                     setIsSettingsOpen(false);
-                    setIsModelPickerOpen(true);
+                    openModelPicker();
                   },
                   providerName: selectedModelItem?.provider?.name,
                 }
@@ -440,7 +450,7 @@ function PaintingInputControls({
       ) : null}
       <ModelPickerDrawer
         modelType={modelSelection ? 'all' : 'image'}
-        open={isModelPickerOpen}
+        open={!isModelSelectionDisabled && isModelPickerOpen}
         onAddProvider={() => {
           setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);

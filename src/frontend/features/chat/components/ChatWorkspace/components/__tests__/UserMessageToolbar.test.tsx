@@ -1,8 +1,10 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 
 import { AssistantMessageActionsProvider } from '../../context/AssistantMessageActionsProvider';
+import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
@@ -196,6 +198,24 @@ describe('UserMessageToolbar', () => {
 
   function renderToolbar(message: MessageListItem, isToolbarEnabled = true) {
     act(() => {
+      const messages: ConversationMessage[] = [
+        {
+          key: message.id,
+          state: message.status === 'pending' ? 'pending' : 'success',
+          completeness: 'complete',
+          display: message,
+          actions: mockHasEditAction
+            ? {
+                editQuestion: {
+                  availability: mockQuestionEnabled
+                    ? { state: 'enabled' }
+                    : { state: 'disabled', reason: 'synchronizing' },
+                  execute: async () => ({ state: 'applied', value: undefined }),
+                },
+              }
+            : {},
+        },
+      ];
       const tree = (
         <AssistantMessageActionsProvider
           isAssistantToolbarEnabled={isToolbarEnabled}
@@ -207,26 +227,11 @@ describe('UserMessageToolbar', () => {
             interactions: [],
             executions: mockIsSessionBusy ? [{ id: 'turn-1', state: 'running' }] : [],
           }}
-          messages={[
-            {
-              key: message.id,
-              state: message.status === 'pending' ? 'pending' : 'success',
-              completeness: 'complete',
-              display: message,
-              actions: mockHasEditAction
-                ? {
-                    editQuestion: {
-                      availability: mockQuestionEnabled
-                        ? { state: 'enabled' }
-                        : { state: 'disabled', reason: 'busy' },
-                      execute: async () => ({ state: 'applied', value: undefined }),
-                    },
-                  }
-                : {},
-            },
-          ]}
+          messages={messages}
         >
-          <UserMessageToolbar message={message} />
+          <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+            <UserMessageToolbar message={message} />
+          </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );
       if (renderer) renderer.update(tree);

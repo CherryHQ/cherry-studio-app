@@ -162,14 +162,31 @@ export function useLocalConversation(input: {
   const readCitations = useCallback<NonNullable<ConversationHistoryView['readCitations']>>(
     (messageId, ids, signal) => {
       if (!sessionId || !citationReader) return Promise.resolve([]);
-      return citationReader(messageId, ids, signal, client.getState(sessionId).transcriptRevision);
+      const { citationHistoryRevision, transcriptRevision, liveMessages } =
+        client.getState(sessionId);
+      const anchor = liveMessages.find(({ id }) => id === messageId);
+      return citationReader(
+        messageId,
+        ids,
+        signal,
+        citationHistoryRevision,
+        transcriptRevision,
+        anchor?.status === 'pending' || anchor?.status === 'streaming',
+      );
     },
     [citationReader, client, sessionId],
   );
-  const citationRevision = state.transcriptRevision?.toString();
+  const citationRevision = state.citationHistoryRevision?.toString();
+  const citationRetryRevision = state.transcriptRevision;
   const messageWindow = useMemo<ConversationHistoryView>(
-    () => ({ ...window, revision: citationRevision, messages: historyMessages, readCitations }),
-    [window, citationRevision, historyMessages, readCitations],
+    () => ({
+      ...window,
+      revision: citationRevision,
+      citationRetryRevision,
+      messages: historyMessages,
+      readCitations,
+    }),
+    [window, citationRevision, citationRetryRevision, historyMessages, readCitations],
   );
   return {
     snapshot,

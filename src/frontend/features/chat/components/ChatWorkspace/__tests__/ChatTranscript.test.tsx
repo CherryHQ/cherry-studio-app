@@ -59,7 +59,7 @@ jest.mock('@/frontend/appShell/speechPlayback', () => ({
 }));
 
 jest.mock('@/frontend/components/Composer', () => ({
-  useOptionalComposerPresentationState: () => null,
+  useOptionalComposerPresentationSignals: () => null,
 }));
 
 jest.mock('@/frontend/components/Message', () => ({

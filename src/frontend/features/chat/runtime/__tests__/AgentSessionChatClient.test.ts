@@ -299,12 +299,26 @@ describe('AgentSessionChatClient', () => {
     expect(client.getState('session-1').contextStatus).toBe('compacting');
     publish({ type: 'context.updated', status: 'compaction-failed' });
     expect(client.getState('session-1').contextStatus).toBe('compaction-failed');
-    const messages = client.getState('session-1').liveMessages;
+    const stateBeforeDelta = client.getState('session-1');
+    const text = 'An unfinished reference [cite:source-';
+    publish({
+      type: 'message.delta',
+      messageId: 'assistant-1',
+      delta: { op: 'text.append', partId: 'text-1', text },
+    });
+    expect(client.getState('session-1')).toBe(stateBeforeDelta);
+
     publish({ type: 'runtime.failed' });
     expect(client.getState('session-1')).toMatchObject({
       status: 'error',
       contextStatus: null,
-      liveMessages: messages,
+      liveMessages: [
+        {
+          id: 'assistant-1',
+          status: 'streaming',
+          parts: [{ id: 'text-1', text, state: 'streaming' }],
+        },
+      ],
       error: { view: { code: 'EXECUTION_UNAVAILABLE' } },
     });
     await client.refresh('session-1');
@@ -927,12 +941,14 @@ describe('AgentSessionChatClient', () => {
     });
     expect(onTranscriptChanged).not.toHaveBeenCalled();
     expect(client.getState('session-1').transcriptRevision).toBe(0);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(0);
 
     await client.refresh('session-1');
     expect(onSnapshotInstalled).toHaveBeenLastCalledWith('session-1', firstSnapshot, {
       isRefresh: true,
     });
     expect(client.getState('session-1').transcriptRevision).toBe(1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
   });
 
   test('invalidates Session queries when a user message advances conversation activity', async () => {
@@ -977,6 +993,37 @@ describe('AgentSessionChatClient', () => {
     });
     expect(onTranscriptChanged).toHaveBeenCalledTimes(1);
     expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
+    expect(client.getState('session-1').transcriptRevision).toBe(1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(0);
+
+    listener?.({ type: 'message.edited', message: { ...assistantMessage(), status: 'success' } });
+    expect(client.getState('session-1').transcriptRevision).toBe(2);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
+  });
+
+  test('revises citation history on branch selection and overwrite retries', async () => {
+    const initialSnapshot = snapshot();
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: initialSnapshot,
+      unsubscribe: jest.fn(),
+    }));
+    protocol.selectMessage.mockResolvedValue(initialSnapshot.session);
+    const client = new AgentSessionChatClient(protocol);
+    const unsubscribe = client.subscribe('session-1', () => undefined);
+    await client.observe('session-1');
+
+    await client.selectMessage('session-1', 'assistant-1');
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
+    await client.retryMessage({ sessionId: 'session-1', messageId: 'assistant-1' });
+    expect(client.getState('session-1').citationHistoryRevision).toBe(2);
+
+    await client.retryMessage({
+      sessionId: 'session-1',
+      messageId: 'assistant-1',
+      modelId: createUniqueModelId('provider', 'other'),
+    });
+    expect(client.getState('session-1').citationHistoryRevision).toBe(2);
+    unsubscribe();
   });
 
   test('refreshes the transcript once the last parallel answer settles', async () => {
@@ -1036,6 +1083,7 @@ describe('AgentSessionChatClient', () => {
     // only thing left describing the transcript.
     expect(client.getState('session-1').liveMessages).toEqual([]);
     expect(client.getState('session-1').transcriptRevision).toBe(revisionBeforeDelete + 1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
     expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
     expect(onSessionChanged).toHaveBeenCalledWith('session-1');
   });

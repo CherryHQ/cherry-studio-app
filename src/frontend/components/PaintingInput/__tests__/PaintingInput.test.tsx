@@ -75,7 +75,8 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockSelectedModelId] }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  ModelPickerDrawer: () => null,
+  ModelPickerDrawer: (props: object) =>
+    jest.requireActual('react').createElement('model-picker-drawer', props),
   ModelPickerIcon: () => null,
   useModelPickerData: () => ({
     getModelItem: (id: string | null) => (id ? { model: mockModel } : undefined),
@@ -130,6 +131,7 @@ type HarnessProps = {
   attachmentsEnabled?: boolean;
   canSend?: boolean;
   menu?: ReactNode;
+  modelSelection?: ComponentProps<typeof PaintingInput>['modelSelection'];
   outputs?: string[];
   status?: 'idle' | 'generating';
   showText?: boolean;
@@ -141,6 +143,7 @@ function Probe({
   attachmentsEnabled,
   canSend,
   menu,
+  modelSelection,
   status = 'idle',
   showText,
   preparePrompt,
@@ -155,6 +158,7 @@ function Probe({
     attachmentsEnabled,
     canSend,
     menu,
+    modelSelection,
     onCancel: () => undefined,
     onGenerate: mockGenerate,
     preparePrompt,
@@ -281,6 +285,34 @@ describe('capability-aware painting input', () => {
     expect(model().props.hideLabel).toBe(false);
     resize(175);
     expect(model().props.hideLabel).toBe(true);
+  });
+
+  it('closes the chat model picker when the conversation disables model selection', () => {
+    const onSelect = jest.fn();
+    const selection = {
+      modelId: mockModel.id,
+      onSelect,
+      providerSetupReturnTo: '/chat',
+    };
+    const model = () => renderer.root.findByType('model-pill' as never);
+    const drawer = () => renderer.root.findByType('model-picker-drawer' as never);
+    update({ modelSelection: selection });
+    act(() => model().props.onPress());
+    expect(drawer().props.open).toBe(true);
+
+    update({ modelSelection: { ...selection, disabled: true } });
+    expect(model().props.disabled).toBe(true);
+    act(() => {
+      model().props.onPress();
+      drawer().props.onSelect({ modelId: 'provider::other' });
+    });
+    expect(drawer().props.open).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    update({ modelSelection: selection });
+    expect(drawer().props.open).toBe(false);
+    act(() => model().props.onPress());
+    expect(drawer().props.open).toBe(true);
   });
 
   it('leaves workspace model label unset so ComposerModelPill uses its select-model fallback', () => {

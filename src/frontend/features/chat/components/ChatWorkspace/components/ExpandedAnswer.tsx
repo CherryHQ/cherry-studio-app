@@ -32,7 +32,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
   interpolate,
-  runOnJS,
   useAnimatedReaction,
   useAnimatedStyle,
   useReducedMotion,
@@ -41,6 +40,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -277,7 +277,7 @@ function ExpandedAnswer({
   useAnimatedReaction(
     () => progress.get() > COVER_PROGRESS,
     (covering, previous) => {
-      if (covering !== (previous ?? false)) runOnJS(setIsCovering)(covering);
+      if (covering !== (previous ?? false)) scheduleOnRN(setIsCovering, covering);
     },
   );
 
@@ -318,7 +318,7 @@ function ExpandedAnswer({
       origin.set(frame ?? null);
       const done = (finished?: boolean) => {
         'worklet';
-        if (finished) runOnJS(setIsClosed)(true);
+        if (finished) scheduleOnRN(setIsClosed, true);
       };
       progress.set(
         frame
@@ -371,7 +371,7 @@ function ExpandedAnswer({
     openDuration.current = undefined;
     progress.set(
       withTiming(1, { duration: ms, easing: easing.settle }, (finished) => {
-        if (finished) runOnJS(setIsSettled)(true);
+        if (finished) scheduleOnRN(setIsSettled, true);
       }),
     );
   };

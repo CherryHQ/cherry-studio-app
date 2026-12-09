@@ -15,7 +15,7 @@ import {
   useNavigationTabBarInlineMetrics,
 } from '@/frontend/appShell/navigationShell/state';
 
-import { useComposerPresentationState } from '../context/ComposerProvider';
+import { useComposerPresentationSignals } from '../context/ComposerProvider';
 import { getComposerExtraBottomOffset } from '../utils/composerDockOffset';
 
 const INLINE_ORB_GAP = 10;
@@ -26,7 +26,7 @@ const MIN_INLINE_BOTTOM_PADDING = 12;
 export function ComposerDock(props: CherryComposerDockProps) {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
-  const { isInputFocused, keyboardTracking, keyboardVisible } = useComposerPresentationState();
+  const { isInputFocused, keyboardTracking, keyboardVisible } = useComposerPresentationSignals();
   const dockClearance = useNavigationDockClearance();
   const tabBarInlineMetrics = useNavigationTabBarInlineMetrics();
   const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();

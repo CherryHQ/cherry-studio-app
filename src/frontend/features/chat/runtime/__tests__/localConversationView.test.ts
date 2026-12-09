@@ -255,7 +255,7 @@ test('rejects a batch response after any question in the bound payload changes',
   expect(f.client.respondQuestion).toHaveBeenCalledTimes(1);
 });
 
-test('message actions follow the busy state and reuse projections while it is unchanged', async () => {
+test('message actions follow the busy state and keep the same projection when it flips', async () => {
   const f = fixture();
   const answer = message('answer');
   const idle = f.projector.message(answer, f.state);
@@ -285,7 +285,7 @@ test('message actions follow the busy state and reuse projections while it is un
     activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
   });
   const busy = f.projector.message(answer, f.state);
-  expect(busy).not.toBe(idle);
+  expect(busy).toBe(idle);
   expect(busy.actions.retry?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(busy.actions.answerWith?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(await idle.actions.retry!.execute()).toMatchObject({
@@ -341,7 +341,7 @@ test('offers branch switching for sibling questions', async () => {
   expect(f.client.selectMessage).toHaveBeenCalledWith('session', 'question-0');
 });
 
-test('history keeps its rows while live state streams and refreshes them when busy state changes', () => {
+test('history keeps its array and rows through streaming and the busy-to-idle transition', () => {
   const f = fixture({
     activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
   });
@@ -352,7 +352,7 @@ test('history keeps its rows while live state streams and refreshes them when bu
 
   f.set({ activeTurn: null });
   const idle = f.projector.history(history, f.state);
-  expect(idle).not.toBe(streaming);
+  expect(idle).toBe(streaming);
   expect(idle[0].actions.retry?.availability).toEqual({ state: 'enabled' });
   expect(f.projector.history([...history], f.state)).toEqual(idle);
 });

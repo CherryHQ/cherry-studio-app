@@ -19,16 +19,17 @@ import { type LayoutChangeEvent, Platform, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
   type SharedValue,
-  runOnJS,
   useAnimatedReaction,
   useDerivedValue,
   useSharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useIsTabBarMinimizeLocked } from '@/frontend/appShell/navigationShell/state';
 import { MarkdownTextConfigProvider } from '@/frontend/components/MarkdownText';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { TabBarScrollBindingView } from '../../../../modules/tab-bar-menu';
 import { MessageListDisclosureProvider } from './list/MessageListDisclosureContext';
@@ -41,13 +42,26 @@ import {
   MESSAGE_LIST_TOP_PADDING,
   messageKeyExtractor,
 } from './list/messageListLayout';
-import { MessageListLiveTailProvider } from './list/MessageListLiveTailContext';
+import {
+  type MessageListLiveTailHandle,
+  MessageListLiveTailProvider,
+} from './list/MessageListLiveTailContext';
 import { MessageListRow } from './list/MessageListRow';
 import { useMessageListScrollController } from './list/useMessageListScrollController';
 import type { MessageListItem, MessageListProps, MessageListVisibleRow } from './types';
 
 const SCROLL_BUTTON_GAP_ABOVE_ACCESSORY = 12;
 const FULL_WIDTH = { width: '100%' } as const;
+
+function areMessageListItemsEqual(previous: MessageListItem, next: MessageListItem) {
+  return (
+    previous.id === next.id &&
+    previous.revision === next.revision &&
+    previous.status === next.status &&
+    previous.branch?.key === next.branch?.key &&
+    deepEqual(previous, next)
+  );
+}
 
 const MessageListTabBarScrollBinding = memo(function MessageListTabBarScrollBinding({
   baseKey,
@@ -107,8 +121,13 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   viewportHeight: SharedValue<number>;
 }) {
   const [bottomState, setBottomState] = useState({ dataKey, isAtBottom: true });
+  const bottomDataKey = useSharedValue(dataKey);
   const syncScrollButtonVisibility = useCallback((key: string | undefined, isAtBottom: boolean) => {
-    setBottomState({ dataKey: key, isAtBottom });
+    setBottomState((current) =>
+      current.dataKey === key && current.isAtBottom === isAtBottom
+        ? current
+        : { dataKey: key, isAtBottom },
+    );
   }, []);
 
   useAnimatedReaction(
@@ -119,22 +138,18 @@ const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
       // Match the keyboard adapter's capped inset, including short conversations
       // that become scrollable only once the keyboard covers part of the list.
       const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
-      return {
-        dataKey,
-        isAtBottom:
-          content.dataKey !== dataKey ||
-          viewport <= 0 ||
-          isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport),
-      };
+      return (
+        content.dataKey !== dataKey ||
+        viewport <= 0 ||
+        isScrollToBottomButtonHidden(scrollOffset.get(), content.height + inset, viewport)
+      );
     },
     (current, previous) => {
-      if (!current) return;
-      if (
-        previous === null ||
-        current.dataKey !== previous.dataKey ||
-        current.isAtBottom !== previous.isAtBottom
-      ) {
-        runOnJS(syncScrollButtonVisibility)(current.dataKey, current.isAtBottom);
+      if (current === null) return;
+      const didChangeWindow = bottomDataKey.get() !== dataKey;
+      if (didChangeWindow) bottomDataKey.set(dataKey);
+      if (didChangeWindow || current !== previous) {
+        scheduleOnRN(syncScrollButtonVisibility, dataKey, current);
       }
     },
   );
@@ -288,15 +303,18 @@ export function MessageList({
       viewportHeight,
     ],
   );
-  const [liveTailState, setLiveTailState] = useState({ dataKey, isInView: true });
+  const liveTailRef = useRef<MessageListLiveTailHandle>(null);
   const syncLiveTailVisibility = useCallback((key: string | undefined, isInView: boolean) => {
-    setLiveTailState({ dataKey: key, isInView });
+    liveTailRef.current?.setInView(key, isInView);
   }, []);
-  const isLiveTailInView = useSharedValue(true);
+  const isLiveTailInView = useSharedValue({ dataKey, isInView: true });
   const [hasListLayout, setHasListLayout] = useState(false);
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {
-      contentHeight.set({ dataKey, height });
+      const current = contentHeight.get();
+      if (current.dataKey !== dataKey || current.height !== height) {
+        contentHeight.set({ dataKey, height });
+      }
       handleContentSizeChange();
     },
     [contentHeight, dataKey, handleContentSizeChange],
@@ -317,29 +335,24 @@ export function MessageList({
       const content = contentHeight.get();
       const viewport = viewportHeight.get();
       if (content.dataKey !== dataKey || viewport <= 0) {
-        return { dataKey, isInView: true };
+        return true;
       }
       const inset = Math.min(viewport, (bottomAccessoryHeight?.get() ?? 0) + keyboardLift.get());
-      return {
-        dataKey,
-        isInView: isMessageListLiveTailInView(
-          scrollOffset.get(),
-          content.height + inset,
-          viewport,
-          contentBottomInset,
-          isLiveTailInView.get(),
-        ),
-      };
+      const previous = isLiveTailInView.get();
+      return isMessageListLiveTailInView(
+        scrollOffset.get(),
+        content.height + inset,
+        viewport,
+        contentBottomInset,
+        previous.dataKey !== dataKey || previous.isInView,
+      );
     },
-    (current, previous) => {
-      if (!current) return;
-      isLiveTailInView.set(current.isInView);
-      if (
-        previous === null ||
-        current.dataKey !== previous.dataKey ||
-        current.isInView !== previous.isInView
-      ) {
-        runOnJS(syncLiveTailVisibility)(current.dataKey, current.isInView);
+    (current) => {
+      if (current === null) return;
+      const previous = isLiveTailInView.get();
+      if (previous.dataKey !== dataKey || previous.isInView !== current) {
+        isLiveTailInView.set({ dataKey, isInView: current });
+        scheduleOnRN(syncLiveTailVisibility, dataKey, current);
       }
     },
   );
@@ -370,8 +383,7 @@ export function MessageList({
   );
   // Following keeps the end on screen by definition, including the frame
   // between content growth and the stick-to-bottom correction.
-  const isLiveTailVisible =
-    isFollowing || liveTailState.dataKey !== dataKey || liveTailState.isInView;
+  const liveTailVisibilityOverride = isFollowing ? true : undefined;
 
   const listHeader = useMemo(() => <View style={{ height: contentTopInset }} />, [contentTopInset]);
   const contentContainerStyle = useMemo(
@@ -410,7 +422,11 @@ export function MessageList({
 
   return (
     <MessageListDisclosureProvider onDisclosureToggle={handleDisclosureToggle}>
-      <MessageListLiveTailProvider isVisible={isLiveTailVisible}>
+      <MessageListLiveTailProvider
+        dataKey={dataKey}
+        isVisible={liveTailVisibilityOverride}
+        ref={liveTailRef}
+      >
         <View className="flex-1" testID="chat-message-list">
           <ScrollInteractionBoundary
             onMomentumScrollBegin={handleMomentumScrollBegin}
@@ -440,6 +456,7 @@ export function MessageList({
                     extraData={listExtraData}
                     freeze={keyboardOffset === undefined ? freezeKeyboardLayout : undefined}
                     getItemType={getMessageRowType}
+                    itemsAreEqual={areMessageListItemsEqual}
                     keyExtractor={messageKeyExtractor}
                     keyboardDismissMode="none"
                     keyboardLiftBehavior={isFollowing ? 'persistent' : 'never'}

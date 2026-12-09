@@ -43,9 +43,13 @@ import { getSendErrorCodeLabelKey } from '../../ChatInput/utils/sendErrorLabel';
 import { AssistantToolbarManageSheet } from '../components/AssistantToolbarManageSheet';
 import { useMessageTranslationStore } from '../translation/MessageTranslationProvider';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import {
+  canAnswerWithModel,
+  ChatMessageRowActionPolicy,
+  isRetryModelWithdrawn,
+} from './ChatMessageRowContext';
 
 const COPIED_FEEDBACK_DURATION_MS = 1_200;
-const EMPTY_MESSAGE_IDS: ReadonlySet<string> = new Set();
 /** Matches the Session title column, which the fork input also caps at 255. */
 const SESSION_TITLE_MAX_LENGTH = 255;
 const logger = loggerService.withContext('AssistantMessageActions');
@@ -57,32 +61,11 @@ function editInitialText(message: ConversationMessage): string {
     : copyAssistantMessageText(message.display.data.parts ?? []);
 }
 
-function isRetryModelWithdrawn(
-  message: ConversationMessage,
-  allowedModelIds: ReadonlySet<string> | null,
-): boolean {
-  const modelId = message.actions.retry?.modelId;
-  return Boolean(modelId && allowedModelIds && !allowedModelIds.has(modelId));
-}
-
 type AssistantMessageActionsState = {
   toolbarConfig: AssistantMessageToolbarConfig;
   isAssistantToolbarEnabled: boolean;
   /** Conversation source owning active read-aloud state checks on message toolbars. */
   speechSource?: SpeechSourceRef;
-  /** A running turn owns the transcript; its rows must not disappear underneath it. */
-  isDeleteDisabled: boolean;
-  /** Editing is refused while the Session has unfinished work or is re-synchronizing. */
-  isEditAnswerDisabled: boolean;
-  isEditQuestionDisabled: boolean;
-  isRetryDisabled: boolean;
-  /** Answers that can be regenerated or retried with the model previously used. */
-  retryableMessageIds: ReadonlySet<string>;
-  answerableMessageIds: ReadonlySet<string>;
-  /** Successful answers that can be edited in place. */
-  editableAnswerIds: ReadonlySet<string>;
-  /** Sent questions the reader can branch and send again with edited text. */
-  editableQuestionIds: ReadonlySet<string>;
 };
 
 type AssistantMessageActions = {
@@ -114,6 +97,8 @@ type AssistantMessageActions = {
 const AssistantMessageActionsStateContext = createContext<AssistantMessageActionsState | null>(
   null,
 );
+/** A running turn owns the transcript; its rows must not disappear underneath it. */
+const MessageActionsBusyContext = createContext(true);
 const AssistantMessageActionsContext = createContext<AssistantMessageActions | null>(null);
 const CopiedMessageContext = createContext<ReturnType<typeof createCopiedMessageStore> | null>(
   null,
@@ -157,84 +142,6 @@ function createCopiedMessageStore() {
   };
 }
 
-function useStableMessageIds(ids: ReadonlySet<string>): ReadonlySet<string> {
-  const nextIds = ids.size ? ids : EMPTY_MESSAGE_IDS;
-  const [previousIds, setPreviousIds] = useState(nextIds);
-  if (previousIds === nextIds) return previousIds;
-  if (previousIds.size === nextIds.size) {
-    let match = true;
-    for (const id of nextIds) {
-      if (!previousIds.has(id)) {
-        match = false;
-        break;
-      }
-    }
-    if (match) return previousIds;
-  }
-  setPreviousIds(nextIds);
-  return nextIds;
-}
-
-function useMessageActionEligibility(
-  messages: readonly ConversationMessage[],
-  allowedModelIds: ReadonlySet<string> | null,
-  isModelLocked: boolean,
-) {
-  const eligibility = useMemo(() => {
-    const retryableMessageIds = new Set<string>();
-    const answerableMessageIds = new Set<string>();
-    const editableAnswerIds = new Set<string>();
-    const editableQuestionIds = new Set<string>();
-    let hasDisabledEditAnswer = false;
-    let hasDisabledEditQuestion = false;
-    let hasFork = false;
-    let hasDelete = false;
-    let hasSelectBranch = false;
-    const canReplaceWithdrawnModel = allowedModelIds?.size === 1;
-
-    for (const message of messages) {
-      const { key, actions } = message;
-      const isWithdrawn = isRetryModelWithdrawn(message, allowedModelIds);
-      if (actions.retry && !isWithdrawn) retryableMessageIds.add(key);
-      if (actions.answerWith && (!isModelLocked || (canReplaceWithdrawnModel && isWithdrawn))) {
-        answerableMessageIds.add(key);
-      }
-      if (actions.editAnswer) {
-        editableAnswerIds.add(key);
-        hasDisabledEditAnswer ||= actions.editAnswer.availability.state !== 'enabled';
-      }
-      if (actions.editQuestion) {
-        editableQuestionIds.add(key);
-        hasDisabledEditQuestion ||= actions.editQuestion.availability.state !== 'enabled';
-      }
-      hasFork ||= Boolean(actions.fork);
-      hasDelete ||= Boolean(actions.remove);
-      hasSelectBranch ||= Boolean(actions.select);
-    }
-
-    return {
-      retryableMessageIds,
-      answerableMessageIds,
-      editableAnswerIds,
-      editableQuestionIds,
-      hasDisabledEditAnswer,
-      hasDisabledEditQuestion,
-      hasFork,
-      hasDelete,
-      hasSelectBranch,
-    };
-  }, [messages, allowedModelIds, isModelLocked]);
-
-  // A streamed transcript update keeps the row context stable when membership is unchanged.
-  return {
-    ...eligibility,
-    retryableMessageIds: useStableMessageIds(eligibility.retryableMessageIds),
-    answerableMessageIds: useStableMessageIds(eligibility.answerableMessageIds),
-    editableAnswerIds: useStableMessageIds(eligibility.editableAnswerIds),
-    editableQuestionIds: useStableMessageIds(eligibility.editableQuestionIds),
-  };
-}
-
 type AssistantMessageActionsProviderProps = PropsWithChildren<{
   assistantName?: string;
   isAssistantToolbarEnabled: boolean;
@@ -268,20 +175,25 @@ export function AssistantMessageActionsProvider({
   const { cloudAnswerMessage } = useLocalSearchParams<{ cloudAnswerMessage?: string }>();
   const answeringMessageId = cloudAnswerMessage || pickedMessageId;
   const { allowedModelIds, isLocked: isModelLocked } = useModelChoice();
-  const {
-    retryableMessageIds,
-    answerableMessageIds,
-    editableAnswerIds,
-    editableQuestionIds,
-    hasDisabledEditAnswer,
-    hasDisabledEditQuestion,
-    hasFork,
-    hasDelete,
-    hasSelectBranch,
-  } = useMessageActionEligibility(messages, allowedModelIds, isModelLocked);
+  const isSessionEditUnavailable = Boolean(sessionId && snapshot.freshness.state === 'unavailable');
+  const actionPolicy = useMemo(
+    () => ({ allowedModelIds, isModelLocked, isSessionEditUnavailable }),
+    [allowedModelIds, isModelLocked, isSessionEditUnavailable],
+  );
+  const { hasFork, hasDelete, hasSelectBranch } = useMemo(() => {
+    let hasFork = false;
+    let hasDelete = false;
+    let hasSelectBranch = false;
+    for (const { actions } of messages) {
+      hasFork ||= Boolean(actions.fork);
+      hasDelete ||= Boolean(actions.remove);
+      hasSelectBranch ||= Boolean(actions.select);
+    }
+    return { hasFork, hasDelete, hasSelectBranch };
+  }, [messages]);
   const isBusy =
     isSelecting ||
-    Boolean(snapshot.isSubmitting) ||
+    Boolean(snapshot.isSubmitting || snapshot.isMessageActionBusy) ||
     snapshot.executions.some(
       (execution) =>
         execution.state === 'running' ||
@@ -293,6 +205,7 @@ export function AssistantMessageActionsProvider({
   // change on every streamed update, so the handlers read them when invoked;
   // only whether an action exists or is enabled reaches rows as rendered state.
   const latest = useRef({
+    actionPolicy,
     alert,
     assistantName,
     isBusy,
@@ -304,6 +217,7 @@ export function AssistantMessageActionsProvider({
   });
   useLayoutEffect(() => {
     latest.current = {
+      actionPolicy,
       alert,
       assistantName,
       isBusy,
@@ -378,6 +292,7 @@ export function AssistantMessageActionsProvider({
       if (
         !sessionId ||
         current.isBusy ||
+        current.actionPolicy.isSessionEditUnavailable ||
         message?.actions.editAnswer?.availability.state !== 'enabled'
       )
         return;
@@ -390,8 +305,9 @@ export function AssistantMessageActionsProvider({
     ({ messageId }: { messageId: string }) => {
       const current = latest.current;
       if (current.isBusy) return;
-      const action = current.messages.find((message) => message.key === messageId)?.actions.retry;
-      void run(`retry:${messageId}`, action, undefined, 'retryFailed', (ref) => {
+      const message = current.messages.find((message) => message.key === messageId);
+      if (!message || isRetryModelWithdrawn(message, current.actionPolicy.allowedModelIds)) return;
+      void run(`retry:${messageId}`, message.actions.retry, undefined, 'retryFailed', (ref) => {
         if (ref) router.replace(conversationHref(ref));
       });
     },
@@ -430,7 +346,12 @@ export function AssistantMessageActionsProvider({
         role: 'destructive',
         title: current.t('chat.messageActions.deleteTitle'),
         onConfirm: () => {
-          void run(`delete:${turnId}`, message.actions.remove, undefined, 'deleteFailed');
+          const latestState = latest.current;
+          if (latestState.isBusy) return;
+          const action = latestState.messages.find(
+            ({ key, display }) => key === messageId && display.turnId === turnId,
+          )?.actions.remove;
+          void run(`delete:${turnId}`, action, undefined, 'deleteFailed');
         },
       });
     },
@@ -451,7 +372,11 @@ export function AssistantMessageActionsProvider({
     [run],
   );
   const answerWithModel = useCallback(({ messageId }: { messageId: string }) => {
-    if (!latest.current.isBusy) setAnsweringMessageId(messageId);
+    const current = latest.current;
+    const message = current.messages.find(({ key }) => key === messageId);
+    if (!current.isBusy && message && canAnswerWithModel(message, current.actionPolicy)) {
+      setAnsweringMessageId(messageId);
+    }
   }, []);
   const closeAnswerModelPicker = useCallback(() => {
     setAnsweringMessageId(undefined);
@@ -464,9 +389,14 @@ export function AssistantMessageActionsProvider({
       closeAnswerModelPicker();
       const current = latest.current;
       if (!messageId || current.isBusy) return;
-      const action = current.messages.find((message) => message.key === messageId)?.actions
-        .answerWith;
-      void run(`answer:${messageId}`, action, { modelId: item.modelId }, 'retryFailed');
+      const message = current.messages.find((row) => row.key === messageId);
+      if (!message || !canAnswerWithModel(message, current.actionPolicy)) return;
+      void run(
+        `answer:${messageId}`,
+        message.actions.answerWith,
+        { modelId: item.modelId },
+        'retryFailed',
+      );
     },
     [answeringMessageId, closeAnswerModelPicker, run],
   );
@@ -478,8 +408,9 @@ export function AssistantMessageActionsProvider({
   const { beginEdit } = useChatEditing();
   const editQuestion = useCallback(
     ({ messageId }: { messageId: string }) => {
-      if (latest.current.isBusy) return;
-      const message = latest.current.messages.find((message) => message.key === messageId);
+      const current = latest.current;
+      if (current.isBusy || current.actionPolicy.isSessionEditUnavailable) return;
+      const message = current.messages.find((message) => message.key === messageId);
       if (message?.actions.editQuestion?.availability.state === 'enabled')
         beginEdit({
           messageId,
@@ -506,23 +437,16 @@ export function AssistantMessageActionsProvider({
       getSpeechContext={getSpeechContext}
       speechSource={speechSource}
       onShare={share}
-      onEditAnswer={editableAnswerIds.size ? edit : undefined}
-      editableAnswerIds={editableAnswerIds}
-      editableQuestionIds={editableQuestionIds}
-      isEditAnswerDisabled={isBusy || hasDisabledEditAnswer}
-      isEditQuestionDisabled={isBusy || hasDisabledEditQuestion}
+      onEditAnswer={sessionId ? edit : undefined}
       onFork={hasFork ? fork : undefined}
       onDelete={hasDelete ? remove : undefined}
-      onRetry={retryableMessageIds.size ? retry : undefined}
+      onRetry={retry}
       onSelectBranch={hasSelectBranch ? selectBranch : undefined}
-      onAnswerWithModel={answerableMessageIds.size ? answerWithModel : undefined}
-      onEditQuestion={editableQuestionIds.size ? editQuestion : undefined}
-      isDeleteDisabled={isBusy}
-      isRetryDisabled={isBusy}
-      retryableMessageIds={retryableMessageIds}
-      answerableMessageIds={answerableMessageIds}
+      onAnswerWithModel={answerWithModel}
+      onEditQuestion={editQuestion}
+      isBusy={isBusy}
     >
-      {children}
+      <ChatMessageRowActionPolicy value={actionPolicy}>{children}</ChatMessageRowActionPolicy>
       {answeringMessage ? (
         <ModelPickerDrawer
           modelType={isRetryModelWithdrawn(answeringMessage, allowedModelIds) ? 'all' : 'text'}
@@ -561,14 +485,7 @@ export function ChatMessageActionsProvider({
   onSelectBranch: selectBranch,
   onAnswerWithModel: answerWithModel,
   onEditQuestion: editQuestion,
-  isDeleteDisabled = true,
-  isRetryDisabled = true,
-  retryableMessageIds = EMPTY_MESSAGE_IDS,
-  answerableMessageIds = EMPTY_MESSAGE_IDS,
-  editableAnswerIds = EMPTY_MESSAGE_IDS,
-  editableQuestionIds = EMPTY_MESSAGE_IDS,
-  isEditAnswerDisabled = true,
-  isEditQuestionDisabled = true,
+  isBusy = true,
 }: PropsWithChildren<{
   isAssistantToolbarEnabled: boolean;
   getSpeechContext?: AssistantMessageActions['getSpeechContext'];
@@ -581,14 +498,7 @@ export function ChatMessageActionsProvider({
   onSelectBranch?: AssistantMessageActions['selectBranch'];
   onAnswerWithModel?: AssistantMessageActions['answerWithModel'];
   onEditQuestion?: AssistantMessageActions['editQuestion'];
-  isDeleteDisabled?: boolean;
-  isEditAnswerDisabled?: boolean;
-  isEditQuestionDisabled?: boolean;
-  isRetryDisabled?: boolean;
-  retryableMessageIds?: ReadonlySet<string>;
-  answerableMessageIds?: ReadonlySet<string>;
-  editableAnswerIds?: ReadonlySet<string>;
-  editableQuestionIds?: ReadonlySet<string>;
+  isBusy?: boolean;
 }>) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -644,32 +554,8 @@ export function ChatMessageActionsProvider({
   );
 
   const stateValue = useMemo(
-    () => ({
-      answerableMessageIds,
-      editableAnswerIds,
-      editableQuestionIds,
-      isAssistantToolbarEnabled,
-      isDeleteDisabled,
-      isEditAnswerDisabled,
-      isEditQuestionDisabled,
-      isRetryDisabled,
-      retryableMessageIds,
-      speechSource,
-      toolbarConfig,
-    }),
-    [
-      answerableMessageIds,
-      editableAnswerIds,
-      editableQuestionIds,
-      isAssistantToolbarEnabled,
-      isDeleteDisabled,
-      isEditAnswerDisabled,
-      isEditQuestionDisabled,
-      isRetryDisabled,
-      retryableMessageIds,
-      speechSource,
-      toolbarConfig,
-    ],
+    () => ({ isAssistantToolbarEnabled, speechSource, toolbarConfig }),
+    [isAssistantToolbarEnabled, speechSource, toolbarConfig],
   );
   const actionsValue = useMemo(
     () => ({
@@ -703,7 +589,9 @@ export function ChatMessageActionsProvider({
   return (
     <AssistantMessageActionsStateContext value={stateValue}>
       <AssistantMessageActionsContext value={actionsValue}>
-        <CopiedMessageContext value={copiedMessages}>{children}</CopiedMessageContext>
+        <CopiedMessageContext value={copiedMessages}>
+          <MessageActionsBusyContext value={isBusy}>{children}</MessageActionsBusyContext>
+        </CopiedMessageContext>
         {isToolbarManagerMounted ? (
           <AssistantToolbarManageSheet
             config={toolbarConfig}
@@ -728,6 +616,10 @@ export function useAssistantMessageActionsState() {
   }
 
   return context;
+}
+
+export function useMessageActionsBusy(isConstrained = true): boolean {
+  return isConstrained && use(MessageActionsBusyContext);
 }
 
 export function useIsMessageCopied(messageId: string) {

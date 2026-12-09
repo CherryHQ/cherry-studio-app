@@ -47,7 +47,12 @@ export const ChatShareComposerGuard = memo(function ChatShareComposerGuard({
   );
 });
 
-export function ChatShareSelectionControls() {
+export const ChatShareSelectionControls = memo(function ChatShareSelectionControls() {
+  const isSelecting = useIsChatShareSelecting();
+  return isSelecting ? <ActiveChatShareSelectionControls /> : null;
+});
+
+function ActiveChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
   const background = useThemeColor('chat-background');

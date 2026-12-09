@@ -27,6 +27,7 @@ let mockAnimation: TestAnimation | undefined;
 let mockReducedMotion = false;
 let mockKeyboardVisible = false;
 let mockKeyboardHeight = 300;
+let mockViewportWidth = 820;
 let mockTime = 0;
 let mockBackHandler: { enabled: boolean; onBack: () => void } | null = null;
 const mockAnimatedStyles = new WeakMap<object, () => ViewStyle>();
@@ -43,7 +44,7 @@ jest.mock('react-native', () => {
   return Object.defineProperties(Object.create(actual), {
     View: { value: View },
     useWindowDimensions: {
-      value: () => ({ fontScale: 1, height: 1180, scale: 2, width: 820 }),
+      value: () => ({ fontScale: 1, height: 1180, scale: 2, width: mockViewportWidth }),
     },
   });
 });
@@ -58,7 +59,6 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
-    runOnJS: (callback: unknown) => callback,
     useAnimatedReaction: (
       prepare: () => { index: number; stopCount: number },
       react: (
@@ -126,7 +126,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('react-native-worklets', () => ({
-  scheduleOnRN: (callback: (layout: null) => void, layout: null) => callback(layout),
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
   scheduleOnUI: (callback: () => void) => callback(),
 }));
 
@@ -211,10 +211,8 @@ jest.mock('react-native-gesture-handler', () => ({
       },
     ) => ({
       begin: (event: unknown) => pan.begin?.(event),
-      update: (event: unknown) => {
-        pan.start?.(event);
-        pan.update?.(event);
-      },
+      start: (event: unknown) => pan.start?.(event),
+      update: (event: unknown) => pan.update?.(event),
       finalize: (event: unknown, success: boolean) => {
         pan.finalize?.(event, success);
         tap?.finalize?.(event, success);
@@ -264,6 +262,7 @@ describe('ChatInputEffortOverlay motion', () => {
     mockReducedMotion = false;
     mockKeyboardVisible = false;
     mockKeyboardHeight = 300;
+    mockViewportWidth = 820;
     mockTime = 0;
     mockBackHandler = null;
   });
@@ -308,6 +307,10 @@ describe('ChatInputEffortOverlay motion', () => {
 
   function pressGauge() {
     act(() => renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props.onPress());
+  }
+
+  function reopen() {
+    act(() => renderer.root.findByProps({ testID: 'chat-input-effort-reopen' }).props.onPress());
   }
 
   function open() {
@@ -414,6 +417,68 @@ describe('ChatInputEffortOverlay motion', () => {
     );
   }
 
+  test('restores composer accessibility when the open effort overlay loses all options', () => {
+    mount();
+    const morph = () => renderer.root.findByProps({ testID: 'chat-input-effort-morph' });
+    expect(morph().props.accessibilityElementsHidden).toBe(true);
+    expect(mockKeyboardListeners.size).toBe(1);
+
+    act(() => {
+      renderer.update(
+        <ChatInputEffortOverlay
+          onChange={onChange}
+          reasoningEffort="high"
+          reasoningEfforts={[]}
+          selectionScope="model"
+        >
+          <ChatInputEffortTrigger />
+        </ChatInputEffortOverlay>,
+      );
+    });
+
+    expect(morph().props.accessibilityElementsHidden).toBe(false);
+    expect(morph().props.importantForAccessibility).toBe('auto');
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    expect(mockKeyboardListeners.size).toBe(0);
+  });
+
+  test('disabling effort dismisses an open slider and ignores a stale selection or gauge tap', () => {
+    act(() => {
+      renderer = createMeasuredOverlay(overlay('high'));
+    });
+    open();
+    const { onAccessibilityAction } = node('chat-input-effort-slider-control').props;
+    const { onPress } = renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props;
+    act(() =>
+      renderer.update(
+        <ChatInputEffortOverlay
+          enabled={false}
+          onChange={onChange}
+          reasoningEffort="high"
+          reasoningEfforts={['low', 'high']}
+          selectionScope="model"
+        >
+          <ChatInputEffortTrigger />
+        </ChatInputEffortOverlay>,
+      ),
+    );
+
+    expect(node('chat-input-effort-gauge').props.accessibilityState.disabled).toBe(true);
+    expect(node('chat-input-effort-morph').props.accessibilityElementsHidden).toBe(false);
+    act(() => {
+      onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } });
+      onPress();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-reopen' })).toHaveLength(0);
+
+    act(() => renderer.update(overlay('high')));
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    pressGauge();
+    expect(node('chat-input-effort-slider')).toBeDefined();
+  });
+
   test('measures both anchors before either result arrives and keeps the composer stable', () => {
     mockReducedMotion = true;
     const measureInRoot = jest.fn<ReturnType<Measure>, Parameters<Measure>>();
@@ -496,8 +561,19 @@ describe('ChatInputEffortOverlay motion', () => {
     const committedLabel = gaugeLabel();
 
     act(() => gesture.begin({ x: 0 }));
+    expect(position.get()).toBe(1);
+    expect(gaugeLabel()).toBe(committedLabel);
+    expect(haptics.selection).not.toHaveBeenCalled();
+    act(() => gesture.finalize({ x: 0 }, false));
+    expect(position.get()).toBe(1);
+    expect(gaugeLabel()).toBe(committedLabel);
+    expect(haptics.selection).not.toHaveBeenCalled();
+
+    act(() => gesture.begin({ x: 0 }));
+    act(() => gesture.start({ x: 0 }));
     expect(position.get()).toBe(0);
     expect(gaugeLabel()).not.toBe(committedLabel);
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
     expect(renderer.root.findByType(GestureDetector).props.gesture).toBe(gesture);
     act(() => gesture.update({ x: 740 }));
     act(() => gesture.update({ x: 0 }));
@@ -510,6 +586,7 @@ describe('ChatInputEffortOverlay motion', () => {
     expect(onChange).not.toHaveBeenCalled();
 
     act(() => gesture.begin({ x: 0 }));
+    act(() => gesture.start({ x: 0 }));
     act(() => gesture.finalize({}, true));
     act(() => gesture.finalize({}, true));
     expect(onChange.mock.calls).toEqual([['low']]);
@@ -533,6 +610,7 @@ describe('ChatInputEffortOverlay motion', () => {
     const gesture = renderer.root.findByType(GestureDetector).props.gesture;
     const position = renderer.root.findByType(EffortSliderTrack).props.position;
     act(() => gesture.begin({ x: 500 }));
+    act(() => gesture.start({ x: 500 }));
     const draggedPosition = position.get();
     act(() => renderer.update(overlay('low')));
     expect(position.get()).toBe(draggedPosition);
@@ -549,6 +627,7 @@ describe('ChatInputEffortOverlay motion', () => {
     open();
     const gesture = renderer.root.findByType(GestureDetector).props.gesture;
     act(() => gesture.begin({ x: 0 }));
+    act(() => gesture.start({ x: 0 }));
     if (event === 'a model switch') act(() => renderer.update(overlay('high', 'next-model')));
     else close();
     act(() => gesture.finalize({}, true));
@@ -674,6 +753,84 @@ describe('ChatInputEffortOverlay motion', () => {
     seek(exit.duration);
     expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
   });
+
+  test.each([false, true])(
+    'reopens from the exiting frame and ignores its old completion (keyboard=%p)',
+    (keyboard) => {
+      mockKeyboardVisible = keyboard;
+      mount();
+      mockProgress.value = 0.8;
+      close();
+      const exit = mockAnimation!;
+      mockProgress.value = 0.4;
+      const frame = visualState();
+      const trigger = node('chat-input-effort-reopen');
+      expect(trigger.props.accessibilityRole).toBe('button');
+      expect(style(trigger)).toMatchObject({ height: 32, left: 728, top: 1096, width: 32 });
+      const backdrop = node(
+        keyboard ? 'chat-input-effort-keyboard-backdrop' : 'chat-input-effort-backdrop',
+      );
+      expect(backdrop.props.pointerEvents).toBe('auto');
+      expect(style(backdrop).zIndex).toEqual(expect.any(Number));
+      expect(style(trigger).zIndex).toBeGreaterThan(style(backdrop).zIndex ?? 0);
+      close();
+      expect(mockAnimation).toBe(exit);
+      expect(visualState()).toEqual(frame);
+      expect(node('chat-input-effort-slider').props.pointerEvents).toBe('none');
+
+      reopen();
+      expect(mockAnimation).toMatchObject({ from: 0.4, to: 1, delay: 0 });
+      expect(visualState()).toEqual(frame);
+      act(() => exit.done?.(true));
+      expect(visualState()).toEqual(frame);
+
+      seek(20);
+      expect(shell().opacity).toBeGreaterThan(frame.shell.opacity);
+      const reversedFrame = visualState();
+      close();
+      expect(visualState()).toEqual(reversedFrame);
+      reopen();
+      seek(mockAnimation!.duration);
+      expect(shell().opacity).toBe(1);
+      expect(contentOpacity()).toBe(1);
+      expect(node('chat-input-effort-slider').props.pointerEvents).toBe('auto');
+    },
+  );
+
+  test.each(['keyboard', 'window', 'model'])(
+    'remeasures both anchors when the %s changes during exit',
+    (environment) => {
+      const measureInRoot = jest.fn(measureRoot);
+      const measureInGauge = jest.fn(measureGauge);
+      act(() => {
+        renderer = createMeasuredOverlay(overlay('high'), measureInRoot, measureInGauge);
+      });
+      open();
+      mockProgress.value = 0.8;
+      close();
+      mockProgress.value = 0.4;
+      const opacity = shell().opacity;
+      if (environment === 'keyboard') {
+        act(() => {
+          mockKeyboardVisible = true;
+          mockKeyboardListeners.forEach((listener) => listener());
+        });
+      } else if (environment === 'window') {
+        mockViewportWidth = 900;
+        act(() => renderer.update(overlay('high')));
+      } else {
+        act(() => renderer.update(overlay('high', 'next-model')));
+      }
+
+      reopen();
+      expect(measureInRoot).toHaveBeenCalledTimes(2);
+      expect(measureInGauge).toHaveBeenCalledTimes(2);
+      expect(mockAnimation).toMatchObject({ from: 0.4, to: 1 });
+      expect(shell().opacity).toBe(opacity);
+      if (environment === 'keyboard')
+        expect(node('chat-input-effort-keyboard-backdrop')).toBeDefined();
+    },
+  );
 
   test('closing during the reveal delay dismisses immediately', () => {
     mount();

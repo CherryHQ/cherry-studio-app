@@ -39,8 +39,8 @@ function keyboard(phase: 'onStart' | 'onEnd', target: number, height: number, du
 
 function expectLayout(editing: boolean, tracking: boolean) {
   expect(presentation.state.isEditing).toBe(editing);
-  expect(presentation.state.keyboardVisible.get()).toBe(editing);
-  expect(presentation.state.keyboardTracking.get()).toBe(tracking);
+  expect(presentation.signals.keyboardVisible.get()).toBe(editing);
+  expect(presentation.signals.keyboardTracking.get()).toBe(tracking);
 }
 
 beforeEach(() => {
@@ -182,7 +182,7 @@ test('the painting workspace retains editing until it is explicitly dismissed', 
   keyboard('onStart', field, 0);
   keyboard('onEnd', field, 0);
   expect(presentation.state.isEditing).toBe(true);
-  expect(presentation.state.keyboardVisible.get()).toBe(false);
+  expect(presentation.signals.keyboardVisible.get()).toBe(false);
   act(() => presentation.actions.dismissInput());
   expectLayout(false, false);
 });
@@ -248,7 +248,7 @@ test('does not blur retained editing composer on background when soft keyboard w
   keyboard('onStart', field, 0);
   keyboard('onEnd', field, 0);
   expect(presentation.state.isEditing).toBe(true);
-  expect(presentation.state.keyboardVisible.get()).toBe(false);
+  expect(presentation.signals.keyboardVisible.get()).toBe(false);
 
   act(() => emitAppState('background'));
   act(() => emitAppState('active'));
@@ -269,22 +269,22 @@ test('preserves hardware keyboard focus across background and return when soft k
 
 test('tracks keyboardDismissPending across send dismissal and keyboard end', () => {
   act(() => presentation.actions.setFocusedInput(inputRef.current));
-  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
 
   // Dismissing without an open soft keyboard does not arm keyboardDismissPending.
   act(() => presentation.actions.dismissInput());
-  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
   expect(blur).toHaveBeenCalledTimes(1);
 
   act(() => presentation.actions.setFocusedInput(inputRef.current));
   keyboard('onStart', field, 320);
   act(() => presentation.actions.dismissInput());
-  expect(presentation.state.keyboardDismissPending.get()).toBe(true);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(true);
 
   keyboard('onStart', -1, 0);
-  expect(presentation.state.keyboardDismissPending.get()).toBe(true);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(true);
   keyboard('onEnd', -1, 0);
-  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
+  expect(presentation.signals.keyboardDismissPending.get()).toBe(false);
 });
 
 test('ignores transient inactive transitions and inactive composers on background', () => {

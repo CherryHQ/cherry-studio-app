@@ -759,6 +759,22 @@ it('keeps composer mounted and syncs expanded dock height to transcript clearanc
   expect(composerMountCount).toBe(1);
 });
 
+it('unblocks the local composer when approval is collapsed and blocks it again on expand', async () => {
+  const test = fixture();
+  await renderHost(test);
+  const slot = () => findHostByTestID('interaction-dock-composer-slot').props;
+  expect(slot()).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true });
+
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(test.snapshot.interactions[0].state).toBe('pending');
+  expect(slot()).toMatchObject({ pointerEvents: 'box-none', accessibilityElementsHidden: false });
+  expect(composerMountCount).toBe(1);
+
+  await act(async () => findByTestID('interaction-dock-expand').props.onPress());
+  expect(slot()).toMatchObject({ pointerEvents: 'none', accessibilityElementsHidden: true });
+  expect(composerMountCount).toBe(1);
+});
+
 it('renders segmented yes/no controls for required boolean fields without defaultValue', async () => {
   const test = fixture();
   const form: InteractionForm = {
@@ -1056,6 +1072,31 @@ it('recovers a dismissed remote approval when the queued dismiss command later f
 
   expect(findByTestID('remote-interaction-sheet')).toBeDefined();
   expect(mockToast).toHaveBeenCalledWith({ label: 'chat.question.failed', variant: 'danger' });
+});
+
+it('consumes the last response failure before releasing an idle overlay', async () => {
+  const test = fixture();
+  const initial = test.snapshot;
+  await renderHost(test);
+  await act(async () => findByTestID('tool-approval-approve').props.onPress());
+  await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
+  expect(mockToast).not.toHaveBeenCalled();
+
+  test.update({
+    ...initial,
+    interactions: [],
+    failedInteractionResponses: { decision: 'command' },
+  } as ConversationSnapshot);
+  await renderHost(test);
+  await renderHost(test);
+  expect(mockToast).toHaveBeenCalledTimes(1);
+  expect(mockToast).toHaveBeenCalledWith({ label: 'chat.tool.approval.failed', variant: 'danger' });
+  expect(queryByTestID('interaction-dock-collapsed')).toHaveLength(0);
+
+  test.update(initial);
+  await renderHost(test);
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(composerMountCount).toBe(1);
 });
 
 it('shows failure toast when a queued non-dismiss remote approval later settles as rejected (M-B11)', async () => {

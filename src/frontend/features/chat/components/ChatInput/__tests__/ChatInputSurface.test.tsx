@@ -29,7 +29,8 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
-  useComposerPresentationState: () => ({ isEditing: mockEditing, keyboardVisible: mockKeyboard }),
+  useComposerPresentationState: () => ({ isEditing: mockEditing }),
+  useComposerPresentationSignals: () => ({ keyboardVisible: mockKeyboard }),
 }));
 jest.mock('@/frontend/components/Composer/components/ComposerField', () => ({
   ComposerField: () => null,
@@ -40,7 +41,6 @@ jest.mock('@/frontend/components/Composer', () => ({
   ComposerSurface: ({ children }: any) => children,
   useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
   useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
-  useComposerPresentationState: () => ({ isEditing: mockEditing }),
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
   useComposerSubmit: () => mockSubmit,
 }));
@@ -94,14 +94,14 @@ describe('ChatInputSurface', () => {
     });
     expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(1);
     expect(hasRingInsideSecondary()).toBe(true);
-    expect(ring().props.testID).toBe('chat-context-usage-compact');
+    expect(ring().props.testID).toBe('chat-context-usage');
     act(() => ring().props.onPress());
     expect(ring().props.open).toBe(true);
     mockEditing = true;
     mockDraft = 'draft';
     act(() => renderer.update(render()));
     expect(hasRingInsideSecondary()).toBe(true);
-    expect(ring().props.testID).toBe('chat-context-usage-editing');
+    expect(ring().props.testID).toBe('chat-context-usage');
     expect(renderer.root.findAllByType('Ring' as never)).toHaveLength(1);
     expect(ring().props.open).toBe(true);
     expect(renderer.root.findByProps({ testID: 'chat-composer-stop' }).props.onPress).toBe(

@@ -192,17 +192,20 @@ test('remote draft persistence receives each edit while sendability updates only
   const ready = {
     sessionModelSelection: true,
     start: { availability: { state: 'enabled' } },
-  } as NonNullable<Props['draft']['state']>;
+  } as NonNullable<Props['draftState']>;
   act(() => {
     screen = create(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        hasSession={false}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
-        modelSelection={{ model: undefined, setModel: jest.fn() }}
-        draft={{ draft: undefined, state: ready, error: undefined }}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={ready}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />,
@@ -227,18 +230,21 @@ test('remote composer retains the full-height picker through closing while its n
     sessionModelSelection: true,
     inputPolicy: { attachments: false },
     start: { availability: { state: 'enabled' } },
-  } as NonNullable<Props['draft']['state']>;
+  } as NonNullable<Props['draftState']>;
   function DraftComposer() {
     const [model, setModel] = useState<typeof second>();
     return (
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        hasSession={false}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
-        modelSelection={{ model, setModel }}
-        draft={{ draft: undefined, state: model ? undefined : ready, error: undefined }}
+        selectedModel={model}
+        setModel={setModel}
+        draftState={model ? undefined : ready}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />
@@ -298,7 +304,7 @@ test('an older desktop asks for confirmation before resending with the default, 
 
 test('RemoteComposer stages attachments and sends for an Agent with configuration unavailable', async () => {
   type Props = ComponentProps<typeof RemoteComposer>;
-  type DraftState = NonNullable<Props['draft']['state']>;
+  type DraftState = NonNullable<Props['draftState']>;
   const text = 'Hello PC';
   mockText.set(text);
   const stage = jest.fn();
@@ -325,12 +331,18 @@ test('RemoteComposer stages attachments and sends for an Agent with configuratio
   const composer = (state: DraftState) => (
     <RemoteComposer
       agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
-      snapshot={{ executions: [] } as unknown as Props['snapshot']}
+      hasSession={false}
       draftId={'d' as Props['draftId']}
       draftKey="draft:d"
-      modelSelection={{ model: undefined, setModel: jest.fn() }}
-      draft={{ draft: undefined, state, error: undefined }}
+      selectedModel={undefined}
+      setModel={jest.fn()}
+      draftState={state}
+      draftError={false}
+      preparation={state?.attachmentPreparation}
+      undelivered={state?.undelivered}
+      upload={state?.upload}
       workspaces={{ items: [] } as unknown as Props['workspaces']}
+      workspaceProgress={undefined}
       supportsAttachments
       onSelectWorkspace={jest.fn()}
     />
@@ -388,7 +400,7 @@ test('RemoteComposer stages attachments and sends for an Agent with configuratio
 
 test('RemoteComposer stages locally ready draft attachments once attachmentPreparation becomes available', () => {
   type Props = ComponentProps<typeof RemoteComposer>;
-  type DraftState = NonNullable<Props['draft']['state']>;
+  type DraftState = NonNullable<Props['draftState']>;
   const text = 'Hello PC';
   mockText.set(text);
   const stage = jest.fn();
@@ -420,12 +432,18 @@ test('RemoteComposer stages locally ready draft attachments once attachmentPrepa
   const composer = (state: DraftState) => (
     <RemoteComposer
       agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
-      snapshot={{ executions: [] } as unknown as Props['snapshot']}
+      hasSession={false}
       draftId={'d' as Props['draftId']}
       draftKey="draft:d"
-      modelSelection={{ model: undefined, setModel: jest.fn() }}
-      draft={{ draft: undefined, state, error: undefined }}
+      selectedModel={undefined}
+      setModel={jest.fn()}
+      draftState={state}
+      draftError={false}
+      preparation={state?.attachmentPreparation}
+      undelivered={state?.undelivered}
+      upload={state?.upload}
       workspaces={{ items: [] } as unknown as Props['workspaces']}
+      workspaceProgress={undefined}
       supportsAttachments={Boolean(state.attachmentPreparation)}
       onSelectWorkspace={jest.fn()}
     />
@@ -531,22 +549,23 @@ test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent
 test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', () => {
   type Props = ComponentProps<typeof RemoteComposer>;
   mockText.set('Next question');
-  const enabledSend = { availability: { state: 'enabled' }, execute: jest.fn() };
-  const cancelAction = { availability: { state: 'enabled' }, execute: jest.fn() };
-  const snapshot = {
-    executions: [{ id: 'bg-exec', state: 'running', cancel: cancelAction }],
-    actions: { send: enabledSend },
-  } as unknown as Props['snapshot'];
+  const enabledSend: Props['send'] = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const cancelAction: Props['cancel'] = { availability: { state: 'enabled' }, execute: jest.fn() };
 
   act(() => {
     screen = create(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={snapshot}
+        hasSession
+        send={enabledSend}
+        cancel={cancelAction}
         draftKey="session:s1"
-        modelSelection={{ model: undefined, setModel: jest.fn() }}
-        draft={{ draft: undefined, state: undefined, error: undefined }}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={undefined}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />,
@@ -560,19 +579,24 @@ test('RemoteComposer allows sending while an execution is cancellable when deskt
   expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBe(surfaceProps.onStop);
 
   // When desktop has not granted an idle send target, stay strictly stop-only.
-  const busySnapshot = {
-    executions: [{ id: 'fg-exec', state: 'running', cancel: cancelAction }],
-    actions: { send: { availability: { state: 'disabled', reason: 'busy' }, execute: jest.fn() } },
-  } as unknown as Props['snapshot'];
+  const busySend: Props['send'] = {
+    availability: { state: 'disabled', reason: 'busy' },
+    execute: jest.fn(),
+  };
   act(() => {
     screen.update(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={busySnapshot}
+        hasSession
+        send={busySend}
+        cancel={cancelAction}
         draftKey="session:s1"
-        modelSelection={{ model: undefined, setModel: jest.fn() }}
-        draft={{ draft: undefined, state: undefined, error: undefined }}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={undefined}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />,

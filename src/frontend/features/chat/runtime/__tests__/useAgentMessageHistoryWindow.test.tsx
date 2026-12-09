@@ -231,7 +231,10 @@ describe('useAgentMessageHistoryWindow', () => {
 
     mockGet.mockImplementation(async (_url, options) => {
       const limit = options?.query?.limit ?? 12;
-      const newestFirst = history.slice(0, settledCount).toReversed();
+      const newestFirst = history
+        .slice(0, settledCount)
+        .toReversed()
+        .map((row) => ({ ...row, parts: [...row.parts] }));
       const pageItems = newestFirst.slice(0, limit);
       const hasMore = newestFirst.length > limit;
       return hasMore
@@ -270,6 +273,7 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.hasUnfetchedOlderMessages).toBe(true);
 
+    const previousMessages = window.messages;
     // New turn (indices 28..29) settles on live edge; all 12 loaded head items (16..27) must remain.
     settledCount = 30;
     await act(async () => {
@@ -288,6 +292,9 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.messages).toHaveLength(14);
     expect(window.messages[0]?.id).toBe('m-16');
+    for (const [index, row] of previousMessages.entries()) {
+      expect(window.messages[index]).toBe(row);
+    }
     expect(window.messages.at(-1)?.id).toBe('m-29');
     expect(window.hasUnfetchedOlderMessages).toBe(true);
   });

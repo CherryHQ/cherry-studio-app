@@ -17,7 +17,7 @@ import type {
 } from '../../utils/composerAttachments';
 import { ComposerAttachments } from '../ComposerAttachments';
 import { ComposerSessionProvider } from '../ComposerSessionProvider';
-import { ComposerSurface } from '../ComposerSurface';
+import { ComposerSurface, useComposerSubmit } from '../ComposerSurface';
 import { ComposerTestProvider } from './_composerTestProvider';
 
 type MockComposerProps = {
@@ -283,6 +283,32 @@ describe('ComposerSurface', () => {
 
     expect(onSend).toHaveBeenNthCalledWith(1, { attachments: [], text: 'first' });
     expect(onSend).toHaveBeenNthCalledWith(2, { attachments: [], text: 'second' });
+  });
+
+  it('keeps a pending interaction draft editable and blocks both Send and return-key submission', async () => {
+    const onSend = jest.fn();
+    const onStop = jest.fn();
+    let returnSubmit: ReturnType<typeof useComposerSubmit> | undefined;
+    function ReturnSubmitProbe() {
+      const submit = useComposerSubmit();
+      useEffect(() => {
+        returnSubmit = submit;
+      }, [submit]);
+      return null;
+    }
+    render(
+      <ComposerSurface allowFollowUp canSend={false} onSend={onSend} onStop={onStop} streaming>
+        <ReturnSubmitProbe />
+      </ComposerSurface>,
+      'A draft',
+    );
+    act(() => mockComposerProps!.onChangeText('Updated draft'));
+    expect(mockComposerProps?.canSend).toBe(false);
+    await act(async () => returnSubmit!('Updated draft'));
+    expect(onSend).not.toHaveBeenCalled();
+    expect(mockComposerProps?.value).toBe('Updated draft');
+    act(() => mockComposerProps!.onStop());
+    expect(onStop).toHaveBeenCalledTimes(1);
   });
 
   it('restores a rejected send and its feedback only in the originating conversation', async () => {

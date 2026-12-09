@@ -8,7 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
-import { useOptionalComposerPresentationState } from '@/frontend/components/Composer';
+import { useOptionalComposerPresentationSignals } from '@/frontend/components/Composer';
 import {
   MessageList,
   type MessageListHandle,
@@ -63,7 +63,7 @@ export function ChatTranscript({
   ...list
 }: ChatTranscriptProps) {
   const composer = useComposerExpansion();
-  const composerPresentation = useOptionalComposerPresentationState();
+  const composerPresentation = useOptionalComposerPresentationSignals();
   const listRef = useRef<MessageListHandle>(null);
   const scrollToMessage = useCallback(
     (messageId: string) => listRef.current?.scrollToMessage(messageId) ?? Promise.resolve(false),

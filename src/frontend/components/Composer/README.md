@@ -85,7 +85,8 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   input context. Field changes go through `editDraft`; `subscribeDraftEdits` announces user edits
   and accepted sends synchronously so operations such as dictation release ownership before the
   text changes. `setDraft` remains for owned updates such as live dictation and send recovery.
-- `useComposerPresentationState` exposes the native keyboard target for the registered field.
+- `useComposerPresentationState` exposes whether the composer is editing. Internal dock and editor
+  motion reads the registered field's native keyboard signals through `useComposerPresentationSignals`.
   `keyboardVisible` drives the chat frame on the UI thread and `isEditing` mirrors it for controls
   and accessibility. `keyboardTracking` lasts through the closing animation.
 - `useComposerPresentationActions` registers the field and its blur handle. The send button and

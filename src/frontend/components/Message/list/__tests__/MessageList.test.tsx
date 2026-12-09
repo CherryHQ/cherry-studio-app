@@ -1,6 +1,6 @@
 import type { LegendListRef } from '@legendapp/list/react-native';
 import { createRef, type ReactNode, type Ref } from 'react';
-import { Platform, Pressable, type LayoutChangeEvent } from 'react-native';
+import { Platform, Pressable, Text, type LayoutChangeEvent } from 'react-native';
 import {
   KeyboardController,
   useGenericKeyboardHandler,
@@ -14,6 +14,7 @@ import { cacheService } from '@/frontend/data/CacheService';
 import { MessageList } from '../../MessageList';
 import type { MessageListHandle, MessageListItem, MessageListProps } from '../../types';
 import { useMessageListDisclosureToggle } from '../MessageListDisclosureContext';
+import { useMessageListLiveTailVisible } from '../MessageListLiveTailContext';
 
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
@@ -31,6 +32,7 @@ type MockLegendListProps = {
   freeze?: unknown;
   getItemType?: (item: MessageListItem) => string;
   initialScrollAtEnd?: boolean;
+  itemsAreEqual?: (previous: MessageListItem, next: MessageListItem) => boolean;
   keyboardDismissMode?: string;
   style?: unknown;
   keyboardShouldPersistTaps?: string;
@@ -199,10 +201,13 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
   },
 }));
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
-    runOnJS: (fn: unknown) => fn,
     useAnimatedReaction: (
       prepare: MockAnimatedReaction['prepare'],
       react: MockAnimatedReaction['react'],
@@ -271,6 +276,10 @@ function layoutEvent(height: number, width = 390): LayoutChangeEvent {
   return {
     nativeEvent: { layout: { height, width, x: 0, y: 0 } },
   } as LayoutChangeEvent;
+}
+
+function LiveTailProbe() {
+  return <Text testID="live-tail-probe">{String(useMessageListLiveTailVisible(true))}</Text>;
 }
 
 describe('MessageList scroll-controller ownership', () => {
@@ -347,6 +356,32 @@ describe('MessageList scroll-controller ownership', () => {
     dateNowSpy = undefined;
     cancelAnimationFrameSpy.mockRestore();
     requestAnimationFrameSpy.mockRestore();
+  });
+
+  test('keeps equivalent rows while accepting citation and display updates at the same id', () => {
+    const row: MessageListItem = {
+      ...createMessage('assistant-1', 'assistant'),
+      revision: 'same-revision',
+      data: { parts: [{ type: 'text', text: 'Answer' }] },
+    };
+    act(() => {
+      renderer = create(<MessageList {...listProps([row])} />);
+    });
+    const compare = mockLatestListProps?.itemsAreEqual;
+    if (!compare) throw new Error('MessageList did not supply its row equality function');
+    expect(compare(row, { ...row, data: { parts: [{ type: 'text', text: 'Answer' }] } })).toBe(
+      true,
+    );
+    expect(compare(row, { ...row, status: 'paused' })).toBe(false);
+    expect(
+      compare(row, {
+        ...row,
+        data: { ...row.data, citationSources: [{ id: '1', title: 'Late source' }] },
+      }),
+    ).toBe(false);
+    expect(compare(row, { ...row, data: { parts: [{ type: 'text', text: 'Edited' }] } })).toBe(
+      false,
+    );
   });
 
   test('uses one runtime without competing initial, anchor, or maintain-end writers', async () => {
@@ -681,13 +716,14 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListMounts).toBe(1);
   });
 
-  test('restores a switched data set without waiting for a second list onLoad', async () => {
+  test('waits for the switched list instance to load before restoring its anchor', async () => {
     const firstMessages = [createMessage('user-1', 'user')];
     act(() => {
       renderer = create(<MessageList {...listProps(firstMessages)} />);
     });
     await loadList();
     expect(mockListMounts).toBe(1);
+    const loadPreviousList = mockLatestListProps?.onLoad;
     mockListScrollToEnd.mockClear();
     mockListScrollToIndex.mockClear();
 
@@ -700,6 +736,11 @@ describe('MessageList scroll-controller ownership', () => {
       renderer?.update(<MessageList {...listProps(nextMessages, { dataKey: 'session-2' })} />);
     });
 
+    act(() => loadPreviousList?.());
+    expect(mockListScrollToIndex).not.toHaveBeenCalled();
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
+    await loadList();
+
     expect(mockListScrollToIndex).toHaveBeenCalledWith({
       animated: false,
       index: 1,
@@ -708,6 +749,50 @@ describe('MessageList scroll-controller ownership', () => {
     });
     expect(mockLatestListProps?.dataKey).toBe('session-2');
     expect(mockListMounts).toBe(2);
+  });
+
+  test('reveals a settled empty window without onLoad or an explicit target success', async () => {
+    const onReady = jest.fn();
+    const onTargetRestored = jest.fn();
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+
+    act(() => {
+      renderer?.update(
+        <MessageList
+          {...listProps([], {
+            dataKey: 'empty-window',
+            initialLayoutReady: false,
+            initialScrollTarget: { messageId: 'missing' },
+            onReady,
+            onTargetRestored,
+          })}
+        />,
+      );
+    });
+    act(flushAnimationFrames);
+    expect(onReady).not.toHaveBeenCalled();
+
+    act(() => {
+      renderer?.update(
+        <MessageList
+          {...listProps([], {
+            dataKey: 'empty-window',
+            initialScrollTarget: { messageId: 'missing' },
+            onReady,
+            onTargetRestored,
+          })}
+        />,
+      );
+    });
+    act(flushAnimationFrames);
+    expect(onReady).toHaveBeenCalledTimes(1);
+    expect(onTargetRestored).not.toHaveBeenCalled();
+    expect(mockListScrollToIndex).not.toHaveBeenCalled();
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
   });
 
   test.each([false, true])(
@@ -742,6 +827,8 @@ describe('MessageList scroll-controller ownership', () => {
       });
 
       expect(mockListMounts).toBe(2);
+      expect(mockListScrollToIndex).not.toHaveBeenCalled();
+      await loadList();
       expect(mockListScrollToIndex).toHaveBeenCalledWith({
         animated: false,
         index: 0,
@@ -1134,6 +1221,28 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToEnd).not.toHaveBeenCalled();
   });
 
+  test('keeps reading through a flick released at the bottom while streaming grows', async () => {
+    act(() => {
+      renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+
+    act(() => mockLatestListProps?.onScrollBeginDrag?.());
+    act(() => mockLatestListProps?.onScrollEndDrag?.());
+    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+    act(() => mockLatestListProps?.onMomentumScrollBegin?.());
+    mockListState.contentLength = 1_200;
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_200));
+    act(flushAnimationFrames);
+    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
+
+    mockListState.scroll = 300;
+    act(() => mockLatestListProps?.onMomentumScrollEnd?.());
+    expect(mockLatestListProps?.keyboardLiftBehavior).toBe('never');
+  });
+
   test('resumes following only at the visible bottom including the keyboard inset', async () => {
     act(() => {
       renderer = create(<MessageList {...listProps([createMessage('user-1', 'user')])} />);
@@ -1159,6 +1268,8 @@ describe('MessageList scroll-controller ownership', () => {
       flushAnimationFrames();
     });
     expect(mockLatestListProps?.keyboardLiftBehavior).toBe('persistent');
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_250));
+    act(flushAnimationFrames);
     expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
   });
 
@@ -1323,6 +1434,54 @@ describe('MessageList scroll-controller ownership', () => {
       flushAnimatedReactions();
     });
     expect(mockScrollButtonProps?.isAtBottom).toBe(false);
+  });
+
+  test('publishes live-tail visibility to the streaming leaf across keyboard and list changes', async () => {
+    const messages = [createMessage('assistant-1', 'assistant')];
+    const renderMessage = () => <LiveTailProbe />;
+    const isVisible = () =>
+      renderer?.root.findByProps({ testID: 'live-tail-probe' }).props.children;
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages, { renderMessage })} />);
+    });
+    await loadList();
+    act(() => {
+      mockLatestListProps?.onLayout?.(layoutEvent(400));
+      mockLatestListProps?.onContentSizeChange?.(390, 1_200);
+      mockLatestListProps?.sharedValues?.scrollOffset.set(800);
+      mockLatestListProps?.onScrollBeginDrag?.();
+      flushAnimatedReactions();
+    });
+    expect(isVisible()).toBe('true');
+    const listPropsBeforeScroll = mockLatestListProps;
+
+    act(() => {
+      mockKeyboardHandlers.onStart?.({} as never);
+      mockLatestListProps?.sharedValues?.scrollOffset.set(0);
+      flushAnimatedReactions();
+    });
+    expect(isVisible()).toBe('true');
+
+    act(() => {
+      mockKeyboardHandlers.onEnd?.({} as never);
+      flushAnimatedReactions();
+    });
+    expect(isVisible()).toBe('false');
+    expect(mockLatestListProps).toBe(listPropsBeforeScroll);
+
+    act(() => {
+      renderer?.update(
+        <MessageList {...listProps(messages, { dataKey: 'new-window', renderMessage })} />,
+      );
+    });
+    expect(isVisible()).toBe('true');
+    act(() => {
+      mockLatestListProps?.onContentSizeChange?.(390, 1_200);
+      flushAnimatedReactions();
+    });
+    expect(isVisible()).toBe('false');
+    await loadList();
+    expect(isVisible()).toBe('true');
   });
 
   test('counts the floating composer inset when determining the visible bottom', async () => {

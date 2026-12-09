@@ -63,7 +63,7 @@ export const EffortSlider = memo(function EffortSlider({
     options.findIndex((option) => option.value === value),
   );
 
-  const handleStopChange = useCommittedCallback((index: number) => {
+  const previewStop = useCommittedCallback((index: number) => {
     const option = options[index];
     if (option) {
       haptics.selection();
@@ -82,7 +82,7 @@ export const EffortSlider = memo(function EffortSlider({
     disabled: disabled || stopCount < 2,
     reducedMotion,
     thumbCenterInset,
-    onStopChange: handleStopChange,
+    onStopChange: previewStop,
     onCommit: handleCommit,
     onCancel: handleCancel,
   });

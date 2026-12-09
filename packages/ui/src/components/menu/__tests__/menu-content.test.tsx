@@ -20,6 +20,10 @@ jest.mock('../use-menu-motion', () => ({
   useMenuMotion: () => ({ isVisible: true, progress: { value: mockProgress } }),
 }));
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -30,7 +34,6 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => 'bezier' },
     interpolate: (value: number, _input: number[], output: number[]) =>
       output[0] + (output[1] - output[0]) * value,
-    runOnJS: (fn: unknown) => fn,
     useAnimatedStyle: (factory: () => object) => factory(),
     useReducedMotion: () => false,
     useSharedValue: (initial: number) => {
