@@ -10,7 +10,12 @@ export type BackupErrorCode =
   | 'disk-space'
   | 'missing-files'
   | 'storage'
-  | 'restart-required';
+  | 'restart-required'
+  | 'cloud-config'
+  | 'cloud-auth'
+  | 'cloud-not-found'
+  | 'cloud-payload-too-large'
+  | 'cloud-network';
 
 export class BackupError extends Error {
   constructor(
@@ -54,6 +59,8 @@ export interface BackupState {
     | 'idle'
     | 'capturing'
     | 'packing'
+    | 'uploading'
+    | 'downloading'
     | 'exported'
     | 'validating'
     | 'ready'
@@ -67,6 +74,64 @@ export interface BackupState {
   preview?: BackupPreview;
 }
 
+export type CloudBackupProvider = 'webdav' | 's3';
+
+export const DEFAULT_WEBDAV_BACKUP_PATH = '/cherry-mobile';
+export const DEFAULT_S3_BACKUP_ROOT = 'cherry-mobile';
+
+export interface WebDavBackupConfig {
+  url: string;
+  username: string;
+  password: string;
+  path: string;
+}
+
+export interface S3BackupConfig {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  secretAccessKey: string;
+  root: string;
+}
+
+export type SaveWebDavBackupConfigInput = Omit<WebDavBackupConfig, 'password'> & {
+  password?: string;
+};
+
+export type SaveS3BackupConfigInput = Omit<S3BackupConfig, 'secretAccessKey'> & {
+  secretAccessKey?: string;
+};
+
+export interface WebDavBackupConfigSummary {
+  url: string;
+  username: string;
+  hasPassword: boolean;
+  path: string;
+  lastBackupAt: string | null;
+}
+
+export interface S3BackupConfigSummary {
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  hasSecretAccessKey: boolean;
+  root: string;
+  lastBackupAt: string | null;
+}
+
+export interface CloudBackupSettingsSnapshot {
+  webdav: WebDavBackupConfigSummary | null;
+  s3: S3BackupConfigSummary | null;
+}
+
+export interface CloudBackupEntry {
+  name: string;
+  size: number | null;
+  modifiedAt: string | null;
+}
+
 export interface BackupModule {
   isAvailable(): boolean;
   getState(): BackupState;
@@ -77,4 +142,26 @@ export interface BackupModule {
   applyRestore(candidateId: string): Promise<void>;
   /** Aborts running work, or dismisses a finished export or restore preview. */
   cancel(): void;
+  getCloudSettings(): Promise<CloudBackupSettingsSnapshot>;
+  saveWebDavConfig(input: SaveWebDavBackupConfigInput): Promise<WebDavBackupConfigSummary>;
+  clearWebDavConfig(): Promise<void>;
+  testWebDavConnection(input: SaveWebDavBackupConfigInput, signal?: AbortSignal): Promise<void>;
+  saveS3Config(input: SaveS3BackupConfigInput): Promise<S3BackupConfigSummary>;
+  clearS3Config(): Promise<void>;
+  testS3Connection(input: SaveS3BackupConfigInput, signal?: AbortSignal): Promise<void>;
+  listCloudBackups(
+    provider: CloudBackupProvider,
+    signal?: AbortSignal,
+  ): Promise<CloudBackupEntry[]>;
+  deleteCloudBackup(
+    provider: CloudBackupProvider,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<void>;
+  uploadBackupToCloud(provider: CloudBackupProvider): Promise<{ filename: string; bytes: number }>;
+  prepareRestoreFromCloud(
+    provider: CloudBackupProvider,
+    name: string,
+    expectedBytes?: number | null,
+  ): Promise<void>;
 }

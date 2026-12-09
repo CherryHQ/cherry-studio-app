@@ -21,6 +21,8 @@ export class FileDownloadError extends Error {
 type FileDownloadOptions = {
   url: string;
   destination: string;
+  headers?: Record<string, string>;
+  allowHttp?: boolean;
   /** Known model assets also require an exact byte count. */
   bytes?: number;
   maxBytes: number;
@@ -50,8 +52,11 @@ export async function downloadFile(options: FileDownloadOptions): Promise<string
   } catch {
     throw new FileDownloadError('invalid-request');
   }
+  const allowedProtocol = options.allowHttp
+    ? url.protocol === 'https:' || url.protocol === 'http:'
+    : url.protocol === 'https:';
   if (
-    url.protocol !== 'https:' ||
+    !allowedProtocol ||
     url.username ||
     url.password ||
     !destination.startsWith('file:///') ||
@@ -105,22 +110,27 @@ export async function downloadFile(options: FileDownloadOptions): Promise<string
     signal.throwIfAborted();
     let lastPercent = -1;
     let lastPublish = 0;
-    task = FileSystem.createDownloadResumable(options.url, partial, {}, (progress) => {
-      if (signal.aborted) return;
-      const receivedBytes = progress.totalBytesWritten;
-      const reportedTotal = progress.totalBytesExpectedToWrite;
-      const totalBytes = bytes ?? (reportedTotal > 0 ? reportedTotal : null);
-      if (receivedBytes > (bytes ?? maxBytes) || reportedTotal > maxBytes) {
-        controller.abort(new FileDownloadError('download'));
-        return;
-      }
-      const percent = totalBytes ? Math.floor((receivedBytes / totalBytes) * 100) : -1;
-      if (percent !== lastPercent || Date.now() - lastPublish >= 500) {
-        lastPercent = percent;
-        lastPublish = Date.now();
-        onProgress?.({ status: 'downloading', receivedBytes, totalBytes });
-      }
-    });
+    task = FileSystem.createDownloadResumable(
+      options.url,
+      partial,
+      options.headers ? { headers: options.headers } : {},
+      (progress) => {
+        if (signal.aborted) return;
+        const receivedBytes = progress.totalBytesWritten;
+        const reportedTotal = progress.totalBytesExpectedToWrite;
+        const totalBytes = bytes ?? (reportedTotal > 0 ? reportedTotal : null);
+        if (receivedBytes > (bytes ?? maxBytes) || reportedTotal > maxBytes) {
+          controller.abort(new FileDownloadError('download'));
+          return;
+        }
+        const percent = totalBytes ? Math.floor((receivedBytes / totalBytes) * 100) : -1;
+        if (percent !== lastPercent || Date.now() - lastPublish >= 500) {
+          lastPercent = percent;
+          lastPublish = Date.now();
+          onProgress?.({ status: 'downloading', receivedBytes, totalBytes });
+        }
+      },
+    );
     const response = await task.downloadAsync();
     signal.throwIfAborted();
     if (!response || response.status < 200 || response.status >= 300)

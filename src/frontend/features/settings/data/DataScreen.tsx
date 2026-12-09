@@ -16,6 +16,7 @@ import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
+import { CLOUD_BACKUP_SETTINGS_KEY } from './cloud';
 
 const WORKING_STORAGE_SIZE_KEY = ['agent-working-storage-size'] as const;
 
@@ -28,6 +29,17 @@ export function DataScreen() {
   const [clearing, setClearing] = useState(false);
   const busy = state.phase !== 'idle' || clearing;
   const available = backup.isAvailable();
+  const { data: cloudSettings } = useQuery({
+    queryKey: CLOUD_BACKUP_SETTINGS_KEY,
+    queryFn: () => backup.getCloudSettings(),
+    enabled: available,
+    networkMode: 'always',
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
 
   const create = () => {
     void backup.createBackup().catch(report);
@@ -77,6 +89,32 @@ export function DataScreen() {
           onPress={() => void select()}
           showChevron={false}
           disabled={!available || busy}
+        />
+      </Section>
+      <Section title={t('backup.cloud.title')} footer={t('backup.cloud.footer')}>
+        <Section.Item
+          label={t('backup.cloud.webdav.title')}
+          onPress={() => router.push('/settings/data/webdav')}
+          disabled={!available || busy}
+          testID="settings-data-cloud-webdav"
+          trailing={
+            <Text className="text-muted-foreground">
+              {cloudSettings?.webdav
+                ? t('backup.cloud.configured')
+                : t('backup.cloud.notConfigured')}
+            </Text>
+          }
+        />
+        <Section.Item
+          label={t('backup.cloud.s3.title')}
+          onPress={() => router.push('/settings/data/s3')}
+          disabled={!available || busy}
+          testID="settings-data-cloud-s3"
+          trailing={
+            <Text className="text-muted-foreground">
+              {cloudSettings?.s3 ? t('backup.cloud.configured') : t('backup.cloud.notConfigured')}
+            </Text>
+          }
         />
       </Section>
       <Section title={t('settings.data.import')}>

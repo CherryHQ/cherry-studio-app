@@ -15,6 +15,8 @@ import { useBackupErrorReporter } from './useBackupErrorReporter';
 const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], string>> = {
   capturing: 'backup.progress.export',
   packing: 'backup.progress.export',
+  uploading: 'backup.progress.upload',
+  downloading: 'backup.progress.download',
   validating: 'backup.progress.import',
   staging: 'backup.progress.restore',
 };

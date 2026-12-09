@@ -31,7 +31,14 @@ import {
   BackupError,
   type BackupModule,
   type BackupState,
+  type CloudBackupEntry,
+  type CloudBackupProvider,
+  type CloudBackupSettingsSnapshot,
   type RestoreOutcome,
+  type S3BackupConfigSummary,
+  type SaveS3BackupConfigInput,
+  type SaveWebDavBackupConfigInput,
+  type WebDavBackupConfigSummary,
 } from '@/shared/contracts/backup';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
@@ -48,6 +55,25 @@ import {
   restoredFile,
   validateResourceReferences,
 } from './backupResources';
+import {
+  deleteS3Config,
+  deleteWebDavConfig,
+  isMobileBackupArchiveName,
+  normalizeS3Input,
+  normalizeWebDavInput,
+  readCloudSettingsSnapshot,
+  readS3Config,
+  readWebDavConfig,
+  toS3Summary,
+  toWebDavSummary,
+  touchCloudLastBackupAt,
+  writeS3Config,
+  writeWebDavConfig,
+} from './cloud/cloudBackupStorage';
+import {
+  createRemoteBackupTransport,
+  type RemoteBackupTransport,
+} from './cloud/RemoteBackupTransport';
 
 // Keep native size snapshots cooperative by yielding every 64 entries.
 const INVENTORY_YIELD_ENTRIES = 64;
@@ -129,91 +155,7 @@ export class BackupRuntime extends BaseService implements BackupModule {
       const work = this.workDirectory('export');
       let completed = false;
       try {
-        const version = await bundledBackupVersion();
-        requireDiskSpace(new File(databaseDirectory(), 'cherry.db').size * 2);
-        const release = this.freeze();
-        let resources: Awaited<ReturnType<typeof captureResources>>;
-        try {
-          await this.quiesceAgent();
-          const database = archiveFile(work, 'database/cherry.db');
-          await captureDatabase(this.dbService.getSqlite(), database);
-          requireDiskSpace(database.size);
-          await normalizeBackupDatabase(database, version, 'export');
-          await withBackupDatabase(database, prepareEnterpriseBackup);
-          resources = await captureResources(storageDirectory(), work, signal);
-        } finally {
-          release();
-        }
-        signal.throwIfAborted();
-        let payloadBytes = 0;
-        const payloads: { path: string; file: File; size: number }[] = [];
-        for (const path of resources.paths) {
-          signal.throwIfAborted();
-          const file = archiveFile(work, path);
-          const size = file.size;
-          if (!Number.isSafeInteger(size) || size < 0) throw new BackupError('invalid');
-          payloadBytes += size;
-          if (!Number.isSafeInteger(payloadBytes)) throw new BackupError('invalid');
-          if (payloadBytes > BACKUP_LIMITS.expandedBytes) throw new BackupError('too-large');
-          payloads.push({ path, file, size });
-          if (payloads.length % INVENTORY_YIELD_ENTRIES === 0) {
-            signal.throwIfAborted();
-            await new Promise<void>((resolve) => setTimeout(resolve, 0));
-            signal.throwIfAborted();
-          }
-        }
-        if (payloads.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
-        const totalBytes = 2 * payloadBytes;
-        let lastPercentage = -1;
-        const publishPacking = (completed: number) => {
-          signal.throwIfAborted();
-          const percentage = totalBytes > 0 ? Math.floor((completed / totalBytes) * 100) : 0;
-          if (percentage === lastPercentage) return;
-          lastPercentage = percentage;
-          this.publish({ phase: 'packing', completed, total: totalBytes });
-        };
-        publishPacking(0);
-        const entries: BackupManifest['entries'] = [];
-        let hashedBytes = 0;
-        for (const { path, file, size } of payloads) {
-          signal.throwIfAborted();
-          const sha256 = await hashLocalFile(file.uri, signal);
-          signal.throwIfAborted();
-          entries.push({ path, size, sha256 });
-          hashedBytes += size;
-          publishPacking(hashedBytes);
-        }
-        if (Platform.OS !== 'ios' && Platform.OS !== 'android')
-          throw new BackupError('unavailable');
-        const manifest = validateManifest({
-          product: 'cherry-mobile',
-          formatVersion: BACKUP_FORMAT_VERSION,
-          id: randomUUID(),
-          createdAt: new Date().toISOString(),
-          appVersion: Application.nativeApplicationVersion ?? 'unknown',
-          platform: Platform.OS,
-          ...version,
-          entries,
-          counts: resources.counts,
-        });
-        const json = JSON.stringify(manifest);
-        const manifestBytes = new TextEncoder().encode(json).length;
-        if (
-          manifestBytes > BACKUP_LIMITS.manifestBytes ||
-          manifestBytes + payloadBytes > BACKUP_LIMITS.expandedBytes
-        )
-          throw new BackupError('too-large');
-        const manifestFile = archiveFile(work, 'manifest.json');
-        manifestFile.create();
-        manifestFile.writeSync(json);
-        requireDiskSpace(payloadBytes);
-        const filename = `cherry-mobile-${manifest.createdAt.replace(/[:.]/g, '-')}-${manifest.id.slice(0, 8)}.zip`;
-        const output = new File(work, filename);
-        await packBackup(work, manifest, output, signal, (done, total) => {
-          if (total !== payloadBytes) throw new BackupError('invalid');
-          publishPacking(payloadBytes + done);
-        });
-        signal.throwIfAborted();
+        const { output, filename, manifest } = await this.buildBackupArchive(work, signal);
         this.exported = work;
         completed = true;
         this.publish({
@@ -238,46 +180,298 @@ export class BackupRuntime extends BaseService implements BackupModule {
   prepareRestore = (uri: string): Promise<void> =>
     this.run('validating', async (signal) => {
       this.discardCandidate();
-      const work = this.workDirectory('import');
-      let completed = false;
+      await this.validateRestoreArchive(new File(uri), signal);
+    });
+
+  getCloudSettings = (): Promise<CloudBackupSettingsSnapshot> => readCloudSettingsSnapshot();
+
+  saveWebDavConfig = async (
+    input: SaveWebDavBackupConfigInput,
+  ): Promise<WebDavBackupConfigSummary> => {
+    const existing = await readWebDavConfig();
+    const normalized = normalizeWebDavInput(input, existing);
+    await writeWebDavConfig(normalized);
+    return toWebDavSummary(normalized);
+  };
+
+  clearWebDavConfig = (): Promise<void> => deleteWebDavConfig();
+
+  testWebDavConnection = async (
+    input: SaveWebDavBackupConfigInput,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const existing = await readWebDavConfig();
+    const normalized = normalizeWebDavInput(input, existing);
+    await createRemoteBackupTransport({ provider: 'webdav', config: normalized }).testConnection(
+      signal,
+    );
+  };
+
+  saveS3Config = async (input: SaveS3BackupConfigInput): Promise<S3BackupConfigSummary> => {
+    const existing = await readS3Config();
+    const normalized = normalizeS3Input(input, existing);
+    await writeS3Config(normalized);
+    return toS3Summary(normalized);
+  };
+
+  clearS3Config = (): Promise<void> => deleteS3Config();
+
+  testS3Connection = async (
+    input: SaveS3BackupConfigInput,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    const existing = await readS3Config();
+    const normalized = normalizeS3Input(input, existing);
+    await createRemoteBackupTransport({ provider: 's3', config: normalized }).testConnection(
+      signal,
+    );
+  };
+
+  listCloudBackups = async (
+    provider: CloudBackupProvider,
+    signal?: AbortSignal,
+  ): Promise<CloudBackupEntry[]> => {
+    const transport = await this.requireCloudTransport(provider);
+    return transport.listBackups(signal);
+  };
+
+  deleteCloudBackup = async (
+    provider: CloudBackupProvider,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<void> => {
+    if (!isMobileBackupArchiveName(name)) throw new BackupError('invalid');
+    const transport = await this.requireCloudTransport(provider);
+    await transport.deleteBackup(name, signal);
+  };
+
+  uploadBackupToCloud = (
+    provider: CloudBackupProvider,
+  ): Promise<{ filename: string; bytes: number }> =>
+    this.run('capturing', async (signal) => {
+      this.discardCandidate();
+      this.discardExport();
+      const transport = await this.requireCloudTransport(provider);
+      const work = this.workDirectory('cloud-export');
       try {
-        // Read the selected archive in place: every extracted byte is verified against the
-        // manifest, so a private copy would only double the disk and time cost.
-        const source = new File(uri);
-        if (!source.exists) throw new BackupError('invalid');
-        if (source.size > BACKUP_LIMITS.archiveBytes) throw new BackupError('too-large');
-        const extracted = new Directory(work, 'extracted');
-        extracted.create();
-        const manifest = await unpackBackup(source, extracted, signal, (done, total) =>
-          this.publish({ phase: 'validating', completed: done, total }),
+        const { output, filename } = await this.buildBackupArchive(work, signal);
+        signal.throwIfAborted();
+        const archiveBytes = output.size;
+        let lastPercentage = -1;
+        const publishUploading = (completed: number, total: number) => {
+          signal.throwIfAborted();
+          const effectiveTotal = total > 0 ? total : archiveBytes;
+          const clampedCompleted = Math.min(Math.max(0, completed), effectiveTotal);
+          const percentage =
+            effectiveTotal > 0
+              ? Math.min(100, Math.max(0, Math.floor((clampedCompleted / effectiveTotal) * 100)))
+              : 0;
+          if (percentage === lastPercentage) return;
+          lastPercentage = percentage;
+          this.publish({ phase: 'uploading', completed: clampedCompleted, total: effectiveTotal });
+        };
+        publishUploading(0, archiveBytes);
+        await transport.uploadBackup(filename, output, signal, (sent, total) =>
+          publishUploading(sent, total),
         );
         signal.throwIfAborted();
-        const database = archiveFile(extracted, 'database/cherry.db');
-        requireDiskSpace(database.size);
-        await normalizeBackupDatabase(database, manifest);
-        await withBackupDatabase(database, assertBackupBelongsToActiveProfile);
-        await validateResourceReferences(extracted, manifest);
-        signal.throwIfAborted();
-        this.candidate = { directory: work, manifest };
-        completed = true;
-        this.publish({
-          phase: 'ready',
-          completed: 0,
-          total: 0,
-          preview: {
-            id: manifest.id,
-            createdAt: manifest.createdAt,
-            appVersion: manifest.appVersion,
-            platform: manifest.platform,
-            ...manifest.counts,
-            // The archive size, matching the export summary and what the Files app shows.
-            bytes: source.size,
-          },
-        });
+        await touchCloudLastBackupAt(provider, new Date().toISOString()).catch(() => {});
+        this.publish({ phase: 'idle', completed: 0, total: 0 });
+        return { filename, bytes: archiveBytes };
       } finally {
-        if (!completed && work.exists) work.delete();
+        if (work.exists) work.delete();
       }
     });
+
+  prepareRestoreFromCloud = (
+    provider: CloudBackupProvider,
+    name: string,
+    expectedBytes?: number | null,
+  ): Promise<void> => {
+    if (!isMobileBackupArchiveName(name)) {
+      return Promise.reject(new BackupError('invalid'));
+    }
+    return this.run('downloading', async (signal) => {
+      this.discardCandidate();
+      const transport = await this.requireCloudTransport(provider);
+      if (typeof expectedBytes === 'number' && expectedBytes > 0) {
+        if (expectedBytes > BACKUP_LIMITS.archiveBytes) throw new BackupError('too-large');
+        requireDiskSpace(expectedBytes);
+      }
+      const downloadWork = this.workDirectory('cloud-download');
+      try {
+        const destination = new File(downloadWork, name);
+        let lastPercentage = -1;
+        await transport.downloadBackup(name, destination, signal, (received, total) => {
+          signal.throwIfAborted();
+          const effectiveTotal = total > 0 ? total : (expectedBytes ?? 0);
+          if (effectiveTotal <= 0) return;
+          const clampedReceived = Math.min(Math.max(0, received), effectiveTotal);
+          const percentage = Math.min(
+            100,
+            Math.max(0, Math.floor((clampedReceived / effectiveTotal) * 100)),
+          );
+          if (percentage === lastPercentage) return;
+          lastPercentage = percentage;
+          this.publish({
+            phase: 'downloading',
+            completed: clampedReceived,
+            total: effectiveTotal,
+          });
+        });
+        signal.throwIfAborted();
+        this.publish({ phase: 'validating', completed: 0, total: 0 });
+        await this.validateRestoreArchive(destination, signal);
+      } finally {
+        if (downloadWork.exists) downloadWork.delete();
+      }
+    });
+  };
+
+  private async requireCloudTransport(
+    provider: CloudBackupProvider,
+  ): Promise<RemoteBackupTransport> {
+    if (provider === 'webdav') {
+      const config = await readWebDavConfig();
+      if (!config) throw new BackupError('cloud-config');
+      return createRemoteBackupTransport({ provider: 'webdav', config });
+    }
+    const config = await readS3Config();
+    if (!config) throw new BackupError('cloud-config');
+    return createRemoteBackupTransport({ provider: 's3', config });
+  }
+
+  private async buildBackupArchive(
+    work: Directory,
+    signal: AbortSignal,
+  ): Promise<{ output: File; filename: string; manifest: BackupManifest }> {
+    const version = await bundledBackupVersion();
+    requireDiskSpace(new File(databaseDirectory(), 'cherry.db').size * 2);
+    const release = this.freeze();
+    let resources: Awaited<ReturnType<typeof captureResources>>;
+    try {
+      await this.quiesceAgent();
+      const database = archiveFile(work, 'database/cherry.db');
+      await captureDatabase(this.dbService.getSqlite(), database);
+      requireDiskSpace(database.size);
+      await normalizeBackupDatabase(database, version, 'export');
+      await withBackupDatabase(database, prepareEnterpriseBackup);
+      resources = await captureResources(storageDirectory(), work, signal);
+    } finally {
+      release();
+    }
+    signal.throwIfAborted();
+    let payloadBytes = 0;
+    const payloads: { path: string; file: File; size: number }[] = [];
+    for (const path of resources.paths) {
+      signal.throwIfAborted();
+      const file = archiveFile(work, path);
+      const size = file.size;
+      if (!Number.isSafeInteger(size) || size < 0) throw new BackupError('invalid');
+      payloadBytes += size;
+      if (!Number.isSafeInteger(payloadBytes)) throw new BackupError('invalid');
+      if (payloadBytes > BACKUP_LIMITS.expandedBytes) throw new BackupError('too-large');
+      payloads.push({ path, file, size });
+      if (payloads.length % INVENTORY_YIELD_ENTRIES === 0) {
+        signal.throwIfAborted();
+        await new Promise<void>((resolve) => setTimeout(resolve, 0));
+        signal.throwIfAborted();
+      }
+    }
+    if (payloads.length > BACKUP_LIMITS.entries) throw new BackupError('too-large');
+    const totalBytes = 2 * payloadBytes;
+    let lastPercentage = -1;
+    const publishPacking = (completed: number) => {
+      signal.throwIfAborted();
+      const percentage = totalBytes > 0 ? Math.floor((completed / totalBytes) * 100) : 0;
+      if (percentage === lastPercentage) return;
+      lastPercentage = percentage;
+      this.publish({ phase: 'packing', completed, total: totalBytes });
+    };
+    publishPacking(0);
+    const entries: BackupManifest['entries'] = [];
+    let hashedBytes = 0;
+    for (const { path, file, size } of payloads) {
+      signal.throwIfAborted();
+      const sha256 = await hashLocalFile(file.uri, signal);
+      signal.throwIfAborted();
+      entries.push({ path, size, sha256 });
+      hashedBytes += size;
+      publishPacking(hashedBytes);
+    }
+    if (Platform.OS !== 'ios' && Platform.OS !== 'android') throw new BackupError('unavailable');
+    const manifest = validateManifest({
+      product: 'cherry-mobile',
+      formatVersion: BACKUP_FORMAT_VERSION,
+      id: randomUUID(),
+      createdAt: new Date().toISOString(),
+      appVersion: Application.nativeApplicationVersion ?? 'unknown',
+      platform: Platform.OS,
+      ...version,
+      entries,
+      counts: resources.counts,
+    });
+    const json = JSON.stringify(manifest);
+    const manifestBytes = new TextEncoder().encode(json).length;
+    if (
+      manifestBytes > BACKUP_LIMITS.manifestBytes ||
+      manifestBytes + payloadBytes > BACKUP_LIMITS.expandedBytes
+    )
+      throw new BackupError('too-large');
+    const manifestFile = archiveFile(work, 'manifest.json');
+    manifestFile.create();
+    manifestFile.writeSync(json);
+    requireDiskSpace(payloadBytes);
+    const filename = `cherry-mobile-${manifest.createdAt.replace(/[:.]/g, '-')}-${manifest.id.slice(0, 8)}.zip`;
+    const output = new File(work, filename);
+    await packBackup(work, manifest, output, signal, (done, total) => {
+      if (total !== payloadBytes) throw new BackupError('invalid');
+      publishPacking(payloadBytes + done);
+    });
+    signal.throwIfAborted();
+    return { output, filename, manifest };
+  }
+
+  private async validateRestoreArchive(source: File, signal: AbortSignal): Promise<void> {
+    const work = this.workDirectory('import');
+    let completed = false;
+    try {
+      // Read the selected archive in place: every extracted byte is verified against the
+      // manifest, so a private copy would only double the disk and time cost.
+      if (!source.exists) throw new BackupError('invalid');
+      if (source.size > BACKUP_LIMITS.archiveBytes) throw new BackupError('too-large');
+      const extracted = new Directory(work, 'extracted');
+      extracted.create();
+      const manifest = await unpackBackup(source, extracted, signal, (done, total) =>
+        this.publish({ phase: 'validating', completed: done, total }),
+      );
+      signal.throwIfAborted();
+      const database = archiveFile(extracted, 'database/cherry.db');
+      requireDiskSpace(database.size);
+      await normalizeBackupDatabase(database, manifest);
+      await withBackupDatabase(database, assertBackupBelongsToActiveProfile);
+      await validateResourceReferences(extracted, manifest);
+      signal.throwIfAborted();
+      this.candidate = { directory: work, manifest };
+      completed = true;
+      this.publish({
+        phase: 'ready',
+        completed: 0,
+        total: 0,
+        preview: {
+          id: manifest.id,
+          createdAt: manifest.createdAt,
+          appVersion: manifest.appVersion,
+          platform: manifest.platform,
+          ...manifest.counts,
+          // The archive size, matching the export summary and what the Files app shows.
+          bytes: source.size,
+        },
+      });
+    } finally {
+      if (!completed && work.exists) work.delete();
+    }
+  }
 
   applyRestore = (candidateId: string): Promise<void> =>
     this.run('staging', async (signal) => {

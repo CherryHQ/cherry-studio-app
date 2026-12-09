@@ -184,3 +184,23 @@ test.each(['invalid', 'http://example.com/model', 'https://user:secret@example.c
     expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalled();
   },
 );
+
+test('forwards headers and allows http only when allowHttp is explicitly enabled', async () => {
+  const { sha256: _sha256, ...base } = options();
+  await expect(
+    downloadFile({
+      ...base,
+      url: 'http://nas.local:5005/cherry-mobile/backup.zip',
+      allowHttp: true,
+      headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+      validation: 'caller',
+    }),
+  ).resolves.toBe(destination);
+
+  expect(FileSystem.createDownloadResumable).toHaveBeenCalledWith(
+    'http://nas.local:5005/cherry-mobile/backup.zip',
+    `${destination}.part`,
+    { headers: { Authorization: 'Basic dXNlcjpwYXNz' } },
+    expect.any(Function),
+  );
+});

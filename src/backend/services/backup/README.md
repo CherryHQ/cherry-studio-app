@@ -97,7 +97,15 @@ without a working restart helper ask the user to completely close and reopen the
 succeeds and rolls back interrupted activation. The first boot that settles a restore reports once
 whether it was applied or rolled back. Import does not merge records or replay prior tasks.
 
-WebDAV/S3, scheduled backups, encryption, partial restore and desktop interchange are outside v1.
+Scheduled backups, slim backups, encryption, partial restore and desktop interchange remain outside the mobile backup scope.
+
+## Cloud backup (WebDAV and S3)
+
+`src/backend/services/backup/cloud/` adds manual cloud upload, remote listing, deletion, and phone-migration restore over WebDAV (including Nutstore app-password setups) and S3-compatible storage using `createHttpClient`, `downloadFile`, and `expo-file-system` native streaming uploads:
+
+- **Device-local credentials**: WebDAV and S3 connection settings and secrets live in `expo-secure-store` under profile-scoped keys (`backup.cloud.webdav`, `backup.cloud.s3`). They never enter SQLite, are excluded from exported archives, and are preserved when restoring a backup onto another device.
+- **Upload and restore**: `uploadBackupToCloud(provider)` reuses `buildBackupArchive()`, streams the archive via `PUT` (`phase: 'uploading'`), records `lastBackupAt`, and deletes the temporary ZIP immediately. `prepareRestoreFromCloud(provider, name, expectedBytes)` filters and downloads only mobile archives (`cherry-mobile-*.zip`, `phase: 'downloading'`) into a temporary directory, then hands off to the standard `validateRestoreArchive()` + `BackupDialog` preview/confirmation flow.
+- **No automatic pruning**: Cloud backup lists allow manual deletion of individual archives; automatic post-upload pruning and scheduled background sync are intentionally omitted.
 
 ## Verification
 
