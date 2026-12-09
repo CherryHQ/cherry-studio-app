@@ -330,27 +330,30 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     setDragState(next);
   }, []);
 
-  const endDrag = useCallback(() => {
-    const current = dragStateRef.current;
-    dragStateRef.current = null;
-    setDragState(null);
-    if (!current) return;
+  const endDrag = useCallback(
+    (commit: boolean) => {
+      const current = dragStateRef.current;
+      dragStateRef.current = null;
+      setDragState(null);
+      if (!current || !commit) return;
 
-    if (current.source === 'more' && current.overDock) {
-      pinTabToDock(current.id, current.insertIndex);
-      return;
-    }
-
-    if (current.source === 'dock') {
-      if (current.draggingOut) {
-        unpinTabFromDock(current.id);
+      if (current.source === 'more' && current.overDock) {
+        pinTabToDock(current.id, current.insertIndex);
         return;
       }
-      if (current.overDock) {
-        reorderMiddleTab(current.id, current.insertIndex);
+
+      if (current.source === 'dock') {
+        if (current.draggingOut) {
+          unpinTabFromDock(current.id);
+          return;
+        }
+        if (current.overDock) {
+          reorderMiddleTab(current.id, current.insertIndex);
+        }
       }
-    }
-  }, [pinTabToDock, reorderMiddleTab, unpinTabFromDock]);
+    },
+    [pinTabToDock, reorderMiddleTab, unpinTabFromDock],
+  );
 
   const navigateToDestination = useCallback(
     (id: NavDestinationId, options?: NavigationNavigateOptions) => {

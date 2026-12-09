@@ -2,6 +2,7 @@ import { Skia, type SkRuntimeEffect } from '@shopify/react-native-skia';
 
 export const LOUPE_CANVAS_BLEED_X = 24;
 export const LOUPE_CANVAS_BLEED_Y = 20;
+export const LOUPE_DRAW_THRESHOLD = 0.002;
 
 const BOTTOM_TAB_BAR_LOUPE_SKSL = `
 uniform shader uIcons;
@@ -37,7 +38,7 @@ float2 capsuleNormal(float2 p, float2 halfSize) {
 
 half4 main(float2 pos) {
   float lp = clamp(uLensProgress, 0.0, 1.0);
-  if (lp <= 0.002) {
+  if (lp <= ${LOUPE_DRAW_THRESHOLD}) {
     return half4(0.0);
   }
 

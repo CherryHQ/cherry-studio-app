@@ -12,10 +12,10 @@ actions belong to the row. Callers own file data, translated descriptions, menus
 
 `BottomTabBar` renders a borderless compact horizontal tab row (`px-6`, `48pt` row height)
 with a centered `76×44pt` neutral capsule selection pill at rest and, on iOS, a GPU-accelerated
-Skia SkSL Liquid Glass loupe (zero GPU draw at rest; analytic capsule SDF, curved Snell dome
-refraction, RGB chromatic dispersion, Fresnel specular rim, and floating shadow during tab switches
-and horizontal tab scrubbing). Callers own tab routes, translated accessibility labels, icons, and
-optional item gesture wrappers.
+Skia SkSL Liquid Glass loupe during tab switches and horizontal scrubbing. The fixed canvas draws
+only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
+when the bar is hidden, the indicator is suppressed, or Reduced Motion is enabled. Callers own tab
+routes, translated accessibility labels, icons, and optional item gesture wrappers.
 
 `Breadcrumbs` presents a caller-owned path with shared separators, ancestor press targets and
 current-location emphasis. It scrolls to the end as the path changes. Each item has a key, a label

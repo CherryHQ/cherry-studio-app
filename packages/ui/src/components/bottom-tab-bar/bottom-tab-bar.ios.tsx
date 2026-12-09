@@ -7,6 +7,7 @@ import {
   startTransition,
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -95,6 +96,20 @@ type BottomTabBarSlotProps<TValue extends string> = {
   renderItemWrapper?: (item: BottomTabBarItem<TValue>, children: ReactNode) => ReactNode;
 };
 
+type IconSnapshot = { image: SkImage; key: string };
+
+const BottomTabBarActiveIcons = memo(function BottomTabBarActiveIcons({
+  items,
+}: {
+  items: readonly BottomTabBarItem[];
+}) {
+  return items.map((item) => (
+    <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+      {item.isPreview ? null : item.renderIcon({ isActive: true })}
+    </View>
+  ));
+});
+
 const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
   interactive,
   isActive,
@@ -171,11 +186,10 @@ export function BottomTabBar<TValue extends string>({
   const isRTL = I18nManager.isRTL;
   const [rowWidth, setRowWidth] = useState(0);
   const [scrubHoveredValue, setScrubHoveredValue] = useState<TValue | null>(null);
-  const [iconSnapshot, setIconSnapshot] = useState<SkImage | null>(null);
+  const [iconSnapshot, setIconSnapshot] = useState<IconSnapshot | null>(null);
 
   const captureRef = useRef<ViewInstance>(null);
-  const iconSnapshotRef = useRef<SkImage | null>(null);
-  const prevRowWidthRef = useRef(0);
+  const valueRef = useRef(value);
 
   const visibleItems = useMemo(() => items.filter((item) => !item.detached), [items]);
   const slotCount = visibleItems.length;
@@ -185,6 +199,7 @@ export function BottomTabBar<TValue extends string>({
       ? Math.min(BOTTOM_TAB_BAR_PILL_WIDTH, Math.max(56, slotWidth - 10))
       : BOTTOM_TAB_BAR_PILL_WIDTH;
   const pillTop = (BOTTOM_TAB_BAR_ROW_HEIGHT - BOTTOM_TAB_BAR_PILL_HEIGHT) / 2;
+  const previousGeometry = useRef({ isRTL, pillWidth, rowWidth, slotCount });
 
   const effectiveValue = suppressIndicator ? value : (scrubHoveredValue ?? value);
   const activeVisibleIndex = useMemo(
@@ -195,6 +210,8 @@ export function BottomTabBar<TValue extends string>({
     () => visibleItems.findIndex((item) => item.value === value),
     [value, visibleItems],
   );
+  const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
+  const showLoupe = showIndicator && interactive && !reducedMotion;
 
   const pillX = useSharedValue(0);
   const lensProgress = useSharedValue(0);
@@ -211,10 +228,17 @@ export function BottomTabBar<TValue extends string>({
         .join('|'),
     [visibleItems],
   );
-  const snapshotKey = rowWidth > 0 ? `${Math.round(rowWidth)}:${theme}:${visibleSignature}` : '';
+  const snapshotKey = showLoupe ? `${rowWidth}:${isRTL}:${theme}:${visibleSignature}` : null;
+  const matchingSnapshot = iconSnapshot?.key === snapshotKey ? iconSnapshot.image : null;
+  const hasMatchingSnapshot = matchingSnapshot !== null;
+  const hasGpuLoupe = hasMatchingSnapshot && Boolean(getBottomTabBarLoupeEffect());
 
-  useEffect(() => {
-    if (!snapshotKey || !captureRef.current) return;
+  useLayoutEffect(() => {
+    valueRef.current = value;
+  }, [value]);
+
+  useLayoutEffect(() => {
+    if (snapshotKey === null || hasMatchingSnapshot || !captureRef.current) return;
     let cancelled = false;
     let rafOuter = 0;
     let rafInner = 0;
@@ -230,10 +254,7 @@ export function BottomTabBar<TValue extends string>({
               nextImage?.dispose();
               return;
             }
-            const previous = iconSnapshotRef.current;
-            iconSnapshotRef.current = nextImage;
-            setIconSnapshot(nextImage);
-            previous?.dispose();
+            if (nextImage) setIconSnapshot({ image: nextImage, key: snapshotKey });
           })
           .catch(() => {
             // Retain the resting native fallback strip if snapshot capture is unavailable.
@@ -246,14 +267,13 @@ export function BottomTabBar<TValue extends string>({
       cancelAnimationFrame(rafOuter);
       cancelAnimationFrame(rafInner);
     };
-  }, [snapshotKey]);
+  }, [hasMatchingSnapshot, snapshotKey]);
 
   useEffect(() => {
     return () => {
-      iconSnapshotRef.current?.dispose();
-      iconSnapshotRef.current = null;
+      iconSnapshot?.image.dispose();
     };
-  }, []);
+  }, [iconSnapshot]);
 
   const triggerTapLoupe = useCallback(
     (direction: number) => {
@@ -274,37 +294,42 @@ export function BottomTabBar<TValue extends string>({
   );
 
   useEffect(() => {
-    if (suppressIndicator || reducedMotion) {
+    if (!showLoupe) {
       lensProgress.set(0);
       velocityStretch.set(0);
       velocityX.set(0);
     }
-  }, [lensProgress, reducedMotion, suppressIndicator, velocityStretch, velocityX]);
+  }, [lensProgress, showLoupe, velocityStretch, velocityX]);
 
   useEffect(() => {
-    if (rowWidth <= 0 || committedVisibleIndex < 0 || scrubActive.get()) {
-      prevRowWidthRef.current = rowWidth;
+    const previous = previousGeometry.current;
+    const geometryChanged =
+      previous.rowWidth !== rowWidth ||
+      previous.slotCount !== slotCount ||
+      previous.pillWidth !== pillWidth ||
+      previous.isRTL !== isRTL;
+    previousGeometry.current = { isRTL, pillWidth, rowWidth, slotCount };
+
+    if (rowWidth <= 0 || committedVisibleIndex < 0 || (scrubActive.get() && !geometryChanged)) {
       lastAnimatedIndex.set(committedVisibleIndex);
       return;
     }
 
     const targetX = computeSlotPillX(committedVisibleIndex, slotCount, rowWidth, pillWidth, isRTL);
-    const widthChanged = prevRowWidthRef.current !== rowWidth;
     const prevIndex = lastAnimatedIndex.get();
     const hadPreviousIndex = prevIndex >= 0;
     const indexChanged = prevIndex !== committedVisibleIndex;
 
-    if (widthChanged || !hadPreviousIndex || reducedMotion) {
+    if (geometryChanged || !hadPreviousIndex || reducedMotion) {
       pillX.set(targetX);
     } else if (indexChanged) {
       const direction = Math.sign(targetX - pillX.get());
       pillX.set(withSpring(targetX, PILL_SLIDE_SPRING));
-      if (!suppressIndicator) {
+      if (showLoupe) {
         triggerTapLoupe(direction);
       }
     }
 
-    prevRowWidthRef.current = rowWidth;
     lastAnimatedIndex.set(committedVisibleIndex);
   }, [
     committedVisibleIndex,
@@ -315,14 +340,14 @@ export function BottomTabBar<TValue extends string>({
     reducedMotion,
     rowWidth,
     scrubActive,
+    showLoupe,
     slotCount,
-    suppressIndicator,
     triggerTapLoupe,
   ]);
 
   const handleSelectItem = useCallback(
     (nextValue: TValue) => {
-      if (nextValue !== value) {
+      if (nextValue !== valueRef.current) {
         haptics.selection();
         const nextIndex = visibleItems.findIndex((item) => item.value === nextValue);
         if (nextIndex >= 0 && rowWidth > 0) {
@@ -330,7 +355,7 @@ export function BottomTabBar<TValue extends string>({
           const direction = Math.sign(targetX - pillX.get());
           pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
           lastAnimatedIndex.set(nextIndex);
-          if (!reducedMotion && !suppressIndicator) {
+          if (interactive && !reducedMotion && !suppressIndicator) {
             triggerTapLoupe(direction);
           }
         }
@@ -340,6 +365,7 @@ export function BottomTabBar<TValue extends string>({
       });
     },
     [
+      interactive,
       isRTL,
       lastAnimatedIndex,
       onValueChange,
@@ -350,7 +376,6 @@ export function BottomTabBar<TValue extends string>({
       slotCount,
       suppressIndicator,
       triggerTapLoupe,
-      value,
       visibleItems,
     ],
   );
@@ -461,13 +486,13 @@ export function BottomTabBar<TValue extends string>({
             scheduleOnRN(hoverScrubSlot, logicalIndex);
           }
         })
-        .onEnd(() => {
+        .onEnd((_event, success) => {
           'worklet';
           if (!scrubActive.get()) return;
           scrubActive.set(false);
           const finalIndex = scrubLastSlot.get();
           scrubLastSlot.set(-1);
-          scheduleOnRN(finishScrub, true, finalIndex);
+          scheduleOnRN(finishScrub, Boolean(success), finalIndex);
         })
         .onFinalize(() => {
           'worklet';
@@ -494,9 +519,6 @@ export function BottomTabBar<TValue extends string>({
       velocityX,
     ],
   );
-
-  const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
-  const hasGpuLoupe = Boolean(iconSnapshot && getBottomTabBarLoupeEffect());
 
   const restingWrapperStyle = useAnimatedStyle(() => {
     if (!showIndicator) {
@@ -539,7 +561,7 @@ export function BottomTabBar<TValue extends string>({
           onLayout={handleStripLayout}
           testID={testID ? `${testID}-strip` : undefined}
         >
-          {rowWidth > 0 ? (
+          {showLoupe ? (
             <View
               ref={captureRef}
               accessibilityElementsHidden
@@ -549,11 +571,7 @@ export function BottomTabBar<TValue extends string>({
               style={[styles.offscreenCapture, { width: rowWidth }]}
               testID={testID ? `${testID}-capture` : undefined}
             >
-              {visibleItems.map((item) => (
-                <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
-                  {item.isPreview ? null : item.renderIcon({ isActive: true })}
-                </View>
-              ))}
+              <BottomTabBarActiveIcons items={visibleItems} />
             </View>
           ) : null}
 
@@ -651,25 +669,21 @@ export function BottomTabBar<TValue extends string>({
                   ]}
                   testID={testID ? `${testID}-loupe-icons` : undefined}
                 >
-                  {visibleItems.map((item) => (
-                    <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
-                      {item.isPreview ? null : item.renderIcon({ isActive: true })}
-                    </View>
-                  ))}
+                  <BottomTabBarActiveIcons items={visibleItems} />
                 </Animated.View>
               ) : null}
             </View>
           </Animated.View>
 
           <BottomTabBarLensFrame
-            iconSnapshot={iconSnapshot}
+            iconSnapshot={matchingSnapshot}
             lensProgress={lensProgress}
             pillHeight={BOTTOM_TAB_BAR_PILL_HEIGHT}
             pillWidth={pillWidth}
             pillX={pillX}
             rowHeight={BOTTOM_TAB_BAR_ROW_HEIGHT}
             rowWidth={rowWidth}
-            showIndicator={showIndicator}
+            enabled={showLoupe}
             testID={testID ? `${testID}-lens` : undefined}
             velocityX={velocityX}
             velocityStretch={velocityStretch}

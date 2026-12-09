@@ -548,6 +548,37 @@ describe('NavigationShellProvider', () => {
     expect(mockSetPreference).toHaveBeenCalledWith(['agents', 'drawings']);
   });
 
+  it.each(['pin', 'reorder', 'unpin'] as const)(
+    'clears a cancelled %s drag without saving its preview',
+    (operation) => {
+      if (operation !== 'pin') mockPinnedPreference = ['agents', 'drawings'];
+      act(() => {
+        renderer = create(dragShell());
+      });
+      const handlers = operation === 'pin' ? moreHandlers : drawingsHandlers;
+      const y = operation === 'unpin' ? 700 : 790;
+      const event = eventAt(140, y);
+      act(() => {
+        latest.registerDockRect({ height: 46, width: 400, x: 0, y: 780 });
+        beginDrag(handlers, 140, y);
+      });
+      expect(latestInteraction.dragState).toMatchObject({
+        draggingOut: operation === 'unpin',
+        id: 'drawings',
+        overDock: operation !== 'unpin',
+      });
+
+      act(() => {
+        // Some cancellations reach onFinalize without an onEnd callback.
+        if (operation !== 'reorder') handlers.onEnd?.(event, false);
+        handlers.onFinalize?.(event, false);
+      });
+
+      expect(latestInteraction.dragState).toBeNull();
+      expect(mockSetPreference).not.toHaveBeenCalled();
+    },
+  );
+
   it('tracks symmetrical middle drop slots, 72pt top slop, and executes pin/reorder/unpin on drop', () => {
     act(() => {
       renderer = create(dragShell());

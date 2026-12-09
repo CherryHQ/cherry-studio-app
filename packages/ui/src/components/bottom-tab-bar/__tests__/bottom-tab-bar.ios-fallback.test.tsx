@@ -50,6 +50,7 @@ describe('BottomTabBar non-iOS fallback', () => {
             value="chat"
           />
           <BottomTabBarLensFrame
+            enabled
             iconSnapshot={null}
             lensProgress={{ get: () => 0, set: jest.fn(), value: 0 } as never}
             pillHeight={44}
@@ -57,7 +58,6 @@ describe('BottomTabBar non-iOS fallback', () => {
             pillX={{ get: () => 0, set: jest.fn(), value: 0 } as never}
             rowHeight={48}
             rowWidth={354}
-            showIndicator
             testID="fallback-lens"
             velocityStretch={{ get: () => 0, set: jest.fn(), value: 0 } as never}
             velocityX={{ get: () => 0, set: jest.fn(), value: 0 } as never}

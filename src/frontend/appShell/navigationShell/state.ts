@@ -160,7 +160,7 @@ export type NavigationShellState = NavigationShellLayoutState &
 
 export type NavigationShellActions = {
   closePinPopover: () => void;
-  endDrag: () => void;
+  endDrag: (commit: boolean) => void;
   getBackFallbackHref: () => Href;
   invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;

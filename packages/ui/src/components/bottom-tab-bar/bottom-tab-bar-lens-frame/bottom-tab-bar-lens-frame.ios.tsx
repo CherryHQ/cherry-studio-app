@@ -7,8 +7,9 @@ import {
   type SkImage,
   type SkRuntimeEffect,
 } from '@shopify/react-native-skia';
-import { useMemo } from 'react';
+import { memo, useMemo, useState } from 'react';
 import { useDerivedValue } from 'react-native-reanimated';
+import { createShareable, UIRuntimeId } from 'react-native-worklets';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import type { BottomTabBarLensFrameProps } from './bottom-tab-bar-lens-frame.types';
@@ -16,6 +17,7 @@ import {
   getBottomTabBarLoupeEffect,
   LOUPE_CANVAS_BLEED_X,
   LOUPE_CANVAS_BLEED_Y,
+  LOUPE_DRAW_THRESHOLD,
 } from './bottom-tab-bar-loupe-shader';
 
 const ZERO_COLOR = new Float32Array([0, 0, 0, 0]);
@@ -36,6 +38,41 @@ type BottomTabBarLoupeCanvasProps = BottomTabBarLensFrameProps & {
   iconSnapshot: SkImage;
 };
 
+type LoupeLayout = {
+  colors: Record<string, Float32Array | number>;
+  pillHeight: number;
+  pillWidth: number;
+  rowHeight: number;
+};
+
+type LoupeUniformCache = {
+  layout: LoupeLayout;
+  lp: number;
+  px: number;
+  vx: number;
+  stretch: number;
+  uniforms: ReturnType<typeof makeLoupeUniforms>;
+};
+
+function makeLoupeUniforms(
+  { colors, pillHeight, pillWidth, rowHeight }: LoupeLayout,
+  lp: number,
+  px: number,
+  vx: number,
+  stretch: number,
+) {
+  'worklet';
+  const scaleX = (1 + lp * 0.16) * (1 + stretch);
+  const scaleY = 1 + lp * 0.14;
+  return {
+    ...colors,
+    uCenter: [LOUPE_CANVAS_BLEED_X + px + pillWidth / 2, LOUPE_CANVAS_BLEED_Y + rowHeight / 2],
+    uHalfSize: [(pillWidth * scaleX) / 2, (pillHeight * scaleY) / 2],
+    uLensProgress: lp,
+    uVelocity: Math.max(-1, Math.min(1, vx / 1600)),
+  };
+}
+
 function BottomTabBarLoupeCanvas({
   effect,
   iconSnapshot,
@@ -45,7 +82,6 @@ function BottomTabBarLoupeCanvas({
   pillX,
   rowHeight,
   rowWidth,
-  showIndicator,
   testID,
   velocityX,
   velocityStretch,
@@ -62,12 +98,12 @@ function BottomTabBarLoupeCanvas({
 
   const colors = useMemo(
     () => ({
-      barBg: resolveSkiaColor(backgroundToken),
-      glassTint: resolveSkiaColor(isDark ? popoverToken : cardToken),
-      isDark: isDark ? 1 : 0,
-      restingFill: resolveSkiaColor(isDark ? darkRestingToken : lightRestingToken),
-      rimColor: resolveSkiaColor(isDark ? foregroundToken : cardToken),
-      shadowColor: resolveSkiaColor(isDark ? backgroundToken : foregroundToken),
+      uBarBg: resolveSkiaColor(backgroundToken),
+      uGlassTint: resolveSkiaColor(isDark ? popoverToken : cardToken),
+      uIsDark: isDark ? 1 : 0,
+      uRestingFill: resolveSkiaColor(isDark ? darkRestingToken : lightRestingToken),
+      uRimColor: resolveSkiaColor(isDark ? foregroundToken : cardToken),
+      uShadowColor: resolveSkiaColor(isDark ? backgroundToken : foregroundToken),
     }),
     [
       backgroundToken,
@@ -83,40 +119,48 @@ function BottomTabBarLoupeCanvas({
   const canvasWidth = rowWidth + LOUPE_CANVAS_BLEED_X * 2;
   const canvasHeight = rowHeight + LOUPE_CANVAS_BLEED_Y * 2;
 
+  const layout = useMemo(
+    () => ({ colors, pillHeight, pillWidth, rowHeight }),
+    [colors, pillHeight, pillWidth, rowHeight],
+  );
+  const [uniformCache] = useState(() =>
+    createShareable<LoupeUniformCache | null>(UIRuntimeId, null),
+  );
+  // Keep both the cached object and its identity on the UI runtime between mapper runs.
   const uniforms = useDerivedValue(() => {
-    const lp = showIndicator ? (lensProgress?.get() ?? 0) : 0;
-    const stretch = velocityStretch?.get() ?? 0;
-    const px = pillX?.get() ?? 0;
-    const vx = velocityX?.get() ?? 0;
-    const scaleX = (1 + lp * 0.16) * (1 + stretch);
-    const scaleY = 1 + lp * 0.14;
-    const centerX = LOUPE_CANVAS_BLEED_X + px + pillWidth / 2;
-    const centerY = LOUPE_CANVAS_BLEED_Y + rowHeight / 2;
-    return {
-      uBarBg: colors.barBg,
-      uCenter: [centerX, centerY],
-      uGlassTint: colors.glassTint,
-      uHalfSize: [(pillWidth * scaleX) / 2, (pillHeight * scaleY) / 2],
-      uIsDark: colors.isDark,
-      uLensProgress: lp,
-      uRestingFill: colors.restingFill,
-      uRimColor: colors.rimColor,
-      uShadowColor: colors.shadowColor,
-      uVelocity: Math.max(-1, Math.min(1, vx / 1600)),
-    };
-  }, [
-    colors,
-    lensProgress,
-    pillHeight,
-    pillWidth,
-    pillX,
-    rowHeight,
-    showIndicator,
-    velocityStretch,
-    velocityX,
-  ]);
+    const lp = lensProgress.get();
+    const px = pillX.get();
+    const vx = velocityX.get();
+    const stretch = velocityStretch.get();
+    const previous = uniformCache.isHost ? uniformCache.value : null;
+    if (
+      previous?.layout === layout &&
+      previous.lp === lp &&
+      previous.px === px &&
+      previous.vx === vx &&
+      previous.stretch === stretch
+    ) {
+      return previous.uniforms;
+    }
+    const next = makeLoupeUniforms(layout, lp, px, vx, stretch);
+    if (uniformCache.isHost) {
+      uniformCache.value = { layout, lp, px, vx, stretch, uniforms: next };
+    }
+    return next;
+  });
+
+  const rect = useDerivedValue(() => {
+    const { uCenter, uHalfSize, uLensProgress } = uniforms.get();
+    const [centerX] = uCenter;
+    const [halfWidth] = uHalfSize;
+    const rectX = Math.max(0, Math.min(canvasWidth, centerX - halfWidth - LOUPE_CANVAS_BLEED_X));
+    const right = Math.max(0, Math.min(canvasWidth, centerX + halfWidth + LOUPE_CANVAS_BLEED_X));
+    const rectWidth = uLensProgress <= LOUPE_DRAW_THRESHOLD ? 0 : right - rectX;
+    return { x: rectX, y: 0, width: rectWidth, height: canvasHeight };
+  });
 
   return (
+    // The surface stays aligned with the UIKit strip. Only the draw bounds move with the pill.
     <Canvas
       pointerEvents="none"
       style={{
@@ -128,7 +172,7 @@ function BottomTabBarLoupeCanvas({
       }}
       testID={testID}
     >
-      <Rect height={canvasHeight} width={canvasWidth} x={0} y={0}>
+      <Rect rect={rect}>
         <Shader source={effect} uniforms={uniforms}>
           <ImageShader
             fit="fill"
@@ -148,25 +192,17 @@ function BottomTabBarLoupeCanvas({
 
 /**
  * GPU-accelerated Skia SkSL Liquid Glass loupe overlay for `BottomTabBar`.
- * Zero GPU draw work at rest (`uLensProgress <= 0.002`), then drives analytic capsule
- * SDF, curved-edge Snell refraction, RGB chromatic dispersion, Fresnel specular rim,
- * and floating shadow directly from UI-thread Reanimated shared values at 120Hz.
+ * The fixed surface has no idle redraw loop at rest. It unmounts when the bar is hidden,
+ * the indicator is suppressed, or Reduced Motion is enabled.
  */
-export function BottomTabBarLensFrame(props: BottomTabBarLensFrameProps) {
-  const effect = useMemo(() => getBottomTabBarLoupeEffect(), []);
-
-  if (
-    !props.showIndicator ||
-    props.rowWidth <= 0 ||
-    !props.iconSnapshot ||
-    !effect ||
-    !props.lensProgress ||
-    !props.pillX ||
-    !props.velocityX ||
-    !props.velocityStretch
-  ) {
+export const BottomTabBarLensFrame = memo(function BottomTabBarLensFrame(
+  props: BottomTabBarLensFrameProps,
+) {
+  if (!props.enabled || props.rowWidth <= 0 || !props.iconSnapshot) {
     return null;
   }
 
+  const effect = getBottomTabBarLoupeEffect();
+  if (!effect) return null;
   return <BottomTabBarLoupeCanvas {...props} effect={effect} iconSnapshot={props.iconSnapshot} />;
-}
+});

@@ -12,6 +12,16 @@ diff --git a/android/CMakeLists.txt b/android/CMakeLists.txt
  
          "${PROJECT_SOURCE_DIR}/../cpp/api/third_party/CSSColorParser.cpp"
          "${PROJECT_SOURCE_DIR}/../cpp/api/third_party/base64.cpp"
+diff --git a/apple/ViewScreenshotService.mm b/apple/ViewScreenshotService.mm
+--- a/apple/ViewScreenshotService.mm
++++ b/apple/ViewScreenshotService.mm
+@@ -25,6 +25,5 @@
+   // Find view corresponding to the tag
+   auto view = [_viewRegistry viewForReactTag:viewTag];
+   if (view == NULL) {
+-    RCTFatal(RCTErrorWithMessage(@"Could not find view with tag"));
+     return nullptr;
+   }
 diff --git a/cpp/api/recorder/ColorFilters.h b/cpp/api/recorder/ColorFilters.h
 --- a/cpp/api/recorder/ColorFilters.h
 +++ b/cpp/api/recorder/ColorFilters.h
