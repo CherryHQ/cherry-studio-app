@@ -1,8 +1,133 @@
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
+import type { UniqueModelId } from '@/shared/data/types/model';
 
 /** Engines a capability can run on. Each engine is one adapter under `backend/services/voice`. */
-export const VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
+export const VOICE_ENGINES = [
+  'system',
+  'sensevoice',
+  'deepseek',
+  'openai',
+  'volcengine',
+  'minimax',
+  'dashscope',
+  'elevenlabs',
+  'openai-compatible',
+] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
+export type VoiceVendorId = Exclude<VoiceEngineId, 'system' | 'sensevoice'> | 'gemini';
+export type VoiceVendorCapability =
+  | 'stt-batch'
+  | 'stt-stream'
+  | 'tts-batch'
+  | 'tts-stream'
+  | 'realtime-s2s';
+export type VoiceStreamingSttVendor = Extract<VoiceVendorId, 'openai' | 'volcengine' | 'dashscope'>;
+export type VoiceStreamingTtsVendor = Extract<
+  VoiceVendorId,
+  'openai' | 'volcengine' | 'minimax' | 'elevenlabs' | 'openai-compatible'
+>;
+
+export type VoiceAccountSummary = {
+  vendorId: VoiceVendorId;
+  source: 'chat-provider' | 'standalone';
+  providerId?: string;
+  providerName?: string;
+  region?: 'cn' | 'global';
+  capabilities: readonly VoiceVendorCapability[];
+};
+
+export type VoiceStandaloneCredentialInput = {
+  apiKey?: string;
+  baseUrl?: string;
+  appId?: string;
+  accessToken?: string;
+  resourceId?: string;
+  cluster?: string;
+  region?: 'cn' | 'global';
+};
+
+export type VoiceModelInfo = {
+  id: string;
+  name: string;
+  vendorId: VoiceVendorId;
+  capabilities: readonly VoiceVendorCapability[];
+  source: 'builtin' | 'remote';
+  recommended?: boolean;
+  defaultVoiceId?: string;
+  sampleRate?: number;
+  languages?: readonly string[];
+};
+
+export type VoiceVoiceInfo = SpeechVoice & {
+  vendorId: VoiceVendorId;
+  gender?: 'female' | 'male' | 'neutral';
+  style?: string;
+  category?: 'builtin' | 'cloned' | 'designed' | 'remote';
+  previewUrl?: string;
+};
+
+export type VoiceCallMode = 's2s' | 'cascade';
+export type VoiceCallVendorId = 'openai' | 'gemini' | 'volcengine';
+export type VoiceCallPhase =
+  | 'idle'
+  | 'connecting'
+  | 'listening'
+  | 'thinking'
+  | 'speaking'
+  | 'interrupted'
+  | 'closed'
+  | 'error';
+export type VoiceCallRoute = 'speaker' | 'earpiece' | 'bluetooth';
+export type VoiceCallTurn = Readonly<{
+  id: string;
+  userText: string;
+  assistantText: string;
+  interrupted?: true;
+}>;
+export type VoiceCallDelegation = Readonly<{
+  callId: string;
+  task: string;
+}>;
+export type VoiceCallSnapshot = Readonly<{
+  phase: VoiceCallPhase;
+  mode: VoiceCallMode | null;
+  vendorId: VoiceCallVendorId | null;
+  muted: boolean;
+  route: VoiceCallRoute;
+  level: number;
+  liveUserTranscript: string;
+  liveAssistantTranscript: string;
+  turns: readonly VoiceCallTurn[];
+  activeDelegation: VoiceCallDelegation | null;
+  errorCode: VoiceErrorCode | null;
+}>;
+
+export type VoiceCallAgentTarget = {
+  sessionId: string;
+  /** Provide the Agent ID when the Session should be created with its first message. */
+  agentId?: string;
+  modelId?: UniqueModelId;
+};
+
+export type VoiceCallStartOptions = {
+  route?: VoiceCallRoute;
+  muted?: boolean;
+} & (
+  | {
+      mode: 's2s';
+      vendorId: VoiceCallVendorId;
+      modelId?: string;
+      voiceId?: string;
+      instructions?: string;
+      delegation?: VoiceCallAgentTarget;
+    }
+  | {
+      mode: 'cascade';
+      agent: VoiceCallAgentTarget;
+      stt: { vendorId: VoiceStreamingSttVendor; modelId?: string };
+      tts: { vendorId: VoiceStreamingTtsVendor; modelId?: string; voiceId?: string };
+    }
+);
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';
@@ -189,7 +314,8 @@ export class VoiceError extends Error {
 /**
  * Device voice input and output. Dictation and speech follow the user's engine settings.
  * File transcription defaults to SenseVoice and can use the system's on-device recognizer.
- * One voice operation runs at a time. Backgrounding ends live capture/playback; file work follows its caller's abort signal.
+ * A call takes over the audio device from half-duplex work. New half-duplex requests reject
+ * with `busy` while the call is connecting, active, or releasing its resources.
  */
 export interface VoiceModule {
   readonly localModel: VoiceModelModule;
@@ -211,6 +337,32 @@ export interface VoiceModule {
     options?: VoiceRequestOptions,
   ): Promise<VoiceEngineId | null>;
   listVoices(engine: VoiceEngineId, options?: VoiceRequestOptions): Promise<SpeechVoice[]>;
+  listVoiceAccounts(options?: VoiceRequestOptions): Promise<VoiceAccountSummary[]>;
+  saveStandaloneCredential(
+    vendorId: VoiceEngineId | 'gemini',
+    input: VoiceStandaloneCredentialInput,
+    options?: VoiceRequestOptions,
+  ): Promise<void>;
+  deleteStandaloneCredential(
+    vendorId: VoiceEngineId | 'gemini',
+    options?: VoiceRequestOptions,
+  ): Promise<void>;
+  listVoiceModels(
+    vendorId: VoiceEngineId | 'gemini',
+    options?: VoiceRequestOptions,
+  ): Promise<VoiceModelInfo[]>;
+  listVendorVoices(
+    vendorId: VoiceEngineId | 'gemini',
+    options?: VoiceRequestOptions,
+  ): Promise<VoiceVoiceInfo[]>;
+  startCall(options: VoiceCallStartOptions): Promise<void>;
+  stopCall(): Promise<void>;
+  setCallMuted(muted: boolean): Promise<void>;
+  setCallRoute(route: VoiceCallRoute): Promise<void>;
+  interruptCall(): void;
+  sendCallText(text: string): void;
+  getCallSnapshot(): VoiceCallSnapshot;
+  subscribeCall(listener: () => void): () => void;
   /** Resolves once capture has started; a running speech stops first. Rejects `busy` when dictating. */
   startDictation(options?: DictationOptions): Promise<DictationSession>;
   /**

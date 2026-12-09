@@ -9,10 +9,11 @@ import { useBackendModule, usePreference } from '@/frontend/data';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
   VOICE_ENGINE_PREFERENCE,
-  VOICE_ENGINES,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
+
+const LEGACY_VOICE_ENGINES = ['system', 'sensevoice', 'deepseek'] as const;
 
 /** Unsupported engines stay visible but cannot be chosen, so the device limit is explained. */
 export function VoiceEngineSection({
@@ -38,9 +39,10 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = VOICE_ENGINES.filter(
+  const engines = LEGACY_VOICE_ENGINES.filter(
     (engine) => capability !== 'speech' || engine !== 'sensevoice',
   );
+  const legacyEngine = LEGACY_VOICE_ENGINES.find((engine) => engine === effectiveEngine);
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
@@ -50,12 +52,12 @@ export function VoiceEngineSection({
     queryFn: async ({ signal }) =>
       Object.fromEntries(
         await Promise.all(
-          VOICE_ENGINES.map(
+          LEGACY_VOICE_ENGINES.map(
             async (engine) =>
               [engine, await voice.getEngineStatus(capability, engine, { signal })] as const,
           ),
         ),
-      ) as Record<VoiceEngineId, VoiceEngineStatus>,
+      ) as Partial<Record<VoiceEngineId, VoiceEngineStatus>>,
     placeholderData: keepPreviousData,
     staleTime: 0,
   });
@@ -103,9 +105,9 @@ export function VoiceEngineSection({
           onPress={() => setIsPickerOpen(true)}
           testID={`settings-voice-${capability}-engine`}
           value={
-            effectiveEngine
-              ? t(`settings.voice.engine.${effectiveEngine}`)
-              : t('settings.voice.engine.off')
+            legacyEngine
+              ? t(`settings.voice.engine.${legacyEngine}`)
+              : (effectiveEngine ?? t('settings.voice.engine.off'))
           }
         />
         {children}

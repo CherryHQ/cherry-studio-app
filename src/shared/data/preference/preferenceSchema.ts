@@ -16,7 +16,7 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import type { VoiceEngineId, VoiceVendorId } from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
@@ -131,6 +131,18 @@ export interface PreferenceSchema {
   /** Empty uses the system default voice for the app language. */
   'feature.voice.system_voice': string;
   'feature.voice.deepseek_voice': 'stella' | 'tide';
+  /** Model and voice IDs only. Vendor credentials belong to SecureStore. */
+  'feature.voice.cloud_models': Partial<
+    Record<
+      VoiceVendorId,
+      {
+        speech?: string;
+        dictation?: string;
+        transcription?: string;
+      }
+    >
+  >;
+  'feature.voice.cloud_voices': Partial<Record<VoiceVendorId, string>>;
 
   'file.document_parser.mode': DocumentParserMode;
   'file.ocr.engine': OcrEngine;
@@ -193,6 +205,8 @@ export const PreferenceDefaults = {
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': 'stella',
+  'feature.voice.cloud_models': {},
+  'feature.voice.cloud_voices': {},
   'feature.voice.transcription_engine': 'sensevoice',
   'feature.voice.transcription_language': null,
 
@@ -259,5 +273,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',
+  'feature.voice.cloud_models',
+  'feature.voice.cloud_voices',
   'ui.sidebar.collapsed',
 ] as const satisfies readonly PreferenceKeyType[];

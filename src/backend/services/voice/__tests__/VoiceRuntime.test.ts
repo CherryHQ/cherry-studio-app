@@ -1111,3 +1111,26 @@ test('the chosen system engine runs without a downloaded SenseVoice model', asyn
   expect(localRun).not.toHaveBeenCalled();
   await runtime.dispose();
 });
+
+test('reserves half-duplex admission while a call waits for native speech cleanup', async () => {
+  const cleanup = deferred();
+  const started = deferred<AbortSignal>();
+  const speech = speechEngine();
+  jest.mocked(speech.engine.speak).mockImplementationOnce(async ({ signal }) => {
+    started.resolve(signal);
+    await cleanup.promise;
+  });
+  const runtime = setup({ speech: { system: speech.engine } });
+  const reading = runtime.module.speak('Read this sentence.');
+  const signal = await started.promise;
+  const acquire = runtime.acquireCall();
+  expect(signal.aborted).toBe(true);
+  await expect(runtime.module.startDictation()).rejects.toMatchObject({ code: 'busy' });
+  cleanup.resolve();
+  const release = await acquire;
+  await reading;
+  await expect(runtime.module.speak('Another sentence.')).rejects.toMatchObject({ code: 'busy' });
+  release();
+  expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+  await runtime.dispose();
+});

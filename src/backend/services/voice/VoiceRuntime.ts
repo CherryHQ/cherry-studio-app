@@ -78,6 +78,23 @@ type Activity = {
 
 const IDLE: VoiceActivity = { kind: 'idle' };
 const SPEECH_ENGINE_CHANGED = 'The speech engine changed. Open the voice picker to retry.';
+type HalfDuplexVoiceModule = Pick<
+  VoiceModule,
+  | 'getTranscriptionStatus'
+  | 'getReadyTranscriptionEngine'
+  | 'transcribeAudio'
+  | 'getEngineStatus'
+  | 'getEffectiveEngine'
+  | 'listVoices'
+  | 'startDictation'
+  | 'speak'
+  | 'pauseSpeaking'
+  | 'resumeSpeaking'
+  | 'togglePauseSpeaking'
+  | 'stopSpeaking'
+  | 'getActivity'
+  | 'subscribeActivity'
+>;
 
 /**
  * Chooses live voice engines and owns the single dictation, speech or transcription activity.
@@ -93,7 +110,8 @@ export function createVoiceRuntime({
   canSpeakInBackground = () => false,
   beginBackgroundPlayback,
 }: VoiceRuntimeDependencies): {
-  module: Omit<VoiceModule, 'localModel'>;
+  module: HalfDuplexVoiceModule;
+  acquireCall(): Promise<() => void>;
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -102,6 +120,11 @@ export function createVoiceRuntime({
   const listeners = new Set<() => void>();
   let current: Activity | null = null;
   let disposal: Promise<void> | undefined;
+  let callReserved = false;
+
+  function assertNoCall() {
+    if (callReserved) throw new VoiceError('busy', 'A voice call is running.');
+  }
 
   function track<T>(work: Promise<T>): Promise<T> {
     pending.add(work);
@@ -114,6 +137,7 @@ export function createVoiceRuntime({
 
   function claim(activity: VoiceActivity, signal?: AbortSignal) {
     lifetime.signal.throwIfAborted();
+    assertNoCall();
     const previous = current;
     previous?.controller.abort();
     const controller = new AbortController();
@@ -247,7 +271,8 @@ export function createVoiceRuntime({
       VOICE_ENGINES.find((engine) => engine === stored) ??
       (capability === 'transcription' ? 'sensevoice' : undefined);
     if (capability === 'dictation' && !selected) return null;
-    for (const id of selected ? [selected] : VOICE_ENGINES.filter((id) => id !== 'deepseek')) {
+    // Cloud engines require an explicit choice, preserving the on-device default.
+    for (const id of selected ? [selected] : (['system', 'sensevoice'] as const)) {
       const status = (await registry(capability)[id]?.status(signal)) ?? 'unsupported';
       signal.throwIfAborted();
       if (status !== 'unsupported' || selected) return { id, status };
@@ -273,7 +298,9 @@ export function createVoiceRuntime({
     if (effective?.status === 'needs-service')
       throw new VoiceError(
         'service-not-configured',
-        'Configure the selected DeepSeek service first.',
+        effective.id === 'deepseek'
+          ? 'Configure the selected DeepSeek service first.'
+          : 'Configure the selected voice service first.',
       );
     if (effective?.status === 'needs-setup')
       throw new VoiceError(
@@ -320,7 +347,7 @@ export function createVoiceRuntime({
     if (current?.activity.kind !== 'transcribing') current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel'> = {
+  const module: HalfDuplexVoiceModule = {
     getTranscriptionStatus: (options) =>
       run(
         options,
@@ -403,6 +430,7 @@ export function createVoiceRuntime({
 
     async speak(text, options) {
       lifetime.signal.throwIfAborted();
+      assertNoCall();
       const prose = options?.inputFormat === 'plainText' ? text.trim() : speakableText(text);
       const preview = options?.preview;
       const callerSignal = options?.signal;
@@ -573,6 +601,17 @@ export function createVoiceRuntime({
 
   return {
     module,
+    async acquireCall() {
+      lifetime.signal.throwIfAborted();
+      assertNoCall();
+      callReserved = true;
+      const previous = current;
+      previous?.controller.abort();
+      await previous?.settled;
+      return () => {
+        callReserved = false;
+      };
+    },
     revokeBackgroundPlayback,
     dispose() {
       disposal ??= (async () => {

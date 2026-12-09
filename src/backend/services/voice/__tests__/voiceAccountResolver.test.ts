@@ -201,3 +201,23 @@ describe('voiceAccountResolver', () => {
     expect(list).not.toHaveBeenCalled();
   });
 });
+
+it('prefers a standalone credential, then inherits the current chat account after removal', async () => {
+  const reader = createFakeReader(
+    [makeProvider({ id: 'openai', name: 'OpenAI', baseUrl: 'https://api.openai.com/v1' })],
+    { openai: ['chat-secret'] },
+  );
+  const standalone = { apiKey: 'voice-secret', baseUrl: 'https://example.com/v1' };
+  const credentials = {
+    read: jest.fn(async (vendorId: string) => (vendorId === 'openai' ? standalone : null)),
+  };
+  const resolver = createVoiceAccountResolver(reader, credentials);
+  await expect(resolver.resolveVoiceCredential('openai')).resolves.toEqual(standalone);
+  const accounts = await resolver.listMatchedAccounts();
+  expect(accounts.map((account) => account.source)).toEqual(['standalone', 'chat-provider']);
+  expect(JSON.stringify(accounts)).not.toMatch(/voice-secret|chat-secret|apiKey/);
+  credentials.read.mockResolvedValue(null);
+  await expect(resolver.resolveVoiceCredential('openai')).resolves.toMatchObject({
+    apiKey: 'chat-secret',
+  });
+});

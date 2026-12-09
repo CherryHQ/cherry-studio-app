@@ -83,6 +83,8 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
   expect(getDefaultValue('feature.voice.speech_engine')).toBeNull();
   expect(getDefaultValue('feature.voice.background_reading')).toBe(false);
   expect(getDefaultValue('feature.voice.system_voice')).toBe('');
+  expect(getDefaultValue('feature.voice.cloud_models')).toEqual({});
+  expect(getDefaultValue('feature.voice.cloud_voices')).toEqual({});
   expect(getDefaultValue('feature.voice.transcription_engine')).toBe('sensevoice');
   expect(getDefaultValue('feature.voice.transcription_language')).toBeNull();
   // Engine support and system voices are facts of this device, not of a restored backup.
@@ -93,6 +95,8 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
       'feature.voice.background_reading',
       'feature.voice.transcription_engine',
       'feature.voice.system_voice',
+      'feature.voice.cloud_models',
+      'feature.voice.cloud_voices',
     ]),
   );
 });
