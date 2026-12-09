@@ -55,7 +55,7 @@ export function ComposerInput({
   // editor currently mixes dp and px when applying `lineHeight`, collapsing its
   // native line box and caret.
   const baseTextStyle = useResolveClassNames('text-(length:--text-base) text-foreground');
-  const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
+  const placeholderStyle = useResolveClassNames('text-muted-foreground');
   const [selectionTint, selectionBackground] = useCSSVariable([
     '--color-muted-foreground',
     '--color-secondary',

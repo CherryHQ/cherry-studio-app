@@ -525,6 +525,110 @@ const pageEffectPlugin = {
   },
 };
 
+const shaderPlugin = {
+  rules: {
+    'no-unsafe-sksl': {
+      meta: { schema: [] },
+      create(context) {
+        const readStaticString = (node) => {
+          if (!node) return null;
+          if (node.type === 'Literal' && typeof node.value === 'string') return node.value;
+          if (node.type === 'TemplateLiteral') {
+            return node.quasis.map((quasi) => quasi.value.raw).join(' ');
+          }
+          return null;
+        };
+        return {
+          VariableDeclarator(node) {
+            if (node.id?.type !== 'Identifier' || !node.id.name.endsWith('_SKSL')) return;
+            const source = readStaticString(node.init);
+            if (!source) return;
+
+            if (/\bpow\s*\(/.test(source)) {
+              context.report({
+                node: node.init,
+                message:
+                  'Avoid pow() in SkSL shaders (Metal powr NaN hazard); use multiplications or exp() instead.',
+              });
+            }
+            for (const match of source.matchAll(
+              /smoothstep\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*,/g,
+            )) {
+              if (Number(match[1]) > Number(match[2])) {
+                context.report({
+                  node: node.init,
+                  message: `Inverted smoothstep(${match[1]}, ${match[2]}, x) bounds are undefined in Metal/SkSL; invert with 1.0 - smoothstep(${match[2]}, ${match[1]}, x).`,
+                });
+              }
+            }
+            if (!/half4\(\s*half3\(/.test(source)) {
+              context.report({
+                node: node.init,
+                message:
+                  'SkSL shader must return premultiplied half4(half3(rgb * alpha), half(alpha)).',
+              });
+            }
+            if (/\bfloat\s+sdRoundedBox\s*\(/.test(source)) {
+              context.report({
+                node: node.init,
+                message:
+                  'Do not re-declare sdRoundedBox in pack shaders; compose SKSL_PILL_GEOMETRY (sdPillBox) from engine/sksl-primitives.',
+              });
+            }
+            if (node.id.name.endsWith('_COMPOSER_SKSL') && /\batan\s*\(/.test(source)) {
+              context.report({
+                node: node.init,
+                message:
+                  'Composer SkSL must use perimeterPhase() from engine/sksl-primitives instead of atan() so beam motion glides evenly without aspect-ratio cutoffs or branch seams.',
+              });
+            }
+            for (const match of source.matchAll(
+              /\b(?:atan\([^)]*\)|ang|angle)\s*\*\s*(\d+\.0*[1-9]\d*)\b/g,
+            )) {
+              context.report({
+                node: node.init,
+                message: `Non-integer angular multiplier (* ${match[1]}) creates a -pi/+pi branch-cut seam; use integer harmonics or periodicCircleFlare().`,
+              });
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
+const reanimatedPlugin = {
+  rules: {
+    'no-native-deps-array': {
+      meta: { schema: [] },
+      create(context) {
+        const isDefinedArg = (arg) =>
+          arg && !(arg.type === 'Identifier' && arg.name === 'undefined');
+        return {
+          CallExpression(node) {
+            if (node.callee?.type !== 'Identifier') return;
+            const { name } = node.callee;
+            const hasNativeIgnoredDeps =
+              ((name === 'useDerivedValue' || name === 'useAnimatedStyle') &&
+                node.arguments.length >= 2 &&
+                isDefinedArg(node.arguments[1])) ||
+              (name === 'useAnimatedReaction' &&
+                node.arguments.length >= 3 &&
+                isDefinedArg(node.arguments[2]));
+            if (hasNativeIgnoredDeps) {
+              context.report({
+                node,
+                message:
+                  'Do not pass explicit dependency arrays to Reanimated hooks on native; React Native ignores them and logs runtime Metro warnings.',
+              });
+            }
+          },
+        };
+      },
+    },
+  },
+};
+
 module.exports = defineConfig([
   expoConfig,
   {
@@ -805,4 +909,45 @@ module.exports = defineConfig([
     ],
     [],
   ),
+  {
+    name: 'visual-theme-shader-guardrails',
+    files: ['packages/ui/src/visual-theme-packs/packs/**/shaders.ts'],
+    plugins: { 'cherry-shader': shaderPlugin },
+    rules: {
+      'cherry-shader/no-unsafe-sksl': 'error',
+    },
+  },
+  {
+    name: 'visual-theme-pack-skia-boundary',
+    files: ['packages/ui/src/visual-theme-packs/packs/**/*.{ts,tsx}'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@shopify/react-native-skia',
+              message:
+                'Shader packs must render through visual-theme-packs/engine instead of importing Skia directly.',
+            },
+          ],
+        },
+      ],
+    },
+  },
+  {
+    name: 'reanimated-no-native-deps-array',
+    files: [
+      'packages/ui/src/visual-theme-packs/**/*.{ts,tsx}',
+      'packages/ui/src/components/voice-visualizer/**/*.{ts,tsx}',
+      'packages/ui/src/components/composer/components/composer.tsx',
+      'src/frontend/features/chat/voice/**/*.{ts,tsx}',
+      'src/frontend/features/settings/material/**/*.{ts,tsx}',
+    ],
+    ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}'],
+    plugins: { 'cherry-reanimated': reanimatedPlugin },
+    rules: {
+      'cherry-reanimated/no-native-deps-array': 'error',
+    },
+  },
 ]);

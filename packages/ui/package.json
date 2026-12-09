@@ -50,6 +50,12 @@
       "import": "./src/visual-theme-contract/index.ts",
       "default": "./src/visual-theme-contract/index.ts"
     },
+    "./visual-theme-packs": {
+      "types": "./src/visual-theme-packs/index.ts",
+      "react-native": "./src/visual-theme-packs/index.ts",
+      "import": "./src/visual-theme-packs/index.ts",
+      "default": "./src/visual-theme-packs/index.ts"
+    },
     "./background-activity": {
       "types": "./src/background-activity/index.ts",
       "react-native": "./src/background-activity/index.ts",

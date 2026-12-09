@@ -1,8 +1,13 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessagePart } from '..';
+import {
+  VisualThemeActivityProvider,
+  type VisualThemePack,
+  VisualThemeProvider,
+} from '../../../visual-theme-contract';
 import { formatMessagePartValue, hasMessagePartValue } from '../utils/message-part-value';
 
 let mockBottomSheetProps: Record<string, unknown> = {};
@@ -539,6 +544,87 @@ describe('MessagePart', () => {
       }),
     ).toHaveProperty('props.accessibilityState.busy', true);
     expect(renderer!.root.findByProps({ children: '\u00A0' })).toBeDefined();
+  });
+
+  it('syncs live Reduce Motion on mount before keeping the thinking orb active', async () => {
+    const mockIsReduceMotionEnabled = jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(true);
+    const pack: VisualThemePack = {
+      id: 'living-light',
+      surfaces: {
+        thinking: () => <View testID="thinking-orb" />,
+      },
+    };
+
+    await act(async () => {
+      renderer = create(
+        <VisualThemeProvider pack={pack}>
+          <MessagePart.Pending accessibilityLabel="Waiting for response" testID="pending" />
+        </VisualThemeProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(mockIsReduceMotionEnabled).toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'thinking-orb' })).toHaveLength(0);
+    mockIsReduceMotionEnabled.mockRestore();
+  });
+
+  it('keeps thinking orb mounted when paused and pauses shimmer/beat dots coherently', async () => {
+    const previousAppState = AppState.currentState;
+    (AppState as { currentState: string }).currentState = 'active';
+    const mockIsReduceMotionEnabled = jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockResolvedValue(false);
+    const pack: VisualThemePack = {
+      id: 'living-light',
+      surfaces: {
+        thinking: ({ paused }) => <View testID={`thinking-orb-${String(paused)}`} />,
+      },
+    };
+
+    await act(async () => {
+      renderer = create(
+        <VisualThemeProvider pack={pack}>
+          <MessagePart.Pending
+            accessibilityLabel="Waiting for response"
+            paused={false}
+            testID="pending"
+          />
+          <MessagePart.ToolGroup state="running" testID="tools" title="Searching">
+            {null}
+          </MessagePart.ToolGroup>
+        </VisualThemeProvider>,
+      );
+      await Promise.resolve();
+    });
+
+    expect(findRenderedByTestId(renderer!, 'thinking-orb-false')).toHaveLength(2);
+    expect(renderer!.root.findByProps({ accessibilityHint: 'shimmer' }).props.active).toBe(true);
+
+    act(() => {
+      renderer!.update(
+        <VisualThemeProvider pack={pack}>
+          <VisualThemeActivityProvider paused>
+            <MessagePart.Pending
+              accessibilityLabel="Waiting for response"
+              paused={false}
+              testID="pending"
+            />
+            <MessagePart.ToolGroup state="running" testID="tools" title="Searching">
+              {null}
+            </MessagePart.ToolGroup>
+          </VisualThemeActivityProvider>
+        </VisualThemeProvider>,
+      );
+    });
+
+    expect(findRenderedByTestId(renderer!, 'thinking-orb-true')).toHaveLength(2);
+    expect(renderer!.root.findByProps({ accessibilityHint: 'shimmer' }).props.active).toBe(false);
+
+    mockIsReduceMotionEnabled.mockRestore();
+    (AppState as { currentState: typeof previousAppState }).currentState = previousAppState;
   });
 
   it('renders an unknown part as a compact warning without exposing its type', () => {

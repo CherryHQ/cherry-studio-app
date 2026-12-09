@@ -285,6 +285,8 @@ export type {
 } from './text-field';
 export { Toast, useToast } from './toast';
 export type { ToastController, ToastProviderProps, ToastShowOptions, ToastVariant } from './toast';
+export { VisualAttentionFrame } from './visual-attention-frame';
+export type { VisualAttentionFrameProps } from './visual-attention-frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {
   VoiceVisualizerBackdropProps,

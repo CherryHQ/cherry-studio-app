@@ -1,7 +1,13 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { useState } from 'react';
+import { type ComponentType, useState } from 'react';
 import { ScrollView, Text, View } from 'react-native';
+import { useUniwind } from 'uniwind';
 
+import {
+  type ThinkingVisualDecorationProps,
+  useVisualThemePack,
+  useVisualThemePaused,
+} from '../../../visual-theme-contract';
 import { BottomSheet } from '../../bottom-sheet';
 import { DisclosureChevron } from '../../disclosure';
 import { Image } from '../../image';
@@ -120,6 +126,25 @@ export function MessagePartReasoning({
   );
 }
 
+function ActiveReasoningOrb({
+  Decoration,
+  paused,
+}: {
+  Decoration: ComponentType<ThinkingVisualDecorationProps>;
+  paused: boolean;
+}) {
+  const { theme } = useUniwind();
+  const DecorationComponent = Decoration;
+  return (
+    <DecorationComponent
+      colorScheme={theme === 'dark' ? 'dark' : 'light'}
+      mode="reasoning"
+      paused={paused}
+      reducedMotion={false}
+    />
+  );
+}
+
 export function MessagePartToolGroup({
   children,
   expanded,
@@ -127,6 +152,7 @@ export function MessagePartToolGroup({
   imageSource,
   onDisclosureToggle,
   onExpandedChange,
+  paused = false,
   state,
   statusText,
   statusTone = 'default',
@@ -134,6 +160,9 @@ export function MessagePartToolGroup({
   title,
 }: MessagePartToolGroupProps) {
   const [localOpen, setLocalOpen] = useState(false);
+  const ThinkingDecoration = useVisualThemePack()?.surfaces.thinking;
+  const themePaused = useVisualThemePaused();
+  const effectivePaused = paused || themePaused;
   const isRunning = state === 'running';
   const isOpen = expanded ?? localOpen;
   const colorClassName =
@@ -161,10 +190,12 @@ export function MessagePartToolGroup({
           <Image className="size-3.5 shrink-0" contentFit="contain" source={imageSource} />
         ) : Icon ? (
           <Icon className="size-3.5 shrink-0 text-muted-foreground" />
+        ) : isRunning && ThinkingDecoration ? (
+          <ActiveReasoningOrb Decoration={ThinkingDecoration} paused={effectivePaused} />
         ) : null}
         <View className="min-w-0 shrink">
           {isRunning ? (
-            <ShimmerText className="text-sm" numberOfLines={1}>
+            <ShimmerText active={!effectivePaused} className="text-sm" numberOfLines={1}>
               {title}
             </ShimmerText>
           ) : (

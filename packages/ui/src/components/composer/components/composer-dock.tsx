@@ -39,10 +39,16 @@ const INLINE_SPRING = {
 } as const;
 
 const ComposerInlineInsetContext = createContext<SharedValue<number> | null>(null);
+const ComposerDecorationsPausedContext = createContext(false);
 
 /** Reads the UI-thread horizontal inset reserved when docking beside a minimized tab orb. */
 export function useComposerInlineLeadingOffset(): SharedValue<number> | null {
   return use(ComposerInlineInsetContext);
+}
+
+/** Reads whether the enclosing dock is covered and requesting composer decorations to pause. */
+export function useComposerDecorationsPaused(): boolean {
+  return use(ComposerDecorationsPausedContext);
 }
 
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
@@ -86,6 +92,8 @@ export type ComposerDockProps = PropsWithChildren<{
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
   layoutMode?: 'floating' | 'flow' | 'expandable' | 'expandable-overlay';
   collapseLabel?: string;
+  /** Pauses ambient visual-theme decorations inside this dock (e.g. while an overlay covers it). */
+  decorationsPaused?: boolean;
   /** Extra resting bottom clearance (e.g. a floating bottom navigation bar), eased to 0 on keyboard/expansion. */
   extraBottomOffset?: number;
   /** Disables inline tab bar docking (e.g. when the composer has a draft, attachment, or focus). */
@@ -105,6 +113,7 @@ export function ComposerDock({
   backgroundClassName,
   children,
   containerRef,
+  decorationsPaused = false,
   extraBottomOffset = 0,
   inlineDisabled,
   inlineLayout,
@@ -314,12 +323,16 @@ export function ComposerDock({
             style={backdropStyle}
           />
           <ComposerInlineInsetContext value={inlineLayout ? inlineLeadingOffset : null}>
-            {children}
+            <ComposerDecorationsPausedContext value={decorationsPaused}>
+              {children}
+            </ComposerDecorationsPausedContext>
           </ComposerInlineInsetContext>
         </Animated.View>
       ) : (
         <ComposerInlineInsetContext value={inlineLayout ? inlineLeadingOffset : null}>
-          {children}
+          <ComposerDecorationsPausedContext value={decorationsPaused}>
+            {children}
+          </ComposerDecorationsPausedContext>
         </ComposerInlineInsetContext>
       )}
     </Animated.View>

@@ -254,7 +254,10 @@ async function checkPrivateAdapters() {
     const source = await readFile(file, 'utf8');
     const isZeroSkiaScope =
       isInside(file, path.join(uiSourceRoot, 'visual-theme-contract')) ||
-      isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
+      isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer')) ||
+      isInside(file, path.join(uiSourceRoot, 'components/visual-attention-frame')) ||
+      isInside(file, path.join(uiSourceRoot, 'components/composer')) ||
+      isInside(file, path.join(uiSourceRoot, 'components/message-part'));
     for (const { line, specifier } of getModuleReferences(file, source)) {
       if (specifier === 'heroui-native') {
         violations.push(
@@ -264,6 +267,11 @@ async function checkPrivateAdapters() {
       if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
         violations.push(
           `${relativePath}:${line} imports ${specifier} inside a zero-Skia contract/base UI boundary`,
+        );
+      }
+      if (isZeroSkiaScope && specifier.includes('visual-theme-packs')) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier} inside a zero-Skia contract/base UI boundary (use visual-theme-contract)`,
         );
       }
     }
