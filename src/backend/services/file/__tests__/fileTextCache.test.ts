@@ -6,6 +6,7 @@ import type { FileEntryId } from '@/shared/data/types/file';
 import type { ExtractResult } from '../../../../../modules/pdf-text-extractor';
 import {
   deleteFileTextCache,
+  deleteFileTextCaches,
   fileTextCacheFile,
   readFileTextCache,
   resetFileTextCacheForRestore,
@@ -223,4 +224,59 @@ test('hard deletion removes only that entry; restore clears derived text and res
   expect(other.exists).toBe(false);
   await writeFileTextCache(cache, result);
   expect(readDirectoryAsync).toHaveBeenCalledTimes(2);
+});
+
+test('scans once to delete cache variants for multiple exact entry prefixes', () => {
+  const folder = new Directory(Paths.cache, 'PdfText');
+  folder.create();
+  const matching = ['first.pdf.en.json', 'first.pdf.zh.json', 'legacy.id.png.en.json'];
+  const preserved = [
+    'first-extra.pdf.en.json',
+    'first',
+    'legacy.idx.png.en.json',
+    'other.pdf.en.json',
+  ];
+  for (const name of [...matching, ...preserved]) {
+    mockFiles.set(new File(folder, name).uri, { content: '{}', size: 2, time: 1 });
+  }
+  const list = jest.spyOn(Directory.prototype, 'list');
+
+  deleteFileTextCaches([{ id: 'first' }, { id: 'legacy.id' }]);
+
+  expect(list).toHaveBeenCalledTimes(1);
+  expect([...mockFiles.keys()]).toEqual(preserved.map((name) => new File(folder, name).uri));
+});
+
+test('skips the filesystem for an empty batch and skips listing a missing cache directory', () => {
+  const exists = jest.spyOn(Directory.prototype, 'exists', 'get');
+  const list = jest.spyOn(Directory.prototype, 'list');
+  deleteFileTextCaches([]);
+  expect(exists).not.toHaveBeenCalled();
+
+  deleteFileTextCaches([{ id: 'first' }]);
+  expect(exists).toHaveBeenCalledTimes(1);
+  expect(list).not.toHaveBeenCalled();
+});
+
+test('continues deleting matching files after an unlink fails and rethrows the first error', () => {
+  const folder = new Directory(Paths.cache, 'PdfText');
+  folder.create();
+  const files = ['first.pdf.en.json', 'first.pdf.zh.json', 'second.pdf.en.json'].map(
+    (name) => new File(folder, name),
+  );
+  for (const file of files) {
+    mockFiles.set(file.uri, { content: '{}', size: 2, time: 1 });
+  }
+  const failure = new Error('first unlink failed');
+  jest
+    .spyOn(File.prototype, 'delete')
+    .mockImplementationOnce(() => {
+      throw failure;
+    })
+    .mockImplementationOnce(() => {
+      throw new Error('second unlink failed');
+    });
+
+  expect(() => deleteFileTextCaches([{ id: 'first' }, { id: 'second' }])).toThrow(failure);
+  expect(files.map((file) => file.exists)).toEqual([true, true, false]);
 });
