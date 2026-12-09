@@ -239,6 +239,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
         <ComposerDock
           {...composerDockProps}
           backgroundClassName={showExpandedDock ? undefined : composerDockProps.backgroundClassName}
+          decorationsPaused={showExpandedDock}
           onHeightChange={handleComposerHeightChange}
         >
           <View className={showCollapsedBanner ? 'gap-2' : undefined} pointerEvents="box-none">

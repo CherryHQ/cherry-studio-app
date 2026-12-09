@@ -16,6 +16,7 @@ import { EnterToSendSetting } from './components/EnterToSendSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
 import { ThemePreviewSelector } from './components/ThemePreviewSelector';
+import { VisualThemeSetting } from './components/VisualThemeSetting';
 
 export default function AppearanceSettingsScreen() {
   const { t } = useTranslation();
@@ -60,6 +61,7 @@ export default function AppearanceSettingsScreen() {
               selectedTheme={settingPreferences.theme.value}
             />
           </Section.Item>
+          <VisualThemeSetting />
         </Section>
 
         <Section>

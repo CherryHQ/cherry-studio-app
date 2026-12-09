@@ -22,6 +22,7 @@ import {
   useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
+  useComposerPresentationSignals,
 } from '../context/ComposerProvider';
 import { useComposerSendError } from '../hooks/useComposerSendError';
 import {
@@ -116,6 +117,7 @@ export function ComposerSurface({
     sendFailedLabel: labels?.sendFailed,
   });
   const { failedSend, isFocused } = useComposerMeta();
+  const { isInputFocused } = useComposerPresentationSignals();
   useLayoutEffect(() => {
     if (!failedSend || !isFocused) return;
     const report = () => {
@@ -234,6 +236,7 @@ export function ComposerSurface({
   return (
     <ComposerSubmitContext value={handleReturnSubmit}>
       <ComposerValueBridge
+        activeSignal={isInputFocused}
         canSend={isSendable}
         labels={composerLabels}
         occluded={occluded}

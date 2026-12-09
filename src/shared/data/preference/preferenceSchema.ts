@@ -28,7 +28,7 @@ import type {
   WebSearchProviderOverrides,
 } from '@/shared/data/types/webSearch';
 
-import type { LanguageVarious } from './preferenceTypes';
+import type { LanguageVarious, VisualMaterialThemeId } from './preferenceTypes';
 import { ThemeMode } from './preferenceTypes';
 
 export type ModelWebToolsPreference = 'preferred' | 'fallback' | 'disabled';
@@ -147,6 +147,7 @@ export interface PreferenceSchema {
   'ui.sidebar.recent_view_mode': 'agents' | 'sessions';
   'ui.sidebar.session_tree_enabled': boolean;
   'ui.theme_mode': ThemeMode;
+  'ui.visual_theme': VisualMaterialThemeId;
 }
 
 export const PreferenceDefaults = {
@@ -210,6 +211,7 @@ export const PreferenceDefaults = {
   'ui.sidebar.recent_view_mode': 'sessions',
   'ui.sidebar.session_tree_enabled': true,
   'ui.theme_mode': ThemeMode.system,
+  'ui.visual_theme': 'default',
 } satisfies PreferenceSchema;
 
 export type PreferenceKeyType = keyof PreferenceSchema;
@@ -233,6 +235,7 @@ export const INHERITABLE_PREFERENCE_KEYS = [
   'ui.sidebar.collapsed',
   'ui.sidebar.recent_view_mode',
   'ui.theme_mode',
+  'ui.visual_theme',
 ] as const satisfies readonly PreferenceKeyType[];
 
 /**

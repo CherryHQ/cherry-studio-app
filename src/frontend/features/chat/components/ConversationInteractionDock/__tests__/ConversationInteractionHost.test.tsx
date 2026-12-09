@@ -87,6 +87,8 @@ jest.mock('@cherrystudio/ui/components', () => {
         onPress: () => props.onValueChange(!props.value),
         testID: 'interaction-switch',
       }),
+    VisualAttentionFrame: (props: object) =>
+      createElement(View, { ...props, testID: 'interaction-dock-attention-frame' }),
     useComposerExpansion: () => mockComposerExpansion,
     useToast: () => ({ toast: { show: mockToast } }),
   };
@@ -284,6 +286,7 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   expect(composerSlot.props.accessibilityElementsHidden).toBe(true);
   expect(composerSlot.props.pointerEvents).toBe('none');
   expect(StyleSheet.flatten(composerSlot.props.style)).toMatchObject({ opacity: 0 });
+  expect(findByTestID('composer-dock').props.decorationsPaused).toBe(true);
   expect(findByTestID('tool-approval-preview')).toBeDefined();
 
   await act(async () => findByTestID('tool-approval-approve').props.onPress());

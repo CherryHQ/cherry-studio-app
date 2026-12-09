@@ -16,4 +16,11 @@ export enum ThemeMode {
   system = 'system',
 }
 
+export type VisualMaterialThemeId =
+  | 'default'
+  | 'living-light'
+  | 'liquid-mercury'
+  | 'kinetic-stardust'
+  | 'solar-amber';
+
 export type LanguageVarious = AppLanguage;

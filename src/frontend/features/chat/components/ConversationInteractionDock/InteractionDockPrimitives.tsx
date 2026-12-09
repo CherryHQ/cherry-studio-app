@@ -13,6 +13,7 @@ import {
   Input,
   Spinner,
   Surface,
+  VisualAttentionFrame,
 } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -77,19 +78,23 @@ function DockKeyboardSpacer({ bottomInset }: { bottomInset: number }) {
 }
 
 export function DockCardSurface({
+  attentionVariant = 'approval',
   avoidKeyboard = true,
   children,
   footer,
   footerBordered = false,
   header,
+  isSubmitting = false,
   onHeightChange,
   testID,
 }: {
+  attentionVariant?: 'approval' | 'question';
   avoidKeyboard?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
   footerBordered?: boolean;
   header?: ReactNode;
+  isSubmitting?: boolean;
   onHeightChange?: (height: number) => void;
   testID?: string;
 }) {
@@ -100,36 +105,52 @@ export function DockCardSurface({
 
   return (
     <BackgroundPressExclusion>
-      <View className="w-full self-center shadow-md" style={{ maxWidth: MAX_SHEET_WIDTH }}>
-        <View
-          className="w-full overflow-hidden border-x border-t border-border bg-popover"
-          style={[SHEET_SURFACE_STYLE, { maxHeight }]}
-          testID={testID}
-        >
-          <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+      <View
+        className="w-full self-center shadow-md"
+        style={{ maxHeight, maxWidth: MAX_SHEET_WIDTH }}
+      >
+        <View className="min-h-0 w-full shrink">
+          <VisualAttentionFrame
+            attentionVariant={attentionVariant}
+            isSubmitting={isSubmitting}
+            testID="interaction-dock-attention-frame"
+            topCornerRadius={TOP_CORNER_RADIUS}
+          />
           <View
-            className="min-h-0 shrink"
-            onLayout={
-              onHeightChange
-                ? (event) => onHeightChange(event.nativeEvent.layout.height)
-                : undefined
-            }
+            className="min-h-0 w-full shrink overflow-hidden border-x border-t border-border bg-popover"
+            style={SHEET_SURFACE_STYLE}
+            testID={testID}
           >
-            {header ? <View className="shrink-0 px-5 pt-4 pb-3">{header}</View> : null}
-            {children ? <View className="min-h-0 shrink">{children}</View> : null}
-            {footer ? (
-              <View
-                className={`shrink-0 px-5 ${footerBordered ? 'border-t border-border pt-3' : 'pt-2'}`}
-                style={{ paddingBottom: bottomInset }}
-              >
-                {footer}
-              </View>
-            ) : (
-              <View className="shrink-0" style={{ height: bottomInset }} />
-            )}
+            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            <View
+              className="min-h-0 shrink"
+              onLayout={
+                onHeightChange
+                  ? (event) => onHeightChange(event.nativeEvent.layout.height)
+                  : undefined
+              }
+            >
+              {header ? <View className="shrink-0 px-5 pt-4 pb-3">{header}</View> : null}
+              {children ? <View className="min-h-0 shrink">{children}</View> : null}
+              {footer ? (
+                <View
+                  className={`shrink-0 px-5 ${footerBordered ? 'border-t border-border pt-3' : 'pt-2'}`}
+                  style={{ paddingBottom: bottomInset }}
+                >
+                  {footer}
+                </View>
+              ) : (
+                <View className="shrink-0" style={{ height: bottomInset }} />
+              )}
+            </View>
           </View>
-          {avoidKeyboard ? <DockKeyboardSpacer bottomInset={bottomInset} /> : null}
         </View>
+        {avoidKeyboard ? (
+          <View className="w-full shrink-0 border-x border-border bg-popover">
+            <View className="absolute inset-0 dark:bg-secondary" pointerEvents="none" />
+            <DockKeyboardSpacer bottomInset={bottomInset} />
+          </View>
+        ) : null}
       </View>
     </BackgroundPressExclusion>
   );
@@ -242,21 +263,28 @@ export function CollapsedInteractionBar({
 
   return (
     <BackgroundPressExclusion>
-      <Surface className="border border-border bg-popover shadow-sm" shape="pill" tone="popover">
-        <View
-          className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
-          testID="interaction-dock-collapsed"
-        >
-          <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
-            {t('chat.interaction.pendingBanner', { title })}
-          </Text>
-          <View className="shrink-0">
-            <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
-              <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
-            </Button>
+      <View className="relative">
+        <VisualAttentionFrame
+          attentionVariant="collapsed"
+          testID="interaction-dock-collapsed-attention-frame"
+          topCornerRadius={999}
+        />
+        <Surface className="border border-border bg-popover shadow-sm" shape="pill" tone="popover">
+          <View
+            className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
+            testID="interaction-dock-collapsed"
+          >
+            <Text className="min-w-0 flex-1 font-medium text-foreground text-sm" numberOfLines={1}>
+              {t('chat.interaction.pendingBanner', { title })}
+            </Text>
+            <View className="shrink-0">
+              <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
+                <Button.Label numberOfLines={1}>{t('chat.interaction.expand')}</Button.Label>
+              </Button>
+            </View>
           </View>
-        </View>
-      </Surface>
+        </Surface>
+      </View>
     </BackgroundPressExclusion>
   );
 }
