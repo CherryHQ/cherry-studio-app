@@ -50,6 +50,7 @@ type ActivityRecord = {
   attention?: string;
   cancelled?: boolean;
   deepLinkUrl?: string;
+  foregroundAttention?: string;
   id: number;
   lastDelivered?: ActivityProps | string;
   phaseStartedInBackground: boolean;
@@ -312,8 +313,9 @@ export class AndroidBackgroundActivityRuntime
               record.props = nextProps;
               if (previousPhase !== nextProps.phase)
                 record.phaseStartedInBackground = occurredInBackground;
-              if (record.attention === 'terminal' && !isTerminal(nextProps.phase)) {
+              if (isTerminal(previousPhase) && !isTerminal(nextProps.phase)) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
                 record.terminalAlertDelivered = false;
               }
               if (
@@ -321,6 +323,7 @@ export class AndroidBackgroundActivityRuntime
                 nextProps.phase !== previousPhase
               ) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
               }
               // Even superseded phases must reset the previous turn's notification state.
               if (record.latestProps !== nextProps) return;
@@ -610,10 +613,11 @@ export class AndroidBackgroundActivityRuntime
       AppState.currentState === 'background';
     if (
       kind &&
-      record.attention !== kind &&
+      record.foregroundAttention !== kind &&
       requiresAttention &&
       AppState.currentState === 'active'
     ) {
+      record.foregroundAttention = kind;
       this.environment.onForegroundAttention({
         detail: props.detail,
         phase,

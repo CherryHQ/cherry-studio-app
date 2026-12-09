@@ -149,21 +149,40 @@ test('silent terminal updates retain only an explicitly requested, active termin
     'utf8',
   );
   const show = bridge.slice(bridge.indexOf('fun show('), bridge.indexOf('private fun replyKey('));
-  const preserve = show.slice(
+  const activeAttention = show.slice(
+    show.indexOf('val hasActiveAttention ='),
     show.indexOf('val preserveAttention ='),
-    show.indexOf('val channelId ='),
   );
+  expect(bridge).toContain('private val terminalAttentionIds = ConcurrentHashMap.newKeySet<Int>()');
   expect(show).toContain(
     'val preserveAttentionRequested = options?.get("preserveAttention") == true',
   );
-  expect(preserve).toContain('!alert && !ongoing && preserveAttentionRequested');
-  expect(preserve).toContain('manager.activeNotifications.any');
-  expect(preserve).toContain('it.id == id');
-  expect(preserve).toContain('it.notification.channelId == ATTENTION_CHANNEL');
-  expect(preserve).toContain('it.notification.extras.getBoolean("terminal")');
+  expect(activeAttention).toContain(
+    'terminalAttentionIds.contains(id) || manager.activeNotifications.any',
+  );
+  expect(activeAttention).toContain('it.id == id');
+  expect(activeAttention).toContain('it.notification.channelId == ATTENTION_CHANNEL');
+  expect(activeAttention).toContain('it.notification.extras.getBoolean("terminal")');
+  expect(show).toContain(
+    'val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention',
+  );
   expect(show).toContain('if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL');
   expect(show).toMatch(/if \(!preserveAttention\) \{\s*manager\.createNotificationChannel\(/);
   expect(show.match(/manager\.createNotificationChannel\(/g)).toHaveLength(1);
+  expect(show).toMatch(
+    /manager\.notify\(id, builder\.build\(\)\)\s*if \(!ongoing && channelId == ATTENTION_CHANNEL\) terminalAttentionIds\.add\(id\)\s*else terminalAttentionIds\.remove\(id\)/,
+  );
+
+  const cancel = bridge.slice(
+    bridge.indexOf('private fun cancelNotification('),
+    bridge.indexOf('private fun actionIntent('),
+  );
+  const dismissCompleted = bridge.slice(
+    bridge.indexOf('fun dismissCompleted('),
+    bridge.indexOf('fun clearOrphans('),
+  );
+  expect(cancel).toMatch(/manager\.cancel\(id\)\s*terminalAttentionIds\.remove\(id\)/);
+  expect(dismissCompleted).toMatch(/manager\.cancel\(id\)\s*terminalAttentionIds\.remove\(id\)/);
 });
 
 test('Android 16 text replies use an ordinary notice and retire with the owning card', () => {

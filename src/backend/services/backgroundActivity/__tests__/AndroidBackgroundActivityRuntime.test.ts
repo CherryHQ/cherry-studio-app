@@ -833,6 +833,30 @@ test('ending a task retries a rejected terminal notification with its alert', as
   ]);
 });
 
+test.each(['failed', 'awaiting-approval'] as const)(
+  'retrying a rejected %s notification does not repeat foreground attention',
+  async (phase) => {
+    const surface = runtime
+      .createPresenter<BackgroundReplyActivityProps>()
+      .start(props('responding'));
+    runtime.acquire('chat');
+    await flush();
+    const delivery = mockTaskNative.showBackgroundTaskNotification;
+    delivery.mockClear().mockRejectedValueOnce(new Error('Notification delivery failed'));
+    const update = props(phase);
+
+    await surface.update(update);
+
+    expect(delivery).toHaveBeenCalledTimes(1);
+    expect(foregroundAttention).toHaveBeenCalledTimes(1);
+
+    await surface.update(update);
+
+    expect(delivery).toHaveBeenCalledTimes(2);
+    expect(foregroundAttention).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('notification submission settles before final delivery resolves', async () => {
   let submit!: () => void;
   mockTaskNative.showBackgroundTaskNotification.mockImplementationOnce(
