@@ -1,6 +1,7 @@
 import { createContext, use, useCallback, useMemo, useState } from 'react';
 import { type LayoutChangeEvent, View } from 'react-native';
 
+import { useVisualThemePack } from '../../visual-theme-contract';
 import { DefaultMonochromeVoiceRenderer } from './default-monochrome-voice-renderer';
 import { useVoiceVisualEngine } from './use-voice-visual-engine';
 import type {
@@ -25,6 +26,7 @@ export function VoiceVisualizerRoot({
   rawLevel,
   renderer,
 }: VoiceVisualizerProps) {
+  const themePack = useVisualThemePack();
   const engine = useVoiceVisualEngine({ paused, phase, rawLevel });
 
   const value = useMemo<VoiceVisualizerContextValue>(
@@ -43,7 +45,7 @@ export function VoiceVisualizerRoot({
         tokens: engine.tokens,
       },
       clearBackground: engine.clearBackground,
-      customRenderer: renderer,
+      customRenderer: renderer ?? themePack?.surfaces.voice,
     }),
     [
       engine.audioLevel,
@@ -59,6 +61,7 @@ export function VoiceVisualizerRoot({
       phase,
       rawLevel,
       renderer,
+      themePack?.surfaces.voice,
     ],
   );
 

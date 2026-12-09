@@ -42,6 +42,8 @@ const colorLiteralAllowlist: Record<string, string> = {
     'outside the render tree: Android notification badge colour, mirrors BackgroundExecution.kt',
   'packages/ui/src/components/first-use/mark/logo-palette.ts':
     'artwork: keep the fixed welcome mark colors aligned with the supplied vector',
+  'packages/ui/src/visual-theme-packs/engine/reanimated-thinking-orb.tsx':
+    'artwork: formats calibrated numeric visual-theme pack palettes for the non-Skia Reanimated thinking orb',
 };
 
 const forbiddenPatterns = [

@@ -50,6 +50,8 @@ export type MessagePartToolGroupProps = {
   onExpandedChange?: (expanded: boolean) => void;
   /** Runs before a reader-initiated inline disclosure toggle. */
   onDisclosureToggle?: () => void;
+  /** Pauses active visual-theme ornaments when scrolling away from the live tail. */
+  paused?: boolean;
   state: 'complete' | 'running';
   /** Static label or self-updating text leaf (e.g. a live elapsed counter). */
   statusText?: ReactNode;
@@ -72,6 +74,8 @@ export type MessagePartDetailProps = {
 
 export type MessagePartPendingProps = {
   accessibilityLabel: string;
+  /** Pauses active visual-theme ornaments when scrolled away from the live tail. */
+  paused?: boolean;
   /** Why the reply has not started, such as local attachment work. */
   reason?: string;
   testID?: string;

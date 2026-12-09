@@ -77,9 +77,14 @@ export function useLiveReducedMotion(options?: { pendingValue?: boolean }) {
   return preference ?? (waitingForNativeRead || Boolean(initialReducedMotion));
 }
 
+/** Tracks whether the app is currently in the foreground via a shared AppState listener. */
+export function useAppForeground() {
+  return useSyncExternalStore(subscribeForeground, isForeground, isForeground);
+}
+
 /** Runs ambient motion only while its owner is active and the system allows it. */
 export function useAmbientMotion(active: boolean) {
-  const foreground = useSyncExternalStore(subscribeForeground, isForeground, isForeground);
+  const foreground = useAppForeground();
   const reducedMotion = useLiveReducedMotion();
   return active && foreground && !reducedMotion;
 }

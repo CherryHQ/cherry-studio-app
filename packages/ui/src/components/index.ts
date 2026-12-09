@@ -548,6 +548,8 @@ export type { SignInPageProps } from './first-use/sign-in-page';
 export { ProgressPage } from './progress/progress-page';
 export type { ProgressPageProps } from './progress/progress-page';
 export { NavigationFrame } from './navigation-dock/frame';
+export { VisualAttentionFrame } from './visual-attention-frame';
+export type { VisualAttentionFrameProps } from './visual-attention-frame';
 export { VoiceVisualizer } from './voice-visualizer';
 export type {
   VoiceVisualColorScheme,

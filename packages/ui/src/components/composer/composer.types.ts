@@ -5,6 +5,7 @@ import type {
   EnrichedMarkdownTextInputInstance,
   MarkdownTextInputStyle,
 } from 'react-native-enriched-markdown';
+import type { SharedValue } from 'react-native-reanimated';
 
 import type { MentionIcon } from '../typography/inline-mention';
 
@@ -21,6 +22,8 @@ export type ComposerLabels = {
 };
 
 export type ComposerProps = {
+  /** UI-thread focus state driving optional visual-theme perimeter light with zero JS re-renders. */
+  activeSignal?: SharedValue<boolean>;
   autoFocus?: boolean;
   /**
    * Overrides the built-in "there is text" rule. Pass it when sendability
@@ -35,6 +38,8 @@ export type ComposerProps = {
    * the parts freely — nothing is mandatory, not even sending.
    */
   children?: ReactNode;
+  /** Pauses ambient composer visual decorations while the composer is hidden or covered. */
+  decorationPaused?: boolean;
   labels?: Partial<ComposerLabels>;
   onChangeText: (text: string) => void;
   /** Fired only when `canSend` holds. */

@@ -10,6 +10,7 @@ import { Button } from '../button';
 import { Surface } from '../surface';
 import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
+import { VisualAttentionFrame } from '../visual-attention-frame';
 
 type Step = {
   label?: string;
@@ -109,21 +110,28 @@ export function CollapsedBar({
 }) {
   return (
     <BackgroundPressExclusion>
-      <Surface className="border border-border bg-popover shadow-sm" shape="pill" tone="popover">
-        <View
-          className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
-          testID="interaction-dock-collapsed"
-        >
-          <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
-            {label}
-          </Typography.Compact>
-          <ContentStack size="fixed">
-            <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
-              <Button.Label numberOfLines={1}>{expandLabel}</Button.Label>
-            </Button>
-          </ContentStack>
-        </View>
-      </Surface>
+      <View className="relative">
+        <VisualAttentionFrame
+          attentionVariant="collapsed"
+          testID="interaction-dock-attention-frame"
+          topCornerRadius={22}
+        />
+        <Surface className="border border-border bg-popover shadow-sm" shape="pill" tone="popover">
+          <View
+            className="flex-row items-center justify-between gap-2.5 py-1.5 pr-1.5 pl-3.5"
+            testID="interaction-dock-collapsed"
+          >
+            <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
+              {label}
+            </Typography.Compact>
+            <ContentStack size="fixed">
+              <Button onPress={onExpand} shape="pill" size="sm" testID="interaction-dock-expand">
+                <Button.Label numberOfLines={1}>{expandLabel}</Button.Label>
+              </Button>
+            </ContentStack>
+          </View>
+        </Surface>
+      </View>
     </BackgroundPressExclusion>
   );
 }

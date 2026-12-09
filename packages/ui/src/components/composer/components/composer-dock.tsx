@@ -1,7 +1,9 @@
 import { LinearGradient } from 'expo-linear-gradient';
 import {
+  createContext,
   type PropsWithChildren,
   type RefObject,
+  use,
   useCallback,
   useEffect,
   useMemo,
@@ -28,6 +30,12 @@ import {
 } from '../utils/composer-dock-layout';
 import { useComposerExpansion } from './composer-expansion';
 
+const ComposerDecorationsPausedContext = createContext(false);
+
+/** Reads whether the enclosing dock is covered and requesting composer decorations to pause. */
+export function useComposerDecorationsPaused(): boolean {
+  return use(ComposerDecorationsPausedContext);
+}
 const COMPOSER_DOCK_FADE_HEIGHT = 20;
 const COMPOSER_DOCK_FADE_OVERLAP = 1;
 const FADE_START = { x: 0.5, y: 0 } as const;
@@ -63,6 +71,8 @@ export type ComposerDockProps = PropsWithChildren<{
   /** Expandable overlays publish contentInset instead of reserving parent flow space. */
   layoutMode?: 'floating' | 'flow' | 'expandable' | 'expandable-overlay';
   collapseLabel?: string;
+  /** Pauses ambient visual-theme decorations inside this dock (e.g. while an overlay covers it). */
+  decorationsPaused?: boolean;
   /** Extra resting bottom clearance (e.g. a floating bottom navigation bar), eased to 0 on keyboard/expansion. */
   extraBottomOffset?: number;
   /**
@@ -78,6 +88,7 @@ export function ComposerDock({
   surface,
   children,
   containerRef,
+  decorationsPaused = false,
   extraBottomOffset = 0,
   layoutMode = 'floating',
   collapseLabel = 'Collapse editor',
@@ -240,10 +251,14 @@ export function ComposerDock({
             pointerEvents="none"
             style={backdropStyle}
           />
-          {children}
+          <ComposerDecorationsPausedContext value={decorationsPaused}>
+            {children}
+          </ComposerDecorationsPausedContext>
         </Animated.View>
       ) : (
-        children
+        <ComposerDecorationsPausedContext value={decorationsPaused}>
+          {children}
+        </ComposerDecorationsPausedContext>
       )}
     </Animated.View>
   );

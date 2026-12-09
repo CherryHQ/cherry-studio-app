@@ -3,6 +3,7 @@ import { AccessibilityInfo, AppState, Modal, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { haptics } from '../../../haptics';
+import { type VisualThemePack, VisualThemeProvider } from '../../../visual-theme-contract';
 import { VoiceVisualizer } from '../voice-visualizer';
 import type { VoiceVisualRendererProps } from '../voice-visualizer.types';
 
@@ -59,6 +60,13 @@ function CustomVoiceRenderer(props: VoiceVisualRendererProps) {
     </View>
   );
 }
+
+const gpuPack: VisualThemePack = {
+  id: 'living-light',
+  surfaces: {
+    voice: CustomVoiceRenderer,
+  },
+};
 
 const rawLevel = { get: () => 0.25, set: jest.fn() } as never;
 
@@ -146,6 +154,31 @@ test('supports explicit custom renderer and falls back to monochrome bars when o
       <VoiceVisualizer phase="listening" rawLevel={rawLevel}>
         <VoiceVisualizer.Stage testID="stage" />
       </VoiceVisualizer>,
+    );
+  });
+  expect(findHostViewsByTestId(renderer!.root, 'custom-stage')).toHaveLength(0);
+  expect(findHostViewsByTestId(renderer!.root, 'stage')).toHaveLength(1);
+});
+
+test('uses pluggable pack renderer only when reducedMotion is false and falls back cleanly', async () => {
+  await act(async () => {
+    renderer = create(
+      <VisualThemeProvider pack={gpuPack} reducedMotion={false}>
+        <VoiceVisualizer phase="listening" rawLevel={rawLevel}>
+          <VoiceVisualizer.Stage testID="stage" />
+        </VoiceVisualizer>
+      </VisualThemeProvider>,
+    );
+  });
+  expect(findHostViewsByTestId(renderer!.root, 'custom-stage')).toHaveLength(1);
+
+  await act(async () => {
+    renderer!.update(
+      <VisualThemeProvider pack={gpuPack} reducedMotion>
+        <VoiceVisualizer phase="listening" rawLevel={rawLevel}>
+          <VoiceVisualizer.Stage testID="stage" />
+        </VoiceVisualizer>
+      </VisualThemeProvider>,
     );
   });
   expect(findHostViewsByTestId(renderer!.root, 'custom-stage')).toHaveLength(0);

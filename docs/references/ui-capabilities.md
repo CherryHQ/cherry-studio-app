@@ -92,6 +92,7 @@ imports here remain available alongside the dedicated entry points below.
 | Native and inline toolbar actions, titles and batch controls | `Toolbar`, `HeaderIconButton` |
 | Bottom, trailing and permanent navigation with drag previews, status, module badges, pin actions and gesture cancellation | `NavigationDock`, `useDockDragGesture`, `sameDockDragMetrics` |
 | Pending actions, step navigation, numbered choices, compact answers and lazy details | `InteractionCard`, `TextChange` |
+| Active material-theme outer attention rim around pending approval and question sheets | `VisualAttentionFrame` |
 | Position empty or unavailable content over a resting or expanding editor | `getComposerExtraBottomOffset` |
 | Offer labeled stops above an editor with a gauge trigger, gesture preview, keyboard overlay and reversible dismissal | `EffortPicker` |
 | Render a deep-imported app icon with a semantic size and foreground tone, including the message toolbar and button slots | `Glyph` |
@@ -279,7 +280,17 @@ Import from `@cherrystudio/ui/motion-preferences`.
 | Use case | Public exports |
 | --- | --- |
 | Track the system Reduce Motion setting live and stay static during the initial native read | `useLiveReducedMotion` |
+| Track whether the app is in the foreground using the shared `AppState` listener | `useAppForeground` |
 | Run ambient motion only while caller activity, app foreground, and system preference allow it | `useAmbientMotion` |
+
+## Visual Themes
+
+Zero-Skia contracts live in `@cherrystudio/ui/visual-theme-contract`, and pluggable GPU shader packs plus the live material gallery live in `@cherrystudio/ui/visual-theme-packs`. Only `@cherrystudio/ui/visual-theme-packs/engine` may import `@shopify/react-native-skia`.
+
+| Entry point | Public exports |
+| --- | --- |
+| `@cherrystudio/ui/visual-theme-contract` | `VisualThemeActivityProvider`, `useVisualThemePack`, `useVisualThemePaused`, `useVisualThemeAmbientPause` |
+| `@cherrystudio/ui/visual-theme-packs` | `MaterialGallery`, `BUILTIN_VISUAL_THEME_IDS`, `resolveVisualThemePack`, `prewarmVisualThemePack`, `usePreparedVisualThemePack` |
 
 ## Haptics
 

@@ -61,3 +61,12 @@ export type {
 } from './components/toast';
 export { SurfaceStatusBar } from './components/surface-status-bar';
 export { NavigationFrame } from './components/navigation-dock/frame';
+export {
+  useVisualThemeAmbientPause,
+  useVisualThemePack,
+  useVisualThemePaused,
+  VisualThemeActivityProvider,
+  VisualThemeProvider,
+  type VisualThemeProviderProps,
+} from './visual-theme-contract';
+export type { VisualThemeId, VisualThemePack } from './visual-theme-contract';

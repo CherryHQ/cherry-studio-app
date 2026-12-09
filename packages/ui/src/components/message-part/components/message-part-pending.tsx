@@ -1,7 +1,14 @@
+import { type ComponentType } from 'react';
 import { View } from 'react-native';
 import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
+import { useUniwind } from 'uniwind';
 
-import { useAmbientMotion } from '../../../motion-preferences';
+import { useAmbientMotion, useLiveReducedMotion } from '../../../motion-preferences';
+import {
+  type ThinkingVisualDecorationProps,
+  useVisualThemePack,
+  useVisualThemePaused,
+} from '../../../visual-theme-contract';
 import { ShimmerText } from '../../shimmer-text';
 import type { MessagePartPendingProps } from '../message-part.types';
 import { MessagePartStatus, MessagePartStatusTextFloor } from './message-part-status';
@@ -24,6 +31,25 @@ const BEAT_DOTS = [
   { delay: 437.5, key: 'middle' },
   { delay: 0, key: 'trailing' },
 ] as const;
+
+function ActiveThinkingOrb({
+  Decoration,
+  paused,
+}: {
+  Decoration: ComponentType<ThinkingVisualDecorationProps>;
+  paused: boolean;
+}) {
+  const { theme } = useUniwind();
+  const DecorationComponent = Decoration;
+  return (
+    <DecorationComponent
+      colorScheme={theme === 'dark' ? 'dark' : 'light'}
+      mode="pending"
+      paused={paused}
+      reducedMotion={false}
+    />
+  );
+}
 
 export function PendingDots({ accessibilityLabel }: { accessibilityLabel?: string }) {
   const isAnimating = useAmbientMotion(true);
@@ -51,15 +77,34 @@ export function PendingDots({ accessibilityLabel }: { accessibilityLabel?: strin
 
 export function MessagePartPending({
   accessibilityLabel,
+  paused = false,
   reason,
   testID,
 }: MessagePartPendingProps) {
+  const reducedMotion = useLiveReducedMotion();
+  const ThinkingDecoration = useVisualThemePack()?.surfaces.thinking;
+  const themePaused = useVisualThemePaused();
+  const effectivePaused = paused || themePaused;
+  const isAnimating = useAmbientMotion(!effectivePaused);
+
   return (
     <MessagePartStatus testID={testID}>
-      <PendingDots accessibilityLabel={accessibilityLabel} />
+      {ThinkingDecoration && !reducedMotion ? (
+        <View
+          accessibilityLabel={accessibilityLabel}
+          accessibilityRole="progressbar"
+          accessibilityState={{ busy: true }}
+          accessible
+          className="shrink-0 flex-row items-center gap-1 p-0.5"
+        >
+          <ActiveThinkingOrb Decoration={ThinkingDecoration} paused={!isAnimating} />
+        </View>
+      ) : (
+        <PendingDots accessibilityLabel={accessibilityLabel} />
+      )}
       {/* Match a text status row so the first reasoning or content token does not shift the row. */}
       {reason ? (
-        <ShimmerText className="text-sm" numberOfLines={1}>
+        <ShimmerText active={!effectivePaused} className="text-sm" numberOfLines={1}>
           {reason}
         </ShimmerText>
       ) : (

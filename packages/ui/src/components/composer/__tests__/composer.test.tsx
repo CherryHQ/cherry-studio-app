@@ -9,6 +9,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
 import { pressMotion, spring } from '../../../motion';
+import {
+  type ComposerVisualDecorationProps,
+  VisualThemeActivityProvider,
+  type VisualThemePack,
+  VisualThemeProvider,
+} from '../../../visual-theme-contract';
 import { findPressTarget } from '../../__tests__/_press-target';
 import { Composer } from '../components/composer';
 import type { ComposerInputHandle, ComposerProps } from '../composer.types';
@@ -27,6 +33,7 @@ jest.mock('uniwind', () => ({
 
     return names.map((name) => variables[name]);
   },
+  useUniwind: () => ({ theme: 'light' }),
   withUniwind: (component: unknown) => component,
   useResolveClassNames: jest.fn((className: string) =>
     className.includes('text-foreground')
@@ -588,6 +595,78 @@ describe('Composer', () => {
     ).toThrow('Composer.Send must be rendered inside a Composer');
 
     consoleError.mockRestore();
+  });
+
+  it('mounts zero decoration views under default theme and injects sibling decoration when pack active', () => {
+    function MockComposerDecoration(props: ComposerVisualDecorationProps) {
+      return (
+        <View
+          testID={`composer-decor-${props.colorScheme}-${props.cornerRadius}-${String(props.paused)}`}
+        />
+      );
+    }
+    const pack: VisualThemePack = {
+      id: 'living-light',
+      surfaces: { composer: MockComposerDecoration },
+    };
+
+    const defaultTree = render({ value: '' });
+    expect(
+      defaultTree.root
+        .findAllByType(View)
+        .filter((node) => node.props.testID === 'composer-visual-decoration'),
+    ).toHaveLength(0);
+
+    let tree: ReactTestRenderer;
+    act(() => {
+      tree = create(
+        <VisualThemeProvider pack={pack}>
+          <Composer onChangeText={jest.fn()} onSend={jest.fn()} value="" />
+        </VisualThemeProvider>,
+      );
+    });
+    expect(
+      tree!.root
+        .findAllByType(View)
+        .filter((node) => node.props.testID === 'composer-visual-decoration'),
+    ).toHaveLength(1);
+    expect(
+      tree!.root
+        .findAllByType(View)
+        .filter((node) => node.props.testID === 'composer-decor-light-26-false'),
+    ).toHaveLength(1);
+
+    act(() => {
+      tree!.update(
+        <VisualThemeProvider pack={pack}>
+          <Composer decorationPaused onChangeText={jest.fn()} onSend={jest.fn()} value="" />
+        </VisualThemeProvider>,
+      );
+    });
+    expect(
+      tree!.root
+        .findAllByType(View)
+        .filter((node) => node.props.testID === 'composer-decor-light-26-true'),
+    ).toHaveLength(1);
+
+    act(() => {
+      tree!.update(
+        <VisualThemeProvider pack={pack}>
+          <VisualThemeActivityProvider paused>
+            <Composer onChangeText={jest.fn()} onSend={jest.fn()} value="" />
+          </VisualThemeActivityProvider>
+        </VisualThemeProvider>,
+      );
+    });
+    expect(
+      tree!.root
+        .findAllByType(View)
+        .filter((node) => node.props.testID === 'composer-decor-light-26-true'),
+    ).toHaveLength(1);
+
+    act(() => {
+      tree!.unmount();
+    });
   });
 
   it('resolves Composer.Input placeholder from text-muted-foreground with >=4.5:1 WCAG contrast', () => {

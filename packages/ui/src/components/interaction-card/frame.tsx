@@ -6,24 +6,29 @@ import { KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { KeyboardSpacer } from '../../layout/keyboard-spacer';
 import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { BackgroundPressExclusion } from '../background-press';
+import { VisualAttentionFrame } from '../visual-attention-frame';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const MIN_SHEET_HEIGHT = 240;
 
 export function InteractionCardRoot({
+  attentionVariant = 'approval',
   avoidKeyboard = true,
   children,
   footer,
   footerBordered = false,
   header,
+  isSubmitting = false,
   onHeightChange,
   testID,
 }: {
+  attentionVariant?: 'approval' | 'question';
   avoidKeyboard?: boolean;
   children?: ReactNode;
   footer?: ReactNode;
   footerBordered?: boolean;
   header?: ReactNode;
+  isSubmitting?: boolean;
   onHeightChange?: (height: number) => void;
   testID?: string;
 }) {
@@ -35,6 +40,12 @@ export function InteractionCardRoot({
   return (
     <BackgroundPressExclusion>
       <View className="w-full self-center shadow-md" style={{ maxWidth: SHEET_GEOMETRY.maxWidth }}>
+        <VisualAttentionFrame
+          attentionVariant={attentionVariant}
+          isSubmitting={isSubmitting}
+          testID="interaction-dock-attention-frame"
+          topCornerRadius={SHEET_GEOMETRY.topCornerRadius}
+        />
         <View
           className="w-full overflow-hidden rounded-b-none border-x border-t border-border bg-popover"
           style={[SHEET_SURFACE_STYLE, { maxHeight }]}
