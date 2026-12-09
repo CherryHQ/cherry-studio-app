@@ -72,6 +72,8 @@ export interface SystemIntegrationNativeModule {
     options: {
       /** Header-line label: the notice's device, or a connection's state. */
       subText?: string;
+      /** Keep an already-alerted terminal notification on the attention channel during silent updates. */
+      preserveAttention?: boolean;
       /** A standing PC connection notice; it shows no post time. */
       connection?: boolean;
       actions?: {

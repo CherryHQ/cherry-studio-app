@@ -50,11 +50,13 @@ type ActivityRecord = {
   attention?: string;
   cancelled?: boolean;
   deepLinkUrl?: string;
+  foregroundAttention?: string;
   id: number;
-  lastDelivered?: ActivityProps;
+  lastDelivered?: ActivityProps | string;
   phaseStartedInBackground: boolean;
   latestProps: ActivityProps;
   props: ActivityProps;
+  terminalAlertDelivered?: boolean;
 };
 type LeaseRecord = { onInterrupt?: (reason: Error) => void | Promise<void> };
 type Notifications = typeof import('expo-notifications');
@@ -311,14 +313,17 @@ export class AndroidBackgroundActivityRuntime
               record.props = nextProps;
               if (previousPhase !== nextProps.phase)
                 record.phaseStartedInBackground = occurredInBackground;
-              if (record.attention === 'terminal' && !isTerminal(nextProps.phase)) {
+              if (isTerminal(previousPhase) && !isTerminal(nextProps.phase)) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
+                record.terminalAlertDelivered = false;
               }
               if (
                 (previousPhase === 'awaiting-approval' || previousPhase === 'awaiting-answer') &&
                 nextProps.phase !== previousPhase
               ) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
               }
               // Even superseded phases must reset the previous turn's notification state.
               if (record.latestProps !== nextProps) return;
@@ -608,10 +613,11 @@ export class AndroidBackgroundActivityRuntime
       AppState.currentState === 'background';
     if (
       kind &&
-      record.attention !== kind &&
+      record.foregroundAttention !== kind &&
       requiresAttention &&
       AppState.currentState === 'active'
     ) {
+      record.foregroundAttention = kind;
       this.environment.onForegroundAttention({
         detail: props.detail,
         phase,
@@ -619,14 +625,31 @@ export class AndroidBackgroundActivityRuntime
         url: record.deepLinkUrl,
       });
     }
-    if (kind) record.attention = kind;
-    record.lastDelivered = props;
+    const { taskTitle, taskDesc, taskOngoing } = this.serviceContent(record);
+    const url = record.deepLinkUrl ?? null;
+    // The title names the task; the header marks whether it runs on the PC or this phone.
+    const subText = this.environment.translate(
+      parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
+        ?.kind === 'remote-chat'
+        ? 'notifications.source.desktop'
+        : 'notifications.source.phone',
+    );
+    const terminalSignature = terminal
+      ? JSON.stringify([taskTitle, taskDesc, url, subText])
+      : undefined;
+    if (
+      terminalSignature !== undefined &&
+      !shouldAlert &&
+      record.lastDelivered === terminalSignature
+    )
+      return;
+    const preserveAttention = terminal && !shouldAlert && record.terminalAlertDelivered === true;
     await this.native?.showBackgroundTaskNotification?.(
       record.id,
-      props.title.slice(0, 120),
-      [props.detail, props.preview].filter(Boolean).join('\n').slice(0, 600),
-      record.deepLinkUrl ?? null,
-      !terminal,
+      taskTitle,
+      taskDesc,
+      url,
+      taskOngoing,
       shouldAlert,
       this.environment.translate(
         shouldAlert
@@ -634,16 +657,14 @@ export class AndroidBackgroundActivityRuntime
           : 'notifications.android.runningTitle',
       ),
       {
-        // The title names the task; the header marks whether it runs on the PC or this phone.
-        subText: this.environment.translate(
-          parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
-            ?.kind === 'remote-chat'
-            ? 'notifications.source.desktop'
-            : 'notifications.source.phone',
-        ),
+        subText,
+        ...(preserveAttention ? { preserveAttention: true } : {}),
         ...('actions' in props && props.actions ? { actions: props.actions } : {}),
       },
     );
+    if (kind) record.attention = kind;
+    if (terminal && shouldAlert) record.terminalAlertDelivered = true;
+    record.lastDelivered = terminalSignature ?? props;
   }
 
   private armDeadline(): void {
