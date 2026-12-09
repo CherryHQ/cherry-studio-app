@@ -70,7 +70,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 104
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 106
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -83,6 +83,7 @@ block leaves when upstream ships an equivalent.
 | Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
 | Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.1.1 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
+| Android GFM text selection keeps the parent interception lock during long presses | Bug fix | Refs #2200 | 1.1.1 releases the Android text editor's lock when a plain-text touch moves | Upstream preserves the editor's lock and releases the locks acquired by link and checkbox gestures |
 | Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.1.1 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
 | iOS input measurement without main-thread waits | Bug fix | Duo startup and display-transition deadlock | [#582](https://github.com/software-mansion/enriched-markdown/pull/582) leaves input measurement unresolved | Upstream input layout consumes immutable text without waiting for the main thread |
 | Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |

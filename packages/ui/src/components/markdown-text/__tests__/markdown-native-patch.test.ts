@@ -86,6 +86,19 @@ describe('native Markdown Android math overflow patch', () => {
   });
 });
 
+describe('native Markdown Android text selection patch', () => {
+  test('releases parent interception only when the Markdown text view owns the lock', () => {
+    const textView = readFileSync(
+      'node_modules/react-native-enriched-markdown/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt',
+      'utf8',
+    );
+
+    expect(textView).toContain('private var parentInterceptDisallowed = false');
+    expect(textView).toContain('if (parentInterceptDisallowed');
+    expect(textView).not.toContain('reallowParentInterceptIfLinkReleased');
+  });
+});
+
 // Native-source patch guards; rendering and gestures still need device acceptance.
 describe('native Markdown code-block menu patch', () => {
   test('cancels ancestor recognizers before either code target presents its menu', () => {

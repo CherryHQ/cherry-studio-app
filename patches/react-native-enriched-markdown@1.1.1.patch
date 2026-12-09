@@ -6067,3 +6067,276 @@ index c088b59d799cc4741f007a97517a1e4cacf95683..198bcf5b1fcb499e18b5e64cd77003c9
    /**
     * The built-in "Copy Image URL" action, shown when the selection contains
     * images. `label` is used for a single image; `pluralLabels` provides the
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+@@ -19,7 +19,6 @@
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForCheckboxTap
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForLinkTap
+ import com.swmansion.enriched.markdown.utils.text.view.createSelectionActionModeCallback
+-import com.swmansion.enriched.markdown.utils.text.view.reallowParentInterceptIfLinkReleased
+ import com.swmansion.enriched.markdown.utils.text.view.setupAsMarkdownTextView
+ 
+ class EnrichedMarkdownInternalText
+@@ -34,6 +33,7 @@
+     var lastElementMarginBottom: Float = 0f
+ 
+     private val checkboxTouchHelper = CheckboxTouchHelper(this)
++    private var parentInterceptDisallowed = false
+ 
+     var onTaskListItemPressCallback: ((taskIndex: Int, checked: Boolean, itemText: String) -> Unit)?
+       get() = checkboxTouchHelper.onCheckboxTap
+@@ -109,16 +109,36 @@
+     }
+ 
+     override fun onTouchEvent(event: MotionEvent): Boolean {
++      if (event.action == MotionEvent.ACTION_DOWN) {
++        parentInterceptDisallowed = false
++      }
+       if (checkboxTouchHelper.onTouchEvent(event)) {
+-        if (event.action == MotionEvent.ACTION_DOWN) {
+-          cancelJSTouchForCheckboxTap(event)
++        when (event.action) {
++          MotionEvent.ACTION_DOWN -> {
++            cancelJSTouchForCheckboxTap(event)
++            parentInterceptDisallowed = true
++          }
++          MotionEvent.ACTION_UP -> {
++            if (parentInterceptDisallowed) {
++              parent?.requestDisallowInterceptTouchEvent(false)
++              parentInterceptDisallowed = false
++            }
++          }
+         }
+         return true
+       }
+       val result = super.onTouchEvent(event)
+       when (event.action) {
+-        MotionEvent.ACTION_DOWN -> cancelJSTouchForLinkTap(event)
+-        else -> reallowParentInterceptIfLinkReleased()
++        MotionEvent.ACTION_DOWN -> {
++          cancelJSTouchForLinkTap(event)
++          parentInterceptDisallowed = (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive == true
++        }
++        else -> {
++          if (parentInterceptDisallowed && (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive != true) {
++            parent?.requestDisallowInterceptTouchEvent(false)
++            parentInterceptDisallowed = false
++          }
++        }
+       }
+       return result
+     }
+diff --git a/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+new file mode 100644
+--- /dev/null
++++ b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+@@ -0,0 +1,208 @@
++package com.swmansion.enriched.markdown
++
++import android.content.Context
++import android.graphics.Color
++import android.os.SystemClock
++import android.text.SpannableString
++import android.text.Spanned
++import android.view.ContextThemeWrapper
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewConfiguration
++import android.widget.FrameLayout
++import com.facebook.react.bridge.JavaOnlyMap
++import com.facebook.react.uimanager.DisplayMetricsHolder
++import com.swmansion.enriched.markdown.renderer.BlockStyle
++import com.swmansion.enriched.markdown.renderer.SpanStyleCache
++import com.swmansion.enriched.markdown.spans.LinkSpan
++import com.swmansion.enriched.markdown.spans.TaskListSpan
++import com.swmansion.enriched.markdown.styles.StyleConfig
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class EnrichedMarkdownInternalTextTouchTest {
++  private lateinit var parent: InterceptRecordingLayout
++  private lateinit var view: EnrichedMarkdownInternalText
++  private var downTime = 0L
++  private val touchSlop: Int get() = ViewConfiguration.get(view.context).scaledTouchSlop
++
++  @Before
++  fun setUp() {
++    val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), androidx.appcompat.R.style.Theme_AppCompat)
++    DisplayMetricsHolder.initDisplayMetricsIfNotInitialized(context)
++    parent = InterceptRecordingLayout(context)
++    view = EnrichedMarkdownInternalText(context)
++    parent.addView(view)
++  }
++
++  @Test
++  fun keepsTheEditorsParentInterceptLockDuringPlainTextDrag() {
++    layoutText("Selectable plain text")
++    val x = textX(2)
++    touch(MotionEvent.ACTION_DOWN, x)
++    // Model the platform Editor's interception request when long-press selection starts.
++    parent.requestDisallowInterceptTouchEvent(true)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++
++    assertEquals(listOf(true), parent.requests)
++    touch(MotionEvent.ACTION_CANCEL, x)
++  }
++
++  @Test
++  fun releasesALinkDragOnlyWhenItExceedsTouchSlop() {
++    layoutText(linkedText())
++    val x = textX(2)
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop)
++    assertEquals(listOf(true), parent.requests)
++
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++    touch(MotionEvent.ACTION_UP, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++  }
++
++  @Test
++  fun releasesACheckboxDragWithoutTappingAndReleasesACheckboxTap() {
++    val style = fixtureStyle()
++    val span = TaskListSpan(
++      taskStyle = style.taskListStyle,
++      listStyle = style.listStyle,
++      depth = 0,
++      context = view.context,
++      styleCache = SpanStyleCache(style),
++      taskIndex = 0,
++      isChecked = false,
++    )
++    layoutText(SpannableString("Task item").apply { setSpan(span, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) })
++    val taps = mutableListOf<Triple<Int, Boolean, String>>()
++    view.onTaskListItemPressCallback = { index, checked, text -> taps.add(Triple(index, checked, text)) }
++    val x = view.totalPaddingLeft + 1f
++
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop)
++    assertEquals(listOf(true), parent.requests)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++    touch(MotionEvent.ACTION_UP, x + touchSlop + 1f)
++    assertTrue(taps.isEmpty())
++
++    parent.requests.clear()
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_UP, x)
++    assertEquals(listOf(true, false), parent.requests)
++    assertEquals(listOf(Triple(0, false, "Task item")), taps)
++
++    parent.requests.clear()
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_CANCEL, x)
++    assertEquals(listOf(true, false), parent.requests)
++    assertEquals(1, taps.size)
++  }
++
++  @Test
++  fun doesNotCarryTheLinkLockIntoTheNextPlainTextGesture() {
++    layoutText(linkedText())
++    val linkX = textX(2)
++    touch(MotionEvent.ACTION_DOWN, linkX)
++    touch(MotionEvent.ACTION_UP, linkX)
++    assertEquals(listOf(true, false), parent.requests)
++
++    parent.requests.clear()
++    val plainTextX = textX(15)
++    touch(MotionEvent.ACTION_DOWN, plainTextX)
++    touch(MotionEvent.ACTION_MOVE, plainTextX + touchSlop + 1f)
++    assertTrue(parent.requests.isEmpty())
++    touch(MotionEvent.ACTION_CANCEL, plainTextX)
++  }
++
++  private fun linkedText(): SpannableString {
++    val style = fixtureStyle()
++    val paragraph = style.paragraphStyle
++    val span = LinkSpan(
++      url = "https://example.com",
++      onLinkPress = null,
++      onLinkLongPress = null,
++      styleCache = SpanStyleCache(style),
++      blockStyle = BlockStyle(paragraph.fontSize, paragraph.fontFamily, paragraph.fontWeight, paragraph.color),
++      context = view.context,
++    )
++    return SpannableString("Linked text followed by plain text").apply {
++      setSpan(span, 0, "Linked text".length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++    }
++  }
++
++  private fun layoutText(text: CharSequence) {
++    view.applyStyledText(text)
++    parent.measure(
++      View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
++      View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
++    )
++    parent.layout(0, 0, parent.measuredWidth, parent.measuredHeight)
++  }
++
++  private fun textX(offset: Int): Float = view.totalPaddingLeft + view.layout.getPrimaryHorizontal(offset) - view.scrollX
++
++  private fun touch(action: Int, x: Float) {
++    val time = SystemClock.uptimeMillis()
++    if (action == MotionEvent.ACTION_DOWN) downTime = time
++    val layout = view.layout
++    val y = view.totalPaddingTop + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f - view.scrollY
++    val event = MotionEvent.obtain(downTime, time, action, x, y, 0)
++    try {
++      view.onTouchEvent(event)
++    } finally {
++      event.recycle()
++    }
++  }
++
++  private fun fixtureStyle(): StyleConfig {
++    val color = JavaOnlyMap.of("color", Color.BLACK)
++    val script = JavaOnlyMap.of("fontScale", 0.7, "baselineOffsetScale", 0.3)
++    val style = JavaOnlyMap.of(
++      "paragraph", JavaOnlyMap.of("fontSize", 16, "color", Color.BLACK, "marginTop", 0, "marginBottom", 0, "lineHeight", 20),
++      "strong", JavaOnlyMap(),
++      "em", JavaOnlyMap(),
++      "strikethrough", color,
++      "link", JavaOnlyMap.of("color", Color.BLUE, "underline", true, "backgroundColor", Color.TRANSPARENT),
++      "code", JavaOnlyMap.of("color", Color.BLACK, "backgroundColor", Color.TRANSPARENT, "borderColor", Color.TRANSPARENT),
++      "spoiler", JavaOnlyMap.of(
++        "color", Color.BLACK,
++        "particles", JavaOnlyMap.of("density", 1, "speed", 1),
++        "solid", JavaOnlyMap.of("borderRadius", 0),
++      ),
++      "superscript", script,
++      "subscript", script,
++      "highlight", JavaOnlyMap.of("color", Color.BLACK, "backgroundColor", Color.YELLOW),
++      "list", JavaOnlyMap.of(
++        "fontSize", 16, "color", Color.BLACK, "marginTop", 0, "marginBottom", 0, "lineHeight", 20,
++        "bulletColor", Color.BLACK, "bulletSize", 4, "markerMinWidth", 0, "markerColor", Color.BLACK,
++        "gapWidth", 8, "marginLeft", 24, "itemSpacing", 0,
++      ),
++      "taskList", JavaOnlyMap.of(
++        "checkedColor", Color.BLUE, "borderColor", Color.BLACK, "checkboxSize", 16, "checkboxBorderRadius", 2,
++        "checkmarkColor", Color.WHITE, "checkedTextColor", Color.BLACK, "checkedStrikethrough", false,
++      ),
++    )
++    return StyleConfig(style, view.context, allowFontScaling = false, maxFontSizeMultiplier = 0f)
++  }
++
++  private class InterceptRecordingLayout(context: Context) : FrameLayout(context) {
++    val requests = mutableListOf<Boolean>()
++
++    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
++      requests.add(disallowIntercept)
++      super.requestDisallowInterceptTouchEvent(disallowIntercept)
++    }
++  }
++}
