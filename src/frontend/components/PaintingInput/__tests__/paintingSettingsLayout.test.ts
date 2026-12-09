@@ -140,6 +140,7 @@ describe('image parameter summary', () => {
       'painting.settings.option.auto',
     );
     expect(imageParamSummary(t, available, { outputFormat: 'png' })).toBe('png');
+    expect(imageParamOptionLabel(t, 'outputFormat', 'svg')).toBe('SVG');
     expect(imageParamSummary(t, available, {})).toBeUndefined();
   });
 });

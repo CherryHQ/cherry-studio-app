@@ -105,7 +105,7 @@ async function startGeneration(
   const strategy = createPaintingGenerationStrategy(model ?? undefined);
   const prepared = await dependencies.files.prepareAttachments({
     fileEntryIds: [...new Set(input.fileEntryIds)],
-    target: strategy.attachmentTarget,
+    target: strategy.resolveAttachmentTarget(input.mode),
   });
   const request = strategy.prepare({
     images: prepared.map(({ entry }) => ({

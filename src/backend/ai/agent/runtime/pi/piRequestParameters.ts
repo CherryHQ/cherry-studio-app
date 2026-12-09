@@ -283,9 +283,14 @@ function stripUnsupportedSampling(
     }
   }
 
-  if (isFixedSampling) {
+  if (isFixedSampling || support?.topK?.supported === false) {
     delete payload.topK;
     delete payload.top_k;
+  }
+  if (support?.stopSequences === false) {
+    delete payload.stop;
+    delete payload.stop_sequences;
+    delete payload.stopSequences;
   }
   if (isGeminiFixedSampling || support?.frequencyPenalty === false) {
     delete payload.frequencyPenalty;

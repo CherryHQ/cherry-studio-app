@@ -33,6 +33,7 @@ import {
 } from '@/backend/data/services/ProviderRegistryService';
 import { providerService, type ProviderService } from '@/backend/data/services/ProviderService';
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
+import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -66,6 +67,7 @@ export interface AiImageRequest extends Pick<AiBaseRequest, 'apiKeyOverride' | '
   requestTimeoutMs?: number;
   usageAttribution?: AiUsageAttribution;
   inputImages?: string[];
+  mask?: string;
   mode: ImageGenerationMode;
   paramValues: ParamValues;
   prompt: string;
@@ -297,7 +299,9 @@ export class AiService extends BaseService {
       sdkConfig.providerId === 'newapi' &&
       connection.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
     const wireProviderId = usesNewApiGemini ? 'google' : sdkConfig.providerId;
-    const imageProviderOptions = buildImageProviderOptions({
+    const isNanoBanana3Upscale =
+      request.mode === 'upscale' && isNanoBanana3ModelId(sdkConfig.modelId);
+    const rawImageProviderOptions = buildImageProviderOptions({
       aiSdkProviderId: wireProviderId,
       modelId: sdkConfig.modelId,
       paramValues: { ...paramValues, size },
@@ -305,6 +309,9 @@ export class AiService extends BaseService {
       vendorBag: transportVendorBag,
       requestTimeoutMs: request.requestTimeoutMs,
     });
+    const imageProviderOptions = isNanoBanana3Upscale
+      ? withNanoBanana3UpscaleTask(rawImageProviderOptions, wireProviderId)
+      : rawImageProviderOptions;
     const inputImages = request.inputImages ?? [];
     const hasInputImages = inputImages.length > 0;
     const apiKey =
@@ -375,10 +382,18 @@ export class AiService extends BaseService {
       providerSettings as never,
       {
         model: sdkConfig.modelId,
-        prompt: hasInputImages ? { images: inputImages, text: request.prompt } : request.prompt,
+        prompt: hasInputImages
+          ? {
+              images: inputImages,
+              ...(request.mask !== undefined ? { mask: request.mask } : {}),
+              ...(isNanoBanana3Upscale ? {} : { text: request.prompt }),
+            }
+          : request.prompt,
         n: structured.n ?? 1,
         size: size as `${number}x${number}` | undefined,
-        aspectRatio: structured.aspectRatio as `${number}:${number}` | undefined,
+        aspectRatio: isNanoBanana3Upscale
+          ? undefined
+          : (structured.aspectRatio as `${number}:${number}` | undefined),
         seed: structured.seed,
         maxRetries:
           sdkConfig.providerId === 'minimax' && isMinimaxH3ImageModel(sdkConfig.modelId)
@@ -434,10 +449,22 @@ export class AiService extends BaseService {
     signal?.throwIfAborted();
     let rejectedSvg = false;
     const images = result.images.flatMap((image) => {
-      const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
+      let mediaType = image.mediaType.trim().toLowerCase();
+      let decodedBytes: Uint8Array | undefined;
+      if (mediaType === '' || mediaType === 'image/png') {
+        try {
+          if (looksLikeSvgBytes(image.uint8Array)) {
+            mediaType = SVG_MEDIA_TYPE;
+            decodedBytes = image.uint8Array;
+          }
+        } catch {
+          // Defer to the SVG validator below if bytes cannot be decoded.
+        }
+      }
+      const isSvg = mediaType === SVG_MEDIA_TYPE;
       if (isSvg) {
         try {
-          if (!isStaticDownloadedSvg(image.uint8Array)) {
+          if (!isStaticDownloadedSvg(decodedBytes ?? image.uint8Array)) {
             rejectedSvg = true;
             return [];
           }
@@ -484,6 +511,58 @@ export class AiService extends BaseService {
     }
 
     return { provider, model };
+  }
+}
+
+function isNanoBanana3ModelId(modelId: string): boolean {
+  return /^(?:google\/|models\/)?(?:gemini-)?nano-banana-3(?:$|-)/i.test(modelId);
+}
+
+function withNanoBanana3UpscaleTask(
+  providerOptions: ReturnType<typeof buildImageProviderOptions>,
+  wireProviderId: string,
+): ReturnType<typeof buildImageProviderOptions> {
+  const targetKey = wireProviderId === 'google-vertex' ? 'vertex' : 'google';
+  const targetOptions = providerOptions[targetKey] ?? {};
+  const rawImageConfig = targetOptions.imageConfig;
+  const existingImageConfig =
+    typeof rawImageConfig === 'object' && rawImageConfig !== null && !Array.isArray(rawImageConfig)
+      ? rawImageConfig
+      : {};
+  const { aspectRatio: _strippedAspectRatio, ...upscaleImageConfig } = existingImageConfig;
+  return {
+    ...providerOptions,
+    [targetKey]: {
+      ...targetOptions,
+      imageConfig: {
+        ...upscaleImageConfig,
+        task: 'UPSCALE',
+      },
+    },
+  };
+}
+
+const SVG_SNIFF_BYTES = 2048;
+
+function looksLikeSvgBytes(bytes: Uint8Array): boolean {
+  if (bytes.length === 0) return false;
+  let start =
+    bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  while (
+    start < bytes.length &&
+    (bytes[start] === 0x20 ||
+      bytes[start] === 0x09 ||
+      bytes[start] === 0x0a ||
+      bytes[start] === 0x0d)
+  ) {
+    start += 1;
+  }
+  if (start >= bytes.length || bytes[start] !== 0x3c) return false;
+  try {
+    const { text } = decodeManagedUtf8(bytes.subarray(0, SVG_SNIFF_BYTES), SVG_SNIFF_BYTES);
+    return /^<(?:svg[\s/>]|\?xml\b[\s\S]*?<svg[\s/>])/i.test(text.trimStart());
+  } catch {
+    return false;
   }
 }
 

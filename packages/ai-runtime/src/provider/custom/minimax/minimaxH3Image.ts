@@ -1,12 +1,17 @@
 import {
   type ImageModelV3,
   type ImageModelV3CallOptions,
+  type ImageModelV3File,
   UnsupportedFunctionalityError,
 } from '@ai-sdk/provider';
 import {
   combineHeaders,
+  convertBase64ToUint8Array,
+  convertToFormData,
   createJsonErrorResponseHandler,
   createJsonResponseHandler,
+  downloadBlob,
+  postFormDataToApi,
   postJsonToApi,
 } from '@ai-sdk/provider-utils';
 import { z } from 'zod';
@@ -41,20 +46,47 @@ const errorResponse = createJsonErrorResponseHandler({
   isRetryable: () => false,
 });
 
+async function fileToBlob(file: ImageModelV3File, abortSignal?: AbortSignal): Promise<Blob> {
+  if (file.type === 'url') {
+    return downloadBlob(file.url, { abortSignal });
+  }
+  const bytes =
+    file.data instanceof Uint8Array
+      ? new Uint8Array(file.data)
+      : convertBase64ToUint8Array(file.data.replace(/^data:[^;]+;base64,/, ''));
+  return new Blob([bytes], { type: file.mediaType });
+}
+
+function resolveMinimaxH3Endpoint(
+  config: MinimaxImageModelConfig,
+  modelId: string,
+  path: '/images/generations' | '/images/edits',
+): URL {
+  const endpoint = new URL(config.url({ modelId, path }));
+  // The bundled China preset still uses the legacy API origin.
+  if (endpoint.origin === 'https://api.minimaxi.com') endpoint.hostname = 'api.minimax.cn';
+  return endpoint;
+}
+
 export async function generateMinimaxH3Image(
   modelId: string,
   config: MinimaxImageModelConfig,
   options: ImageModelV3CallOptions,
 ): Promise<Awaited<ReturnType<ImageModelV3['doGenerate']>>> {
-  if (options.files?.length || options.mask) {
-    throw new UnsupportedFunctionalityError({ functionality: 'MiniMax H3 image editing' });
+  const hasFiles = Boolean(options.files?.length);
+  if (!hasFiles && options.mask) {
+    throw new UnsupportedFunctionalityError({
+      functionality: 'MiniMax H3 mask without input images',
+    });
   }
-  const endpoint = new URL(config.url({ modelId, path: '/images/generations' }));
-  // The bundled China preset still uses the legacy API origin.
-  if (endpoint.origin === 'https://api.minimaxi.com') endpoint.hostname = 'api.minimax.cn';
+  const endpoint = resolveMinimaxH3Endpoint(
+    config,
+    modelId,
+    hasFiles ? '/images/edits' : '/images/generations',
+  );
   const url = endpoint.toString();
   const bag = options.providerOptions.minimax ?? {};
-  const body = {
+  const sharedFields = {
     model: modelId,
     prompt: options.prompt,
     n: options.n,
@@ -73,15 +105,29 @@ export async function generateMinimaxH3Image(
     'MiniMax H3 image generation timed out',
   );
   try {
-    const { value, responseHeaders } = await postJsonToApi({
-      url,
-      headers: combineHeaders(config.headers(), options.headers),
-      body,
-      successfulResponseHandler: imageResponse,
-      failedResponseHandler: errorResponse,
-      abortSignal: timeout.signal,
-      fetch: config.fetch,
-    });
+    const { value, responseHeaders } = options.files?.length
+      ? await postFormDataToApi({
+          url,
+          headers: combineHeaders(config.headers(), options.headers),
+          formData: convertToFormData({
+            ...sharedFields,
+            image: await Promise.all(options.files.map((file) => fileToBlob(file, timeout.signal))),
+            mask: options.mask != null ? await fileToBlob(options.mask, timeout.signal) : undefined,
+          }),
+          successfulResponseHandler: imageResponse,
+          failedResponseHandler: errorResponse,
+          abortSignal: timeout.signal,
+          fetch: config.fetch,
+        })
+      : await postJsonToApi({
+          url,
+          headers: combineHeaders(config.headers(), options.headers),
+          body: sharedFields,
+          successfulResponseHandler: imageResponse,
+          failedResponseHandler: errorResponse,
+          abortSignal: timeout.signal,
+          fetch: config.fetch,
+        });
     const images: string[] = [];
     const errors: string[] = [];
     for (const item of value.data) {

@@ -31,6 +31,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Section: Object.assign(children, { RadioItem: node('radio-item') }),
     Slider: () => null,
     Switch: () => null,
+    Tabs: node('tabs'),
     TextField: Object.assign(node('text-field'), {
       Error: node('text-field-error'),
       Label: children,
@@ -504,6 +505,44 @@ describe('PaintingSettingsBottomSheet', () => {
     expect(
       renderer.root.findByProps({ testID: 'painting-settings' }).props.backAction,
     ).toBeUndefined();
+    act(() => renderer.unmount());
+  });
+
+  it('renders modeSwitch tabs only when provided and notifies on change', () => {
+    const onChange = jest.fn();
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(
+        <PaintingSettingsBottomSheet
+          onDismiss={jest.fn()}
+          onValueChange={jest.fn()}
+          resolvedMode={{ mode: 'generate', definition: { supports: { quality } } }}
+          values={{}}
+        />,
+      );
+    });
+    expect(renderer.root.findAllByProps({ testID: 'painting-settings-mode-tabs' })).toHaveLength(0);
+
+    act(() => {
+      renderer.update(
+        <PaintingSettingsBottomSheet
+          modeSwitch={{ onChange, value: 'default' }}
+          onDismiss={jest.fn()}
+          onValueChange={jest.fn()}
+          resolvedMode={{ mode: 'generate', definition: { supports: { quality } } }}
+          values={{}}
+        />,
+      );
+    });
+
+    const tabs = renderer.root.findByProps({ testID: 'painting-settings-mode-tabs' });
+    expect(tabs.props.value).toBe('default');
+    expect(tabs.props.items.map((item: { value: string }) => item.value)).toEqual([
+      'default',
+      'upscale',
+    ]);
+    act(() => tabs.props.onValueChange('upscale'));
+    expect(onChange).toHaveBeenCalledWith('upscale');
     act(() => renderer.unmount());
   });
 });

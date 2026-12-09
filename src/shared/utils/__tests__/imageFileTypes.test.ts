@@ -5,6 +5,7 @@ import {
   imageMediaTypeFromHeader,
   isAiSupportedImageMediaType,
   isImageFileExtension,
+  isSvgMediaType,
 } from '../imageFileTypes';
 
 describe('image file types', () => {
@@ -79,5 +80,13 @@ describe('image file types', () => {
     expect(isAiSupportedImageMediaType('IMAGE/JPEG')).toBe(true);
     expect(isAiSupportedImageMediaType('image/heic')).toBe(false);
     expect(isAiSupportedImageMediaType('image/*')).toBe(false);
+  });
+
+  it('detects SVG media types including parameters and casing', () => {
+    expect(isSvgMediaType('image/svg+xml')).toBe(true);
+    expect(isSvgMediaType('IMAGE/SVG+XML; charset=utf-8')).toBe(true);
+    expect(isSvgMediaType('image/png')).toBe(false);
+    expect(isSvgMediaType(undefined)).toBe(false);
+    expect(isSvgMediaType(null)).toBe(false);
   });
 });

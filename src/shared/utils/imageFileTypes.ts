@@ -72,6 +72,10 @@ export function isAiSupportedImageMediaType(mediaType: string | null | undefined
   return mediaType ? aiSupportedImageMediaTypes.has(mediaType.toLowerCase()) : false;
 }
 
+export function isSvgMediaType(mediaType: string | null | undefined): boolean {
+  return mediaType?.split(';')[0]?.trim().toLowerCase() === 'image/svg+xml';
+}
+
 export function generatedImageExtension(mediaType: string): string {
   const normalized = mediaType.toLowerCase();
   if (normalized === 'image/svg+xml') return 'svg';

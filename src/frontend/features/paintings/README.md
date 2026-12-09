@@ -37,9 +37,10 @@ lands on that image.
   Annotation pins remain visible when zoomed (inversely scaled on screen, with hit coordinates
   mapped via `screenPointToCanvasPoint`), and note chips indicate authored text with a dot cue. The
   header carries back (to wherever the board was opened from), the board pill (to the canvas), and
-  one ungrouped menu with save, share, generation info, and delete-this-version. Generation info
-  shows persisted parameters and offers Remix to restore the creation's prompt, model, parameters,
-  and annotations back into the composer. Below the image, the lineage strip shows sources, the
+  one ungrouped menu with save (omitted for `image/svg+xml`), share, quick upscale (when supported
+  by the active model), generation info, and delete-this-version. Generation info shows persisted
+  parameters and offers Remix to restore the creation's mode, prompt, model, parameters, and
+  annotations back into the composer. Below the image, the lineage strip shows sources, the
   current image, and what was made from it; tapping a cell walks the edge and holding one previews it
   in place for comparison.
 - **Canvas** (the overview) draws every node and edge cleanly over the theme background,

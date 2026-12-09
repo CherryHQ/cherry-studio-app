@@ -12,6 +12,7 @@ import {
   Section,
   Slider,
   Switch,
+  Tabs,
   TextField,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
@@ -75,6 +76,10 @@ type PaintingSettingsModelRow = {
 type PaintingSettingsBottomSheetProps = {
   /** Shown first when the caller has no model control of its own. */
   model?: PaintingSettingsModelRow;
+  modeSwitch?: {
+    onChange: (mode: 'default' | 'upscale') => void;
+    value: 'default' | 'upscale';
+  };
   onDismiss: () => void;
   onReset?: () => void;
   onValueChange: (key: string, value: unknown) => void;
@@ -99,6 +104,7 @@ const RATIO_GAP = 8;
 
 export function PaintingSettingsBottomSheet({
   model,
+  modeSwitch,
   onDismiss,
   onReset,
   onValueChange,
@@ -198,6 +204,7 @@ export function PaintingSettingsBottomSheet({
             fields={fields}
             gif={gif}
             model={model}
+            modeSwitch={modeSwitch}
             onPush={push}
             onReset={onReset}
             onValueChange={onValueChange}
@@ -255,13 +262,14 @@ function PaintingSettingsRootPage({
   fields,
   gif,
   model,
+  modeSwitch,
   onPush,
   onReset,
   onValueChange,
   resolvedMode,
   values,
 }: RootFieldActions &
-  Pick<PaintingSettingsBottomSheetProps, 'model' | 'onReset' | 'resolvedMode'> & {
+  Pick<PaintingSettingsBottomSheetProps, 'model' | 'modeSwitch' | 'onReset' | 'resolvedMode'> & {
     fields: readonly ImageParamField[];
     gif: ReturnType<typeof getGifParamConstraints>;
   }) {
@@ -326,6 +334,27 @@ function PaintingSettingsRootPage({
           testID="painting-setting-model"
           value={model.label}
         />
+      ) : null}
+      {modeSwitch ? (
+        <View className="px-6 py-1">
+          <Tabs
+            items={[
+              {
+                label: t('painting.mode.default'),
+                testID: 'painting-settings-mode-default',
+                value: 'default',
+              },
+              {
+                label: t('painting.mode.upscale'),
+                testID: 'painting-settings-mode-upscale',
+                value: 'upscale',
+              },
+            ]}
+            onValueChange={modeSwitch.onChange}
+            testID="painting-settings-mode-tabs"
+            value={modeSwitch.value}
+          />
+        </View>
       ) : null}
       {visibleTopFields.map(renderField)}
       {primaryFields.length > 0 && advancedFields.length > 0 ? (

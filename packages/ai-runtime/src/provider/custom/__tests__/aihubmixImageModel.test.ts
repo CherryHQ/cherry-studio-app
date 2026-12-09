@@ -129,6 +129,73 @@ describe('AihubmixImageModel', () => {
       });
       expect(result.images).toEqual(['IMG']);
     });
+
+    it('routes gemini-nano-banana-3 with 8K, background, and SVG_LAYERING', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          candidates: [
+            { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'NB3' } }] } },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const result = await make('gemini-nano-banana-3').doGenerate(
+        callOptions({
+          providerOptions: {
+            aihubmix: {
+              imageResolution: '8k',
+              background: 'transparent',
+              outputFormat: 'svg',
+            },
+          } as any,
+        }),
+      );
+
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe(
+        'https://aihubmix.com/gemini/v1beta/models/gemini-nano-banana-3:generateContent',
+      );
+      const body = JSON.parse(init.body as string);
+      expect(body.generationConfig).toMatchObject({
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'SVG_LAYERING',
+        },
+      });
+      expect(result.images).toEqual(['NB3']);
+    });
+
+    it('strips aspectRatio when Nano Banana 3 runs UPSCALE on aihubmix', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          candidates: [
+            { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'UP' } }] } },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      await make('gemini-nano-banana-3').doGenerate(
+        callOptions({
+          aspectRatio: '16:9',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          providerOptions: {
+            aihubmix: { aspectRatio: '16:9', imageResolution: '8K' },
+            google: { imageConfig: { task: 'UPSCALE', aspectRatio: '16:9' } },
+          } as any,
+        }),
+      );
+
+      const [, init] = fetchMock.mock.calls[0]!;
+      const body = JSON.parse(init.body as string);
+      expect(body.generationConfig.imageConfig).toEqual({
+        imageSize: '8K',
+        task: 'UPSCALE',
+      });
+    });
   });
 
   describe('Ideogram V_3', () => {
