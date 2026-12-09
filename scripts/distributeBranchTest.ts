@@ -197,20 +197,17 @@ async function runChecked(
   return result;
 }
 
-async function runAndroidBuildTool(
+async function tryRunToolCandidates(
   run: RunStoreCommand,
-  args: string[],
+  candidates: Array<{ executable: string; args: string[] }>,
   env: Record<string, string | undefined>,
 ): Promise<string> {
-  const buildToolsDir = resolveAndroidBuildToolsDir(env);
-  const candidates = buildToolsDir
-    ? [join(buildToolsDir, 'aapt2'), join(buildToolsDir, 'aapt'), 'aapt2', 'aapt']
-    : ['aapt2', 'aapt'];
   const seen = new Set<string>();
   let lastError: unknown;
-  for (const executable of candidates) {
-    if (seen.has(executable)) continue;
-    seen.add(executable);
+  for (const { executable, args } of candidates) {
+    const key = `${executable}\0${args.join('\0')}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
     try {
       const result = await runChecked(run, executable, args, env);
       return result.stdout;
@@ -225,6 +222,45 @@ async function runAndroidBuildTool(
   throw lastError instanceof Error
     ? lastError
     : new Error('Neither aapt2 nor aapt could be executed to inspect the APK.');
+}
+
+async function dumpApkBadging(
+  run: RunStoreCommand,
+  artifactPath: string,
+  env: Record<string, string | undefined>,
+): Promise<string> {
+  const buildToolsDir = resolveAndroidBuildToolsDir(env);
+  const args = ['dump', 'badging', artifactPath];
+  const executables = buildToolsDir
+    ? [join(buildToolsDir, 'aapt2'), join(buildToolsDir, 'aapt'), 'aapt2', 'aapt']
+    : ['aapt2', 'aapt'];
+  return tryRunToolCandidates(
+    run,
+    executables.map((executable) => ({ executable, args })),
+    env,
+  );
+}
+
+async function dumpApkManifestXmlTree(
+  run: RunStoreCommand,
+  artifactPath: string,
+  env: Record<string, string | undefined>,
+): Promise<string> {
+  const buildToolsDir = resolveAndroidBuildToolsDir(env);
+  const aapt2Args = ['dump', 'xmltree', artifactPath, '--file', 'AndroidManifest.xml'];
+  const aaptArgs = ['dump', 'xmltree', artifactPath, 'AndroidManifest.xml'];
+  const candidates = buildToolsDir
+    ? [
+        { executable: join(buildToolsDir, 'aapt2'), args: aapt2Args },
+        { executable: join(buildToolsDir, 'aapt'), args: aaptArgs },
+        { executable: 'aapt2', args: aapt2Args },
+        { executable: 'aapt', args: aaptArgs },
+      ]
+    : [
+        { executable: 'aapt2', args: aapt2Args },
+        { executable: 'aapt', args: aaptArgs },
+      ];
+  return tryRunToolCandidates(run, candidates, env);
 }
 
 function parseEmbeddedAppConfig(rawJson: string): string | null {
@@ -278,8 +314,16 @@ function extractAndroidUpdatesChannelFromManifest(text: string): string | null {
     if (!inMetaData) continue;
     const nameMatch = /:name(?:\([^)]*\))?="([^"]*)"/.exec(trimmed);
     if (nameMatch?.[1]) currentName = nameMatch[1];
-    const valueMatch = /:value(?:\([^)]*\))?="((?:[^"\\]|\\.)*)"/.exec(trimmed);
-    if (valueMatch?.[1]) currentValue = valueMatch[1];
+    const valueMatch = /:value(?:\([^)]*\))?="(.+)/.exec(trimmed);
+    if (valueMatch?.[1]) {
+      const rest = valueMatch[1];
+      const rawMarkerIndex = rest.indexOf('" (Raw: "');
+      if (rawMarkerIndex >= 0) {
+        currentValue = rest.slice(0, rawMarkerIndex);
+      } else if (rest.endsWith('"')) {
+        currentValue = rest.slice(0, -1);
+      }
+    }
     if (
       currentName === 'expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY' &&
       currentValue
@@ -349,7 +393,7 @@ export async function inspectBranchArtifact({
 
   if (kind === 'android-apk') {
     await runChecked(run, 'unzip', ['-tq', artifactPath], env);
-    const badgingStdout = await runAndroidBuildTool(run, ['dump', 'badging', artifactPath], env);
+    const badgingStdout = await dumpApkBadging(run, artifactPath, env);
     const packageMatch = /^package:\s*name='([^']+)'/m.exec(badgingStdout);
     const versionCodeMatch = /\bversionCode='([^']+)'/.exec(badgingStdout);
     const versionNameMatch = /\bversionName='([^']+)'/.exec(badgingStdout);
@@ -384,11 +428,7 @@ export async function inspectBranchArtifact({
     }
     let embeddedChannel: string | null = null;
     if (expectedChannel) {
-      const xmlTree = await runAndroidBuildTool(
-        run,
-        ['dump', 'xmltree', artifactPath, '--file', 'AndroidManifest.xml'],
-        env,
-      );
+      const xmlTree = await dumpApkManifestXmlTree(run, artifactPath, env);
       embeddedChannel = extractAndroidUpdatesChannelFromManifest(xmlTree);
     }
     assertEmbeddedMetadata({

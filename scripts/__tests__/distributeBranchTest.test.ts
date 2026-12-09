@@ -282,7 +282,7 @@ describe('inspectBranchArtifact', () => {
           stdout: [
             '      E: meta-data (line=42)',
             '        A: http://schemas.android.com/apk/res/android:name(0x01010003)="expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY" (Raw: "expo.modules.updates.UPDATES_CONFIGURATION_REQUEST_HEADERS_KEY")',
-            '        A: http://schemas.android.com/apk/res/android:value(0x01010024)="{\\"expo-channel-name\\":\\"test-apk\\"}" (Raw: "{\\"expo-channel-name\\":\\"test-apk\\"}")',
+            '        A: http://schemas.android.com/apk/res/android:value(0x01010024)="{"expo-channel-name":"test-apk"}" (Raw: "{"expo-channel-name":"test-apk"}")',
           ].join('\n'),
           stderr: '',
           exitCode: 0,
@@ -639,6 +639,9 @@ describe('test build configuration and branch-build.yml invariants', () => {
       android: {
         channel: 'test-google-play',
         env: { APK_UPDATES_ENABLED: 'false' },
+      },
+      ios: {
+        channel: 'test-ios',
       },
     });
   });

@@ -110,6 +110,9 @@
       "android": {
         "channel": "test-google-play",
         "env": { "APK_UPDATES_ENABLED": "false" }
+      },
+      "ios": {
+        "channel": "test-ios"
       }
     }
   }

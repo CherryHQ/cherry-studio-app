@@ -821,7 +821,10 @@ export async function uploadGooglePlayBundleDirect({
         const existingRelease = (trackData.releases ?? []).find((release) =>
           (release.versionCodes ?? []).includes(String(versionCode)),
         );
-        if (existingRelease) {
+        if (
+          existingRelease &&
+          (releaseStatus === 'draft' || existingRelease.status === releaseStatus)
+        ) {
           return {
             commit: false,
             result: {

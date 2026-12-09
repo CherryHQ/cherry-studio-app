@@ -157,8 +157,8 @@ jobs:
               echo '::error::config_service_origin override is only supported when environment=test.'
               exit 1
             fi
-            normalized_origin="$(node -e '
-              const raw = process.argv[1] ?? "";
+            normalized_origin="$(TRIMMED_ORIGIN="$trimmed_origin" node -e '
+              const raw = process.env.TRIMMED_ORIGIN ?? "";
               if (/\s/.test(raw)) throw new Error("CONFIG_SERVICE_ORIGIN must not contain whitespace.");
               const cleaned = raw.replace(/\/+$/, "");
               const url = new URL(cleaned);
@@ -170,7 +170,7 @@ jobs:
                 throw new Error("CONFIG_SERVICE_ORIGIN must be a bare HTTPS origin without a path.");
               }
               process.stdout.write(url.origin);
-            ' "$trimmed_origin")"
+            ')"
           fi
 
           {
@@ -255,7 +255,7 @@ jobs:
           config_host=''
           if [[ -n "$raw_origin" ]]; then
             resolved_origin="$(node --import tsx trusted-tools/scripts/distributeBranchTest.ts validate-origin --origin "$raw_origin")"
-            config_host="$(node -e 'process.stdout.write(new URL(process.argv[1]).host)' "$resolved_origin")"
+            config_host="$(RESOLVED_ORIGIN="$resolved_origin" node -e 'process.stdout.write(new URL(process.env.RESOLVED_ORIGIN ?? "").host)')"
           elif [[ "$INPUT_TARGET" == android-test-* || "$INPUT_TARGET" == ios-testflight ]]; then
             echo '::error::Missing CONFIG_SERVICE_ORIGIN in local-test GitHub Environment (and no config_service_origin override was provided).'
             exit 1
@@ -389,7 +389,7 @@ jobs:
           path: ${{ steps.build.outputs.path }}
           archive: false
           if-no-files-found: error
-          retention-days: ${{ needs.validate.outputs.distribute_mode == 'artifact' && 7 || 1 }}
+          retention-days: 7
 
   build-default:
     name: Build default package
@@ -451,6 +451,9 @@ jobs:
     if: needs.validate.outputs.distribute_mode == 'google-play'
     runs-on: ubuntu-latest
     environment: local-release
+    concurrency:
+      group: cherry-studio-app-branch-google-play
+      cancel-in-progress: false
     timeout-minutes: 30
     steps:
       - name: Checkout trusted main

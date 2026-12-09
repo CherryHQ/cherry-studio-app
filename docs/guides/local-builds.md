@@ -13,7 +13,7 @@ dependencies the same way, so no separate build hook is needed.
 | `development` / `development-simulator` | Disabled | Disabled |
 | `preview` | Disabled | Disabled |
 | `production` / `production-google-play` / `production-domestic-stores` | Enabled per service registry; Sentry additionally requires a DSN and current user consent | Enabled for Sentry; requires an upload token |
-| `production-test` / `production-test-google-play` | Disabled (`REPORTING_ENABLED=false`, excludes Sentry, Observe, and Insights natively) | Disabled (`SENTRY_DISABLE_AUTO_UPLOAD=true`) |
+| `production-test` / `production-test-google-play` | Disabled (`REPORTING_ENABLED=false` disables Sentry initialization and removes its upload plugin, and excludes Observe and Insights from native autolinking) | Disabled (`SENTRY_DISABLE_AUTO_UPLOAD=true`) |
 
 The shared [reporting registry](../../src/frontend/appShell/observability/reportingServices.json)
 owns per-service build flags. Sentry uses immutable native metadata and rejects debug binaries.
@@ -403,7 +403,9 @@ variables/secrets:
 The `android-test-google-play` target reuses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` from `local-release`
 to publish completed builds onto Google Play's `internal` testing track (never `production`). In
 Google Play Console → **Users and permissions**, ensure that service account has **Release apps to
-testing tracks** enabled in addition to production releases, then verify with:
+testing tracks** enabled in addition to production releases, and avoid running it concurrently with
+an active production `Release` Google Play upload. You can verify service-account authentication
+and read access to the `internal` track with:
 
 ```bash
 node --import tsx scripts/releaseLocalBuild.ts verify-store-credentials --platform android --track internal
