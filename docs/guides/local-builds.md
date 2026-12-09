@@ -13,6 +13,7 @@ dependencies the same way, so no separate build hook is needed.
 | `development` / `development-simulator` | Disabled | Disabled |
 | `preview` | Disabled | Disabled |
 | `production` / `production-google-play` / `production-domestic-stores` | Enabled per service registry; Sentry additionally requires a DSN and current user consent | Enabled for Sentry; requires an upload token |
+| `production-test` / `production-test-google-play` | Disabled (`REPORTING_ENABLED=false`, excludes Sentry, Observe, and Insights natively) | Disabled (`SENTRY_DISABLE_AUTO_UPLOAD=true`) |
 
 The shared [reporting registry](../../src/frontend/appShell/observability/reportingServices.json)
 owns per-service build flags. Sentry uses immutable native metadata and rejects debug binaries.
@@ -62,7 +63,9 @@ development identity. An unset `PROFILE` defaults to production; unknown values 
 | --- | --- | --- | --- |
 | `development` | Cherry Studio Dev | `.dev` | `cherrystudio-dev` |
 | `preview` | Cherry Studio Preview | `.preview` | `cherrystudio-preview` |
-| `production` / `production-google-play` / `production-domestic-stores` | Cherry Studio | none | `cherrystudio` |
+| `production` / `production-google-play` / `production-domestic-stores` / `production-test` / `production-test-google-play` | Cherry Studio | none | `cherrystudio` |
+
+`production-test` and `production-test-google-play` inherit the `production` / `production-google-play` app identity (`com.cherryai.cherrystudio-app` / `com.cherryai.cherrystudio_app`, `cherrystudio://`), signing, and R8 optimization, but bind a dedicated EAS `test` environment (leaving existing EAS `development`, `preview`, and `production` environments untouched so local EAS builds never pull production server-side variables), isolate update channels (`test-apk`, `test-ios`, `test-google-play`), and set `APK_UPDATES_ENABLED=false`.
 
 `production-google-play` inherits `PROFILE=production`. It changes Android's artifact format to
 AAB without adding an app identity or runtime environment, and explicitly disables APK update
@@ -355,16 +358,56 @@ matching; those require a separate runtime check.
 
 ## Branch Builds on Mac Studio
 
-Open **Actions → Branch Build → Run workflow** and use the workflow from `main`. Enter the
-repository branch to build, such as `feature/chat`, and select one package. The task runs the
-selected branch's `pnpm build:local`. [Workflow source](../../.github/workflows/branch-build.yml)
+Open **Actions → Branch Build → Run workflow** and run the workflow from `main`. Choose a
+repository branch (default `main`, or e.g. `feature/chat`), a target, and a backend environment
+(`test` or `default`). [Workflow source](../../.github/workflows/branch-build.yml)
 
-- `android-dev` (default) builds the Android development APK.
-- `ios-dev` builds the iOS development IPA for physical devices.
-- `android-production` builds an APK with the production profile and increments the remote Android
-  `versionCode`. The workflow disables Sentry build uploads.
+| Target | Profile | Output / Channel | Where testers get the build |
+| --- | --- | --- | --- |
+| `android-test-apk` (default) | `production-test` | Production-identity APK (`test-apk`, `environment=test`) | GitHub Actions **Artifacts** on the workflow run page (retained 7 days) |
+| `android-test-google-play` | `production-test-google-play` | Production-identity AAB (`test-google-play`, `environment=test`) | Uploaded automatically to Google Play **Internal testing** track (`completed`) |
+| `ios-testflight` | `production-test` | Production-identity IPA (`test-ios`, `environment=test`) | Uploaded automatically to App Store Connect / **TestFlight** |
+| `android-dev` | `development` | Android development client APK (`test` or `default` env) | GitHub Actions **Artifacts** (retained 7 days) |
+| `ios-dev` | `development` | iOS development client IPA (`test` or `default` env) | GitHub Actions **Artifacts** (retained 7 days) |
+| `android-production` | `production` | Android production APK (`environment=default` only; increments remote `versionCode`) | GitHub Actions **Artifacts** (retained 7 days) |
 
-Download the package from **Artifacts** on the workflow run page within 7 days.
+For `environment=test`, `validate` enforces target compatibility and normalizes any optional
+`config_service_origin` input (bare `https://<host>` origin override for pointing a single run at a
+different test Config Service without changing repository secrets). After `build-test` finishes,
+`Inspect built package` automatically unpacks the built APK/AAB/IPA to verify its package/bundle
+identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name` before
+uploading artifacts or triggering downstream store distribution. Test builds run in the GitHub
+**`local-test`** environment and never receive `local-release` secrets (`SENTRY_AUTH_TOKEN`,
+`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, or App Store Connect keys). Store uploads for
+`android-test-google-play` and `ios-testflight` run in separate downstream jobs that check out only
+`main`, download and verify the built artifact's SHA-256, and authenticate via `local-release`.
+
+### GitHub `local-test` Environment Setup
+
+Create a GitHub Environment named `local-test` (deployment branch policy: `main`) with these
+variables/secrets:
+
+| Secret | Required for | Purpose |
+| --- | --- | --- |
+| `CONFIG_SERVICE_ORIGIN` | `android-test-*`, `ios-testflight` (optional for `*-dev`) | Bare HTTPS origin of the test Config Service (`https://...`) |
+| `CHERRY_CLOUD_CLIENT_SECRET` | `android-test-*`, `ios-testflight` | Native Cloud signing secret for the test environment |
+| `CHERRYAI_CLIENT_SECRET` | Optional | Native diagnostics signing secret (`plugins/withDiagnostics.js`) |
+| `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID` | Optional | Test GitHub OAuth App Client ID (when testing GitHub plugin auth) |
+| `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET` | Optional | Test GitHub OAuth App Client Secret |
+| `EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN` | Optional | Custom WebRTC STUN server URL for remote desktop pairing tests |
+
+`EXPO_TOKEN` continues to come from repository secrets.
+
+### One-Time Google Play Internal Track Permission Check
+
+The `android-test-google-play` target reuses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` from `local-release`
+to publish completed builds onto Google Play's `internal` testing track (never `production`). In
+Google Play Console → **Users and permissions**, ensure that service account has **Release apps to
+testing tracks** enabled in addition to production releases, then verify with:
+
+```bash
+node --import tsx scripts/releaseLocalBuild.ts verify-store-credentials --platform android --track internal
+```
 
 ## Tablet Device Configuration
 

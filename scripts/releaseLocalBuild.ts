@@ -3140,6 +3140,7 @@ async function main() {
       args: rest,
       options: {
         platform: { type: 'string', default: 'all' },
+        track: { type: 'string', default: 'production' },
         summary: { type: 'string' },
       },
       strict: true,
@@ -3148,9 +3149,10 @@ async function main() {
       values.summary === undefined ? undefined : requireCliPath(values.summary, '--summary');
     if (values.platform !== 'all' && values.platform !== 'android' && values.platform !== 'ios') {
       throw new Error(
-        'Usage: verify-store-credentials [--platform <all|android|ios>] [--summary <path>]',
+        'Usage: verify-store-credentials [--platform <all|android|ios>] [--track <track>] [--summary <path>]',
       );
     }
+    const resolvedTrack = values.track.trim() || 'production';
     const checkAndroid = values.platform === 'all' || values.platform === 'android';
     const checkIos = values.platform === 'all' || values.platform === 'ios';
     const { androidPackage, iosBundleId } = readAppIdentifiers(resolve(process.cwd()));
@@ -3158,6 +3160,7 @@ async function main() {
       ? await verifyGooglePlayCredentials({
           serviceAccountJson: process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON ?? '',
           packageName: androidPackage,
+          track: resolvedTrack,
         })
       : undefined;
     const iosResult = checkIos

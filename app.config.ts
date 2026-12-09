@@ -19,6 +19,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       `Invalid DOMESTIC_STORES_ENABLED: ${domesticStoresSetting}. Expected true or false.`,
     );
   }
+  const reportingSetting = process.env.REPORTING_ENABLED ?? 'true';
+  if (!['true', 'false'].includes(reportingSetting)) {
+    throw new Error(`Invalid REPORTING_ENABLED: ${reportingSetting}. Expected true or false.`);
+  }
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
@@ -31,6 +35,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       Object.entries(reportingServices).map(([name, service]) => [
         name,
         profile === 'production' &&
+          reportingSetting === 'true' &&
           process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true' &&
           service.enabled,
       ]),

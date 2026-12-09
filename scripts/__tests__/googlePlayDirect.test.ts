@@ -1006,5 +1006,145 @@ describe('googlePlayDirect', () => {
       expect(caught!.message).not.toContain('BEGIN PRIVATE KEY');
       expect(caught!.message).toContain('[redacted]');
     });
+
+    it('supports completed releaseStatus on internal track for fresh and reconciled uploads', async () => {
+      const { aabPath, sha256 } = makeAabFixture();
+
+      // Fresh upload on internal track with completed status
+      let freshTrackPayload: unknown;
+      const fetchFresh: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok-internal' });
+        if (method === 'POST' && url.endsWith('/edits')) {
+          return jsonResponse(200, { id: 'edit-internal-1' });
+        }
+        if (method === 'GET' && url.endsWith('/bundles')) {
+          return jsonResponse(200, { bundles: [] });
+        }
+        if (method === 'GET' && url.endsWith('/tracks/internal')) {
+          return jsonResponse(200, { track: 'internal', releases: [] });
+        }
+        if (method === 'POST' && url.includes('uploadType=resumable')) {
+          return new Response(null, {
+            status: 200,
+            headers: { Location: 'https://upload.example.test/session-internal' },
+          });
+        }
+        if (method === 'PUT' && url === 'https://upload.example.test/session-internal') {
+          return jsonResponse(200, { versionCode: 401, sha256 });
+        }
+        if (method === 'PUT' && url.endsWith('/tracks/internal')) {
+          freshTrackPayload = JSON.parse(String(init?.body ?? '{}'));
+          return jsonResponse(200, {});
+        }
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-internal-1:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
+          return jsonResponse(200, { id: 'edit-internal-1' });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const freshResult = await uploadGooglePlayBundleDirect({
+        artifactPath: aabPath,
+        expectedSha256: sha256,
+        track: 'internal',
+        releaseStatus: 'completed',
+        releaseName: '0.7.0 (abc1234)',
+        nativeBuildVersion: '401',
+        serviceAccountJson: makeServiceAccountJson(),
+        fetchImpl: fetchFresh,
+        createFileBody: async () => Buffer.from('synthetic-aab-payload'),
+        sleep: async () => {},
+      });
+
+      expect(freshResult).toMatchObject({
+        action: 'uploaded',
+        track: 'internal',
+        releaseStatus: 'completed',
+        versionCode: 401,
+      });
+      expect(freshTrackPayload).toEqual({
+        track: 'internal',
+        releases: [
+          {
+            name: '0.7.0 (abc1234)',
+            versionCodes: ['401'],
+            status: 'completed',
+          },
+        ],
+      });
+
+      // Reconciled existing bundle without track assignment -> assigns completed on internal track
+      let reconciledTrackPayload: unknown;
+      const fetchReconciled: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok-internal-2' });
+        if (method === 'POST' && url.endsWith('/edits')) {
+          return jsonResponse(200, { id: 'edit-internal-2' });
+        }
+        if (method === 'GET' && url.endsWith('/bundles')) {
+          return jsonResponse(200, { bundles: [{ versionCode: 402, sha256 }] });
+        }
+        if (method === 'GET' && url.endsWith('/tracks/internal')) {
+          return jsonResponse(200, { track: 'internal', releases: [] });
+        }
+        if (method === 'PUT' && url.endsWith('/tracks/internal')) {
+          reconciledTrackPayload = JSON.parse(String(init?.body ?? '{}'));
+          return jsonResponse(200, {});
+        }
+        if (
+          method === 'POST' &&
+          url.endsWith('/edits/edit-internal-2:commit?changesInReviewBehavior=ERROR_IF_IN_REVIEW')
+        ) {
+          return jsonResponse(200, { id: 'edit-internal-2' });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const reconciledResult = await uploadGooglePlayBundleDirect({
+        artifactPath: aabPath,
+        expectedSha256: sha256,
+        track: 'internal',
+        releaseStatus: 'completed',
+        nativeBuildVersion: '402',
+        serviceAccountJson: makeServiceAccountJson(),
+        fetchImpl: fetchReconciled,
+        sleep: async () => {},
+      });
+
+      expect(reconciledResult).toMatchObject({
+        action: 'reconciled-succeeded',
+        track: 'internal',
+        releaseStatus: 'completed',
+        versionCode: 402,
+      });
+      expect(reconciledTrackPayload).toEqual({
+        track: 'internal',
+        releases: [
+          {
+            name: '402',
+            versionCodes: ['402'],
+            status: 'completed',
+          },
+        ],
+      });
+    });
+
+    it('rejects unsupported releaseStatus values', async () => {
+      const { aabPath, sha256 } = makeAabFixture();
+      await expect(
+        uploadGooglePlayBundleDirect({
+          artifactPath: aabPath,
+          expectedSha256: sha256,
+          // @ts-expect-error verifying runtime validation of invalid status
+          releaseStatus: 'inProgress',
+          serviceAccountJson: makeServiceAccountJson(),
+        }),
+      ).rejects.toThrow('Invalid Google Play releaseStatus');
+    });
   });
 });
