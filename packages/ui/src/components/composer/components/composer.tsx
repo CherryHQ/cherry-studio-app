@@ -1,7 +1,18 @@
-import { useMemo } from 'react';
+import { type ComponentType, useMemo } from 'react';
 import { I18nManager, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import Animated, {
+  type SharedValue,
+  useAnimatedStyle,
+  useDerivedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { useUniwind } from 'uniwind';
 
+import {
+  type ComposerVisualDecorationProps,
+  useVisualThemePack,
+  useVisualThemePaused,
+} from '../../../visual-theme-contract';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerLabels, ComposerProps } from '../composer.types';
 import {
@@ -14,7 +25,11 @@ import {
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerDock, useComposerInlineLeadingOffset } from './composer-dock';
+import {
+  ComposerDock,
+  useComposerDecorationsPaused,
+  useComposerInlineLeadingOffset,
+} from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -38,6 +53,71 @@ const defaultLabels: ComposerLabels = {
   stop: 'Stop generating',
 };
 
+function ActiveComposerDecoration({
+  activeSignal,
+  Decoration,
+  paused,
+  streaming,
+}: {
+  activeSignal?: SharedValue<boolean>;
+  Decoration: ComponentType<ComposerVisualDecorationProps>;
+  paused: boolean;
+  streaming: boolean;
+}) {
+  const { theme } = useUniwind();
+  const expansion = useComposerExpansion();
+  const activeProgress = useDerivedValue<number>(() =>
+    withTiming(activeSignal?.get() ? 1 : 0, { duration: 320 }),
+  );
+  const expansionFadeStyle = useAnimatedStyle(() => {
+    const progress = expansion?.meta.progress.get() ?? 0;
+    return { opacity: Math.max(0, 1 - progress) };
+  });
+  const DecorationComponent = Decoration;
+
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[styles.decorationBleed, expansionFadeStyle]}
+      testID="composer-visual-decoration"
+    >
+      <DecorationComponent
+        activeProgress={activeProgress}
+        colorScheme={theme === 'dark' ? 'dark' : 'light'}
+        cornerRadius={surfaceRadius}
+        paused={paused}
+        reducedMotion={false}
+        streaming={streaming}
+      />
+    </Animated.View>
+  );
+}
+
+function ComposerVisualDecorationSlot({
+  activeSignal,
+  decorationPaused,
+  isExpansionPresented,
+  streaming,
+}: {
+  activeSignal?: SharedValue<boolean>;
+  decorationPaused: boolean;
+  isExpansionPresented: boolean;
+  streaming: boolean;
+}) {
+  const pack = useVisualThemePack();
+  const dockPaused = useComposerDecorationsPaused();
+  const themePaused = useVisualThemePaused();
+  const Decoration = pack?.surfaces.composer;
+  if (!Decoration) return null;
+  return (
+    <ActiveComposerDecoration
+      activeSignal={activeSignal}
+      Decoration={Decoration}
+      paused={decorationPaused || dockPaused || isExpansionPresented || themePaused}
+      streaming={streaming}
+    />
+  );
+}
 /**
  * A composer surface: a text field that grows with its content and, under it, a
  * toolbar row. Nothing but the field is built in — tools are injected as
@@ -51,9 +131,11 @@ const defaultLabels: ComposerLabels = {
  * parts yourself; the default is the standard layout with a lone send button.
  */
 function ComposerRoot({
+  activeSignal,
   autoFocus = false,
   canSend,
   children,
+  decorationPaused = false,
   labels,
   onChangeText,
   onSend,
@@ -64,7 +146,8 @@ function ComposerRoot({
   testID,
   value,
 }: ComposerProps) {
-  const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
+  const expansion = useComposerExpansion();
+  const isExpansionPresented = expansion?.state.isPresented ?? false;
   const resolvedCanSend = canSend ?? value.trim().length > 0;
   const state = useMemo<ComposerStateContextValue>(
     () => ({
@@ -92,7 +175,7 @@ function ComposerRoot({
   const surfaceFrameStyle = useAnimatedStyle(() => {
     const offset = inlineLeadingOffset?.get() ?? 0;
     return I18nManager.isRTL ? { left: 0, right: offset } : { left: offset, right: 0 };
-  }, [inlineLeadingOffset]);
+  });
 
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
@@ -105,6 +188,12 @@ function ComposerRoot({
           surfaceFrameStyle,
         ]}
       >
+        <ComposerVisualDecorationSlot
+          activeSignal={activeSignal}
+          decorationPaused={decorationPaused}
+          isExpansionPresented={isExpansionPresented}
+          streaming={streaming}
+        />
         <SurfaceFrame
           className={isExpansionPresented ? 'bg-popover' : 'border border-border bg-card'}
           cornerRadius={surfaceRadius}
@@ -138,6 +227,13 @@ function ComposerRoot({
 }
 
 const styles = StyleSheet.create({
+  decorationBleed: {
+    bottom: -18,
+    left: -18,
+    position: 'absolute',
+    right: -18,
+    top: -18,
+  },
   surfaceBackground: {
     bottom: 0,
     position: 'absolute',
