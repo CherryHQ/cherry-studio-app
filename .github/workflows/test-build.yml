@@ -150,7 +150,6 @@ jobs:
       embedded_config_origin: ${{ steps.inspect.outputs.embedded_config_origin }}
       embedded_channel: ${{ steps.inspect.outputs.embedded_channel }}
       commit_short: ${{ steps.build.outputs.commit_short }}
-      commit_sha: ${{ steps.build.outputs.commit_sha }}
       config_host: ${{ steps.config.outputs.config_host }}
     steps:
       - name: Checkout branch
@@ -251,7 +250,6 @@ jobs:
           GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
           PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH: '40'
         run: |
-          commit_sha="$(git rev-parse HEAD)"
           commit="$(git rev-parse --short HEAD)"
           name="cherry-studio-$BUILD_TARGET-$commit"
           if [[ "${GITHUB_RUN_ATTEMPT:-1}" != '1' ]]; then
@@ -265,7 +263,6 @@ jobs:
             printf 'path=%s\n' "$output"
             printf 'artifact_name=%s\n' "$artifact_name"
             printf 'commit_short=%s\n' "$commit"
-            printf 'commit_sha=%s\n' "$commit_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Inspect built package
@@ -341,20 +338,20 @@ jobs:
     needs: [validate, build]
     if: needs.validate.outputs.distribute_mode == 'google-play'
     runs-on: ubuntu-latest
-    environment: local-test
+    environment: local-release
     concurrency:
       group: cherry-studio-app-test-google-play
       cancel-in-progress: false
     timeout-minutes: 30
     steps:
-      - name: Checkout built commit
+      - name: Checkout workflow commit
         uses: actions/checkout@v5
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
-          ref: ${{ needs.build.outputs.commit_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Install pnpm
@@ -390,7 +387,7 @@ jobs:
           CONFIG_HOST: ${{ needs.build.outputs.config_host }}
         run: |
           if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
-            echo '::error::Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the local-test GitHub Environment.'
+            echo '::error::Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the local-release GitHub Environment.'
             exit 1
           fi
           release_name="${APP_VERSION:-test} (${COMMIT_SHORT:-branch})"
@@ -409,17 +406,17 @@ jobs:
     needs: [validate, build]
     if: needs.validate.outputs.distribute_mode == 'testflight'
     runs-on: [self-hosted, macOS, ARM64, release]
-    environment: local-test
+    environment: local-release
     timeout-minutes: 30
     steps:
-      - name: Checkout built commit
+      - name: Checkout workflow commit
         uses: actions/checkout@v5
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
-          ref: ${{ needs.build.outputs.commit_sha }}
+          ref: ${{ github.sha }}
           persist-credentials: false
 
       - name: Install dependencies
@@ -449,7 +446,7 @@ jobs:
           CONFIG_HOST: ${{ needs.build.outputs.config_host }}
         run: |
           if [[ -z "${ASC_API_KEY_ID:-}" && -z "${ASC_APPLE_ID:-}" ]]; then
-            echo '::error::Missing App Store Connect credentials (ASC_API_KEY_* or ASC_APPLE_ID/ASC_APP_SPECIFIC_PASSWORD) in the local-test GitHub Environment.'
+            echo '::error::Missing App Store Connect credentials (ASC_API_KEY_* or ASC_APPLE_ID/ASC_APP_SPECIFIC_PASSWORD) in the local-release GitHub Environment.'
             exit 1
           fi
           node --import tsx scripts/distributeBranchTest.ts upload-testflight \
