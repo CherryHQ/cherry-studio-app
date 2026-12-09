@@ -8,6 +8,7 @@ import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
 import type { CloudModel, CloudState } from '@/shared/contracts/cloud';
 
+import { CloudGatewayRequestError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
@@ -1576,6 +1577,59 @@ test('a recognized plan refusal refreshes account entitlements, without signing 
     ).rejects.toMatchObject({ code: 'ENTITLEMENT_INACTIVE' });
     await jest.advanceTimersByTimeAsync(0);
     expect(mockGet).toHaveBeenCalledWith('account-a', '/api/v1/account', service.apiOrigin);
+    expect(runtime.getState().accountIssue).toBeUndefined();
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('an AMD access refusal refreshes AMD status and model admission without a session issue', async () => {
+  const model: CloudModel = {
+    ...cloudSnapshot().models[0],
+    id: 'amd/free-model',
+    provider: 'amd',
+    endpoint_type: 'openai-chat-completions',
+    requires_plan: false,
+    is_free: true,
+    activation_required: false,
+  };
+  const status = { status: 'registered', action: 'none', activated: true, environment: 'test' };
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === '/v1/models?limit=1000&catalog=full') return { data: [model] };
+    if (path === '/api/v1/amd/desktop/status') return status;
+    return reply(account, path);
+  });
+  const { runtime } = await setup();
+  try {
+    await runtime.refresh();
+    mockGet.mockClear();
+    mockInference.mockResolvedValueOnce(
+      new Response(JSON.stringify({ error: { code: 'AMD_ACCESS_DENIED' } }), { status: 403 }),
+    );
+
+    const request = runtime.createModelFetch(model.id, 'agent')(
+      'https://cloud.example/v1/chat/completions',
+      { method: 'POST', body: JSON.stringify({ model: model.id }) },
+    );
+    await expect(request).rejects.toBeInstanceOf(CloudGatewayRequestError);
+    await expect(request).rejects.toMatchObject({
+      statusCode: 403,
+      code: 'AMD_ACCESS_DENIED',
+      retryable: false,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(mockGet).toHaveBeenCalledWith(
+      'account-a',
+      '/api/v1/amd/desktop/status',
+      service.apiOrigin,
+    );
+    expect(mockGet).toHaveBeenCalledWith('account-a', '/api/v1/account', service.apiOrigin);
+    expect(mockGet).toHaveBeenCalledWith(
+      'account-a',
+      '/v1/models?limit=1000&catalog=full',
+      service.apiOrigin,
+    );
     expect(runtime.getState().accountIssue).toBeUndefined();
   } finally {
     await runtime._doStop();
