@@ -1,7 +1,10 @@
+import { spring } from '@cherrystudio/ui/motion';
 import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } from 'expo-router';
+import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import {
-  Fragment,
   type ComponentProps,
+  type ReactNode,
+  useCallback,
   useDeferredValue,
   useEffect,
   useLayoutEffect,
@@ -10,9 +13,25 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  I18nManager,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
+import Animated, {
+  cancelAnimation,
+  type SharedValue,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { SafeAreaListener, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Screen, ScreenContainer, Tabs } from 'react-native-screens';
+import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -39,11 +58,23 @@ import {
 import {
   DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
   DEFAULT_TAB_BAR_INLINE_METRICS,
+  useHasLocalEdgeBack,
   useIsTabBarMinimizeLocked,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
 } from '../state';
+import {
+  IOS_EDGE_BACK_ACTIVE_OFFSET,
+  IOS_EDGE_BACK_FAIL_OFFSET_Y,
+  IOS_EDGE_BACK_HIT_WIDTH,
+  IOS_EDGE_BACK_MAX_SCRIM_OPACITY,
+  IOS_EDGE_BACK_UNDERLAY_PARALLAX,
+  orderMoreContainerRoutes,
+  resolveEdgeBackVisualOffset,
+  resolveIosTabEdgeBack,
+  shouldCommitEdgeBack,
+} from './iosTabEdgeBack';
 import { navTabBarIcons } from './navTabBarIcons';
 
 const MINIMIZED_TAB_BAR_THRESHOLD = DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT - 8;
@@ -87,10 +118,172 @@ function NativeTabBarInsetObserver({
   );
 }
 
-function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<object>) {
+type IosTabEdgeBackSurfaceProps = {
+  backgroundColor: string;
+  children: ReactNode;
+  clearReveal: () => void;
+  commitEdgeBack: () => void;
+  dragOffset: SharedValue<number>;
+  enabled: boolean;
+  isRTL: boolean;
+  reducedMotion: boolean;
+  revealRouteKey: string | null;
+  rtlSign: number;
+  safeWidth: number;
+  startReveal: (key: string) => void;
+};
+
+/**
+ * Owns one dedicated `Gesture.Pan()` instance per `<Tabs.Screen>` so RNGH never shares or
+ * reassigns a worklet-frozen `handlerTag` across separate `GestureDetector` hosts.
+ */
+function IosTabEdgeBackSurface({
+  backgroundColor,
+  children,
+  clearReveal,
+  commitEdgeBack,
+  dragOffset,
+  enabled,
+  isRTL,
+  reducedMotion,
+  revealRouteKey,
+  rtlSign,
+  safeWidth,
+  startReveal,
+}: IosTabEdgeBackSurfaceProps) {
+  const revealsUnderlay = revealRouteKey !== null;
+
+  const gesture = useMemo(
+    () =>
+      Gesture.Pan()
+        .enabled(enabled)
+        .hitSlop(
+          isRTL
+            ? { right: 0, width: IOS_EDGE_BACK_HIT_WIDTH }
+            : { left: 0, width: IOS_EDGE_BACK_HIT_WIDTH },
+        )
+        .maxPointers(1)
+        .activeOffsetX(isRTL ? -IOS_EDGE_BACK_ACTIVE_OFFSET : IOS_EDGE_BACK_ACTIVE_OFFSET)
+        .failOffsetX(isRTL ? IOS_EDGE_BACK_ACTIVE_OFFSET : -IOS_EDGE_BACK_ACTIVE_OFFSET)
+        .failOffsetY([-IOS_EDGE_BACK_FAIL_OFFSET_Y, IOS_EDGE_BACK_FAIL_OFFSET_Y])
+        .onStart(() => {
+          'worklet';
+          cancelAnimation(dragOffset);
+          if (revealRouteKey != null) {
+            scheduleOnRN(startReveal, revealRouteKey);
+          }
+        })
+        .onUpdate((event) => {
+          'worklet';
+          if (reducedMotion) {
+            dragOffset.set(0);
+            return;
+          }
+          const directional = event.translationX * rtlSign;
+          dragOffset.set(resolveEdgeBackVisualOffset(directional, safeWidth, revealsUnderlay));
+        })
+        .onEnd((event, success) => {
+          'worklet';
+          const directional = event.translationX * rtlSign;
+          const velocity = event.velocityX * rtlSign;
+          if (success && shouldCommitEdgeBack(directional, velocity, safeWidth, revealsUnderlay)) {
+            if (revealsUnderlay && !reducedMotion) {
+              dragOffset.set(
+                withSpring(
+                  safeWidth,
+                  {
+                    ...spring.settle,
+                    velocity: Math.max(0, velocity),
+                    overshootClamping: true,
+                  },
+                  (finished) => {
+                    if (finished) {
+                      scheduleOnRN(commitEdgeBack);
+                    }
+                  },
+                ),
+              );
+            } else {
+              scheduleOnRN(commitEdgeBack);
+              if (dragOffset.get() !== 0) {
+                dragOffset.set(
+                  reducedMotion ? 0 : withSpring(0, { ...spring.settle, overshootClamping: true }),
+                );
+              }
+            }
+            return;
+          }
+
+          if (reducedMotion) {
+            dragOffset.set(0);
+            if (revealsUnderlay) {
+              scheduleOnRN(clearReveal);
+            }
+            return;
+          }
+
+          dragOffset.set(
+            withSpring(
+              0,
+              {
+                ...spring.settle,
+                velocity,
+                overshootClamping: true,
+              },
+              (finished) => {
+                if (finished && revealsUnderlay) {
+                  scheduleOnRN(clearReveal);
+                }
+              },
+            ),
+          );
+        }),
+    [
+      clearReveal,
+      commitEdgeBack,
+      dragOffset,
+      enabled,
+      isRTL,
+      reducedMotion,
+      revealRouteKey,
+      revealsUnderlay,
+      rtlSign,
+      safeWidth,
+      startReveal,
+    ],
+  );
+
+  return (
+    <GestureDetector gesture={gesture}>
+      <View collapsable={false} style={[styles.screenContent, { backgroundColor }]}>
+        {children}
+      </View>
+    </GestureDetector>
+  );
+}
+
+type NativeMainTabsCreateProps = {
+  routerHistory?: TabNavigationState<ParamListBase>['history'];
+};
+
+type NativeMainTabsContentProps = NavigatorContentProps<
+  object,
+  Record<string, never>,
+  object,
+  NativeMainTabsCreateProps
+>;
+
+function NativeMainTabsContent({
+  actions,
+  descriptors,
+  routerHistory,
+  state,
+}: NativeMainTabsContentProps) {
   const { pinnedTabs, shellMode } = useNavigationShellLayout();
-  const { isDockVisible } = useNavigationShellVisibility();
+  const { isDockVisible, isShellNavVisible } = useNavigationShellVisibility();
+  const hasLocalEdgeBack = useHasLocalEdgeBack();
   const {
+    invokeLocalBackHandler,
     navigateToDestination,
     reorderMiddleTab,
     reportDockHeight,
@@ -99,8 +292,34 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
   } = useNavigationShellActions();
   const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();
   const { theme } = useUniwind();
-  const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const [backgroundColor, foregroundColor, scrimColor] = useThemeColor([
+    'background',
+    'foreground',
+    'constant-black',
+  ]);
   const outerInsets = useSafeAreaInsets();
+  const { width: windowWidth } = useWindowDimensions();
+  const safeWidth = Math.max(1, windowWidth);
+  const initialReducedMotion = useReducedMotion();
+  const [reducedMotion, setReducedMotion] = useState(Boolean(initialReducedMotion));
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (active) setReducedMotion(enabled);
+      })
+      .catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      setReducedMotion,
+    );
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, []);
+  const isRTL = I18nManager.isRTL;
+  const rtlSign = isRTL ? -1 : 1;
   const { t } = useTranslation();
 
   const dockTabs = useMemo(() => resolveDockTabs(pinnedTabs), [pinnedTabs]);
@@ -148,6 +367,130 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
   if (!visitedKeys.has(focusedRoute.key)) {
     setVisitedKeys(new Set(visitedKeys).add(focusedRoute.key));
   }
+
+  const edgeBack = useMemo(
+    () =>
+      resolveIosTabEdgeBack({
+        dockStackRoutes,
+        focusedRoute,
+        hasLocalEdgeBack,
+        history: routerHistory,
+        isShellNavVisible,
+        routes: state.routes,
+        shellMode,
+        visitedKeys,
+      }),
+    [
+      dockStackRoutes,
+      focusedRoute,
+      hasLocalEdgeBack,
+      isShellNavVisible,
+      routerHistory,
+      shellMode,
+      state.routes,
+      visitedKeys,
+    ],
+  );
+  const isEdgeBackEnabled = edgeBack.kind !== 'disabled';
+  const revealRouteKey = edgeBack.kind === 'tab-back' ? edgeBack.revealRouteKey : null;
+
+  const dragOffset = useSharedValue(0);
+  const [revealedState, setRevealedState] = useState<{
+    focusedKey: string;
+    revealKey: string;
+    routerHistory: TabNavigationState<ParamListBase>['history'];
+  } | null>(null);
+  const revealedKey =
+    revealedState &&
+    revealedState.focusedKey === focusedRoute.key &&
+    revealedState.routerHistory === routerHistory &&
+    revealRouteKey === revealedState.revealKey
+      ? revealedState.revealKey
+      : null;
+
+  useLayoutEffect(() => {
+    cancelAnimation(dragOffset);
+    dragOffset.set(0);
+  }, [dragOffset, focusedRoute.key]);
+
+  useEffect(() => {
+    if (edgeBack.kind !== 'disabled') return;
+    cancelAnimation(dragOffset);
+    dragOffset.set(0);
+  }, [dragOffset, edgeBack.kind]);
+
+  const startReveal = useCallback(
+    (key: string) => {
+      setRevealedState({ focusedKey: focusedRoute.key, revealKey: key, routerHistory });
+    },
+    [focusedRoute.key, routerHistory],
+  );
+
+  const clearReveal = useCallback(() => {
+    setRevealedState((prev) =>
+      prev && prev.focusedKey === focusedRoute.key && prev.routerHistory === routerHistory
+        ? null
+        : prev,
+    );
+  }, [focusedRoute.key, routerHistory]);
+
+  const latestEdgeBackRef = useRef({
+    focusedKey: focusedRoute.key,
+    kind: edgeBack.kind,
+    routerHistory,
+  });
+  useLayoutEffect(() => {
+    latestEdgeBackRef.current = {
+      focusedKey: focusedRoute.key,
+      kind: edgeBack.kind,
+      routerHistory,
+    };
+  }, [edgeBack.kind, focusedRoute.key, routerHistory]);
+
+  const commitEdgeBack = useCallback(() => {
+    setRevealedState((prev) =>
+      prev && prev.focusedKey === focusedRoute.key && prev.routerHistory === routerHistory
+        ? null
+        : prev,
+    );
+    const current = latestEdgeBackRef.current;
+    if (
+      current.focusedKey !== focusedRoute.key ||
+      current.routerHistory !== routerHistory ||
+      current.kind !== edgeBack.kind
+    ) {
+      return;
+    }
+    if (edgeBack.kind === 'local-handler') {
+      invokeLocalBackHandler();
+    } else if (edgeBack.kind === 'tab-back') {
+      actions.back();
+    }
+  }, [actions, edgeBack.kind, focusedRoute.key, invokeLocalBackHandler, routerHistory]);
+
+  const foregroundAnimatedStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: dragOffset.get() * rtlSign }],
+  }));
+  const underlayAnimatedStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, dragOffset.get() / safeWidth));
+    return {
+      transform: [
+        { translateX: -safeWidth * IOS_EDGE_BACK_UNDERLAY_PARALLAX * (1 - progress) * rtlSign },
+      ],
+    };
+  });
+  const underlayScrimStyle = useAnimatedStyle(() => {
+    const progress = Math.min(1, Math.max(0, dragOffset.get() / safeWidth));
+    return {
+      opacity: IOS_EDGE_BACK_MAX_SCRIM_OPACITY * (1 - progress),
+    };
+  });
+
+  const moreStackRoute = getNavStackRoute('more');
+  const moreContainerRoutes = useMemo(
+    () => orderMoreContainerRoutes(state.routes, moreStackRoute, dockStackRoutes, visitedKeys),
+    [dockStackRoutes, moreStackRoute, state.routes, visitedKeys],
+  );
 
   const [provenance, setProvenance] = useState(0);
   const navStateRequest = useMemo(
@@ -222,24 +565,67 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
             tabBarItemTestID={`floating-nav-tab-${tabId}`}
             title=""
           >
-            <View collapsable={false} style={[styles.screenContent, { backgroundColor }]}>
+            <IosTabEdgeBackSurface
+              backgroundColor={backgroundColor}
+              clearReveal={clearReveal}
+              commitEdgeBack={commitEdgeBack}
+              dragOffset={dragOffset}
+              enabled={isSelected && isEdgeBackEnabled}
+              isRTL={isRTL}
+              reducedMotion={reducedMotion}
+              revealRouteKey={isSelected ? revealRouteKey : null}
+              rtlSign={rtlSign}
+              safeWidth={safeWidth}
+              startReveal={startReveal}
+            >
               {tabId === 'more' ? (
                 <ScreenContainer enabled style={styles.screenContainer}>
-                  {state.routes.map(({ key, name }) =>
-                    visitedKeys.has(key) && (name === stackRoute || !dockStackRoutes.has(name)) ? (
+                  {moreContainerRoutes.map((moreRoute) => {
+                    const isMoreFocused = moreRoute.key === focusedRoute.key;
+                    const isMoreRevealed = revealedKey === moreRoute.key;
+                    return (
                       <Screen
-                        activityState={key === focusedRoute.key ? 2 : 0}
+                        activityState={isMoreFocused ? 2 : isMoreRevealed ? 1 : 0}
                         enabled
-                        key={key}
+                        key={moreRoute.key}
                         style={StyleSheet.absoluteFill}
                       >
-                        {descriptors[key]?.render()}
+                        <Animated.View
+                          style={[
+                            styles.screenContent,
+                            isMoreFocused
+                              ? foregroundAnimatedStyle
+                              : isMoreRevealed
+                                ? underlayAnimatedStyle
+                                : undefined,
+                          ]}
+                        >
+                          {descriptors[moreRoute.key]?.render()}
+                          {isMoreRevealed ? (
+                            <Animated.View
+                              pointerEvents="none"
+                              style={[
+                                StyleSheet.absoluteFill,
+                                { backgroundColor: scrimColor },
+                                underlayScrimStyle,
+                              ]}
+                            />
+                          ) : null}
+                        </Animated.View>
                       </Screen>
-                    ) : null,
-                  )}
+                    );
+                  })}
                 </ScreenContainer>
               ) : route && visitedKeys.has(route.key) ? (
-                <Fragment key={route.key}>{descriptors[route.key]?.render()}</Fragment>
+                <Animated.View
+                  key={route.key}
+                  style={[
+                    styles.screenContent,
+                    route.key === focusedRoute.key ? foregroundAnimatedStyle : undefined,
+                  ]}
+                >
+                  {descriptors[route.key]?.render()}
+                </Animated.View>
               ) : null}
               {isSelected && TabBarMenuAnchorView ? (
                 <TabBarMenuAnchorView
@@ -275,7 +661,7 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
                   reportDockHeight={reportDockHeight}
                 />
               ) : null}
-            </View>
+            </IosTabEdgeBackSurface>
           </Tabs.Screen>
         );
       })}
@@ -283,7 +669,11 @@ function NativeMainTabsContent({ state, descriptors }: NavigatorContentProps<obj
   );
 }
 
-const NativeMainTabs = createStandardRouterNavigator(NativeMainTabsContent, TabRouter);
+const NativeMainTabs = createStandardRouterNavigator(NativeMainTabsContent, TabRouter, {
+  createProps: ({ state }) => ({
+    routerHistory: (state as TabNavigationState<ParamListBase>).history,
+  }),
+});
 
 export function MainTabsNavigator() {
   return (

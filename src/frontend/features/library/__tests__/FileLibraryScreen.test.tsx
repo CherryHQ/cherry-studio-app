@@ -6,7 +6,9 @@ import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import { FileLibraryScreen } from '../FileLibraryScreen';
 
 const mockUseFocusedBackPress = jest.fn();
+const mockUseLocalEdgeBack = jest.fn();
 const mockExitEditing = jest.fn();
+let mockIsEditing = false;
 const mockFolders: FileFolder[] = [
   {
     createdAt: 1,
@@ -68,6 +70,10 @@ jest.mock('@/frontend/appShell/navigation', () => ({
   useFocusedBackPress: (...args: unknown[]) => mockUseFocusedBackPress(...args),
 }));
 
+jest.mock('@/frontend/appShell/navigationShell/state', () => ({
+  useLocalEdgeBack: (...args: unknown[]) => mockUseLocalEdgeBack(...args),
+}));
+
 jest.mock('@/frontend/components/FileFolderBreadcrumbs', () => ({
   FileFolderBreadcrumbs: () => null,
   fileFolderAncestors: (folderId: string, byId: Map<string, FileFolder>) => {
@@ -89,7 +95,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => ({
 jest.mock('@/frontend/components/Selection', () => ({
   SelectionProvider: ({ children }: { children?: ReactNode }) => children,
   useSelectionActions: () => ({ enterEditing: jest.fn(), exitEditing: mockExitEditing }),
-  useSelectionState: () => ({ isEditing: false, selectedIds: new Set<string>() }),
+  useSelectionState: () => ({ isEditing: mockIsEditing, selectedIds: new Set<string>() }),
 }));
 
 jest.mock('@/frontend/data/hooks', () => ({
@@ -126,6 +132,7 @@ describe('FileLibraryScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockIsEditing = false;
   });
 
   afterEach(() => {
@@ -140,6 +147,7 @@ describe('FileLibraryScreen', () => {
 
     // Recents mode at root -> back handler disabled.
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
     expect(renderer!.root.findByType('RouteHeader' as never).props.onBack).toBeUndefined();
 
     // Switch to Folders mode (still at root) -> back handler remains disabled.
@@ -147,12 +155,14 @@ describe('FileLibraryScreen', () => {
       renderer!.root.findByType('Tabs' as never).props.onValueChange('folders');
     });
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
 
     // Enter top-level folder -> Enter child folder -> back pops child -> parent -> root.
     act(() => {
       renderer!.root.findByType('FileLibraryList' as never).props.directory.onOpen('folder-root');
     });
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), true);
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
 
     act(() => {
@@ -160,12 +170,25 @@ describe('FileLibraryScreen', () => {
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Specs');
 
+    // Selection editing disables local edge-back so editing exit remains distinct.
+    mockIsEditing = true;
+    act(() => {
+      renderer!.update(<FileLibraryScreen />);
+    });
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
+    mockIsEditing = false;
+    act(() => {
+      renderer!.update(<FileLibraryScreen />);
+    });
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), true);
+
     const popChild = mockUseFocusedBackPress.mock.calls.at(-1)?.[0] as () => void;
     act(() => {
       popChild();
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('Work');
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), true);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), true);
 
     const popParent = mockUseFocusedBackPress.mock.calls.at(-1)?.[0] as () => void;
     act(() => {
@@ -173,5 +196,6 @@ describe('FileLibraryScreen', () => {
     });
     expect(renderer!.root.findByType('RouteHeader' as never).props.title).toBe('library.title');
     expect(mockUseFocusedBackPress).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(mockUseLocalEdgeBack).toHaveBeenLastCalledWith(expect.any(Function), false);
   });
 });

@@ -1,6 +1,14 @@
 import type { Href } from 'expo-router';
 import { NavigationContext } from 'expo-router/react-navigation';
-import { type ContextType, createContext, use, useEffect, useMemo } from 'react';
+import {
+  type ContextType,
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
@@ -169,11 +177,13 @@ export type NavigationShellActions = {
   closePinPopover: () => void;
   endDrag: () => void;
   getBackFallbackHref: () => Href;
+  invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
   openPinPopover: (popover: NavPinPopoverState) => void;
   pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
+  registerLocalBackHandler: (handler: () => void) => () => void;
   registerLockTabBarMinimize: () => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
   reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
@@ -204,6 +214,7 @@ export const NavigationShellInteractionContext = createContext<NavigationShellIn
 export const NavigationShellTabBarInlineContext =
   createContext<SharedValue<TabBarInlineMetrics> | null>(null);
 export const NavigationShellTabBarMinimizeContext = createContext<boolean>(false);
+export const NavigationShellLocalBackContext = createContext<boolean>(false);
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
   return use(NavigationShellContext);
@@ -354,6 +365,33 @@ export function useNavigationTabBarInlineMetrics(): SharedValue<TabBarInlineMetr
 /** Returns whether any focused screen currently locks iOS 26 tab bar scroll minimization. */
 export function useIsTabBarMinimizeLocked(): boolean {
   return use(NavigationShellTabBarMinimizeContext);
+}
+
+/**
+ * Registers a focus-scoped back handler for an in-screen layer (such as a folder drill-down)
+ * so iOS edge-back and sidebar drawer coordination know a local back step takes priority.
+ */
+export function useLocalEdgeBack(onBack: () => void, enabled = true): void {
+  const registerLocalBackHandler = useOptionalNavigationShellActions()?.registerLocalBackHandler;
+  const onBackRef = useRef(onBack);
+  useLayoutEffect(() => {
+    onBackRef.current = onBack;
+  });
+
+  const register = useMemo(
+    () =>
+      registerLocalBackHandler
+        ? () => registerLocalBackHandler(() => onBackRef.current())
+        : undefined,
+    [registerLocalBackHandler],
+  );
+
+  useFocusedShellRegistration(enabled, register);
+}
+
+/** Returns whether any focused screen currently owns an active local edge-back handler. */
+export function useHasLocalEdgeBack(): boolean {
+  return use(NavigationShellLocalBackContext);
 }
 
 /** Reports a permanent middle column width so BottomSheets center inside the open pane. */

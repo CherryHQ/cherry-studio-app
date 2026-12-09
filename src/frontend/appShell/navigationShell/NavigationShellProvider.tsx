@@ -62,6 +62,7 @@ import {
   NavigationShellInteractionContext,
   NavigationShellLayoutContext,
   type NavigationShellLayoutState,
+  NavigationShellLocalBackContext,
   type NavigationShellState,
   NavigationShellTabBarInlineContext,
   NavigationShellTabBarMinimizeContext,
@@ -106,6 +107,9 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
 
   const [hideDockCount, setHideDockCount] = useState(0);
   const [lockTabBarMinimizeCount, setLockTabBarMinimizeCount] = useState(0);
+  const [hasLocalEdgeBack, setHasLocalEdgeBack] = useState(false);
+  const localBackHandlersRef = useRef<{ id: number; handler: () => void }[]>([]);
+  const nextLocalBackIdRef = useRef(0);
   const tabBarInlineMetrics = useSharedValue<TabBarInlineMetrics>(DEFAULT_TAB_BAR_INLINE_METRICS);
   const platform = Platform?.OS ?? 'ios';
   const [restingDockHeight, setRestingDockHeight] = useState(
@@ -225,6 +229,25 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
     return () => {
       setLockTabBarMinimizeCount((count) => Math.max(0, count - 1));
     };
+  }, []);
+
+  const registerLocalBackHandler = useCallback((handler: () => void) => {
+    const id = ++nextLocalBackIdRef.current;
+    localBackHandlersRef.current.push({ id, handler });
+    setHasLocalEdgeBack(true);
+    return () => {
+      localBackHandlersRef.current = localBackHandlersRef.current.filter(
+        (entry) => entry.id !== id,
+      );
+      setHasLocalEdgeBack(localBackHandlersRef.current.length > 0);
+    };
+  }, []);
+
+  const invokeLocalBackHandler = useCallback((): boolean => {
+    const entry = localBackHandlersRef.current.at(-1);
+    if (!entry) return false;
+    entry.handler();
+    return true;
   }, []);
 
   const reportTabBarInlineMetrics = useCallback(
@@ -458,11 +481,13 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       closePinPopover,
       endDrag,
       getBackFallbackHref,
+      invokeLocalBackHandler,
       navigateToDestination,
       openPinPopover,
       pinTabToDock,
       registerDockRect,
       registerHideDock,
+      registerLocalBackHandler,
       registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
@@ -477,11 +502,13 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
       closePinPopover,
       endDrag,
       getBackFallbackHref,
+      invokeLocalBackHandler,
       navigateToDestination,
       openPinPopover,
       pinTabToDock,
       registerDockRect,
       registerHideDock,
+      registerLocalBackHandler,
       registerLockTabBarMinimize,
       registerMainNavigator,
       reorderMiddleTab,
@@ -528,7 +555,9 @@ export function NavigationShellProvider({ children }: PropsWithChildren) {
               <NavigationShellInteractionContext value={interactionValue}>
                 <NavigationShellTabBarInlineContext value={tabBarInlineMetrics}>
                   <NavigationShellTabBarMinimizeContext value={isTabBarMinimizeLocked}>
-                    {children}
+                    <NavigationShellLocalBackContext value={hasLocalEdgeBack}>
+                      {children}
+                    </NavigationShellLocalBackContext>
                   </NavigationShellTabBarMinimizeContext>
                 </NavigationShellTabBarInlineContext>
               </NavigationShellInteractionContext>

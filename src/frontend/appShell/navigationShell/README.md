@@ -14,8 +14,9 @@ clearance hooks.
   both navigator variants.
 - `@/frontend/appShell/navigationShell/state` is the pure/hook sub-entry for features, shared
   components, sibling App Shell modules, and tests that read shell mode, route specs
-  (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, or context providers
-  without loading the dock and rail UI components.
+  (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back
+  hooks (`useLocalEdgeBack`, `useHasLocalEdgeBack`), or context providers without loading the dock
+  and rail UI components.
 - Internal helpers (`dockTabs`, `navRouteManifest`, `shellMode`, `NavTabStrip`) remain private to
   the module; external callers must not import internal leaves directly.
 

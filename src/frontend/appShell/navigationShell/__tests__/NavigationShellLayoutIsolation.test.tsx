@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { NavigationShellProvider } from '../NavigationShellProvider';
 import {
   type TabBarInlineMetrics,
+  useHasLocalEdgeBack,
   useIsTabBarMinimizeLocked,
   useNavigationDockClearance,
   useNavigationShell,
@@ -285,5 +286,53 @@ describe('NavigationShellLayoutContext isolation', () => {
       orbCenterFromBottom: 52,
       orbHeight: 62,
     });
+  });
+
+  it('keeps layout and visibility consumers isolated when local edge-back registration toggles', () => {
+    const renderLayout = jest.fn();
+    const renderVisibility = jest.fn();
+    const renderLocalBack = jest.fn();
+    let registerLocalBack!: ReturnType<
+      typeof useNavigationShellActions
+    >['registerLocalBackHandler'];
+
+    const LayoutConsumer = memo(function LayoutConsumer() {
+      renderLayout(useNavigationShellLayout());
+      registerLocalBack = useNavigationShellActions().registerLocalBackHandler;
+      return null;
+    });
+    const VisibilityConsumer = memo(function VisibilityConsumer() {
+      renderVisibility(useNavigationShellVisibility().isShellNavVisible);
+      return null;
+    });
+    const LocalBackConsumer = memo(function LocalBackConsumer() {
+      renderLocalBack(useHasLocalEdgeBack());
+      return null;
+    });
+
+    act(() => {
+      renderer = create(
+        <NavigationShellProvider>
+          <LayoutConsumer />
+          <VisibilityConsumer />
+          <LocalBackConsumer />
+        </NavigationShellProvider>,
+      );
+    });
+
+    expect(renderLayout).toHaveBeenCalledTimes(1);
+    expect(renderVisibility).toHaveBeenCalledTimes(1);
+    expect(renderLocalBack.mock.calls).toEqual([[false]]);
+
+    let unregister!: () => void;
+    act(() => {
+      unregister = registerLocalBack(jest.fn());
+    });
+    expect(renderLocalBack.mock.calls).toEqual([[false], [true]]);
+
+    act(() => unregister());
+    expect(renderLayout).toHaveBeenCalledTimes(1);
+    expect(renderVisibility).toHaveBeenCalledTimes(1);
+    expect(renderLocalBack.mock.calls).toEqual([[false], [true], [false]]);
   });
 });
