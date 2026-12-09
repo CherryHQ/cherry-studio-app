@@ -118,12 +118,9 @@ it('inherits an active folder until the draft explicitly selects a folder or Non
   expect(workspace.activeFolderId).toBe(defaultFolder.id);
 });
 
-it('ignores legacy strings and the no-draft cache key', () => {
-  cacheService.set('chat.draft_workspace.draft-1', 'old-folder-id' as never);
+it('ignores the no-draft cache key', () => {
   cacheService.set('chat.draft_workspace.none', { folderId: null });
   queries({ data: defaultFolder });
-  show(draft);
-  expect(workspace.activeFolderId).toBe(defaultFolder.id);
   show({ defaultFolderId: defaultFolder.id });
   expect(workspace.activeFolderId).toBe(defaultFolder.id);
 });

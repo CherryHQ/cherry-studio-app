@@ -13,6 +13,7 @@ import { ComposerDraft } from '../../ComposerDraft';
 import { useManagedComposerAttachments } from '../useManagedComposerAttachments';
 
 const mockCreateInternalEntry = jest.fn();
+const mockPrepareWorkspaceAttachment = jest.fn();
 const trashedFolderId = '00000000-0000-7000-8000-000000000097';
 const mockDeleteEntry = jest.fn(async () => true);
 const mockToastShow = jest.fn();
@@ -22,6 +23,7 @@ const mockFileModule = {
   createInternalEntry: mockCreateInternalEntry,
   delete: mockDeleteEntry,
   getUri: jest.fn(),
+  prepareWorkspaceAttachment: mockPrepareWorkspaceAttachment,
 };
 
 jest.mock('@/frontend/data', () => ({
@@ -411,6 +413,65 @@ describe('useManagedComposerAttachments', () => {
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { folder: 'active', targetFolderId: 'workspace-folder' },
+    { folder: 'trashed', targetFolderId: null },
+    { folder: 'lookup failed', targetFolderId: null },
+  ])(
+    'imports attachments while the default folder is loading ($folder)',
+    async ({ folder, targetFolderId }) => {
+      const waiting = deferred<string | null>();
+      const resolveWorkspaceFolderId = () => waiting.promise;
+      const picked = source('picked.pdf');
+      const libraryFile = readyAttachment('00000000-0000-7000-8000-000000000060', 'library.pdf');
+      const imported = resolvedFile('00000000-0000-7000-8000-000000000061', picked.name);
+      const workspaceCopy = resolvedFile('00000000-0000-7000-8000-000000000062', libraryFile.name);
+      mockCreateInternalEntry.mockResolvedValueOnce(imported);
+      if (targetFolderId) mockPrepareWorkspaceAttachment.mockResolvedValueOnce(workspaceCopy);
+      await act(async () => {
+        renderer = create(
+          <Probe initialAttachments={[]} resolveWorkspaceFolderId={resolveWorkspaceFolderId} />,
+        );
+      });
+
+      await act(async () => snapshot?.addAttachments([picked, libraryFile]));
+      expect(snapshot?.attachments.map(({ status }) => status)).toEqual(['importing', 'importing']);
+      expect(mockCreateInternalEntry).not.toHaveBeenCalled();
+      expect(mockPrepareWorkspaceAttachment).not.toHaveBeenCalled();
+
+      await act(async () => {
+        if (folder === 'lookup failed')
+          waiting.reject(new Error('Could not load the default folder'));
+        else waiting.resolve(targetFolderId);
+      });
+
+      expect(mockCreateInternalEntry).toHaveBeenCalledTimes(1);
+      expect(mockCreateInternalEntry).toHaveBeenCalledWith({
+        ...(targetFolderId ? { folderId: targetFolderId } : {}),
+        mediaType: picked.mediaType,
+        name: picked.name,
+        uri: picked.uri,
+      });
+      if (targetFolderId) {
+        expect(mockPrepareWorkspaceAttachment).toHaveBeenCalledWith({
+          fileEntryId: libraryFile.fileEntryId,
+          folderId: targetFolderId,
+        });
+      } else {
+        expect(mockPrepareWorkspaceAttachment).not.toHaveBeenCalled();
+        expect(snapshot?.attachments[1]).toEqual(libraryFile);
+      }
+      expect(snapshot?.attachments).toEqual([
+        expect.objectContaining({ fileEntryId: imported.entry.id, status: 'ready' }),
+        expect.objectContaining({
+          fileEntryId: targetFolderId ? workspaceCopy.entry.id : libraryFile.fileEntryId,
+          status: 'ready',
+        }),
+      ]);
+      expect(mockToastShow).not.toHaveBeenCalled();
+    },
+  );
+
   it('uses managed entry metadata after importing a transient source', async () => {
     mockCreateInternalEntry.mockResolvedValue({
       ...resolvedFile('00000000-0000-7000-8000-000000000018', 'managed-name.md'),
@@ -600,14 +661,21 @@ describe('useManagedComposerAttachments', () => {
 function Probe({
   initialAttachments,
   buffer,
+  resolveWorkspaceFolderId,
   workspaceFolderId,
 }: {
   buffer?: ComposerDraft;
+  resolveWorkspaceFolderId?: () => Promise<string | null | undefined>;
   workspaceFolderId?: string | null;
   initialAttachments: readonly ComposerInitialAttachment[];
 }) {
   const [draft] = useState(() => buffer ?? new ComposerDraft('', initialAttachments));
-  const store = useManagedComposerAttachments(draft, undefined, workspaceFolderId);
+  const store = useManagedComposerAttachments(
+    draft,
+    undefined,
+    workspaceFolderId,
+    resolveWorkspaceFolderId,
+  );
 
   useEffect(() => {
     snapshot = store;

@@ -307,13 +307,9 @@ function AgentEditForm({
   }
   const serverDefaultFolderId = agent?.defaultWorkspaceFolderId ?? null;
   const [syncedDefaultFolderId, setSyncedDefaultFolderId] = useState(serverDefaultFolderId);
-  if (serverDefaultFolderId !== syncedDefaultFolderId) {
+  if (!hasUnsavedDefaultWorkspaceFolder && serverDefaultFolderId !== syncedDefaultFolderId) {
     setSyncedDefaultFolderId(serverDefaultFolderId);
-    if (
-      !serverDefaultFolderId &&
-      form.defaultWorkspaceFolderId &&
-      !hasUnsavedDefaultWorkspaceFolder
-    ) {
+    if (!serverDefaultFolderId && form.defaultWorkspaceFolderId) {
       setForm((current) => ({ ...current, defaultWorkspaceFolderId: null }));
     }
   }

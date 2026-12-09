@@ -340,6 +340,12 @@ export function useAgentChatControls(
   const ssh = useBackendModule('ssh');
   const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, isFocused);
   const draftAdmissionWait = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    return () => {
+      draftAdmissionWait.current?.abort();
+      draftAdmissionWait.current = null;
+    };
+  }, [composerKey, sessionId, agentId]);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -472,8 +478,7 @@ export function useAgentChatControls(
         const hasManualDraftTarget = Boolean(draftTarget && !draftTarget.defaultAgentId);
         const attachDraftSsh =
           !sessionId && sshDraftId && (shouldAutoBindDefaultSsh || hasManualDraftTarget);
-        const resolveDefaultWorkspace =
-          !sessionId && !workspaceFolderId && defaultWorkspaceFolderId;
+        const resolveDefaultWorkspace = !sessionId && defaultWorkspaceFolderId;
         let initialWorkspaceFolderId = workspaceFolderId;
         if (resolveDefaultWorkspace || attachDraftSsh) {
           const controller = new AbortController();
@@ -503,7 +508,7 @@ export function useAgentChatControls(
             }
           } finally {
             signal.removeEventListener('abort', onAbort);
-            draftAdmissionWait.current = null;
+            if (draftAdmissionWait.current === controller) draftAdmissionWait.current = null;
           }
           signal.throwIfAborted();
         }

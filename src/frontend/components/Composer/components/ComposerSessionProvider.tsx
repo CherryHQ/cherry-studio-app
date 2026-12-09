@@ -13,6 +13,7 @@ type ComposerSessionProviderProps = PropsWithChildren<{
   isFocused?: boolean;
   workspaceSessionId?: string;
   workspaceFolderId?: string | null;
+  resolveWorkspaceFolderId?: () => Promise<string | null | undefined>;
   initialAttachments?: readonly ComposerInitialAttachment[];
   /** Read once when the session mounts; pass a function to defer reading a stored draft. */
   initialDraft?: string | (() => string);
@@ -26,6 +27,7 @@ export function ComposerSessionProvider({
   isFocused = true,
   initialAttachments,
   initialDraft,
+  resolveWorkspaceFolderId,
   workspaceSessionId,
   workspaceFolderId,
 }: ComposerSessionProviderProps) {
@@ -41,6 +43,7 @@ export function ComposerSessionProvider({
     buffer,
     workspaceSessionId,
     workspaceFolderId,
+    resolveWorkspaceFolderId,
   );
   const collapseEditor = useComposerExpansion()?.actions.collapse;
 

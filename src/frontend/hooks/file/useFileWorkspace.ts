@@ -18,10 +18,7 @@ export function useFileWorkspace(
   const [draftSelection, setDraftSelection] = useCache(
     `chat.draft_workspace.${address.workspaceDraftId ?? 'none'}`,
   );
-  const draftOverride =
-    address.workspaceDraftId && draftSelection !== null && typeof draftSelection === 'object'
-      ? draftSelection
-      : null;
+  const draftOverride = address.workspaceDraftId ? draftSelection : null;
   const inheritedId =
     !address.sessionId && !draftOverride ? (address.defaultFolderId ?? null) : null;
   const inherited = useQuery('/files/folders/:id', {

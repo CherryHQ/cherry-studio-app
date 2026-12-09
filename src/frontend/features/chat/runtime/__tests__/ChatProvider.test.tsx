@@ -239,7 +239,7 @@ describe('ChatProvider Draft handoff', () => {
   it.each([
     {
       workspaceFolderId: 'picked',
-      defaultWorkspaceFolderId: 'configured',
+      defaultWorkspaceFolderId: null,
       expected: 'picked',
       looksUp: false,
     },
@@ -256,7 +256,7 @@ describe('ChatProvider Draft handoff', () => {
       looksUp: true,
     },
     {
-      workspaceFolderId: null,
+      workspaceFolderId: 'purged',
       defaultWorkspaceFolderId: 'purged',
       expected: undefined,
       looksUp: true,
@@ -283,6 +283,24 @@ describe('ChatProvider Draft handoff', () => {
       else expect(submission).not.toHaveProperty('workspaceFolderId');
     },
   );
+
+  it('re-resolves the inherited workspace even while the draft still displays an active folder', async () => {
+    mockApi.get.mockResolvedValueOnce({ id: 'configured', deletedAt: null });
+    await act(async () => {
+      renderer = create(
+        <Harness defaultWorkspaceFolderId="configured" workspaceFolderId="configured" />,
+      );
+    });
+
+    await act(() => currentControls().sendMessage({ parts: [{ type: 'text', text: 'Hello' }] }));
+
+    expect(mockApi.get).toHaveBeenCalledWith('/files/folders/configured', {
+      signal: expect.any(AbortSignal),
+    });
+    expect(mockStartSession).toHaveBeenCalledWith(
+      expect.objectContaining({ workspaceFolderId: 'configured' }),
+    );
+  });
 
   it('keeps the draft when first-message admission rejects a trashed default', async () => {
     const folderId = 'trashed';
@@ -324,6 +342,48 @@ describe('ChatProvider Draft handoff', () => {
     expect(currentControls().pendingSend).toBeUndefined();
     await act(async () => waiting.resolve({ id: 'waiting', deletedAt: null }));
     expect(mockStartSession).not.toHaveBeenCalled();
+  });
+
+  it('aborts the previous draft lookup and still cancels the new draft after the old lookup settles', async () => {
+    const first = deferred<{ id: string; deletedAt: null }>();
+    const second = deferred<{ id: string; deletedAt: null }>();
+    mockApi.get.mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    await act(async () => {
+      renderer = create(<Harness defaultWorkspaceFolderId="folder-a" initialDraft="Draft A" />);
+    });
+    const firstRejected = jest.fn();
+    const secondRejected = jest.fn();
+
+    act(() => {
+      void currentControls()
+        .sendMessage({ parts: [{ type: 'text', text: 'Draft A' }] })
+        .catch(firstRejected);
+    });
+    act(() => {
+      renderer!.update(
+        <Harness composerKey={1} defaultWorkspaceFolderId="folder-b" initialDraft="Draft B" />,
+      );
+    });
+    const firstSignal = mockApi.get.mock.calls[0]?.[1].signal;
+    expect(firstSignal.aborted).toBe(true);
+    act(() => {
+      void currentControls()
+        .sendMessage({ parts: [{ type: 'text', text: 'Draft B' }] })
+        .catch(secondRejected);
+    });
+
+    await act(async () => first.resolve({ id: 'folder-a', deletedAt: null }));
+    expect(firstRejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }));
+    const secondSignal = mockApi.get.mock.calls[1]?.[1].signal;
+    expect(secondSignal.aborted).toBe(false);
+
+    await act(() => currentControls().cancel());
+    expect(secondSignal.aborted).toBe(true);
+    expect(secondRejected).toHaveBeenCalledWith(expect.objectContaining({ name: 'AbortError' }));
+    expect(currentControls().composer.draft.text.get()).toBe('Draft B');
+    await act(async () => second.resolve({ id: 'folder-b', deletedAt: null }));
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(mockCancelTurn).not.toHaveBeenCalled();
   });
 
   it('shares draft verification with an immediate first send and mounts the target before admission', async () => {

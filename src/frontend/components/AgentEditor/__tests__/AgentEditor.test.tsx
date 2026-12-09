@@ -486,8 +486,27 @@ describe('default workspace folder', () => {
     renderEditor();
     expect(value()).toBe('Workspace');
     mockDefaultFolderId = root.id;
+    renderEditor();
     await act(async () => save.resolve());
+    expect(value()).toBe('Workspace');
+  });
+
+  test('applies an external clear after a pending default folder save settles', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    renderEditor();
+    act(() => row().props.onPress());
+    act(() => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
+      defaultWorkspaceFolderId: root.id,
+    });
+
+    mockDefaultFolderId = null;
     renderEditor();
     expect(value()).toBe('Workspace');
+
+    await act(async () => save.resolve());
+    expect(value()).toBe('workspace.none');
+    expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
   });
 });
