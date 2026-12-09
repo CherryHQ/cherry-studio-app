@@ -2,6 +2,7 @@ import { type ReactNode, useCallback } from 'react';
 import {
   type AccessibilityRole,
   type AccessibilityState,
+  type AccessibilityValue,
   Pressable,
   Text,
   View,
@@ -23,6 +24,7 @@ export type MenuRowVariant = keyof typeof ROW_CLASS_NAMES;
 export function MenuRow({
   accessibilityRole = 'menuitem',
   accessibilityState,
+  accessibilityValue,
   destructive = false,
   disabled = false,
   icon,
@@ -34,6 +36,7 @@ export function MenuRow({
 }: {
   accessibilityRole?: AccessibilityRole;
   accessibilityState?: AccessibilityState;
+  accessibilityValue?: AccessibilityValue;
   destructive?: boolean;
   disabled?: boolean;
   icon?: ReactNode;
@@ -54,6 +57,7 @@ export function MenuRow({
     accessibilityLabel: label,
     accessibilityRole,
     accessibilityState: { ...accessibilityState, disabled },
+    accessibilityValue,
     disabled,
     onPress: () => {
       if (isOpen && !disabled) {

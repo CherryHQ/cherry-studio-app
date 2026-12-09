@@ -1,7 +1,7 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AccountAvatarMenu } from '@/frontend/appShell/cloud';
@@ -38,7 +38,12 @@ export function WideNavRail() {
       }}
       testID="wide-nav-rail"
     >
-      <View className="items-center gap-1.5">
+      <ScrollView
+        alwaysBounceVertical={false}
+        className="w-full flex-1"
+        contentContainerClassName="items-center gap-1.5 pb-2"
+        showsVerticalScrollIndicator={false}
+      >
         {WIDE_RAIL_DESTINATIONS.map((dest) => {
           const isActive = activeDestination === dest;
           return (
@@ -67,9 +72,9 @@ export function WideNavRail() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
-      <View className="items-center gap-2.5">
+      <View className="shrink-0 items-center gap-2.5 pt-2">
         <Pressable
           accessibilityLabel={t('navigation.settings')}
           accessibilityRole="button"
@@ -93,7 +98,6 @@ export function WideNavRail() {
 
         <AccountAvatarMenu
           preferredAlign="start"
-          returnTo="/"
           source="sidebar"
           testID="wide-rail-account-menu"
         />

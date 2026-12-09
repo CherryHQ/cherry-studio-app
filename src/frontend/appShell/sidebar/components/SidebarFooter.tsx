@@ -254,10 +254,16 @@ function NewChatActionButton({
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
   const agents = useConversationAgents();
 
+  const localCandidates = [currentSession.data?.agentId, localDraftAgentId, lastAgentId].filter(
+    (id): id is string => Boolean(id),
+  );
+  const hasLoadedAllAgents = !agents.isPending && !agents.hasNextPage;
+  const resolvedLocalAgentId =
+    localCandidates.find((id) => agents.items.some((agent) => agent.id === id)) ??
+    (hasLoadedAllAgents ? agents.items[0]?.id : (localCandidates[0] ?? agents.items[0]?.id));
+
   const resolvedAgentId =
-    sourceKind === 'remote'
-      ? (remoteAgentId ?? agents.items[0]?.id)
-      : (currentSession.data?.agentId ?? localDraftAgentId ?? lastAgentId ?? agents.items[0]?.id);
+    sourceKind === 'remote' ? (remoteAgentId ?? agents.items[0]?.id) : resolvedLocalAgentId;
 
   const handlePress = useCallback(() => {
     if (sourceKind === 'remote') {

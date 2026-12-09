@@ -511,6 +511,26 @@ describe('Sidebar', () => {
     },
   );
 
+  test('preserves the open overlay drawer when opening a settings subpage and returning', () => {
+    mockParams = { sessionId: 'previous' };
+    render();
+    act(() => mockActions.openSettingsSubpage('/settings/profile'));
+
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+    expect(mockCancelPending).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+
+    mockPage = ['settings', 'profile'];
+    mockParams = {};
+    act(() => renderer.update(sidebar()));
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+
+    mockPage = ['(chat)'];
+    mockParams = { sessionId: 'previous' };
+    act(() => renderer.update(sidebar()));
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+  });
+
   test('brings the chat back in front of a destination before opening a conversation', () => {
     mockContentStack = { index: 2, key: 'main' };
     render();

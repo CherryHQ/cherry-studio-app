@@ -14,7 +14,8 @@ type SidebarProfileButtonProps = {
 export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
   const { cloud } = useCloud();
   const presence = useSidebarPresence();
-  const { prepareAccountNavigation } = useSidebarActions('SidebarProfileButton');
+  const { openSettingsSubpage, prepareAccountNavigation } =
+    useSidebarActions('SidebarProfileButton');
 
   useEffect(() => {
     if (presence === 'persistent') void cloud.refresh('if-stale').catch(() => {});
@@ -25,8 +26,8 @@ export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
       active={presence !== 'closed'}
       disabled={disabled}
       onBeforeNavigate={prepareAccountNavigation}
+      onOpenSettingsSubpage={openSettingsSubpage}
       preferredAlign="start"
-      returnTo="/"
       source="sidebar"
       testID="sidebar-account-menu"
     />

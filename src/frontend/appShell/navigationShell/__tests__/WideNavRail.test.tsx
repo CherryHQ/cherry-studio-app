@@ -1,4 +1,5 @@
 import { haptics } from '@cherrystudio/ui/haptics';
+import { ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { NavDestinationId } from '../dockTabs';
@@ -70,13 +71,14 @@ describe('WideNavRail', () => {
     renderer = undefined;
   });
 
-  it('splits settings and avatar menu at the bottom while preserving selection haptics', () => {
+  it('splits settings and avatar menu at the bottom while wrapping rail tabs in a ScrollView', () => {
     act(() => {
       renderer = create(<WideNavRail />);
     });
 
-    const chatTab = renderer!.root.findByProps({ testID: 'wide-rail-tab-chat' });
-    const agentsTab = renderer!.root.findByProps({ testID: 'wide-rail-tab-agents' });
+    const scrollView = renderer!.root.findByType(ScrollView);
+    const chatTab = scrollView.findByProps({ testID: 'wide-rail-tab-chat' });
+    const agentsTab = scrollView.findByProps({ testID: 'wide-rail-tab-agents' });
     const settingsButton = renderer!.root.findByProps({ testID: 'wide-rail-settings' });
     const avatarMenu = renderer!.root.findByProps({ testID: 'wide-rail-account-menu' });
 
@@ -84,9 +86,9 @@ describe('WideNavRail', () => {
     expect(settingsButton.props.className).toContain('active:scale-[0.97]');
     expect(avatarMenu.props).toMatchObject({
       preferredAlign: 'start',
-      returnTo: '/',
       source: 'sidebar',
     });
+    expect(avatarMenu.props.returnTo).toBeUndefined();
 
     act(() => {
       chatTab.props.onPress();

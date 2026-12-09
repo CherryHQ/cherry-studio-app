@@ -25,6 +25,7 @@ import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
 
 export type PopoverMenuItem = Readonly<{
+  accessibilityValue?: AccessibilityValue;
   destructive?: boolean;
   disabled?: boolean;
   group?: string;
@@ -231,6 +232,7 @@ function PopoverMenuContent({
                 <View className="mx-3 my-1 h-px bg-border" />
               ) : null}
               <MenuRow
+                accessibilityValue={item.accessibilityValue}
                 destructive={item.destructive}
                 disabled={item.disabled}
                 icon={item.icon}

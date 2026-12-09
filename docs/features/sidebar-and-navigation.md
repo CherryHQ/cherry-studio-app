@@ -43,8 +43,8 @@ caller-preserving sign-in/setup return flows.
   - `pnpm test:app -- src/frontend/appShell/sidebar/components/__tests__/SidebarProfileButton.test.tsx --runInBand`
   - `pnpm test:app -- src/frontend/appShell/search/__tests__/useAppSearchResults.test.ts --runInBand`
 - Device acceptance: `agent-device` round-trip opening `testID:sidebar`, switching destinations,
-  verifying the avatar ring and merged subscription row (`testID:account-menu-subscription`) quota
-  percentage match, and returning via back gesture / Android hardware back.
+  verifying the avatar ring cycles an active quota frame while `testID:account-menu-subscription`
+  matches the primary quota window percentage, and returning via back gesture / Android hardware back.
 - Android conversation search: run
   [sidebar-search-round-trip.yaml](../../.maestro/flows/sidebar-search-round-trip.yaml) from the
   local chat screen in a compact window. It opens and dismisses search 12 times and checks that

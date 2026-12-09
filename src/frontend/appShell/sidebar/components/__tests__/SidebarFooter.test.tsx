@@ -26,6 +26,7 @@ let mockSelectionSnapshot = {
   selectedIds: new Set(['s1']),
 };
 const mockSelection = { progress: { get: () => 1 }, exit: jest.fn(), requestDelete: jest.fn() };
+let mockLastAgentId: string | undefined;
 let mockAgents: { id: string }[] = [{ id: 'agent-default' }];
 
 jest.mock('@cherrystudio/app-icons/icons/settings', () => () => null);
@@ -59,7 +60,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () => ({
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellLayout: () => mockShellLayout,
 }));
-jest.mock('@/frontend/data', () => ({ usePersistCache: () => [undefined] }));
+jest.mock('@/frontend/data', () => ({ usePersistCache: () => [mockLastAgentId] }));
 jest.mock('@/frontend/hooks/agent', () => ({ useAgentSession: () => ({ data: undefined }) }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('../../context', () => ({
@@ -98,6 +99,7 @@ describe('SidebarFooter', () => {
       remoteTarget: { connectionId: undefined, agentId: undefined },
     };
     mockSelectionSnapshot = { isSelecting: true, isDeleting: false, selectedIds: new Set(['s1']) };
+    mockLastAgentId = undefined;
     mockAgents = [{ id: 'agent-default' }];
   });
 
@@ -150,6 +152,31 @@ describe('SidebarFooter', () => {
       agentId: 'agent-default',
       source: { kind: 'local' },
     });
+  });
+
+  it('ignores deleted lastAgentId and falls back to an existing agent or /agents when empty', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    mockLastAgentId = 'agent-deleted';
+    mockAgents = [{ id: 'agent-existing' }];
+    act(() => {
+      renderer = create(atDestination());
+    });
+
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenCalledWith({
+      agentId: 'agent-existing',
+      source: { kind: 'local' },
+    });
+
+    mockAgents = [];
+    act(() =>
+      renderer.update(
+        <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />,
+      ),
+    );
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockPrepareAccountNavigation).toHaveBeenCalledTimes(1);
+    expect(mockRouterPush).toHaveBeenCalledWith('/agents');
   });
 
   it('renders only the new-chat button in wide-rail mode so WideNavRail owns settings and avatar', () => {

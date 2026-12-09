@@ -6,7 +6,7 @@ import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { Image, PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
-import { useRouter } from 'expo-router';
+import { usePathname, useRouter } from 'expo-router';
 import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, AppState, Platform, Text, View } from 'react-native';
@@ -20,7 +20,7 @@ import { useCloud } from '@/frontend/hooks/useCloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
 import { CloudAvatarRing } from './CloudAvatarRing';
-import { formatQuotaPercent } from './cloudQuotaFormatting';
+import { formatQuotaPercent, formatQuotaWindow } from './cloudQuotaFormatting';
 import { selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
 import { openSubscriptionSheet, type SubscriptionSheetSource } from './subscriptionSheetStore';
 
@@ -29,6 +29,7 @@ export type AccountAvatarMenuProps = {
   active?: boolean;
   disabled?: boolean;
   onBeforeNavigate?: () => void;
+  onOpenSettingsSubpage?: (target: '/settings/profile' | '/settings/usage') => void;
   preferredAlign?: 'start' | 'end';
   returnTo?: string;
   source?: Extract<SubscriptionSheetSource, 'settings' | 'sidebar'>;
@@ -44,13 +45,15 @@ export function AccountAvatarMenu({
   active = true,
   disabled = false,
   onBeforeNavigate,
+  onOpenSettingsSubpage,
   preferredAlign = 'start',
-  returnTo = '/',
+  returnTo,
   source = 'sidebar',
   testID = 'account-avatar-menu',
 }: AccountAvatarMenuProps) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
+  const pathname = usePathname();
   const [userName] = usePreference('app.user.name');
   const {
     canSwitchOrganization,
@@ -118,9 +121,7 @@ export function AccountAvatarMenu({
     ? organization.label
     : isSignedIn
       ? account.name || account.maskedIdentifier || t('account.signedIn')
-      : account.isEnterprise
-        ? t('account.enterprise')
-        : t('account.notSignedIn');
+      : t('account.notSignedIn');
 
   const showCloudRow =
     !account.isEnterprise &&
@@ -137,6 +138,16 @@ export function AccountAvatarMenu({
         percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
       })}`
     : planLabel;
+  const subscriptionA11yLabel = !summary.isSubscribed
+    ? t('cloud.upgrade')
+    : primaryQuota
+      ? `${planLabel} · ${formatQuotaWindow(primaryQuota.window, i18n.language, t)} ${t(
+          'cloud.remainingPercent',
+          {
+            percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+          },
+        )}`
+      : planLabel;
 
   const subscriptionTrailing = summary.isSubscribed ? (
     <Text className="text-xs text-muted-foreground tabular-nums">{subscriptionLabel}</Text>
@@ -148,16 +159,25 @@ export function AccountAvatarMenu({
 
   const items: PopoverMenuItem[] = [];
 
+  const navigateToSettingsSubpage = (target: '/settings/profile' | '/settings/usage') => {
+    if (onOpenSettingsSubpage) {
+      onOpenSettingsSubpage(target);
+    } else if (pathname !== target) {
+      onBeforeNavigate?.();
+      router.push(target);
+    }
+  };
+
   if (showCloudRow) {
     items.push({
+      accessibilityValue: { text: subscriptionA11yLabel },
       group: 'cloud',
       icon: <SparklesIcon className="size-4 text-popover-foreground" />,
       id: 'subscription',
       label: t('cloud.subscription'),
       onPress: () => {
         if (summary.isSubscribed) {
-          onBeforeNavigate?.();
-          router.push('/settings/usage');
+          navigateToSettingsSubpage('/settings/usage');
         } else {
           openSubscriptionSheet({ source });
         }
@@ -169,6 +189,7 @@ export function AccountAvatarMenu({
 
   if (!isSignedIn) {
     items.push({
+      disabled: account.isBusy,
       group: 'account',
       icon: <LogInIcon className="size-4 text-popover-foreground" />,
       id: 'sign-in',
@@ -179,6 +200,7 @@ export function AccountAvatarMenu({
   } else {
     if (canSwitchOrganization) {
       items.push({
+        disabled: account.isBusy,
         group: 'account',
         icon: <Building2Icon className="size-4 text-popover-foreground" />,
         id: 'switch-organization',
@@ -189,6 +211,7 @@ export function AccountAvatarMenu({
     }
 
     items.push({
+      disabled: account.isBusy,
       group: 'account',
       icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
       id: 'switch-account',
@@ -199,6 +222,7 @@ export function AccountAvatarMenu({
 
     items.push({
       destructive: true,
+      disabled: account.isBusy,
       group: 'account',
       icon: <LogOutIcon className="size-4 text-destructive" />,
       id: 'sign-out',
@@ -260,10 +284,11 @@ export function AccountAvatarMenu({
   const accessibilityValue = [
     displayName,
     summary.activePlan?.display_name,
-    ...quotas.map((entry) =>
-      t('cloud.remainingPercent', {
-        percent: formatQuotaPercent(entry.ratio, i18n.language),
-      }),
+    ...quotas.map(
+      (entry) =>
+        `${formatQuotaWindow(entry.window, i18n.language, t)} ${t('cloud.remainingPercent', {
+          percent: formatQuotaPercent(entry.ratio, i18n.language),
+        })}`,
     ),
   ]
     .filter(Boolean)
@@ -272,7 +297,6 @@ export function AccountAvatarMenu({
   return (
     <PopoverMenu
       accessibilityLabel={t('settings.profile.title')}
-      accessibilityState={{ disabled }}
       accessibilityValue={{ text: accessibilityValue }}
       disabled={disabled}
       header={header}
@@ -280,10 +304,7 @@ export function AccountAvatarMenu({
       headerTestID="account-menu-profile"
       items={items}
       menuTestID={`${testID}-popover`}
-      onHeaderPress={() => {
-        onBeforeNavigate?.();
-        router.push('/settings/profile');
-      }}
+      onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
       preferredAlign={preferredAlign}
       preferredPlacement="above"
       preferredWidth={244}

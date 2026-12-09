@@ -84,11 +84,15 @@ const baseAccount: AccountState = {
   needsSignIn: false,
 };
 
+let mockPathname = '/';
 let mockAccountState: AccountState;
 let mockCloudState: CloudState;
 let lastPopoverProps: PopoverMenuProps | undefined;
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('expo-router', () => ({
+  usePathname: () => mockPathname,
+  useRouter: () => ({ push: mockPush }),
+}));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/circle-user-round', () => () => null);
@@ -166,6 +170,7 @@ beforeEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
   lastPopoverProps = undefined;
+  mockPathname = '/';
   jest.mocked(getNativeStoreBilling).mockReturnValue(null);
   mockAccountState = { ...baseAccount };
   mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
@@ -195,6 +200,9 @@ test('subscribed state merges plan and remaining quota into one subscription row
     'sign-out',
   ]);
   const sub = item('subscription')!;
+  expect(sub.accessibilityValue?.text).toContain('Cherry Pro');
+  expect(sub.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
+  expect(lastPopoverProps?.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
   let trailingRenderer!: ReactTestRenderer;
   act(() => {
     trailingRenderer = create(<>{sub.trailing}</>);
@@ -240,6 +248,7 @@ test('free user sees upgrade badge in subscription row and opens SubscriptionShe
   const { item, renderer } = renderMenu();
 
   const sub = item('subscription')!;
+  expect(sub.accessibilityValue?.text).toBe('cloud.upgrade');
   let trailingRenderer!: ReactTestRenderer;
   act(() => {
     trailingRenderer = create(<>{sub.trailing}</>);
@@ -338,5 +347,52 @@ test('private deployment hides switch-organization and keeps switch-account and 
   };
   const { items, renderer } = renderMenu();
   expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
+  act(() => renderer.unmount());
+});
+
+test('skips duplicate push when already on target page and disables account actions while busy', () => {
+  mockPathname = '/settings/profile';
+  mockAccountState = { ...baseAccount, isBusy: true, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const { items, renderer } = renderMenu();
+
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  for (const id of ['switch-organization', 'switch-account', 'sign-out']) {
+    expect(items.find((entry) => entry.id === id)?.disabled).toBe(true);
+  }
+  expect(items.find((entry) => entry.id === 'subscription')?.disabled).toBeUndefined();
+
+  act(() => renderer.unmount());
+});
+
+test('uses onOpenSettingsSubpage when provided so overlay drawer stays open for profile and usage', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const mockOpenSettingsSubpage = jest.fn();
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <AccountAvatarMenu
+        active
+        onBeforeNavigate={mockOnBeforeNavigate}
+        onOpenSettingsSubpage={mockOpenSettingsSubpage}
+      />,
+    );
+  });
+
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/profile');
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  const sub = lastPopoverProps!.items.find((entry) => entry.id === 'subscription')!;
+  act(() => sub.onPress());
+  expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/usage');
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
   act(() => renderer.unmount());
 });

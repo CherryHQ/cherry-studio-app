@@ -4,6 +4,7 @@ import { SidebarProfileButton } from '../SidebarProfileButton';
 
 const mockCloudRefresh = jest.fn().mockResolvedValue(undefined);
 const mockPrepareAccountNavigation = jest.fn();
+const mockOpenSettingsSubpage = jest.fn();
 let mockPresence: 'closed' | 'open' | 'persistent' = 'open';
 let lastAccountAvatarMenuProps: Record<string, unknown> | undefined;
 
@@ -26,7 +27,10 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
 }));
 
 jest.mock('../../context', () => ({
-  useSidebarActions: () => ({ prepareAccountNavigation: mockPrepareAccountNavigation }),
+  useSidebarActions: () => ({
+    openSettingsSubpage: mockOpenSettingsSubpage,
+    prepareAccountNavigation: mockPrepareAccountNavigation,
+  }),
 }));
 
 beforeEach(() => {
@@ -45,8 +49,8 @@ test('forwards sidebar presence and refreshes Cloud only when persistent', () =>
     active: false,
     disabled: false,
     onBeforeNavigate: mockPrepareAccountNavigation,
+    onOpenSettingsSubpage: mockOpenSettingsSubpage,
     preferredAlign: 'start',
-    returnTo: '/',
     source: 'sidebar',
     testID: 'sidebar-account-menu',
   });

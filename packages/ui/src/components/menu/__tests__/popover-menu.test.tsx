@@ -133,6 +133,7 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
           headerTestID="menu-header"
           items={[
             {
+              accessibilityValue: { text: 'Pro · 80%' },
               group: 'cloud',
               id: 'sub',
               label: 'Subscription',
@@ -170,6 +171,7 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' }).length).toBeGreaterThan(0);
     const rowSub = renderer!.root.findByProps({ accessibilityRole: 'menuitem', testID: 'row-sub' });
     expect(rowSub).toBeTruthy();
+    expect(rowSub.props.accessibilityValue).toEqual({ text: 'Pro · 80%' });
 
     act(() => {
       renderer!.root

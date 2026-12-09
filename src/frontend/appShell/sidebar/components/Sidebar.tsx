@@ -255,6 +255,20 @@ function SidebarContent({
     router.push('/settings');
   }, [cancelPending, drawer]);
 
+  const openSettingsSubpage = useCallback(
+    (target: '/settings/profile' | '/settings/usage') => {
+      const route = routeRef.current;
+      if (!route) return;
+      const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;
+      cancelPending();
+      if (page === target) return;
+      if (!isOnSettings && drawer && isOverlay)
+        settingsOrigin.current = { identity: getPageIdentity(), covered: false };
+      router.push(target);
+    },
+    [cancelPending, drawer],
+  );
+
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
       const route = routeRef.current;
@@ -354,6 +368,7 @@ function SidebarContent({
       openSearch: source === 'local' ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
+      openSettingsSubpage,
     }),
     [
       closeDrawer,
@@ -362,6 +377,7 @@ function SidebarContent({
       openScheduledTasks,
       openSearch,
       openSettings,
+      openSettingsSubpage,
       prepareAccountNavigation,
       returnToChat,
       source,
