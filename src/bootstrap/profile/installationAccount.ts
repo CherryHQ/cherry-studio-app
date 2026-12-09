@@ -1,16 +1,30 @@
-import { createAccountsPortal, type AuthState } from '@cherryinternal/accounts-portal/client';
-import { loggerService } from '@logger';
+import {
+  type AccountsPortalStorage,
+  type AuthState,
+  createCherryAccount,
+  parseResolved,
+  type RegionEndpoints,
+  type RegionRegistration,
+} from '@cherryinternal/accounts-portal/client';
 import { reloadAppAsync } from 'expo';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
 import * as SecureStore from 'expo-secure-store';
 import { Platform } from 'react-native';
 import { createMMKV } from 'react-native-mmkv';
+import * as z from 'zod';
 
-import { AccountRuntime } from '@/backend/services/enterprise/account/AccountRuntime';
+import {
+  AccountRuntime,
+  type AccountRuntimeOptions,
+} from '@/backend/services/enterprise/account/AccountRuntime';
 import { createPrivateAccountApi } from '@/backend/services/enterprise/account/privateAccountApi';
 import { createEnterpriseApi } from '@/backend/services/enterprise/enterpriseApi';
 import { createFetchBridge } from '@/backend/services/http';
+import {
+  configOrigin,
+  ConfigServiceHttpsEndpointSchema,
+} from '@/backend/services/region/configServiceResolve';
 import { nativeCallbackUrl, randomOauthValue } from '@/backend/utils/oauth';
 import { openAuthBrowserSession } from '@/frontend/utils/openExternalUrl';
 import { AccountError, type AccountSessionContext } from '@/shared/contracts/account';
@@ -18,16 +32,23 @@ import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { setDiagnosticAccountReader } from '../runtime/diagnosticContext';
-import {
-  configOrigin,
-  parseCloudLogin,
-  resolveCloudLogin,
-  sdkScopes,
-  type CloudLoginConfig,
-} from './cloudLoginConfig';
 import { installationProfiles } from './installationProfiles';
 
+type MMKVStore = ReturnType<typeof createMMKV>;
+type CloudSignIn = {
+  portal: NonNullable<AccountRuntimeOptions['portal']>;
+  sessionContext(session: AuthState): AccountSessionContext | null;
+};
+
 const STORAGE_OPTIONS = { keychainAccessible: SecureStore.WHEN_UNLOCKED_THIS_DEVICE_ONLY };
+/** SDK key prefix of a sign-in stored by single-region builds; the SDK moves it under its region. */
+const LEGACY_SDK_KEY_PREFIX = 'accounts-portal.';
+/** Paths the SDK calls under a region's IdP, Portal and enterprise API. */
+const SDK_PATHS = {
+  issuer: ['/oauth/v2/token', '/oauth/v2/revoke', '/oidc/v1/userinfo'],
+  portalUrl: ['/api/v1/logout', '/api/v1/profiles'],
+  apiBaseUrl: ['/accounts-portal/v1/enter'],
+} satisfies Partial<Record<keyof RegionEndpoints, string[]>>;
 
 let account: AccountRuntime | undefined;
 
@@ -42,121 +63,22 @@ function createAccount(): AccountRuntime {
   const store = createMMKV({ id: 'cherry-installation-account' });
   const redirectUri = nativeCallbackUrl('auth/callback');
   const active = getActiveProfile();
-  const bindingKey =
-    origin && redirectUri
-      ? `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`
+  const platform = Platform.OS;
+  const cloud =
+    origin && redirectUri && (platform === 'ios' || platform === 'android')
+      ? createCloudSignIn({
+          configOrigin: origin,
+          redirectUri,
+          platform,
+          appVersion: Constants.expoConfig?.version,
+          store,
+          issuer:
+            active.identity && 'issuer' in active.identity ? active.identity.issuer : undefined,
+        })
       : undefined;
-  const registrationStateKey = bindingKey ? `registration-state:${bindingKey}` : undefined;
-  const registrationConfigKey = bindingKey ? `registration-config:${bindingKey}` : undefined;
-  const expectedIssuer =
-    active.identity && 'issuer' in active.identity ? active.identity.issuer : undefined;
-
-  function cacheRegistration(serialized: string) {
-    if (registrationConfigKey) store.set(registrationConfigKey, serialized);
-    if (registrationStateKey) store.set(registrationStateKey, 'present');
-  }
-
-  function readCachedRegistration(): CloudLoginConfig | null | undefined {
-    if (!redirectUri || !registrationConfigKey || !registrationStateKey) return null;
-    try {
-      const cached = store.getString(registrationConfigKey);
-      if (cached !== undefined) {
-        const registration = parseCloudLogin(JSON.parse(cached), redirectUri);
-        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer)
-          return registration;
-      } else if (store.getString(registrationStateKey) === 'absent') return null;
-    } catch {
-      // A damaged cache can be rebuilt from the legacy registration.
-    }
-  }
-
-  async function restoreLegacyRegistration() {
-    if (!bindingKey || !redirectUri || !registrationConfigKey || !registrationStateKey) return null;
-    try {
-      const saved = await SecureStore.getItemAsync(bindingKey, STORAGE_OPTIONS);
-      if (saved) {
-        const registration = parseCloudLogin(JSON.parse(saved), redirectUri);
-        cacheRegistration(JSON.stringify(registration));
-        if (!expectedIssuer || registration.endpoints.issuer === expectedIssuer) {
-          portal = createRegionalPortal(registration);
-          config = registration;
-          return portal;
-        }
-      } else {
-        store.remove(registrationConfigKey);
-        store.set(registrationStateKey, 'absent');
-      }
-    } catch {
-      loggerService
-        .withContext('AccountRuntime')
-        .error('Could not read the cloud login registration');
-    }
-    return null;
-  }
-  const cached = readCachedRegistration();
-  let config = cached ?? undefined;
-  let portal = config ? createRegionalPortal(config) : null;
-  const pendingPortal = cached === undefined ? restoreLegacyRegistration() : undefined;
-  const sessionContext = (session: AuthState): AccountSessionContext | null =>
-    config && session._tag === 'signedIn'
-      ? {
-          issuer: config.endpoints.issuer,
-          enterpriseApiBaseUrl: config.endpoints.api_base_url,
-          cloudApiOrigin: config.endpoints.cloud_api_origin,
-        }
-      : null;
   const runtime = new AccountRuntime({
-    portal,
-    pendingPortal,
-    async preparePortal() {
-      if (!origin || !redirectUri || !bindingKey) throw new AccountError('unavailable');
-      if (pendingPortal) await pendingPortal;
-      const next = await resolveCloudLogin(origin, Platform.OS, redirectUri, expectedIssuer);
-      // Persist before beginSignIn saves PKCE and before handing control to the system browser.
-      if (!portal || JSON.stringify(next) !== JSON.stringify(config)) {
-        const serialized = JSON.stringify(next);
-        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
-        cacheRegistration(serialized);
-        portal = createRegionalPortal(next);
-        config = next;
-      }
-      return portal;
-    },
-    resolveSessionContext: sessionContext,
-    async refreshSessionContext(isCurrent, signal) {
-      const previous = config;
-      if (!origin || !redirectUri || !bindingKey || !previous || !isCurrent()) return;
-      const discovered = await resolveCloudLogin(
-        origin,
-        Platform.OS,
-        redirectUri,
-        previous.endpoints.issuer,
-        { region: previous.region, signal },
-      );
-      signal.throwIfAborted();
-      if (config !== previous || !isCurrent()) return;
-      if (
-        discovered.endpoints.portal_url !== previous.endpoints.portal_url ||
-        discovered.oidc_client_id !== previous.oidc_client_id
-      )
-        throw new AccountError('unavailable');
-      // Refresh product routing without replacing the SDK, its issuer, tokens or login state.
-      const next: CloudLoginConfig = {
-        ...previous,
-        endpoints: {
-          ...previous.endpoints,
-          cloud_api_origin: discovered.endpoints.cloud_api_origin,
-        },
-      };
-      if (JSON.stringify(next) !== JSON.stringify(previous)) {
-        const serialized = JSON.stringify(next);
-        await SecureStore.setItemAsync(bindingKey, serialized, STORAGE_OPTIONS);
-        signal.throwIfAborted();
-        if (config !== previous || !isCurrent()) return;
-        cacheRegistration(serialized);
-        config = next;
-      }
-    },
+    portal: cloud?.portal ?? null,
+    resolveSessionContext: (session) => cloud?.sessionContext(session) ?? null,
     active,
     profiles: installationProfiles(),
     prompt: {
@@ -204,8 +126,8 @@ function createAccount(): AccountRuntime {
     if (accountStatus !== 'signed_in') return { accountStatus };
     if (active.identity && 'authentication' in active.identity)
       return { accountStatus, accountSubjectId: active.identity.subject };
-    const session = portal?.getState();
-    const context = session ? sessionContext(session) : null;
+    const session = cloud?.portal.getState();
+    const context = session ? cloud?.sessionContext(session) : null;
     return {
       accountStatus,
       ...(session?._tag === 'signedIn' && context
@@ -219,31 +141,68 @@ function createAccount(): AccountRuntime {
   return runtime;
 }
 
-function createRegionalPortal(config: CloudLoginConfig) {
-  const { issuer, portal_url: origin, api_base_url: enterpriseApi } = config.endpoints;
-  // An SDK instance must never find another issuer's tokens or pending PKCE transaction.
-  const prefix = sha256HexOfText(
-    JSON.stringify([issuer, origin, config.oidc_client_id, config.redirect_uri]),
-  );
-  const allowed = new Set([
-    `${issuer}/oauth/v2/token`,
-    `${issuer}/oauth/v2/revoke`,
-    `${issuer}/oidc/v1/userinfo`,
-    `${origin}/api/v1/logout`,
-    `${origin}/api/v1/profiles`,
-  ]);
-  if (enterpriseApi) allowed.add(`${enterpriseApi}/accounts-portal/v1/enter`);
-  return createAccountsPortal({
-    issuer,
-    origin,
-    clientId: config.oidc_client_id,
-    redirectUri: config.redirect_uri,
-    scopes: config.scopes.filter((scope) => !sdkScopes.includes(scope)),
-    storage: {
-      get: (key) => SecureStore.getItemAsync(`${prefix}.${key}`, STORAGE_OPTIONS),
-      set: (key, value) => SecureStore.setItemAsync(`${prefix}.${key}`, value, STORAGE_OPTIONS),
-      delete: (key) => SecureStore.deleteItemAsync(`${prefix}.${key}`, STORAGE_OPTIONS),
+/**
+ * Official cloud sign-in. The SDK resolves the region through Config Service, stays in the region
+ * it signed in to, and lets the login page offer the other region when the device settings point
+ * there.
+ */
+function createCloudSignIn(options: {
+  configOrigin: string;
+  redirectUri: string;
+  platform: 'ios' | 'android';
+  appVersion?: string;
+  store: MMKVStore;
+  /** Issuer of the open enterprise profile, which reauthenticates only there. */
+  issuer?: string;
+}): CloudSignIn {
+  const { redirectUri } = options;
+  // One namespace per Config Service and callback, so another environment's sign-in never loads.
+  const namespace = sha256HexOfText(JSON.stringify([options.configOrigin, redirectUri]));
+  const allowlist = sdkAllowlist(options.store, `sign-in-urls:${namespace}`);
+  const legacy = legacyRegistration(options.store, options.configOrigin, redirectUri);
+  allowlist.add(legacy.cached);
+  const readLegacy = async () => {
+    const saved = await legacy.read();
+    allowlist.add(saved);
+    return saved;
+  };
+  const secureKey = async (key: string) => {
+    if (!key.startsWith(LEGACY_SDK_KEY_PREFIX)) return `${namespace}.${key}`;
+    const saved = await readLegacy();
+    return `${saved ? legacyPrefix(saved) : namespace}.${key}`;
+  };
+  const storage: AccountsPortalStorage = {
+    get: async (key) => SecureStore.getItemAsync(await secureKey(key), STORAGE_OPTIONS),
+    set: async (key, value) =>
+      SecureStore.setItemAsync(await secureKey(key), value, STORAGE_OPTIONS),
+    delete: async (key) => SecureStore.deleteItemAsync(await secureKey(key), STORAGE_OPTIONS),
+  };
+  const resolveUrl = `${options.configOrigin}/v1/resolve`;
+  const bridge = createFetchBridge({
+    maxResponseBytes: 1024 * 1024,
+    timeoutMs: 20_000,
+    unsupportedMethodError: () => new AccountError('failed'),
+    assertUrl(value) {
+      const url = new URL(value);
+      if (url.toString() === resolveUrl) return url;
+      if (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        allowlist.allows(url.toString(), account.getRegion())
+      )
+        return url;
+      throw new AccountError('address');
     },
+  });
+  const account = createCherryAccount({
+    client: 'mobile',
+    platform: options.platform,
+    configOrigin: options.configOrigin,
+    ...(options.appVersion ? { appVersion: options.appVersion } : {}),
+    storage,
     crypto: {
       randomBytes: Crypto.getRandomBytes,
       sha256: async (value) =>
@@ -251,15 +210,160 @@ function createRegionalPortal(config: CloudLoginConfig) {
           await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new TextEncoder().encode(value)),
         ),
     },
-    fetch: createFetchBridge({
-      maxResponseBytes: 1024 * 1024,
-      timeoutMs: 20_000,
-      unsupportedMethodError: () => new AccountError('failed'),
-      assertUrl(value) {
-        const url = new URL(value);
-        if (!allowed.has(url.toString())) throw new AccountError('address');
-        return url;
-      },
-    }),
+    async fetch(input, init) {
+      const response = await bridge(input, init);
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (response.status === 200 && url.toString() === resolveUrl)
+        await allowlist.learn(response.clone());
+      return response;
+    },
+    legacyRegistration: readLegacy,
+    ...(legacy.cached && { fallback: { [legacy.cached.region]: legacy.cached } }),
   });
+
+  // Admission validates a candidate before the SDK commits it, so read its own region's context.
+  const candidates = new WeakMap<AuthState, RegionRegistration>();
+  const sessionContext = (session: AuthState): AccountSessionContext | null => {
+    if (session._tag !== 'signedIn') return null;
+    const region = candidates.get(session) ?? account.getRegion();
+    return region ? regionContext(region) : null;
+  };
+  /** Region for reauthentication: the signed-in one, else the one with the profile's issuer. */
+  const regionToKeep = async () => {
+    const current = account.getRegion();
+    if (account.getState()._tag === 'signedIn') return current;
+    const issuer = options.issuer?.replace(/\/+$/, '');
+    if (!issuer) return undefined;
+    return [current, await readLegacy()].find((region) => region?.endpoints.issuer === issuer);
+  };
+
+  return {
+    sessionContext,
+    portal: {
+      ready: account.ready,
+      getState: () => account.getState(),
+      subscribe: (listener) => account.subscribe(listener),
+      getProductToken: (apiOrigin, profile) => account.getProductToken(apiOrigin, profile),
+      getIdentityTokens: () => account.getIdentityTokens(),
+      getAccount: () => account.getAccount(),
+      listProfiles: (locale) => account.listProfiles(locale),
+      signOut: () => account.signOut(),
+      async beginSignIn({ forceLogin, keepRegion }) {
+        const region = keepRegion ? await regionToKeep() : undefined;
+        const started = await account.beginSignIn({
+          forceLogin,
+          ...(region && { resolved: { ...region, networkCountry: null, source: 'saved' } }),
+        });
+        // Every region the browser may return from must call back into this build.
+        if (started.redirectUris.some((uri) => uri !== redirectUri))
+          throw new AccountError('response');
+        return { url: started.url, redirectUri };
+      },
+      completeSignIn: (url, completion) =>
+        account.completeSignIn(url, {
+          validate: async (candidate) => {
+            candidates.set(candidate.state, candidate.region);
+            await completion?.validate?.(candidate);
+          },
+        }),
+    },
+  };
+}
+
+/** Product addresses of a region; addresses that are not plain HTTPS are left out. */
+function regionContext(region: RegionRegistration): AccountSessionContext {
+  const enterprise = ConfigServiceHttpsEndpointSchema.safeParse(region.endpoints.apiBaseUrl);
+  return {
+    issuer: region.endpoints.issuer,
+    enterpriseApiBaseUrl: enterprise.success ? enterprise.data : undefined,
+    cloudApiOrigin: configOrigin(region.endpoints.cloudApiOrigin),
+  };
+}
+
+/**
+ * Exact URLs the SDK may call besides Config Service: the endpoints of each region known from a
+ * Config Service answer, the signed-in region or the single-region registration. The latest answer
+ * is kept across restarts, so a sign-in started before a restart, or one that uses the SDK's copy
+ * of that answer while Config Service is unreachable, can still exchange its code.
+ */
+function sdkAllowlist(store: MMKVStore, key: string) {
+  const urls = new Set<string>();
+  const saved = store.getString(key);
+  if (saved) {
+    try {
+      const parsed = z.array(z.string()).safeParse(JSON.parse(saved));
+      if (parsed.success) for (const url of parsed.data) urls.add(url);
+    } catch {
+      // A damaged copy forgets only the previous answer.
+    }
+  }
+  return {
+    add(registration: RegionRegistration | undefined) {
+      for (const url of sdkUrls(registration)) urls.add(url);
+    },
+    allows: (url: string, signedIn: RegionRegistration | undefined) =>
+      urls.has(url) || sdkUrls(signedIn).includes(url),
+    /** Learns the regions of a Config Service answer; a malformed answer adds nothing. */
+    async learn(response: Response) {
+      let answer: string[];
+      try {
+        const resolved = parseResolved(await response.json());
+        answer = [...sdkUrls(resolved), ...sdkUrls(resolved.switchTarget)];
+      } catch {
+        return;
+      }
+      store.set(key, JSON.stringify(answer));
+      for (const url of answer) urls.add(url);
+    },
+  };
+}
+
+function sdkUrls(registration: RegionRegistration | undefined): string[] {
+  if (!registration) return [];
+  return Object.entries(SDK_PATHS).flatMap(([endpoint, paths]) => {
+    const base = ConfigServiceHttpsEndpointSchema.safeParse(
+      registration.endpoints[endpoint as keyof typeof SDK_PATHS],
+    );
+    return base.success ? paths.map((path) => new URL(`${base.data}${path}`).toString()) : [];
+  });
+}
+
+/**
+ * Registration that single-region builds saved in SecureStore, with an MMKV copy. Their SDK keys
+ * are prefixed with `legacyPrefix` of it.
+ */
+function legacyRegistration(store: MMKVStore, origin: string, redirectUri: string) {
+  const bindingKey = `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`;
+  const parse = (value: string | null | undefined): RegionRegistration | undefined => {
+    if (!value) return undefined;
+    try {
+      const saved = parseResolved(JSON.parse(value));
+      if (saved.redirectUri !== redirectUri) return undefined;
+      const { region, endpoints, clientId, scopes } = saved;
+      return { region, endpoints, clientId, redirectUri, scopes };
+    } catch {
+      return undefined;
+    }
+  };
+  const cached = parse(store.getString(`registration-config:${bindingKey}`));
+  let saved: Promise<RegionRegistration | undefined> | undefined;
+  return {
+    cached,
+    read: () =>
+      (saved ??=
+        cached || store.getString(`registration-state:${bindingKey}`) === 'absent'
+          ? Promise.resolve(cached)
+          : SecureStore.getItemAsync(bindingKey, STORAGE_OPTIONS).then(parse, () => undefined)),
+  };
+}
+
+function legacyPrefix(registration: RegionRegistration): string {
+  return sha256HexOfText(
+    JSON.stringify([
+      registration.endpoints.issuer,
+      registration.endpoints.portalUrl,
+      registration.clientId,
+      registration.redirectUri,
+    ]),
+  );
 }

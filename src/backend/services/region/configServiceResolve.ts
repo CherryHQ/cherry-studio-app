@@ -30,7 +30,6 @@ export async function requestConfigServiceResolve(
   origin: string,
   platform: string,
   options?: {
-    region?: NetworkRegion;
     signal?: AbortSignal;
     timeoutMs?: number;
   },
@@ -44,11 +43,7 @@ export async function requestConfigServiceResolve(
   const { data, status } = await http.request({
     method: 'POST',
     path: '/v1/resolve',
-    body: {
-      client: 'mobile',
-      platform,
-      ...(options?.region && { selected_region: options.region }),
-    },
+    body: { client: 'mobile', platform },
     signal: options?.signal,
     credentials: 'omit',
     redirect: 'error',
