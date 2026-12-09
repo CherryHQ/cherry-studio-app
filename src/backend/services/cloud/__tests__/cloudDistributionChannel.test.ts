@@ -19,6 +19,24 @@ test.each([
   ).toBe(channel);
 });
 
+test.each([
+  ['ios', 'test-ios', 'production-ios'],
+  ['android', 'test-apk', 'production-apk'],
+  ['android', 'test-google-play', 'production-google-play'],
+])(
+  'maps test build update channel %s/%s to canonical %s ahead of development override',
+  (platform, updateChannel, expected) => {
+    expect(isCloudDistributionChannel(updateChannel)).toBe(false);
+    expect(
+      resolveCloudDistributionChannel({
+        platform,
+        updateChannel,
+        developmentChannel: 'production-domestic-stores',
+      }),
+    ).toBe(expected);
+  },
+);
+
 test.each([null, undefined, 'development', 'preview'])(
   'allows a valid local override when the native channel is %s',
   (updateChannel) => {
@@ -55,6 +73,11 @@ test.each([
   ['web', 'production-apk'],
   ['android', 'production'],
   ['android', 'production-unknown'],
+  ['android', 'test-ios'],
+  ['ios', 'test-apk'],
+  ['ios', 'test-google-play'],
+  ['web', 'test-apk'],
+  ['android', 'test-unknown'],
 ])(
   'fails closed on %s with native channel %s even with a valid override',
   (platform, updateChannel) => {

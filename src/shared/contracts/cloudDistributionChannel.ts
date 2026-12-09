@@ -5,6 +5,12 @@ export const CLOUD_DISTRIBUTION_CHANNELS = [
   'production-domestic-stores',
 ] as const;
 
+const TEST_DISTRIBUTION_CHANNEL_ALIASES: Readonly<Record<string, CloudDistributionChannel>> = {
+  'test-ios': 'production-ios',
+  'test-google-play': 'production-google-play',
+  'test-apk': 'production-apk',
+};
+
 export type CloudDistributionChannel = (typeof CLOUD_DISTRIBUTION_CHANNELS)[number];
 
 export function isCloudDistributionChannel(value: unknown): value is CloudDistributionChannel {
@@ -20,10 +26,16 @@ export function resolveCloudDistributionChannel({
   updateChannel: string | null | undefined;
   developmentChannel?: unknown;
 }): CloudDistributionChannel | null {
-  const channel =
-    !updateChannel || updateChannel === 'preview' || updateChannel === 'development'
-      ? developmentChannel
+  const normalizedUpdateChannel =
+    updateChannel && Object.hasOwn(TEST_DISTRIBUTION_CHANNEL_ALIASES, updateChannel)
+      ? TEST_DISTRIBUTION_CHANNEL_ALIASES[updateChannel]
       : updateChannel;
+  const channel =
+    !normalizedUpdateChannel ||
+    normalizedUpdateChannel === 'preview' ||
+    normalizedUpdateChannel === 'development'
+      ? developmentChannel
+      : normalizedUpdateChannel;
   if (!isCloudDistributionChannel(channel)) return null;
   return platform === (channel === 'production-ios' ? 'ios' : 'android') ? channel : null;
 }
