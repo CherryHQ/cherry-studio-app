@@ -52,24 +52,48 @@ const minute = 60_000;
 const hour = 60 * minute;
 const atOffset = (offset: number) => new Date(now + offset).toISOString();
 
-test.each<[number, string]>([
-  [-minute, 'Resets soon'],
-  [minute, 'Resets soon'],
-  [minute + 1, 'Resets in 2 mins'],
-  [hour - 1, 'Resets in 60 mins'],
-  [hour, 'Resets in 1 hr'],
-  [hour + 1, 'Resets in 2 hrs'],
-  [48 * hour - 1, 'Resets in 48 hrs'],
-])('formats a reset %i ms away as %s', (offset, expected) => {
-  const quota = { ...window, next_recovery_at: atOffset(offset) };
-  expect(formatQuotaResetLabel(quota, 'en-US', i18n.t, now)).toBe(expected);
+test.each([
+  [minute, 'Resets soon', 'Some quota returns soon'],
+  [minute + 1, 'Resets in 2 mins', 'Some quota returns in 2 mins'],
+  [hour - 1, 'Resets in 60 mins', 'Some quota returns in 60 mins'],
+  [hour, 'Resets in 1 hr', 'Some quota returns in 1 hr'],
+  [hour + 1, 'Resets in 2 hrs', 'Some quota returns in 2 hrs'],
+  [48 * hour - 1, 'Resets in 48 hrs', 'Some quota returns in 48 hrs'],
+])('formats reset and recovery %i ms away', (offset, reset, recovery) => {
+  const timestamp = atOffset(offset);
+  expect(formatQuotaResetLabel({ ...window, period_end: timestamp }, 'en-US', i18n.t, now)).toBe(
+    reset,
+  );
+  expect(
+    formatQuotaResetLabel({ ...window, next_recovery_at: timestamp }, 'en-US', i18n.t, now),
+  ).toBe(recovery);
 });
 
-test('formats resets at least 48 hours away as a localized calendar date', () => {
+test.each([-minute, 0])(
+  'omits recovery and reset labels for elapsed timestamps (%i ms)',
+  (offset) => {
+    const timestamp = atOffset(offset);
+    for (const field of ['next_recovery_at', 'period_end']) {
+      expect(
+        formatQuotaResetLabel({ ...window, [field]: timestamp }, 'en-US', i18n.t, now),
+      ).toBeUndefined();
+    }
+  },
+);
+
+test('formats resets and recoveries at least 48 hours away as a localized calendar date', () => {
   const timestamp = atOffset(48 * hour);
   const date = new Intl.DateTimeFormat('zh-CN', { month: 'short', day: 'numeric' }).format(
     new Date(timestamp),
   );
+  expect(
+    formatQuotaResetLabel(
+      { ...window, period_end: timestamp },
+      'zh-CN',
+      i18n.getFixedT('zh-CN'),
+      now,
+    ),
+  ).toBe(`${date} 重置`);
   expect(
     formatQuotaResetLabel(
       { ...window, next_recovery_at: timestamp },
@@ -77,11 +101,11 @@ test('formats resets at least 48 hours away as a localized calendar date', () =>
       i18n.getFixedT('zh-CN'),
       now,
     ),
-  ).toBe(`${date} 重置`);
+  ).toBe(`${date}恢复部分额度`);
 });
 
 test.each<[CloudQuotaWindow['window_type'], string]>([
-  ['rolling', 'Resets in 3 mins'],
+  ['rolling', 'Some quota returns in 3 mins'],
   ['calendar_day', 'Resets in 2 hrs'],
   ['subscription_month', 'Resets in 2 hrs'],
 ])('uses the preferred timestamp for %s windows', (windowType, expected) => {
@@ -126,6 +150,16 @@ test.each(['month', 'MONTHLY'])('formats whole USD prices for %s billing', (inte
       i18n.t,
     ),
   ).toEqual({ formattedAmount: '$10', intervalLabel: 'Monthly', combinedLabel: '$10/mo' });
+});
+
+test.each(['week', 'WEEKLY'])('formats USD prices for %s billing', (interval) => {
+  expect(
+    formatSubscriptionPrice(
+      { product_name: 'Plus', currency: 'USD', unit_amount: 299, interval },
+      'en-US',
+      i18n.t,
+    ),
+  ).toEqual({ formattedAmount: '$2.99', intervalLabel: 'Weekly', combinedLabel: '$2.99/Wk.' });
 });
 
 test.each(['year', 'yearly', 'Annual'])(
@@ -183,7 +217,7 @@ test('formats store ISO-8601 billing periods dynamically with fallback when abse
     combinedLabel: '¥368/年',
   });
   expect(formatStoreBillingPeriod('P1W', '$2.99', i18n.t)).toEqual({
-    intervalLabel: 'Weekly allowance',
+    intervalLabel: 'Weekly',
     combinedLabel: '$2.99/Wk.',
   });
   expect(formatStoreBillingPeriod(undefined, '8,49 €', i18n.t)).toEqual({

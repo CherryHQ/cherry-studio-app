@@ -55,18 +55,6 @@ const STORE_MANAGEMENT_URLS = {
   app_store: 'https://apps.apple.com/account/subscriptions',
   google_play: 'https://play.google.com/store/account/subscriptions',
 };
-const METHOD_LABEL_KEYS = {
-  app_store: 'cloud.billing.channelAppStore',
-  google_play: 'cloud.billing.channelGooglePlay',
-  alipay_web: 'cloud.billing.channelAlipay',
-  alipay_app: 'cloud.billing.channelAlipayApp',
-  stripe_web: 'cloud.billing.channelWeb',
-} as const satisfies Record<CloudBillingMethod, string>;
-
-export function cloudBillingMethodLabelKey(method: CloudBillingMethod) {
-  return METHOD_LABEL_KEYS[method];
-}
-
 export function cloudBillingMethodSurface(method: CloudBillingMethod): CloudBillingSurface {
   return method === 'alipay_web' || method === 'stripe_web' ? 'web' : 'native';
 }

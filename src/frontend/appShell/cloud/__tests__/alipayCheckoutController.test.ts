@@ -30,6 +30,7 @@ const quote = CloudAlipayQuoteSchema.parse({
 const purchase = CloudAlipayPurchaseSchema.parse({
   purchase_id: 'purchase',
   plan_id: 'plus',
+  first_cycle_amount_fen: 3990,
   status: 'awaiting_payment',
   alipay_launch_link: deepLink,
   link_status: 'available',
@@ -185,20 +186,18 @@ test('quotes with lowercase UUIDv4, enforces consent/agreements, and marks retur
   expect(events).toEqual(['markReturnPending', 'openAlipayUrl']);
 });
 
-test.each(['unavailable', 'throw'] as const)(
-  'clears pending return and reports alipay_not_installed when launch returns %s',
-  async (mode) => {
-    const { controller, openAlipayUrl, markReturnPending, clearReturnPending } = setup();
-    if (mode === 'unavailable') openAlipayUrl.mockResolvedValueOnce('unavailable');
-    else openAlipayUrl.mockRejectedValueOnce(new Error('Expected an alipays: URL'));
+test.each([
+  ['unavailable', { status: 'alipay_not_installed' }],
+  ['throw', { status: 'failed', code: 'ALIPAY_LAUNCH_FAILED' }],
+] as const)('clears pending return and classifies launch outcome %s', async (mode, expected) => {
+  const { controller, openAlipayUrl, markReturnPending, clearReturnPending } = setup();
+  if (mode === 'unavailable') openAlipayUrl.mockResolvedValueOnce('unavailable');
+  else openAlipayUrl.mockRejectedValueOnce(new Error('Expected an alipays: URL'));
 
-    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
-      status: 'alipay_not_installed',
-    });
-    expect(markReturnPending).toHaveBeenCalledTimes(1);
-    expect(clearReturnPending).toHaveBeenCalledTimes(1);
-  },
-);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual(expected);
+  expect(markReturnPending).toHaveBeenCalledTimes(1);
+  expect(clearReturnPending).toHaveBeenCalledTimes(1);
+});
 
 test('clears pending return and throws when aborted during Alipay launch', async () => {
   const { controller, openAlipayUrl, clearReturnPending } = setup();
@@ -270,7 +269,7 @@ test('never launches Alipay on loadQuote 409 conflicts: cancels unsent orders, r
     can_cancel: true,
   };
   cloud.getAlipayQuote.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'plus-active-link' }));
-  cloud.getAlipayPurchase.mockResolvedValueOnce(activePending);
+  cloud.getAlipayPurchase.mockResolvedValueOnce(activePending).mockResolvedValueOnce(activePending);
   await expect(controller.loadQuote('plus')).resolves.toEqual({
     status: 'resume',
     purchase: activePending,
@@ -295,7 +294,9 @@ test('never launches Alipay on loadQuote 409 conflicts: cancels unsent orders, r
     can_cancel: false,
   };
   cloud.getAlipayQuote.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'plus-expired' }));
-  cloud.getAlipayPurchase.mockResolvedValueOnce(expiredRefreshable);
+  cloud.getAlipayPurchase
+    .mockResolvedValueOnce(expiredRefreshable)
+    .mockResolvedValueOnce(expiredRefreshable);
   await expect(controller.loadQuote('plus')).resolves.toEqual({
     status: 'resume',
     purchase: expiredRefreshable,
@@ -560,103 +561,102 @@ test('polls create_unknown via checkAlipayPurchase and handles closed resume ord
     status: 'failed',
     code: 'ALIPAY_PURCHASE_CONFLICT',
   });
-
-  // resumePurchase returns quote_expired if the resumed order closed with no replacement or refresh.
-  await expect(
-    controller.resumePurchase({
-      planId: 'plus',
-      purchase: {
-        ...purchase,
-        status: 'closed',
-        alipay_launch_link: undefined,
-        can_refresh: false,
-      },
-    }),
-  ).resolves.toEqual({ status: 'quote_expired' });
-
-  // resumePurchase returns quote_expired when ALIPAY_PURCHASE_NOT_REFRESHABLE reveals a closed order.
-  cloud.refreshAlipayPurchase.mockRejectedValueOnce({
-    status: 409,
-    code: 'ALIPAY_PURCHASE_NOT_REFRESHABLE',
-  });
-  cloud.checkAlipayPurchase.mockResolvedValueOnce({
-    ...purchase,
-    purchase_id: 'resume-not-refreshable-closed',
-    status: 'closed',
-    alipay_launch_link: undefined,
-    can_refresh: false,
-  });
-  await expect(
-    controller.resumePurchase({
-      planId: 'plus',
-      purchase: {
-        ...purchase,
-        purchase_id: 'resume-not-refreshable-closed',
-        status: 'awaiting_payment',
-        alipay_launch_link: undefined,
-        link_status: 'expired',
-        can_refresh: true,
-      },
-    }),
-  ).resolves.toEqual({ status: 'quote_expired' });
-
-  // resumePurchase follows replacement_id when ALIPAY_PURCHASE_NOT_REFRESHABLE reveals superseded.
-  cloud.refreshAlipayPurchase.mockRejectedValueOnce({
-    status: 409,
-    code: 'ALIPAY_PURCHASE_NOT_REFRESHABLE',
-  });
-  cloud.checkAlipayPurchase.mockResolvedValueOnce({
-    ...purchase,
-    purchase_id: 'resume-superseded',
-    status: 'superseded',
-    replacement_id: 'resumed-replacement',
-    alipay_launch_link: undefined,
-    can_refresh: false,
-  });
-  cloud.getAlipayPurchase.mockResolvedValueOnce({
-    ...purchase,
-    purchase_id: 'resumed-replacement',
-    status: 'awaiting_payment',
-    alipay_launch_link: 'alipays://pay?resumed-replacement=1',
-  });
-  await expect(
-    controller.resumePurchase({
-      planId: 'plus',
-      purchase: {
-        ...purchase,
-        purchase_id: 'resume-superseded',
-        status: 'awaiting_payment',
-        alipay_launch_link: undefined,
-        link_status: 'expired',
-        can_refresh: true,
-      },
-    }),
-  ).resolves.toEqual({ status: 'opened' });
-  expect(cloud.getAlipayPurchase).toHaveBeenLastCalledWith('resumed-replacement');
-  expect(openAlipayUrl).toHaveBeenLastCalledWith('alipays://pay?resumed-replacement=1');
 });
 
-test('on submitPurchase 409 conflicts, reuses only explicit matching plan_id and cancels/retries mismatches', async () => {
+test('uses the latest status instead of opening a previously payable link', async () => {
   const { cloud, controller, openAlipayUrl } = setup();
+  for (const [status, expected] of [
+    ['closed', 'quote_expired'],
+    ['paid', 'paid'],
+  ]) {
+    cloud.getAlipayPurchase.mockResolvedValueOnce({ ...purchase, status });
+    await expect(controller.resumePurchase({ planId: 'plus', purchase })).resolves.toEqual({
+      status: expected,
+    });
+  }
+  expect(cloud.getAlipayPurchase.mock.calls).toEqual([['purchase'], ['purchase']]);
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
 
-  // Explicit same-plan conflict refreshes expired link and launches Alipay.
-  cloud.createAlipayPurchase.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'expired-id' }));
+test('classifies errors fetching the latest order and respects cancellation', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
+  cloud.getAlipayPurchase.mockRejectedValueOnce({ code: 'NETWORK_ERROR' });
+  await expect(controller.resumePurchase({ planId: 'plus', purchase })).resolves.toEqual({
+    status: 'failed',
+    code: 'NETWORK_ERROR',
+  });
+  const abort = new AbortController();
+  cloud.getAlipayPurchase.mockImplementationOnce(async () => {
+    abort.abort();
+    return purchase;
+  });
+  const parameters = { planId: 'plus', purchase, signal: abort.signal };
+  await expect(controller.resumePurchase(parameters)).rejects.toThrow();
+  await expect(controller.resumePurchase(parameters)).rejects.toThrow();
+  expect(cloud.getAlipayPurchase).toHaveBeenCalledTimes(2);
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
+
+test('reloads the quote when a launch link refresh returns ALIPAY_QUOTE_EXPIRED', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
   cloud.getAlipayPurchase.mockResolvedValueOnce({
     ...purchase,
-    purchase_id: 'expired-id',
-    plan_id: 'plus',
     link_status: 'expired',
     can_refresh: true,
   });
-  cloud.refreshAlipayPurchase.mockResolvedValueOnce({
-    ...purchase,
-    purchase_id: 'refreshed-id',
-    plan_id: 'plus',
-    alipay_launch_link: 'alipays://pay?refreshed=1',
+  cloud.refreshAlipayPurchase.mockRejectedValueOnce({ status: 409, code: 'ALIPAY_QUOTE_EXPIRED' });
+  await expect(controller.resumePurchase({ planId: 'plus', purchase })).resolves.toEqual({
+    status: 'quote_expired',
   });
-  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({ status: 'opened' });
-  expect(cloud.refreshAlipayPurchase).toHaveBeenCalledWith('expired-id');
-  expect(openAlipayUrl).toHaveBeenLastCalledWith('alipays://pay?refreshed=1');
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
+
+test('uses the latest order after an expired launch link becomes unrefreshable', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
+  const expired = { ...purchase, link_status: 'expired', can_refresh: true };
+  cloud.getAlipayPurchase.mockResolvedValueOnce(expired);
+  cloud.refreshAlipayPurchase.mockRejectedValueOnce({
+    status: 409,
+    code: 'ALIPAY_PURCHASE_NOT_REFRESHABLE',
+  });
+  cloud.checkAlipayPurchase.mockResolvedValueOnce({ ...purchase, status: 'closed' });
+  await expect(controller.resumePurchase({ planId: 'plus', purchase })).resolves.toEqual({
+    status: 'quote_expired',
+  });
+
+  cloud.getAlipayPurchase.mockResolvedValueOnce(expired).mockResolvedValueOnce({
+    ...purchase,
+    purchase_id: 'resumed-replacement',
+    alipay_launch_link: 'alipays://pay?resumed-replacement=1',
+  });
+  cloud.refreshAlipayPurchase.mockRejectedValueOnce({
+    status: 409,
+    code: 'ALIPAY_PURCHASE_NOT_REFRESHABLE',
+  });
+  cloud.checkAlipayPurchase.mockResolvedValueOnce({
+    ...purchase,
+    status: 'superseded',
+    replacement_id: 'resumed-replacement',
+  });
+  await expect(controller.resumePurchase({ planId: 'plus', purchase })).resolves.toEqual({
+    status: 'opened',
+  });
+  expect(cloud.getAlipayPurchase).toHaveBeenLastCalledWith('resumed-replacement');
+  expect(openAlipayUrl).toHaveBeenCalledWith('alipays://pay?resumed-replacement=1');
+});
+
+test('on submit conflicts, prompts to confirm matching orders and cancels or fails mismatches', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
+
+  const existing = { ...purchase, purchase_id: 'existing', first_cycle_amount_fen: 2490 };
+  cloud.createAlipayPurchase.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'existing' }));
+  cloud.getAlipayPurchase.mockResolvedValueOnce(existing);
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'resume',
+    purchase: existing,
+  });
+  expect(cloud.refreshAlipayPurchase).not.toHaveBeenCalled();
+  expect(openAlipayUrl).not.toHaveBeenCalled();
 
   // Conflict with missing plan_id does not blindly launch; cancels and retries createAlipayPurchase once.
   cloud.createAlipayPurchase
@@ -684,7 +684,25 @@ test('on submitPurchase 409 conflicts, reuses only explicit matching plan_id and
     status: 'failed',
     code: 'ALIPAY_PURCHASE_CONFLICT',
   });
-  expect(openAlipayUrl).toHaveBeenCalledTimes(2);
+  expect(openAlipayUrl).toHaveBeenCalledTimes(1);
+});
+
+test('cancels and re-quotes a matching conflict without a confirmed first-cycle amount', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
+  cloud.getAlipayQuote.mockRejectedValueOnce(purchaseConflict({ purchase_id: 'purchase' }));
+  cloud.getAlipayPurchase.mockResolvedValueOnce({ ...purchase, first_cycle_amount_fen: undefined });
+  await expect(controller.loadQuote('plus')).resolves.toMatchObject({ status: 'quote' });
+  expect(cloud.cancelAlipayPurchase).toHaveBeenCalledWith('purchase');
+  expect(openAlipayUrl).not.toHaveBeenCalled();
+});
+
+test('returns a generic failure when a closed order conflicts after the single retry', async () => {
+  const { cloud, controller, openAlipayUrl } = setup();
+  cloud.createAlipayPurchase.mockRejectedValue(purchaseConflict({ purchase_id: 'purchase' }));
+  cloud.getAlipayPurchase.mockResolvedValue({ ...purchase, status: 'closed' });
+  await expect(controller.submitPurchase(submitParams)).resolves.toEqual({ status: 'failed' });
+  expect(cloud.createAlipayPurchase).toHaveBeenCalledTimes(2);
+  expect(openAlipayUrl).not.toHaveBeenCalled();
 });
 
 test('refuses to launch if replacement_id or refreshAlipayPurchase returns a different plan_id', async () => {

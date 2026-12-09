@@ -98,7 +98,12 @@ export function selectCloudSubscriptionSummary(
   const activePlan =
     activePlanEntry?.plan ??
     state.plans?.available_plans.find((plan) => activePlanIds.has(plan.id));
-  const activeExpiresAt = activePlanEntry?.expires_at ?? activeEntitlements[0]?.expires_at;
+  const activeExpiresAt =
+    (activePlanEntry
+      ? activeEntitlements.find((entry) => entry.plan_id === activePlanEntry.plan.id)?.expires_at
+      : undefined) ??
+    activeEntitlements[0]?.expires_at ??
+    activePlanEntry?.expires_at;
 
   const availablePaidPlans = state.plans?.available_plans.filter((plan) => !plan.is_free) ?? [];
   const requestedPlan =
@@ -135,15 +140,12 @@ export function selectCloudSubscriptionSummary(
 
   const modelIds = new Set(
     isSubscribed
-      ? [
-          ...activeEntitlements.flatMap((entry) => entry.model_ids),
-          ...(activePlanEntry?.plan.models?.map((model) => model.id) ?? []),
-        ]
+      ? activeEntitlements.flatMap((entry) => entry.model_ids)
       : selectedPlan?.models?.map((model) => model.id),
   );
-  const includedModels = state.models.filter((model) =>
-    modelIds.size ? modelIds.has(model.id) : model.requires_plan && !model.is_free,
-  );
+  const includedModels = modelIds.size
+    ? state.models.filter((model) => modelIds.has(model.id))
+    : [];
 
   return {
     isEligible: true,

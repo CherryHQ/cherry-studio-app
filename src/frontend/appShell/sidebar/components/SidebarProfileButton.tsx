@@ -115,7 +115,14 @@ export function SidebarProfileButton(props: SidebarProfileButtonProps) {
       planName={planName}
       quotas={quotas}
       reducedMotion={reducedMotion}
-      showUpgradePill={account.isSignedIn && !account.isEnterprise && !planName && canShowUpgrade}
+      showUpgradePill={
+        account.isSignedIn &&
+        !account.isEnterprise &&
+        state.phase === 'ready' &&
+        state.account?.account.status === 'active' &&
+        !planName &&
+        canShowUpgrade
+      }
     />
   );
 }

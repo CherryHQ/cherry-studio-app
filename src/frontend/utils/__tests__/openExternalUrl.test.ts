@@ -130,8 +130,8 @@ describe('openAlipayAppUrl', () => {
   test('reports native launch and capability check failures', async () => {
     canOpen.mockResolvedValueOnce(true).mockRejectedValueOnce(new Error('check failed'));
     openURLMock.mockRejectedValueOnce(new Error('launch failed'));
-    await expect(openAlipayAppUrl('alipays://pay')).resolves.toBe('unavailable');
-    await expect(openAlipayAppUrl('alipays://pay')).resolves.toBe('unavailable');
+    await expect(openAlipayAppUrl('alipays://pay')).rejects.toThrow('launch failed');
+    await expect(openAlipayAppUrl('alipays://pay')).rejects.toThrow('check failed');
     expect(openURLMock).toHaveBeenCalledTimes(1);
   });
 });

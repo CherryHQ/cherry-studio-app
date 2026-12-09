@@ -275,6 +275,7 @@ test.each([
   [401, 'REAUTH_REQUIRED'],
   [429, 'RATE_LIMITED'],
   [408, 'REQUEST_TIMEOUT'],
+  [0, 'NETWORK_ERROR'],
 ])(
   'allows a fresh store purchase attempt after verification HTTP %s (%s)',
   async (status, code) => {
@@ -300,6 +301,19 @@ test.each([
     expect(native.finishTransaction).toHaveBeenCalledTimes(1);
   },
 );
+
+test.each([
+  new Error('Verification failed'),
+  Object.assign(new Error('Unexpected Cloud error'), { name: 'HttpError', code: 'UNKNOWN_ERROR' }),
+])('reports unclassified post-purchase failure as a verification failure: %s', async (error) => {
+  const { buy, cloud, native } = setupStore();
+  cloud.verifyStorePurchase.mockRejectedValueOnce(error);
+  await expect(buy()).resolves.toMatchObject({
+    status: 'failed',
+    code: 'STORE_PURCHASE_NOT_VERIFIED',
+  });
+  expect(native.finishTransaction).not.toHaveBeenCalled();
+});
 
 test.each(['expired', 'suspended', 'revoked'])(
   'finishes Cloud-handled %s transactions without granting access',

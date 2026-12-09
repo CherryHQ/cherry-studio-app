@@ -154,7 +154,6 @@ export function CloudProviderDetail() {
           ) : canShowUpgrade ? (
             <Section>
               <Section.Item
-                description={t('cloud.provider.unlockModelsHint')}
                 label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
                 leading={
                   <View className="size-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">

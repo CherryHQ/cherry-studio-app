@@ -39,6 +39,7 @@ export function CloudStoreBillingBridge({
 
     let stopped = false;
     let isReconciling = false;
+    let pendingReconcile = false;
     let appState = AppState.currentState;
     const finished = attemptedFinished.current.get(activeAccountId) ?? new Set<string>();
     attemptedFinished.current.set(activeAccountId, finished);
@@ -82,7 +83,11 @@ export function CloudStoreBillingBridge({
     };
 
     const reconcileEntitlements = async () => {
-      if (isReconciling || !isCurrent()) return;
+      if (isReconciling) {
+        pendingReconcile = true;
+        return;
+      }
+      if (!isCurrent()) return;
       isReconciling = true;
       try {
         const records = await native.getCurrentEntitlements();
@@ -97,6 +102,10 @@ export function CloudStoreBillingBridge({
         // A later purchase update or foreground entry can retry.
       } finally {
         isReconciling = false;
+        if (pendingReconcile && isCurrent()) {
+          pendingReconcile = false;
+          void reconcileEntitlements();
+        }
       }
     };
 

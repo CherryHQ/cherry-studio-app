@@ -29,6 +29,7 @@ import {
   type CloudBillingActionResult,
   createCloudBillingCheckoutAdapter,
   refreshCloudBillingAccount,
+  storeBillingErrorKey,
 } from './billingCheckoutAdapter';
 import { formatStoreBillingPeriod, formatSubscriptionPrice } from './cloudQuotaFormatting';
 import { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
@@ -65,17 +66,8 @@ type StoreProducts = {
 };
 function billingErrorKey(code: string | undefined) {
   switch (code) {
-    case 'AUTH_REQUIRED':
-    case 'SESSION_EXPIRED':
-    case 'REAUTH_REQUIRED':
-      return 'cloud.billing.errorReauthRequired';
-    case 'PAYMENT_METHOD_UNAVAILABLE':
-    case 'STORE_PROVIDER_UNAVAILABLE':
-      return 'cloud.billing.errorMethodUnavailable';
-    case 'STORE_PURCHASE_NOT_VERIFIED':
-      return 'cloud.billing.errorPurchaseNotVerified';
-    case 'RATE_LIMITED':
-      return 'cloud.billing.errorRateLimited';
+    case 'ALIPAY_LAUNCH_FAILED':
+      return 'cloud.billing.checkoutFailed';
     case 'ALIPAY_QUOTE_EXPIRED':
       return 'cloud.alipay.quoteExpired';
     case 'ALIPAY_CONTACT_REQUIRED':
@@ -93,8 +85,8 @@ function billingErrorKey(code: string | undefined) {
     case 'ALIPAY_CHANNEL_NOT_READY':
     case 'ALIPAY_CHECKOUT_UNAVAILABLE':
       return 'cloud.alipay.checkoutUnavailable';
-    case 'CLOUD_SERVICE_UNAVAILABLE':
-      return 'cloud.billing.errorServiceUnavailable';
+    default:
+      return storeBillingErrorKey(code);
   }
 }
 
@@ -146,23 +138,6 @@ export function CloudSubscriptionSheetHost() {
     selectedPlanId: requestedPlanId,
   });
   const hideUpgradeSheet = !summary.isSubscribed && !canShowUpgrade;
-
-  useEffect(() => {
-    if (isEnterprise || !isSignedIn) {
-      pendingReturnRef.current = false;
-      return;
-    }
-    const subscription = AppState.addEventListener('change', (state) => {
-      if (state !== 'active') return;
-      if (pendingReturnRef.current) {
-        pendingReturnRef.current = false;
-        void refreshCloudBillingAccount(cloud).catch(() => {});
-      } else if (sheet.open) {
-        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
-      }
-    });
-    return () => subscription.remove();
-  }, [cloud, isEnterprise, isSignedIn, sheet.open]);
 
   useEffect(() => {
     if (!sheet.open) return;
@@ -249,11 +224,13 @@ export function CloudSubscriptionSheetHost() {
         toast.show({ label: t('cloud.billing.purchaseSuccess'), variant: 'success' });
         break;
       case 'already_active':
-        toast.show(
-          getActiveCloudEntitlements(cloud.getState()).length > 0
-            ? { label: t('cloud.billing.restoredActive'), variant: 'success' }
-            : { label: t('cloud.alipay.confirmingTimeout') },
-        );
+        if (getActiveCloudEntitlements(cloud.getState()).length > 0) {
+          toast.show({ label: t('cloud.billing.restoredActive'), variant: 'success' });
+        } else if (result.reason === 'payment_verification_pending') {
+          toast.show({ label: t('cloud.alipay.confirmingTimeout') });
+        } else {
+          toast.show({ label: t('cloud.billing.restoreFailed'), variant: 'danger' });
+        }
         break;
       case 'quote_expired':
         toast.show({ label: t('cloud.alipay.quoteExpired') });
@@ -320,6 +297,7 @@ export function CloudSubscriptionSheetHost() {
       : undefined;
   const hasSecondaryWebCheckoutMethod =
     secondaryMethods.includes('alipay_web') || secondaryMethods.includes('stripe_web');
+  const [storeProductsRetry, setStoreProductsRetry] = useState(0);
   const storeProductsKey =
     sheet.open &&
     !isEnterprise &&
@@ -329,7 +307,7 @@ export function CloudSubscriptionSheetHost() {
     !shouldAutoOpenIosManage &&
     mappings.length > 0 &&
     isNativeStoreBillingAvailable(Platform.OS)
-      ? JSON.stringify([accountId, storeChannel, mappings])
+      ? JSON.stringify([accountId, storeChannel, mappings, storeProductsRetry])
       : undefined;
   const [storeProducts, setStoreProducts] = useState<StoreProducts>({
     status: 'idle',
@@ -377,6 +355,26 @@ export function CloudSubscriptionSheetHost() {
       cancelled = true;
     };
   }, [storeProductsKey]);
+
+  useEffect(() => {
+    if (isEnterprise || !isSignedIn) {
+      pendingReturnRef.current = false;
+      return;
+    }
+    const subscription = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      if (pendingReturnRef.current) {
+        pendingReturnRef.current = false;
+        void refreshCloudBillingAccount(cloud).catch(() => {});
+      } else if (sheet.open || distributionChannel === 'production-google-play') {
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+      }
+      if (sheet.open && storeProducts.status === 'error') {
+        setStoreProductsRetry((n) => n + 1);
+      }
+    });
+    return () => subscription.remove();
+  }, [cloud, distributionChannel, isEnterprise, isSignedIn, sheet.open, storeProducts.status]);
 
   const launchIosNativeManage = useEffectEvent(async () => {
     await runBillingAction('submitting', () =>
@@ -454,8 +452,11 @@ export function CloudSubscriptionSheetHost() {
   }
 
   function openReSignIn() {
+    const destination = sheet.request
+      ? rememberSubscriptionLoginReturn(returnTo, sheet.request)
+      : returnTo;
     closeSubscriptionSheet();
-    router.push(accountSignInHref('/settings'));
+    router.push(accountSignInHref(destination, { purpose: 'sign-in', cancelTo: returnTo }));
   }
 
   function beginAlipay(plan?: CloudPlanSummary) {
@@ -523,7 +524,8 @@ export function CloudSubscriptionSheetHost() {
       };
     }
     const requiresSignIn =
-      unavailableReason === 'legacy_session' || cloudState.accountIssue === 'reauth_required';
+      cloudState.accountIssue === 'reauth_required' ||
+      (unavailableReason === 'legacy_session' && cloudState.accountIssue !== 'account_disabled');
     if (requiresSignIn) {
       return {
         ...sharedActions,
@@ -562,6 +564,10 @@ export function CloudSubscriptionSheetHost() {
 
     const planUnavailable = primarySurface === 'web' && plan?.purchase_available === false;
     const isStorePurchase = Boolean(storeChannel && primaryMethod === storeChannel);
+    const storeProductQueryFailed =
+      isStorePurchase && !storeProduct && storeProducts.status === 'error';
+    const canRetryStoreProducts =
+      storeProductQueryFailed && Boolean(plan) && !cloudState.accountIssue && !unavailableReason;
     const loadingStoreProduct =
       isStorePurchase && Boolean(storeProductsKey) && storeProducts.status === 'loading';
     const isBillingLoading = unavailableReason === 'loading' || loadingStoreProduct;
@@ -574,7 +580,7 @@ export function CloudSubscriptionSheetHost() {
       (isStorePurchase && !storeProduct);
     let unavailableNotice: string | undefined;
     if (cloudState.accountIssue === 'account_disabled') {
-      unavailableNotice = t('cloud.billing.purchasesDisabled');
+      unavailableNotice = t('cloud.accountDisabled');
     } else if (unavailableReason) {
       const errorKey =
         billingState?.phase === 'error' ? billingErrorKey(billingState.code) : undefined;
@@ -583,9 +589,11 @@ export function CloudSubscriptionSheetHost() {
       unavailableNotice = t('cloud.billing.planUnavailable');
     } else if (isStorePurchase && !storeProduct) {
       unavailableNotice = t(
-        loadingStoreProduct
-          ? 'cloud.billing.loadingStoreProducts'
-          : 'cloud.billing.storeProductUnavailable',
+        storeProductQueryFailed
+          ? 'cloud.billing.errorServiceUnavailable'
+          : loadingStoreProduct
+            ? 'cloud.billing.loadingStoreProducts'
+            : 'cloud.billing.storeProductUnavailable',
       );
     }
 
@@ -602,7 +610,8 @@ export function CloudSubscriptionSheetHost() {
         : undefined;
     return {
       ...sharedActions,
-      isPrimaryDisabled,
+      primaryCtaLabel: canRetryStoreProducts ? t('common.retry') : undefined,
+      isPrimaryDisabled: isPrimaryDisabled && !canRetryStoreProducts,
       isBillingLoading,
       unavailableNotice,
       legalFootnote: storeChannel ? t('cloud.billing.managePlatformNote') : undefined,
@@ -621,20 +630,22 @@ export function CloudSubscriptionSheetHost() {
             );
           }
         : undefined,
-      onPrimaryAction: isPrimaryDisabled
-        ? undefined
-        : primaryMethod === 'alipay_app'
-          ? beginAlipay
-          : (selectedPlan) => {
-              void runBillingAction('submitting', () =>
-                createCheckoutAdapter().startPurchase({
-                  planId: selectedPlan?.id,
-                  resolution,
-                  billingState,
-                  storeProduct,
-                }),
-              );
-            },
+      onPrimaryAction: canRetryStoreProducts
+        ? () => setStoreProductsRetry((n) => n + 1)
+        : isPrimaryDisabled
+          ? undefined
+          : primaryMethod === 'alipay_app'
+            ? beginAlipay
+            : (selectedPlan) => {
+                void runBillingAction('submitting', () =>
+                  createCheckoutAdapter().startPurchase({
+                    planId: selectedPlan?.id,
+                    resolution,
+                    billingState,
+                    storeProduct,
+                  }),
+                );
+              },
     };
   }
 
@@ -648,7 +659,6 @@ export function CloudSubscriptionSheetHost() {
       />
       {!isEnterprise && isSignedIn && !shouldAutoOpenIosManage && !hideUpgradeSheet ? (
         <SubscriptionSheet
-          account={account}
           actionProps={resolveActions}
           onClose={closeSheet}
           onSelectPlan={(id) => setSelectedPlanState({ request: sheet.request, id })}

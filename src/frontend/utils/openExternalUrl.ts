@@ -151,13 +151,9 @@ export async function openAlipayAppUrl(url: string): Promise<'opened' | 'unavail
     throw new Error('Expected an alipays: URL');
   }
   if (parsed.protocol !== 'alipays:') throw new Error('Expected an alipays: URL');
-  try {
-    if (!(await Linking.canOpenURL(targetUrl))) return 'unavailable';
-    await Linking.openURL(targetUrl);
-    return 'opened';
-  } catch {
-    return 'unavailable';
-  }
+  if (!(await Linking.canOpenURL(targetUrl))) return 'unavailable';
+  await Linking.openURL(targetUrl);
+  return 'opened';
 }
 
 export async function openExternalUrl(url: string): Promise<void> {

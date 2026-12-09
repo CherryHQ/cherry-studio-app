@@ -8,7 +8,6 @@ import { getAppLogo } from '@/frontend/appShell/branding';
 import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import type { AccountState } from '@/shared/contracts/account';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
 
 import { toCloudModelPreview } from './cloudModelPreview';
@@ -45,11 +44,9 @@ type SubscriptionSheetProps = {
   summary: CloudSubscriptionSummary;
   selectedPlanId?: string;
   onSelectPlan?: (planId: string) => void;
-  account: Pick<AccountState, 'isSignedIn' | 'isEnterprise' | 'isBusy'>;
   actionProps?:
     | SubscriptionSheetActionProps
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
-  onSignIn?: () => void;
 };
 
 const APPLE_TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
@@ -64,9 +61,7 @@ export function SubscriptionSheet({
   summary,
   selectedPlanId: controlledPlanId,
   onSelectPlan,
-  account,
   actionProps: providedActions,
-  onSignIn,
 }: SubscriptionSheetProps) {
   const { t, i18n } = useTranslation();
   const [selection, setSelection] = useState<{
@@ -99,7 +94,9 @@ export function SubscriptionSheet({
     ? undefined
     : resolveCloudPlanDisplay(selectedPlan?.display, language);
   const subtitle =
-    !isSubscribed && request?.modelName
+    !isSubscribed &&
+    request?.modelName &&
+    (!request.modelId || selectedPlan?.models?.some((model) => model.id === request.modelId))
       ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
       : display?.subtitle;
   const badge = display?.badge;
@@ -133,10 +130,8 @@ export function SubscriptionSheet({
           checkout.footer
         ) : (
           <SubscriptionSheetFooter
-            account={account}
             actionProps={actionProps}
             isSubscribed={isSubscribed}
-            onSignIn={onSignIn}
             plan={actionPlan}
             planTitle={planTitle}
           />
@@ -316,40 +311,17 @@ export function SubscriptionSheet({
 }
 
 function SubscriptionSheetFooter({
-  account,
   actionProps,
   isSubscribed,
-  onSignIn,
   planTitle,
   plan,
-}: Pick<SubscriptionSheetProps, 'account' | 'onSignIn'> & {
+}: {
   actionProps?: SubscriptionSheetActionProps;
   isSubscribed: boolean;
   planTitle: string;
   plan?: CloudPlanSummary;
 }) {
   const { t, i18n } = useTranslation();
-  if (!account.isSignedIn) {
-    return (
-      <View className="gap-2.5">
-        <Button
-          disabled={!onSignIn}
-          loading={account.isBusy}
-          onPress={onSignIn}
-          shape="pill"
-          size="lg"
-          testID="subscription-sheet-signin"
-          variant="default"
-        >
-          {t('account.login.signIn')}
-        </Button>
-        <Text className="text-center text-xs text-muted-foreground">
-          {t('cloud.sheet.signInFootnote')}
-        </Text>
-      </View>
-    );
-  }
-
   const showPrimary =
     !isSubscribed || !actionProps?.isPrimaryDisabled || Boolean(actionProps?.onPrimaryAction);
   const isPrimaryDisabled =

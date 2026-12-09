@@ -4,7 +4,6 @@ import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import { storeMocks } from '../__fixtures__/storeBillingFixtures';
 import {
   canShowCloudUpgradeEntries,
-  cloudBillingMethodLabelKey,
   cloudBillingMethodSurface,
   findStoreProductMapping,
   getStoreProductMappings,
@@ -230,9 +229,7 @@ test.each([
   });
 });
 
-test('distinguishes the web and native Alipay labels and surfaces', () => {
-  expect(cloudBillingMethodLabelKey('alipay_app')).toBe('cloud.billing.channelAlipayApp');
-  expect(cloudBillingMethodLabelKey('alipay_web')).toBe('cloud.billing.channelAlipay');
+test('distinguishes the web and native Alipay surfaces', () => {
   expect(cloudBillingMethodSurface('alipay_app')).toBe('native');
   expect(cloudBillingMethodSurface('alipay_web')).toBe('web');
 });

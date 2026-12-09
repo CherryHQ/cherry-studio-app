@@ -15,7 +15,7 @@ import { Button, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
@@ -60,6 +60,11 @@ export default function SettingsScreen() {
         ? ServerIcon
         : null;
   const displayName = userName.trim() || t('settings.profile.setPrompt');
+  const profileLabel = (
+    <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+      {displayName}
+    </Text>
+  );
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
   const accountDetail = organization ? (
     <View className="max-w-full flex-row items-center gap-1.5">
@@ -112,41 +117,56 @@ export default function SettingsScreen() {
       >
         <View className="gap-6 px-4 pt-3">
           <Section>
-            <Section.Item
-              accessibilityHint={t('settings.profile.edit')}
-              description={accountDetail}
-              label={
-                <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
-                  {displayName}
-                </Text>
-              }
-              leading={
-                !account.isEnterprise && summary.isSubscribed ? (
-                  <CloudAvatarRing
-                    active={false}
-                    ratio={summary.primaryQuotaWindow?.ratio}
-                    size={48}
-                  >
-                    {avatar}
-                  </CloudAvatarRing>
-                ) : (
-                  avatar
-                )
-              }
-              onPress={openProfileSettings}
-              showChevron={account.isSignedIn || account.isEnterprise}
-              trailing={
-                !account.isSignedIn && !account.isEnterprise ? (
-                  <Button
-                    onPress={() => router.push(accountSignInHref('/settings'))}
-                    size="sm"
-                    variant="tonal"
-                  >
-                    {t('account.login.signIn')}
-                  </Button>
-                ) : undefined
-              }
-            />
+            {!account.isSignedIn && !account.isEnterprise ? (
+              <View className="flex-row items-center gap-3 px-4 py-3">
+                <Pressable
+                  accessibilityHint={t('settings.profile.edit')}
+                  accessibilityRole="button"
+                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
+                  onPress={openProfileSettings}
+                >
+                  {avatar}
+                  <View className="min-w-0 flex-1">
+                    {profileLabel}
+                    {typeof accountDetail === 'string' ? (
+                      <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                        {accountDetail}
+                      </Text>
+                    ) : (
+                      accountDetail
+                    )}
+                  </View>
+                </Pressable>
+                <Button
+                  onPress={() => router.push(accountSignInHref('/settings'))}
+                  size="sm"
+                  variant="tonal"
+                >
+                  {t('account.login.signIn')}
+                </Button>
+              </View>
+            ) : (
+              <Section.Item
+                accessibilityHint={t('settings.profile.edit')}
+                description={accountDetail}
+                label={profileLabel}
+                leading={
+                  !account.isEnterprise && summary.isSubscribed ? (
+                    <CloudAvatarRing
+                      active={false}
+                      ratio={summary.primaryQuotaWindow?.ratio}
+                      size={48}
+                    >
+                      {avatar}
+                    </CloudAvatarRing>
+                  ) : (
+                    avatar
+                  )
+                }
+                onPress={openProfileSettings}
+                showChevron
+              />
+            )}
             {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
               <Section.Item
                 label={t('cloud.subscription')}

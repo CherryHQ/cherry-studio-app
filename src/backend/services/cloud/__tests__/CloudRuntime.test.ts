@@ -2475,9 +2475,9 @@ test.each([
   ['quote', 404, 'ALIPAY_CHECKOUT_UNAVAILABLE', undefined, 'methods'],
   ['purchase', 404, 'PAYMENT_METHOD_UNAVAILABLE', undefined, 'methods'],
   ['quote', 404, 'ALIPAY_PLAN_NOT_PURCHASABLE', undefined, 'refresh'],
-  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'entitlement_active', 'provider'],
-  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_subscription', 'provider'],
-  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'paid_period_active', 'provider'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'entitlement_active', 'none'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_subscription', 'none'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'paid_period_active', 'none'],
   ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', undefined, 'none'],
   ['purchase', 409, 'ALIPAY_PURCHASE_NOT_REFRESHABLE', undefined, 'none'],
   ['purchase', 409, 'ALIPAY_PURCHASE_NOT_CANCELLABLE', undefined, 'none'],
@@ -2515,7 +2515,7 @@ test.each([
       if (purchase_id) expect(error.details).toMatchObject({ purchase_id });
       expect(refreshMethods).toHaveBeenCalledTimes(effect === 'methods' ? 1 : 0);
       expect(refresh).toHaveBeenCalledTimes(effect === 'refresh' ? 1 : 0);
-      expect(refreshProvider).toHaveBeenCalledTimes(effect === 'provider' ? 1 : 0);
+      expect(refreshProvider).not.toHaveBeenCalled();
       if (effect === 'auth') {
         expect(runtime.getState()).toMatchObject({
           accountIssue: 'reauth_required',

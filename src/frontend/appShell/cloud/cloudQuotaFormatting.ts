@@ -61,17 +61,19 @@ export function formatQuotaResetLabel(
   if (Number.isNaN(targetMs)) return undefined;
 
   const diffMs = targetMs - now;
-  if (diffMs <= 60_000) return t('cloud.resetSoon');
+  if (diffMs <= 0) return undefined;
+  const isRecovery = window.window_type === 'rolling' && window.next_recovery_at !== undefined;
+  if (diffMs <= 60_000) return t(isRecovery ? 'cloud.recoverSoon' : 'cloud.resetSoon');
   if (diffMs < 3_600_000) {
     const minutes = Math.max(1, Math.ceil(diffMs / 60_000));
-    return t('cloud.resetInMinutes', {
+    return t(isRecovery ? 'cloud.recoverInMinutes' : 'cloud.resetInMinutes', {
       count: minutes,
       minutes: new Intl.NumberFormat(language).format(minutes),
     });
   }
   if (diffMs < 48 * 3_600_000) {
     const hours = Math.max(1, Math.ceil(diffMs / 3_600_000));
-    return t('cloud.resetInHours', {
+    return t(isRecovery ? 'cloud.recoverInHours' : 'cloud.resetInHours', {
       count: hours,
       hours: new Intl.NumberFormat(language).format(hours),
     });
@@ -79,7 +81,7 @@ export function formatQuotaResetLabel(
   const date = new Intl.DateTimeFormat(language, { month: 'short', day: 'numeric' }).format(
     new Date(targetMs),
   );
-  return t('cloud.resetOnDate', { date });
+  return t(isRecovery ? 'cloud.recoverOnDate' : 'cloud.resetOnDate', { date });
 }
 
 export function formatSubscriptionPrice(
@@ -103,6 +105,16 @@ export function formatSubscriptionPrice(
   }
 
   switch (price.interval.toLowerCase()) {
+    case 'week':
+    case 'weekly':
+      return {
+        formattedAmount,
+        intervalLabel: t('cloud.billingWeekly'),
+        combinedLabel: t('cloud.pricePerPeriod', {
+          price: formattedAmount,
+          interval: t('cloud.quotaWeekShort'),
+        }),
+      };
     case 'month':
     case 'monthly':
       return {
@@ -149,7 +161,7 @@ export function formatStoreBillingPeriod(
       };
     case 'P1W':
       return {
-        intervalLabel: t('cloud.weeklyQuota'),
+        intervalLabel: t('cloud.billingWeekly'),
         combinedLabel: t('cloud.pricePerPeriod', {
           price: displayPrice,
           interval: t('cloud.quotaWeekShort'),

@@ -61,6 +61,11 @@ const subscribedState: CloudState = {
   },
   models: [],
 };
+const freeState: CloudState = {
+  ...subscribedState,
+  plans: null,
+  account: { ...subscribedState.account!, entitlements: [] },
+};
 let mockCloudState: CloudState;
 let mockSidebarPresence: 'open' | 'closed';
 let mockAccountState: { isEnterprise: boolean; isSignedIn?: boolean };
@@ -163,6 +168,7 @@ test('the ring and caption cycle through the same quota windows, including an em
 
 test('a signed-in free user can upgrade without opening settings', () => {
   mockAccountState = { isEnterprise: false, isSignedIn: true };
+  mockCloudState = freeState;
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(<SidebarProfileButton {...props} />);
@@ -185,6 +191,7 @@ test.each([
   { isEnterprise: true, isSignedIn: true },
 ])('hides the upgrade button for %j', (account) => {
   mockAccountState = account;
+  mockCloudState = freeState;
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(<SidebarProfileButton {...props} />);
@@ -193,15 +200,37 @@ test.each([
   act(() => renderer.unmount());
 });
 
+test('waits for a confirmed active Cloud account before showing the upgrade pill', () => {
+  mockAccountState = { isEnterprise: false, isSignedIn: true };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+  for (const state of [
+    { ...freeState, phase: 'loading' },
+    { ...freeState, phase: 'error' },
+    {
+      ...freeState,
+      account: { ...freeState.account!, account: { id: 'account', status: 'disabled' } },
+    },
+  ] satisfies CloudState[]) {
+    mockCloudState = state;
+    act(() => renderer.update(<SidebarProfileButton {...props} />));
+    expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  }
+  mockCloudState = freeState;
+  act(() => renderer.update(<SidebarProfileButton {...props} />));
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' }).length).toBeGreaterThan(
+    0,
+  );
+  act(() => renderer.unmount());
+});
+
 test('hides the sidebar upgrade pill on unpurchasable Google Play builds and restores it when enabled', () => {
   jest.replaceProperty(Platform, 'OS', 'android');
   mockAccountState = { isEnterprise: false, isSignedIn: true };
   mockCloudState = {
-    phase: 'ready',
-    isRefreshing: false,
-    account: null,
-    plans: null,
-    models: [],
+    ...freeState,
     distributionChannel: 'production-google-play',
     billing: {
       phase: 'ready',

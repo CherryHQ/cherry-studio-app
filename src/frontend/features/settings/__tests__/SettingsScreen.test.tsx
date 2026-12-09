@@ -2,10 +2,11 @@ import type { ReactNode } from 'react';
 import { Platform, ScrollView } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { CloudState } from '@/shared/contracts/cloud';
+import { CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import SettingsScreen from '../SettingsScreen';
+import { CloudUsageScreen } from '../usage/CloudUsageScreen';
 
 let mockInsets = { bottom: 34, left: 0, right: 0, top: 59 };
 let mockSpeechInset = 0;
@@ -33,6 +34,7 @@ let mockSummary: {
 };
 
 jest.mock('expo-router', () => ({
+  useFocusEffect: jest.fn(),
   useRouter: () => ({ push: mockPush }),
 }));
 
@@ -47,14 +49,18 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const Button = (props: object) => createElement('Button', props);
-  const Section = ({ children }: { children?: ReactNode }) =>
-    createElement('Section', null, children);
+  const Section = ({ children, ...props }: { children?: ReactNode }) =>
+    createElement('Section', props, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
-  return { Button, Section };
+  return {
+    Button,
+    ContentState: { Error: (props: object) => createElement('ContentError', props) },
+    Section,
+  };
 });
 
 jest.mock('@/frontend/appShell/account', () => ({
-  accountSignInHref: (returnTo: string) => returnTo,
+  ...jest.requireActual('@/frontend/appShell/account/accountRoute'),
   organizationLabel: () => undefined,
   useAccount: () => ({ state: mockAccount }),
 }));
@@ -66,9 +72,12 @@ jest.mock('@/frontend/appShell/cloud', () => ({
   formatQuotaPercent: () => '82%',
   openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
   selectCloudSubscriptionSummary: () => mockSummary,
+  toCloudModelPreview: jest.requireActual('@/frontend/appShell/cloud/cloudModelPreview')
+    .toCloudModelPreview,
 }));
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => undefined }));
 
 jest.mock('@/frontend/appShell/header', () => ({
   RouteHeader: () => null,
@@ -80,6 +89,9 @@ jest.mock('@/frontend/appShell/speechPlayback', () => ({
 
 jest.mock('@/frontend/components/Avatar', () => ({
   ProfileAvatarImage: () => null,
+}));
+jest.mock('@/frontend/components/CloudModelLock', () => ({
+  CloudModelLock: () => null,
 }));
 
 jest.mock('@/frontend/components/Policy', () => ({
@@ -94,6 +106,13 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({
     state: mockCloudState,
   }),
+}));
+
+jest.mock('../components/SettingsScrollPage', () => ({
+  SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('../provider/models/components/ProviderModelRow', () => ({
+  ProviderModelRow: (props: object) => jest.requireActual('react').createElement('ModelRow', props),
 }));
 
 jest.mock('../provider', () => ({
@@ -175,6 +194,26 @@ describe('SettingsScreen', () => {
     expect(mockPush).toHaveBeenCalledWith('/home/ai-usage');
   });
 
+  it('gives signed-out users separate profile and sign-in controls', () => {
+    act(() => {
+      renderer = create(<SettingsScreen />);
+    });
+
+    const profile = renderer!.root.findAllByProps({
+      accessibilityHint: 'settings.profile.edit',
+    })[0]!;
+    const signIn = renderer!.root.findByType('Button' as never);
+    expect(profile.findAllByType('Button' as never)).toHaveLength(0);
+    expect(profile.props.accessibilityRole).toBe('button');
+    expect(signIn.props.children).toBe('account.login.signIn');
+    act(() => signIn.props.onPress());
+    expect(mockPush.mock.calls).toEqual([
+      [{ pathname: '/login', params: { returnTo: '/settings' } }],
+    ]);
+    act(() => profile.props.onPress());
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
+  });
+
   it('navigates the merged subscription row to details when signed in and subscribed', () => {
     mockAccount = { isEnterprise: false, isSignedIn: true };
     mockSummary = {
@@ -194,6 +233,58 @@ describe('SettingsScreen', () => {
     act(() => subRow.props.onPress());
     expect(mockPush).toHaveBeenCalledWith('/settings/usage');
     expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+  });
+
+  it.each(['account_disabled', 'reauth_required'] as const)(
+    'shows the %s account issue in usage even with a cached catalog',
+    (accountIssue) => {
+      mockAccount = { isEnterprise: false, isSignedIn: true };
+      mockCloudState = {
+        ...mockCloudState,
+        phase: 'error',
+        accountIssue,
+        models: [CloudModelSchema.parse({ id: 'cached' })],
+      };
+      act(() => {
+        renderer = create(<CloudUsageScreen />);
+      });
+
+      const error = renderer!.root.findByType('ContentError' as never);
+      if (accountIssue === 'account_disabled') {
+        expect(error.props.title).toBe('cloud.accountDisabled');
+        expect(error.props.primaryAction).toBeUndefined();
+      } else {
+        expect(error.props.title).toBe('cloud.sessionExpired');
+        act(() => error.props.primaryAction.onPress());
+        expect(mockPush).toHaveBeenCalledWith({
+          pathname: '/login',
+          params: { returnTo: '/settings/usage', cancelTo: '/settings/usage', purpose: 'sign-in' },
+        });
+      }
+    },
+  );
+
+  it('shows the usage model section only when the plan includes catalog models', () => {
+    const included = CloudModelSchema.parse({ id: 'covered' });
+    mockAccount = { isEnterprise: false, isSignedIn: true };
+    mockCloudState = {
+      ...mockCloudState,
+      phase: 'ready',
+      models: [included, CloudModelSchema.parse({ id: 'uncovered' })],
+    };
+    act(() => {
+      renderer = create(<CloudUsageScreen />);
+    });
+    expect(renderer!.root.findAllByProps({ title: 'cloud.usage.includedModels' })).toHaveLength(0);
+
+    mockSummary = { ...mockSummary, includedModels: [included] };
+    act(() => renderer!.update(<CloudUsageScreen />));
+    const modelSection = renderer!.root
+      .findAllByType('Section' as never)
+      .find(({ props }) => props.title === 'cloud.usage.includedModels');
+    expect(modelSection).toBeDefined();
+    expect(modelSection?.props.footer).toBeUndefined();
+    expect(modelSection?.findByType('ModelRow' as never).props.model.modelId).toBe(included.id);
   });
 
   it('hides the unsubscribed subscription row on Android Play builds until Google Play purchasing is ready', () => {

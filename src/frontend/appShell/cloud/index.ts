@@ -8,7 +8,6 @@ export {
 } from './alipayCheckoutController';
 export {
   canShowCloudUpgradeEntries,
-  cloudBillingMethodLabelKey,
   cloudBillingMethodSurface,
   type CloudBillingMethod,
   type CloudBillingResolution,

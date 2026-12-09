@@ -1,21 +1,24 @@
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
+import { Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_ID, type CloudState } from '@/shared/contracts/cloud';
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '@/shared/utils/languages';
 
 import { AiFailureMessage } from '../AiFailureMessage';
 
 const mockPush = jest.fn();
 const mockOpenSubscriptionSheet = jest.fn();
+const mockUseCloud = jest.fn();
 
 jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
 jest.mock('@/frontend/appShell/cloud/subscriptionSheetStore', () => ({
   openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
 }));
 jest.mock('@/frontend/data', () => ({ useQuery: () => ({ data: [] }) }));
+jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => mockUseCloud() }));
 jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailText: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -40,6 +43,7 @@ async function createTestI18n(language: string, catalog: typeof englishCatalog) 
 
 describe('AiFailureMessage', () => {
   beforeEach(() => jest.clearAllMocks());
+  afterEach(() => jest.restoreAllMocks());
 
   test.each([
     ['attachment_model_unsupported', DEFAULT_APP_LANGUAGE, 'attachments.issue.model-unsupported'],
@@ -161,47 +165,64 @@ describe('AiFailureMessage', () => {
     });
   });
 
-  test('offers to upgrade for the blocked cloud model or open model settings', async () => {
+  test.each(['production-apk', 'production-google-play'] as const)(
+    'gates the upgrade action for a blocked model on %s',
+    async (distributionChannel) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockUseCloud.mockReturnValue({
+        state: {
+          phase: 'ready',
+          account: null,
+          plans: null,
+          models: [],
+          isRefreshing: false,
+          distributionChannel,
+          billing: { phase: 'unsupported' },
+        } satisfies CloudState,
+      });
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                source: { layer: 'provider', code: 'cloud_subscription_required' },
+                context: { providerId: CLOUD_PROVIDER_ID, modelId: 'flagship-model' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+
+      const buttons = renderer.root.findAllByType('Button' as never);
+      if (distributionChannel === 'production-apk') {
+        expect(buttons).toHaveLength(1);
+        const [upgrade] = buttons;
+        expect(upgrade?.props.children).toBe('Upgrade');
+        act(() => upgrade?.props.onPress());
+        expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({
+          source: 'chat_error',
+          modelId: 'flagship-model',
+        });
+      } else {
+        expect(buttons).toHaveLength(0);
+        expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+          englishCatalog['cloud.planRequired'],
+        );
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('offers only the usage action for exhausted cloud quota', async () => {
     const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
     let renderer!: ReturnType<typeof create>;
     act(() => {
       renderer = create(
         <I18nextProvider i18n={i18n}>
-          <AiFailureMessage
-            data={{
-              code: 'EXECUTION_FAILED',
-              source: { layer: 'provider', code: 'cloud_subscription_required' },
-              context: { providerId: CLOUD_PROVIDER_ID, modelId: 'flagship-model' },
-            }}
-          />
-        </I18nextProvider>,
-      );
-    });
-
-    const upgrade = renderer.root.findAllByProps({ testID: 'ai-failure-upgrade' })[0]!;
-    expect(upgrade.props.children).toBe('Upgrade');
-    act(() => upgrade.props.onPress());
-    expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({
-      source: 'chat_error',
-      modelId: 'flagship-model',
-    });
-    const switchModel = renderer.root.findAllByProps({ testID: 'ai-failure-switch-model' })[0]!;
-    act(() => switchModel.props.onPress());
-    expect(mockPush).toHaveBeenCalledWith('/settings/model');
-    act(() => renderer.unmount());
-  });
-
-  test('offers to view exhausted cloud quota or use the supplied switch-model action', async () => {
-    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
-    const onSwitchModel = jest.fn();
-    let renderer!: ReturnType<typeof create>;
-    act(() => {
-      renderer = create(
-        <I18nextProvider i18n={i18n}>
-          <AiFailureMessage
-            data={{ code: 'cloud_quota_exhausted', reasonCode: 'quota' }}
-            onSwitchModel={onSwitchModel}
-          />
+          <AiFailureMessage data={{ code: 'cloud_quota_exhausted', reasonCode: 'quota' }} />
         </I18nextProvider>,
       );
     });
@@ -211,9 +232,8 @@ describe('AiFailureMessage', () => {
     act(() => usage.props.onPress());
     expect(mockPush).toHaveBeenCalledWith('/settings/usage');
     expect(renderer.root.findAllByProps({ testID: 'ai-failure-upgrade' })).toHaveLength(0);
-    const switchModel = renderer.root.findAllByProps({ testID: 'ai-failure-switch-model' })[0]!;
-    act(() => switchModel.props.onPress());
-    expect(onSwitchModel).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findAllByType('Button' as never)).toHaveLength(1);
+    expect(mockUseCloud).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledTimes(1);
     act(() => renderer.unmount());
   });

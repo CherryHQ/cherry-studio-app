@@ -153,7 +153,6 @@ const defaults = {
   onClose: jest.fn(),
   request: null,
   summary: freeSummary,
-  account: signedIn,
 };
 
 let renderer: ReactTestRenderer;
@@ -380,22 +379,6 @@ test('shows the web management footnote without an external icon for an active A
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 });
 
-test('gives signed-out users the sign-in action when rendered directly', () => {
-  const onSignIn = jest.fn();
-  const root = renderSheet({
-    account: { ...signedIn, isSignedIn: false },
-    actionProps: { onRestore: jest.fn() },
-    onSignIn,
-  });
-  const signIn = root.findByProps({ testID: 'subscription-sheet-signin' });
-
-  expect(signIn.props).toMatchObject({ children: en['account.login.signIn'], variant: 'default' });
-  expect(root.findAllByProps({ testID: 'subscription-sheet-primary-cta' })).toHaveLength(0);
-  expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
-  act(() => signIn.props.onPress());
-  expect(onSignIn).toHaveBeenCalledTimes(1);
-});
-
 test('disables checkout and announces the availability notice', () => {
   const onPrimaryAction = jest.fn();
   const unavailableNotice = en['cloud.billing.verifyingMethods'];
@@ -460,6 +443,7 @@ test('shows the subscribed plan without a management button when its link is una
 test('renders Option A inline/stacked badge, subtitle priority, plain-text highlights, and hides marketing copy when subscribed', () => {
   const shortBadgePlan: CloudPlanSummary = {
     ...plusPlan,
+    models: [{ id: 'model-alpha' }],
     display: {
       badge: 'Recommended',
       subtitle: 'For everyday use',
@@ -486,7 +470,7 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
   );
 
   const lockedModelRoot = renderSheet({
-    request: { source: 'usage', modelName: 'Model Alpha' },
+    request: { source: 'usage', modelName: 'Model Alpha', modelId: 'model-alpha' },
     summary: {
       ...freeSummary,
       availablePaidPlans: [shortBadgePlan],
@@ -496,6 +480,23 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
   const lockedText = allTextStrings(lockedModelRoot);
   expect(lockedText).toContain('Unlock premium cloud models like Model Alpha.');
   expect(lockedText).not.toContain('For everyday use');
+
+  act(() =>
+    renderer.update(
+      sheet({
+        request: { source: 'usage', modelName: 'Model Beta', modelId: 'model-beta' },
+        summary: {
+          ...freeSummary,
+          availablePaidPlans: [shortBadgePlan],
+          featuredAvailablePlan: shortBadgePlan,
+        },
+      }),
+    ),
+  );
+  expect(allTextStrings(lockedModelRoot)).toContain('For everyday use');
+  expect(allTextStrings(lockedModelRoot)).not.toContain(
+    'Unlock premium cloud models like Model Beta.',
+  );
 
   const longBadgePlan: CloudPlanSummary = {
     ...plusPlan,
@@ -598,6 +599,51 @@ test('disables purchasing when the store product is unavailable', async () => {
   );
   act(() => primary.props.onPress());
   expect(mockStore.native.purchase).not.toHaveBeenCalled();
+});
+
+test.each(['retry button', 'foreground'] as const)(
+  're-queries products after a failed store product request through %s',
+  async (trigger) => {
+    setupHost();
+    const returnToApp = simulateAppReturn();
+    mockStore.native.getProducts
+      .mockRejectedValueOnce(new Error('Store unavailable'))
+      .mockResolvedValueOnce([localPrice]);
+    const root = await renderHost();
+    const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+    expect(primary.props).toMatchObject({ children: en['common.retry'], disabled: false });
+    expect(allTextStrings(root)).toContain(en['cloud.billing.errorServiceUnavailable']);
+
+    await act(async () => {
+      if (trigger === 'foreground') returnToApp();
+      else primary.props.onPress();
+    });
+    expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+    expect(mockStore.native.purchase).not.toHaveBeenCalled();
+    expect(primary.props).toMatchObject({ children: 'Upgrade to Cherry Plus', disabled: false });
+    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  },
+);
+
+test('refreshes Play billing availability on foreground while the sheet is closed', async () => {
+  setupHost('google_play');
+  closeSubscriptionSheet();
+  const returnToApp = simulateAppReturn();
+  await renderHost();
+  expect(mockStore.cloud.refreshBillingMethods).not.toHaveBeenCalled();
+
+  await act(async () => returnToApp());
+  expect(mockStore.cloud.refreshBillingMethods).toHaveBeenCalledWith('if-stale');
+  expect(mockStore.native.getProducts).not.toHaveBeenCalled();
+});
+
+test('explains why a disabled account cannot purchase', async () => {
+  setupHost();
+  mockSnapshot = { ...mockSnapshot, phase: 'error', accountIssue: 'account_disabled' };
+  const root = await renderHost();
+  expect(allTextStrings(root)).toContain(en['cloud.accountDisabled']);
+  expect(allTextStrings(root)).not.toContain(en['cloud.billing.purchasesDisabled']);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(true);
 });
 
 test('discards a store price that resolves after the sheet closes', async () => {
@@ -799,6 +845,43 @@ test('redirects signed-out users directly to /login and auto-resumes once after 
 
   expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
   expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
+});
+
+test('re-sign-in returns to the current route and restores the subscription request', async () => {
+  setupHost();
+  mockPathname = '/settings/usage';
+  mockSegments = ['settings', 'usage'];
+  mockSnapshot = { ...mockSnapshot, phase: 'error', accountIssue: 'reauth_required' };
+  const request = { source: 'usage', planId: 'plus', modelId: 'target' } as const;
+  openSubscriptionSheet(request);
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe(en['account.login.reSignIn']);
+  act(() => primary.props.onPress());
+  expect(getSubscriptionSheetState().open).toBe(false);
+
+  const pushed = mockRouterPush.mock.calls[0][0] as {
+    pathname: string;
+    params: { cancelTo: string; purpose: string; returnTo: string };
+  };
+  expect(pushed).toMatchObject({
+    pathname: '/login',
+    params: { purpose: 'sign-in', cancelTo: '/settings/usage' },
+  });
+  const [path, query] = pushed.params.returnTo.split('?');
+  expect(path).toBe('/settings/usage');
+  const token = new URLSearchParams(query).get('subscriptionReturn');
+  expect(token).toBeTruthy();
+  mockGlobalSearchParams = { subscriptionReturn: token! };
+  mockSnapshot = { ...mockSnapshot, phase: 'ready', accountIssue: undefined };
+  await act(async () =>
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <CloudSubscriptionSheetHost />
+      </I18nextProvider>,
+    ),
+  );
+  expect(getSubscriptionSheetState()).toEqual({ open: true, request });
 });
 
 test('clears pending subscription login return when signed-out user cancels /login', async () => {
@@ -1123,6 +1206,30 @@ test('returns to normal sheet with appUnavailable toast and no pending foregroun
   expect(mockStore.cloud.refreshBillingMethods).not.toHaveBeenCalledWith('manual');
 });
 
+test.each([
+  { code: 'ALIPAY_LAUNCH_FAILED', label: en['cloud.billing.checkoutFailed'] },
+  { code: 'NETWORK_ERROR', label: en['cloud.billing.errorNetwork'] },
+  { code: 'REQUEST_TIMEOUT', label: en['cloud.billing.errorTimeout'] },
+])('shows specific Alipay checkout feedback for $code', async ({ code, label }) => {
+  const cloud = setupAlipayHost();
+  const returnToApp = simulateAppReturn();
+  if (code === 'ALIPAY_LAUNCH_FAILED') {
+    jest.mocked(openAlipayAppUrl).mockRejectedValueOnce(new Error('Could not launch Alipay'));
+  } else {
+    cloud.createAlipayPurchase.mockRejectedValueOnce({ code });
+  }
+  const root = await renderHost();
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  act(() => root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress());
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(mockShowToast).toHaveBeenCalledWith({ label, variant: 'danger' });
+  expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(false);
+  await act(async () => returnToApp());
+  expect(mockStore.cloud.refreshProvider).not.toHaveBeenCalled();
+});
+
 test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-plan submit, and cross-plan cancel', async () => {
   const cloud = setupAlipayHost({ withPro: true });
   const root = await renderHost();
@@ -1152,19 +1259,22 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
   expect(openAlipayAppUrl).not.toHaveBeenCalled();
   expect(root.findByProps({ testID: 'alipay-checkout-confirm' }).props.disabled).toBe(true);
 
-  // Submit-stage 409 on same plan (after consent) transparently refreshes and launches Alipay.
+  // The existing order has its own terms and needs separate confirmation.
   cloud.createAlipayPurchase.mockRejectedValueOnce({
     status: 409,
     code: 'ALIPAY_PURCHASE_CONFLICT',
     details: { purchase_id: 'expired-plus' },
   });
-  cloud.getAlipayPurchase.mockResolvedValueOnce({
+  const pending = {
     ...alipayPurchase,
     purchase_id: 'expired-plus',
     plan_id: 'plus',
+    first_cycle_amount_fen: 2500,
+    recurring_amount_fen: 4000,
     link_status: 'expired',
     can_refresh: true,
-  });
+  };
+  cloud.getAlipayPurchase.mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
   cloud.refreshAlipayPurchase.mockResolvedValueOnce({
     ...alipayPurchase,
     purchase_id: 'refreshed-plus',
@@ -1176,6 +1286,17 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
     root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
   );
   await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([en['cloud.alipay.resumeNotice'], '¥25', '¥40']),
+  );
+  expect(cloud.refreshAlipayPurchase).not.toHaveBeenCalled();
+  expect(openAlipayAppUrl).not.toHaveBeenCalled();
+
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  expect(cloud.getAlipayPurchase.mock.calls.slice(-2)).toEqual([
+    ['expired-plus'],
+    ['expired-plus'],
+  ]);
   expect(cloud.refreshAlipayPurchase).toHaveBeenCalledWith('expired-plus');
   expect(openAlipayAppUrl).toHaveBeenCalledWith('alipays://pay?refreshed=1');
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
@@ -1220,7 +1341,7 @@ test('resumes same-plan awaiting_payment order with confirmation and refreshes e
     code: 'ALIPAY_PURCHASE_CONFLICT',
     details: { purchase_id: 'pending-plus' },
   });
-  cloud.getAlipayPurchase.mockResolvedValueOnce({
+  const pending = {
     ...alipayPurchase,
     purchase_id: 'pending-plus',
     plan_id: 'plus',
@@ -1231,7 +1352,8 @@ test('resumes same-plan awaiting_payment order with confirmation and refreshes e
     link_status: 'expired',
     can_refresh: true,
     can_cancel: false,
-  });
+  };
+  cloud.getAlipayPurchase.mockResolvedValueOnce(pending).mockResolvedValueOnce(pending);
   cloud.refreshAlipayPurchase.mockResolvedValueOnce({
     ...alipayPurchase,
     purchase_id: 'refreshed-resume',
@@ -1331,16 +1453,20 @@ test('recovers create_unknown conflict via checkAlipayPurchase or shows pendingO
 test.each([
   { entitlementActive: true, reason: 'active_subscription' },
   { entitlementActive: false, reason: 'active_subscription' },
-  { entitlementActive: false, reason: 'entitlement_active' },
+  { entitlementActive: false, reason: 'payment_verification_pending' },
 ])(
   'refreshes account on active conflict $reason without web-account-center panel (entitlementActive: $entitlementActive)',
   async ({ entitlementActive, reason }) => {
     const cloud = setupAlipayHost();
+    const verificationPending = reason === 'payment_verification_pending';
     cloud.getAlipayQuote.mockRejectedValueOnce({
       status: 409,
       code: 'ALIPAY_PURCHASE_CONFLICT',
-      details: { reason },
+      details: verificationPending ? { purchase_id: alipayPurchase.purchase_id } : { reason },
     });
+    if (verificationPending) {
+      cloud.getAlipayPurchase.mockResolvedValueOnce({ ...alipayPurchase, recovery_pending: true });
+    }
     const refresh = Promise.withResolvers<void>();
     mockStore.cloud.refreshProvider.mockReturnValueOnce(refresh.promise);
     const root = await renderHost();
@@ -1363,6 +1489,7 @@ test.each([
       refresh.resolve();
     });
 
+    expect(mockStore.cloud.refreshProvider).toHaveBeenCalledTimes(1);
     const labels = allTextStrings(root);
     expect(labels).not.toContain(en['cloud.billing.channelAlipayApp']);
     expect(labels).not.toContain('Open account center');
@@ -1382,9 +1509,11 @@ test.each([
       await act(async () => primary.props.onPress());
       expect(openSystemBrowserUrl).toHaveBeenCalledWith(`${alipayOrigin}/account`);
     } else {
-      expect(mockShowToast).toHaveBeenCalledWith({
-        label: en['cloud.alipay.confirmingTimeout'],
-      });
+      expect(mockShowToast).toHaveBeenCalledWith(
+        reason === 'payment_verification_pending'
+          ? { label: en['cloud.alipay.confirmingTimeout'] }
+          : { label: en['cloud.billing.restoreFailed'], variant: 'danger' },
+      );
       expect(primary.props.children).toBe('Upgrade to Cherry Plus');
     }
   },

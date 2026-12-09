@@ -184,6 +184,9 @@ export function useAlipayCheckout({
               signal,
             });
       signal.throwIfAborted();
+      if (result.status === 'resume') {
+        return { kind: 'view', view: { type: 'resume', purchase: result.purchase, selection } };
+      }
       if (result.status === 'quote_expired') {
         onResult(result);
         setState({ scopeKey: targetScopeKey, busy: true, view: { type: 'loading' } });

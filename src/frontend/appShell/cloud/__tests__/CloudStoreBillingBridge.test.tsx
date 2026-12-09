@@ -84,6 +84,7 @@ test('coalesces active transitions during a reconciliation and handles purchase 
   const receive = native.addListener.mock.calls[0][1];
   await act(async () => {
     foreground();
+    foreground();
     receive({ ...record, state: 'pending' });
     receive({ ...record, provider: 'google_play' });
     receive(record);
@@ -93,6 +94,7 @@ test('coalesces active transitions during a reconciliation and handles purchase 
   expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
   expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
   await act(async () => query.resolve([]));
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
 });
 
 test('attempts a finished transaction rejected by Cloud at most once per account', async () => {
@@ -162,6 +164,7 @@ test('ignores the old entitlement query after switching accounts', async () => {
   const query = Promise.withResolvers<StoreEntitlementRecord[]>();
   native.getCurrentEntitlements.mockReturnValueOnce(query.promise);
   await mount();
+  act(() => foreground());
   cloud.getState.mockReturnValue(storeState('other'));
   await act(async () => {
     renderer.update(<CloudStoreBillingBridge {...defaults} accountId="other" />);

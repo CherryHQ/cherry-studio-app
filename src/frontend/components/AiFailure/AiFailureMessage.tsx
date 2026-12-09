@@ -2,12 +2,14 @@ import { Button, MessagePart } from '@cherrystudio/ui/components';
 import { router } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Platform, View } from 'react-native';
 
+import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
 import { classifyCloudFailureAction } from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
 import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionSheetStore';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
@@ -36,14 +38,12 @@ export function AiFailureMessage({
   message: fallbackMessage,
   detailTestID = 'error-part-detail',
   onReport,
-  onSwitchModel,
 }: {
   data: AiFailureData;
   title?: string;
   message?: string;
   detailTestID?: string;
   onReport?: (destination?: 'feedback' | 'diagnosis') => void;
-  onSwitchModel?: () => void;
 }) {
   const { t } = useTranslation();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
@@ -169,18 +169,10 @@ export function AiFailureMessage({
       {cloudAction ? (
         <View className="gap-2">
           {error}
-          <View className="flex-row flex-wrap items-center gap-2">
-            {cloudAction === 'subscription_required' ? (
-              <Button
-                onPress={() => openSubscriptionSheet({ source: 'chat_error', modelId })}
-                shape="pill"
-                size="xs"
-                testID="ai-failure-upgrade"
-                variant="default"
-              >
-                {t('cloud.upgrade')}
-              </Button>
-            ) : (
+          {cloudAction === 'subscription_required' ? (
+            <AiFailureUpgradeButton modelId={modelId} />
+          ) : (
+            <View className="flex-row">
               <Button
                 onPress={() => router.push('/settings/usage')}
                 shape="pill"
@@ -190,17 +182,8 @@ export function AiFailureMessage({
               >
                 {t('cloud.error.viewUsage')}
               </Button>
-            )}
-            <Button
-              onPress={onSwitchModel ?? (() => router.push('/settings/model'))}
-              shape="pill"
-              size="xs"
-              testID="ai-failure-switch-model"
-              variant={cloudAction === 'subscription_required' ? 'tonal' : 'ghost'}
-            >
-              {t('cloud.error.switchModel')}
-            </Button>
-          </View>
+            </View>
+          )}
         </View>
       ) : (
         error
@@ -214,6 +197,33 @@ export function AiFailureMessage({
         />
       ) : null}
     </>
+  );
+}
+
+function AiFailureUpgradeButton({ modelId }: { modelId?: string }) {
+  const { state: cloudState } = useCloud();
+  const { t } = useTranslation();
+  if (
+    !canShowCloudUpgradeEntries({
+      platform: Platform.OS,
+      distributionChannel: cloudState.distributionChannel,
+      billingState: cloudState.billing,
+    })
+  ) {
+    return null;
+  }
+  return (
+    <View className="flex-row">
+      <Button
+        onPress={() => openSubscriptionSheet({ source: 'chat_error', modelId })}
+        shape="pill"
+        size="xs"
+        testID="ai-failure-upgrade"
+        variant="default"
+      >
+        {t('cloud.upgrade')}
+      </Button>
+    </View>
   );
 }
 

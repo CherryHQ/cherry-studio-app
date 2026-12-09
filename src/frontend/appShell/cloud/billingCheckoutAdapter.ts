@@ -58,6 +58,28 @@ export async function refreshCloudBillingAccount(cloud: BillingRefreshCloud): Pr
   ]);
 }
 
+export function storeBillingErrorKey(code: string | undefined) {
+  switch (code) {
+    case 'AUTH_REQUIRED':
+    case 'SESSION_EXPIRED':
+    case 'REAUTH_REQUIRED':
+      return 'cloud.billing.errorReauthRequired';
+    case 'NETWORK_ERROR':
+      return 'cloud.billing.errorNetwork';
+    case 'REQUEST_TIMEOUT':
+      return 'cloud.billing.errorTimeout';
+    case 'PAYMENT_METHOD_UNAVAILABLE':
+    case 'STORE_PROVIDER_UNAVAILABLE':
+      return 'cloud.billing.errorMethodUnavailable';
+    case 'STORE_PURCHASE_NOT_VERIFIED':
+      return 'cloud.billing.errorPurchaseNotVerified';
+    case 'RATE_LIMITED':
+      return 'cloud.billing.errorRateLimited';
+    case 'CLOUD_SERVICE_UNAVAILABLE':
+      return 'cloud.billing.errorServiceUnavailable';
+  }
+}
+
 function billingActionFailure(error: unknown): CloudBillingActionResult {
   if (
     error instanceof Error &&
@@ -243,7 +265,10 @@ export function createCloudBillingCheckoutAdapter({
         if (error.code === 'ERR_PRODUCT_NOT_FOUND' || error.code === 'ERR_OFFER_NOT_FOUND')
           return { status: 'product_unavailable' };
       }
-      return billingActionFailure(error);
+      const failure = billingActionFailure(error);
+      return purchaseReference && !storeBillingErrorKey(failure.code)
+        ? { ...failure, code: 'STORE_PURCHASE_NOT_VERIFIED' }
+        : failure;
     }
   }
 

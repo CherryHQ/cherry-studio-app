@@ -64,7 +64,7 @@ class StoreBillingModule : Module() {
             val productId = nonBlank(item["productId"]) ?: return@mapNotNull null
             val details = byId[productId] ?: return@mapNotNull null
             val offer = resolveOffer(details, nonBlank(item["basePlanId"])) ?: return@mapNotNull null
-            val phase = offer.pricingPhases.pricingPhaseList.firstOrNull() ?: return@mapNotNull null
+            val phase = offer.pricingPhases.pricingPhaseList.lastOrNull() ?: return@mapNotNull null
             buildMap<String, String> {
               put("productId", details.productId)
               put("basePlanId", offer.basePlanId)
@@ -216,9 +216,8 @@ class StoreBillingModule : Module() {
   ): ProductDetails.SubscriptionOfferDetails? {
     val matches = details.subscriptionOfferDetails.orEmpty()
       .filter { basePlanId == null || it.basePlanId == basePlanId }
-    return offerToken?.let { token -> matches.firstOrNull { it.offerToken == token } }
-      ?: matches.firstOrNull { it.offerId != null }
-      ?: matches.firstOrNull()
+    if (offerToken != null) return matches.firstOrNull { it.offerToken == offerToken }
+    return matches.firstOrNull { it.offerId == null } ?: matches.firstOrNull()
   }
 
   private fun purchase(input: Map<String, Any?>, promise: Promise) {
