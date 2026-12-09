@@ -62,6 +62,8 @@ const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System
 const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System } as const;
 const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.System } as const;
 const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.System } as const;
+const RAPID_TAP_WINDOW_MS = 260;
+const RAPID_TAP_COALESCE_MS = 96;
 
 const DETACHED_STYLE: ViewStyle = {
   height: 1,
@@ -72,6 +74,169 @@ const DETACHED_STYLE: ViewStyle = {
   top: 0,
   width: 1,
 };
+
+type ScheduleNavigationOptions = {
+  immediate: boolean;
+  isTabSwitch: boolean;
+  skipCoalesce?: boolean;
+};
+
+function createTabBarNavigationCoordinator<TValue extends string>(
+  initialValue: TValue | undefined,
+) {
+  let currentValue: TValue | undefined = initialValue;
+  let pendingTargetValue: TValue | undefined;
+  let dispatchedTargetValue: TValue | undefined;
+  const supersededValues = new Set<TValue>();
+  let staleCommit = false;
+  let lastTapTimestamp = 0;
+  let lastAnimatedIndex = -1;
+  let scrubActive = false;
+  let pendingRaf: number | null = null;
+
+  const cancel = () => {
+    if (pendingRaf !== null) {
+      cancelAnimationFrame(pendingRaf);
+      pendingRaf = null;
+    }
+  };
+
+  return {
+    beginScrub: () => {
+      cancel();
+      if (dispatchedTargetValue !== undefined) {
+        supersededValues.add(dispatchedTargetValue);
+      }
+      pendingTargetValue = undefined;
+      staleCommit = false;
+      scrubActive = true;
+    },
+    cancel,
+    getEffectiveValue: () => pendingTargetValue ?? currentValue,
+    getLastAnimatedIndex: () => lastAnimatedIndex,
+    getValue: () => currentValue,
+    isScrubActive: () => scrubActive,
+    isStaleCommit: () => staleCommit,
+    scheduleNavigation: (
+      nextValue: TValue,
+      run: () => void,
+      options: ScheduleNavigationOptions,
+    ) => {
+      const hadPendingRaf = pendingRaf !== null;
+      cancel();
+
+      const dispatch = () => {
+        dispatchedTargetValue = nextValue;
+        run();
+        if (nextValue === currentValue && supersededValues.size === 0) {
+          pendingTargetValue = undefined;
+          dispatchedTargetValue = undefined;
+        }
+      };
+
+      if (!options.isTabSwitch) {
+        if (pendingTargetValue === undefined) {
+          run();
+        } else if (pendingTargetValue === nextValue && dispatchedTargetValue !== nextValue) {
+          dispatch();
+        }
+        return;
+      }
+
+      const now = Date.now();
+      const hasInFlightDispatch =
+        dispatchedTargetValue !== undefined && dispatchedTargetValue !== currentValue;
+      const isRapidBurst =
+        !options.skipCoalesce &&
+        (hasInFlightDispatch ||
+          hadPendingRaf ||
+          (lastTapTimestamp > 0 && now - lastTapTimestamp < RAPID_TAP_WINDOW_MS));
+      lastTapTimestamp = now;
+
+      if (dispatchedTargetValue !== undefined && dispatchedTargetValue !== nextValue) {
+        supersededValues.add(dispatchedTargetValue);
+      }
+      supersededValues.delete(nextValue);
+
+      if (
+        nextValue === currentValue &&
+        dispatchedTargetValue === undefined &&
+        supersededValues.size === 0
+      ) {
+        pendingTargetValue = undefined;
+        staleCommit = false;
+        return;
+      }
+
+      pendingTargetValue = nextValue;
+      staleCommit = false;
+
+      if (options.immediate) {
+        dispatch();
+        return;
+      }
+
+      if (!isRapidBurst) {
+        pendingRaf = requestAnimationFrame(() => {
+          pendingRaf = null;
+          dispatch();
+        });
+        return;
+      }
+
+      const scheduledAt = now;
+      const waitForCoalesce = () => {
+        if (Date.now() - scheduledAt >= RAPID_TAP_COALESCE_MS) {
+          pendingRaf = null;
+          dispatch();
+          return;
+        }
+        pendingRaf = requestAnimationFrame(waitForCoalesce);
+      };
+      pendingRaf = requestAnimationFrame(waitForCoalesce);
+    },
+    setLastAnimatedIndex: (index: number) => {
+      lastAnimatedIndex = index;
+    },
+    setScrubActive: (active: boolean) => {
+      scrubActive = active;
+    },
+    syncCommittedValue: (nextValue: TValue | undefined) => {
+      currentValue = nextValue;
+      if (nextValue !== undefined && supersededValues.has(nextValue)) {
+        supersededValues.delete(nextValue);
+        if (dispatchedTargetValue === nextValue) {
+          dispatchedTargetValue = undefined;
+        }
+        staleCommit = true;
+        return;
+      }
+
+      staleCommit = false;
+      if (pendingTargetValue === undefined) {
+        if (dispatchedTargetValue === nextValue) {
+          dispatchedTargetValue = undefined;
+        }
+        supersededValues.clear();
+        return;
+      }
+
+      if (nextValue === pendingTargetValue) {
+        pendingTargetValue = undefined;
+        if (dispatchedTargetValue === nextValue) {
+          dispatchedTargetValue = undefined;
+        }
+        supersededValues.clear();
+        return;
+      }
+
+      cancel();
+      pendingTargetValue = undefined;
+      dispatchedTargetValue = undefined;
+      supersededValues.clear();
+    },
+  };
+}
 
 function computeSlotPillX(
   index: number,
@@ -189,7 +354,7 @@ export function BottomTabBar<TValue extends string>({
   const [iconSnapshot, setIconSnapshot] = useState<IconSnapshot | null>(null);
 
   const captureRef = useRef<ViewInstance>(null);
-  const valueRef = useRef(value);
+  const [navCoordinator] = useState(() => createTabBarNavigationCoordinator(value));
 
   const visibleItems = useMemo(() => items.filter((item) => !item.detached), [items]);
   const slotCount = visibleItems.length;
@@ -211,7 +376,8 @@ export function BottomTabBar<TValue extends string>({
     [value, visibleItems],
   );
   const showIndicator = !suppressIndicator && rowWidth > 0 && activeVisibleIndex >= 0;
-  const showLoupe = showIndicator && interactive && !reducedMotion;
+  const showLoupeCanvas = showIndicator && !reducedMotion;
+  const shouldCaptureSnapshot = showLoupeCanvas && interactive;
 
   const pillX = useSharedValue(0);
   const lensProgress = useSharedValue(0);
@@ -219,7 +385,6 @@ export function BottomTabBar<TValue extends string>({
   const velocityX = useSharedValue(0);
   const scrubActive = useSharedValue(false);
   const scrubLastSlot = useSharedValue(-1);
-  const lastAnimatedIndex = useSharedValue(-1);
 
   const visibleSignature = useMemo(
     () =>
@@ -228,17 +393,28 @@ export function BottomTabBar<TValue extends string>({
         .join('|'),
     [visibleItems],
   );
-  const snapshotKey = showLoupe ? `${rowWidth}:${isRTL}:${theme}:${visibleSignature}` : null;
+  const snapshotKey = showLoupeCanvas ? `${rowWidth}:${isRTL}:${theme}:${visibleSignature}` : null;
   const matchingSnapshot = iconSnapshot?.key === snapshotKey ? iconSnapshot.image : null;
   const hasMatchingSnapshot = matchingSnapshot !== null;
   const hasGpuLoupe = hasMatchingSnapshot && Boolean(getBottomTabBarLoupeEffect());
 
-  useLayoutEffect(() => {
-    valueRef.current = value;
-  }, [value]);
+  const cancelPendingNavigation = useCallback(() => {
+    navCoordinator.cancel();
+  }, [navCoordinator]);
 
   useLayoutEffect(() => {
-    if (snapshotKey === null || hasMatchingSnapshot || !captureRef.current) return;
+    navCoordinator.syncCommittedValue(value);
+  }, [navCoordinator, value]);
+
+  useLayoutEffect(() => {
+    if (
+      !shouldCaptureSnapshot ||
+      snapshotKey === null ||
+      hasMatchingSnapshot ||
+      !captureRef.current
+    ) {
+      return;
+    }
     let cancelled = false;
     let rafOuter = 0;
     let rafInner = 0;
@@ -267,13 +443,34 @@ export function BottomTabBar<TValue extends string>({
       cancelAnimationFrame(rafOuter);
       cancelAnimationFrame(rafInner);
     };
-  }, [hasMatchingSnapshot, snapshotKey]);
+  }, [hasMatchingSnapshot, shouldCaptureSnapshot, snapshotKey]);
+
+  useEffect(() => {
+    return () => {
+      cancelPendingNavigation();
+    };
+  }, [cancelPendingNavigation]);
 
   useEffect(() => {
     return () => {
       iconSnapshot?.image.dispose();
     };
   }, [iconSnapshot]);
+
+  const commitTabChange = useCallback(
+    (nextValue: TValue, options: ScheduleNavigationOptions) => {
+      navCoordinator.scheduleNavigation(
+        nextValue,
+        () => {
+          startTransition(() => {
+            onValueChange(nextValue);
+          });
+        },
+        options,
+      );
+    },
+    [navCoordinator, onValueChange],
+  );
 
   const triggerTapLoupe = useCallback(
     (direction: number) => {
@@ -294,12 +491,12 @@ export function BottomTabBar<TValue extends string>({
   );
 
   useEffect(() => {
-    if (!showLoupe) {
+    if (!showLoupeCanvas) {
       lensProgress.set(0);
       velocityStretch.set(0);
       velocityX.set(0);
     }
-  }, [lensProgress, showLoupe, velocityStretch, velocityX]);
+  }, [lensProgress, showLoupeCanvas, velocityStretch, velocityX]);
 
   useEffect(() => {
     const previous = previousGeometry.current;
@@ -310,65 +507,85 @@ export function BottomTabBar<TValue extends string>({
       previous.isRTL !== isRTL;
     previousGeometry.current = { isRTL, pillWidth, rowWidth, slotCount };
 
-    if (rowWidth <= 0 || committedVisibleIndex < 0 || (scrubActive.get() && !geometryChanged)) {
-      lastAnimatedIndex.set(committedVisibleIndex);
+    if (
+      rowWidth <= 0 ||
+      committedVisibleIndex < 0 ||
+      (navCoordinator.isScrubActive() && !geometryChanged)
+    ) {
+      navCoordinator.setLastAnimatedIndex(committedVisibleIndex);
       return;
     }
 
-    const targetX = computeSlotPillX(committedVisibleIndex, slotCount, rowWidth, pillWidth, isRTL);
-    const prevIndex = lastAnimatedIndex.get();
+    if (!geometryChanged && navCoordinator.isStaleCommit()) {
+      return;
+    }
+
+    const effectiveTargetValue = geometryChanged ? navCoordinator.getEffectiveValue() : undefined;
+    const resolvedIndex =
+      effectiveTargetValue !== undefined
+        ? visibleItems.findIndex((item) => item.value === effectiveTargetValue)
+        : -1;
+    const targetIndex = resolvedIndex >= 0 ? resolvedIndex : committedVisibleIndex;
+
+    const targetX = computeSlotPillX(targetIndex, slotCount, rowWidth, pillWidth, isRTL);
+    const prevIndex = navCoordinator.getLastAnimatedIndex();
     const hadPreviousIndex = prevIndex >= 0;
-    const indexChanged = prevIndex !== committedVisibleIndex;
+    const indexChanged = prevIndex !== targetIndex;
 
     if (geometryChanged || !hadPreviousIndex || reducedMotion) {
       pillX.set(targetX);
     } else if (indexChanged) {
-      const direction = Math.sign(targetX - pillX.get());
+      const direction = Math.sign((targetIndex - prevIndex) * (isRTL ? -1 : 1));
       pillX.set(withSpring(targetX, PILL_SLIDE_SPRING));
-      if (showLoupe) {
+      if (showLoupeCanvas) {
         triggerTapLoupe(direction);
       }
     }
 
-    lastAnimatedIndex.set(committedVisibleIndex);
+    navCoordinator.setLastAnimatedIndex(targetIndex);
   }, [
     committedVisibleIndex,
     isRTL,
-    lastAnimatedIndex,
+    navCoordinator,
     pillWidth,
     pillX,
     reducedMotion,
     rowWidth,
-    scrubActive,
-    showLoupe,
+    showLoupeCanvas,
     slotCount,
     triggerTapLoupe,
+    visibleItems,
   ]);
 
   const handleSelectItem = useCallback(
     (nextValue: TValue) => {
-      if (nextValue !== valueRef.current) {
+      const isTabSwitch = nextValue !== navCoordinator.getEffectiveValue();
+      if (isTabSwitch) {
         haptics.selection();
         const nextIndex = visibleItems.findIndex((item) => item.value === nextValue);
         if (nextIndex >= 0 && rowWidth > 0) {
+          const prevIndex = navCoordinator.getLastAnimatedIndex();
           const targetX = computeSlotPillX(nextIndex, slotCount, rowWidth, pillWidth, isRTL);
-          const direction = Math.sign(targetX - pillX.get());
+          const direction = Math.sign(
+            (prevIndex >= 0 ? nextIndex - prevIndex : 1) * (isRTL ? -1 : 1),
+          );
           pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
-          lastAnimatedIndex.set(nextIndex);
+          navCoordinator.setLastAnimatedIndex(nextIndex);
           if (interactive && !reducedMotion && !suppressIndicator) {
             triggerTapLoupe(direction);
           }
         }
       }
-      startTransition(() => {
-        onValueChange(nextValue);
+      commitTabChange(nextValue, {
+        immediate: !isTabSwitch || reducedMotion,
+        isTabSwitch,
       });
     },
     [
+      commitTabChange,
       interactive,
       isRTL,
-      lastAnimatedIndex,
-      onValueChange,
+      navCoordinator,
       pillWidth,
       pillX,
       reducedMotion,
@@ -382,6 +599,7 @@ export function BottomTabBar<TValue extends string>({
 
   const hoverScrubSlot = useCallback(
     (logicalIndex: number) => {
+      navCoordinator.beginScrub();
       const target = visibleItems[logicalIndex];
       if (!target || target.disabled) return;
       setScrubHoveredValue((current) => {
@@ -391,11 +609,12 @@ export function BottomTabBar<TValue extends string>({
         return target.value;
       });
     },
-    [visibleItems],
+    [navCoordinator, visibleItems],
   );
 
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
+      navCoordinator.setScrubActive(false);
       velocityStretch.set(withSpring(0, spring.tactile));
       velocityX.set(withSpring(0, spring.tactile));
       lensProgress.set(withTiming(0, LOUPE_SETTLE_TIMING));
@@ -414,24 +633,26 @@ export function BottomTabBar<TValue extends string>({
       if (resolvedIndex >= 0 && rowWidth > 0) {
         pillX.set(reducedMotion ? targetX : withSpring(targetX, PILL_SLIDE_SPRING));
         if (commit) {
-          lastAnimatedIndex.set(resolvedIndex);
+          navCoordinator.setLastAnimatedIndex(resolvedIndex);
         }
       }
 
       setScrubHoveredValue(null);
 
-      if (commit && targetValue !== undefined && targetValue !== value) {
-        startTransition(() => {
-          onValueChange(targetValue);
+      if (commit && targetValue !== undefined && targetValue !== navCoordinator.getValue()) {
+        commitTabChange(targetValue, {
+          immediate: reducedMotion,
+          isTabSwitch: true,
+          skipCoalesce: true,
         });
       }
     },
     [
+      commitTabChange,
       committedVisibleIndex,
       isRTL,
-      lastAnimatedIndex,
       lensProgress,
-      onValueChange,
+      navCoordinator,
       pillWidth,
       pillX,
       reducedMotion,
@@ -561,7 +782,7 @@ export function BottomTabBar<TValue extends string>({
           onLayout={handleStripLayout}
           testID={testID ? `${testID}-strip` : undefined}
         >
-          {showLoupe ? (
+          {shouldCaptureSnapshot ? (
             <View
               ref={captureRef}
               accessibilityElementsHidden
@@ -683,7 +904,7 @@ export function BottomTabBar<TValue extends string>({
             pillX={pillX}
             rowHeight={BOTTOM_TAB_BAR_ROW_HEIGHT}
             rowWidth={rowWidth}
-            enabled={showLoupe}
+            enabled={showLoupeCanvas}
             testID={testID ? `${testID}-lens` : undefined}
             velocityX={velocityX}
             velocityStretch={velocityStretch}

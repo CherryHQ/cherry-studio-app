@@ -36,6 +36,7 @@ let mockHasLocalEdgeBack: boolean;
 let mockFocusedTab: NavTabId;
 let mockRouterHistory: { key: string; type: 'route' }[] | undefined;
 let mockReducedMotion = false;
+let mockDescriptorRenderFactory: ((key: string) => () => ReactNode) | undefined;
 
 jest.mock('@cherrystudio/ui/motion', () => ({
   spring: { settle: { damping: 31.5, mass: 1, stiffness: 248 } },
@@ -150,7 +151,7 @@ jest.mock('expo-router', () => ({
   createStandardRouterNavigator: (
     Content: ComponentType<{
       actions: { back: jest.Mock; navigate: jest.Mock };
-      descriptors: typeof mockDescriptors;
+      descriptors: Record<string, { render: () => ReactNode }>;
       routerHistory?: { key: string; type: 'route' }[];
       state: { index: number; routes: typeof mockRoutes };
     }>,
@@ -165,10 +166,15 @@ jest.mock('expo-router', () => ({
       (props: object) => {
         mockNavigatorProps(props);
         const derived = options?.createProps?.({ state: { history: mockRouterHistory } }) ?? {};
+        const descriptors = mockDescriptorRenderFactory
+          ? Object.fromEntries(
+              mockRoutes.map(({ key }) => [key, { render: mockDescriptorRenderFactory!(key) }]),
+            )
+          : mockDescriptors;
         return (
           <Content
             actions={{ back: mockBack, navigate: jest.fn() }}
-            descriptors={mockDescriptors}
+            descriptors={descriptors}
             routerHistory={derived.routerHistory}
             state={{
               index: mockRoutes.findIndex(({ key }) => key === mockFocusedTab),
@@ -241,6 +247,7 @@ describe('MainTabsNavigator on iOS', () => {
     mockFocusedTab = 'chat';
     mockRouterHistory = [{ key: 'chat', type: 'route' }];
     mockReducedMotion = false;
+    mockDescriptorRenderFactory = undefined;
     reduceMotionListener = undefined;
     jest
       .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
@@ -310,8 +317,10 @@ describe('MainTabsNavigator on iOS', () => {
   });
 
   test('supports leading-edge swipe-back on unpinned modules over More, cross-tab pushes, and local back handlers', () => {
-    // Top-level pinned/root tabs keep edge-back disabled so drawer swipe stays intact.
+    // Top-level pinned/root tabs keep edge-back disabled so drawer swipe stays intact,
+    // and skip attaching an extra AnimatedView transform until edge-back is eligible.
     expect(detectorGesture().config.enabled).toBe(false);
+    expect(screens()[0].findByType('AnimatedView' as never).props.style[1]).toBeUndefined();
 
     mockFocusedTab = 'agents';
     mockRouterHistory = [
@@ -320,8 +329,10 @@ describe('MainTabsNavigator on iOS', () => {
     ];
     update();
     expect(detectorGesture().config.enabled).toBe(false);
+    expect(screens()[1].findByType('AnimatedView' as never).props.style[1]).toBeUndefined();
 
-    // Unpinned module opened from More enables edge-back, reveals More underneath on drag, and pops on commit.
+    // Unpinned module opened from More enables edge-back, attaches foreground transform,
+    // reveals More underneath with underlay transform on drag, and pops on commit.
     mockFocusedTab = 'more';
     mockRouterHistory = [
       { key: 'chat', type: 'route' },
@@ -338,6 +349,9 @@ describe('MainTabsNavigator on iOS', () => {
     ];
     update();
     expect(detectorGesture().config.enabled).toBe(true);
+    expect(screens()[3].findByType('AnimatedView' as never).props.style[1]).toEqual({
+      transform: [{ translateX: 0 }],
+    });
     expect(detectorGesture().config.hitSlop).toEqual({ left: 0, width: 32 });
     expect(detectorGesture().handlers.onFinalize).toBeUndefined();
 
@@ -506,5 +520,39 @@ describe('MainTabsNavigator on iOS', () => {
     });
     expect(withSpring).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('skips re-rendering untouched inactive screens when fresh descriptor render closures are created across tab switches', () => {
+    const renderCalls: Record<string, number> = {};
+    mockDescriptorRenderFactory = (key) => () => {
+      renderCalls[key] = (renderCalls[key] ?? 0) + 1;
+      return <View testID={`dynamic-route-${key}-${renderCalls[key]}`} />;
+    };
+
+    // Visit chat -> agents -> more so chat becomes an untouched inactive screen (activityState === 0).
+    mockFocusedTab = 'chat';
+    update();
+    mockFocusedTab = 'agents';
+    update();
+    mockFocusedTab = 'more';
+    update();
+
+    const chatCallsAfterBlur = renderCalls.chat;
+    expect(chatCallsAfterBlur).toBeGreaterThan(0);
+
+    // Switch back and forth between agents and more while descriptors recreate fresh closures.
+    mockFocusedTab = 'agents';
+    update();
+    mockFocusedTab = 'more';
+    update();
+    mockFocusedTab = 'agents';
+    update();
+
+    expect(renderCalls.chat).toBe(chatCallsAfterBlur);
+
+    // Focusing chat again (activityState: 0 -> 2) immediately invokes its latest render closure.
+    mockFocusedTab = 'chat';
+    update();
+    expect(renderCalls.chat).toBe(chatCallsAfterBlur + 1);
   });
 });

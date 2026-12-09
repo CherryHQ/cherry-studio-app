@@ -2,6 +2,8 @@ import { spring } from '@cherrystudio/ui/motion';
 import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } from 'expo-router';
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import {
+  type ComponentProps,
+  memo,
   type ReactNode,
   useCallback,
   useEffect,
@@ -13,9 +15,11 @@ import {
 import {
   AccessibilityInfo,
   I18nManager,
+  type StyleProp,
   StyleSheet,
   useWindowDimensions,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -50,6 +54,61 @@ import {
   resolveIosTabEdgeBack,
   shouldCommitEdgeBack,
 } from './iosTabEdgeBack';
+
+type AnimatedViewStyle = ComponentProps<typeof Animated.View>['style'];
+type IosTabRoute = TabNavigationState<ParamListBase>['routes'][number];
+
+type IosTabScreenProps = {
+  activityState: 0 | 1 | 2;
+  animatedStyle?: AnimatedViewStyle;
+  baseScreenStyle: StyleProp<ViewStyle>;
+  isRevealed: boolean;
+  render?: () => ReactNode;
+  route: IosTabRoute;
+  scrimBaseStyle: StyleProp<ViewStyle>;
+  underlayScrimStyle?: AnimatedViewStyle;
+};
+
+function areIosTabScreenPropsEqual(prev: IosTabScreenProps, next: IosTabScreenProps) {
+  if (
+    prev.activityState !== next.activityState ||
+    prev.animatedStyle !== next.animatedStyle ||
+    prev.baseScreenStyle !== next.baseScreenStyle ||
+    prev.isRevealed !== next.isRevealed ||
+    (next.isRevealed &&
+      (prev.scrimBaseStyle !== next.scrimBaseStyle ||
+        prev.underlayScrimStyle !== next.underlayScrimStyle))
+  ) {
+    return false;
+  }
+
+  if (prev.activityState === 0 && next.activityState === 0 && prev.route === next.route) {
+    return true;
+  }
+
+  return prev.render === next.render;
+}
+
+const IosTabScreen = memo(function IosTabScreen({
+  activityState,
+  animatedStyle,
+  baseScreenStyle,
+  isRevealed,
+  render,
+  scrimBaseStyle,
+  underlayScrimStyle,
+}: IosTabScreenProps) {
+  return (
+    <Screen activityState={activityState} enabled style={StyleSheet.absoluteFill}>
+      <Animated.View style={[baseScreenStyle, animatedStyle]}>
+        {render?.()}
+        {isRevealed ? (
+          <Animated.View pointerEvents="none" style={[scrimBaseStyle, underlayScrimStyle]} />
+        ) : null}
+      </Animated.View>
+    </Screen>
+  );
+}, areIosTabScreenPropsEqual);
 
 type IosTabEdgeBackSurfaceProps = {
   backgroundColor: string;
@@ -370,10 +429,19 @@ function IosMainTabsContent({
   });
 
   const moreStackRoute = getNavStackRoute('more');
+  const baseScreenStyle = useMemo(
+    () => [styles.screenContent, { backgroundColor }],
+    [backgroundColor],
+  );
+  const scrimBaseStyle = useMemo(
+    () => [StyleSheet.absoluteFill, { backgroundColor: scrimColor }],
+    [scrimColor],
+  );
+  const { routes } = state;
   const orderedVisitedRoutes = useMemo(() => {
-    const moreRoutes: typeof state.routes = [];
-    const otherRoutes: typeof state.routes = [];
-    for (const route of state.routes) {
+    const moreRoutes: typeof routes = [];
+    const otherRoutes: typeof routes = [];
+    for (const route of routes) {
       if (!visitedKeys.has(route.key)) continue;
       if (route.name === moreStackRoute) {
         moreRoutes.push(route);
@@ -382,7 +450,7 @@ function IosMainTabsContent({
       }
     }
     return [...moreRoutes, ...otherRoutes];
-  }, [moreStackRoute, state.routes, visitedKeys]);
+  }, [moreStackRoute, routes, visitedKeys]);
 
   return (
     <IosTabEdgeBackSurface
@@ -402,37 +470,24 @@ function IosMainTabsContent({
         {orderedVisitedRoutes.map((route) => {
           const isFocused = route.key === focusedRoute.key;
           const isRevealed = revealedKey === route.key;
+          const animatedStyle =
+            isFocused && isEdgeBackEnabled
+              ? foregroundAnimatedStyle
+              : isRevealed
+                ? underlayAnimatedStyle
+                : undefined;
           return (
-            <Screen
+            <IosTabScreen
               activityState={isFocused ? 2 : isRevealed ? 1 : 0}
-              enabled
+              animatedStyle={animatedStyle}
+              baseScreenStyle={baseScreenStyle}
+              isRevealed={isRevealed}
               key={route.key}
-              style={StyleSheet.absoluteFill}
-            >
-              <Animated.View
-                style={[
-                  styles.screenContent,
-                  { backgroundColor },
-                  isFocused
-                    ? foregroundAnimatedStyle
-                    : isRevealed
-                      ? underlayAnimatedStyle
-                      : undefined,
-                ]}
-              >
-                {descriptors[route.key]?.render()}
-                {isRevealed ? (
-                  <Animated.View
-                    pointerEvents="none"
-                    style={[
-                      StyleSheet.absoluteFill,
-                      { backgroundColor: scrimColor },
-                      underlayScrimStyle,
-                    ]}
-                  />
-                ) : null}
-              </Animated.View>
-            </Screen>
+              render={descriptors[route.key]?.render}
+              route={route}
+              scrimBaseStyle={scrimBaseStyle}
+              underlayScrimStyle={isRevealed ? underlayScrimStyle : undefined}
+            />
           );
         })}
       </ScreenContainer>
