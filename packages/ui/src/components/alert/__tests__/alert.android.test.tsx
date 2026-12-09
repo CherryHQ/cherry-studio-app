@@ -25,6 +25,15 @@ jest.mock('heroui-native/dialog', () => {
   return { Dialog };
 });
 
+jest.mock('heroui-native/portal', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual<typeof import('react-native')>('react-native');
+  return {
+    PortalHost: (props: { name: string }) =>
+      createElement(View, { ...props, testID: 'hero-portal-host' }),
+  };
+});
+
 jest.mock('../../button', () => {
   const React = require('react');
   const { Pressable, Text } = require('react-native');
@@ -95,6 +104,24 @@ describe('Alert (Android)', () => {
     expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toEqual(
       expect.arrayContaining(['Connection failed', 'Try again later.', 'OK']),
     );
+  });
+
+  test('uses a local portal host when presented inside a native modal', () => {
+    act(() => {
+      renderer = create(
+        <Alert
+          actions={[{ label: 'OK' }]}
+          isOpen
+          onOpenChange={jest.fn()}
+          portalHostName="call-modal"
+          title="Microphone access"
+        />,
+      );
+    });
+
+    const portal = renderer!.root.findByProps({ mockComponent: 'hero-dialog-portal' });
+    const host = renderer!.root.findByProps({ testID: 'hero-portal-host' });
+    expect(portal.props.hostName).toBe(host.props.name);
   });
 
   test('invokes an action before closing and maps its role to the Button variant', () => {

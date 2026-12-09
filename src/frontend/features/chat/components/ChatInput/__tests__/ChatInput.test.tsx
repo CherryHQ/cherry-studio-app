@@ -29,9 +29,17 @@ jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressExclusion: ({ children }: { children?: ReactNode }) => children,
   BottomSheet: ({ children }: { children?: ReactNode }) => children,
   Button: (props: object) => jest.requireActual('react').createElement('Button', props),
+  Composer: {
+    Action: (props: object) => jest.requireActual('react').createElement('ComposerAction', props),
+  },
   Dialog: (props: object) => jest.requireActual('react').createElement('Dialog', props),
   Surface: ({ children, ...props }: { children?: ReactNode }) =>
     jest.requireActual('react').createElement('Surface', props, children),
+}));
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { light: jest.fn() } }));
+jest.mock('../../../voice/VoiceCallModal', () => ({
+  VoiceCallModal: (props: object) =>
+    jest.requireActual('react').createElement('VoiceCallModal', props),
 }));
 jest.mock('../hooks/useChatEditDraft', () => ({
   useChatEditDraft: () => ({
@@ -142,6 +150,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
     agent: {
       id: id ?? 'a',
       mode: mockAgentMode,
+      instructions: 'Answer briefly.',
       defaultWorkspaceFolderId: mockDefaultWorkspaceFolderId,
       ...(mockAgentModel !== undefined ? { model: mockAgentModel } : {}),
     },
@@ -230,10 +239,20 @@ jest.mock('../ChatInputSurface', () => ({
   ChatInputAccessories: ({ children }: { children: ReactNode }) => children,
   ChatInputComposer: (props: object) =>
     jest.requireActual('react').createElement('TextComposer', props),
-  ChatInputSurface: (props: { secondaryAction?: ReactNode; trailingAction?: ReactNode }) =>
+  ChatInputSurface: (props: {
+    secondaryAction?: ReactNode;
+    trailingAction?: ReactNode;
+    voiceCallAction?: ReactNode;
+  }) =>
     jest
       .requireActual('react')
-      .createElement('TextSurface', props, props.secondaryAction, props.trailingAction),
+      .createElement(
+        'TextSurface',
+        props,
+        props.secondaryAction,
+        props.trailingAction,
+        props.voiceCallAction,
+      ),
 }));
 jest.mock('../components/AudioAttachmentNotice', () => ({ AudioAttachmentNotice: () => null }));
 jest.mock('../components/ChatInputEffortOverlay', () => ({
@@ -302,6 +321,30 @@ const mount = async () => {
   });
 };
 
+test.each(['s', undefined])(
+  'opens a voice call for session %s or a new Agent draft',
+  async (sessionId) => {
+    mockAgentModel = 'p::m';
+    await act(async () => {
+      renderer = create(
+        <ChatInput agentId="a" sessionId={sessionId} controls={mockControls as never} />,
+      );
+    });
+
+    act(() => renderer.root.findByProps({ testID: 'chat-composer-voice-call' }).props.onPress());
+    const modal = renderer.root.findByType('VoiceCallModal' as never);
+    expect(modal.props).toMatchObject({
+      open: true,
+      instructions: 'Answer briefly.',
+      agentTarget: {
+        sessionId: sessionId ?? expect.stringMatching(/^[\da-f]{8}-[\da-f]{4}-7[\da-f]{3}-/i),
+        agentId: sessionId ? undefined : 'a',
+        modelId: 'p::m',
+      },
+    });
+  },
+);
+
 test.each([
   { image: false, mode: 'standard', sessionId: undefined, inherits: true },
   { image: true, mode: 'standard', sessionId: undefined, inherits: true },
@@ -355,6 +398,7 @@ test('keeps the local draft and Stop accessible during approval while blocking s
   const composer = renderer.root.findByType('TextComposer' as never);
   expect(composer.props.canSend).toBe(false);
   expect(composer.props.streaming).toBe(true);
+  expect(renderer.root.findAllByProps({ testID: 'chat-composer-voice-call' })).toHaveLength(0);
   for (let ancestor = composer.parent; ancestor; ancestor = ancestor.parent) {
     expect(ancestor.props.pointerEvents).not.toBe('none');
     expect(ancestor.props.accessibilityElementsHidden).not.toBe(true);

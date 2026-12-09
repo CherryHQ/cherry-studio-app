@@ -1,9 +1,11 @@
+import { createElement } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputSurface } from '../ChatInputSurface';
 import { deriveContextUsage } from '../utils/contextUsage';
 
 let mockEditing = false;
+let mockDictationState = 'idle';
 let mockDraft = '';
 let mockAttachments: { status: 'importing' }[] = [];
 const mockStop = jest.fn();
@@ -55,7 +57,9 @@ jest.mock('../components/ContextUsageRing', () => {
 });
 jest.mock('../../../voice/DictationCancelAction', () => ({ DictationCancelAction: () => null }));
 jest.mock('../../../voice/DictationStatus', () => ({ DictationStatus: () => null }));
-jest.mock('../../../voice/useDictation', () => ({ useDictation: () => ({ state: 'idle' }) }));
+jest.mock('../../../voice/useDictation', () => ({
+  useDictation: () => ({ state: mockDictationState }),
+}));
 jest.mock('../../../voice/useDictationAvailability', () => ({
   useDictationAvailability: () => true,
 }));
@@ -84,6 +88,7 @@ describe('ChatInputSurface', () => {
       .some((node) => node.findAllByType('Ring' as never).length === 1);
   beforeEach(() => {
     mockEditing = false;
+    mockDictationState = 'idle';
     mockDraft = '';
     mockAttachments = [];
   });
@@ -130,6 +135,24 @@ describe('ChatInputSurface', () => {
     act(() => renderer.update(render()));
     expect(frame().active).toBe(false);
     expect(frame().activeSignal.get()).toBe(false);
+  });
+  test('reserves a resting voice-call slot and gives it back while dictation is active', () => {
+    const voiceCallAction = createElement('VoiceCallAction' as never);
+    const renderWithCall = () => (
+      <ChatInputSurface dictation streaming={false} voiceCallAction={voiceCallAction} />
+    );
+    const frame = () => renderer.root.findByType('Editor' as never);
+    act(() => {
+      renderer = create(renderWithCall());
+    });
+    expect(frame().props.restingTrailingActionCount).toBe(2);
+    expect(renderer.root.findByType('VoiceCallAction' as never)).toBeTruthy();
+
+    mockDictationState = 'starting';
+    act(() => renderer.update(renderWithCall()));
+    expect(frame().props.restingTrailingActionCount).toBe(1);
+    expect(renderer.root.findAllByType('VoiceCallAction' as never)).toHaveLength(0);
+    expect(renderer.root.findAllByType('Dictation' as never)).toHaveLength(1);
   });
   test('keeps the Stop button outside secondary actions and reserves two resting trailing slots when streaming with draft text and keyboard dismissed', () => {
     mockEditing = false;

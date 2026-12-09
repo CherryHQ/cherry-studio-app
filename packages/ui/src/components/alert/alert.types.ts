@@ -21,6 +21,7 @@ export type AlertProps = {
   input?: AlertInput;
   isOpen: boolean;
   onOpenChange: (isOpen: boolean) => void;
+  portalHostName?: string;
   testID?: string;
   title: string;
 };

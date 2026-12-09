@@ -44,6 +44,7 @@ type ChatInputSurfaceProps = {
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
   trailingAction?: ReactNode;
+  voiceCallAction?: ReactNode;
   streaming: boolean;
   onStop?: () => void;
   fieldStyle?: StyleProp<TextStyle>;
@@ -96,6 +97,7 @@ function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation
       }
       placeholder={status ? '' : props.placeholder}
       status={status ? <DictationStatus state={status} /> : undefined}
+      voiceCallAction={state === 'idle' ? props.voiceCallAction : undefined}
       renderPrimary={renderPrimary}
     />
   );
@@ -111,6 +113,7 @@ function ChatInputLayout({
   leadingAction,
   secondaryAction,
   trailingAction,
+  voiceCallAction,
   streaming,
   onStop,
   fieldStyle,
@@ -147,7 +150,7 @@ function ChatInputLayout({
   ) : null;
   return (
     <ComposerEditor
-      restingTrailingActionCount={showFollowUpStop ? 2 : 1}
+      restingTrailingActionCount={1 + Number(showFollowUpStop) + Number(Boolean(voiceCallAction))}
       attachmentMode={attachmentMode}
       fieldStyle={fieldStyle}
       onLinkPress={onLinkPress}
@@ -175,6 +178,7 @@ function ChatInputLayout({
             <PauseIcon className="size-6 text-foreground" />
           </Composer.Action>
         ) : null}
+        {voiceCallAction}
         {renderPrimary ? renderPrimary(send) : send}
       </View>
     </ComposerEditor>

@@ -1,11 +1,20 @@
+import AudioLinesIcon from '@cherrystudio/app-icons/icons/audio-lines';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Composer,
+  Dialog,
+  Surface,
+} from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
+import { v7 as uuidv7 } from 'uuid';
 
 import type { ConversationImageResult } from '@/frontend/appShell/conversation';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
@@ -45,6 +54,7 @@ import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
+import type { VoiceCallAgentTarget } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -60,6 +70,7 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
+import { VoiceCallModal } from '../../voice/VoiceCallModal';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {
@@ -430,6 +441,7 @@ export const ChatInput = memo(function ChatInput({
             canSendEdit={canSendEdit}
             edit={edit}
             agentId={agentId}
+            voiceInstructions={agent?.instructions}
             skillAction={skillAction}
             controls={textControls}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
@@ -457,6 +469,7 @@ const TextChatInput = memo(function TextChatInput({
   draftModelId,
   mode,
   agentId,
+  voiceInstructions,
   contextUsage,
   sshDraftId,
   canSendEdit,
@@ -484,6 +497,7 @@ const TextChatInput = memo(function TextChatInput({
   canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
   edit: ChatEditDraft;
+  voiceInstructions?: string;
   skillAction?: SkillAction;
   providerSetupReturnTo: string;
   reasoningEfforts: ReturnType<typeof useChatInputReasoningEfforts>;
@@ -506,12 +520,24 @@ const TextChatInput = memo(function TextChatInput({
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
+  const [voiceCallTarget, setVoiceCallTarget] = useState<VoiceCallAgentTarget | null>(null);
   const { cancel, canSend, compactContext, editMessage, isApprovalPending, isBusy, sendMessage } =
     controls;
   const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
   const isParallel = replyModels !== null;
+  const canStartVoiceCall =
+    !editing && !isApprovalPending && !isParallel && Boolean(sessionId || agentId);
+  const openVoiceCall = () => {
+    Keyboard.dismiss();
+    haptics.light();
+    setVoiceCallTarget({
+      sessionId: sessionId ?? uuidv7(),
+      agentId: sessionId ? undefined : agentId,
+      modelId: selectedModelId ?? undefined,
+    });
+  };
   const compatibleUsage = useMemo(
     () =>
       !isParallel &&
@@ -807,11 +833,31 @@ const TextChatInput = memo(function TextChatInput({
                 />
               }
               trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
+              voiceCallAction={
+                canStartVoiceCall ? (
+                  <Composer.Action
+                    accessibilityLabel={t('voice.call.start')}
+                    className="bg-transparent"
+                    onPress={openVoiceCall}
+                    testID="chat-composer-voice-call"
+                  >
+                    <AudioLinesIcon className="size-5 text-foreground" />
+                  </Composer.Action>
+                ) : null
+              }
               dictation
             />
           </ChatInputComposer>
         </ChatInputEffortOverlay>
       </View>
+      {voiceCallTarget ? (
+        <VoiceCallModal
+          agentTarget={voiceCallTarget}
+          instructions={voiceInstructions}
+          onClose={() => setVoiceCallTarget(null)}
+          open
+        />
+      ) : null}
       {restoreSshTarget ? (
         <Dialog
           open

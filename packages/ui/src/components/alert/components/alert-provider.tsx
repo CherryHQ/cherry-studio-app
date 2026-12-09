@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Keyboard } from 'react-native';
 
 import type {
@@ -22,7 +22,8 @@ type QueuedAlert = {
   title: string;
 };
 
-export function AlertProvider({ children, labels }: AlertProviderProps) {
+export function AlertProvider({ children, labels, withinModal }: AlertProviderProps) {
+  const portalHostName = useId();
   const nextAlertIdRef = useRef(0);
   const [queue, setQueue] = useState<QueuedAlert[]>([]);
   const activeAlert = queue[0];
@@ -136,6 +137,7 @@ export function AlertProvider({ children, labels }: AlertProviderProps) {
         input={input}
         isOpen={Boolean(activeAlert)}
         onOpenChange={handleOpenChange}
+        portalHostName={withinModal ? portalHostName : undefined}
         testID="alert"
         title={activeAlert?.title ?? ''}
       />

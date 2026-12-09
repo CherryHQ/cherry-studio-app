@@ -33,4 +33,6 @@ export type AlertController = {
 
 export type AlertProviderProps = PropsWithChildren<{
   labels: { cancel: string; ok: string };
+  /** Present from the current React Native Modal instead of the app's root window. */
+  withinModal?: boolean;
 }>;

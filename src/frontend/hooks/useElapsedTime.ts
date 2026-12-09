@@ -13,3 +13,22 @@ export function useElapsedTime(isActive: boolean, intervalMs = 1000): number {
 
   return Math.max(0, now - startedAt);
 }
+
+/** Counts time spent active, pausing between intervals and resetting on demand. */
+export function useActiveElapsedTime(isActive: boolean) {
+  const [elapsedMs, setElapsedMs] = useState(0);
+
+  useEffect(() => {
+    if (!isActive) return;
+    let lastTick = Date.now();
+    const timer = setInterval(() => {
+      const now = Date.now();
+      const elapsed = now - lastTick;
+      lastTick = now;
+      setElapsedMs((current) => current + elapsed);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [isActive]);
+
+  return { elapsedMs, reset: () => setElapsedMs(0) };
+}
