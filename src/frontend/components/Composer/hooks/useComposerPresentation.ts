@@ -1,5 +1,14 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
-import { type RefObject, useCallback, useMemo, useRef, useState } from 'react';
+import {
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
+import { AppState, Platform } from 'react-native';
 import {
   KeyboardController,
   useKeyboardHandler,
@@ -16,6 +25,13 @@ export function useComposerPresentation(
 ) {
   const [isEditing, setIsEditing] = useState(false);
   const activeInputRef = useRef<Pick<ComposerInputHandle, 'blur'> | null>(null);
+  const dismissedForKeyboardRef = useRef(false);
+  const isEditingRef = useRef(isEditing);
+  useLayoutEffect(() => {
+    isEditingRef.current = isEditing;
+  }, [isEditing]);
+  const wasBackgroundedRef = useRef(AppState?.currentState === 'background');
+  const shouldDismissOnResumeRef = useRef(false);
   const { input: focusedField } = useReanimatedFocusedInput();
   const inputTag = useSharedValue<number | null>(null);
   const isInputFocused = useSharedValue(false);
@@ -65,14 +81,68 @@ export function useComposerPresentation(
     [focusedField, inputReplaced, inputTag, keyboard],
   );
 
+  const handleKeyboardVisibilityChange = useCallback(
+    (visible: boolean) => {
+      if (!visible) dismissedForKeyboardRef.current = false;
+      if (!retainEditing) setIsEditing(visible);
+    },
+    [retainEditing],
+  );
+
   // React enables the controls on the same target change. Animation never waits for its commit.
   useAnimatedReaction(
     () => keyboardVisible.get(),
     (visible, previous) => {
-      if (!retainEditing && visible !== (previous ?? false)) scheduleOnRN(setIsEditing, visible);
+      if (visible !== (previous ?? false)) scheduleOnRN(handleKeyboardVisibilityChange, visible);
     },
-    [keyboardVisible, retainEditing],
+    [handleKeyboardVisibilityChange, keyboardVisible],
   );
+
+  const isComposerKeyboardVisible = useCallback(
+    () =>
+      !inputReplaced.get() && keyboard.get().target === inputTag.get() && keyboard.get().visible,
+    [inputReplaced, inputTag, keyboard],
+  );
+
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+
+    const dismissForBackground = (force: boolean) => {
+      const activeInput = activeInputRef.current;
+      const isComposerActive =
+        activeInput !== null ||
+        isInputFocused.get() ||
+        isComposerKeyboardVisible() ||
+        (retainEditing && isEditingRef.current);
+      if (!isComposerActive && !force) return false;
+      activeInputRef.current = null;
+      isInputFocused.set(false);
+      dismissedForKeyboardRef.current = false;
+      if (retainEditing) setIsEditing(false);
+      keyboard.set(hiddenKeyboard);
+      (activeInput ?? inputRef.current)?.blur();
+      void KeyboardController.dismiss();
+      return true;
+    };
+
+    const subscription = AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState === 'background') {
+        wasBackgroundedRef.current = true;
+        if (dismissForBackground(false)) {
+          shouldDismissOnResumeRef.current = true;
+        }
+        return;
+      }
+      if (nextState === 'active' && wasBackgroundedRef.current) {
+        wasBackgroundedRef.current = false;
+        const pendingResumeDismiss = shouldDismissOnResumeRef.current;
+        shouldDismissOnResumeRef.current = false;
+        dismissForBackground(pendingResumeDismiss);
+      }
+    });
+
+    return () => subscription?.remove();
+  }, [inputRef, isComposerKeyboardVisible, isInputFocused, keyboard, retainEditing]);
 
   const registerInputTag = useCallback((tag: number | null) => inputTag.set(tag), [inputTag]);
 
@@ -81,6 +151,7 @@ export function useComposerPresentation(
       activeInputRef.current = input;
       isInputFocused.set(Boolean(input));
       if (input) {
+        dismissedForKeyboardRef.current = false;
         inputReplaced.set(false);
         if (retainEditing) setIsEditing(true);
       }
@@ -89,12 +160,20 @@ export function useComposerPresentation(
   );
 
   const dismissInput = useCallback(() => {
-    const input = activeInputRef.current;
+    const activeInput = activeInputRef.current;
     activeInputRef.current = null;
     isInputFocused.set(false);
     if (retainEditing) setIsEditing(false);
-    input?.blur();
-  }, [isInputFocused, retainEditing]);
+    if (activeInput) {
+      dismissedForKeyboardRef.current = true;
+      activeInput.blur();
+      return;
+    }
+    if (isComposerKeyboardVisible() && !dismissedForKeyboardRef.current) {
+      dismissedForKeyboardRef.current = true;
+      inputRef.current?.blur();
+    }
+  }, [inputRef, isComposerKeyboardVisible, isInputFocused, retainEditing]);
 
   const runInputReplacement = useCallback(
     async <TValue>(present: () => Promise<TValue> | TValue): Promise<TValue> => {

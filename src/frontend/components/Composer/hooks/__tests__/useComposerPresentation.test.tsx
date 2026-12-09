@@ -1,5 +1,6 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
 import { useLayoutEffect } from 'react';
+import { AppState, type AppStateStatus } from 'react-native';
 import { KeyboardController, useKeyboardHandler } from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -15,6 +16,13 @@ const blur = jest.fn();
 const inputRef = { current: { blur } as unknown as ComposerInputHandle };
 let presentation: ReturnType<typeof useComposerPresentation>;
 let renderer: ReactTestRenderer;
+let appStateListeners: Set<(state: AppStateStatus) => void>;
+const initialAppState = AppState.currentState;
+
+function emitAppState(state: AppStateStatus) {
+  AppState.currentState = state;
+  appStateListeners.forEach((listener) => listener(state));
+}
 
 function Harness({ retainEditing }: { retainEditing?: boolean }) {
   const current = useComposerPresentation(inputRef, retainEditing);
@@ -37,12 +45,27 @@ function expectLayout(editing: boolean, tracking: boolean) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  appStateListeners = new Set();
+  AppState.currentState = 'active';
+  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+    const typed = listener as (state: AppStateStatus) => void;
+    appStateListeners.add(typed);
+    return {
+      remove: () => {
+        appStateListeners.delete(typed);
+      },
+    };
+  });
   act(() => {
     renderer = create(<Harness />);
   });
   act(() => presentation.actions.registerInputTag(field));
 });
-afterEach(() => act(() => renderer.unmount()));
+afterEach(() => {
+  act(() => renderer.unmount());
+  AppState.currentState = initialAppState;
+  jest.restoreAllMocks();
+});
 
 test('focus alone stays compact, even when another field owns a visible keyboard', () => {
   keyboard('onStart', search, 336);
@@ -162,4 +185,74 @@ test('the painting workspace retains editing until it is explicitly dismissed', 
   expect(presentation.state.keyboardVisible.get()).toBe(false);
   act(() => presentation.actions.dismissInput());
   expectLayout(false, false);
+});
+
+test('falls back to blurring inputRef once when keyboardVisible is true without a focus record', () => {
+  keyboard('onStart', field, 300);
+  expectLayout(true, true);
+  act(() => {
+    presentation.actions.dismissInput();
+    presentation.actions.dismissInput();
+  });
+  expect(blur).toHaveBeenCalledTimes(1);
+});
+
+test('dismisses active composer keyboard on background and re-enforces dismissal on return to foreground', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+
+  act(() => emitAppState('background'));
+  expect(blur).toHaveBeenCalledTimes(1);
+  expect(KeyboardController.dismiss).toHaveBeenCalledTimes(1);
+  expectLayout(false, false);
+
+  act(() => emitAppState('active'));
+  expect(blur).toHaveBeenCalledTimes(2);
+  expect(KeyboardController.dismiss).toHaveBeenCalledTimes(2);
+  expectLayout(false, false);
+
+  // Focusing again after returning from background works normally.
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+});
+
+test('dismisses retained editing composer on background and return', () => {
+  act(() => renderer.update(<Harness retainEditing />));
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 300);
+  keyboard('onStart', field, 0);
+  keyboard('onEnd', field, 0);
+  expect(presentation.state.isEditing).toBe(true);
+
+  act(() => emitAppState('background'));
+  expect(blur).toHaveBeenCalledTimes(1);
+  expect(KeyboardController.dismiss).toHaveBeenCalledTimes(1);
+  expectLayout(false, false);
+
+  act(() => emitAppState('active'));
+  expect(blur).toHaveBeenCalledTimes(2);
+  expect(KeyboardController.dismiss).toHaveBeenCalledTimes(2);
+  expectLayout(false, false);
+});
+
+test('ignores transient inactive transitions and inactive composers on background', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  act(() => emitAppState('inactive'));
+  act(() => emitAppState('active'));
+  expect(blur).not.toHaveBeenCalled();
+  expect(KeyboardController.dismiss).not.toHaveBeenCalled();
+  expectLayout(true, true);
+
+  // Dismiss composer first, then let another field (search) own the keyboard.
+  act(() => presentation.actions.dismissInput());
+  keyboard('onStart', search, 320);
+  blur.mockClear();
+
+  act(() => emitAppState('background'));
+  act(() => emitAppState('active'));
+  expect(blur).not.toHaveBeenCalled();
+  expect(KeyboardController.dismiss).not.toHaveBeenCalled();
 });

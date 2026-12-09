@@ -259,7 +259,7 @@ describe('NavigationShellProvider', () => {
     expect(latest.isDockVisible).toBe(true);
     expect(latest.isVerticalRailVisible).toBe(false);
     expect(latest.restingDockHeight).toBe(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT);
-    expect(latest.dockClearance).toBe(68);
+    expect(latest.dockClearance).toBe(72);
 
     mockInsets = { bottom: 0, left: 0, right: 0, top: 20 };
     act(() => {
@@ -271,7 +271,7 @@ describe('NavigationShellProvider', () => {
     });
     expect(latest.shellMode).toBe('compact-dock');
     expect(latest.isVerticalRailVisible).toBe(false);
-    expect(latest.dockClearance).toBe(68);
+    expect(latest.dockClearance).toBe(72);
 
     mockWindowClass = 'wide';
     mockDimensions = { height: 834, width: 1194 };
@@ -343,7 +343,7 @@ describe('NavigationShellProvider', () => {
       });
       expect(latest.isDockVisible).toBe(false);
       expect(latest.dockClearance).toBe(0);
-      expect(latest.restingDockClearance).toBe(68);
+      expect(latest.restingDockClearance).toBe(72);
     } finally {
       addListenerSpy.mockRestore();
     }
@@ -398,8 +398,8 @@ describe('NavigationShellProvider', () => {
       renderer = create(dragShell());
     });
 
-    expect(latest.dockClearance).toBe(66);
-    expect(latest.restingDockClearance).toBe(66);
+    expect(latest.dockClearance).toBe(70);
+    expect(latest.restingDockClearance).toBe(70);
 
     act(() => {
       latest.registerDockRect({ height: 46, width: 400, x: 0, y: 760 });
@@ -412,7 +412,7 @@ describe('NavigationShellProvider', () => {
       renderer.update(dragShell());
     });
     expect(latest.dockClearance).toBe(0);
-    expect(latest.restingDockClearance).toBe(66);
+    expect(latest.restingDockClearance).toBe(70);
     expect(latestInteraction.dragState).toBeNull();
   });
 

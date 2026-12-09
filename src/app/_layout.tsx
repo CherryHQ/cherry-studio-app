@@ -34,7 +34,7 @@ import { ConversationProvider } from '@/frontend/appShell/conversation';
 import { FeedbackCaptureProvider, FeedbackHintProvider } from '@/frontend/appShell/feedback';
 import { headerScreenOptions, RouteHeaderProvider } from '@/frontend/appShell/header';
 import { getRootHeaderStyle, NavigationThemeProvider } from '@/frontend/appShell/navigation';
-import { AppStatusBar } from '@/frontend/appShell/navigationShell';
+import { AppStatusBar, BackgroundKeyboardDismissBridge } from '@/frontend/appShell/navigationShell';
 import { configureReporting, wrapReportingRoot } from '@/frontend/appShell/observability';
 import { PrivacyConsentGate } from '@/frontend/appShell/privacy';
 import { AppErrorBoundary } from '@/frontend/appShell/recovery';
@@ -83,6 +83,7 @@ function RootLayout() {
                           <AppErrorBoundary>
                             <NavigationThemeProvider>
                               <AppStatusBar />
+                              <BackgroundKeyboardDismissBridge />
                               <OrganizationLockAppearance>
                                 <AppAlertProvider>
                                   <BottomSheetProvider>
