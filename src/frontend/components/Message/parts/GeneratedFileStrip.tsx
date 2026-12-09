@@ -1,4 +1,5 @@
 import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
+import { memo } from 'react';
 
 import {
   FileEntryAttachment,
@@ -17,19 +18,18 @@ type MessageFilePart = Extract<CherryMessagePart, { type: 'file' }>;
  * Assistant deliverables: images themselves, and file rows for other kinds. Each file is its own
  * block in the message column, so a hidden artifact leaves no gap behind.
  */
-export function GeneratedFileStrip({
+export const GeneratedFileStrip = memo(function GeneratedFileStrip({
   initialImageAspectRatio,
-  parts,
-  partKeys,
+  ...files
 }: {
   initialImageAspectRatio?: number;
-  parts: readonly MessageFilePart[];
-  partKeys?: readonly string[];
-}) {
+} & (
+  | { part: MessageFilePart; partKey: string }
+  | { parts: readonly MessageFilePart[]; partKeys?: readonly string[] }
+)) {
   const renderFile = useMessageFileRenderer();
-  return parts.map((part, index) => {
+  const render = (part: MessageFilePart, key: string) => {
     if (renderFile) {
-      const key = partKeys?.[index] ?? part.url;
       const content = renderFile(key, part);
       return content ? (
         <BackgroundPressExclusion className="w-full" key={key}>
@@ -45,8 +45,12 @@ export function GeneratedFileStrip({
         key={part.url}
       />
     ) : null;
-  });
-}
+  };
+
+  return 'part' in files
+    ? render(files.part, files.partKey)
+    : files.parts.map((part, index) => render(part, files.partKeys?.[index] ?? part.url));
+});
 
 function GeneratedFile({
   entryId,

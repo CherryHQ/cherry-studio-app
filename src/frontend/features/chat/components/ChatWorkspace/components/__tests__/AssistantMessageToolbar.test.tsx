@@ -2,6 +2,7 @@ import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -19,6 +20,7 @@ import {
   AssistantMessageActionsProvider,
   ChatMessageActionsProvider,
 } from '../../context/AssistantMessageActionsProvider';
+import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
 import { ActionIconMorph } from '../ActionIconMorph';
@@ -687,6 +689,62 @@ describe('AssistantMessageToolbar', () => {
     allowedModelIds?: UniqueModelId[],
   ) {
     act(() => {
+      const messages: ConversationMessage[] = [
+        {
+          key: message.id,
+          state: 'success',
+          completeness: 'complete',
+          display: message,
+          actions: {
+            editAnswer: {
+              availability: { state: 'enabled' },
+            },
+            ...(retryable
+              ? {
+                  answerWith: {
+                    availability: { state: 'enabled' as const },
+                    execute: async (input: { modelId: string }) => {
+                      mockAnswerWith(input);
+                      return { state: 'applied' as const, value: undefined };
+                    },
+                  },
+                  retry: {
+                    modelId: message.model?.id,
+                    availability: { state: 'enabled' as const },
+                    execute: async () => {
+                      await mockRetryMessage({
+                        sessionId: 'session-1',
+                        messageId: message.id,
+                      });
+                      return { state: 'applied' as const, value: undefined };
+                    },
+                  },
+                }
+              : {}),
+            fork: {
+              availability: { state: 'enabled' },
+              execute: async ({ title }) => {
+                await mockForkSession({
+                  fromMessageId: message.id,
+                  sessionId: 'session-1',
+                  title,
+                });
+                return {
+                  state: 'applied',
+                  value: { source: { kind: 'local' }, sessionId: 'fork' },
+                };
+              },
+            },
+            remove: {
+              availability: { state: 'enabled' },
+              execute: async () => {
+                await mockDeleteTurn({ sessionId: 'session-1', turnId: message.turnId });
+                return { state: 'applied', value: undefined };
+              },
+            },
+          },
+        },
+      ];
       const toolbar = (
         <AssistantMessageActionsProvider
           isAssistantToolbarEnabled
@@ -700,64 +758,11 @@ describe('AssistantMessageToolbar', () => {
             interactions: [],
             executions: mockIsSessionBusy ? [{ id: 'turn', state: 'running' }] : [],
           }}
-          messages={[
-            {
-              key: message.id,
-              state: 'success',
-              completeness: 'complete',
-              display: message,
-              actions: {
-                editAnswer: {
-                  availability: { state: 'enabled' },
-                },
-                ...(retryable
-                  ? {
-                      answerWith: {
-                        availability: { state: 'enabled' as const },
-                        execute: async (input: { modelId: string }) => {
-                          mockAnswerWith(input);
-                          return { state: 'applied' as const, value: undefined };
-                        },
-                      },
-                      retry: {
-                        modelId: message.model?.id,
-                        availability: { state: 'enabled' as const },
-                        execute: async () => {
-                          await mockRetryMessage({
-                            sessionId: 'session-1',
-                            messageId: message.id,
-                          });
-                          return { state: 'applied' as const, value: undefined };
-                        },
-                      },
-                    }
-                  : {}),
-                fork: {
-                  availability: { state: 'enabled' },
-                  execute: async ({ title }) => {
-                    await mockForkSession({
-                      fromMessageId: message.id,
-                      sessionId: 'session-1',
-                      title,
-                    });
-                    return {
-                      state: 'applied',
-                      value: { source: { kind: 'local' }, sessionId: 'fork' },
-                    };
-                  },
-                },
-                remove: {
-                  availability: { state: 'enabled' },
-                  execute: async () => {
-                    await mockDeleteTurn({ sessionId: 'session-1', turnId: message.turnId });
-                    return { state: 'applied', value: undefined };
-                  },
-                },
-              },
-            },
-          ]}
+          messages={messages}
         >
-          <AssistantMessageToolbar message={message} />
+          <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+            <AssistantMessageToolbar message={message} />
+          </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );
       const policy = agentPolicy({ isManaged: Boolean(allowedModelIds), allowedModelIds });

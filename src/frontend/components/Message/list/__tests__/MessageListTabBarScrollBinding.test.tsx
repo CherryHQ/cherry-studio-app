@@ -58,10 +58,13 @@ jest.mock('@/shared/core/logger/LoggerService', () => ({
   },
 }));
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual<typeof import('react')>('react');
   return {
-    runOnJS: (fn: unknown) => fn,
     useAnimatedReaction: jest.fn(),
     useDerivedValue: <T,>(factory: () => T) => {
       const factoryRef = React.useRef(factory);

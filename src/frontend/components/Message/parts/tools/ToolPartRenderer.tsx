@@ -1,7 +1,6 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
 import { View } from 'react-native';
 
-import type { CherryMessagePart } from '@/shared/data/types/message';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import { PendingImagePart } from '../PendingImagePart';
@@ -33,17 +32,7 @@ import { UserQuestionPart } from './UserQuestionPart';
 import { WebSearchToolPart } from './WebSearchToolPart';
 import { isWriteFileToolPart, WriteFileToolPart } from './WriteFileToolPart';
 
-type ToolPartRendererProps = ToolPartDetailProps & {
-  messageParts?: readonly CherryMessagePart[];
-};
-
-export function ToolPartRenderer({
-  messageId,
-  messageParts,
-  part,
-  partId,
-  sessionId,
-}: ToolPartRendererProps) {
+export function ToolPartRenderer({ messageId, part, partId, sessionId }: ToolPartDetailProps) {
   const renderTool = useToolRenderer();
   if (renderTool) return renderTool(part);
   const detailProps = { part, sessionId, messageId, partId };
@@ -59,7 +48,7 @@ export function ToolPartRenderer({
   }
 
   if (isWebSearchToolPart(part)) {
-    return <WebSearchToolPart messageParts={messageParts} part={part} />;
+    return <WebSearchToolPart part={part} />;
   }
 
   if (isMetaToolPart(part)) {

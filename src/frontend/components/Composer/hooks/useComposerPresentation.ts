@@ -114,14 +114,15 @@ export function useComposerPresentation(
     [inputRef, inputReplaced, isInputFocused],
   );
 
-  const state = useMemo(
-    () => ({ isEditing, isInputFocused, keyboardTracking, keyboardVisible }),
-    [isEditing, isInputFocused, keyboardTracking, keyboardVisible],
+  const state = useMemo(() => ({ isEditing }), [isEditing]);
+  const signals = useMemo(
+    () => ({ isInputFocused, keyboardTracking, keyboardVisible }),
+    [isInputFocused, keyboardTracking, keyboardVisible],
   );
   const actions = useMemo(
     () => ({ dismissInput, registerInputTag, runInputReplacement, setFocusedInput }),
     [dismissInput, registerInputTag, runInputReplacement, setFocusedInput],
   );
 
-  return { actions, state };
+  return { actions, signals, state };
 }

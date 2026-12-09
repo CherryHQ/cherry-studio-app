@@ -60,9 +60,10 @@ const mockSend = jest.fn();
 const mockNoop = jest.fn();
 const mockControls = {
   cancel: mockNoop,
-  canSend: true,
+  canSend: true as boolean | undefined,
   compactContext: mockNoop,
   editMessage: mockEditMessage,
+  isApprovalPending: false,
   isBusy: false,
   sendMessage: mockSend,
 };
@@ -239,6 +240,7 @@ beforeEach(() => {
   mockUseModelPickerDataCalls.length = 0;
   mockUseSelectedModelItemCalls.length = 0;
   mockControls.canSend = true;
+  mockControls.isApprovalPending = false;
   mockControls.isBusy = false;
   mockEditMessage.mockResolvedValue(undefined);
   mockFields = fields;
@@ -250,6 +252,27 @@ const mount = async () => {
     renderer = create(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />);
   });
 };
+
+test('keeps the local draft and Stop accessible during approval while blocking submission', async () => {
+  mockControls.isApprovalPending = true;
+  mockControls.isBusy = true;
+  mockDraft = 'A follow-up draft';
+  await mount();
+
+  const composer = renderer.root.findByType('TextComposer' as never);
+  expect(composer.props.canSend).toBe(false);
+  expect(composer.props.streaming).toBe(true);
+  for (let ancestor = composer.parent; ancestor; ancestor = ancestor.parent) {
+    expect(ancestor.props.pointerEvents).not.toBe('none');
+    expect(ancestor.props.accessibilityElementsHidden).not.toBe(true);
+  }
+  expect(renderer.root.findByType('TextSurface' as never).props.leadingAction.props.enabled).toBe(
+    false,
+  );
+  act(() => composer.props.onStop());
+  expect(mockControls.cancel).toHaveBeenCalledTimes(1);
+  expect(mockSend).not.toHaveBeenCalled();
+});
 
 test('text send captures one attempt, sends the primary quote, and clears only after admission', async () => {
   let admit!: () => void;
@@ -464,6 +487,7 @@ test.each(['Original question', '   '])(
   async (draft) => {
     mockEditing = { messageId: 'question', initialText: 'Original question', attachmentCount: 2 };
     mockDraft = draft;
+    mockControls.canSend = undefined;
     await mount();
     const composer = renderer.root.findByType('TextComposer' as never);
     expect(composer.props.canSend).toBe(false);

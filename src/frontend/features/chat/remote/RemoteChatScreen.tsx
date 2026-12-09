@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type RefObject, createContext, use, useState } from 'react';
+import { type ComponentProps, type RefObject, createContext, use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View, type ViewInstance } from 'react-native';
 
@@ -8,7 +8,6 @@ import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundAc
 import {
   type AgentSummary,
   ConversationSourceBoundary,
-  type useConversationAgents,
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
@@ -91,7 +90,7 @@ function UnresolvedRemoteHeader(props: {
 
 const HeaderContext = createContext<{
   agent?: AgentSummary;
-  agents: ReturnType<typeof useConversationAgents>;
+  agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
 } | null>(null);
 function RemoteHeader(props: {
@@ -157,9 +156,36 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   const sessionKey = `session:${target.sessionId}`;
   const identity = navigation?.identity ?? sessionKey;
   const draftKey = remoteDraftKey(source, target.sessionId ? sessionKey : identity);
+  const { items, isError, isLoading, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    agents;
+  const header = useMemo(
+    () => ({
+      agent,
+      agents: {
+        items,
+        isError,
+        isLoading,
+        refetch,
+        hasNextPage,
+        isFetchingNextPage,
+        fetchNextPage,
+      },
+      navigation,
+    }),
+    [
+      agent,
+      items,
+      isError,
+      isLoading,
+      refetch,
+      hasNextPage,
+      isFetchingNextPage,
+      fetchNextPage,
+      navigation,
+    ],
+  );
   return (
-    // oxlint-disable-next-line react/jsx-no-constructed-context-values -- Preserve current header updates; memoization needs consumer-cost evidence.
-    <HeaderContext value={{ agent, agents, navigation }}>
+    <HeaderContext value={header}>
       <RemoteConversationBody
         {...conversation}
         source={source}

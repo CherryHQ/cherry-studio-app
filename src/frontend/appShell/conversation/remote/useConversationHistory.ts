@@ -24,11 +24,11 @@ import type {
   RemoteConversationSession,
 } from './remoteContracts';
 import { isVersionExpiredError, MAX_VERSION_EXPIRED_RETRIES, waitWithAbort } from './revisionRetry';
-import { useConversationSnapshot } from './useConversation';
 
 const RETIRED = new ConversationReadError({ code: 'retired', retry: 'none' });
 const MAX_PAGING_VERSION_RECOVERIES = 2;
 const EMPTY_MESSAGES: readonly ConversationMessage[] = [];
+const subscribeNone = () => () => undefined;
 
 /** The shared window view plus the installed revision the presenter reconciles against. */
 export type RemoteConversationHistoryView = ConversationHistoryView & {
@@ -43,7 +43,15 @@ export function useConversationHistory(
 ): RemoteConversationHistoryView {
   const queryClient = useQueryClient();
   const consumer = useId();
-  const retired = useConversationSnapshot(session).freshness.state === 'retired';
+  const readRetired = useCallback(
+    () => session?.state.getSnapshot().freshness.state === 'retired',
+    [session],
+  );
+  const retired = useSyncExternalStore(
+    session?.state.subscribe ?? subscribeNone,
+    readRetired,
+    readRetired,
+  );
   const [latestKey, setLatestKey] = useState<string>();
   const [retryGeneration, setRetryGeneration] = useState(0);
   const around = navigation && navigation.key !== latestKey ? navigation.messageId : undefined;

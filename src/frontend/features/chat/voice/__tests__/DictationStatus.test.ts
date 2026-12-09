@@ -1,6 +1,6 @@
 import { ambientMotion, easing } from '@cherrystudio/ui/motion';
 import { createElement } from 'react';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, AppState } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DictationStatus, formatElapsed } from '../DictationStatus';
@@ -33,16 +33,19 @@ jest.mock('react-native-reanimated', () => {
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 const dotClassName = 'size-2 rounded-full bg-destructive';
+const initialAppState = AppState.currentState;
 
 beforeEach(() => {
   jest.clearAllMocks();
   mockReducedMotion = false;
+  AppState.currentState = 'active';
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
 });
 
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
+  AppState.currentState = initialAppState;
   jest.restoreAllMocks();
 });
 

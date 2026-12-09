@@ -498,7 +498,7 @@ it('clears aborted sole-waiter in-flight fetch synchronously for immediate retry
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
-it('invalidates cached citation pages when transcriptRevision increments on deletion', async () => {
+it('invalidates cached citation pages when citation history changes, and keeps them warm on append', async () => {
   const sourceMessage = (title: string): AgentMessageView => ({
     ...message('earlier'),
     parts: [
@@ -523,7 +523,7 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
     .mockResolvedValueOnce({ items: [sourceMessage('Initial Source')] })
     .mockResolvedValueOnce({ items: [message('target')], nextCursor: 'cursor-2' })
     .mockResolvedValueOnce({ items: [sourceMessage('Updated Source')] });
-  mockState = { ...mockState, transcriptRevision: 1 };
+  mockState = { ...mockState, transcriptRevision: 1, citationHistoryRevision: 1 };
   act(() => {
     renderer = create(<Probe sessionId="session" />);
   });
@@ -538,6 +538,7 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
   mockState = {
     ...mockState,
     transcriptRevision: 1,
+    citationHistoryRevision: 1,
     liveMessages: [
       {
         ...message('live', 'streaming'),
@@ -555,6 +556,17 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
   expect(mockApi.get).toHaveBeenCalledTimes(2);
 
   mockState = { ...mockState, transcriptRevision: 2 };
+  act(() => {
+    renderer.update(<Probe sessionId="session" />);
+  });
+  expect(result.messageWindow.revision).toBe('1');
+  expect(result.messageWindow.citationRetryRevision).toBe(2);
+  await expect(
+    result.messageWindow.readCitations!('target', ['lookup-1'], new AbortController().signal),
+  ).resolves.toEqual([{ id: 'lookup-1', title: 'Initial Source', url: 'https://example.com' }]);
+  expect(mockApi.get).toHaveBeenCalledTimes(2);
+
+  mockState = { ...mockState, transcriptRevision: 3, citationHistoryRevision: 2 };
   act(() => {
     renderer.update(<Probe sessionId="session" />);
   });

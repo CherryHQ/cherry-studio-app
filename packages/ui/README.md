@@ -1064,6 +1064,11 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 Components name curve and duration pairings after the gesture. This vocabulary covers package
 components; app-local easings remain outside it.
 
+`useLiveReducedMotion()` and `useAmbientMotion(active)` are exported from
+`@cherrystudio/ui/motion-preferences`.
+The ambient gate combines the live system preference with foreground app state. Callers pass their
+own visibility or activity state through `active` and supply a static presentation when it returns false.
+
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color
 tokens. This workspace does so in `src/frontend/styles/global.css`.
 

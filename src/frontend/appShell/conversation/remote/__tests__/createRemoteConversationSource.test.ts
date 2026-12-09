@@ -1445,6 +1445,13 @@ it('guards against double-submitting a queued respond command and exposes failed
   expect(afterFailure.interactions[0].respond?.availability).toEqual({ state: 'enabled' });
   expect(afterFailure.failedInteractionResponses?.['approval-1']).toBeDefined();
 
+  test.publishOperations();
+  const unchanged = handle.state.getSnapshot();
+  expect(unchanged.freshness).toBe(afterFailure.freshness);
+  expect(unchanged.interactions).toBe(afterFailure.interactions);
+  expect(unchanged.failedInteractionResponses).toBe(afterFailure.failedInteractionResponses);
+  expect(unchanged.actions.send).toBe(afterFailure.actions.send);
+
   release();
   handle.dispose();
   test.source.dispose();

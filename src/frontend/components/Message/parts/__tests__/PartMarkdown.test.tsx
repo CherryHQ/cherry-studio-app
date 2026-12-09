@@ -52,6 +52,22 @@ describe('PartMarkdown', () => {
     expect(shown()).toBe('abcde');
   });
 
+  test('commits each visible chunk and resume exactly once', () => {
+    render('a', true, true);
+    mockMarkdownRenders.length = 0;
+    render('ab', true, true);
+    render('abc', true, true);
+    expect(mockMarkdownRenders).toEqual(['ab', 'abc']);
+
+    render('abcd', true, false);
+    expect(shown()).toBe('abc');
+    mockMarkdownRenders.length = 0;
+    render('abcde', true, true);
+    expect(mockMarkdownRenders).toEqual(['abcde']);
+    render('abcdef', true, false);
+    expect(shown()).toBe('abcde');
+  });
+
   test('shows the full text once the part finishes, even off screen', () => {
     render('a', true, false);
     render('ab', true, false);

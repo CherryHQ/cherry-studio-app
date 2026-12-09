@@ -397,7 +397,7 @@ export const ChatInput = memo(function ChatInput({
         {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
-            canSend={editing ? canSendEdit && canSend : canSend}
+            canSend={!controls.isApprovalPending && (!editing || canSendEdit) && canSend}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             menu={
               <ChatInputMenu
@@ -716,11 +716,7 @@ const TextChatInput = memo(function TextChatInput({
 
   return (
     <>
-      <View
-        accessibilityElementsHidden={isApprovalPending}
-        importantForAccessibility={isApprovalPending ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isApprovalPending ? 'none' : 'box-none'}
-      >
+      <View pointerEvents="box-none">
         <ChatInputEffortOverlay
           onChange={selectReasoningEffort}
           reasoningEffort={reasoningEffort}
@@ -729,10 +725,13 @@ const TextChatInput = memo(function TextChatInput({
         >
           <ChatInputComposer
             canSend={
-              selectedModelItem &&
-              (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model))
-                ? canSendEdit && canSend
-                : false
+              !isApprovalPending &&
+              canSendEdit &&
+              Boolean(
+                selectedModelItem &&
+                (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model)),
+              ) &&
+              canSend
             }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             getSendErrorLabel={getSendErrorLabel}

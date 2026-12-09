@@ -15,6 +15,7 @@ import {
   useCallback,
   useId,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -63,13 +64,34 @@ const openMountSettleMs = 34;
 const maxCloseDurationMs = duration.fast;
 const EFFORT_BACKDROP_FADE_INSET = 96;
 
-type ActiveEffortLayout = ChatInputEffortOverlayLayout & {
+type EffortEnvironment = {
   keyboardHeight: number;
   keyboardVisible: boolean;
   selectionKey: string;
   viewportHeight: number;
   viewportWidth: number;
 };
+type ActiveEffortLayout = ChatInputEffortOverlayLayout & EffortEnvironment;
+type CloseFrame = { opacity: number; progress: number; reveal: number };
+
+function matchesEnvironment(layout: EffortEnvironment, current: EffortEnvironment) {
+  return (
+    layout.selectionKey === current.selectionKey &&
+    layout.viewportHeight === current.viewportHeight &&
+    layout.viewportWidth === current.viewportWidth &&
+    layout.keyboardVisible === current.keyboardVisible &&
+    (!layout.keyboardVisible || Math.abs(layout.keyboardHeight - current.keyboardHeight) <= 1)
+  );
+}
+
+function getCloseOpacity(progress: number, frame: CloseFrame | null) {
+  'worklet';
+  if (!frame) return 1;
+  if (progress > frame.progress) {
+    return interpolate(progress, [frame.progress, 1], [frame.opacity, 1], Extrapolation.CLAMP);
+  }
+  return frame.progress === 0 ? 0 : (progress / frame.progress) * frame.opacity;
+}
 
 type ChatInputEffortOverlayProps = {
   children: ReactNode;
@@ -82,6 +104,7 @@ type ChatInputEffortOverlayProps = {
 type PreviewEffort = { selectionKey: string; value: string };
 
 type EffortOverlayHostProps = Pick<ChatInputEffortOverlayProps, 'onChange' | 'reasoningEffort'> & {
+  accessibilityLabel: string;
   gaugeRef: RefObject<ViewInstance | null>;
   hostRef: Ref<{ open: () => void }>;
   options: ComponentProps<typeof EffortSlider>['options'];
@@ -134,6 +157,10 @@ export function ChatInputEffortOverlay({
   const reasoningLabel = t('chat.reasoning.title');
   const accessibilityLabel = `${reasoningLabel}: ${options[valueIndex]?.label ?? ''}`;
   const hasOptions = options.length > 0;
+  if (!hasOptions) {
+    if (isOpen) setIsOpen(false);
+    if (previewEffort) setPreviewEffort(undefined);
+  }
   const trigger = useMemo(
     () =>
       hasOptions
@@ -155,24 +182,28 @@ export function ChatInputEffortOverlay({
         <ChatInputEffortTriggerContext value={trigger}>{children}</ChatInputEffortTriggerContext>
       </View>
 
-      <EffortOverlayHost
-        gaugeRef={gaugeRef}
-        hostRef={hostRef}
-        onChange={onChange}
-        options={options}
-        reasoningEffort={reasoningEffort}
-        reasoningLabel={reasoningLabel}
-        rootRef={rootRef}
-        selectionKey={selectionKey}
-        setIsOpen={setIsOpen}
-        setPreviewEffort={setPreviewEffort}
-        valueIndex={valueIndex}
-      />
+      {hasOptions ? (
+        <EffortOverlayHost
+          accessibilityLabel={accessibilityLabel}
+          gaugeRef={gaugeRef}
+          hostRef={hostRef}
+          onChange={onChange}
+          options={options}
+          reasoningEffort={reasoningEffort}
+          reasoningLabel={reasoningLabel}
+          rootRef={rootRef}
+          selectionKey={selectionKey}
+          setIsOpen={setIsOpen}
+          setPreviewEffort={setPreviewEffort}
+          valueIndex={valueIndex}
+        />
+      ) : null}
     </>
   );
 }
 
 function EffortOverlayHost({
+  accessibilityLabel,
   gaugeRef,
   hostRef,
   onChange,
@@ -193,11 +224,23 @@ function EffortOverlayHost({
   }));
   const reducedMotion = useReducedMotion();
   const progress = useSharedValue(0);
-  const closeStartProgress = useSharedValue<number | null>(null);
+  const closeFrame = useSharedValue<CloseFrame | null>(null);
+  const closeId = useRef(0);
+  const mountedRef = useRef(false);
   const openingRef = useRef(false);
   const closingRef = useRef(false);
   const revealPendingRef = useRef(false);
+  const [isClosing, setIsClosing] = useState(false);
   const [layout, setLayout] = useState<ActiveEffortLayout | null>(null);
+  const environment = {
+    keyboardHeight: keyboard.height,
+    keyboardVisible: keyboard.isVisible,
+    selectionKey,
+    viewportHeight,
+    viewportWidth,
+  };
+  const shouldCloseOnEnvironmentChange =
+    layout !== null && !matchesEnvironment(layout, environment);
   const portalName = useId();
   const scrimColor = useThemeColor('constant-black');
   const currentLabel = options[valueIndex]?.label ?? '';
@@ -208,10 +251,22 @@ function EffortOverlayHost({
     setLabelDirection(valueIndex > labelIndex ? 'up' : 'down');
   }
 
-  const finishClose = useCallback(() => {
-    setLayout(null);
-    setIsOpen(false);
-  }, [setIsOpen]);
+  useLayoutEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const finishClose = useCallback(
+    (id: number) => {
+      if (!mountedRef.current || closeId.current !== id) return;
+      setLayout(null);
+      setIsOpen(false);
+      setIsClosing(false);
+    },
+    [setIsOpen],
+  );
 
   const close = useCallback(() => {
     if (!layout || closingRef.current) {
@@ -219,38 +274,78 @@ function EffortOverlayHost({
     }
 
     closingRef.current = true;
+    const id = ++closeId.current;
     revealPendingRef.current = false;
     setPreviewEffort(undefined);
 
     if (reducedMotion) {
       progress.set(0);
-      finishClose();
+      finishClose(id);
       return;
     }
 
+    setIsClosing(true);
     // Use the on-screen progress so interrupted opens reverse from their current frame.
     scheduleOnUI(() => {
       'worklet';
       const start = progress.get();
-      closeStartProgress.set(start);
+      const previous = closeFrame.get();
+      closeFrame.set({
+        opacity: getCloseOpacity(start, previous),
+        progress: start,
+        reveal: Math.max(start, previous?.reveal ?? 0),
+      });
       progress.set(
         withTiming(
           0,
           { duration: maxCloseDurationMs * start, easing: easing.settle },
           (finished) => {
             if (finished) {
-              scheduleOnRN(finishClose);
+              scheduleOnRN(finishClose, id);
             }
           },
         ),
       );
     });
-  }, [closeStartProgress, finishClose, layout, progress, reducedMotion, setPreviewEffort]);
+  }, [closeFrame, finishClose, layout, progress, reducedMotion, setPreviewEffort]);
+
+  const present = useCommittedCallback((nextLayout: ActiveEffortLayout, reopening: boolean) => {
+    closingRef.current = false;
+    setIsClosing(false);
+    setLayout(nextLayout);
+    setIsOpen(true);
+
+    if (reopening && !reducedMotion) {
+      // Keep the exit's opacity and reveal origin until the morph returns to its resting frame.
+      progress.set(withTiming(1, { duration: openDurationMs, easing: easing.settle }));
+    } else {
+      closeFrame.set(null);
+      progress.set(reducedMotion ? 1 : 0);
+      revealPendingRef.current = !reducedMotion;
+    }
+  });
+
+  const presentMeasured = useCommittedCallback(
+    (nextLayout: ActiveEffortLayout | null, reopening: boolean, id: number) => {
+      if (nextLayout && matchesEnvironment(nextLayout, environment)) {
+        present(nextLayout, reopening);
+      } else if (reopening) {
+        finishClose(id);
+      }
+    },
+  );
 
   const open = useCommittedCallback(() => {
     const root = rootRef.current;
     const gauge = gaugeRef.current;
-    if (layout || openingRef.current || !root || !gauge) return;
+    if ((layout && !closingRef.current) || openingRef.current || !root || !gauge) return;
+
+    const reopening = layout !== null;
+    const id = ++closeId.current;
+    if (layout && !shouldCloseOnEnvironmentChange) {
+      present({ ...layout }, true);
+      return;
+    }
 
     openingRef.current = true;
     let rootFrame: ChatInputEffortFrame | undefined;
@@ -258,7 +353,10 @@ function EffortOverlayHost({
     function openWhenMeasured() {
       if (!rootFrame || !gaugeFrame) return;
       openingRef.current = false;
-      if (rootRef.current !== root || gaugeRef.current !== gauge) return;
+      if (!mountedRef.current || rootRef.current !== root || gaugeRef.current !== gauge) {
+        if (reopening) finishClose(id);
+        return;
+      }
 
       const nextLayout = getChatInputEffortOverlayLayout(rootFrame, gaugeFrame, {
         height: viewportHeight,
@@ -266,21 +364,7 @@ function EffortOverlayHost({
         top: 0,
         width: viewportWidth,
       });
-      if (!nextLayout) return;
-
-      closingRef.current = false;
-      closeStartProgress.set(null);
-      progress.set(reducedMotion ? 1 : 0);
-      revealPendingRef.current = !reducedMotion;
-      setLayout({
-        ...nextLayout,
-        keyboardHeight: keyboard.height,
-        keyboardVisible: keyboard.isVisible,
-        selectionKey,
-        viewportHeight,
-        viewportWidth,
-      });
-      setIsOpen(true);
+      presentMeasured(nextLayout ? { ...nextLayout, ...environment } : null, reopening, id);
     }
     root.measureInWindow((left, top, width, height) => {
       rootFrame = { height, left, top, width };
@@ -293,14 +377,6 @@ function EffortOverlayHost({
   });
   useImperativeHandle(hostRef, () => ({ open }), [open]);
 
-  const shouldCloseOnEnvironmentChange = Boolean(
-    layout &&
-    (layout.selectionKey !== selectionKey ||
-      layout.viewportHeight !== viewportHeight ||
-      layout.viewportWidth !== viewportWidth ||
-      layout.keyboardVisible !== keyboard.isVisible ||
-      (layout.keyboardVisible && Math.abs(layout.keyboardHeight - keyboard.height) > 1)),
-  );
   useAfterNextFrame(shouldCloseOnEnvironmentChange, close);
   useFocusedBackPress(close, Boolean(layout));
 
@@ -345,11 +421,10 @@ function EffortOverlayHost({
   const sliderFrame = layout?.sliderFrame ?? emptyFrame;
   // Fade over the remaining trip to the gauge. The backdrop uses the same clock, and
   // the animation completion removes the tap catcher when the exit finishes.
-  const closeOpacity = useDerivedValue(() => {
-    const start = closeStartProgress.get();
-    if (start === null) return 1;
-    return start === 0 ? 0 : progress.get() / start;
-  });
+  const closeOpacity = useDerivedValue(() => getCloseOpacity(progress.get(), closeFrame.get()));
+  const contentProgress = useDerivedValue(() =>
+    Math.max(progress.get(), closeFrame.get()?.reveal ?? 0),
+  );
   const sliderStyle = useAnimatedStyle(() => ({
     height: interpolate(
       progress.value,
@@ -379,20 +454,10 @@ function EffortOverlayHost({
   }));
   const sliderContentStyle = useAnimatedStyle(() => ({
     // Keep the content at its current reveal level and fade it with the parent surface.
-    opacity: interpolate(
-      closeStartProgress.get() ?? progress.get(),
-      [0.5, 1],
-      [0, 1],
-      Extrapolation.CLAMP,
-    ),
+    opacity: interpolate(contentProgress.get(), [0.5, 1], [0, 1], Extrapolation.CLAMP),
   }));
   const labelStyle = useAnimatedStyle(() => {
-    const reveal = interpolate(
-      closeStartProgress.get() ?? progress.get(),
-      [0.58, 1],
-      [0, 1],
-      Extrapolation.CLAMP,
-    );
+    const reveal = interpolate(contentProgress.get(), [0.58, 1], [0, 1], Extrapolation.CLAMP);
     const opacity = reveal * closeOpacity.get();
 
     return { opacity, transform: [{ translateY: 5 * (1 - opacity) }] };
@@ -414,6 +479,7 @@ function EffortOverlayHost({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         onPress={close}
+        pointerEvents={isClosing ? 'none' : 'auto'}
         style={{
           height: viewportHeight,
           left: 0,
@@ -430,7 +496,10 @@ function EffortOverlayHost({
       />
 
       <Animated.View
+        accessibilityElementsHidden={isClosing}
         className="rounded-full"
+        importantForAccessibility={isClosing ? 'no-hide-descendants' : 'auto'}
+        pointerEvents={isClosing ? 'none' : 'auto'}
         style={[sliderContainerStyle, { shadowColor: scrimColor }, sliderStyle]}
         testID="chat-input-effort-slider"
       >
@@ -460,6 +529,16 @@ function EffortOverlayHost({
           </View>
         </Surface>
       </Animated.View>
+
+      {isClosing ? (
+        <Pressable
+          accessibilityLabel={accessibilityLabel}
+          accessibilityRole="button"
+          onPress={open}
+          style={[styles.reopenTrigger, layout.gaugeFrame]}
+          testID="chat-input-effort-reopen"
+        />
+      ) : null}
 
       <Animated.View
         pointerEvents="none"
@@ -558,3 +637,6 @@ const labelContainerStyle = {
   position: 'absolute',
   zIndex: 2,
 } as const;
+const styles = StyleSheet.create({
+  reopenTrigger: { position: 'absolute', zIndex: 3 },
+});

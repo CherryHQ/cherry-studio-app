@@ -1,35 +1,55 @@
 import {
   createContext,
   type ReactNode,
+  type Ref,
   use,
   useCallback,
+  useImperativeHandle,
   useLayoutEffect,
   useState,
   useSyncExternalStore,
 } from 'react';
 
-type LiveTailSource = Readonly<{
-  get: () => boolean;
-  /** Records the rendered value so descendants in the same render read it. */
-  record: (isVisible: boolean) => void;
-  /** Wakes subscribers that did not render with the recorded value. */
-  publish: () => void;
-  subscribe: (listener: () => void) => () => void;
-}>;
+export type MessageListLiveTailHandle = {
+  setInView: (dataKey: string | undefined, isInView: boolean) => void;
+};
 
-function createLiveTailSource(initialIsVisible: boolean): LiveTailSource {
-  let isVisible = initialIsVisible;
-  let publishedIsVisible = initialIsVisible;
+type LiveTailSource = Readonly<
+  MessageListLiveTailHandle & {
+    get: () => boolean;
+    /** Records the rendered value so descendants in the same render read it. */
+    record: (dataKey: string | undefined, visibleOverride: boolean | undefined) => void;
+    /** Wakes subscribers that did not render with the recorded value. */
+    publish: () => void;
+    subscribe: (listener: () => void) => () => void;
+  }
+>;
+
+function createLiveTailSource(): LiveTailSource {
+  let dataKey: string | undefined;
+  let visibleOverride: boolean | undefined;
+  let isInView = true;
+  let publishedIsVisible = true;
   const listeners = new Set<() => void>();
+  const get = () => visibleOverride ?? isInView;
+  const publish = () => {
+    const isVisible = get();
+    if (publishedIsVisible === isVisible) return;
+    publishedIsVisible = isVisible;
+    for (const listener of listeners) listener();
+  };
   return {
-    get: () => isVisible,
-    record: (next) => {
-      isVisible = next;
+    get,
+    record: (key, override) => {
+      if (key !== dataKey) isInView = true;
+      dataKey = key;
+      visibleOverride = override;
     },
-    publish: () => {
-      if (publishedIsVisible === isVisible) return;
-      publishedIsVisible = isVisible;
-      for (const listener of listeners) listener();
+    publish,
+    setInView: (key, next) => {
+      if (key !== dataKey || isInView === next) return;
+      isInView = next;
+      publish();
     },
     subscribe: (listener) => {
       listeners.add(listener);
@@ -43,7 +63,9 @@ const unsubscribeNothing = () => {};
 
 type MessageListLiveTailProviderProps = {
   children: ReactNode;
-  isVisible: boolean;
+  dataKey?: string;
+  isVisible?: boolean;
+  ref?: Ref<MessageListLiveTailHandle>;
 };
 
 /**
@@ -54,15 +76,18 @@ type MessageListLiveTailProviderProps = {
  */
 export function MessageListLiveTailProvider({
   children,
+  dataKey,
   isVisible,
+  ref,
 }: MessageListLiveTailProviderProps) {
-  const [source] = useState(() => createLiveTailSource(isVisible));
+  const [source] = useState(createLiveTailSource);
   // Content and visibility can change in one commit; streaming parts rendered in
   // that pass must see the new value, as a context value would provide.
-  source.record(isVisible);
+  source.record(dataKey, isVisible);
+  useImperativeHandle(ref, () => source, [source]);
   useLayoutEffect(() => {
     source.publish();
-  }, [isVisible, source]);
+  }, [dataKey, isVisible, source]);
 
   return <MessageListLiveTailContext value={source}>{children}</MessageListLiveTailContext>;
 }

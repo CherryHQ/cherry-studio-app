@@ -61,4 +61,25 @@ describe('MessageDetailValue', () => {
 
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(expectedFull);
   });
+
+  it('defers full traversal and serialization until the copy action', async () => {
+    const readTail = jest.fn(() => 'copy-only');
+    const payload = {
+      diff: 'a'.repeat(50_000),
+      get tail() {
+        return readTail();
+      },
+    };
+    act(() => {
+      renderer = create(<MessageDetailValue title="Arguments" value={payload} />);
+    });
+
+    expect(capturedCodeProps!.code.length).toBeLessThanOrEqual(24_000);
+    expect(readTail).not.toHaveBeenCalled();
+    await act(async () => capturedCodeProps!.onCopy(capturedCodeProps!.code));
+    expect(readTail).toHaveBeenCalledTimes(1);
+    expect(Clipboard.setStringAsync).toHaveBeenCalledWith(
+      expect.stringContaining('"tail": "copy-only"'),
+    );
+  });
 });

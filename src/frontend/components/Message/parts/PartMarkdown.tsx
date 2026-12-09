@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 
@@ -11,6 +11,26 @@ type PartMarkdownProps = {
   messageId?: string;
   selectable?: boolean;
 };
+
+const subscribeToNothing = () => () => {};
+const getEmptySnapshot = () => undefined;
+
+function createMarkdownSnapshot(initialMarkdown: string) {
+  let markdown = initialMarkdown;
+  const listeners = new Set<() => void>();
+  return {
+    get: () => markdown,
+    set(next: string) {
+      if (markdown === next) return;
+      markdown = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
+  };
+}
 
 /**
  * A streaming part grows at the list's end. While that end is off screen, the
@@ -33,19 +53,20 @@ export function PartMarkdown({
         : undefined,
     [action, messageId],
   );
-  const [shownMarkdown, setShownMarkdown] = useState(markdown);
+  const [snapshot] = useState(() => createMarkdownSnapshot(markdown));
   const isHeld = isStreaming && !isLiveTailVisible;
+  const heldMarkdown = useSyncExternalStore(
+    isHeld ? snapshot.subscribe : subscribeToNothing,
+    isHeld ? snapshot.get : getEmptySnapshot,
+  );
   useLayoutEffect(() => {
-    if (!isHeld && shownMarkdown !== markdown) {
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- snapshot last visible tail before scrolling off screen
-      setShownMarkdown(markdown);
-    }
-  }, [isHeld, markdown, shownMarkdown]);
+    if (!isHeld) snapshot.set(markdown);
+  }, [isHeld, markdown, snapshot]);
 
   return (
     <MarkdownText
       isStreaming={isStreaming}
-      markdown={isHeld ? shownMarkdown : markdown}
+      markdown={heldMarkdown ?? markdown}
       selectable={selectable}
       selectionAction={selectionAction}
     />

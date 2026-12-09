@@ -7,6 +7,7 @@ import { MessageDetailText } from '@/frontend/components/MessageDetail';
 
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
+import { MessageWebSearchContext } from '../MessageWebSearchContext';
 import { MetaToolPartRenderer } from '../metaTool/MetaToolPartRenderer';
 import { ReadOnlyToolContent } from '../ReadOnlyToolContent';
 import { SshToolPart } from '../SshToolPart';
@@ -488,6 +489,40 @@ describe('tool message detail sheets', () => {
       'chat.webSearch.detailTitle',
     );
     expect(findText('Cherry Studio')).not.toHaveLength(0);
+  });
+
+  it('loads source content only for an open detail and refreshes it from current message parts', async () => {
+    const readContent = jest.fn(() => undefined);
+    const part = makeToolPart({
+      toolName: 'builtin_web_search',
+      output: {
+        results: [
+          {
+            id: 'result-1',
+            title: 'Cherry Studio',
+            url: 'https://cherry-ai.com',
+            get content() {
+              return readContent();
+            },
+          },
+          { id: 'invalid', url: 'invalid' },
+        ],
+      },
+    });
+    const draw = (text: string) => (
+      <MessageWebSearchContext value={[{ type: 'text', text }]}>
+        <WebSearchToolPart part={part} />
+      </MessageWebSearchContext>
+    );
+    await render(draw('First source context [cite:result-1]'));
+    expect(readContent).not.toHaveBeenCalled();
+    await act(async () => findByTestID('web-search-tool-part-trigger').props.onPress());
+    expect(readContent).toHaveBeenCalled();
+    expect(findText('First source context')).toHaveLength(1);
+
+    await act(async () => renderer!.update(draw('Updated source context [cite:result-1]')));
+    expect(findAllByTestID('web-search-tool-part-detail')).toHaveLength(1);
+    expect(findText('Updated source context')).toHaveLength(1);
   });
 
   it('keeps the searching label while using the shared running state', async () => {

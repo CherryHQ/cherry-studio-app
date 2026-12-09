@@ -31,8 +31,8 @@ function keyboard(phase: 'onStart' | 'onEnd', target: number, height: number, du
 
 function expectLayout(editing: boolean, tracking: boolean) {
   expect(presentation.state.isEditing).toBe(editing);
-  expect(presentation.state.keyboardVisible.get()).toBe(editing);
-  expect(presentation.state.keyboardTracking.get()).toBe(tracking);
+  expect(presentation.signals.keyboardVisible.get()).toBe(editing);
+  expect(presentation.signals.keyboardTracking.get()).toBe(tracking);
 }
 
 beforeEach(() => {
@@ -159,7 +159,7 @@ test('the painting workspace retains editing until it is explicitly dismissed', 
   keyboard('onStart', field, 0);
   keyboard('onEnd', field, 0);
   expect(presentation.state.isEditing).toBe(true);
-  expect(presentation.state.keyboardVisible.get()).toBe(false);
+  expect(presentation.signals.keyboardVisible.get()).toBe(false);
   act(() => presentation.actions.dismissInput());
   expectLayout(false, false);
 });

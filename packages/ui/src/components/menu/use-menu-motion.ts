@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import {
   cancelAnimation,
-  runOnJS,
   useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { menuCloseMotion, menuOpenMotion } from './menu-motion';
 
@@ -32,7 +32,7 @@ export function useMenuMotion(isOpen: boolean, isMeasured = true) {
       progress.set(
         withTiming(0, isReducedMotion ? { duration: 0 } : menuCloseMotion, (finished) => {
           if (finished) {
-            runOnJS(finishExit)();
+            scheduleOnRN(finishExit);
           }
         }),
       );

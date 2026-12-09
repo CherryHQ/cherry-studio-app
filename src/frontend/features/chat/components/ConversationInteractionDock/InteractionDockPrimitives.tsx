@@ -418,7 +418,9 @@ export function DockActionPill({
         onPress={onPress}
         testID={testID}
       >
-        {loading ? <Spinner size="sm" /> : null}
+        {loading ? (
+          <Spinner accessibilityElementsHidden importantForAccessibility="no" size="sm" />
+        ) : null}
         <Text
           className="min-w-0 shrink text-center font-medium text-base text-error"
           numberOfLines={2}
@@ -470,7 +472,9 @@ export function DockCompactPill({
         onPress={onPress}
         testID={testID}
       >
-        {loading ? <Spinner size="sm" /> : null}
+        {loading ? (
+          <Spinner accessibilityElementsHidden importantForAccessibility="no" size="sm" />
+        ) : null}
         <Text className="font-medium text-error text-sm" numberOfLines={1}>
           {label}
         </Text>

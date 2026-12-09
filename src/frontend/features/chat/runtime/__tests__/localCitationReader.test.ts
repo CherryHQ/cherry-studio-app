@@ -77,6 +77,40 @@ it.each(['missing-error', 'missing-page'])(
   },
 );
 
+it('refreshes a provisional fallback once its anchor persists at the same history revision', async () => {
+  const { get, read } = fixture();
+  const id = 'a1b2c3d4-1';
+  const signal = new AbortController().signal;
+  get
+    .mockResolvedValueOnce({ items: [] })
+    .mockResolvedValueOnce({ items: [sourceMessage(id, 'fallback')] })
+    .mockResolvedValueOnce({ items: [message('target'), sourceMessage(id, 'confirmed')] });
+
+  await expect(read('target', [id], signal, 1, 2, true)).resolves.toEqual([source(id, 'fallback')]);
+  await expect(read('target', [id], signal, 1, 2, false)).resolves.toEqual([
+    source(id, 'confirmed'),
+  ]);
+  expect(get).toHaveBeenCalledTimes(3);
+});
+
+it('refreshes stale pages only when a lookup remains unresolved after an append', async () => {
+  const { get, read } = fixture();
+  const known = 'a1b2c3d4-1';
+  const late = 'a1b2c3d4-2';
+  const signal = new AbortController().signal;
+  get
+    .mockResolvedValueOnce({ items: [message('target'), sourceMessage(known)] })
+    .mockResolvedValueOnce({
+      items: [message('target'), sourceMessage(known), sourceMessage(late)],
+    });
+
+  await expect(read('target', [late], signal, 1, 1)).resolves.toEqual([]);
+  await expect(read('target', [known], signal, 1, 2)).resolves.toEqual([source(known)]);
+  expect(get).toHaveBeenCalledTimes(1);
+  await expect(read('target', [late], signal, 1, 2)).resolves.toEqual([source(late)]);
+  expect(get).toHaveBeenCalledTimes(2);
+});
+
 it.each(['missing-error', 'missing-page'])(
   'does not start a fallback when the exact %s arrives after cancellation',
   async (reason) => {

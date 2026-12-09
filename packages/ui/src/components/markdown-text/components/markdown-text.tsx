@@ -93,7 +93,7 @@ function createMarkdownTypographyStyle(
 
   return {
     paragraph: { ...prose, marginBottom: 12, marginTop: 0 },
-    h1: { ...scale.xl, fontWeight: '700', marginBottom: 10, marginTop: 0 },
+    h1: { ...scale.xl, fontWeight: '600', marginBottom: 10, marginTop: 0 },
     h2: { ...scale.lg, fontWeight: '600', marginBottom: 8, marginTop: 0 },
     h3: { ...scale.base, fontWeight: '600', marginBottom: 8, marginTop: 0 },
     h4: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },

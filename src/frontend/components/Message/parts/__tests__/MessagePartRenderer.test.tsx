@@ -77,6 +77,82 @@ describe('MessagePartRenderer', () => {
     expect(mockTextPart).not.toHaveBeenCalled();
   });
 
+  test('compares Markdown without touching a lazy plain-text projection', () => {
+    const part = { type: 'text', state: 'done', text: 'Answer' } as const;
+    const plainText = jest.fn(() => 'Answer');
+    const draw = (isStreaming: boolean) => (
+      <MessagePartRenderer
+        isStreaming={isStreaming}
+        part={part}
+        resolvedText={{
+          markdown: 'Answer',
+          get plainText() {
+            return plainText();
+          },
+        }}
+      />
+    );
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(draw(true));
+    });
+    act(() => renderer.update(draw(false)));
+    expect(mockTextPart).toHaveBeenCalledTimes(1);
+    expect(plainText).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  test('compares only plain text in plain-text mode and updates when it changes', () => {
+    const part = { type: 'text', state: 'done', text: 'Answer' } as const;
+    const markdown = jest.fn(() => 'Answer');
+    const draw = (plainText: string) => (
+      <MessagePartRenderer
+        isStreaming={false}
+        part={part}
+        renderMode="plainText"
+        resolvedText={{
+          plainText,
+          get markdown() {
+            return markdown();
+          },
+        }}
+      />
+    );
+    let renderer!: ReactTestRenderer;
+    act(() => {
+      renderer = create(draw('Answer'));
+    });
+    act(() => renderer.update(draw('Updated answer')));
+    expect(mockTextPart).toHaveBeenCalledTimes(2);
+    expect(markdown).not.toHaveBeenCalled();
+    act(() => renderer.unmount());
+  });
+
+  test.each(['text', 'reasoning', 'data-code', 'data-compact', 'data-translation'] as const)(
+    'settles a %s part even when a stopped message retains the same part object',
+    (type) => {
+      const part = {
+        type,
+        state: 'streaming',
+        text: 'Partial',
+        data: { content: 'Partial' },
+      } as CherryMessagePart;
+      const draw = (isStreaming: boolean) => (
+        <MessagePartRenderer isStreaming={isStreaming} part={part} />
+      );
+      let renderer!: ReactTestRenderer;
+      act(() => {
+        renderer = create(draw(true));
+      });
+      const child = renderer.root
+        .findAll((node) => node.props.part === part && node.props.isStreaming === true)
+        .at(-1)!;
+      act(() => renderer.update(draw(false)));
+      expect(child.props.isStreaming).toBe(false);
+      act(() => renderer.unmount());
+    },
+  );
+
   test.each(['text', 'reasoning'] as const)(
     'settles a %s block while the next block is still streaming',
     (type) => {

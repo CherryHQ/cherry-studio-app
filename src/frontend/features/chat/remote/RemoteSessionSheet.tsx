@@ -2,6 +2,7 @@ import Maximize2Icon from '@cherrystudio/app-icons/icons/maximize-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BottomSheet, BottomSheetProvider, ContentState } from '@cherrystudio/ui/components';
 import { ambientMotion } from '@cherrystudio/ui/motion';
+import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { router, useFocusEffect, usePathname } from 'expo-router';
 import {
   createContext,
@@ -15,7 +16,7 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, Text, View } from 'react-native';
-import Animated, { type CSSAnimationProperties, useReducedMotion } from 'react-native-reanimated';
+import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
 import {
   ConversationSourceBoundary,
@@ -336,12 +337,12 @@ function BreathingStatusDot({
   dotClassName?: string;
   isRunning?: boolean;
 }) {
-  const reducedMotion = useReducedMotion();
+  const isAnimating = useAmbientMotion(isRunning === true);
 
   return (
     <Animated.View
       className={`size-1.5 shrink-0 rounded-full ${dotClassName ?? ''}`}
-      style={isRunning && !reducedMotion ? PULSE_ANIMATION : IDLE_DOT_STYLE}
+      style={isAnimating ? PULSE_ANIMATION : IDLE_DOT_STYLE}
     />
   );
 }

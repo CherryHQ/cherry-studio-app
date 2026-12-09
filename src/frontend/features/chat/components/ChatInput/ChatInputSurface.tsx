@@ -11,7 +11,6 @@ import {
   ComposerSurface,
   useComposerDraftSelector,
   useComposerHasSendableContent,
-  useComposerPresentationState,
   useComposerSubmit,
 } from '@/frontend/components/Composer';
 import { usePreference } from '@/frontend/data/hooks';
@@ -130,7 +129,6 @@ function ChatInputLayout({
   const { t } = useTranslation();
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
   const submit = useComposerSubmit();
-  const { isEditing } = useComposerPresentationState();
   const hasSendableContent = useComposerHasSendableContent();
   const hasFollowUp = onStop !== undefined && hasSendableContent;
   const showFollowUpStop = streaming && hasFollowUp && onStop !== undefined;
@@ -146,7 +144,7 @@ function ChatInputLayout({
       contextStatus={contextStatus}
       onCompact={onCompactContext}
       compactDisabled={compactDisabled ?? streaming}
-      testID={isEditing ? 'chat-context-usage-editing' : 'chat-context-usage-compact'}
+      testID="chat-context-usage"
     />
   ) : null;
   return (

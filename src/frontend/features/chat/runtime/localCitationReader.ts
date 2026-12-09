@@ -28,6 +28,8 @@ type CitationMessagesClient = Pick<ReturnType<typeof useApiClient>, 'get'>;
 type CachedCitationPage = {
   entries: readonly { id: string; sources: readonly CitationSource[] }[];
   nextCursor?: string;
+  appendRevision?: number;
+  isFallback?: boolean;
 };
 
 type InFlightPage = {
@@ -119,6 +121,8 @@ export function createLocalCitationReader(
   ids: readonly string[],
   signal: AbortSignal,
   revision?: number,
+  appendRevision?: number,
+  isLiveAnchor?: boolean,
 ) => Promise<CitationSource[]> {
   const pageCache = new Map<string, CachedCitationPage>();
   const inFlight = new Map<string, InFlightPage>();
@@ -158,16 +162,23 @@ export function createLocalCitationReader(
     query: ListAgentSessionMessagesQueryParams,
     cacheKey: string,
     requestRevision: number | undefined,
+    appendRevision: number | undefined,
+    refresh: boolean,
+    isLiveAnchor: boolean,
     signal: AbortSignal,
   ): Promise<CachedCitationPage> => {
     signal.throwIfAborted();
     const cached = requestRevision === cachedRevision ? pageCache.get(cacheKey) : undefined;
-    if (cached) {
+    if (
+      cached &&
+      (!refresh || cached.appendRevision === appendRevision) &&
+      (!cached.isFallback || (isLiveAnchor && cached.appendRevision === appendRevision))
+    ) {
       rememberPage(cacheKey, cached);
       return cached;
     }
 
-    const requestInFlightKey = `${requestRevision}:${cacheKey}`;
+    const requestInFlightKey = `${requestRevision}:${appendRevision}:${isLiveAnchor}:${cacheKey}`;
     let entry = inFlight.get(requestInFlightKey);
     if (!entry) {
       const controller = new AbortController();
@@ -176,8 +187,21 @@ export function createLocalCitationReader(
         waiters: new Set(),
         promise: getPage(query, controller.signal)
           .then((page) => {
-            const summarized = summarizePage(page);
-            if (!controller.signal.aborted && requestRevision === cachedRevision) {
+            const summary = summarizePage(page);
+            const summarized = {
+              ...summary,
+              appendRevision,
+              // A saved-head fallback can change before this live anchor persists.
+              isFallback: Boolean(
+                query.aroundMessageId &&
+                !summary.entries.some(({ id }) => id === query.aroundMessageId),
+              ),
+            };
+            if (
+              !controller.signal.aborted &&
+              requestRevision === cachedRevision &&
+              (appendRevision ?? 0) >= (pageCache.get(cacheKey)?.appendRevision ?? 0)
+            ) {
               rememberPage(cacheKey, summarized);
             }
             return summarized;
@@ -231,48 +255,56 @@ export function createLocalCitationReader(
     });
   };
 
-  return async (messageId, ids, signal, revision) => {
+  return async (messageId, ids, signal, revision, appendRevision, isLiveAnchor = true) => {
     signal.throwIfAborted();
     if (revision !== cachedRevision) {
       cachedRevision = revision;
       pageCache.clear();
     }
-    const missing = new Set(ids);
-    if (!missing.size) return [];
-    const sources: CitationSource[] = [];
-    const visited = new Set<string>();
-    let page = await fetchPage(
-      { aroundMessageId: messageId, aroundMode: 'exact', limit: ANCHORED_PAGE_LIMIT },
-      JSON.stringify([messageId]),
-      revision,
-      signal,
-    );
-    // A live anchor can be missing from storage. The fallback page starts at the saved head.
-    let before = !page.entries.some(({ id }) => id === messageId);
 
-    while (missing.size) {
-      signal.throwIfAborted();
-      for (const entry of page.entries) {
-        if (entry.id === messageId) {
-          before = true;
-          continue;
+    const scan = async (refresh: boolean) => {
+      const missing = new Set(ids);
+      const sources: CitationSource[] = [];
+      const visited = new Set<string>();
+      let hasOlderCache = false;
+      let before = false;
+      let cursor: string | undefined;
+
+      while (missing.size) {
+        signal.throwIfAborted();
+        const page = await fetchPage(
+          cursor
+            ? { cursor, direction: 'older', limit: OLDER_PAGE_LIMIT }
+            : { aroundMessageId: messageId, aroundMode: 'exact', limit: ANCHORED_PAGE_LIMIT },
+          JSON.stringify(cursor ? [messageId, cursor] : [messageId]),
+          revision,
+          appendRevision,
+          refresh,
+          isLiveAnchor,
+          signal,
+        );
+        hasOlderCache ||= page.appendRevision !== appendRevision;
+        // A live anchor can be missing from storage. The fallback page starts at the saved head.
+        if (!cursor) before = !page.entries.some(({ id }) => id === messageId);
+        for (const entry of page.entries) {
+          if (entry.id === messageId) {
+            before = true;
+            continue;
+          }
+          if (!before) continue;
+          for (const source of entry.sources) {
+            if (missing.delete(source.id)) sources.push(source);
+          }
+          if (!missing.size) break;
         }
-        if (!before) continue;
-        for (const source of entry.sources) {
-          if (missing.delete(source.id)) sources.push(source);
-        }
-        if (!missing.size) break;
+        cursor = page.nextCursor;
+        if (!cursor || visited.has(cursor)) break;
+        visited.add(cursor);
       }
-      if (!missing.size || !page.nextCursor || visited.has(page.nextCursor)) break;
-      visited.add(page.nextCursor);
-      page = await fetchPage(
-        { cursor: page.nextCursor, direction: 'older', limit: OLDER_PAGE_LIMIT },
-        JSON.stringify([messageId, page.nextCursor]),
-        revision,
-        signal,
-      );
-    }
+      return { sources, needsRefresh: missing.size > 0 && hasOlderCache };
+    };
 
-    return sources;
+    const result = await scan(false);
+    return result.needsRefresh ? (await scan(true)).sources : result.sources;
   };
 }
