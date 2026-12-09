@@ -338,11 +338,17 @@ function SidebarContent({
     } else openSessionSearch();
   });
 
+  const prepareAccountNavigation = useCallback(() => {
+    cancelPending();
+    if (isOverlay) drawer?.closeDrawer();
+  }, [cancelPending, drawer, isOverlay]);
+
   const actions = useMemo<SidebarActions>(
     () => ({
       closeDrawer,
       navigateToSession,
       startNewConversation,
+      prepareAccountNavigation,
       prepareExternalNavigation: waitForClose,
       returnToChat,
       openSearch: source === 'local' ? openSearch : undefined,
@@ -356,6 +362,7 @@ function SidebarContent({
       openScheduledTasks,
       openSearch,
       openSettings,
+      prepareAccountNavigation,
       returnToChat,
       source,
       waitForClose,

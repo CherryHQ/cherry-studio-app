@@ -17,6 +17,11 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
+jest.mock('@cherrystudio/app-icons/icons/settings', () => {
+  const { createElement } = jest.requireActual('react');
+  return (props: object) => createElement('SettingsIcon', props);
+});
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
@@ -25,10 +30,10 @@ jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ bottom: 0, left: 0, right: 0, top: 20 }),
 }));
 
-jest.mock('@/frontend/components/Avatar', () => {
+jest.mock('@/frontend/appShell/cloud', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    ProfileAvatarImage: (props: object) => createElement('ProfileAvatarImage', props),
+    AccountAvatarMenu: (props: object) => createElement('AccountAvatarMenu', props),
   };
 });
 
@@ -65,7 +70,7 @@ describe('WideNavRail', () => {
     renderer = undefined;
   });
 
-  it('applies tactile press styling and triggers selection haptics only on inactive destination switches', () => {
+  it('splits settings and avatar menu at the bottom while preserving selection haptics', () => {
     act(() => {
       renderer = create(<WideNavRail />);
     });
@@ -73,9 +78,15 @@ describe('WideNavRail', () => {
     const chatTab = renderer!.root.findByProps({ testID: 'wide-rail-tab-chat' });
     const agentsTab = renderer!.root.findByProps({ testID: 'wide-rail-tab-agents' });
     const settingsButton = renderer!.root.findByProps({ testID: 'wide-rail-settings' });
+    const avatarMenu = renderer!.root.findByProps({ testID: 'wide-rail-account-menu' });
 
     expect(agentsTab.props.className).toContain('active:scale-[0.97]');
     expect(settingsButton.props.className).toContain('active:scale-[0.97]');
+    expect(avatarMenu.props).toMatchObject({
+      preferredAlign: 'start',
+      returnTo: '/',
+      source: 'sidebar',
+    });
 
     act(() => {
       chatTab.props.onPress();

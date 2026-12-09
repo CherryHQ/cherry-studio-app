@@ -1,16 +1,27 @@
+import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Spinner, Surface } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useRouter } from 'expo-router';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
+import {
+  ConversationSourceBoundary,
+  useConversationAgents,
+} from '@/frontend/appShell/conversation';
+import { useChatSource, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
+import { usePersistCache } from '@/frontend/data';
+import { useAgentSession } from '@/frontend/hooks/agent';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
+import NewConversationIcon from '../../icons/NewConversationIcon';
 import { useSidebarActions } from '../context';
 import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
@@ -41,6 +52,7 @@ export function SidebarFooter({
   const fadeHeight = appSidebar.headerGapY * 2;
   const backgroundHeight = bottomPadding + dockHeight + fadeHeight;
   const { openSettings } = useSidebarActions('SidebarFooter');
+  const { source, remoteTarget } = useChatSource();
   const selection = useSidebarSelection();
   const { progress } = selection;
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
@@ -56,10 +68,14 @@ export function SidebarFooter({
     transform: [{ translateY: 8 * (1 - progress.get()) }],
   }));
   const layout = useOptionalNavigationShellLayout();
+  const isWideRail = layout?.shellMode === 'wide-rail';
+  const hasNewChatAction = source === 'local' || Boolean(remoteTarget.connectionId);
 
-  if (layout?.shellMode === 'wide-rail' && !isSelecting) {
+  if (isWideRail && !isSelecting && !hasNewChatAction) {
     return null;
   }
+
+  const normalDisabled = covered || isSelecting || isDeleting;
 
   return (
     <View
@@ -72,7 +88,7 @@ export function SidebarFooter({
         zIndex: 2,
       }}
     >
-      {/* Tint the profile row through the bottom safe area, with a soft leading edge above it. */}
+      {/* Tint the dock row through the bottom safe area, with a soft leading edge above it. */}
       <View
         className="absolute right-0 bottom-0 left-0"
         pointerEvents="none"
@@ -87,15 +103,22 @@ export function SidebarFooter({
       <View onLayout={(event) => onDockHeightChange(event.nativeEvent.layout.height)}>
         <Animated.View
           accessibilityElementsHidden={isSelecting}
-          className="flex-row items-center"
+          className={
+            isWideRail
+              ? 'flex-row items-center justify-end'
+              : 'flex-row items-center justify-between gap-2'
+          }
           importantForAccessibility={isSelecting ? 'no-hide-descendants' : 'auto'}
           pointerEvents={isSelecting ? 'none' : 'auto'}
           style={normalStyle}
         >
-          <SidebarFooterProfile
-            disabled={covered || isSelecting || isDeleting}
-            onPress={openSettings}
-          />
+          {!isWideRail ? <SidebarProfileButton disabled={normalDisabled} /> : null}
+          <View className="flex-row items-center gap-2">
+            {!isWideRail ? (
+              <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
+            ) : null}
+            {hasNewChatAction ? <SidebarFooterNewChatButton disabled={normalDisabled} /> : null}
+          </View>
         </Animated.View>
         <Animated.View
           accessibilityElementsHidden={!isSelecting}
@@ -160,7 +183,131 @@ export function SidebarFooter({
   );
 }
 
-function SidebarFooterProfile({ disabled, onPress }: { disabled: boolean; onPress: () => void }) {
+function SidebarFooterSettingsButton({
+  disabled,
+  onPress,
+}: {
+  disabled: boolean;
+  onPress: () => void;
+}) {
+  const { t } = useTranslation();
   const selected = useSidebarDestination() === 'settings';
-  return <SidebarProfileButton disabled={disabled} onPress={onPress} selected={selected} />;
+
+  return (
+    <Surface interactive shape="circle">
+      <Pressable
+        accessibilityLabel={t('navigation.settings')}
+        accessibilityRole="button"
+        accessibilityState={{ disabled, selected }}
+        disabled={disabled}
+        onPress={onPress}
+        style={({ pressed }) => ({
+          alignItems: 'center',
+          height: appSidebar.dockHeight,
+          justifyContent: 'center',
+          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
+          width: appSidebar.dockHeight,
+        })}
+        testID="sidebar-settings"
+      >
+        <SettingsIcon className="size-5 text-sidebar-foreground" />
+      </Pressable>
+    </Surface>
+  );
+}
+
+function SidebarFooterNewChatButton({ disabled }: { disabled: boolean }) {
+  const { source, remoteTarget } = useChatSource();
+  const boundarySource =
+    source === 'remote' && remoteTarget.connectionId
+      ? { kind: 'desktop' as const, connectionId: remoteTarget.connectionId }
+      : { kind: 'local' as const };
+
+  return (
+    <ConversationSourceBoundary fallback={() => null} source={boundarySource}>
+      <NewChatActionButton
+        connectionId={source === 'remote' ? remoteTarget.connectionId : undefined}
+        disabled={disabled}
+        remoteAgentId={source === 'remote' ? remoteTarget.agentId : undefined}
+        sourceKind={source}
+      />
+    </ConversationSourceBoundary>
+  );
+}
+
+function NewChatActionButton({
+  connectionId,
+  disabled,
+  remoteAgentId,
+  sourceKind,
+}: {
+  connectionId?: string;
+  disabled: boolean;
+  remoteAgentId?: string;
+  sourceKind: 'local' | 'remote';
+}) {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const { prepareAccountNavigation, startNewConversation } = useSidebarActions('SidebarFooter');
+  const { agentId: localDraftAgentId, sessionId } = useConversationTarget({ kind: 'local' });
+  const currentSession = useAgentSession(sourceKind === 'local' ? sessionId : undefined);
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
+  const agents = useConversationAgents();
+
+  const resolvedAgentId =
+    sourceKind === 'remote'
+      ? (remoteAgentId ?? agents.items[0]?.id)
+      : (currentSession.data?.agentId ?? localDraftAgentId ?? lastAgentId ?? agents.items[0]?.id);
+
+  const handlePress = useCallback(() => {
+    if (sourceKind === 'remote') {
+      if (!connectionId || !resolvedAgentId) return;
+      startNewConversation({
+        agentId: resolvedAgentId,
+        source: { kind: 'desktop', connectionId },
+      });
+      return;
+    }
+
+    if (resolvedAgentId) {
+      startNewConversation({ agentId: resolvedAgentId, source: { kind: 'local' } });
+      return;
+    }
+
+    prepareAccountNavigation();
+    router.push('/agents');
+  }, [
+    connectionId,
+    prepareAccountNavigation,
+    resolvedAgentId,
+    router,
+    sourceKind,
+    startNewConversation,
+  ]);
+
+  const isDisabled =
+    disabled ||
+    (sourceKind === 'remote' ? !resolvedAgentId : !resolvedAgentId && Boolean(agents.isPending));
+
+  return (
+    <Surface interactive shape="circle">
+      <Pressable
+        accessibilityLabel={t('navigation.newChat')}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: isDisabled }}
+        disabled={isDisabled}
+        onPress={handlePress}
+        style={({ pressed }) => ({
+          alignItems: 'center',
+          height: appSidebar.dockHeight,
+          justifyContent: 'center',
+          opacity: isDisabled ? 0.4 : pressed ? 0.6 : 1,
+          width: appSidebar.dockHeight,
+        })}
+        testID="sidebar-new-chat"
+      >
+        <NewConversationIcon className="size-5 text-sidebar-foreground" />
+      </Pressable>
+    </Surface>
+  );
 }

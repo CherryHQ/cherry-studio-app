@@ -12,7 +12,12 @@ import { Pressable as GesturePressable } from 'react-native-gesture-handler';
 import { cn } from '../../utils';
 import { useMenuInteraction } from './menu-interaction';
 
-const ROW_CLASS_NAME = 'min-h-14 flex-row items-center gap-3 rounded-2xl px-3 py-2';
+const ROW_CLASS_NAMES = {
+  compact: 'min-h-11 flex-row items-center gap-2.5 rounded-xl px-3 py-2',
+  default: 'min-h-14 flex-row items-center gap-3 rounded-2xl px-3 py-2',
+} as const;
+
+export type MenuRowVariant = keyof typeof ROW_CLASS_NAMES;
 
 /** Every action and toggle has one press target, one accessible node, and wrapping text. */
 export function MenuRow({
@@ -25,6 +30,7 @@ export function MenuRow({
   onPress,
   testID,
   trailing,
+  variant = 'default',
 }: {
   accessibilityRole?: AccessibilityRole;
   accessibilityState?: AccessibilityState;
@@ -35,12 +41,14 @@ export function MenuRow({
   onPress: () => void;
   testID?: string;
   trailing?: ReactNode;
+  variant?: MenuRowVariant;
 }) {
   const { close, isOpen, registerItem, shouldUseNativePresses } = useMenuInteraction();
   const register = useCallback(
     (item: ViewInstance | null) => (item ? registerItem?.(item) : undefined),
     [registerItem],
   );
+  const rowClassName = ROW_CLASS_NAMES[variant];
 
   const pressableProps = {
     accessibilityLabel: label,
@@ -59,14 +67,19 @@ export function MenuRow({
     <>
       {icon ? (
         <MenuRowDecoration>
-          <View className="size-10 items-center justify-center rounded-full bg-secondary">
-            {icon}
-          </View>
+          {variant === 'compact' ? (
+            icon
+          ) : (
+            <View className="size-10 items-center justify-center rounded-full bg-secondary">
+              {icon}
+            </View>
+          )}
         </MenuRowDecoration>
       ) : null}
       <Text
         className={cn(
-          'min-w-0 flex-1 text-base',
+          'min-w-0 flex-1',
+          variant === 'compact' ? 'font-medium text-sm' : 'text-base',
           destructive ? 'text-destructive' : 'text-popover-foreground',
         )}
       >
@@ -83,11 +96,7 @@ export function MenuRow({
           // Uniwind's interactive selectors belong to RN Pressable. Keep the
           // row's geometry and pressed/disabled styling on a native View here.
           <View
-            className={cn(
-              ROW_CLASS_NAME,
-              pressed && 'bg-secondary-active',
-              disabled && 'opacity-40',
-            )}
+            className={cn(rowClassName, pressed && 'bg-secondary-active', disabled && 'opacity-40')}
           >
             {content}
           </View>
@@ -99,7 +108,7 @@ export function MenuRow({
   return (
     <Pressable
       {...pressableProps}
-      className={cn(ROW_CLASS_NAME, 'active:bg-secondary-active disabled:opacity-40')}
+      className={cn(rowClassName, 'active:bg-secondary-active disabled:opacity-40')}
     >
       {content}
     </Pressable>

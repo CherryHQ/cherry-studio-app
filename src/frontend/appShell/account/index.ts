@@ -15,6 +15,7 @@ export { LoginRoute } from './LoginRoute';
 export { OrganizationLockAppearance } from './OrganizationLockAppearance';
 export { organizationLabel } from './organizationLabel';
 export { useAccount } from './useAccount';
+export { useAccountActions } from './useAccountActions';
 export { AccountSignInFields } from './AccountSignInFields';
 export { PrivateServerChip } from './PrivateServerSignIn';
 export { useAccountSignInForm } from './useAccountSignInForm';

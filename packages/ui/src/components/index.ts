@@ -158,13 +158,15 @@ export {
 export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type { CodeBlockProps, MarkdownSelectionAction, MarkdownTextProps } from './markdown-text';
-export { ActionMenu, ContextMenu, ContextMenuExclusion } from './menu';
+export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
 export type {
   ActionMenuProps,
   ContextMenuProps,
   ContextMenuTriggerProps,
   MenuIcon,
   MenuItem,
+  PopoverMenuItem,
+  PopoverMenuProps,
 } from './menu';
 export { MessagePart, formatMessagePartValue, hasMessagePartValue } from './message-part';
 export type {

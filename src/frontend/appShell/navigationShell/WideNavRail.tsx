@@ -1,9 +1,10 @@
+import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProfileAvatarImage } from '@/frontend/components/Avatar';
+import { AccountAvatarMenu } from '@/frontend/appShell/cloud';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getNavTitleKey, WIDE_RAIL_DESTINATIONS } from './dockTabs';
@@ -22,6 +23,8 @@ export function WideNavRail() {
   if (isOnboardingBlocking || shellMode !== 'wide-rail') {
     return null;
   }
+
+  const isSettingsActive = activeDestination === 'settings';
 
   return (
     <View
@@ -66,25 +69,35 @@ export function WideNavRail() {
         })}
       </View>
 
-      <Pressable
-        accessibilityLabel={t('navigation.settings')}
-        accessibilityRole="button"
-        accessibilityState={{ selected: activeDestination === 'settings' }}
-        className={`h-10 w-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80 ${
-          activeDestination === 'settings'
-            ? 'bg-secondary-active border-border-selected border'
-            : ''
-        }`}
-        onPress={() => {
-          if (activeDestination !== 'settings') {
-            haptics.selection();
-          }
-          navigateToDestination('settings');
-        }}
-        testID="wide-rail-settings"
-      >
-        <ProfileAvatarImage accessibilityLabel={t('navigation.settings')} size={30} />
-      </Pressable>
+      <View className="items-center gap-2.5">
+        <Pressable
+          accessibilityLabel={t('navigation.settings')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSettingsActive }}
+          className={`h-10 w-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80 ${
+            isSettingsActive ? 'bg-secondary-active border-border-selected border' : ''
+          }`}
+          onPress={() => {
+            if (!isSettingsActive) {
+              haptics.selection();
+            }
+            navigateToDestination('settings');
+          }}
+          testID="wide-rail-settings"
+        >
+          <SettingsIcon
+            color={isSettingsActive ? foregroundColor : mutedForegroundColor}
+            size={20}
+          />
+        </Pressable>
+
+        <AccountAvatarMenu
+          preferredAlign="start"
+          returnTo="/"
+          source="sidebar"
+          testID="wide-rail-account-menu"
+        />
+      </View>
     </View>
   );
 }

@@ -1,6 +1,7 @@
 import type { ReactNode, RefObject } from 'react';
 import {
   type AccessibilityState,
+  type AccessibilityValue,
   Pressable,
   View,
   type ViewProps,
@@ -13,6 +14,7 @@ import type { MenuAnchor } from './menu.types';
 export function AnchoredTrigger({
   accessibilityLabel,
   accessibilityState,
+  accessibilityValue,
   children,
   disabled = false,
   isOpen,
@@ -23,6 +25,7 @@ export function AnchoredTrigger({
 }: {
   accessibilityLabel?: string;
   accessibilityState?: AccessibilityState;
+  accessibilityValue?: AccessibilityValue;
   children: ReactNode;
   disabled?: boolean;
   isOpen: boolean;
@@ -36,6 +39,7 @@ export function AnchoredTrigger({
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ ...accessibilityState, disabled, expanded: isOpen }}
+      accessibilityValue={accessibilityValue}
       className="active:opacity-60"
       collapsable={false}
       disabled={disabled}
