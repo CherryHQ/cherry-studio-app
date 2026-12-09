@@ -101,6 +101,25 @@ jest.mock('@/backend/services/file/fileHash', () => ({
 const mockHash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const mockReadOffsets = new Map<string, number>();
 
+test('reports invalid archive data when manifest.json contains malformed JSON', async () => {
+  const source = new File('file:///cache/malformed-manifest.zip');
+  source.writeSync(
+    zipSync({
+      'manifest.json': strToU8('{"product":'),
+      'database/cherry.db': strToU8('database fixture'),
+    }),
+  );
+
+  await expect(
+    unpackBackup(
+      source,
+      new Directory('file:///cache/bad-manifest'),
+      new AbortController().signal,
+      () => {},
+    ),
+  ).rejects.toMatchObject({ code: 'invalid' });
+});
+
 test('extracts stored Office files without interpreting their inner ZIP entries as backup entries', async () => {
   const database = strToU8('database fixture');
   const officeFile = zipSync({ 'ppt/slides/slide1.xml': strToU8('<slide />') });

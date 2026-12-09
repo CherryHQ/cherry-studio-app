@@ -7,6 +7,8 @@ import {
   type CloudBackupSettingsSnapshot,
   DEFAULT_S3_BACKUP_ROOT,
   DEFAULT_WEBDAV_BACKUP_PATH,
+  normalizeCloudBackupServerUrl,
+  normalizeS3RootInput,
   type S3BackupConfig,
   type S3BackupConfigSummary,
   type SaveS3BackupConfigInput,
@@ -15,6 +17,7 @@ import {
   type WebDavBackupConfigSummary,
 } from '@/shared/contracts/backup';
 import { profileScopedName } from '@/shared/data/activeProfile';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
 export const DEFAULT_WEBDAV_PATH = DEFAULT_WEBDAV_BACKUP_PATH;
 export const DEFAULT_S3_ROOT = DEFAULT_S3_BACKUP_ROOT;
@@ -64,25 +67,12 @@ export function isMobileBackupArchiveName(name: string): boolean {
 }
 
 function normalizeHttpBaseUrl(rawUrl: string): string {
-  const trimmed = rawUrl.trim();
-  if (!trimmed) throw new BackupError('cloud-config', 'Server URL is required.');
-  let parsed: URL;
-  try {
-    parsed = new URL(trimmed);
-  } catch {
-    throw new BackupError('cloud-config', 'Server URL is invalid.');
-  }
-  if (
-    (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') ||
-    parsed.username ||
-    parsed.password ||
-    parsed.search ||
-    parsed.hash
-  ) {
+  if (!rawUrl.trim()) throw new BackupError('cloud-config', 'Server URL is required.');
+  const url = normalizeCloudBackupServerUrl(rawUrl);
+  if (url === null) {
     throw new BackupError('cloud-config', 'Server URL must be an HTTP or HTTPS base URL.');
   }
-  const normalizedPath = parsed.pathname.replace(/\/+$/, '');
-  return `${parsed.origin}${normalizedPath}`;
+  return url;
 }
 
 function normalizeWebDavPath(rawPath: string): string {
@@ -98,19 +88,6 @@ function normalizeWebDavPath(rawPath: string): string {
   return segments.length === 0 ? '/' : `/${segments.join('/')}`;
 }
 
-function normalizeS3Root(rawRoot: string): string {
-  const trimmed = rawRoot.trim();
-  if (!trimmed) return DEFAULT_S3_ROOT;
-  const segments = trimmed
-    .replace(/\/+/g, '/')
-    .split('/')
-    .filter((segment) => segment.length > 0);
-  if (segments.some((segment) => segment === '.' || segment === '..')) {
-    throw new BackupError('cloud-config', 'Invalid S3 root prefix.');
-  }
-  return segments.join('/');
-}
-
 export function normalizeWebDavInput(
   input: SaveWebDavBackupConfigInput,
   existing?: StoredWebDavBackupConfig | null,
@@ -118,15 +95,9 @@ export function normalizeWebDavInput(
   const url = normalizeHttpBaseUrl(input.url);
   const path = normalizeWebDavPath(input.path);
   const username = input.username.trim();
-  const password =
-    input.password !== undefined && input.password.length > 0
-      ? input.password
-      : (existing?.password ?? '');
-  const sameDestination =
-    existing != null &&
-    existing.url === url &&
-    existing.path === path &&
-    existing.username === username;
+  const sameIdentity = existing != null && existing.url === url && existing.username === username;
+  const password = input.password || (sameIdentity ? existing.password : '');
+  const sameDestination = sameIdentity && existing.path === path;
   return {
     url,
     username,
@@ -144,14 +115,13 @@ export function normalizeS3Input(
   const region = input.region.trim();
   const bucket = input.bucket.trim();
   const accessKeyId = input.accessKeyId.trim();
-  const secretAccessKey =
-    input.secretAccessKey !== undefined && input.secretAccessKey.length > 0
-      ? input.secretAccessKey
-      : (existing?.secretAccessKey ?? '');
+  const sameIdentity =
+    existing != null && existing.endpoint === endpoint && existing.accessKeyId === accessKeyId;
+  const secretAccessKey = input.secretAccessKey || (sameIdentity ? existing.secretAccessKey : '');
   if (!region || !bucket || !accessKeyId || !secretAccessKey || /[\s/]/.test(bucket)) {
     throw new BackupError('cloud-config', 'Incomplete S3 configuration.');
   }
-  const root = normalizeS3Root(input.root);
+  const root = normalizeS3RootInput(input.root);
   const sameDestination =
     existing != null &&
     existing.endpoint === endpoint &&
@@ -171,6 +141,7 @@ export function normalizeS3Input(
 
 export function toWebDavSummary(config: StoredWebDavBackupConfig): WebDavBackupConfigSummary {
   return {
+    revision: sha256HexOfText(JSON.stringify([config.url, config.username, config.path])),
     url: config.url,
     username: config.username,
     hasPassword: config.password.length > 0,
@@ -181,6 +152,9 @@ export function toWebDavSummary(config: StoredWebDavBackupConfig): WebDavBackupC
 
 export function toS3Summary(config: StoredS3BackupConfig): S3BackupConfigSummary {
   return {
+    revision: sha256HexOfText(
+      JSON.stringify([config.endpoint, config.region, config.bucket, config.root]),
+    ),
     endpoint: config.endpoint,
     region: config.region,
     bucket: config.bucket,

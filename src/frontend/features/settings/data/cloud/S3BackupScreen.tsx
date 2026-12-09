@@ -15,11 +15,16 @@ import { Keyboard, View } from 'react-native';
 import { useBackupErrorReporter } from '@/frontend/appShell/backup';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
-import { DEFAULT_S3_BACKUP_ROOT, type S3BackupConfigSummary } from '@/shared/contracts/backup';
+import {
+  DEFAULT_S3_BACKUP_ROOT,
+  normalizeCloudBackupServerUrl,
+  normalizeS3RootInput,
+  type S3BackupConfigSummary,
+} from '@/shared/contracts/backup';
 
 import { SettingsScrollPage } from '../../components/SettingsScrollPage';
 import { CloudBackupListSection } from './CloudBackupListSection';
-import { CLOUD_BACKUP_SETTINGS_KEY, cloudBackupListKey } from './cloudBackupQueryKeys';
+import { CLOUD_BACKUP_SETTINGS_KEY, persistCloudBackupChange } from './cloudBackupQueryKeys';
 
 function formRevisionKey(summary: S3BackupConfigSummary | null): string {
   if (!summary) return 'empty';
@@ -81,7 +86,9 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
   const [bucket, setBucket] = useState(summary?.bucket ?? '');
   const [accessKeyId, setAccessKeyId] = useState(summary?.accessKeyId ?? '');
   const [secretAccessKey, setSecretAccessKey] = useState('');
-  const [root, setRoot] = useState(summary?.root ?? DEFAULT_S3_BACKUP_ROOT);
+  const [root, setRoot] = useState(
+    summary ? (summary.root === '' ? '/' : summary.root) : DEFAULT_S3_BACKUP_ROOT,
+  );
 
   const { isRunning: saving, run: runSave } = useAsyncAction();
   const { isRunning: testing, run: runTest } = useAsyncAction();
@@ -89,8 +96,16 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
   const { isRunning: uploading, run: runUpload } = useAsyncAction();
 
   const isConfigured = summary !== null;
-  const hasSavedSecret = summary?.hasSecretAccessKey ?? false;
-  const normalizedDraftRoot = root.trim() || DEFAULT_S3_BACKUP_ROOT;
+  const canReuseSavedSecret =
+    summary?.hasSecretAccessKey &&
+    normalizeCloudBackupServerUrl(endpoint) === summary.endpoint &&
+    accessKeyId.trim() === summary.accessKeyId;
+  let normalizedDraftRoot: string | null;
+  try {
+    normalizedDraftRoot = normalizeS3RootInput(root);
+  } catch {
+    normalizedDraftRoot = null;
+  }
   const hasUnsavedChanges = summary
     ? endpoint.trim() !== summary.endpoint ||
       region.trim() !== summary.region ||
@@ -110,25 +125,25 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
     Keyboard.dismiss();
     void runSave(async ({ isCurrent }) => {
       try {
-        const saved = await backup.saveS3Config({
-          endpoint,
-          region,
-          bucket,
-          accessKeyId,
-          secretAccessKey: secretAccessKey.length > 0 ? secretAccessKey : undefined,
-          root: normalizedDraftRoot,
-        });
+        const saved = await persistCloudBackupChange(
+          backup.saveS3Config({
+            endpoint,
+            region,
+            bucket,
+            accessKeyId,
+            secretAccessKey: secretAccessKey.length > 0 ? secretAccessKey : undefined,
+            root,
+          }),
+          queryClient,
+          's3',
+        );
         if (!isCurrent()) return;
         setEndpoint(saved.endpoint);
         setRegion(saved.region);
         setBucket(saved.bucket);
         setAccessKeyId(saved.accessKeyId);
-        setRoot(saved.root);
+        setRoot(saved.root === '' ? '/' : saved.root);
         setSecretAccessKey('');
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-          queryClient.invalidateQueries({ queryKey: cloudBackupListKey('s3') }),
-        ]);
         toast.show({ label: t('backup.cloud.saved'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -147,7 +162,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             bucket,
             accessKeyId,
             secretAccessKey: secretAccessKey.length > 0 ? secretAccessKey : undefined,
-            root: normalizedDraftRoot,
+            root,
           },
           signal,
         );
@@ -169,12 +184,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
       onConfirm: () => {
         void runClear(async ({ isCurrent }) => {
           try {
-            await backup.clearS3Config();
+            await persistCloudBackupChange(backup.clearS3Config(), queryClient, 's3');
             if (!isCurrent()) return;
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-              queryClient.invalidateQueries({ queryKey: cloudBackupListKey('s3') }),
-            ]);
             toast.show({ label: t('backup.cloud.cleared'), variant: 'success' });
           } catch (error) {
             if (isCurrent()) report(error);
@@ -188,12 +199,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
     Keyboard.dismiss();
     void runUpload(async ({ isCurrent }) => {
       try {
-        await backup.uploadBackupToCloud('s3');
+        await persistCloudBackupChange(backup.uploadBackupToCloud('s3'), queryClient, 's3');
         if (!isCurrent()) return;
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-          queryClient.invalidateQueries({ queryKey: cloudBackupListKey('s3') }),
-        ]);
         toast.show({ label: t('backup.cloud.uploadSuccess'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -263,7 +270,7 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
             accessibilityLabel={t('backup.cloud.s3.secretAccessKeyLabel')}
             onChangeText={setSecretAccessKey}
             placeholder={
-              hasSavedSecret
+              canReuseSavedSecret
                 ? t('backup.cloud.secretSavedPlaceholder')
                 : t('backup.cloud.s3.secretAccessKeyPlaceholder')
             }
@@ -351,8 +358,8 @@ function S3BackupForm({ summary }: { summary: S3BackupConfigSummary | null }) {
       <CloudBackupListSection
         disabled={busy}
         hasUnsavedChanges={hasUnsavedChanges}
-        isConfigured={isConfigured}
         provider="s3"
+        revision={summary?.revision ?? null}
       />
     </>
   );

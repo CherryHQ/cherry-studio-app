@@ -23,6 +23,7 @@ export interface RemoteBackupTransport {
     destination: File,
     signal: AbortSignal,
     onProgress: (receivedBytes: number, totalBytes: number) => void,
+    maxBytes?: number,
   ): Promise<void>;
   deleteBackup(filename: string, signal?: AbortSignal): Promise<void>;
 }

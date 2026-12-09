@@ -1,6 +1,8 @@
 import * as SecureStore from 'expo-secure-store';
 
+import { normalizeS3RootInput } from '@/shared/contracts/backup';
 import { getActiveProfile, LOCAL_PROFILE, setActiveProfile } from '@/shared/data/activeProfile';
+import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import {
   DEFAULT_S3_ROOT,
@@ -13,6 +15,8 @@ import {
   readCloudSettingsSnapshot,
   readS3Config,
   readWebDavConfig,
+  toS3Summary,
+  toWebDavSummary,
   touchCloudLastBackupAt,
   writeS3Config,
   writeWebDavConfig,
@@ -108,6 +112,20 @@ describe('cloudBackupStorage', () => {
     ).toThrow();
   });
 
+  test('drops a saved WebDAV password when either part of its credential identity changes', () => {
+    const input = { url: 'https://dav.example.com/dav', username: 'alice', path: '/backup' };
+    const existing = normalizeWebDavInput({ ...input, password: 'saved' });
+    expect(
+      normalizeWebDavInput({ ...input, url: 'https://other.example.com/dav' }, existing).password,
+    ).toBe('');
+    expect(
+      normalizeWebDavInput({ ...input, username: 'bob', password: '' }, existing).password,
+    ).toBe('');
+    expect(
+      normalizeWebDavInput({ ...input, username: 'bob', password: 'new' }, existing).password,
+    ).toBe('new');
+  });
+
   test('normalizes S3 config and preserves saved secret when omitted', () => {
     const first = normalizeS3Input({
       endpoint: 'https://oss-cn-hangzhou.aliyuncs.com/',
@@ -172,6 +190,27 @@ describe('cloudBackupStorage', () => {
     expect(isMobileBackupArchiveName('cherry-mobile-1.txt')).toBe(false);
   });
 
+  test('requires an explicit S3 secret when endpoint or access key ID changes', () => {
+    const input = {
+      endpoint: 'https://s3.example.com',
+      region: 'us-east-1',
+      bucket: 'backup',
+      accessKeyId: 'access',
+      root: '/',
+    };
+    const existing = normalizeS3Input({ ...input, secretAccessKey: 'saved' });
+    expect(() =>
+      normalizeS3Input({ ...input, endpoint: 'https://other.example.com' }, existing),
+    ).toThrow(expect.objectContaining({ code: 'cloud-config' }));
+    expect(() =>
+      normalizeS3Input({ ...input, accessKeyId: 'new', secretAccessKey: '' }, existing),
+    ).toThrow(expect.objectContaining({ code: 'cloud-config' }));
+    expect(
+      normalizeS3Input({ ...input, accessKeyId: 'new', secretAccessKey: 'new' }, existing)
+        .secretAccessKey,
+    ).toBe('new');
+  });
+
   test('isolates SecureStore keys per active profile and redacts secrets in snapshots', async () => {
     await writeWebDavConfig(
       normalizeWebDavInput({
@@ -207,6 +246,9 @@ describe('cloudBackupStorage', () => {
     const snapshot = await readCloudSettingsSnapshot();
     expect(snapshot).toEqual({
       webdav: {
+        revision: sha256HexOfText(
+          JSON.stringify(['https://dav.example.com/dav', 'alice', '/cherry-mobile']),
+        ),
         url: 'https://dav.example.com/dav',
         username: 'alice',
         hasPassword: true,
@@ -214,6 +256,9 @@ describe('cloudBackupStorage', () => {
         lastBackupAt: '2026-12-09T04:10:00.000Z',
       },
       s3: {
+        revision: sha256HexOfText(
+          JSON.stringify(['https://s3.example.com', 'us-east-1', 'backups', 'cherry-mobile']),
+        ),
         endpoint: 'https://s3.example.com',
         region: 'us-east-1',
         bucket: 'backups',
@@ -245,5 +290,56 @@ describe('cloudBackupStorage', () => {
     await deleteS3Config();
     expect(await readWebDavConfig()).toBeNull();
     expect(await readS3Config()).toBeNull();
+  });
+
+  test('keeps stable revisions for normalized destinations and changes them when the destination changes', () => {
+    const dav = normalizeWebDavInput({
+      url: ' https://EXAMPLE.com:443/dav/ ',
+      username: ' alice ',
+      path: '/backups//',
+    });
+    const s3 = normalizeS3Input({
+      endpoint: 'https://s3.example.com/',
+      region: ' us-east-1 ',
+      bucket: ' backups ',
+      root: '/',
+      accessKeyId: 'ak',
+      secretAccessKey: 'secret',
+    });
+    expect(
+      toWebDavSummary({ ...dav, password: 'rotated', lastBackupAt: '2026-12-09' }).revision,
+    ).toBe(toWebDavSummary(dav).revision);
+    expect(toWebDavSummary({ ...dav, path: '/elsewhere' }).revision).not.toBe(
+      toWebDavSummary(dav).revision,
+    );
+    expect(
+      toS3Summary({ ...s3, secretAccessKey: 'rotated', lastBackupAt: '2026-12-09' }).revision,
+    ).toBe(toS3Summary(s3).revision);
+    expect(toS3Summary({ ...s3, bucket: 'elsewhere' }).revision).not.toBe(toS3Summary(s3).revision);
+    expect(toS3Summary({ ...s3, root: DEFAULT_S3_ROOT }).revision).not.toBe(
+      toS3Summary(s3).revision,
+    );
+  });
+
+  test('round-trips slash to a saved empty S3 root and keeps blank input as the default prefix', async () => {
+    const config = normalizeS3Input({
+      endpoint: 'https://s3.example.com',
+      region: 'us-east-1',
+      bucket: 'backups',
+      root: ' / ',
+      accessKeyId: 'ak',
+      secretAccessKey: 'secret',
+    });
+    await writeS3Config(config);
+    expect((await readCloudSettingsSnapshot()).s3?.root).toBe('');
+    expect(normalizeS3RootInput('/')).toBe(config.root);
+    expect(normalizeS3RootInput('  ')).toBe(DEFAULT_S3_ROOT);
+    expect(normalizeS3RootInput(' /folder//mobile/ ')).toBe('folder/mobile');
+    expect(() => normalizeS3RootInput('folder/./mobile')).toThrow(
+      expect.objectContaining({ code: 'cloud-config' }),
+    );
+    expect(() => normalizeS3RootInput('folder/../mobile')).toThrow(
+      expect.objectContaining({ code: 'cloud-config' }),
+    );
   });
 });

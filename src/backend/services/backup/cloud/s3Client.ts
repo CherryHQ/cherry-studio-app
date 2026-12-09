@@ -9,11 +9,12 @@ import { createHttpClient, isHttpError } from '@/backend/services/http';
 import { BackupError, type CloudBackupEntry, type S3BackupConfig } from '@/shared/contracts/backup';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
-import { BACKUP_LIMITS } from '../backupFormat';
 import { isMobileBackupArchiveName } from './cloudBackupStorage';
 import {
+  decodePathSegment,
   downloadBackupArchive,
   mapHttpErrorToBackupError,
+  mapStatusToBackupError,
   uploadBackupArchive,
 } from './cloudBackupTransfer';
 import type { RemoteBackupTransport } from './RemoteBackupTransport';
@@ -65,23 +66,15 @@ export function resolveS3EndpointTarget(
   const isWhitelistedHost = VIRTUAL_HOST_SUFFIXES.some(
     (suffix) => lowerHostname === suffix || lowerHostname.endsWith(`.${suffix}`),
   );
-  const usePathStyle = isIpOrLocalhost(lowerHostname) || !isWhitelistedHost || bucket.includes('.');
-  const basePathSegments = parsed.pathname.replace(/\/+$/, '').split('/').filter(Boolean);
-
-  if (usePathStyle) {
-    return {
-      origin: parsed.origin,
-      hostHeader: parsed.host,
-      basePathSegments,
-      usePathStyle: true,
-    };
-  }
-
   const bucketPrefix = `${bucket.toLowerCase()}.`;
-  const cleanHostname = lowerHostname.startsWith(bucketPrefix)
-    ? parsed.hostname.slice(bucketPrefix.length)
-    : parsed.hostname;
-  const targetHostname = `${bucket}.${cleanHostname}`;
+  const serviceHostname =
+    isWhitelistedHost && lowerHostname.startsWith(bucketPrefix)
+      ? parsed.hostname.slice(bucketPrefix.length)
+      : parsed.hostname;
+  const usePathStyle =
+    isIpOrLocalhost(serviceHostname) || !isWhitelistedHost || bucket.includes('.');
+  const basePathSegments = parsed.pathname.split('/').filter(Boolean).map(decodePathSegment);
+  const targetHostname = usePathStyle ? serviceHostname : `${bucket}.${serviceHostname}`;
   const targetHostHeader = parsed.port ? `${targetHostname}:${parsed.port}` : targetHostname;
   const targetOrigin = `${parsed.protocol}//${targetHostHeader}`;
 
@@ -89,7 +82,7 @@ export function resolveS3EndpointTarget(
     origin: targetOrigin,
     hostHeader: targetHostHeader,
     basePathSegments,
-    usePathStyle: false,
+    usePathStyle,
   };
 }
 
@@ -222,7 +215,7 @@ export function parseS3ListObjectsXml(
 
   const entries: CloudBackupEntry[] = [];
   for (const item of childElements(root, 'contents')) {
-    const key = firstChildElement(item, 'key')?.textContent?.trim() ?? '';
+    const key = firstChildElement(item, 'key')?.textContent ?? '';
     if (!key) continue;
     if (keyPrefix && !key.startsWith(keyPrefix)) continue;
     const relative = keyPrefix ? key.slice(keyPrefix.length) : key;
@@ -244,6 +237,9 @@ export function parseS3ListObjectsXml(
   const nextContinuationToken = isTruncated
     ? (firstChildElement(root, 'nextcontinuationtoken')?.textContent ?? null)
     : null;
+  if (isTruncated && !nextContinuationToken) {
+    throw new BackupError('cloud-network', 'S3 response omitted its continuation token.');
+  }
 
   return { entries, nextContinuationToken };
 }
@@ -255,6 +251,7 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
     : target.basePathSegments;
   const rootSegments = config.root ? config.root.split('/').filter(Boolean) : [];
   const keyPrefix = rootSegments.length > 0 ? `${rootSegments.join('/')}/` : '';
+  const listPrefix = `${keyPrefix}cherry-mobile-`;
   const bucketUri = encodePathSegments(bucketSegments);
 
   const client = createHttpClient({
@@ -289,28 +286,67 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
       secretAccessKey: config.secretAccessKey,
     });
 
+  const listPage = async (
+    query: readonly (readonly [string, string])[],
+    operation: 'test_connection' | 'list_backups',
+    signal?: AbortSignal,
+  ) => {
+    const { headers, queryString } = sign({ method: 'GET', canonicalUri: bucketUri, query });
+    try {
+      const response = await client.request<string>({
+        method: 'GET',
+        path: `${bucketUri}?${queryString}`,
+        headers,
+        responseType: 'text',
+        truncateResponse: true,
+        maxResponseBytes: S3_MAX_LIST_RESPONSE_BYTES,
+        credentials: 'omit',
+        redirect: 'error',
+        operation,
+        signal,
+      });
+      if (response.truncated === true) throw new BackupError('cloud-network');
+      return parseS3ListObjectsXml(response.data, keyPrefix);
+    } catch (error) {
+      throw mapHttpErrorToBackupError(error);
+    }
+  };
+
+  const headObject = async (canonicalUri: string, signal: AbortSignal) => {
+    const { headers } = sign({ method: 'HEAD', canonicalUri });
+    try {
+      const response = await client.request<unknown>({
+        method: 'HEAD',
+        path: canonicalUri,
+        headers,
+        credentials: 'omit',
+        redirect: 'error',
+        operation: 'probe_object',
+        signal,
+      });
+      if (response.status !== 200) throw mapStatusToBackupError(response.status);
+      return response.headers;
+    } catch (error) {
+      throw mapHttpErrorToBackupError(error);
+    }
+  };
+
   return {
     async testConnection(signal?: AbortSignal): Promise<void> {
-      const { headers } = sign({ method: 'HEAD', canonicalUri: bucketUri });
-      try {
-        await client.request<string>({
-          method: 'HEAD',
-          path: bucketUri,
-          headers,
-          responseType: 'text',
-          credentials: 'omit',
-          operation: 'test_connection',
-          signal,
-        });
-      } catch (error) {
-        throw mapHttpErrorToBackupError(error);
-      }
+      await listPage(
+        [
+          ['list-type', '2'],
+          ['max-keys', '1'],
+          ['prefix', listPrefix],
+        ],
+        'test_connection',
+        signal,
+      );
     },
 
     async listBackups(signal?: AbortSignal): Promise<CloudBackupEntry[]> {
       const allEntries = new Map<string, CloudBackupEntry>();
       let continuationToken: string | null = null;
-      const listPrefix = `${keyPrefix}cherry-mobile-`;
 
       for (let page = 0; page < S3_MAX_LIST_PAGES; page += 1) {
         signal?.throwIfAborted();
@@ -321,32 +357,14 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
         if (continuationToken) {
           query.push(['continuation-token', continuationToken]);
         }
-        const { headers, queryString } = sign({
-          method: 'GET',
-          canonicalUri: bucketUri,
-          query,
-        });
-        try {
-          const response = await client.request<string>({
-            method: 'GET',
-            path: queryString ? `${bucketUri}?${queryString}` : bucketUri,
-            headers,
-            responseType: 'text',
-            maxResponseBytes: S3_MAX_LIST_RESPONSE_BYTES,
-            credentials: 'omit',
-            operation: 'list_backups',
-            signal,
-          });
-          const parsed = parseS3ListObjectsXml(response.data, keyPrefix);
-          for (const entry of parsed.entries) {
-            allEntries.set(entry.name, entry);
-          }
-          if (!parsed.nextContinuationToken) break;
-          continuationToken = parsed.nextContinuationToken;
-        } catch (error) {
-          throw mapHttpErrorToBackupError(error);
+        const parsed = await listPage(query, 'list_backups', signal);
+        for (const entry of parsed.entries) {
+          allEntries.set(entry.name, entry);
         }
+        continuationToken = parsed.nextContinuationToken;
+        if (continuationToken === null) break;
       }
+      if (continuationToken !== null) throw new BackupError('cloud-network');
 
       return [...allEntries.values()].sort((a, b) => {
         const aTime = a.modifiedAt ? Date.parse(a.modifiedAt) : -1;
@@ -363,6 +381,9 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
       onProgress: (bytesSent: number, totalBytes: number) => void,
     ): Promise<void> {
       const canonicalUri = objectUri(filename);
+      await headObject(canonicalUri, signal).catch((error: unknown) => {
+        if (!(error instanceof BackupError) || error.code !== 'cloud-not-found') throw error;
+      });
       const payloadHash = await hashLocalFile(file.uri, signal);
       signal.throwIfAborted();
       const { headers } = sign({
@@ -378,6 +399,16 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
         signal,
         onProgress,
       });
+      const verifiedHeaders = await headObject(canonicalUri, signal).catch((error: unknown) => {
+        if (error instanceof BackupError && error.code === 'cloud-not-found') {
+          throw new BackupError('cloud-network');
+        }
+        throw error;
+      });
+      const length = verifiedHeaders['content-length'];
+      if (length !== undefined && (!/^\d+$/.test(length) || Number(length) !== file.size)) {
+        throw new BackupError('cloud-network');
+      }
     },
 
     async downloadBackup(
@@ -385,14 +416,16 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
       destination: File,
       signal: AbortSignal,
       onProgress: (receivedBytes: number, totalBytes: number) => void,
+      maxBytes?: number,
     ): Promise<void> {
       const canonicalUri = objectUri(filename);
+      await headObject(canonicalUri, signal);
       const { headers } = sign({ method: 'GET', canonicalUri });
       await downloadBackupArchive({
         url: `${target.origin}${canonicalUri}`,
         destination,
         headers,
-        maxBytes: BACKUP_LIMITS.archiveBytes,
+        maxBytes,
         signal,
         onProgress,
       });
@@ -402,12 +435,12 @@ export function createS3BackupTransport(config: S3BackupConfig): RemoteBackupTra
       const canonicalUri = objectUri(filename);
       const { headers } = sign({ method: 'DELETE', canonicalUri });
       try {
-        await client.request<string>({
+        await client.request<unknown>({
           method: 'DELETE',
           path: canonicalUri,
           headers,
-          responseType: 'text',
           credentials: 'omit',
+          redirect: 'error',
           operation: 'delete_backup',
           signal,
         });

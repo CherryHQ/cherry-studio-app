@@ -26,6 +26,7 @@ import {
   storageDirectory,
   takeStorageOutcome,
 } from '@/backend/data/storage/storagePaths';
+import { FileDownloadError } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/fileHash';
 import {
   BackupError,
@@ -40,6 +41,7 @@ import {
   type SaveWebDavBackupConfigInput,
   type WebDavBackupConfigSummary,
 } from '@/shared/contracts/backup';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { getBackupStorage } from '../../../../modules/backup-storage';
 import { archiveFile, packBackup, unpackBackup } from './backupArchive';
@@ -78,6 +80,8 @@ import {
 // Keep native size snapshots cooperative by yielding every 64 entries.
 const INVENTORY_YIELD_ENTRIES = 64;
 const RESTORE_KEEP_AWAKE_TAG = 'cherry.backupRestore';
+const CLOUD_RESTORE_DISK_RESERVE = 32 * 1024 * 1024;
+const logger = loggerService.withContext('BackupRuntime');
 
 function activateRestoreKeepAwake(): void {
   try {
@@ -230,8 +234,9 @@ export class BackupRuntime extends BaseService implements BackupModule {
   listCloudBackups = async (
     provider: CloudBackupProvider,
     signal?: AbortSignal,
+    expectedRevision?: string,
   ): Promise<CloudBackupEntry[]> => {
-    const transport = await this.requireCloudTransport(provider);
+    const transport = await this.requireCloudTransport(provider, expectedRevision);
     return transport.listBackups(signal);
   };
 
@@ -239,9 +244,10 @@ export class BackupRuntime extends BaseService implements BackupModule {
     provider: CloudBackupProvider,
     name: string,
     signal?: AbortSignal,
+    expectedRevision?: string,
   ): Promise<void> => {
     if (!isMobileBackupArchiveName(name)) throw new BackupError('invalid');
-    const transport = await this.requireCloudTransport(provider);
+    const transport = await this.requireCloudTransport(provider, expectedRevision);
     await transport.deleteBackup(name, signal);
   };
 
@@ -279,7 +285,11 @@ export class BackupRuntime extends BaseService implements BackupModule {
         this.publish({ phase: 'idle', completed: 0, total: 0 });
         return { filename, bytes: archiveBytes };
       } finally {
-        if (work.exists) work.delete();
+        try {
+          if (work.exists) work.delete();
+        } catch {
+          logger.warn('Cloud backup export cleanup failed');
+        }
       }
     });
 
@@ -287,22 +297,25 @@ export class BackupRuntime extends BaseService implements BackupModule {
     provider: CloudBackupProvider,
     name: string,
     expectedBytes?: number | null,
+    expectedRevision?: string,
   ): Promise<void> => {
     if (!isMobileBackupArchiveName(name)) {
       return Promise.reject(new BackupError('invalid'));
     }
     return this.run('downloading', async (signal) => {
       this.discardCandidate();
-      const transport = await this.requireCloudTransport(provider);
-      if (typeof expectedBytes === 'number' && expectedBytes > 0) {
-        if (expectedBytes > BACKUP_LIMITS.archiveBytes) throw new BackupError('too-large');
-        requireDiskSpace(expectedBytes);
+      const transport = await this.requireCloudTransport(provider, expectedRevision);
+      if ((expectedBytes ?? 0) > BACKUP_LIMITS.archiveBytes) throw new BackupError('too-large');
+      const availableBudget = Paths.availableDiskSpace - CLOUD_RESTORE_DISK_RESERVE;
+      if (availableBudget <= 0 || (expectedBytes ?? 0) > availableBudget) {
+        throw new BackupError('disk-space');
       }
+      const maxBytes = Math.min(BACKUP_LIMITS.archiveBytes, availableBudget);
       const downloadWork = this.workDirectory('cloud-download');
       try {
         const destination = new File(downloadWork, name);
         let lastPercentage = -1;
-        await transport.downloadBackup(name, destination, signal, (received, total) => {
+        const publishDownload = (received: number, total: number) => {
           signal.throwIfAborted();
           const effectiveTotal = total > 0 ? total : (expectedBytes ?? 0);
           if (effectiveTotal <= 0) return;
@@ -318,26 +331,52 @@ export class BackupRuntime extends BaseService implements BackupModule {
             completed: clampedReceived,
             total: effectiveTotal,
           });
-        });
+        };
+        await transport.downloadBackup(name, destination, signal, publishDownload, maxBytes);
         signal.throwIfAborted();
         this.publish({ phase: 'validating', completed: 0, total: 0 });
         await this.validateRestoreArchive(destination, signal);
+      } catch (error) {
+        if (error instanceof FileDownloadError) {
+          if (error.reason === 'disk-space') throw new BackupError('disk-space');
+          if (error.reason === 'oversized') {
+            throw new BackupError(
+              maxBytes < BACKUP_LIMITS.archiveBytes ? 'disk-space' : 'too-large',
+            );
+          }
+        }
+        throw error;
       } finally {
-        if (downloadWork.exists) downloadWork.delete();
+        try {
+          if (downloadWork.exists) downloadWork.delete();
+        } catch {
+          logger.warn('Cloud backup download cleanup failed');
+        }
       }
     });
   };
 
   private async requireCloudTransport(
     provider: CloudBackupProvider,
+    expectedRevision?: string,
   ): Promise<RemoteBackupTransport> {
     if (provider === 'webdav') {
       const config = await readWebDavConfig();
-      if (!config) throw new BackupError('cloud-config');
+      if (
+        !config ||
+        (expectedRevision !== undefined && toWebDavSummary(config).revision !== expectedRevision)
+      ) {
+        throw new BackupError('cloud-config');
+      }
       return createRemoteBackupTransport({ provider: 'webdav', config });
     }
     const config = await readS3Config();
-    if (!config) throw new BackupError('cloud-config');
+    if (
+      !config ||
+      (expectedRevision !== undefined && toS3Summary(config).revision !== expectedRevision)
+    ) {
+      throw new BackupError('cloud-config');
+    }
     return createRemoteBackupTransport({ provider: 's3', config });
   }
 

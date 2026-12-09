@@ -17,12 +17,13 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import {
   DEFAULT_WEBDAV_BACKUP_PATH,
+  normalizeCloudBackupServerUrl,
   type WebDavBackupConfigSummary,
 } from '@/shared/contracts/backup';
 
 import { SettingsScrollPage } from '../../components/SettingsScrollPage';
 import { CloudBackupListSection } from './CloudBackupListSection';
-import { CLOUD_BACKUP_SETTINGS_KEY, cloudBackupListKey } from './cloudBackupQueryKeys';
+import { CLOUD_BACKUP_SETTINGS_KEY, persistCloudBackupChange } from './cloudBackupQueryKeys';
 
 const NUTSTORE_WEBDAV_URL = 'https://dav.jianguoyun.com/dav';
 
@@ -92,7 +93,10 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
   const { isRunning: uploading, run: runUpload } = useAsyncAction();
 
   const isConfigured = summary !== null;
-  const hasSavedPassword = summary?.hasPassword ?? false;
+  const canReuseSavedPassword =
+    summary?.hasPassword &&
+    normalizeCloudBackupServerUrl(url) === summary.url &&
+    username.trim() === summary.username;
   const normalizedDraftPath = path.trim() || DEFAULT_WEBDAV_BACKUP_PATH;
   const hasUnsavedChanges = summary
     ? url.trim() !== summary.url ||
@@ -116,21 +120,21 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
     Keyboard.dismiss();
     void runSave(async ({ isCurrent }) => {
       try {
-        const saved = await backup.saveWebDavConfig({
-          url,
-          username,
-          password: password.length > 0 ? password : undefined,
-          path: normalizedDraftPath,
-        });
+        const saved = await persistCloudBackupChange(
+          backup.saveWebDavConfig({
+            url,
+            username,
+            password: password.length > 0 ? password : undefined,
+            path: normalizedDraftPath,
+          }),
+          queryClient,
+          'webdav',
+        );
         if (!isCurrent()) return;
         setUrl(saved.url);
         setUsername(saved.username);
         setPath(saved.path);
         setPassword('');
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-          queryClient.invalidateQueries({ queryKey: cloudBackupListKey('webdav') }),
-        ]);
         toast.show({ label: t('backup.cloud.saved'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -169,12 +173,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
       onConfirm: () => {
         void runClear(async ({ isCurrent }) => {
           try {
-            await backup.clearWebDavConfig();
+            await persistCloudBackupChange(backup.clearWebDavConfig(), queryClient, 'webdav');
             if (!isCurrent()) return;
-            await Promise.all([
-              queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-              queryClient.invalidateQueries({ queryKey: cloudBackupListKey('webdav') }),
-            ]);
             toast.show({ label: t('backup.cloud.cleared'), variant: 'success' });
           } catch (error) {
             if (isCurrent()) report(error);
@@ -188,12 +188,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
     Keyboard.dismiss();
     void runUpload(async ({ isCurrent }) => {
       try {
-        await backup.uploadBackupToCloud('webdav');
+        await persistCloudBackupChange(backup.uploadBackupToCloud('webdav'), queryClient, 'webdav');
         if (!isCurrent()) return;
-        await Promise.all([
-          queryClient.invalidateQueries({ queryKey: CLOUD_BACKUP_SETTINGS_KEY }),
-          queryClient.invalidateQueries({ queryKey: cloudBackupListKey('webdav') }),
-        ]);
         toast.show({ label: t('backup.cloud.uploadSuccess'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -255,7 +251,7 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
             accessibilityLabel={t('backup.cloud.webdav.passwordLabel')}
             onChangeText={setPassword}
             placeholder={
-              hasSavedPassword
+              canReuseSavedPassword
                 ? t('backup.cloud.secretSavedPlaceholder')
                 : t('backup.cloud.webdav.passwordPlaceholder')
             }
@@ -343,8 +339,8 @@ function WebDavBackupForm({ summary }: { summary: WebDavBackupConfigSummary | nu
       <CloudBackupListSection
         disabled={busy}
         hasUnsavedChanges={hasUnsavedChanges}
-        isConfigured={isConfigured}
         provider="webdav"
+        revision={summary?.revision ?? null}
       />
     </>
   );

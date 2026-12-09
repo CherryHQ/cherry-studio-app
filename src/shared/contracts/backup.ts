@@ -79,6 +79,33 @@ export type CloudBackupProvider = 'webdav' | 's3';
 export const DEFAULT_WEBDAV_BACKUP_PATH = '/cherry-mobile';
 export const DEFAULT_S3_BACKUP_ROOT = 'cherry-mobile';
 
+export function normalizeCloudBackupServerUrl(rawUrl: string): string | null {
+  try {
+    const url = new URL(rawUrl.trim());
+    if (
+      (url.protocol !== 'http:' && url.protocol !== 'https:') ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash
+    )
+      return null;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch {
+    return null;
+  }
+}
+
+export function normalizeS3RootInput(raw: string): string {
+  const trimmed = raw.trim();
+  if (!trimmed) return DEFAULT_S3_BACKUP_ROOT;
+  const segments = trimmed.split('/').filter(Boolean);
+  if (segments.some((segment) => segment === '.' || segment === '..')) {
+    throw new BackupError('cloud-config', 'Invalid S3 root prefix.');
+  }
+  return segments.join('/');
+}
+
 export interface WebDavBackupConfig {
   url: string;
   username: string;
@@ -104,6 +131,7 @@ export type SaveS3BackupConfigInput = Omit<S3BackupConfig, 'secretAccessKey'> & 
 };
 
 export interface WebDavBackupConfigSummary {
+  revision: string;
   url: string;
   username: string;
   hasPassword: boolean;
@@ -112,6 +140,7 @@ export interface WebDavBackupConfigSummary {
 }
 
 export interface S3BackupConfigSummary {
+  revision: string;
   endpoint: string;
   region: string;
   bucket: string;
@@ -152,16 +181,19 @@ export interface BackupModule {
   listCloudBackups(
     provider: CloudBackupProvider,
     signal?: AbortSignal,
+    expectedRevision?: string,
   ): Promise<CloudBackupEntry[]>;
   deleteCloudBackup(
     provider: CloudBackupProvider,
     name: string,
     signal?: AbortSignal,
+    expectedRevision?: string,
   ): Promise<void>;
   uploadBackupToCloud(provider: CloudBackupProvider): Promise<{ filename: string; bytes: number }>;
   prepareRestoreFromCloud(
     provider: CloudBackupProvider,
     name: string,
     expectedBytes?: number | null,
+    expectedRevision?: string,
   ): Promise<void>;
 }

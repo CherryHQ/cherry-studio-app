@@ -15,18 +15,18 @@ import {
   type CloudBackupProvider,
 } from '@/shared/contracts/backup';
 
-import { cloudBackupListKey } from './cloudBackupQueryKeys';
+import { cloudBackupListKey, persistCloudBackupChange } from './cloudBackupQueryKeys';
 
 interface CloudBackupListSectionProps {
   provider: CloudBackupProvider;
-  isConfigured: boolean;
+  revision: string | null;
   hasUnsavedChanges: boolean;
   disabled: boolean;
 }
 
 export function CloudBackupListSection({
   provider,
-  isConfigured,
+  revision,
   hasUnsavedChanges,
   disabled,
 }: CloudBackupListSectionProps) {
@@ -37,11 +37,12 @@ export function CloudBackupListSection({
   const queryClient = useQueryClient();
   const { backup } = useBackupState();
   const { isRunning: deleting, run: runDelete } = useAsyncAction();
-  const canQuery = isConfigured && !hasUnsavedChanges;
+  const canQuery = revision !== null && !hasUnsavedChanges;
+  const listKey = cloudBackupListKey(provider, revision);
 
   const listQuery = useQuery({
-    queryKey: cloudBackupListKey(provider),
-    queryFn: ({ signal }) => backup.listCloudBackups(provider, signal),
+    queryKey: listKey,
+    queryFn: ({ signal }) => backup.listCloudBackups(provider, signal, revision ?? undefined),
     enabled: canQuery,
     networkMode: 'always',
     gcTime: 0,
@@ -57,11 +58,16 @@ export function CloudBackupListSection({
   });
 
   const deleteEntry = async (entry: CloudBackupEntry) => {
+    if (revision === null) return;
     await runDelete(async ({ signal, isCurrent }) => {
       try {
-        await backup.deleteCloudBackup(provider, entry.name, signal);
+        await persistCloudBackupChange(
+          backup.deleteCloudBackup(provider, entry.name, signal, revision),
+          queryClient,
+          provider,
+          revision,
+        );
         if (!isCurrent()) return;
-        await queryClient.invalidateQueries({ queryKey: cloudBackupListKey(provider) });
         toast.show({ label: t('backup.cloud.list.deleted'), variant: 'success' });
       } catch (error) {
         if (isCurrent()) report(error);
@@ -111,7 +117,7 @@ export function CloudBackupListSection({
           variant="ghost"
         />
       </Section.Header>
-      {!isConfigured ? (
+      {revision === null ? (
         <ContentState.Empty
           description={t('backup.cloud.list.saveToBrowse')}
           icon={
@@ -186,7 +192,9 @@ export function CloudBackupListSection({
                 if (nativeEvent.actionName === 'delete') confirmDelete(entry);
               }}
               onPress={() =>
-                void backup.prepareRestoreFromCloud(provider, entry.name, entry.size).catch(report)
+                void backup
+                  .prepareRestoreFromCloud(provider, entry.name, entry.size, revision)
+                  .catch(report)
               }
               showChevron={false}
               testID={`cloud-backup-item-${provider}-${entry.name}`}

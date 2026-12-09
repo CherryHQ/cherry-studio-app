@@ -5,7 +5,17 @@ import { isHttpError } from '@/backend/services/http';
 import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
 import { BackupError } from '@/shared/contracts/backup';
 
+import { BACKUP_LIMITS } from '../backupFormat';
+
 export const CLOUD_TRANSFER_TIMEOUT_MS = 10 * 60_000;
+
+export function decodePathSegment(segment: string): string {
+  try {
+    return decodeURIComponent(segment);
+  } catch {
+    return segment;
+  }
+}
 
 export function mapStatusToBackupError(status: number): BackupError {
   if (status === 401 || status === 403) return new BackupError('cloud-auth');
@@ -77,11 +87,18 @@ export async function downloadBackupArchive(options: {
   url: string;
   destination: File;
   headers: Record<string, string>;
-  maxBytes: number;
+  maxBytes?: number;
   signal: AbortSignal;
   onProgress: (receivedBytes: number, totalBytes: number) => void;
 }): Promise<void> {
-  const { url, destination, headers, maxBytes, signal, onProgress } = options;
+  const {
+    url,
+    destination,
+    headers,
+    maxBytes = BACKUP_LIMITS.archiveBytes,
+    signal,
+    onProgress,
+  } = options;
   signal.throwIfAborted();
 
   try {
@@ -105,6 +122,7 @@ export async function downloadBackupArchive(options: {
     if (signal.aborted) throw new BackupError('cancelled');
     if (error instanceof BackupError) throw error;
     if (error instanceof FileDownloadError) {
+      if (error.reason !== undefined) throw error;
       if (error.statusCode !== undefined) {
         throw mapStatusToBackupError(error.statusCode);
       }
