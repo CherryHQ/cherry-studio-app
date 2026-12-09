@@ -250,4 +250,48 @@ describe('IconPickerBottomSheet', () => {
     expect(renderer!.root.findByProps({ testID: 'icon-picker-search' }).props.value).toBe('');
     expect(renderer!.root.findByType(BottomSheet).props.size).toBe('medium');
   });
+
+  test('invokes updated onSelect and onClose handlers without re-keying rendered rows', () => {
+    const firstOnClose = jest.fn();
+    const firstOnSelect = jest.fn();
+    const nextOnClose = jest.fn();
+    const nextOnSelect = jest.fn();
+    const { View } = require('react-native');
+    const items = [{ label: 'OpenAI', renderIcon: () => <View />, value: 'openai' }];
+
+    act(() => {
+      renderer = create(
+        <IconPickerBottomSheet
+          items={items}
+          onClose={firstOnClose}
+          onSelect={firstOnSelect}
+          open
+          selectedValue={null}
+          testID="icon-picker"
+          title="Built-in icons"
+        />,
+      );
+    });
+
+    act(() => {
+      renderer!.update(
+        <IconPickerBottomSheet
+          items={items}
+          onClose={nextOnClose}
+          onSelect={nextOnSelect}
+          open
+          selectedValue={null}
+          testID="icon-picker"
+          title="Built-in icons"
+        />,
+      );
+    });
+
+    const tile = renderer!.root.findByProps({ testID: 'icon-picker-item-openai' });
+    act(() => tile.props.onPress());
+    expect(firstOnSelect).not.toHaveBeenCalled();
+    expect(firstOnClose).not.toHaveBeenCalled();
+    expect(nextOnSelect).toHaveBeenCalledWith('openai');
+    expect(nextOnClose).toHaveBeenCalledTimes(1);
+  });
 });

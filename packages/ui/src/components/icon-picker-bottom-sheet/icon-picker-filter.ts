@@ -30,7 +30,6 @@ function matchesIconItem<TValue extends string>(
   item: IconPickerItem<TValue>,
   tokens: readonly string[],
 ): boolean {
-  if (tokens.length === 0) return true;
   const haystacks = [item.label, item.value, ...(item.keywords ?? [])]
     .filter((entry): entry is string => Boolean(entry))
     .map((entry) => entry.toLowerCase());

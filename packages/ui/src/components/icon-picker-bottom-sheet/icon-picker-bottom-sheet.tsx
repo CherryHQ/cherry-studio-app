@@ -1,5 +1,5 @@
 import { LegendList } from '@legendapp/list/react-native';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { type LayoutChangeEvent, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -80,15 +80,17 @@ export function IconPickerBottomSheet<TValue extends string = string>({
     onClosed?.();
   }, [onClosed, size]);
 
-  const handlePressItem = useCallback(
-    (value: TValue, selected: boolean) => {
-      if (!selected) {
-        onSelect(value);
-      }
-      onClose();
-    },
-    [onClose, onSelect],
-  );
+  const handlersRef = useRef({ onClose, onSelect });
+  useLayoutEffect(() => {
+    handlersRef.current = { onClose, onSelect };
+  }, [onClose, onSelect]);
+
+  const handlePressItem = useCallback((value: TValue, selected: boolean) => {
+    if (!selected) {
+      handlersRef.current.onSelect(value);
+    }
+    handlersRef.current.onClose();
+  }, []);
 
   const extraData = useMemo<IconPickerListExtraData<TValue>>(
     () => ({ columns, iconSize, selectedValue, testID }),

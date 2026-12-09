@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, useLayoutEffect, useRef } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
@@ -25,8 +25,17 @@ function IconPickerTile<TValue extends string>({
   selected,
   testID,
 }: IconPickerTileProps<TValue>) {
-  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress();
+  const { animatedStyle, handlePressIn, handlePressOut, scale } = useTactilePress();
+  const prevValueRef = useRef(item.value);
   const frameSize = Math.max(iconSize + FRAME_PADDING, MIN_TOUCH_SIZE);
+
+  useLayoutEffect(() => {
+    if (prevValueRef.current !== item.value) {
+      prevValueRef.current = item.value;
+      handlePressOut();
+      scale.set(1);
+    }
+  }, [handlePressOut, item.value, scale]);
 
   return (
     <Pressable
@@ -85,23 +94,25 @@ function IconPickerGridRowView<TValue extends string>({
   selectedValue,
   testID,
 }: IconPickerGridRowProps<TValue>) {
-  const trailingPlaceholders = Math.max(0, columns - items.length);
-
   return (
     <View className="flex-row items-start gap-2 pb-2">
-      {items.map((item) => (
-        <IconPickerTile
-          iconSize={iconSize}
-          item={item}
-          key={item.value}
-          onPressItem={onPressItem}
-          selected={item.value === selectedValue}
-          testID={testID}
-        />
-      ))}
-      {Array.from({ length: trailingPlaceholders }, (_, idx) => (
-        <View className="min-w-0 flex-1" key={`spacer-${idx}`} />
-      ))}
+      {/* Reuse fixed column slots across recycled LegendList rows to avoid tile remounts. */}
+      {Array.from({ length: columns }, (_, colIndex) => {
+        const item = items[colIndex];
+        if (!item) {
+          return <View className="min-w-0 flex-1" key={`slot-${colIndex}`} />;
+        }
+        return (
+          <IconPickerTile
+            iconSize={iconSize}
+            item={item}
+            key={`slot-${colIndex}`}
+            onPressItem={onPressItem}
+            selected={item.value === selectedValue}
+            testID={testID}
+          />
+        );
+      })}
     </View>
   );
 }
