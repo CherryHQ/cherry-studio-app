@@ -6,15 +6,18 @@ it to the app: bytes, PDF resources, theme, locale, diagnostics, structural sele
 system-open request.
 The app side lives in [`src/frontend/features/files`](../../src/frontend/features/files/README.md).
 
-> Status: uses the published npm package `@cherrystudio/file-preview@0.5.5`.
+> Status: uses the published npm package `@cherrystudio/file-preview@0.5.8`.
 > `dist/` builds cleanly with this version; native acceptance remains pending.
 
-Version `0.5.5` includes the upstream XLSX non-negative elapsed-time formatting fix (for both
-1900 and 1904 date systems; negative 1904 durations remain an upstream limitation) and displays
-cached zero and false formula results, on top of the XML parser security update and cross-sheet
-formula fix. Mobile's supported formats, languages, and locale selection remain app-owned; the
-WebView build omits the unsupported desktop `.pptd` plugin and its embedded KaTeX `@font-face` rules
-so they do not bloat the single-file inline page.
+Version `0.5.8` adds system font-family fallbacks for legacy Chinese DOCX fonts (`仿宋_GB2312`,
+`FangSong_GB2312`, `楷体_GB2312`, `KaiTi_GB2312`), preserves Excel error values across formula
+references (`IFERROR`/`ISERROR`), fixes Word RTF stray line-breaking text and Chinese hyperlink
+labels, and includes the earlier `0.5.5` XLSX non-negative elapsed-time formatting fix (for both
+1900 and 1904 date systems; negative 1904 durations remain an upstream limitation), cached zero and
+false formula results, the XML parser security update, and cross-sheet formula fix. Mobile's
+supported formats, languages, and locale selection remain app-owned; the WebView build omits the
+unsupported desktop `.pptd` plugin and its embedded KaTeX `@font-face` rules so they do not bloat
+the single-file inline page.
 
 ## Build
 

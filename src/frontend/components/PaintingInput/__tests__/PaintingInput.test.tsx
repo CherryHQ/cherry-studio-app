@@ -88,8 +88,10 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
   useResolvedFile: (id: string | undefined) => mockUseResolvedFile(id),
 }));
 jest.mock('../PaintingSettingsBottomSheet', () => ({
-  PaintingSettingsBottomSheet: () =>
-    jest.requireActual('react').createElement('settings-sheet', { testID: 'mock-settings-sheet' }),
+  PaintingSettingsBottomSheet: (props: Record<string, unknown>) =>
+    jest
+      .requireActual('react')
+      .createElement('settings-sheet', { ...props, testID: 'mock-settings-sheet' }),
 }));
 jest.mock('../PaintingRatioShortcuts', () => ({ PaintingRatioShortcuts: () => null }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
@@ -657,6 +659,65 @@ describe('capability-aware painting input', () => {
     update({ attachmentsEnabled: false, menu: undefined });
     expect(renderer.root.findAllByProps({ testID: 'caller-menu' })).toHaveLength(0);
     expect(renderer.root.findAllByType('default-composer-menu' as never)).toHaveLength(0);
+  });
+
+  it('supports explicit upscale mode without a prompt, resets after submit, and falls back across models', async () => {
+    mockModel = {
+      ...mockModel,
+      id: 'provider::upscale',
+      imageGeneration: {
+        modes: {
+          generate: { supports: { aspectRatio: { type: 'enum', options: ['1:1'] } } },
+          edit: {
+            supports: { aspectRatio: { type: 'enum', options: ['1:1'] } },
+            maxInputImages: 1,
+          },
+          upscale: {
+            supports: { imageResolution: { type: 'enum', options: ['2K', '4K'], default: '2K' } },
+            maxInputImages: 1,
+            requirePrompt: false,
+          },
+        },
+      },
+    };
+    mockComposerState = { draft: '', attachments: [attachment('source-1')] };
+    update();
+
+    act(() =>
+      renderer.root.findByProps({ testID: 'painting-input-settings-button' }).props.onPress(),
+    );
+    const sheet = renderer.root.findByProps({ testID: 'mock-settings-sheet' });
+    expect(sheet.props.modeSwitch.value).toBe('default');
+
+    act(() => sheet.props.modeSwitch.onChange('upscale'));
+    expect(mockSession.explicitMode).toBe('upscale');
+    expect(
+      renderer.root.findAllByProps({ testID: 'painting-input-settings-active' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      renderer.root.findByProps({ testID: 'painting-input-settings-button' }).props
+        .accessibilityLabel,
+    ).toContain('painting.mode.upscale');
+    expect(mockSurfaceProps.canSend).toBe(true);
+
+    await send('');
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'upscale',
+        paramValues: { imageResolution: '2K' },
+        prompt: '',
+      }),
+    );
+    expect(mockSession.explicitMode).toBeUndefined();
+
+    // Switching back to a model without upscale falls back cleanly to default mode.
+    act(() => mockSession.setExplicitMode('upscale'));
+    expect(mockSession.explicitMode).toBe('upscale');
+    mockModel = { ...mockModel, id: 'provider::plain', imageGeneration: support };
+    update();
+    expect(renderer.root.findAllByProps({ testID: 'painting-input-settings-active' })).toHaveLength(
+      0,
+    );
   });
 });
 

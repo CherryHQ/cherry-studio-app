@@ -183,4 +183,56 @@ describe('createMinimaxProvider', () => {
     );
     expect(result.images).toEqual([image]);
   });
+
+  it('posts multipart FormData to /images/edits for MiniMax-H3-Image editing', async () => {
+    const url = 'https://example.com/edited.jpg';
+    const b64 = 'aGVsbG8=';
+    const fetch = vi.fn().mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: [{ url }, { b64_json: b64 }],
+          usage: { input_tokens: 4, output_tokens: 6, total_tokens: 10 },
+        }),
+        { headers: { 'content-type': 'application/json' }, status: 200 },
+      ),
+    );
+    const model = createMinimaxProvider({
+      apiKey: 'sk-test',
+      baseURL: 'https://api.minimaxi.com/v1',
+      fetch,
+    }).imageModel('MiniMax-H3-Image');
+
+    const result = await model.doGenerate({
+      prompt: 'Add a sunset sky',
+      n: 2,
+      size: '2048x2048',
+      aspectRatio: undefined,
+      seed: undefined,
+      files: [{ type: 'file', mediaType: 'image/png', data: new Uint8Array([1, 2, 3]) }],
+      mask: undefined,
+      providerOptions: {
+        minimax: {
+          aigc_watermark: false,
+          disable_prompt_enhanced: true,
+        },
+      },
+    });
+
+    expect(fetch).toHaveBeenCalledWith(
+      'https://api.minimax.cn/v1/images/edits',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    const body = (fetch.mock.calls[0]![1] as RequestInit).body;
+    expect(body).toBeInstanceOf(FormData);
+    const formData = body as FormData;
+    expect(formData.get('model')).toBe('MiniMax-H3-Image');
+    expect(formData.get('prompt')).toBe('Add a sunset sky');
+    expect(formData.get('n')).toBe('2');
+    expect(formData.get('size')).toBe('2048x2048');
+    expect(formData.get('aigc_watermark')).toBe('false');
+    expect(formData.get('disable_prompt_enhanced')).toBe('true');
+    expect(formData.get('image')).toBeInstanceOf(Blob);
+    expect(result.images).toEqual([url, b64]);
+    expect(result.usage).toEqual({ inputTokens: 4, outputTokens: 6, totalTokens: 10 });
+  });
 });

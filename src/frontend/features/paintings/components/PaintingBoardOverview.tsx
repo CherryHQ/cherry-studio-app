@@ -18,6 +18,7 @@ import {
 } from '@/frontend/data/paintings/usePaintingJobs';
 import { useCanvasCamera } from '@/frontend/hooks/useCanvasCamera';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../hooks/usePaintingBoard';
@@ -412,11 +413,23 @@ function BoardNodeCard({
         ) : (
           <ImageIcon className="size-5 text-muted-foreground" />
         )}
-        {node.images.length > 1 ? (
-          <View className="absolute top-1.5 right-1.5 min-w-5 items-center rounded-full bg-constant-black/55 px-1.5 py-0.5">
-            <Text className="font-semibold text-[11px] text-constant-white">
-              {node.images.length}
-            </Text>
+        {thumbnail && (isSvgMediaType(thumbnail.mediaType) || node.images.length > 1) ? (
+          <View className="absolute top-1.5 right-1.5 flex-row items-center gap-1">
+            {isSvgMediaType(thumbnail.mediaType) ? (
+              <View
+                className="items-center rounded-full bg-constant-black/55 px-1.5 py-0.5"
+                testID={`painting-board-svg-badge-${node.id}`}
+              >
+                <Text className="font-semibold text-[11px] text-constant-white">SVG</Text>
+              </View>
+            ) : null}
+            {node.images.length > 1 ? (
+              <View className="min-w-5 items-center rounded-full bg-constant-black/55 px-1.5 py-0.5">
+                <Text className="font-semibold text-[11px] text-constant-white">
+                  {node.images.length}
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </Pressable>

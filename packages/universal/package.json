@@ -19,7 +19,7 @@
     }
   },
   "dependencies": {
-    "@cherrystudio/provider-registry": "0.9.0",
+    "@cherrystudio/provider-registry": "0.10.2",
     "ai": "^6.0.143",
     "zod": "4.6.6"
   }

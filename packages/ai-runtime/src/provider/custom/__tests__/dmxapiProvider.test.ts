@@ -35,7 +35,7 @@ vi.mock('../dmxapi/dmxapiTransport', async (importOriginal) => {
   };
 });
 
-import { createDmxapiProvider } from '../dmxapi/dmxapiProvider';
+import { createDmxapiProvider, dmxapiUsesCustomTransport } from '../dmxapi/dmxapiProvider';
 
 describe('createDmxapiProvider', () => {
   afterEach(() => {
@@ -82,4 +82,13 @@ describe('createDmxapiProvider', () => {
     createDmxapiProvider({ apiKey: 'sk', baseURL: 'https://www.dmxapi.cn' });
     expect(TransportCtor).toHaveBeenCalledWith({ apiKey: 'sk', baseURL: 'https://www.dmxapi.cn' });
   });
+
+  it.each(['gemini-nano-banana-3', 'nano-banana-3'])(
+    'routes %s to the native Google adapter rather than custom transport',
+    (modelId) => {
+      expect(dmxapiUsesCustomTransport(modelId)).toBe(false);
+      const provider = createDmxapiProvider({ apiKey: 'sk', baseURL: 'https://www.dmxapi.cn' });
+      expect(provider.imageModel(modelId).provider).toBe('google.generative-ai');
+    },
+  );
 });

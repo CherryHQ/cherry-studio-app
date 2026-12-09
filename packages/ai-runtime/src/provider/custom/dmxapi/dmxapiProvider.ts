@@ -61,11 +61,17 @@ const NATIVE_IMAGE_FAMILY_TABLE: Array<{
   match: (modelId: string) => boolean;
 }> = [
   { family: 'openai-native', match: (id) => /^(gpt-image|dall-e)/i.test(id) },
-  // Native Google image — covers both `imagen-*` (Imagen API) and
-  // `gemini-*-image*` previews (Gemini generateContent with image output).
+  // Native Google image — covers `imagen-*` (Imagen API),
+  // `gemini-*-image*` previews, and `nano-banana*` aliases (Gemini generateContent with image output).
   // The Google SDK dispatches internally; pointing it at DMXAPI's baseURL
   // routes the request through the gateway's Gemini-compatible path.
-  { family: 'gemini-native', match: (id) => /^imagen-/i.test(id) || /^gemini-.*image/i.test(id) },
+  {
+    family: 'gemini-native',
+    match: (id) =>
+      /^imagen-/i.test(id) ||
+      /^gemini-.*image/i.test(id) ||
+      /^(?:gemini-)?nano-banana(?:-|$)/i.test(id),
+  },
 ];
 
 function resolveNativeImageFamily(modelId: string): DmxapiNativeImageFamily {

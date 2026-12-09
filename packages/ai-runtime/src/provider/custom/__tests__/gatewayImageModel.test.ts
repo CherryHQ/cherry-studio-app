@@ -44,6 +44,8 @@ describe('isGatewayGeminiImageModel', () => {
   it('matches gemini chat-image ids (with or without google/ prefix)', () => {
     expect(isGatewayGeminiImageModel('google/gemini-3-pro-image')).toBe(true);
     expect(isGatewayGeminiImageModel('gemini-2.5-flash-image')).toBe(true);
+    expect(isGatewayGeminiImageModel('google/gemini-nano-banana-3')).toBe(true);
+    expect(isGatewayGeminiImageModel('nano-banana-3')).toBe(true);
   });
 
   it('rejects non-image gemini and dedicated image models', () => {
@@ -218,6 +220,113 @@ describe('createGatewayGeminiImageModel', () => {
     expect(result.images).toEqual(['EDITED']);
     const content = doGenerate.mock.calls[0]![0].prompt[0].content;
     expect(content).toContainEqual({ type: 'file', mediaType: 'image/png', data: 'INPUT' });
+  });
+
+  describe('Nano Banana 3', () => {
+    const imageResult = () =>
+      vi.fn().mockResolvedValue({
+        content: [{ type: 'file', mediaType: 'image/png', data: 'IMG' }],
+        finishReason: 'stop',
+        usage: {},
+        response: { headers: {} },
+      });
+
+    it('forwards 8K, background, and svg outputFormat as TEXT+IMAGE SVG_LAYERING', async () => {
+      const doGenerate = imageResult();
+      const model = createGatewayGeminiImageModel(
+        fakeLanguageModel(doGenerate),
+        'google/gemini-nano-banana-3',
+      );
+      const paramValues = {
+        imageResolution: '8K',
+        background: 'transparent',
+        outputFormat: 'svg',
+      };
+      const { vendorBag } = splitParamValues(paramValues);
+      const providerOptions = buildVendorProviderOptions(
+        'gateway',
+        paramValues,
+        DEFAULT_DIFFUSION_REGISTRATION,
+        vendorBag,
+      );
+
+      await model.doGenerate(callOptions({ providerOptions }));
+
+      expect(doGenerate.mock.calls[0]![0].providerOptions.google).toEqual({
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'SVG_LAYERING',
+        },
+      });
+    });
+
+    it('omits prompt text and strips aspectRatio on UPSCALE', async () => {
+      const doGenerate = imageResult();
+      const model = createGatewayGeminiImageModel(
+        fakeLanguageModel(doGenerate),
+        'google/gemini-nano-banana-3',
+      );
+
+      await model.doGenerate(
+        callOptions({
+          aspectRatio: '16:9',
+          prompt: 'should not send',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          providerOptions: {
+            google: { imageConfig: { task: 'UPSCALE', aspectRatio: '16:9', imageSize: '8K' } },
+          },
+        }),
+      );
+
+      const sent = doGenerate.mock.calls[0]![0];
+      expect(sent.prompt).toEqual([
+        { role: 'user', content: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }] },
+      ]);
+      expect(sent.providerOptions.google).toEqual({
+        responseModalities: ['IMAGE'],
+        imageConfig: { task: 'UPSCALE', imageSize: '8K' },
+      });
+    });
+
+    it('tags BASE_IMAGE and MASK on hard-mask edits and rejects masks without a base image', async () => {
+      const doGenerate = imageResult();
+      const model = createGatewayGeminiImageModel(
+        fakeLanguageModel(doGenerate),
+        'google/gemini-nano-banana-3',
+      );
+
+      await model.doGenerate(
+        callOptions({
+          prompt: 'edit mask',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          mask: { type: 'file', mediaType: 'image/png', data: 'MASK' },
+        }),
+      );
+
+      expect(doGenerate.mock.calls[0]![0].prompt[0].content).toEqual([
+        { type: 'text', text: 'edit mask' },
+        {
+          type: 'file',
+          mediaType: 'image/png',
+          data: 'BASE',
+          providerOptions: { google: { imageMetadata: { referenceType: 'BASE_IMAGE' } } },
+        },
+        {
+          type: 'file',
+          mediaType: 'image/png',
+          data: 'MASK',
+          providerOptions: { google: { imageMetadata: { referenceType: 'MASK' } } },
+        },
+      ]);
+
+      await expect(
+        model.doGenerate(
+          callOptions({ mask: { type: 'file', mediaType: 'image/png', data: 'MASK' } }),
+        ),
+      ).rejects.toThrow('Nano Banana 3 mask-based image editing requires a base image file.');
+    });
   });
 });
 

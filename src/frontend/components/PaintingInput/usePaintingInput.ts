@@ -89,10 +89,13 @@ export function usePaintingInput({
   const submittedAttachments = referenceAttachment
     ? appendComposerAttachments(attachments, [referenceAttachment])
     : attachments;
-  const resolvedMode = strategy.resolveParameters(submittedAttachments.length);
+  const explicitMode =
+    strategy.canUpscale && session.explicitMode === 'upscale' ? ('upscale' as const) : undefined;
+  const isUpscale = explicitMode === 'upscale';
+  const resolvedMode = strategy.resolveParameters(submittedAttachments.length, explicitMode);
   const parameterKey = JSON.stringify([
     model?.id,
-    strategy.resolveMode(submittedAttachments.length),
+    resolvedMode?.mode ?? explicitMode ?? strategy.resolveMode(submittedAttachments.length),
   ]);
   const storedDraft = session.parameterDrafts[parameterKey];
   const paramValues =
@@ -121,7 +124,7 @@ export function usePaintingInput({
   const hasSendIntent =
     hasNonEmptyDraft ||
     submittedAttachments.length > 0 ||
-    !strategy.requiresPrompt(submittedAttachments.length);
+    !strategy.requiresPrompt(submittedAttachments.length, explicitMode);
   const canSend = hasSendIntent && !isCheckingReference && !isSubmitting;
   const isParamDraftValid = isImageParamDraftValid(paramValues, resolvedMode);
 
@@ -132,6 +135,7 @@ export function usePaintingInput({
     attachments: submittedAttachments,
     paramValues,
     resolvedMode,
+    isUpscale,
     isParamDraftValid,
     isSubmitting,
     canSend,
@@ -178,7 +182,7 @@ export function usePaintingInput({
             )
           : [...manualAttachments];
         // Image-local editing instructions must be frozen before validation and file preparation.
-        const preparedPrompt = preparePrompt?.(text, images) ?? text;
+        const preparedPrompt = isUpscale ? text : (preparePrompt?.(text, images) ?? text);
         const promptSnapshot =
           typeof preparedPrompt === 'string' ? preparedPrompt : preparedPrompt.prompt;
         const displayPrompt =
@@ -196,17 +200,19 @@ export function usePaintingInput({
           model.imageGeneration,
           resolvedMode,
         );
+        const modeOverride = explicitMode ? { mode: explicitMode } : undefined;
         // Pure preflight happens before any asynchronous work and never repairs input.
         strategy.prepare({
           images: images.map(toFileFact),
           prompt: promptSnapshot,
           paramValues: paramValuesSnapshot,
+          ...modeOverride,
         });
         reference.beginSubmission(images);
         try {
           const prepared = await file.prepareAttachments({
             fileEntryIds: images.map((image) => image.fileEntryId),
-            target: strategy.attachmentTarget,
+            target: strategy.resolveAttachmentTarget(explicitMode),
           });
           const actualImages = prepared.map(({ entry, uri }) => ({
             id: `file:${entry.id}`,
@@ -222,6 +228,7 @@ export function usePaintingInput({
             images: actualImages.map(toFileFact),
             prompt: promptSnapshot,
             paramValues: paramValuesSnapshot,
+            ...modeOverride,
           });
           await onGenerate({
             ...request,
@@ -230,6 +237,7 @@ export function usePaintingInput({
             modelId: model.id,
             modelName: model.name,
           });
+          if (isUpscale) session.setExplicitMode(undefined);
         } catch (error) {
           reference.rejectSubmission();
           throw error;

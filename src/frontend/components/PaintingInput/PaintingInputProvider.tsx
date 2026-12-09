@@ -30,6 +30,10 @@ type PaintingInputContextValue = {
   ): void;
   localModelId: UniqueModelId | undefined;
   selectLocalModel: (modelId: UniqueModelId) => void;
+  explicitMode: 'upscale' | undefined;
+  setExplicitMode: (mode: 'upscale' | undefined) => void;
+  isSettingsOpen: boolean;
+  setIsSettingsOpen: (open: boolean) => void;
 };
 const PaintingInputContext = createContext<PaintingInputContextValue | null>(null);
 
@@ -47,6 +51,8 @@ export function PaintingInputProvider({
   const hasDraft = useComposerDraftSelector(selectHasDraft);
   const reference = usePaintingReference(result, hasDraft, attachments, adoptSubmittedReference);
   const [localModelId, selectLocalModel] = useState<UniqueModelId>();
+  const [explicitMode, setExplicitMode] = useState<'upscale' | undefined>(undefined);
+  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
   const [parameters, setParameters] = useState<{
     drafts: Record<string, ParameterDraft>;
     last: ParameterDraft | undefined;
@@ -92,9 +98,15 @@ export function PaintingInputProvider({
       updateParameterDraft,
       localModelId,
       selectLocalModel,
+      explicitMode,
+      setExplicitMode,
+      isSettingsOpen,
+      setIsSettingsOpen,
     }),
     [
       applyParameterDraft,
+      explicitMode,
+      isSettingsOpen,
       parameters,
       reference,
       setParameterDraft,
