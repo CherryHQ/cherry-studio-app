@@ -491,7 +491,7 @@
   "chat.errorPart.message.contextLength": "Yeniden denemeden önce yeni bir sohbet başlatın, ekleri kaldırın veya sağlayıcının bağlam sınırını kontrol edin.",
   "chat.errorPart.message.modelNotFound": "Sağlayıcıdaki model ayarlarını kontrol edin veya başka bir model seçip tekrar deneyin.",
   "chat.errorPart.message.payloadTooLarge": "Ekleri kaldırın veya girdinizi kısaltıp tekrar deneyin.",
-  "chat.errorPart.message.permission": "Hesabınızın bu modeli kullanma izni yok. Aboneliğinizi kontrol edin veya başka bir model seçin.",
+  "chat.errorPart.message.permission": "Hesabınızın bu modeli kullanma izni yok. Sağlayıcı hesabınızın izinlerini kontrol edin veya başka bir model seçin.",
   "chat.errorPart.message.providerQuota": "{{provider}} hesabınızın bakiyesini veya kullanım kotasını kontrol edin.",
   "chat.errorPart.message.quota": "Sağlayıcı hesabınızın bakiyesini veya kullanım kotasını kontrol edin.",
   "chat.errorPart.message.requestRejected": "Nedeni bilinmiyor. Daha fazla bilgi için hata ayrıntılarına bakın.",

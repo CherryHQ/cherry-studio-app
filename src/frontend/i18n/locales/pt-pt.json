@@ -494,7 +494,7 @@
   "chat.errorPart.message.contextLength": "Inicie uma nova conversa, remova anexos ou verifique o limite de contexto do fornecedor antes de tentar novamente.",
   "chat.errorPart.message.modelNotFound": "Verifique as definições do modelo no fornecedor ou escolha outro modelo e tente novamente.",
   "chat.errorPart.message.payloadTooLarge": "Remova anexos ou reduza o texto introduzido e tente novamente.",
-  "chat.errorPart.message.permission": "A sua conta não tem permissão para utilizar este modelo. Verifique a sua subscrição ou escolha outro modelo.",
+  "chat.errorPart.message.permission": "A sua conta não tem permissão para utilizar este modelo. Verifique as permissões da sua conta no fornecedor ou escolha outro modelo.",
   "chat.errorPart.message.providerQuota": "Verifique o saldo ou a quota de utilização da sua conta {{provider}}.",
   "chat.errorPart.message.quota": "Verifique o saldo ou a quota de utilização da sua conta no fornecedor.",
   "chat.errorPart.message.requestRejected": "O motivo é desconhecido. Consulte os detalhes do erro para obter mais informações.",

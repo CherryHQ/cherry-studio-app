@@ -117,8 +117,8 @@ describe('AiFailureMessage', () => {
       messageKey: 'chat.errorPart.message.permission',
       copy: {
         'en-US':
-          'Your account does not have permission to use this model. Check your subscription or choose another model.',
-        'zh-CN': '当前账号无权使用此模型，请检查订阅或切换其他模型。',
+          'Your account does not have permission to use this model. Check your provider account permissions or choose another model.',
+        'zh-CN': '当前账户无权使用此模型，请检查服务商账户权限或切换其他模型。',
       },
     },
   ])('permission guidance for $messageKey', ({ code, messageKey, copy }) => {

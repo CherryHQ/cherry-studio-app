@@ -488,7 +488,7 @@
   "chat.errorPart.message.contextLength": "新しい会話を開始するか、添付ファイルを減らすか、プロバイダーのコンテキスト上限を確認してから再試行してください。",
   "chat.errorPart.message.modelNotFound": "プロバイダーのモデル設定を確認するか、別のモデルを選択してから再試行してください。",
   "chat.errorPart.message.payloadTooLarge": "添付ファイルを減らすか入力を短くしてから、再試行してください。",
-  "chat.errorPart.message.permission": "お使いのアカウントには、このモデルを利用する権限がありません。サブスクリプションを確認するか、別のモデルを選択してください。",
+  "chat.errorPart.message.permission": "お使いのアカウントには、このモデルを利用する権限がありません。プロバイダーのアカウント権限を確認するか、別のモデルを選択してください。",
   "chat.errorPart.message.providerQuota": "{{provider}} アカウントの残高または利用枠を確認してください。",
   "chat.errorPart.message.quota": "プロバイダーのアカウント残高または利用枠を確認してください。",
   "chat.errorPart.message.requestRejected": "原因が特定できません。詳しくはエラーの詳細を確認してください。",

@@ -488,7 +488,7 @@
   "chat.errorPart.message.contextLength": "请新建会话、减少附件，或核对服务商的上下文限制后再重试。",
   "chat.errorPart.message.modelNotFound": "请检查服务商的模型配置，或切换其他模型后重试。",
   "chat.errorPart.message.payloadTooLarge": "请减少附件或缩短本次输入后再试。",
-  "chat.errorPart.message.permission": "当前账号无权使用此模型，请检查订阅或切换其他模型。",
+  "chat.errorPart.message.permission": "当前账户无权使用此模型，请检查服务商账户权限或切换其他模型。",
   "chat.errorPart.message.providerQuota": "请检查 {{provider}} 账户的余额或用量额度。",
   "chat.errorPart.message.quota": "请检查服务商账户的余额或用量额度。",
   "chat.errorPart.message.requestRejected": "暂时无法确定原因。更多信息请查看错误详情。",

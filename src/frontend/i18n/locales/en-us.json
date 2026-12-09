@@ -491,7 +491,7 @@
   "chat.errorPart.message.contextLength": "Start a new conversation, remove attachments, or check the provider's context limit before retrying.",
   "chat.errorPart.message.modelNotFound": "Check the provider’s model settings or choose another model, then try again.",
   "chat.errorPart.message.payloadTooLarge": "Remove attachments or shorten your input, then try again.",
-  "chat.errorPart.message.permission": "Your account does not have permission to use this model. Check your subscription or choose another model.",
+  "chat.errorPart.message.permission": "Your account does not have permission to use this model. Check your provider account permissions or choose another model.",
   "chat.errorPart.message.providerQuota": "Check the balance or usage quota for your {{provider}} account.",
   "chat.errorPart.message.quota": "Check the balance or usage quota for your provider account.",
   "chat.errorPart.message.requestRejected": "The reason is unknown. See the error details for more information.",

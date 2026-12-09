@@ -494,7 +494,7 @@
   "chat.errorPart.message.contextLength": "Începeți o conversație nouă, eliminați atașamente sau verificați limita de context a furnizorului înainte de a reîncerca.",
   "chat.errorPart.message.modelNotFound": "Verificați setările modelului la furnizor sau alegeți alt model, apoi încercați din nou.",
   "chat.errorPart.message.payloadTooLarge": "Eliminați atașamente sau scurtați mesajul, apoi încercați din nou.",
-  "chat.errorPart.message.permission": "Contul dvs. nu are permisiunea de a folosi acest model. Verificați abonamentul sau alegeți alt model.",
+  "chat.errorPart.message.permission": "Contul dvs. nu are permisiunea de a folosi acest model. Verificați permisiunile contului dvs. la furnizor sau alegeți alt model.",
   "chat.errorPart.message.providerQuota": "Verificați soldul sau cota de utilizare a contului dvs. {{provider}}.",
   "chat.errorPart.message.quota": "Verificați soldul sau cota de utilizare a contului dvs. la furnizor.",
   "chat.errorPart.message.requestRejected": "Motivul este necunoscut. Consultați detaliile erorii pentru mai multe informații.",
