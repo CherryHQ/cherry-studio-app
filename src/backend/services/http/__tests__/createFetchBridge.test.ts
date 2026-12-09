@@ -139,6 +139,19 @@ it('preserves Request inputs and carries cancellation to the shared transport', 
   expect(mockRequest).not.toHaveBeenCalled();
 });
 
+it('sends requests without cookies only when the bridge omits credentials', async () => {
+  await bridge('https://auth.example/token', { method: 'POST' });
+  expect(mockRequest.mock.calls[0][0]).not.toHaveProperty('credentials');
+  const anonymous = createFetchBridge({
+    assertUrl,
+    unsupportedMethodError: () => new DomainError('method'),
+    maxResponseBytes: 4096,
+    credentials: 'omit',
+  });
+  await anonymous('https://config.example/v1/resolve', { method: 'POST', body: '{}' });
+  expect(mockRequest.mock.calls[1][0]).toMatchObject({ credentials: 'omit' });
+});
+
 it('rejects with the domain errors before any route exists', async () => {
   await expect(bridge('http://auth.example/token')).rejects.toThrow('destination');
   await expect(bridge('https://auth.example/token', { method: 'PUT' })).rejects.toThrow('method');

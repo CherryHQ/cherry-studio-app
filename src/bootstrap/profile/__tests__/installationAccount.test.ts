@@ -10,7 +10,6 @@ type Call = { url: string; method: string; body: string };
 type Route = (call: Call) => { status: number; body?: unknown };
 
 const mockCreateRuntime = jest.fn();
-const mockRequest = jest.fn();
 const mockStore = new Map<string, string>();
 const mockMmkv = new Map<string, boolean | string>();
 const mockReadSecureItem = jest.fn(async (key: string) => mockStore.get(key) ?? null);
@@ -67,7 +66,7 @@ jest.mock('@/backend/services/enterprise/account/AccountRuntime', () => ({
   AccountRuntime: jest.fn((options: unknown) => mockCreateRuntime(options)),
 }));
 jest.mock('@/backend/services/http', () => ({
-  // The SDK's requests reach the routes below through the app's URL check.
+  // The SDK's requests reach the routes below through the caller's URL check.
   createFetchBridge: (options: { assertUrl(value: string): URL }) => {
     mockAssertUrl = options.assertUrl;
     return async (input: string, init?: RequestInit) => {
@@ -87,8 +86,6 @@ jest.mock('@/backend/services/http', () => ({
       });
     };
   },
-  createHttpClient: () => ({ request: mockRequest }),
-  isHttpError: (error: unknown) => error instanceof Error && error.name === 'HttpError',
 }));
 jest.mock('@/shared/data/activeProfile', () => ({ getActiveProfile: () => mockActive }));
 jest.mock('../installationProfiles', () => ({ installationProfiles: () => ({}) }));
@@ -542,48 +539,50 @@ test('learns no endpoints from a malformed Config Service answer', async () => {
 test.each(['CN', 'GLOBAL'] as const)(
   'guest browsing discovers the %s catalog without creating a login registration',
   async (region) => {
-    const cloudApiOrigin = `https://cloud.${region.toLowerCase()}.test`;
-    mockRequest.mockResolvedValue({
-      status: 200,
-      data: {
-        schema_version: 1,
-        requires_region_selection: false,
-        region,
-        endpoints: { cloud_api_origin: cloudApiOrigin },
-      },
-    });
+    resolveTo(region);
     const signal = new AbortController().signal;
-    await expect(resolvePublicCatalogOrigin(CONFIG, 'ios', signal)).resolves.toBe(cloudApiOrigin);
-    expect(mockRequest).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: { client: 'mobile', platform: 'ios' },
-        signal,
-        credentials: 'omit',
-      }),
+    await expect(resolvePublicCatalogOrigin(CONFIG, 'ios', signal)).resolves.toBe(
+      `https://cloud.${region.toLowerCase()}.test`,
     );
+    expect(JSON.parse(resolveCalls()[0]!.body)).toMatchObject({
+      client: 'mobile',
+      platform: 'ios',
+      app_version: '0.8.0',
+    });
     expect(mockStore.size).toBe(0);
   },
 );
 
+const withEndpoints = (endpoints: Record<string, string | undefined>) => ({
+  status: 200,
+  body: { ...answer('CN'), endpoints: { ...answer('CN').endpoints, ...endpoints } },
+});
+
 test.each([
-  { region: 'UNKNOWN', endpoints: { cloud_api_origin: 'https://cloud.test' } },
-  { region: 'CN', endpoints: {} },
-])(
-  'guest browsing rejects invalid catalog discovery responses (%o)',
-  async ({ region, endpoints }) => {
-    mockRequest.mockResolvedValue({
-      status: 200,
-      data: {
-        schema_version: 1,
-        requires_region_selection: false,
-        region,
-        endpoints,
-      },
-    });
-    const signal = new AbortController().signal;
-    await expect(resolvePublicCatalogOrigin(CONFIG, 'ios', signal)).rejects.toThrow();
-  },
-);
+  ['a malformed answer', { status: 200, body: { ...answer('CN'), region: 'UNKNOWN' } }, 'response'],
+  ['a refused request', { status: 503, body: {} }, 'response'],
+  ['an unreachable Config Service', undefined, 'connection'],
+  [
+    'no region for this app',
+    { status: 422, body: { error: { code: 'REGION_UNAVAILABLE' } } },
+    'unavailable',
+  ],
+  [
+    'an answer without a Cloud origin',
+    withEndpoints({ cloud_api_origin: undefined }),
+    'unavailable',
+  ],
+  [
+    'a Cloud address with a path',
+    withEndpoints({ cloud_api_origin: 'https://cloud.cn.test/v1' }),
+    'unavailable',
+  ],
+] as const)('guest browsing reports %s as %s', async (_case, reply, code) => {
+  if (reply) mockRoutes.set(`POST ${CONFIG}/v1/resolve`, () => reply);
+  else mockRoutes.delete(`POST ${CONFIG}/v1/resolve`);
+  const signal = new AbortController().signal;
+  await expect(resolvePublicCatalogOrigin(CONFIG, 'ios', signal)).rejects.toMatchObject({ code });
+});
 
 test('pendingCommunitySignIn marks, clears, and consumes once via MMKV', () => {
   const options = launch();

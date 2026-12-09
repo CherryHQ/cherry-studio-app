@@ -1,10 +1,8 @@
-import * as z from 'zod';
+import { AccountsPortalError } from '@cherryinternal/accounts-portal/client';
 
 import {
   configOrigin,
-  ConfigServiceHttpsEndpointSchema,
-  NetworkRegionSchema,
-  requestConfigServiceResolve,
+  resolveConfigServiceRegion,
 } from '@/backend/services/region/configServiceResolve';
 import { AccountError } from '@/shared/contracts/account';
 
@@ -17,17 +15,21 @@ export async function resolvePublicCatalogOrigin(
   const service = configOrigin(origin);
   if (!service || (platform !== 'ios' && platform !== 'android'))
     throw new AccountError('unavailable');
-  const { data, status } = await requestConfigServiceResolve(service, platform, { signal });
-  if (status !== 200) throw new AccountError('response');
-  const registration = z
-    .object({
-      schema_version: z.literal(1),
-      requires_region_selection: z.literal(false),
-      region: NetworkRegionSchema,
-      endpoints: z.object({ cloud_api_origin: ConfigServiceHttpsEndpointSchema }),
-    })
-    .parse(data);
-  const apiOrigin = configOrigin(registration.endpoints.cloud_api_origin);
+  const resolved = await resolveConfigServiceRegion(service, platform, {
+    signal,
+    timeoutMs: 15_000,
+  }).catch((error: unknown) => {
+    const code = error instanceof AccountsPortalError ? error.code : undefined;
+    throw new AccountError(
+      code === 'region_unavailable'
+        ? 'unavailable'
+        : code === 'network_error'
+          ? 'connection'
+          : 'response',
+      { cause: error },
+    );
+  });
+  const apiOrigin = configOrigin(resolved.endpoints.cloudApiOrigin);
   if (!apiOrigin) throw new AccountError('unavailable');
   return apiOrigin;
 }
