@@ -3,6 +3,7 @@ import type { RefObject } from 'react';
 import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
 import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from 'react-native';
 import { useGenericKeyboardHandler } from 'react-native-keyboard-controller';
+import type { SharedValue } from 'react-native-reanimated';
 import { runOnJS, useSharedValue } from 'react-native-reanimated';
 
 import { cacheService } from '@/frontend/data/CacheService';
@@ -20,6 +21,7 @@ import {
 
 const SAVE_THROTTLE_MS = 200;
 const ANCHOR_SAMPLE_INTERVAL_MS = 40;
+const KEYBOARD_DISMISS_WAIT_FALLBACK_MS = 180;
 const scrollLog = loggerService.withContext('ChatScroll');
 
 type MessageListScrollControllerInputs = {
@@ -29,6 +31,7 @@ type MessageListScrollControllerInputs = {
   initialLayoutReady: boolean;
   initialScrollTarget?: MessageListProps['initialScrollTarget'];
   hasNewerMessages: boolean;
+  isKeyboardDismissPending?: SharedValue<boolean>;
   listRef: RefObject<LegendListRef | null>;
   messages: readonly MessageListItem[];
   onReady: (() => void) | undefined;
@@ -64,6 +67,10 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
   const sendFrameRef = useRef<number | null>(null);
   const stickFrameRef = useRef<number | null>(null);
   const resizeFrameRef = useRef<number | null>(null);
+  const keyboardDismissFallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const scheduleLocalSendScrollRef = useRef<
+    (messageId: string, options?: { ignorePendingDismiss?: boolean }) => void
+  >(() => {});
   const viewportWidthRef = useRef<number | null>(null);
   const liveEdgeScrollCountRef = useRef(0);
   const needsStickAfterScrollRef = useRef(false);
@@ -112,6 +119,13 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     if (stickFrameRef.current !== null) {
       cancelAnimationFrame(stickFrameRef.current);
       stickFrameRef.current = null;
+    }
+  }, []);
+
+  const cancelKeyboardDismissFallback = useCallback(() => {
+    if (keyboardDismissFallbackTimerRef.current !== null) {
+      clearTimeout(keyboardDismissFallbackTimerRef.current);
+      keyboardDismissFallbackTimerRef.current = null;
     }
   }, []);
 
@@ -238,6 +252,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     }
 
     flushObservedScrollAnchor(previousDataKey);
+    cancelKeyboardDismissFallback();
     activeDataKeyRef.current = inputs.dataKey;
     inputsRef.current = inputs;
     didRestoreRef.current = false;
@@ -256,21 +271,44 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
     processedEnteringMessageIdRef.current = inputs.enteringMessageId;
     pendingEnteringMessageIdRef.current = undefined;
     follow.enterReading('navigation');
-  }, [flushObservedScrollAnchor, follow, inputs]);
+  }, [cancelKeyboardDismissFallback, flushObservedScrollAnchor, follow, inputs]);
 
   const scheduleLocalSendScroll = useCallback(
-    (messageId: string) => {
+    (messageId: string, options?: { ignorePendingDismiss?: boolean }) => {
       pendingEnteringMessageIdRef.current = messageId;
       const current = inputsRef.current;
       // Send intent precedes the transcript update. Keep the reader's position
       // until the target exists, unless navigation must first load the live edge.
       if (
-        (!current.onReturnToLatest &&
-          !current.messages.some((message) => message.id === messageId)) ||
-        isKeyboardTransitioning.get()
+        !current.onReturnToLatest &&
+        !current.messages.some((message) => message.id === messageId)
       ) {
         return;
       }
+      if (isKeyboardTransitioning.get()) {
+        cancelKeyboardDismissFallback();
+        return;
+      }
+      const awaitingDismiss =
+        !options?.ignorePendingDismiss && Boolean(current.isKeyboardDismissPending?.get());
+      if (awaitingDismiss) {
+        if (keyboardDismissFallbackTimerRef.current === null) {
+          const generation = restoreGenerationRef.current;
+          keyboardDismissFallbackTimerRef.current = setTimeout(() => {
+            keyboardDismissFallbackTimerRef.current = null;
+            if (
+              generation !== restoreGenerationRef.current ||
+              pendingEnteringMessageIdRef.current !== messageId ||
+              isKeyboardTransitioning.get()
+            ) {
+              return;
+            }
+            scheduleLocalSendScrollRef.current(messageId, { ignorePendingDismiss: true });
+          }, KEYBOARD_DISMISS_WAIT_FALLBACK_MS);
+        }
+        return;
+      }
+      cancelKeyboardDismissFallback();
       processedEnteringMessageIdRef.current = messageId;
       clearStoredAnchor();
       cancelScheduledStick();
@@ -291,23 +329,47 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         if (isKeyboardTransitioning.get()) {
           return;
         }
+        if (
+          !options?.ignorePendingDismiss &&
+          Boolean(inputsRef.current.isKeyboardDismissPending?.get())
+        ) {
+          scheduleLocalSendScrollRef.current(messageId);
+          return;
+        }
         pendingEnteringMessageIdRef.current = undefined;
         void scrollToLiveEdge('local-send', { animated: true });
       });
     },
-    [cancelScheduledStick, clearStoredAnchor, isKeyboardTransitioning, scrollToLiveEdge],
+    [
+      cancelKeyboardDismissFallback,
+      cancelScheduledStick,
+      clearStoredAnchor,
+      isKeyboardTransitioning,
+      scrollToLiveEdge,
+    ],
   );
 
+  useLayoutEffect(() => {
+    scheduleLocalSendScrollRef.current = scheduleLocalSendScroll;
+  }, [scheduleLocalSendScroll]);
+
   const handleKeyboardEnd = useCallback(() => {
+    cancelKeyboardDismissFallback();
     const pendingMessageId = pendingEnteringMessageIdRef.current;
     if (pendingMessageId && didRestoreRef.current) {
-      scheduleLocalSendScroll(pendingMessageId);
+      scheduleLocalSendScroll(pendingMessageId, { ignorePendingDismiss: true });
     } else if (follow.isFollowing()) {
       stickToBottomIfFollowing();
     } else {
       saveScrollAnchor(true);
     }
-  }, [follow, saveScrollAnchor, scheduleLocalSendScroll, stickToBottomIfFollowing]);
+  }, [
+    cancelKeyboardDismissFallback,
+    follow,
+    saveScrollAnchor,
+    scheduleLocalSendScroll,
+    stickToBottomIfFollowing,
+  ]);
 
   // The native keyboard adapter owns scrolling during its animation. A send
   // waiting for dismissal takes precedence over the ordinary layout correction.
@@ -316,10 +378,12 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
       onStart: () => {
         'worklet';
         isKeyboardTransitioning.set(true);
+        runOnJS(cancelKeyboardDismissFallback)();
       },
       onInteractive: () => {
         'worklet';
         isKeyboardTransitioning.set(true);
+        runOnJS(cancelKeyboardDismissFallback)();
       },
       onEnd: () => {
         'worklet';
@@ -327,7 +391,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         runOnJS(handleKeyboardEnd)();
       },
     },
-    [handleKeyboardEnd, isKeyboardTransitioning],
+    [cancelKeyboardDismissFallback, handleKeyboardEnd, isKeyboardTransitioning],
   );
 
   const reportReadyAfterRestore = useCallback(
@@ -666,6 +730,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
 
   useEffect(() => {
     return () => {
+      cancelKeyboardDismissFallback();
       saveScrollAnchor(true);
       flushObservedScrollAnchor(activeDataKeyRef.current);
       restoreGenerationRef.current += 1;
@@ -676,7 +741,7 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
         }
       }
     };
-  }, [flushObservedScrollAnchor, saveScrollAnchor]);
+  }, [cancelKeyboardDismissFallback, flushObservedScrollAnchor, saveScrollAnchor]);
 
   return {
     handleContentSizeChange,

@@ -1,13 +1,5 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
-import {
-  type RefObject,
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { type RefObject, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AppState, Platform } from 'react-native';
 import {
   KeyboardController,
@@ -26,16 +18,14 @@ export function useComposerPresentation(
   const [isEditing, setIsEditing] = useState(false);
   const activeInputRef = useRef<Pick<ComposerInputHandle, 'blur'> | null>(null);
   const dismissedForKeyboardRef = useRef(false);
-  const isEditingRef = useRef(isEditing);
-  useLayoutEffect(() => {
-    isEditingRef.current = isEditing;
-  }, [isEditing]);
+  const softKeyboardOpenWhileActiveRef = useRef(false);
   const wasBackgroundedRef = useRef(AppState?.currentState === 'background');
   const shouldDismissOnResumeRef = useRef(false);
   const { input: focusedField } = useReanimatedFocusedInput();
   const inputTag = useSharedValue<number | null>(null);
   const isInputFocused = useSharedValue(false);
   const keyboard = useSharedValue(hiddenKeyboard);
+  const keyboardDismissPending = useSharedValue(false);
   // A native picker can return with the last Android input tag and old keyboard coordinates.
   const inputReplaced = useSharedValue(false);
   const keyboardTracking = useDerivedValue(
@@ -55,6 +45,9 @@ export function useComposerPresentation(
           if (!hasFocus && event.duration === 0) return;
           if (hasFocus) inputReplaced.set(false);
         }
+        if (visible && event.target === inputTag.get()) {
+          keyboardDismissPending.set(false);
+        }
         keyboard.set({
           // A closing keyboard still carries its original dock until the final frame.
           target: visible ? event.target : keyboard.get().target,
@@ -67,23 +60,33 @@ export function useComposerPresentation(
         const current = keyboard.get();
         if (current.interactive && event.duration === -1) {
           // Android reports the actual endpoint of an interactive dismissal here.
+          const nextVisible = event.height > 0 && event.progress > 0;
+          if (!nextVisible) keyboardDismissPending.set(false);
           keyboard.set(
-            event.height > 0 && event.progress > 0
+            nextVisible
               ? { target: event.target, visible: true, interactive: false }
               : hiddenKeyboard,
           );
         } else if (!current.visible && event.height === 0) {
           // A late hide must not detach a keyboard that has already started reopening.
+          keyboardDismissPending.set(false);
           keyboard.set(hiddenKeyboard);
         }
       },
     },
-    [focusedField, inputReplaced, inputTag, keyboard],
+    [focusedField, inputReplaced, inputTag, keyboard, keyboardDismissPending],
   );
 
   const handleKeyboardVisibilityChange = useCallback(
     (visible: boolean) => {
-      if (!visible) dismissedForKeyboardRef.current = false;
+      if (visible) {
+        softKeyboardOpenWhileActiveRef.current = true;
+      } else {
+        dismissedForKeyboardRef.current = false;
+        if (AppState?.currentState === 'active') {
+          softKeyboardOpenWhileActiveRef.current = false;
+        }
+      }
       if (!retainEditing) setIsEditing(visible);
     },
     [retainEditing],
@@ -109,15 +112,13 @@ export function useComposerPresentation(
 
     const dismissForBackground = (force: boolean) => {
       const activeInput = activeInputRef.current;
-      const isComposerActive =
-        activeInput !== null ||
-        isInputFocused.get() ||
-        isComposerKeyboardVisible() ||
-        (retainEditing && isEditingRef.current);
-      if (!isComposerActive && !force) return false;
+      const hasSoftKeyboard = isComposerKeyboardVisible() || softKeyboardOpenWhileActiveRef.current;
+      if (!hasSoftKeyboard && !force) return false;
+      softKeyboardOpenWhileActiveRef.current = false;
       activeInputRef.current = null;
       isInputFocused.set(false);
       dismissedForKeyboardRef.current = false;
+      keyboardDismissPending.set(false);
       if (retainEditing) setIsEditing(false);
       keyboard.set(hiddenKeyboard);
       (activeInput ?? inputRef.current)?.blur();
@@ -142,7 +143,14 @@ export function useComposerPresentation(
     });
 
     return () => subscription?.remove();
-  }, [inputRef, isComposerKeyboardVisible, isInputFocused, keyboard, retainEditing]);
+  }, [
+    inputRef,
+    isComposerKeyboardVisible,
+    isInputFocused,
+    keyboard,
+    keyboardDismissPending,
+    retainEditing,
+  ]);
 
   const registerInputTag = useCallback((tag: number | null) => inputTag.set(tag), [inputTag]);
 
@@ -152,28 +160,32 @@ export function useComposerPresentation(
       isInputFocused.set(Boolean(input));
       if (input) {
         dismissedForKeyboardRef.current = false;
+        keyboardDismissPending.set(false);
         inputReplaced.set(false);
         if (retainEditing) setIsEditing(true);
       }
     },
-    [inputReplaced, isInputFocused, retainEditing],
+    [inputReplaced, isInputFocused, keyboardDismissPending, retainEditing],
   );
 
   const dismissInput = useCallback(() => {
     const activeInput = activeInputRef.current;
+    const wasSoftKeyboardVisible = isComposerKeyboardVisible();
     activeInputRef.current = null;
     isInputFocused.set(false);
     if (retainEditing) setIsEditing(false);
     if (activeInput) {
+      if (wasSoftKeyboardVisible) keyboardDismissPending.set(true);
       dismissedForKeyboardRef.current = true;
       activeInput.blur();
       return;
     }
-    if (isComposerKeyboardVisible() && !dismissedForKeyboardRef.current) {
+    if (wasSoftKeyboardVisible && !dismissedForKeyboardRef.current) {
+      keyboardDismissPending.set(true);
       dismissedForKeyboardRef.current = true;
       inputRef.current?.blur();
     }
-  }, [inputRef, isComposerKeyboardVisible, isInputFocused, retainEditing]);
+  }, [inputRef, isComposerKeyboardVisible, isInputFocused, keyboardDismissPending, retainEditing]);
 
   const runInputReplacement = useCallback(
     async <TValue>(present: () => Promise<TValue> | TValue): Promise<TValue> => {
@@ -194,8 +206,14 @@ export function useComposerPresentation(
   );
 
   const state = useMemo(
-    () => ({ isEditing, isInputFocused, keyboardTracking, keyboardVisible }),
-    [isEditing, isInputFocused, keyboardTracking, keyboardVisible],
+    () => ({
+      isEditing,
+      isInputFocused,
+      keyboardDismissPending,
+      keyboardTracking,
+      keyboardVisible,
+    }),
+    [isEditing, isInputFocused, keyboardDismissPending, keyboardTracking, keyboardVisible],
   );
   const actions = useMemo(
     () => ({ dismissInput, registerInputTag, runInputReplacement, setFocusedInput }),

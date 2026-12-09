@@ -218,13 +218,17 @@ test('dismisses active composer keyboard on background and re-enforces dismissal
   expectLayout(true, true);
 });
 
-test('dismisses retained editing composer on background and return', () => {
+test('dismisses retained editing composer on background and return when soft keyboard was open', () => {
   act(() => renderer.update(<Harness retainEditing />));
   act(() => presentation.actions.setFocusedInput(inputRef.current));
   keyboard('onStart', field, 300);
+  expect(presentation.state.isEditing).toBe(true);
+
+  // iOS may emit inactive + hide before background; still dismiss on background and active return.
+  act(() => emitAppState('inactive'));
   keyboard('onStart', field, 0);
   keyboard('onEnd', field, 0);
-  expect(presentation.state.isEditing).toBe(true);
+  expect(blur).not.toHaveBeenCalled();
 
   act(() => emitAppState('background'));
   expect(blur).toHaveBeenCalledTimes(1);
@@ -235,6 +239,52 @@ test('dismisses retained editing composer on background and return', () => {
   expect(blur).toHaveBeenCalledTimes(2);
   expect(KeyboardController.dismiss).toHaveBeenCalledTimes(2);
   expectLayout(false, false);
+});
+
+test('does not blur retained editing composer on background when soft keyboard was already closed while active', () => {
+  act(() => renderer.update(<Harness retainEditing />));
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 300);
+  keyboard('onStart', field, 0);
+  keyboard('onEnd', field, 0);
+  expect(presentation.state.isEditing).toBe(true);
+  expect(presentation.state.keyboardVisible.get()).toBe(false);
+
+  act(() => emitAppState('background'));
+  act(() => emitAppState('active'));
+  expect(blur).not.toHaveBeenCalled();
+  expect(KeyboardController.dismiss).not.toHaveBeenCalled();
+  expect(presentation.state.isEditing).toBe(true);
+});
+
+test('preserves hardware keyboard focus across background and return when soft keyboard never opened', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expectLayout(false, false);
+
+  act(() => emitAppState('background'));
+  act(() => emitAppState('active'));
+  expect(blur).not.toHaveBeenCalled();
+  expect(KeyboardController.dismiss).not.toHaveBeenCalled();
+});
+
+test('tracks keyboardDismissPending across send dismissal and keyboard end', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
+
+  // Dismissing without an open soft keyboard does not arm keyboardDismissPending.
+  act(() => presentation.actions.dismissInput());
+  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
+  expect(blur).toHaveBeenCalledTimes(1);
+
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  act(() => presentation.actions.dismissInput());
+  expect(presentation.state.keyboardDismissPending.get()).toBe(true);
+
+  keyboard('onStart', -1, 0);
+  expect(presentation.state.keyboardDismissPending.get()).toBe(true);
+  keyboard('onEnd', -1, 0);
+  expect(presentation.state.keyboardDismissPending.get()).toBe(false);
 });
 
 test('ignores transient inactive transitions and inactive composers on background', () => {

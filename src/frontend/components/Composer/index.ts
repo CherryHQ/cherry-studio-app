@@ -33,6 +33,7 @@ export {
   useComposerPresentationActions,
   useComposerPresentationState,
   useComposerState,
+  useOptionalComposerPresentationState,
 } from './context/ComposerProvider';
 
 export { useComposerSendError } from './hooks/useComposerSendError';
