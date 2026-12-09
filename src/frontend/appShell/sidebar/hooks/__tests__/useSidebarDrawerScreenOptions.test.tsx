@@ -5,6 +5,7 @@ import { useSidebarDrawerScreenOptions } from '../useSidebarDrawerScreenOptions'
 
 let mockCanDock = false;
 let mockColumn: SidebarColumn = { kind: 'inactive' };
+let mockHasLocalEdgeBack = false;
 let mockIsCompactDrawerLeading = false;
 let mockIsShellNavVisible = true;
 let mockShellMode: 'compact-dock' | 'vertical-rail' | 'wide-rail' = 'compact-dock';
@@ -32,6 +33,7 @@ jest.mock('@/frontend/appShell/layout', () => ({
 }));
 
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
+  useHasLocalEdgeBack: () => mockHasLocalEdgeBack,
   useNavigationShellInteraction: () => ({ dragState: null }),
   useNavigationShellLayout: () => ({
     isCompactDrawerLeading: mockIsCompactDrawerLeading,
@@ -69,6 +71,7 @@ describe('useSidebarDrawerScreenOptions', () => {
   beforeEach(() => {
     mockCanDock = false;
     mockColumn = { kind: 'inactive' };
+    mockHasLocalEdgeBack = false;
     mockIsCompactDrawerLeading = false;
     mockIsShellNavVisible = true;
     mockShellMode = 'compact-dock';
@@ -133,6 +136,24 @@ describe('useSidebarDrawerScreenOptions', () => {
     expect(latestScreenOptions().swipeEnabled).toBe(true);
 
     mockIsShellNavVisible = false;
+    act(() => {
+      renderer!.update(<ScreenOptionsProbe />);
+    });
+    expect(latestScreenOptions().swipeEnabled).toBe(false);
+  });
+
+  it('blocks drawer swipe while a focused local edge-back handler is active', () => {
+    mockColumn = { kind: 'overlay' };
+    mockIsCompactDrawerLeading = true;
+    mockIsShellNavVisible = true;
+    mockHasLocalEdgeBack = false;
+
+    act(() => {
+      renderer = create(<ScreenOptionsProbe />);
+    });
+    expect(latestScreenOptions().swipeEnabled).toBe(true);
+
+    mockHasLocalEdgeBack = true;
     act(() => {
       renderer!.update(<ScreenOptionsProbe />);
     });

@@ -6,6 +6,7 @@ import { useUniwind } from 'uniwind';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import {
+  useHasLocalEdgeBack,
   useNavigationShellInteraction,
   useNavigationShellLayout,
   useNavigationShellVisibility,
@@ -37,6 +38,7 @@ export function useSidebarDrawerScreenOptions() {
   const { isCompactDrawerLeading, shellMode } = useNavigationShellLayout();
   const { isShellNavVisible } = useNavigationShellVisibility();
   const { dragState } = useNavigationShellInteraction();
+  const hasLocalEdgeBack = useHasLocalEdgeBack();
   const [backgroundColor, sidebarColor, sidebarBorderColor, overlayColor] = useThemeColor([
     'background',
     'sidebar',
@@ -59,6 +61,7 @@ export function useSidebarDrawerScreenOptions() {
     column.kind === 'overlay' &&
     isCompactDrawerLeading &&
     isShellNavVisible &&
+    !hasLocalEdgeBack &&
     !dragState;
 
   return useMemo(

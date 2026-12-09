@@ -8,7 +8,9 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { NavigationShellProvider } from '../NavigationShellProvider';
 import { DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT } from '../shellMode';
 import {
+  useHasLocalEdgeBack,
   useHideFloatingDock,
+  useLocalEdgeBack,
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellInteraction,
@@ -790,5 +792,61 @@ describe('NavigationShellProvider', () => {
     expect(mockSetPreference).toHaveBeenLastCalledWith(['drawings', 'agents']);
     expect(layoutRenders).toBe(2);
     expect(actionRenders).toBe(1);
+  });
+
+  it('scopes useLocalEdgeBack to screen focus and invokes the latest active handler', () => {
+    const focusedScreen = createFocusableNavigation(true);
+    const blurredScreen = createFocusableNavigation(false);
+    const onFirstBack = jest.fn();
+    const onSecondBack = jest.fn();
+    let hasLocalBack = false;
+    let invokeLocalBack!: () => boolean;
+
+    function LocalBackProbe({ onBack, enabled }: { onBack: () => void; enabled: boolean }) {
+      useLocalEdgeBack(onBack, enabled);
+      return null;
+    }
+
+    function LocalBackObserver() {
+      const currentHasLocalBack = useHasLocalEdgeBack();
+      const currentInvokeLocalBack = useNavigationShellActions().invokeLocalBackHandler;
+      useLayoutEffect(() => {
+        hasLocalBack = currentHasLocalBack;
+        invokeLocalBack = currentInvokeLocalBack;
+      });
+      return null;
+    }
+
+    act(() => {
+      renderer = create(
+        <NavigationShellProvider>
+          <LocalBackObserver />
+          <NavigationContext value={focusedScreen.navigation}>
+            <LocalBackProbe enabled onBack={onFirstBack} />
+          </NavigationContext>
+          <NavigationContext value={blurredScreen.navigation}>
+            <LocalBackProbe enabled onBack={onSecondBack} />
+          </NavigationContext>
+        </NavigationShellProvider>,
+      );
+    });
+
+    expect(hasLocalBack).toBe(true);
+    expect(invokeLocalBack()).toBe(true);
+    expect(onFirstBack).toHaveBeenCalledTimes(1);
+    expect(onSecondBack).not.toHaveBeenCalled();
+
+    act(() => {
+      blurredScreen.emit('focus');
+    });
+    expect(invokeLocalBack()).toBe(true);
+    expect(onSecondBack).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      focusedScreen.emit('blur');
+      blurredScreen.emit('blur');
+    });
+    expect(hasLocalBack).toBe(false);
+    expect(invokeLocalBack()).toBe(false);
   });
 });
