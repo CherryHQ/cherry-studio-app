@@ -1,6 +1,6 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import { Button, Image, SelectionIndicator } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
@@ -12,20 +12,24 @@ import type { CloudAlipayQuote } from '@/shared/contracts/cloud';
 import { formatCnyFen, hasValidAlipayAgreements } from './alipayCheckoutController';
 import type { AlipayCheckoutView } from './useAlipayCheckout';
 
-function AlipayQuoteForm({
-  quote,
+function AlipayOrderForm({
+  firstCycleAmountFen,
+  recurringAmountFen,
   planTitle,
   intervalLabel,
 }: {
-  quote: CloudAlipayQuote;
+  firstCycleAmountFen?: number;
+  recurringAmountFen?: number;
   planTitle: string;
   intervalLabel?: string;
 }) {
   const { t } = useTranslation();
-  const firstCycle = formatCnyFen(quote.first_cycle_amount_fen);
+  const firstCycle =
+    firstCycleAmountFen !== undefined ? formatCnyFen(firstCycleAmountFen) : undefined;
+  const renewal = recurringAmountFen !== undefined ? formatCnyFen(recurringAmountFen) : undefined;
   const details = [
-    { label: t('cloud.alipay.firstCycleLabel'), value: firstCycle },
-    { label: t('cloud.alipay.renewalLabel'), value: formatCnyFen(quote.recurring_amount_fen) },
+    ...(firstCycle ? [{ label: t('cloud.alipay.firstCycleLabel'), value: firstCycle }] : []),
+    ...(renewal ? [{ label: t('cloud.alipay.renewalLabel'), value: renewal }] : []),
     { label: t('cloud.alipay.paymentMethodLabel'), value: t('cloud.billing.channelAlipayApp') },
   ];
 
@@ -43,9 +47,11 @@ function AlipayQuoteForm({
             ) : null}
           </View>
         </View>
-        <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
-          {firstCycle}
-        </Text>
+        {firstCycle ? (
+          <Text className="shrink-0 text-right text-lg font-bold text-foreground tabular-nums">
+            {firstCycle}
+          </Text>
+        ) : null}
       </View>
       <View className="rounded-2xl border border-border bg-card">
         {details.map(({ label, value }, index) => (
@@ -64,6 +70,47 @@ function AlipayQuoteForm({
   );
 }
 
+function AlipayFooterActions({
+  busy,
+  canPay,
+  onConfirm,
+  children,
+}: {
+  busy: boolean;
+  canPay: boolean;
+  onConfirm: () => void;
+  children: ReactNode;
+}) {
+  const { t, i18n } = useTranslation();
+  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
+
+  return (
+    <View className="gap-2.5">
+      {children}
+      <Button
+        disabled={!canPay}
+        loading={busy}
+        onPress={() => {
+          if (canPay) onConfirm();
+        }}
+        shape="pill"
+        size="lg"
+        testID="alipay-checkout-confirm"
+        variant="default"
+      >
+        {t('cloud.alipay.confirmAndPay')}
+      </Button>
+      <Text
+        accessibilityRole="link"
+        className="self-center text-xs text-muted-foreground underline"
+        onPress={() => void openExternalUrl(privacyUrl)}
+      >
+        {t('cloud.sheet.privacyPolicy')}
+      </Text>
+    </View>
+  );
+}
+
 export function AlipayQuoteFooter({
   quote,
   busy,
@@ -75,16 +122,15 @@ export function AlipayQuoteFooter({
   canConfirm: boolean;
   onConfirm: (accepted: boolean) => void;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const [acceptedQuote, setAcceptedQuote] = useState<CloudAlipayQuote>();
   const accepted = acceptedQuote === quote;
   const { service_terms_url, renewal_terms_url } = quote.agreement_documents ?? {};
   const hasAgreements = hasValidAlipayAgreements(quote);
   const canPay = accepted && hasAgreements && canConfirm && !busy;
-  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
 
   return (
-    <View className="gap-2.5">
+    <AlipayFooterActions busy={busy} canPay={canPay} onConfirm={() => onConfirm(accepted)}>
       {hasAgreements && service_terms_url && renewal_terms_url ? (
         <View className="flex-row items-center gap-2">
           <Pressable
@@ -127,27 +173,27 @@ export function AlipayQuoteFooter({
           {t('cloud.alipay.agreementsUnavailable')}
         </Text>
       )}
-      <Button
-        disabled={!canPay}
-        loading={busy}
-        onPress={() => {
-          if (canPay) onConfirm(accepted);
-        }}
-        shape="pill"
-        size="lg"
-        testID="alipay-checkout-confirm"
-        variant="default"
-      >
-        {t('cloud.alipay.confirmAndPay')}
-      </Button>
-      <Text
-        accessibilityRole="link"
-        className="self-center text-xs text-muted-foreground underline"
-        onPress={() => void openExternalUrl(privacyUrl)}
-      >
-        {t('cloud.sheet.privacyPolicy')}
+    </AlipayFooterActions>
+  );
+}
+
+export function AlipayResumeFooter({
+  busy,
+  canConfirm,
+  onConfirm,
+}: {
+  busy: boolean;
+  canConfirm: boolean;
+  onConfirm: () => void;
+}) {
+  const { t } = useTranslation();
+
+  return (
+    <AlipayFooterActions busy={busy} canPay={canConfirm && !busy} onConfirm={onConfirm}>
+      <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+        {t('cloud.alipay.resumeNotice')}
       </Text>
-    </View>
+    </AlipayFooterActions>
   );
 }
 
@@ -190,10 +236,19 @@ export function AlipayCheckoutPanel({
           {t('cloud.alipay.loadingQuote')}
         </Text>
       ) : (
-        <AlipayQuoteForm
+        <AlipayOrderForm
+          firstCycleAmountFen={
+            view.type === 'quote'
+              ? view.quote.first_cycle_amount_fen
+              : view.purchase.first_cycle_amount_fen
+          }
           intervalLabel={intervalLabel}
           planTitle={view.selection.planTitle}
-          quote={view.quote}
+          recurringAmountFen={
+            view.type === 'quote'
+              ? view.quote.recurring_amount_fen
+              : view.purchase.recurring_amount_fen
+          }
         />
       )}
     </>

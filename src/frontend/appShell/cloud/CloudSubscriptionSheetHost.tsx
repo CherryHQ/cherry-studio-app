@@ -18,7 +18,7 @@ import { getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
 import { type AlipayLaunchResult } from './alipayCheckoutController';
-import { AlipayCheckoutPanel, AlipayQuoteFooter } from './AlipayCheckoutPanel';
+import { AlipayCheckoutPanel, AlipayQuoteFooter, AlipayResumeFooter } from './AlipayCheckoutPanel';
 import {
   canShowCloudUpgradeEntries,
   type CloudBillingUnavailableReason,
@@ -84,6 +84,11 @@ function billingErrorKey(code: string | undefined) {
       return 'cloud.alipay.agreementsUnavailable';
     case 'ALIPAY_PLAN_NOT_PURCHASABLE':
       return 'cloud.alipay.planUnavailable';
+    case 'ALIPAY_PURCHASE_CONFLICT':
+    case 'ALIPAY_PURCHASE_NOT_CANCELLABLE':
+    case 'ALIPAY_PURCHASE_NOT_REFRESHABLE':
+    case 'ALIPAY_PURCHASE_CHANNEL_MISMATCH':
+      return 'cloud.alipay.pendingOrderConflict';
     case 'ALIPAY_ACQUISITION_PAUSED':
     case 'ALIPAY_CHANNEL_NOT_READY':
     case 'ALIPAY_CHECKOUT_UNAVAILABLE':
@@ -482,13 +487,28 @@ export function CloudSubscriptionSheetHost() {
     const alipayView = !summary.isSubscribed ? alipay.view : undefined;
     if (alipayView) {
       const price =
-        alipayView.type === 'quote'
+        alipayView.type !== 'loading'
           ? summary.availablePaidPlans.find((item) => item.id === alipayView.selection.planId)
               ?.subscription_price
           : undefined;
       const intervalLabel = price
         ? formatSubscriptionPrice(price, i18n.resolvedLanguage ?? i18n.language, t).intervalLabel
         : undefined;
+      const footer =
+        alipayView.type === 'quote' ? (
+          <AlipayQuoteFooter
+            busy={alipay.busy}
+            canConfirm={canStartAlipay && !summary.isSubscribed}
+            onConfirm={alipay.submit}
+            quote={alipayView.quote}
+          />
+        ) : alipayView.type === 'resume' ? (
+          <AlipayResumeFooter
+            busy={alipay.busy}
+            canConfirm={canStartAlipay && !summary.isSubscribed}
+            onConfirm={() => alipay.submit(true)}
+          />
+        ) : undefined;
       return {
         checkoutPanel: {
           body: (
@@ -498,15 +518,7 @@ export function CloudSubscriptionSheetHost() {
               view={alipayView}
             />
           ),
-          footer:
-            alipayView.type === 'quote' ? (
-              <AlipayQuoteFooter
-                busy={alipay.busy}
-                canConfirm={canStartAlipay && !summary.isSubscribed}
-                onConfirm={alipay.submit}
-                quote={alipayView.quote}
-              />
-            ) : undefined,
+          footer,
         },
       };
     }

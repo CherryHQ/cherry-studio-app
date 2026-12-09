@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 
-import type { CloudAlipayQuote, CloudModule } from '@/shared/contracts/cloud';
+import type { CloudAlipayPurchase, CloudAlipayQuote, CloudModule } from '@/shared/contracts/cloud';
 
 import {
   type AlipayLaunchResult,
+  type AlipayLoadQuoteResult,
   createAlipayCheckoutController,
   readAlipayHttpError,
 } from './alipayCheckoutController';
@@ -12,7 +13,8 @@ type AlipayQuoteSelection = { planId: string; planTitle: string; flowId?: string
 
 export type AlipayCheckoutView =
   | { type: 'loading' }
-  | { type: 'quote'; quote: CloudAlipayQuote; selection: AlipayQuoteSelection };
+  | { type: 'quote'; quote: CloudAlipayQuote; selection: AlipayQuoteSelection }
+  | { type: 'resume'; purchase: CloudAlipayPurchase; selection: AlipayQuoteSelection };
 
 type ActiveCheckout = {
   scopeKey: string;
@@ -25,6 +27,33 @@ type RunOutcome =
   | { kind: 'done'; result: AlipayLaunchResult };
 
 const AUTH_ERROR_CODES = new Set(['AUTH_REQUIRED', 'SESSION_EXPIRED', 'REAUTH_REQUIRED']);
+
+function toQuoteOutcome(
+  result: AlipayLoadQuoteResult,
+  selection: AlipayQuoteSelection,
+): RunOutcome {
+  if (result.status === 'outcome') {
+    return { kind: 'done', result: result.result };
+  }
+  if (result.status === 'resume') {
+    return {
+      kind: 'view',
+      view: {
+        type: 'resume',
+        purchase: result.purchase,
+        selection: { ...selection, flowId: result.flowId },
+      },
+    };
+  }
+  return {
+    kind: 'view',
+    view: {
+      type: 'quote',
+      quote: result.quote,
+      selection: { ...selection, flowId: result.flowId },
+    },
+  };
+}
 
 export function useAlipayCheckout({
   cloud,
@@ -109,7 +138,10 @@ export function useAlipayCheckout({
         if (signal.aborted || active.current !== current) return;
         active.current = undefined;
         const code = readAlipayHttpError(error).code;
-        if (initial.type === 'quote' && (!code || !AUTH_ERROR_CODES.has(code))) {
+        if (
+          (initial.type === 'quote' || initial.type === 'resume') &&
+          (!code || !AUTH_ERROR_CODES.has(code))
+        ) {
           setState({ scopeKey: targetScopeKey, busy: false, view: initial });
         } else {
           setState(undefined);
@@ -127,31 +159,30 @@ export function useAlipayCheckout({
         signal,
       });
       signal.throwIfAborted();
-      if (result.status === 'outcome') {
-        return { kind: 'done', result: result.result };
-      }
-      return {
-        kind: 'view',
-        view: {
-          type: 'quote',
-          quote: result.quote,
-          selection: { ...selection, flowId: result.flowId },
-        },
-      };
+      return toQuoteOutcome(result, selection);
     });
   }
 
-  function submit(agreementsAccepted: boolean) {
-    if (view?.type !== 'quote' || !canStart || !agreementsAccepted) return;
-    const { quote, selection } = view;
-    run(view, async (signal, targetScopeKey) => {
-      const result = await controller.submitPurchase({
-        planId: selection.planId,
-        quote,
-        flowId: selection.flowId,
-        agreementsAccepted,
-        signal,
-      });
+  function submit(agreementsAccepted = true) {
+    if (!view || view.type === 'loading' || !canStart) return;
+    if (view.type === 'quote' && !agreementsAccepted) return;
+    const currentView = view;
+    const { selection } = currentView;
+    run(currentView, async (signal, targetScopeKey) => {
+      const result =
+        currentView.type === 'resume'
+          ? await controller.resumePurchase({
+              planId: selection.planId,
+              purchase: currentView.purchase,
+              signal,
+            })
+          : await controller.submitPurchase({
+              planId: selection.planId,
+              quote: currentView.quote,
+              flowId: selection.flowId,
+              agreementsAccepted,
+              signal,
+            });
       signal.throwIfAborted();
       if (result.status === 'quote_expired') {
         onResult(result);
@@ -161,20 +192,10 @@ export function useAlipayCheckout({
           signal,
         });
         signal.throwIfAborted();
-        if (reloaded.status === 'outcome') {
-          return { kind: 'done', result: reloaded.result };
-        }
-        return {
-          kind: 'view',
-          view: {
-            type: 'quote',
-            quote: reloaded.quote,
-            selection: { ...selection, flowId: reloaded.flowId },
-          },
-        };
+        return toQuoteOutcome(reloaded, selection);
       }
       if (result.status === 'failed' && (!result.code || !AUTH_ERROR_CODES.has(result.code))) {
-        return { kind: 'keep_quote', view, result };
+        return { kind: 'keep_quote', view: currentView, result };
       }
       return { kind: 'done', result };
     });

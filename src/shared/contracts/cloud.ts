@@ -209,10 +209,19 @@ const AlipayOptionalDetailSchema = z
   .nullish()
   .catch(undefined)
   .transform((value) => value || undefined);
+const AlipayOptionalOfferTypeSchema = CloudAlipayOfferTypeSchema.nullish()
+  .catch(undefined)
+  .transform((value) => value ?? undefined);
+const AlipayOptionalAmountSchema = UnitsSchema.nullish()
+  .catch(undefined)
+  .transform((value) => value ?? undefined);
 export const CloudAlipayPurchaseSchema = z.object({
   purchase_id: z.string().min(1),
   plan_id: AlipayOptionalIdSchema,
   status: CloudAlipayPurchaseStatusSchema,
+  offer_type: AlipayOptionalOfferTypeSchema,
+  first_cycle_amount_fen: AlipayOptionalAmountSchema,
+  recurring_amount_fen: AlipayOptionalAmountSchema,
   alipay_launch_link: AlipayOptionalStringSchema,
   link_status: z
     .enum(['available', 'expired', 'unavailable'])
@@ -221,6 +230,7 @@ export const CloudAlipayPurchaseSchema = z.object({
     .transform((value) => value ?? undefined),
   can_refresh: z.boolean().optional(),
   can_cancel: z.boolean().optional(),
+  support_required: z.boolean().optional(),
   replacement_id: AlipayOptionalDetailSchema,
   reason: AlipayOptionalDetailSchema,
   recovery_pending: z.boolean().optional(),
@@ -362,6 +372,7 @@ export interface CloudModule {
   getAlipayQuote?(planId: string, flowId?: string): Promise<CloudAlipayQuote>;
   createAlipayPurchase?(input: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase>;
   getAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
+  checkAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   refreshAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   cancelAlipayPurchase?(purchaseId: string): Promise<CloudAlipayPurchase>;
   reenterSession?(): Promise<void>;

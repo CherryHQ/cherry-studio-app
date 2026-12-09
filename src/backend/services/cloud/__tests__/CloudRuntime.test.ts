@@ -2396,17 +2396,54 @@ test('submits exactly the quoted offer and follows signed purchase routes', asyn
         logPath: `${alipayPath}/purchases/[purchase-id]`,
       },
     );
-    mockPostEmpty.mockResolvedValue({ purchase: alipayPurchase });
+    const checkedPurchase = {
+      ...alipayPurchase,
+      offer_type: 'regular',
+      first_cycle_amount_fen: 1990,
+      recurring_amount_fen: 1990,
+      support_required: true,
+    };
+    mockPostEmpty
+      .mockResolvedValueOnce({ purchase: checkedPurchase })
+      .mockResolvedValue({ purchase: alipayPurchase });
+    await expect(runtime.checkAlipayPurchase(alipayPurchase.purchase_id)).resolves.toMatchObject(
+      checkedPurchase,
+    );
     await runtime.refreshAlipayPurchase(alipayPurchase.purchase_id);
     await runtime.cancelAlipayPurchase(alipayPurchase.purchase_id);
     expect(mockPostEmpty.mock.calls).toEqual(
-      ['refresh', 'cancel'].map((action) => [
+      ['check', 'refresh', 'cancel'].map((action) => [
         'account-a',
         `${alipayPath}/purchases/purchase%2Fid/${action}`,
         service.apiOrigin,
         { logPath: `${alipayPath}/purchases/[purchase-id]/${action}` },
       ]),
     );
+    mockGet.mockResolvedValueOnce({
+      purchase: {
+        ...alipayPurchase,
+        offer_type: '',
+        first_cycle_amount_fen: null,
+        recurring_amount_fen: -1,
+      },
+    });
+    const parsedGet = await runtime.getAlipayPurchase(alipayPurchase.purchase_id);
+    expect(parsedGet.offer_type).toBeUndefined();
+    expect(parsedGet.first_cycle_amount_fen).toBeUndefined();
+    expect(parsedGet.recurring_amount_fen).toBeUndefined();
+
+    mockPostEmpty.mockResolvedValueOnce({
+      purchase: {
+        ...alipayPurchase,
+        offer_type: 'unknown_offer',
+        first_cycle_amount_fen: null,
+        recurring_amount_fen: null,
+      },
+    });
+    const parsedCheck = await runtime.checkAlipayPurchase(alipayPurchase.purchase_id);
+    expect(parsedCheck.offer_type).toBeUndefined();
+    expect(parsedCheck.first_cycle_amount_fen).toBeUndefined();
+    expect(parsedCheck.recurring_amount_fen).toBeUndefined();
   } finally {
     await runtime._doStop();
   }
@@ -2422,11 +2459,12 @@ test('refreshes Cloud on paid purchase results and leaves successful quotes read
     mockPostEmpty.mockResolvedValue(paid);
     mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce(alipayQuote);
     await runtime.createAlipayPurchase(alipayInput);
+    await runtime.checkAlipayPurchase('purchase');
     await runtime.refreshAlipayPurchase('purchase');
     await runtime.cancelAlipayPurchase('purchase');
     await runtime.getAlipayPurchase('purchase');
     await runtime.getAlipayQuote('plus');
-    expect(refresh).toHaveBeenCalledTimes(4);
+    expect(refresh).toHaveBeenCalledTimes(5);
   } finally {
     await runtime._doStop();
   }
