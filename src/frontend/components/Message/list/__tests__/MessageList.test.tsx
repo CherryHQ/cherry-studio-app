@@ -1710,6 +1710,81 @@ describe('MessageList scroll-controller ownership', () => {
     },
   );
 
+  test('waits for a pending send-time keyboard dismissal before scrolling to the sent message', async () => {
+    const messages = [createMessage('user-1', 'user')];
+    mockListState = { ...mockListState, contentLength: 900, scroll: 100 };
+    const isKeyboardDismissPending = mockCreateSharedValue(false);
+    act(() => {
+      renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
+    });
+    await loadList();
+    mockListScrollToEnd.mockClear();
+
+    const nextMessages = [...messages, createMessage('user-2', 'user')];
+    isKeyboardDismissPending.set(true);
+    act(() => {
+      renderer?.update(
+        <MessageList
+          {...listProps(nextMessages, {
+            enteringMessageId: 'user-2',
+            isKeyboardDismissPending,
+          })}
+        />,
+      );
+    });
+    await act(async () => flushAnimationFrames());
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
+
+    act(() => {
+      mockKeyboardHandlers.onStart?.({} as never);
+    });
+    isKeyboardDismissPending.set(false);
+    act(() => {
+      mockKeyboardHandlers.onEnd?.({} as never);
+    });
+    await act(async () => flushAnimationFrames());
+    expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+    expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: true });
+  });
+
+  test('falls back to scrolling if a pending send-time keyboard dismissal never emits native events', async () => {
+    jest.useFakeTimers();
+    try {
+      const messages = [createMessage('user-1', 'user')];
+      mockListState = { ...mockListState, contentLength: 900, scroll: 100 };
+      const isKeyboardDismissPending = mockCreateSharedValue(false);
+      act(() => {
+        renderer = create(<MessageList {...listProps(messages, { isKeyboardDismissPending })} />);
+      });
+      await loadList();
+      mockListScrollToEnd.mockClear();
+
+      const nextMessages = [...messages, createMessage('user-2', 'user')];
+      isKeyboardDismissPending.set(true);
+      act(() => {
+        renderer?.update(
+          <MessageList
+            {...listProps(nextMessages, {
+              enteringMessageId: 'user-2',
+              isKeyboardDismissPending,
+            })}
+          />,
+        );
+      });
+      await act(async () => flushAnimationFrames());
+      expect(mockListScrollToEnd).not.toHaveBeenCalled();
+
+      act(() => {
+        jest.advanceTimersByTime(180);
+      });
+      await act(async () => flushAnimationFrames());
+      expect(mockListScrollToEnd).toHaveBeenCalledTimes(1);
+      expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: true });
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   test('hands a Draft list to its durable Session without restoring or scrolling again', async () => {
     const pending = [
       { ...createMessage('user-1', 'user'), status: 'pending' as const },

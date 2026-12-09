@@ -133,29 +133,29 @@ describe('floating dock bottom padding and clearance', () => {
   test('gives Android system gesture and 3-button bars extra breathing room', () => {
     // Android gesture navigation (~24dp inset)
     expect(resolveFloatingDockBottomPadding(24, 'android')).toBe(32);
-    expect(resolveFloatingDockClearance(46, 24, 'android')).toBe(66);
+    expect(resolveFloatingDockClearance(46, 24, 'android')).toBe(70);
 
     // Android 3-button navigation (~48dp inset)
     expect(resolveFloatingDockBottomPadding(48, 'android')).toBe(56);
-    expect(resolveFloatingDockClearance(46, 48, 'android')).toBe(66);
+    expect(resolveFloatingDockClearance(46, 48, 'android')).toBe(70);
 
     // Zero bottom inset still maintains minimum padding
     expect(resolveFloatingDockBottomPadding(0, 'android')).toBe(12);
-    expect(resolveFloatingDockClearance(46, 0, 'android')).toBe(70);
+    expect(resolveFloatingDockClearance(46, 0, 'android')).toBe(74);
   });
 
   test('uses the measured height above the window safe area on iOS and keeps Web clearance', () => {
     expect(usesNativeCompactTabBar('ios')).toBe(true);
     expect(usesNativeCompactTabBar('android')).toBe(false);
-    expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios')).toBe(68);
+    expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios')).toBe(72);
     expect(resolveFloatingDockClearance(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT, 34, 'ios', true)).toBe(
-      58,
+      66,
     );
-    expect(resolveFloatingDockClearance(56, 0, 'ios')).toBe(68);
-    expect(resolveFloatingDockClearance(44, 34, 'ios')).toBe(56);
-    expect(resolveFloatingDockClearance(-1, 34, 'ios')).toBe(12);
-    expect(resolveFloatingDockClearance(-1, 34, 'ios', true)).toBe(2);
-    expect(resolveFloatingDockClearance(46, 34, 'web')).toBe(42);
-    expect(resolveFloatingDockClearance(46, 0, 'web')).toBe(70);
+    expect(resolveFloatingDockClearance(56, 0, 'ios')).toBe(72);
+    expect(resolveFloatingDockClearance(44, 34, 'ios')).toBe(60);
+    expect(resolveFloatingDockClearance(-1, 34, 'ios')).toBe(16);
+    expect(resolveFloatingDockClearance(-1, 34, 'ios', true)).toBe(10);
+    expect(resolveFloatingDockClearance(46, 34, 'web')).toBe(46);
+    expect(resolveFloatingDockClearance(46, 0, 'web')).toBe(74);
   });
 });

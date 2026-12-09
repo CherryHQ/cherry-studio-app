@@ -339,6 +339,10 @@ export function useComposerPresentationState() {
   return context;
 }
 
+export function useOptionalComposerPresentationState() {
+  return use(ComposerPresentationStateContext);
+}
+
 export function useComposerPresentationActions() {
   const context = use(ComposerPresentationActionsContext);
 

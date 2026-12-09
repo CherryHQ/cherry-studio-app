@@ -50,8 +50,7 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
     keyboard with its native transition when submitting. The dock follows that transition, just
     as it follows keyboard opening, then detaches when closing finishes. If the keyboard is
     already hidden, it detaches immediately. A keyboard opening for this field reconnects it. Local
-    and remote chat pass `false` so the keyboard stays open across sends until dismissed through
-    `ComposerDismissArea`, while standalone surfaces such as painting retain the default.
+    chat, remote chat, and painting surfaces retain the default so sending dismisses the keyboard.
 - `useComposerSubmit` — returns a guarded entry to that same send protocol for field Return
   submission with the native Markdown snapshot. It respects sendability and pending submissions, and never invokes Stop. Chat admits
   drafted follow-ups through the ordinary queue path while the current answer streams.

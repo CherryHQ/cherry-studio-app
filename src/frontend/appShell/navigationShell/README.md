@@ -8,7 +8,7 @@ clearance hooks.
 
 - `@/frontend/appShell/navigationShell` exports the navigation shell provider, UI surfaces
   (`MainTabsNavigator`, `FloatingNavDock`, `FloatingDragOverlay`, `VerticalNavRail`, `WideNavRail`,
-  `NavPinPopover`, `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`), navigator registration
+  `NavPinPopover`, `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`, `BackgroundKeyboardDismissBridge`), navigator registration
   helpers, and the public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
 - [`mainTabsRouter.ts`](./mainTabsRouter.ts) owns tab history and cross-tab return behavior for
   both navigator variants.
