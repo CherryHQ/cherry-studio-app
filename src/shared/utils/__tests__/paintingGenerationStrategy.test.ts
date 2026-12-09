@@ -140,4 +140,59 @@ describe('painting generation strategy', () => {
       }).inputIssue(0),
     ).toEqual({ code: 'model-unavailable' });
   });
+
+  it('validates explicit upscale mode with its own image limits, prompt requirement, and params', () => {
+    const strategy = createPaintingGenerationStrategy(
+      model({
+        modes: {
+          generate,
+          edit,
+          upscale: {
+            maxInputImages: 1,
+            requirePrompt: false,
+            supports: {
+              imageResolution: { type: 'enum', options: ['2K', '4K', '8K'], default: '4K' },
+            },
+          },
+        },
+      }),
+    );
+
+    expect(strategy.canUpscale).toBe(true);
+    expect(strategy.upscaleMaxInputImages).toBe(1);
+    expect(strategy.requiresPrompt(1, 'upscale')).toBe(false);
+    expect(strategy.resolveAttachmentTarget('upscale')).toEqual({
+      purpose: 'painting',
+      acceptsImages: true,
+      maxImages: 1,
+    });
+    expect(strategy.inputIssue(0, 'upscale')).toEqual({ code: 'image-required' });
+    expect(strategy.inputIssue(2, 'upscale')).toEqual({ code: 'too-many-images', limit: 1 });
+    expect(
+      strategy.prepare({
+        images: [image],
+        mode: 'upscale',
+        prompt: '',
+        paramValues: { imageResolution: '8K' },
+      }),
+    ).toEqual({
+      mode: 'upscale',
+      paramValues: { imageResolution: '8K' },
+      prompt: '',
+    });
+    expect(() =>
+      strategy.prepare({
+        images: [image],
+        mode: 'upscale',
+        prompt: '',
+        paramValues: { numImages: 2 },
+      }),
+    ).toThrow('invalid-parameters');
+
+    const noUpscale = createPaintingGenerationStrategy(model({ modes: { generate, edit } }));
+    expect(noUpscale.canUpscale).toBe(false);
+    expect(() =>
+      noUpscale.prepare({ images: [image], mode: 'upscale', prompt: '', paramValues: {} }),
+    ).toThrow('mode-changed');
+  });
 });

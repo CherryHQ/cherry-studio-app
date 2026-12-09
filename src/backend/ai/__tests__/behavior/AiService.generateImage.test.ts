@@ -1741,6 +1741,114 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(JSON.stringify(error)).not.toContain('foo=bar');
     expect(JSON.stringify(error)).not.toContain('echoed-secret');
   });
+
+  test('injects UPSCALE task and omits prompt text and aspectRatio for Nano Banana 3 upscale', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'gemini-nano-banana-3',
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        id: 'google',
+        endpointConfigs: {
+          [endpoint]: {
+            adapterFamily: 'google',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          },
+        },
+      },
+    });
+    restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+    const fetchSpy = nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+
+    const body = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string);
+    expect(body.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(body.generationConfig.imageConfig).toEqual({
+      imageSize: '8K',
+      task: 'UPSCALE',
+    });
+  });
+
+  test('sniffs safe inline SVG payloads even when the AI SDK defaults mediaType to image/png', async () => {
+    const fixture = imageFixture();
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(safeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Vector icon.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([
+      {
+        base64: Buffer.from(safeSvg, 'utf8').toString('base64'),
+        mediaType: 'image/svg+xml',
+      },
+    ]);
+  });
+
+  test('rejects unsafe inline SVG payloads even when labeled image/png', async () => {
+    const fixture = imageFixture();
+    const unsafeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(unsafeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Unsafe vector icon.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/unsafe|unsupported|script/i),
+    });
+  });
 });
 
 function installProviderFactory<TSettings>(

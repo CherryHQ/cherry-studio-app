@@ -87,8 +87,7 @@ The published `ai-core@2.6.3` and `ai-sdk-provider@0.1.14` require OpenAI SDK `3
 within AI SDK 6. Mobile pins `3.0.137` with Azure `3.0.148`, which uses that same OpenAI version,
 and carries the matching image-URL response patch across all four published JavaScript entries.
 The shared SDK dependencies are pinned to `@ai-sdk/provider@3.0.19` and
-`@ai-sdk/provider-utils@4.0.64`, as required by the OpenAI adapter. Google remains at `3.0.132`
-with the existing model-path and image-routing patch.
+`@ai-sdk/provider-utils@4.0.64`, as required by the OpenAI adapter. Google remains at `3.0.132` with the model-path and image-routing patch, extended for Nano Banana 3 (`gemini-nano-banana-3`) with `8K` `imageSize`, `background`, `task` (`UPSCALE` and `SVG_LAYERING`), `imageMetadata` (`BASE_IMAGE` / `MASK`), and hard-mask support. Code-layer adapters and backend SVG sniffing are in place ahead of the pending `@cherrystudio/provider-registry@0.10.2`, `@cherrystudio/ai-sdk-provider@0.1.15`, and `@cherrystudio/ai-core@2.6.4` npm release.
 Mobile uses Zod `4.6.6`, matching `ai-core` and supporting the registry's published schema types.
 Expo-specific dependency choices and Pi patches remain Mobile-owned. A later Desktop version bump
 by itself is not a reason to change the Mobile graph.

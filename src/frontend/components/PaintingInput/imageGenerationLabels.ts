@@ -74,6 +74,7 @@ const OPTION_LABEL_KEYS: Partial<Record<CanonicalParamKey, Record<string, string
     auto: 'painting.settings.option.auto',
     low: 'painting.settings.option.low',
   },
+  outputFormat: { auto: 'painting.settings.option.auto' },
   personGeneration: {
     ALLOW_ADULT: 'painting.settings.option.allowAdult',
     ALLOW_ALL: 'painting.settings.option.allowAll',

@@ -47,12 +47,48 @@ export function createPaintingGenerationStrategy(model: Model | undefined) {
         : 'unavailable';
   // Only the model's declared reference limit applies; undeclared means unbounded.
   const maxInputImages = withImages ? model?.imageGeneration?.modes[withImages]?.maxInputImages : 0;
+  const upscaleDef = isAvailable ? model?.imageGeneration?.modes.upscale : undefined;
+  const canUpscale = upscaleDef !== undefined;
+  const upscaleMaxInputImages = upscaleDef?.maxInputImages;
   const resolveMode = (imageCount: number): PaintingMode | undefined =>
     imageCount > 0 ? withImages : withoutImages;
-  const resolveParameters = (imageCount: number) =>
-    resolveImageGenerationMode(model?.imageGeneration, resolveMode(imageCount));
-  const inputIssue = (imageCount: number): PaintingGenerationIssue | undefined => {
+  const resolveRequestedMode = (
+    imageCount: number,
+    explicitMode?: ImageGenerationMode,
+  ): ImageGenerationMode | undefined => {
+    if (explicitMode === 'upscale') return canUpscale ? 'upscale' : undefined;
+    return resolveMode(imageCount);
+  };
+  const resolveParameters = (imageCount: number, explicitMode?: ImageGenerationMode) =>
+    resolveImageGenerationMode(
+      model?.imageGeneration,
+      resolveRequestedMode(imageCount, explicitMode),
+    );
+  const attachmentTarget = {
+    purpose: 'painting' as const,
+    acceptsImages: withImages !== undefined,
+    maxImages: maxInputImages,
+  };
+  const resolveAttachmentTarget = (mode?: ImageGenerationMode) =>
+    mode === 'upscale'
+      ? {
+          purpose: 'painting' as const,
+          acceptsImages: canUpscale,
+          maxImages: upscaleMaxInputImages,
+        }
+      : attachmentTarget;
+  const inputIssue = (
+    imageCount: number,
+    explicitMode?: ImageGenerationMode,
+  ): PaintingGenerationIssue | undefined => {
     if (kind === 'unavailable') return { code: 'model-unavailable' };
+    if (explicitMode === 'upscale') {
+      if (!canUpscale) return { code: 'mode-changed' };
+      if (imageCount === 0) return { code: 'image-required' };
+      if (upscaleMaxInputImages !== undefined && imageCount > upscaleMaxInputImages)
+        return { code: 'too-many-images', limit: upscaleMaxInputImages };
+      return undefined;
+    }
     if (imageCount === 0 && !withoutImages) return { code: 'image-required' };
     if (imageCount > 0 && !withImages) return { code: 'images-unsupported' };
     if (maxInputImages !== undefined && imageCount > maxInputImages)
@@ -63,17 +99,16 @@ export function createPaintingGenerationStrategy(model: Model | undefined) {
     kind,
     canGenerate: withoutImages !== undefined,
     acceptsImages: withImages !== undefined,
+    canUpscale,
     maxInputImages,
+    upscaleMaxInputImages,
     resolveMode,
     resolveParameters,
     inputIssue,
-    requiresPrompt: (imageCount: number) =>
-      resolveParameters(imageCount)?.definition.requirePrompt !== false,
-    attachmentTarget: {
-      purpose: 'painting' as const,
-      acceptsImages: withImages !== undefined,
-      maxImages: maxInputImages,
-    },
+    requiresPrompt: (imageCount: number, explicitMode?: ImageGenerationMode) =>
+      resolveParameters(imageCount, explicitMode)?.definition.requirePrompt !== false,
+    attachmentTarget,
+    resolveAttachmentTarget,
     /** Metadata here may come from a query; admission must supply authoritative facts. */
     canReference(image: FileAttachmentFact) {
       if (!withImages) return false;
@@ -96,17 +131,13 @@ export function createPaintingGenerationStrategy(model: Model | undefined) {
       paramValues: ParamValues;
     }) {
       const images = [...new Map(input.images.map((image) => [image.fileEntryId, image])).values()];
-      const issue = inputIssue(images.length);
+      const issue = inputIssue(images.length, input.mode);
       if (issue) throw new PaintingGenerationError(issue);
-      const mode = resolveMode(images.length)!;
+      const mode = resolveRequestedMode(images.length, input.mode)!;
       if (input.mode !== undefined && input.mode !== mode)
         throw new PaintingGenerationError({ code: 'mode-changed' });
-      validateFileAttachments(images, {
-        purpose: 'painting',
-        acceptsImages: withImages !== undefined,
-        maxImages: maxInputImages,
-      });
-      const parameters = resolveParameters(images.length);
+      validateFileAttachments(images, resolveAttachmentTarget(input.mode));
+      const parameters = resolveParameters(images.length, input.mode);
       if (parameters?.definition.requirePrompt !== false && !input.prompt.trim())
         throw new PaintingGenerationError({ code: 'prompt-required' });
       const paramValues = prepareImageParamRequest(input.paramValues, parameters);

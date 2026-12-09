@@ -71,4 +71,125 @@ describe('patched Google image routing', () => {
     );
     expect(result.images).toEqual(['AQID', imageUrl]);
   });
+
+  it('forwards Nano Banana 3 8K, background, and SVG_LAYERING options', async () => {
+    const request = await captureWithFetch((fetch) =>
+      createGoogleGenerativeAI({ apiKey: 'test-key', fetch })
+        .image('gemini-nano-banana-3')
+        .doGenerate({
+          ...options,
+          providerOptions: {
+            google: {
+              imageConfig: {
+                imageSize: '8K',
+                background: 'TRANSPARENT',
+                task: 'SVG_LAYERING',
+              },
+            },
+          },
+        }),
+    );
+
+    expect(request.body).toMatchObject({
+      generationConfig: {
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'SVG_LAYERING',
+        },
+      },
+    });
+  });
+
+  it('omits prompt text and strips aspectRatio for Nano Banana 3 UPSCALE', async () => {
+    const request = await captureWithFetch((fetch) =>
+      createGoogleGenerativeAI({ apiKey: 'test-key', fetch })
+        .image('gemini-nano-banana-3')
+        .doGenerate({
+          ...options,
+          aspectRatio: '16:9',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          providerOptions: {
+            google: {
+              imageConfig: {
+                aspectRatio: '16:9',
+                imageSize: '8K',
+                task: 'UPSCALE',
+              },
+            },
+          },
+        }),
+    );
+
+    expect(request.body).toMatchObject({
+      contents: [
+        {
+          role: 'user',
+          parts: [{ inlineData: { mimeType: 'image/png', data: 'BASE' } }],
+        },
+      ],
+      generationConfig: {
+        responseModalities: ['IMAGE'],
+        imageConfig: {
+          imageSize: '8K',
+          task: 'UPSCALE',
+        },
+      },
+    });
+    expect(
+      (request.body as { generationConfig: { imageConfig: Record<string, unknown> } })
+        .generationConfig.imageConfig,
+    ).not.toHaveProperty('aspectRatio');
+  });
+
+  it('tags BASE_IMAGE and MASK imageMetadata for Nano Banana 3 hard-mask edits', async () => {
+    const request = await captureWithFetch((fetch) =>
+      createGoogleGenerativeAI({ apiKey: 'test-key', fetch })
+        .image('gemini-nano-banana-3')
+        .doGenerate({
+          ...options,
+          prompt: 'replace sky',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          mask: { type: 'file', mediaType: 'image/png', data: 'MASK' },
+        }),
+    );
+
+    expect(request.body).toMatchObject({
+      contents: [
+        {
+          role: 'user',
+          parts: [
+            { text: 'replace sky' },
+            {
+              inlineData: { mimeType: 'image/png', data: 'BASE' },
+              imageMetadata: { referenceType: 'BASE_IMAGE' },
+            },
+            {
+              inlineData: { mimeType: 'image/png', data: 'MASK' },
+              imageMetadata: { referenceType: 'MASK' },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  it('rejects a mask without a base image on Nano Banana 3 and still rejects masks on older Gemini models', async () => {
+    const provider = createGoogleGenerativeAI({ apiKey: 'test-key' });
+
+    await expect(
+      provider
+        .image('gemini-nano-banana-3')
+        .doGenerate({ ...options, mask: { type: 'file', mediaType: 'image/png', data: 'MASK' } }),
+    ).rejects.toThrow('Nano Banana 3 mask-based image editing requires a base image file.');
+
+    await expect(
+      provider.image('gemini-2.5-flash-image').doGenerate({
+        ...options,
+        files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+        mask: { type: 'file', mediaType: 'image/png', data: 'MASK' },
+      }),
+    ).rejects.toThrow('Gemini image models do not support mask-based image editing.');
+  });
 });

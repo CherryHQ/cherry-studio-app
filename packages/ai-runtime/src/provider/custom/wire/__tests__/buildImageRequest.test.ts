@@ -226,6 +226,49 @@ describe('buildVendorProviderOptions — Google native image family (contribute 
       vertex: { imageConfig: { imageSize: '2K' } },
     });
   });
+
+  it('maps Nano Banana 3 background and svg outputFormat into imageConfig for google and dmxapi', () => {
+    expect(
+      engine('google', {
+        imageResolution: '8K',
+        background: 'transparent',
+        outputFormat: 'svg',
+      }),
+    ).toEqual({
+      google: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'SVG_LAYERING',
+        },
+      },
+    });
+    expect(
+      engine('google', {
+        background: 'auto',
+        outputFormat: 'png',
+      }),
+    ).toEqual({});
+    expect(
+      engine('dmxapi', {
+        imageResolution: '8K',
+        background: 'opaque',
+        outputFormat: 'svg',
+      }),
+    ).toEqual({
+      google: {
+        imageConfig: {
+          imageSize: '8K',
+          background: 'OPAQUE',
+          task: 'SVG_LAYERING',
+        },
+      },
+      openai: {
+        background: 'opaque',
+        outputFormat: 'svg',
+      },
+    });
+  });
 });
 
 describe('buildVendorProviderOptions — DashScope (passthrough, mapped wins)', () => {
