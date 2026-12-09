@@ -97,6 +97,38 @@ describe('provider-registry-service', () => {
     }
   });
 
+  test('materializes Nano Banana 3 with generate, edit, upscale, 8K, background, and SVG format from 0.10.2', () => {
+    const [model] = providerRegistryService.resolveModels('google', ['gemini-nano-banana-3']);
+    const modes = model.imageGeneration?.modes;
+    expect(modes?.generate).toMatchObject({
+      supports: {
+        imageResolution: {
+          type: 'enum',
+          options: expect.arrayContaining(['1K', '2K', '4K', '8K']),
+        },
+        background: {
+          type: 'enum',
+          options: expect.arrayContaining(['auto', 'transparent', 'opaque']),
+        },
+        outputFormat: {
+          type: 'enum',
+          options: expect.arrayContaining(['auto', 'svg']),
+        },
+      },
+    });
+    expect(modes?.edit).toBeDefined();
+    expect(modes?.upscale).toMatchObject({
+      requirePrompt: false,
+      maxInputImages: 14,
+      supports: {
+        imageResolution: {
+          type: 'enum',
+          options: expect.arrayContaining(['2K', '4K', '8K']),
+        },
+      },
+    });
+  });
+
   test('materializes downloaded GPT-6.1 Terra with its Codex limits and reasoning defaults', () => {
     const [model] = providerRegistryService.resolveModels('openai-codex', ['gpt-6.1-terra']);
     expect(model).toMatchObject({

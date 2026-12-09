@@ -801,6 +801,104 @@ describe('AiService.generateImage AI SDK contract', () => {
     });
   });
 
+  test('routes CherryIN Nano Banana 3 with 8K, background, svg output, and upscale mode', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-3',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'image/png',
+                    data: Buffer.from(safeSvg, 'utf8').toString('base64'),
+                  },
+                },
+              ],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { imageResolution: '8K', background: 'transparent', outputFormat: 'svg' },
+        prompt: 'Layered badge.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [
+        { base64: Buffer.from(safeSvg, 'utf8').toString('base64'), mediaType: 'image/svg+xml' },
+      ],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-3:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { imageSize: '8K', background: 'TRANSPARENT', task: 'SVG_LAYERING' },
+    });
+
+    nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+    const upscaleBody = JSON.parse(nativeFetch.mock.calls[0][1]!.body as string);
+    expect(upscaleBody.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(upscaleBody.generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { imageSize: '8K', task: 'UPSCALE' },
+    });
+    expect(upscaleBody.generationConfig.imageConfig).not.toHaveProperty('aspectRatio');
+  });
+
   test('rejects Seedream 5.5 through a saved DMXAPI instance before resolving credentials', async () => {
     const fixture = createContractFixture({
       capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
