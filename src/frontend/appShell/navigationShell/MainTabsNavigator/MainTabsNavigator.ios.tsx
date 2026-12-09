@@ -13,7 +13,13 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { I18nManager, StyleSheet, useWindowDimensions, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  I18nManager,
+  StyleSheet,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
@@ -119,7 +125,6 @@ type IosTabEdgeBackSurfaceProps = {
   commitEdgeBack: () => void;
   dragOffset: SharedValue<number>;
   enabled: boolean;
-  focusedRouteKey: string;
   isRTL: boolean;
   reducedMotion: boolean;
   revealRouteKey: string | null;
@@ -139,7 +144,6 @@ function IosTabEdgeBackSurface({
   commitEdgeBack,
   dragOffset,
   enabled,
-  focusedRouteKey,
   isRTL,
   reducedMotion,
   revealRouteKey,
@@ -148,17 +152,6 @@ function IosTabEdgeBackSurface({
   startReveal,
 }: IosTabEdgeBackSurfaceProps) {
   const revealsUnderlay = revealRouteKey !== null;
-  const isGestureActive = useSharedValue(false);
-
-  useLayoutEffect(() => {
-    isGestureActive.set(false);
-  }, [focusedRouteKey, isGestureActive]);
-
-  useEffect(() => {
-    if (!enabled) {
-      isGestureActive.set(false);
-    }
-  }, [enabled, isGestureActive]);
 
   const gesture = useMemo(
     () =>
@@ -176,7 +169,6 @@ function IosTabEdgeBackSurface({
         .onStart(() => {
           'worklet';
           cancelAnimation(dragOffset);
-          isGestureActive.set(true);
           if (revealRouteKey != null) {
             scheduleOnRN(startReveal, revealRouteKey);
           }
@@ -192,7 +184,6 @@ function IosTabEdgeBackSurface({
         })
         .onEnd((event, success) => {
           'worklet';
-          isGestureActive.set(false);
           const directional = event.translationX * rtlSign;
           const velocity = event.velocityX * rtlSign;
           if (success && shouldCommitEdgeBack(directional, velocity, safeWidth, revealsUnderlay)) {
@@ -246,45 +237,12 @@ function IosTabEdgeBackSurface({
               },
             ),
           );
-        })
-        .onFinalize(() => {
-          'worklet';
-          if (!isGestureActive.get()) return;
-          isGestureActive.set(false);
-          if (dragOffset.get() === 0) {
-            if (revealsUnderlay) {
-              scheduleOnRN(clearReveal);
-            }
-            return;
-          }
-          if (reducedMotion) {
-            dragOffset.set(0);
-            if (revealsUnderlay) {
-              scheduleOnRN(clearReveal);
-            }
-            return;
-          }
-          dragOffset.set(
-            withSpring(
-              0,
-              {
-                ...spring.settle,
-                overshootClamping: true,
-              },
-              (finished) => {
-                if (finished && revealsUnderlay) {
-                  scheduleOnRN(clearReveal);
-                }
-              },
-            ),
-          );
         }),
     [
       clearReveal,
       commitEdgeBack,
       dragOffset,
       enabled,
-      isGestureActive,
       isRTL,
       reducedMotion,
       revealRouteKey,
@@ -342,7 +300,24 @@ function NativeMainTabsContent({
   const outerInsets = useSafeAreaInsets();
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
-  const reducedMotion = useReducedMotion();
+  const initialReducedMotion = useReducedMotion();
+  const [reducedMotion, setReducedMotion] = useState(Boolean(initialReducedMotion));
+  useEffect(() => {
+    let active = true;
+    void AccessibilityInfo.isReduceMotionEnabled?.()
+      .then((enabled) => {
+        if (active) setReducedMotion(enabled);
+      })
+      .catch(() => {});
+    const subscription = AccessibilityInfo.addEventListener?.(
+      'reduceMotionChanged',
+      setReducedMotion,
+    );
+    return () => {
+      active = false;
+      subscription?.remove();
+    };
+  }, []);
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;
   const { t } = useTranslation();
@@ -423,10 +398,12 @@ function NativeMainTabsContent({
   const [revealedState, setRevealedState] = useState<{
     focusedKey: string;
     revealKey: string;
+    routerHistory: TabNavigationState<ParamListBase>['history'];
   } | null>(null);
   const revealedKey =
     revealedState &&
     revealedState.focusedKey === focusedRoute.key &&
+    revealedState.routerHistory === routerHistory &&
     revealRouteKey === revealedState.revealKey
       ? revealedState.revealKey
       : null;
@@ -444,22 +421,52 @@ function NativeMainTabsContent({
 
   const startReveal = useCallback(
     (key: string) => {
-      setRevealedState({ focusedKey: focusedRoute.key, revealKey: key });
+      setRevealedState({ focusedKey: focusedRoute.key, revealKey: key, routerHistory });
     },
-    [focusedRoute.key],
+    [focusedRoute.key, routerHistory],
   );
 
   const clearReveal = useCallback(() => {
-    setRevealedState(null);
-  }, []);
+    setRevealedState((prev) =>
+      prev && prev.focusedKey === focusedRoute.key && prev.routerHistory === routerHistory
+        ? null
+        : prev,
+    );
+  }, [focusedRoute.key, routerHistory]);
+
+  const latestEdgeBackRef = useRef({
+    focusedKey: focusedRoute.key,
+    kind: edgeBack.kind,
+    routerHistory,
+  });
+  useLayoutEffect(() => {
+    latestEdgeBackRef.current = {
+      focusedKey: focusedRoute.key,
+      kind: edgeBack.kind,
+      routerHistory,
+    };
+  }, [edgeBack.kind, focusedRoute.key, routerHistory]);
 
   const commitEdgeBack = useCallback(() => {
+    setRevealedState((prev) =>
+      prev && prev.focusedKey === focusedRoute.key && prev.routerHistory === routerHistory
+        ? null
+        : prev,
+    );
+    const current = latestEdgeBackRef.current;
+    if (
+      current.focusedKey !== focusedRoute.key ||
+      current.routerHistory !== routerHistory ||
+      current.kind !== edgeBack.kind
+    ) {
+      return;
+    }
     if (edgeBack.kind === 'local-handler') {
       invokeLocalBackHandler();
     } else if (edgeBack.kind === 'tab-back') {
       actions.back();
     }
-  }, [actions, edgeBack.kind, invokeLocalBackHandler]);
+  }, [actions, edgeBack.kind, focusedRoute.key, invokeLocalBackHandler, routerHistory]);
 
   const foregroundAnimatedStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: dragOffset.get() * rtlSign }],
@@ -564,7 +571,6 @@ function NativeMainTabsContent({
               commitEdgeBack={commitEdgeBack}
               dragOffset={dragOffset}
               enabled={isSelected && isEdgeBackEnabled}
-              focusedRouteKey={focusedRoute.key}
               isRTL={isRTL}
               reducedMotion={reducedMotion}
               revealRouteKey={isSelected ? revealRouteKey : null}

@@ -1,5 +1,5 @@
 import type { ComponentType, ReactNode } from 'react';
-import { View } from 'react-native';
+import { AccessibilityInfo, View } from 'react-native';
 import { withSpring } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -248,6 +248,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 
 describe('MainTabsNavigator on iOS', () => {
   let renderer: ReactTestRenderer;
+  let reduceMotionListener: ((enabled: boolean) => void) | undefined;
 
   function host() {
     return renderer.root.findByType('NativeTabsHost' as never);
@@ -291,6 +292,19 @@ describe('MainTabsNavigator on iOS', () => {
     mockTheme = 'dark';
     mockLiquidGlass = false;
     mockReducedMotion = false;
+    reduceMotionListener = undefined;
+    jest
+      .spyOn(AccessibilityInfo, 'isReduceMotionEnabled')
+      .mockImplementation(() => Promise.resolve(mockReducedMotion));
+    jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(((
+      event: string,
+      listener: (enabled: boolean) => void,
+    ) => {
+      if (event === 'reduceMotionChanged') {
+        reduceMotionListener = listener;
+      }
+      return { remove: jest.fn() };
+    }) as never);
     act(() => {
       renderer = create(<MainTabsNavigator />);
     });
@@ -298,6 +312,7 @@ describe('MainTabsNavigator on iOS', () => {
 
   afterEach(() => {
     act(() => renderer.unmount());
+    jest.restoreAllMocks();
   });
 
   test('keeps all routes in the history router and mounts only the focused route on launch', () => {
@@ -613,20 +628,12 @@ describe('MainTabsNavigator on iOS', () => {
     const pluginsGesture = selectedDetectorGesture('more');
     expect(pluginsGesture.config.enabled).toBe(true);
     expect(pluginsGesture.config.hitSlop).toEqual({ left: 0, width: 32 });
+    expect(pluginsGesture.handlers.onFinalize).toBeUndefined();
 
     const moreContainer = screens()
       .find(({ props }) => props.screenKey === 'more')!
       .findByType('ScreenContainer' as never);
     expect(moreContainer.findAllByType('Screen' as never)[0].props.activityState).toBe(0);
-
-    // Finalizing a failed touch where onStart never ran must not spring or schedule reveal cleanup.
-    jest.mocked(withSpring).mockClear();
-    jest.mocked(scheduleOnRN).mockClear();
-    act(() => {
-      pluginsGesture.handlers.onFinalize?.();
-    });
-    expect(withSpring).not.toHaveBeenCalled();
-    expect(scheduleOnRN).not.toHaveBeenCalled();
 
     // Cancelled drag preserves release velocity in a single spring and hides More again.
     act(() => {
@@ -637,7 +644,6 @@ describe('MainTabsNavigator on iOS', () => {
     act(() => {
       pluginsGesture.handlers.onUpdate?.({ translationX: 40 });
       pluginsGesture.handlers.onEnd?.({ translationX: 40, velocityX: -120 }, true);
-      pluginsGesture.handlers.onFinalize?.();
     });
     expect(withSpring).toHaveBeenCalledTimes(1);
     expect(withSpring).toHaveBeenCalledWith(
@@ -656,7 +662,6 @@ describe('MainTabsNavigator on iOS', () => {
     act(() => {
       pluginsGesture.handlers.onUpdate?.({ translationX: 160 });
       pluginsGesture.handlers.onEnd?.({ translationX: 180, velocityX: 600 }, true);
-      pluginsGesture.handlers.onFinalize?.();
     });
     expect(mockBack).toHaveBeenCalledTimes(1);
 
@@ -696,6 +701,121 @@ describe('MainTabsNavigator on iOS', () => {
       localGesture.handlers.onEnd?.({ translationX: 140, velocityX: 0 }, true);
     });
     expect(mockInvokeLocalBackHandler).toHaveBeenCalledTimes(1);
+    expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  test('clears underlay reveal on commit, ignores stale queued commits after tab switches, and follows live Reduce Motion changes', () => {
+    type GestureMock = {
+      handlers: {
+        onEnd?: (event: { translationX: number; velocityX: number }, success: boolean) => void;
+        onStart?: () => void;
+        onUpdate?: (event: { translationX: number }) => void;
+      };
+    };
+
+    const moreDetectorGesture = (): GestureMock =>
+      screens()
+        .find(({ props }) => props.screenKey === 'more')!
+        .findByType('GestureDetector' as never).props.gesture as GestureMock;
+    const moreScreenAtRoot = () =>
+      screens()
+        .find(({ props }) => props.screenKey === 'more')!
+        .findByType('ScreenContainer' as never)
+        .findAllByType('Screen' as never)[0];
+
+    // Re-entering the same module after a committed swipe-back must not resurrect More at activityState=1.
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+
+    act(() => {
+      moreDetectorGesture().handlers.onStart?.();
+    });
+    expect(moreScreenAtRoot().props.activityState).toBe(1);
+
+    act(() => {
+      moreDetectorGesture().handlers.onUpdate?.({ translationX: 160 });
+      moreDetectorGesture().handlers.onEnd?.({ translationX: 180, velocityX: 600 }, true);
+    });
+    expect(mockBack).toHaveBeenCalledTimes(1);
+
+    mockFocusedTab = 'more';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+    ];
+    update();
+
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+    expect(moreScreenAtRoot().props.activityState).toBe(0);
+
+    // A stale queued commit callback from an earlier gesture must bail out after switching tabs.
+    mockBack.mockClear();
+    act(() => {
+      moreDetectorGesture().handlers.onStart?.();
+    });
+    let queuedCommit: (() => void) | undefined;
+    jest
+      .mocked(scheduleOnRN)
+      .mockImplementationOnce((callback: (...args: unknown[]) => void, ...args: unknown[]) => {
+        queuedCommit = () => callback(...args);
+      });
+    act(() => {
+      moreDetectorGesture().handlers.onUpdate?.({ translationX: 160 });
+      moreDetectorGesture().handlers.onEnd?.({ translationX: 180, velocityX: 600 }, true);
+    });
+    expect(queuedCommit).toBeDefined();
+
+    mockFocusedTab = 'agents';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+      { key: 'agents', type: 'route' },
+    ];
+    update();
+
+    act(() => {
+      queuedCommit?.();
+    });
+    expect(mockBack).not.toHaveBeenCalled();
+
+    // Toggling Reduce Motion while mounted disables exit spring animation on subsequent edge-backs.
+    mockFocusedTab = 'plugins';
+    mockRouterHistory = [
+      { key: 'chat', type: 'route' },
+      { key: 'more', type: 'route' },
+      { key: 'plugins', type: 'route' },
+    ];
+    update();
+    act(() => {
+      reduceMotionListener?.(true);
+    });
+    jest.mocked(withSpring).mockClear();
+    mockBack.mockClear();
+    act(() => {
+      moreDetectorGesture().handlers.onStart?.();
+      moreDetectorGesture().handlers.onUpdate?.({ translationX: 160 });
+      moreDetectorGesture().handlers.onEnd?.({ translationX: 180, velocityX: 600 }, true);
+    });
+    expect(withSpring).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,11 +8,22 @@ let mockColumn: SidebarColumn = { kind: 'inactive' };
 let mockHasLocalEdgeBack = false;
 let mockIsCompactDrawerLeading = false;
 let mockIsShellNavVisible = true;
+let mockPlatformOS: 'ios' | 'android' = 'ios';
 let mockShellMode: 'compact-dock' | 'vertical-rail' | 'wide-rail' = 'compact-dock';
 
 jest.mock('react-native', () => {
   const actual = jest.requireActual('react-native');
   return Object.defineProperties(Object.create(actual), {
+    Platform: {
+      enumerable: true,
+      value: {
+        get OS() {
+          return mockPlatformOS;
+        },
+        select: <T,>(specifics: Partial<Record<'ios' | 'android' | 'default', T>>) =>
+          specifics[mockPlatformOS] ?? specifics.default,
+      },
+    },
     useWindowDimensions: {
       enumerable: true,
       value: () => ({ height: 852, width: 393 }),
@@ -74,6 +85,7 @@ describe('useSidebarDrawerScreenOptions', () => {
     mockHasLocalEdgeBack = false;
     mockIsCompactDrawerLeading = false;
     mockIsShellNavVisible = true;
+    mockPlatformOS = 'ios';
     mockShellMode = 'compact-dock';
   });
 
@@ -158,5 +170,18 @@ describe('useSidebarDrawerScreenOptions', () => {
       renderer!.update(<ScreenOptionsProbe />);
     });
     expect(latestScreenOptions().swipeEnabled).toBe(false);
+  });
+
+  it('keeps drawer swipe enabled on Android even while a local back handler is active', () => {
+    mockPlatformOS = 'android';
+    mockColumn = { kind: 'overlay' };
+    mockIsCompactDrawerLeading = true;
+    mockIsShellNavVisible = true;
+    mockHasLocalEdgeBack = true;
+
+    act(() => {
+      renderer = create(<ScreenOptionsProbe />);
+    });
+    expect(latestScreenOptions().swipeEnabled).toBe(true);
   });
 });

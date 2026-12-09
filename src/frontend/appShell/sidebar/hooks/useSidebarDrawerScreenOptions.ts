@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import type { LegacyPanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
@@ -61,7 +61,7 @@ export function useSidebarDrawerScreenOptions() {
     column.kind === 'overlay' &&
     isCompactDrawerLeading &&
     isShellNavVisible &&
-    !hasLocalEdgeBack &&
+    !(Platform.OS === 'ios' && hasLocalEdgeBack) &&
     !dragState;
 
   return useMemo(
