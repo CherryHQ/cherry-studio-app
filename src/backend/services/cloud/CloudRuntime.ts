@@ -739,8 +739,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
     const { signal } = this.lifetime;
     try {
-      if (!this.configuration) await source.refreshServices?.(identity.key, signal);
-      signal.throwIfAborted();
       const origin = this.configuration?.apiOrigin;
       if (!origin) throw new RelayAdmissionError('relay-unavailable', true);
       if (officialRelayCloudOrigin(audience) !== origin)
@@ -748,8 +746,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const session = await this.getSession(source, identity, origin, signal);
       return await session.getRelayGrant(audience, rejectedGrant);
     } catch (error) {
-      // Service discovery can replace the identity generation too. Never use its old
-      // credentials, but let the next attempt use the newly selected account/services.
+      // An identity change aborts this attempt. Never use its old credentials, but let the next
+      // attempt use the newly selected account/services.
       if (signal.aborted) {
         if (!this.stopped && (source.getIdentity() || source.isRestoring?.()))
           throw new RelayAdmissionError('relay-unavailable', true);
@@ -788,17 +786,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
   ): Promise<void> {
     const identity = this.source?.getIdentity();
     if (!this.source || !identity) throw new CloudAccessError('unavailable');
-    if (!this.configuration || this.snapshot.phase === 'error') {
-      try {
-        await this.source.refreshServices?.(identity.key, signal);
-      } catch (error) {
-        signal.throwIfAborted();
-        // Keep a known service usable when only configuration discovery is unavailable.
-        loggerService
-          .withContext('CloudRuntime')
-          .warn('Could not refresh Cloud service configuration', error as Error);
-      }
-    }
     signal.throwIfAborted();
     const configuration = this.configuration;
     if (!configuration) throw new CloudAccessError('unavailable');

@@ -47,7 +47,6 @@ export interface CloudIdentitySource {
   isRestoring?(): boolean;
   getTokens(key: string): Promise<{ accessToken: string; idToken: string }>;
   getGuestCatalogOrigin?(signal: AbortSignal): Promise<string>;
-  refreshServices?(key: string, signal: AbortSignal): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
