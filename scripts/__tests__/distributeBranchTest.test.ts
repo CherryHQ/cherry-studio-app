@@ -727,7 +727,11 @@ describe('test build configuration and test-build.yml invariants', () => {
 
     const buildJob = workflow.jobs.build!;
     expect(buildJob.environment).toBe('local-test');
+    const buildCheckouts =
+      buildJob.steps?.filter((step) => step.uses?.startsWith('actions/checkout@')) ?? [];
+    expect(buildCheckouts).toHaveLength(1);
     const buildSerialized = JSON.stringify(buildJob);
+    expect(buildSerialized).not.toContain('trusted-tools');
     expect(buildSerialized).not.toContain('SENTRY_AUTH_TOKEN');
     expect(buildSerialized).not.toContain('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON');
     expect(buildSerialized).not.toContain('ASC_API_KEY');
@@ -748,7 +752,7 @@ describe('test build configuration and test-build.yml invariants', () => {
       const job = workflow.jobs[jobName]!;
       expect(job.environment).toBe('local-test');
       const checkoutStep = job.steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
-      expect(checkoutStep?.with?.ref).toBe('${{ needs.validate.outputs.tools_ref }}');
+      expect(checkoutStep?.with?.ref).toBe('${{ needs.build.outputs.commit_sha }}');
       const jobSerialized = JSON.stringify(job);
       expect(jobSerialized).not.toContain('local-release');
       expect(jobSerialized).not.toContain('ref: refs/heads/${{ inputs.branch }}');

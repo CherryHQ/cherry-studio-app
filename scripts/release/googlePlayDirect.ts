@@ -840,6 +840,30 @@ export async function uploadGooglePlayBundleDirect({
           };
         }
 
+        const newerRelease = (trackData.releases ?? []).find(
+          (release) =>
+            (releaseStatus === 'draft' || release.status === releaseStatus) &&
+            (release.versionCodes ?? []).some((code) => {
+              const parsed = Number.parseInt(code, 10);
+              return Number.isFinite(parsed) && parsed > versionCode;
+            }),
+        );
+        if (newerRelease) {
+          return {
+            commit: false,
+            result: {
+              action: 'reconciled-succeeded',
+              packageName,
+              track,
+              releaseStatus: newerRelease.status ?? releaseStatus,
+              editId,
+              deliveryId: `${packageName}:${editId}:${versionCode}`,
+              versionCode,
+              sha256: resolvedExpectedSha256,
+            },
+          };
+        }
+
         const effectiveReleaseName = releaseName?.trim() || String(versionCode);
         await googleJsonRequest<GooglePlayTrackResponse>({
           url: `${API_BASE}/applications/${pkg}/edits/${encodedEdit}/tracks/${encodedTrack}`,

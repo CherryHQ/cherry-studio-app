@@ -38,7 +38,6 @@ jobs:
       target: ${{ steps.resolve.outputs.target }}
       source_branch: ${{ steps.resolve.outputs.source_branch }}
       source_ref: ${{ steps.resolve.outputs.source_ref }}
-      tools_ref: ${{ steps.resolve.outputs.tools_ref }}
       platform: ${{ steps.resolve.outputs.platform }}
       profile: ${{ steps.resolve.outputs.profile }}
       extension: ${{ steps.resolve.outputs.extension }}
@@ -57,9 +56,20 @@ jobs:
           INPUT_ORIGIN: ${{ inputs.config_service_origin }}
         run: |
           trimmed_branch="$(printf '%s' "$INPUT_BRANCH" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-          source_branch="${trimmed_branch:-$WORKFLOW_REF_NAME}"
-          if [[ -z "$source_branch" || "$source_branch" =~ [[:space:]] || "$source_branch" == *..* || "$source_branch" == -* ]]; then
-            echo "::error::Invalid branch input: '$source_branch'."
+          if [[ -z "$trimmed_branch" ]]; then
+            source_branch="$WORKFLOW_REF_NAME"
+            source_ref="$WORKFLOW_SHA"
+          else
+            if [[ "$trimmed_branch" =~ [[:space:]] || "$trimmed_branch" == *..* || "$trimmed_branch" == -* ]]; then
+              echo "::error::Invalid branch input: '$trimmed_branch'."
+              exit 1
+            fi
+            source_branch="$trimmed_branch"
+            source_ref="refs/heads/$source_branch"
+          fi
+
+          if [[ -z "$source_branch" ]]; then
+            echo '::error::Unable to resolve target branch name.'
             exit 1
           fi
 
@@ -112,36 +122,18 @@ jobs:
           esac
 
           trimmed_origin="$(printf '%s' "$INPUT_ORIGIN" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-          normalized_origin=''
-          if [[ -n "$trimmed_origin" ]]; then
-            normalized_origin="$(TRIMMED_ORIGIN="$trimmed_origin" node -e '
-              const raw = process.env.TRIMMED_ORIGIN ?? "";
-              if (/\s/.test(raw)) throw new Error("CONFIG_SERVICE_ORIGIN must not contain whitespace.");
-              const cleaned = raw.replace(/\/+$/, "");
-              const url = new URL(cleaned);
-              if (url.protocol !== "https:") throw new Error("CONFIG_SERVICE_ORIGIN must use https://.");
-              if (url.username || url.password || url.search || url.hash) {
-                throw new Error("CONFIG_SERVICE_ORIGIN must not include credentials, query, or hash.");
-              }
-              if (url.pathname !== "/") {
-                throw new Error("CONFIG_SERVICE_ORIGIN must be a bare HTTPS origin without a path.");
-              }
-              process.stdout.write(url.origin);
-            ')"
-          fi
 
           {
             printf 'target=%s\n' "$target"
             printf 'source_branch=%s\n' "$source_branch"
-            printf 'source_ref=refs/heads/%s\n' "$source_branch"
-            printf 'tools_ref=%s\n' "$WORKFLOW_SHA"
+            printf 'source_ref=%s\n' "$source_ref"
             printf 'platform=%s\n' "$platform"
             printf 'profile=%s\n' "$profile"
             printf 'extension=%s\n' "$extension"
             printf 'inspect_kind=%s\n' "$inspect_kind"
             printf 'expected_channel=%s\n' "$expected_channel"
             printf 'distribute_mode=%s\n' "$distribute_mode"
-            printf 'config_service_origin_override=%s\n' "$normalized_origin"
+            printf 'config_service_origin_override=%s\n' "$trimmed_origin"
           } >> "$GITHUB_OUTPUT"
 
   build:
@@ -158,23 +150,9 @@ jobs:
       embedded_config_origin: ${{ steps.inspect.outputs.embedded_config_origin }}
       embedded_channel: ${{ steps.inspect.outputs.embedded_channel }}
       commit_short: ${{ steps.build.outputs.commit_short }}
+      commit_sha: ${{ steps.build.outputs.commit_sha }}
       config_host: ${{ steps.config.outputs.config_host }}
     steps:
-      - name: Checkout workflow tools
-        uses: actions/checkout@v5
-        env:
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
-        with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
-          path: trusted-tools
-          persist-credentials: false
-
-      - name: Install workflow tool dependencies
-        working-directory: trusted-tools
-        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-
       - name: Checkout branch
         uses: actions/checkout@v5
         env:
@@ -184,11 +162,9 @@ jobs:
           GIT_CONFIG_VALUE_0: /dev/null
         with:
           ref: ${{ needs.validate.outputs.source_ref }}
-          path: branch-source
           persist-credentials: false
 
-      - name: Verify target profile and test configuration
-        id: config
+      - name: Verify target profile and required secrets
         env:
           SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
           BUILD_TARGET: ${{ needs.validate.outputs.target }}
@@ -199,7 +175,7 @@ jobs:
         run: |
           node -e '
             const fs = require("node:fs");
-            const eas = JSON.parse(fs.readFileSync("branch-source/eas.json", "utf8"));
+            const eas = JSON.parse(fs.readFileSync("eas.json", "utf8"));
             const profile = process.env.TARGET_PROFILE;
             if (!eas?.build?.[profile]) {
               console.error(`::error::Branch "${process.env.SOURCE_BRANCH}" eas.json does not define build profile "${profile}". Rebase or merge main before building.`);
@@ -212,24 +188,36 @@ jobs:
             raw_origin="$SECRET_ORIGIN"
           fi
 
-          resolved_origin=''
-          config_host=''
-          if [[ -n "$raw_origin" ]]; then
-            resolved_origin="$(node --import tsx trusted-tools/scripts/distributeBranchTest.ts validate-origin --origin "$raw_origin")"
-            config_host="$(RESOLVED_ORIGIN="$resolved_origin" node -e 'process.stdout.write(new URL(process.env.RESOLVED_ORIGIN ?? "").host)')"
-          elif [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
-            echo '::error::Missing CONFIG_SERVICE_ORIGIN in local-test GitHub Environment (and no config_service_origin override was provided).'
-            exit 1
-          fi
-
           if [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
+            if [[ -z "$raw_origin" ]]; then
+              echo '::error::Missing CONFIG_SERVICE_ORIGIN in local-test GitHub Environment (and no config_service_origin override was provided).'
+              exit 1
+            fi
             if [[ -z "$SECRET_CLOUD_CLIENT_SECRET" ]]; then
               echo '::error::Missing CHERRY_CLOUD_CLIENT_SECRET in local-test GitHub Environment.'
               exit 1
             fi
           fi
 
-          if [[ -n "$resolved_origin" ]]; then
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Resolve test Config Service
+        id: config
+        env:
+          ORIGIN_OVERRIDE: ${{ needs.validate.outputs.config_service_origin_override }}
+          SECRET_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
+        run: |
+          raw_origin="$ORIGIN_OVERRIDE"
+          if [[ -z "$raw_origin" ]]; then
+            raw_origin="$SECRET_ORIGIN"
+          fi
+
+          resolved_origin=''
+          config_host=''
+          if [[ -n "$raw_origin" ]]; then
+            resolved_origin="$(node --import tsx scripts/distributeBranchTest.ts validate-origin --origin "$raw_origin")"
+            config_host="$(RESOLVED_ORIGIN="$resolved_origin" node -e 'process.stdout.write(new URL(process.env.RESOLVED_ORIGIN ?? "").host)')"
             echo "Resolved test Config Service host: $config_host"
           else
             echo 'No CONFIG_SERVICE_ORIGIN configured for dev-client build; continuing without override.'
@@ -240,13 +228,8 @@ jobs:
             printf 'config_host=%s\n' "$config_host"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Install branch dependencies
-        working-directory: branch-source
-        run: pnpm install --frozen-lockfile
-
       - name: Build test package
         id: build
-        working-directory: branch-source
         env:
           BUILD_TARGET: ${{ needs.validate.outputs.target }}
           PLATFORM: ${{ needs.validate.outputs.platform }}
@@ -268,6 +251,7 @@ jobs:
           GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
           PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH: '40'
         run: |
+          commit_sha="$(git rev-parse HEAD)"
           commit="$(git rev-parse --short HEAD)"
           name="cherry-studio-$BUILD_TARGET-$commit"
           if [[ "${GITHUB_RUN_ATTEMPT:-1}" != '1' ]]; then
@@ -281,11 +265,11 @@ jobs:
             printf 'path=%s\n' "$output"
             printf 'artifact_name=%s\n' "$artifact_name"
             printf 'commit_short=%s\n' "$commit"
+            printf 'commit_sha=%s\n' "$commit_sha"
           } >> "$GITHUB_OUTPUT"
 
       - name: Inspect built package
         id: inspect
-        working-directory: trusted-tools
         env:
           SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
           BUILD_TARGET: ${{ needs.validate.outputs.target }}
@@ -363,14 +347,14 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 30
     steps:
-      - name: Checkout workflow tools
+      - name: Checkout built commit
         uses: actions/checkout@v5
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
+          ref: ${{ needs.build.outputs.commit_sha }}
           persist-credentials: false
 
       - name: Install pnpm
@@ -428,14 +412,14 @@ jobs:
     environment: local-test
     timeout-minutes: 30
     steps:
-      - name: Checkout workflow tools
+      - name: Checkout built commit
         uses: actions/checkout@v5
         env:
           GIT_CONFIG_COUNT: '1'
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
+          ref: ${{ needs.build.outputs.commit_sha }}
           persist-credentials: false
 
       - name: Install dependencies

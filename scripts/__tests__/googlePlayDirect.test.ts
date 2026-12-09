@@ -1235,6 +1235,52 @@ describe('googlePlayDirect', () => {
       expect(alreadyCompletedRequests.some((r) => r.method === 'PUT')).toBe(false);
       expect(alreadyCompletedRequests.some((r) => r.url.includes(':commit'))).toBe(false);
       expect(alreadyCompletedRequests.some((r) => r.method === 'DELETE')).toBe(true);
+
+      // Retrying older bundle when track already holds a newer completed version -> skips PUT and commit
+      const staleRetryRequests: Array<{ method: string; url: string }> = [];
+      const fetchStaleRetry: typeof fetch = jest.fn(async (input, init) => {
+        const url = String(input);
+        const method = init?.method ?? 'GET';
+        staleRetryRequests.push({ method, url });
+        if (url === TEST_TOKEN_URI) return jsonResponse(200, { access_token: 'gp-tok-internal-5' });
+        if (method === 'POST' && url.endsWith('/edits')) {
+          return jsonResponse(200, { id: 'edit-internal-5' });
+        }
+        if (method === 'GET' && url.endsWith('/bundles')) {
+          return jsonResponse(200, { bundles: [{ versionCode: 404, sha256 }] });
+        }
+        if (method === 'GET' && url.endsWith('/tracks/internal')) {
+          return jsonResponse(200, {
+            track: 'internal',
+            releases: [{ name: '0.7.0', status: 'completed', versionCodes: ['405'] }],
+          });
+        }
+        if (method === 'DELETE' && url.endsWith('/edits/edit-internal-5')) {
+          return new Response(null, { status: 204 });
+        }
+        throw new Error(`Unexpected request: ${method} ${url}`);
+      });
+
+      const staleRetryResult = await uploadGooglePlayBundleDirect({
+        artifactPath: aabPath,
+        expectedSha256: sha256,
+        track: 'internal',
+        releaseStatus: 'completed',
+        nativeBuildVersion: '404',
+        serviceAccountJson: makeServiceAccountJson(),
+        fetchImpl: fetchStaleRetry,
+        sleep: async () => {},
+      });
+
+      expect(staleRetryResult).toMatchObject({
+        action: 'reconciled-succeeded',
+        track: 'internal',
+        releaseStatus: 'completed',
+        versionCode: 404,
+      });
+      expect(staleRetryRequests.some((r) => r.method === 'PUT')).toBe(false);
+      expect(staleRetryRequests.some((r) => r.url.includes(':commit'))).toBe(false);
+      expect(staleRetryRequests.some((r) => r.method === 'DELETE')).toBe(true);
     });
 
     it('rejects unsupported releaseStatus values', async () => {
