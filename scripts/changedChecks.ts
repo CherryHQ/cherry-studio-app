@@ -22,6 +22,11 @@ export type ChangedChecksPlan = {
       targets: string[];
       explicitTests: string[];
     };
+    voiceRuntime: {
+      mode: SuiteMode;
+      targets: string[];
+      explicitTests: string[];
+    };
     app: {
       mode: SuiteMode;
       relatedTargets: string[];
@@ -30,6 +35,7 @@ export type ChangedChecksPlan = {
   };
   typecheck: {
     aiRuntime: boolean;
+    voiceRuntime: boolean;
     filePreviewWebview: boolean;
     mermaidWebview: boolean;
     app: boolean;
@@ -49,6 +55,7 @@ export type ChangedChecksPlan = {
     i18n: boolean;
     uiBoundaries: boolean;
     aiRuntimeBoundaries: boolean;
+    voiceRuntimeBoundaries: boolean;
     designTokens: boolean;
     appTheme: boolean;
     icons: boolean;
@@ -151,6 +158,7 @@ const APP_JEST_FULL_FILES = new Set([
   'babel.config.js',
   'tsconfig.json',
   'packages/ai-runtime/package.json',
+  'packages/voice-runtime/package.json',
   'packages/universal/package.json',
 ]);
 
@@ -160,6 +168,13 @@ const AI_RUNTIME_VITEST_FULL_FILES = new Set([
   'packages/ai-runtime/vitest.config.ts',
   'packages/ai-runtime/tsconfig.json',
   'packages/universal/package.json',
+]);
+
+const VOICE_RUNTIME_VITEST_FULL_FILES = new Set([
+  ...GLOBAL_BOTH_FULL_FILES,
+  'packages/voice-runtime/package.json',
+  'packages/voice-runtime/vitest.config.ts',
+  'packages/voice-runtime/tsconfig.json',
 ]);
 
 const LINT_FULL_FILES = new Set(['eslint.config.js', 'eslint.todo.config.js', '.oxlintrc.json']);
@@ -645,6 +660,10 @@ function isAiRuntimeRelatedTarget(filePath: string): boolean {
   );
 }
 
+function isVoiceRuntimeRelatedTarget(filePath: string): boolean {
+  return filePath.startsWith('packages/voice-runtime/src/') && /\.(ts|json)$/.test(filePath);
+}
+
 function isAppJestRelatedTarget(filePath: string): boolean {
   if (!JEST_SOURCE_OR_CONFIG_RE.test(filePath)) return false;
   if (ROOT_JEST_RELATED_FILES.has(filePath)) return true;
@@ -660,6 +679,7 @@ function isAppJestRelatedTarget(filePath: string): boolean {
   }
   if (filePath.startsWith('packages/')) {
     if (filePath.startsWith('packages/ai-runtime/') && isTestPath(filePath)) return false;
+    if (filePath.startsWith('packages/voice-runtime/') && isTestPath(filePath)) return false;
     if (filePath.startsWith('packages/design-tokens/src/styles/')) return false;
     return true;
   }
@@ -704,6 +724,13 @@ function isAppTypecheckTrigger(filePath: string): boolean {
     return false;
   }
 
+  if (
+    filePath.startsWith('packages/voice-runtime/') &&
+    !filePath.startsWith('packages/voice-runtime/src/')
+  ) {
+    return false;
+  }
+
   return TS_SOURCE_RE.test(filePath);
 }
 
@@ -741,6 +768,15 @@ export function planChangedChecks(
   if (!noTests) {
     for (const trigger of aiRuntimeTriggers) {
       fullReasons.push(`ai-runtime test config changed: ${trigger}`);
+    }
+  }
+
+  const voiceRuntimeTriggers = paths.filter(
+    (p) => !GLOBAL_BOTH_FULL_FILES.has(p) && VOICE_RUNTIME_VITEST_FULL_FILES.has(p),
+  );
+  if (!noTests) {
+    for (const trigger of voiceRuntimeTriggers) {
+      fullReasons.push(`voice-runtime test config changed: ${trigger}`);
     }
   }
 
@@ -807,6 +843,43 @@ export function planChangedChecks(
     aiRuntimePlan = { mode, targets, explicitTests };
   }
 
+  // Tests: voice-runtime Vitest
+  const deletedVoiceRuntimeSource = changedFiles.some(
+    (file) =>
+      !file.exists &&
+      file.path.startsWith('packages/voice-runtime/src/') &&
+      file.path.endsWith('.ts') &&
+      !isTestPath(file.path),
+  );
+  if (
+    !noTests &&
+    deletedVoiceRuntimeSource &&
+    !forcedFull &&
+    globalDepsTriggers.length === 0 &&
+    voiceRuntimeTriggers.length === 0
+  ) {
+    fullReasons.push('deleted source file in packages/voice-runtime/src');
+  }
+
+  const voiceRuntimeFull =
+    forcedFull ||
+    globalDepsTriggers.length > 0 ||
+    voiceRuntimeTriggers.length > 0 ||
+    deletedVoiceRuntimeSource;
+
+  let voiceRuntimePlan: ChangedChecksPlan['tests']['voiceRuntime'];
+  if (noTests) {
+    voiceRuntimePlan = { mode: 'skip', targets: [], explicitTests: [] };
+  } else if (voiceRuntimeFull) {
+    voiceRuntimePlan = { mode: 'full', targets: [], explicitTests: [] };
+  } else {
+    const targets = changedFiles
+      .filter((file) => file.exists && isVoiceRuntimeRelatedTarget(file.path))
+      .map((file) => file.path);
+    const mode: SuiteMode = targets.length > 0 ? 'incremental' : 'skip';
+    voiceRuntimePlan = { mode, targets, explicitTests: [] };
+  }
+
   // Tests: Root app Jest
   const appFull = forcedFull || globalDepsTriggers.length > 0 || appTriggers.length > 0;
   let appPlan: ChangedChecksPlan['tests']['app'];
@@ -839,6 +912,10 @@ export function planChangedChecks(
       paths.some(
         (p) => p.startsWith('packages/ai-runtime/') || p.startsWith('packages/universal/'),
       ),
+    voiceRuntime:
+      forcedFull ||
+      hasGlobalDepsChange ||
+      paths.some((p) => p.startsWith('packages/voice-runtime/')),
     filePreviewWebview:
       forcedFull ||
       hasGlobalDepsChange ||
@@ -910,6 +987,8 @@ export function planChangedChecks(
           (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
     aiRuntimeBoundaries: forcedFull || paths.some((p) => p.startsWith('packages/ai-runtime/')),
+    voiceRuntimeBoundaries:
+      forcedFull || paths.some((p) => p.startsWith('packages/voice-runtime/')),
     designTokens: forcedFull || paths.some((p) => p.startsWith('packages/design-tokens/')),
     appTheme:
       forcedFull ||
@@ -967,9 +1046,11 @@ export function planChangedChecks(
   };
 
   const planMode: PlanMode = forcedFull ? 'full' : 'incremental';
-  const runTest = aiRuntimePlan.mode !== 'skip' || appPlan.mode !== 'skip';
+  const runTest =
+    aiRuntimePlan.mode !== 'skip' || voiceRuntimePlan.mode !== 'skip' || appPlan.mode !== 'skip';
   const runTypecheck =
     typecheck.aiRuntime ||
+    typecheck.voiceRuntime ||
     typecheck.filePreviewWebview ||
     typecheck.mermaidWebview ||
     typecheck.app;
@@ -980,6 +1061,7 @@ export function planChangedChecks(
     specialized.i18n ||
     specialized.uiBoundaries ||
     specialized.aiRuntimeBoundaries ||
+    specialized.voiceRuntimeBoundaries ||
     specialized.designTokens ||
     specialized.appTheme ||
     specialized.icons ||
@@ -994,6 +1076,7 @@ export function planChangedChecks(
     fullReasons: [...new Set(fullReasons)],
     tests: {
       aiRuntime: aiRuntimePlan,
+      voiceRuntime: voiceRuntimePlan,
       app: appPlan,
     },
     typecheck,
@@ -1030,10 +1113,10 @@ export function buildExecutionCommands(
   const lintCommands: SubprocessCommand[] = [];
 
   // Tests
-  const { aiRuntime, app } = plan.tests;
-  if (aiRuntime.mode === 'full' && app.mode === 'full') {
+  const { aiRuntime, voiceRuntime, app } = plan.tests;
+  if (aiRuntime.mode === 'full' && voiceRuntime.mode === 'full' && app.mode === 'full') {
     testCommands.push({
-      label: 'Full test suite (ai-runtime + app)',
+      label: 'Full test suite (packages + app)',
       command: 'pnpm',
       args: ['test'],
     });
@@ -1074,6 +1157,32 @@ export function buildExecutionCommands(
       }
     }
 
+    if (voiceRuntime.mode === 'full') {
+      testCommands.push({
+        label: 'Full @cherrystudio/voice-runtime Vitest suite',
+        command: 'pnpm',
+        args: ['test:voice-runtime'],
+      });
+    } else if (voiceRuntime.mode === 'incremental' && voiceRuntime.targets.length > 0) {
+      const relTargets = voiceRuntime.targets.map((repoRel) =>
+        normalizeRepoPath(path.relative('packages/voice-runtime', repoRel)),
+      );
+      testCommands.push({
+        label: `Incremental @cherrystudio/voice-runtime Vitest (${relTargets.length} target(s))`,
+        command: 'pnpm',
+        args: [
+          '--filter',
+          '@cherrystudio/voice-runtime',
+          'exec',
+          'vitest',
+          'related',
+          '--run',
+          '--passWithNoTests',
+          ...relTargets,
+        ],
+      });
+    }
+
     if (app.mode === 'full') {
       testCommands.push({
         label: 'Full app Jest suite',
@@ -1103,6 +1212,7 @@ export function buildExecutionCommands(
   const { typecheck } = plan;
   if (
     typecheck.aiRuntime &&
+    typecheck.voiceRuntime &&
     typecheck.filePreviewWebview &&
     typecheck.mermaidWebview &&
     typecheck.app
@@ -1118,6 +1228,13 @@ export function buildExecutionCommands(
         label: 'Typecheck @cherrystudio/ai-runtime',
         command: 'pnpm',
         args: ['--filter', '@cherrystudio/ai-runtime', 'typecheck'],
+      });
+    }
+    if (typecheck.voiceRuntime) {
+      typecheckCommands.push({
+        label: 'Typecheck @cherrystudio/voice-runtime',
+        command: 'pnpm',
+        args: ['--filter', '@cherrystudio/voice-runtime', 'typecheck'],
       });
     }
     if (typecheck.filePreviewWebview) {
@@ -1215,6 +1332,13 @@ export function buildExecutionCommands(
       args: ['--filter', '@cherrystudio/ai-runtime', 'check:boundaries'],
     });
   }
+  if (specialized.voiceRuntimeBoundaries) {
+    lintCommands.push({
+      label: 'Voice runtime boundary check',
+      command: 'pnpm',
+      args: ['--filter', '@cherrystudio/voice-runtime', 'check:boundaries'],
+    });
+  }
   if (specialized.designTokens && specialized.appTheme && specialized.icons) {
     lintCommands.push({
       label: 'Full design contract check',
@@ -1284,6 +1408,7 @@ export function formatGithubStepSummary(plan: ChangedChecksPlan): string {
     .map(([name]) => name);
   const typecheckTargets = [
     plan.typecheck.aiRuntime ? 'ai-runtime' : null,
+    plan.typecheck.voiceRuntime ? 'voice-runtime' : null,
     plan.typecheck.filePreviewWebview ? 'file-preview-webview' : null,
     plan.typecheck.mermaidWebview ? 'mermaid-webview' : null,
     plan.typecheck.app ? 'app' : null,
@@ -1295,7 +1420,7 @@ export function formatGithubStepSummary(plan: ChangedChecksPlan): string {
     `- Changed files: \`${plan.outputs.changed_count}\``,
     plan.noTests
       ? '- Tests: _skipped (--no-tests)_'
-      : `- Tests: ai-runtime=\`${plan.tests.aiRuntime.mode}\`, app=\`${plan.tests.app.mode}\``,
+      : `- Tests: ai-runtime=\`${plan.tests.aiRuntime.mode}\`, voice-runtime=\`${plan.tests.voiceRuntime.mode}\`, app=\`${plan.tests.app.mode}\``,
     `- Typecheck: ${typecheckTargets.length > 0 ? typecheckTargets.map((t) => `\`${t}\``).join(', ') : '_skipped_'}`,
     `- Lint / Format: lint=\`${plan.lint.mode}\`, format=\`${plan.format.mode}\``,
     `- Specialized checks: ${activeSpecialized.length > 0 ? activeSpecialized.map((s) => `\`${s}\``).join(', ') : '_none_'}`,

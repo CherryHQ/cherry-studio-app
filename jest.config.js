@@ -28,6 +28,7 @@ module.exports = {
     '/ios/',
     '/android/',
     '/packages/ai-runtime/',
+    '/packages/voice-runtime/',
     // Underscore-prefixed files inside __tests__ are shared harnesses, not suites.
     '/__tests__/_',
   ],
@@ -88,6 +89,7 @@ module.exports = {
     '^@cherrystudio/universal/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@cherrystudio/mcp-app-webview$': '<rootDir>/packages/mcp-app-webview/src/index.ts',
     '^@cherrystudio/ai-runtime/(.*)$': '<rootDir>/packages/ai-runtime/src/$1/index.ts',
+    '^@cherrystudio/voice-runtime/(.*)$': '<rootDir>/packages/voice-runtime/src/$1/index.ts',
     '^@shared/(.*)$': '<rootDir>/packages/universal/src/$1',
     '^@/assets/(.*)$': '<rootDir>/assets/$1',
     '^@/(.*)$': '<rootDir>/src/$1',

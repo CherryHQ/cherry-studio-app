@@ -1,0 +1,53 @@
+{
+  "name": "@cherrystudio/voice-runtime",
+  "version": "0.0.1-alpha.1",
+  "description": "Portable voice runtime, vendor catalog, model/voice discovery, streaming adapters, and full-duplex cascade engine for Cherry Studio",
+  "private": true,
+  "sideEffects": false,
+  "scripts": {
+    "check": "pnpm typecheck && pnpm test && pnpm check:boundaries",
+    "check:boundaries": "tsx scripts/check-boundaries.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "typecheck": "tsc --noEmit"
+  },
+  "exports": {
+    "./adapters": {
+      "types": "./src/adapters/index.ts",
+      "react-native": "./src/adapters/index.ts",
+      "import": "./src/adapters/index.ts",
+      "default": "./src/adapters/index.ts"
+    },
+    "./cascade": {
+      "types": "./src/cascade/index.ts",
+      "react-native": "./src/cascade/index.ts",
+      "import": "./src/cascade/index.ts",
+      "default": "./src/cascade/index.ts"
+    },
+    "./catalog": {
+      "types": "./src/catalog/index.ts",
+      "react-native": "./src/catalog/index.ts",
+      "import": "./src/catalog/index.ts",
+      "default": "./src/catalog/index.ts"
+    },
+    "./contracts": {
+      "types": "./src/contracts/index.ts",
+      "react-native": "./src/contracts/index.ts",
+      "import": "./src/contracts/index.ts",
+      "default": "./src/contracts/index.ts"
+    },
+    "./discovery": {
+      "types": "./src/discovery/index.ts",
+      "react-native": "./src/discovery/index.ts",
+      "import": "./src/discovery/index.ts",
+      "default": "./src/discovery/index.ts"
+    }
+  },
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "^25.7.0",
+    "tsx": "^4.20.6",
+    "typescript": "~6.0.3",
+    "vitest": "^4.1.12"
+  }
+}

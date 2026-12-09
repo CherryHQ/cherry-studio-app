@@ -66,6 +66,7 @@ describe('planChangedChecks', () => {
       i18n: false,
       uiBoundaries: false,
       aiRuntimeBoundaries: false,
+      voiceRuntimeBoundaries: false,
       designTokens: false,
       appTheme: false,
       icons: false,
@@ -133,6 +134,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: false,
+      voiceRuntime: false,
       filePreviewWebview: false,
       mermaidWebview: false,
       app: true,
@@ -152,6 +154,7 @@ describe('planChangedChecks', () => {
       i18n: true,
       uiBoundaries: true,
       aiRuntimeBoundaries: false,
+      voiceRuntimeBoundaries: false,
       designTokens: false,
       appTheme: true,
       icons: false,
@@ -178,6 +181,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: true,
+      voiceRuntime: false,
       filePreviewWebview: false,
       mermaidWebview: false,
       app: true,
@@ -221,6 +225,45 @@ describe('planChangedChecks', () => {
     ]);
   });
 
+  it('handles packages/voice-runtime/src changes across Vitest, Jest, typecheck, and boundaries', () => {
+    const plan = planChangedChecks([
+      { path: 'packages/voice-runtime/src/catalog/vendors.ts', exists: true },
+    ]);
+
+    expect(plan.tests.voiceRuntime).toEqual({
+      mode: 'incremental',
+      targets: ['packages/voice-runtime/src/catalog/vendors.ts'],
+      explicitTests: [],
+    });
+    expect(plan.tests.app).toEqual({
+      mode: 'incremental',
+      relatedTargets: ['packages/voice-runtime/src/catalog/vendors.ts'],
+      explicitTests: [],
+    });
+    expect(plan.typecheck).toEqual({
+      aiRuntime: false,
+      voiceRuntime: true,
+      filePreviewWebview: false,
+      mermaidWebview: false,
+      app: true,
+    });
+    expect(plan.specialized.voiceRuntimeBoundaries).toBe(true);
+    expect(buildExecutionCommands(plan).test[0]).toEqual({
+      label: 'Incremental @cherrystudio/voice-runtime Vitest (1 target(s))',
+      command: 'pnpm',
+      args: [
+        '--filter',
+        '@cherrystudio/voice-runtime',
+        'exec',
+        'vitest',
+        'related',
+        '--run',
+        '--passWithNoTests',
+        'src/catalog/vendors.ts',
+      ],
+    });
+  });
+
   it('fans out packages/universal/src changes to both Vitest and Jest', () => {
     const plan = planChangedChecks([
       { path: 'packages/universal/src/ai/reasoning.ts', exists: true },
@@ -238,6 +281,7 @@ describe('planChangedChecks', () => {
     });
     expect(plan.typecheck).toEqual({
       aiRuntime: true,
+      voiceRuntime: false,
       filePreviewWebview: false,
       mermaidWebview: false,
       app: true,
@@ -344,9 +388,11 @@ describe('planChangedChecks', () => {
       const plan = planChangedChecks([{ path: globalFile, exists: true }]);
 
       expect(plan.tests.aiRuntime.mode).toBe('full');
+      expect(plan.tests.voiceRuntime.mode).toBe('full');
       expect(plan.tests.app.mode).toBe('full');
       expect(plan.typecheck).toEqual({
         aiRuntime: true,
+        voiceRuntime: true,
         filePreviewWebview: true,
         mermaidWebview: true,
         app: true,
@@ -408,9 +454,11 @@ describe('planChangedChecks', () => {
 
     expect(plan.mode).toBe('full');
     expect(plan.tests.aiRuntime.mode).toBe('full');
+    expect(plan.tests.voiceRuntime.mode).toBe('full');
     expect(plan.tests.app.mode).toBe('full');
     expect(plan.typecheck).toEqual({
       aiRuntime: true,
+      voiceRuntime: true,
       filePreviewWebview: true,
       mermaidWebview: true,
       app: true,
@@ -419,7 +467,7 @@ describe('planChangedChecks', () => {
     expect(plan.format.mode).toBe('full');
     expect(Object.values(plan.specialized).every(Boolean)).toBe(true);
     expect(buildExecutionCommands(plan)).toEqual({
-      test: [{ label: 'Full test suite (ai-runtime + app)', command: 'pnpm', args: ['test'] }],
+      test: [{ label: 'Full test suite (packages + app)', command: 'pnpm', args: ['test'] }],
       typecheck: [
         { label: 'Full typecheck (packages + app)', command: 'pnpm', args: ['typecheck'] },
       ],
@@ -436,6 +484,11 @@ describe('planChangedChecks', () => {
           label: 'AI runtime boundary check',
           command: 'pnpm',
           args: ['--filter', '@cherrystudio/ai-runtime', 'check:boundaries'],
+        },
+        {
+          label: 'Voice runtime boundary check',
+          command: 'pnpm',
+          args: ['--filter', '@cherrystudio/voice-runtime', 'check:boundaries'],
         },
         { label: 'Full design contract check', command: 'pnpm', args: ['design:check'] },
         { label: 'Documentation link check', command: 'pnpm', args: ['docs:check-links'] },
@@ -488,6 +541,7 @@ describe('planChangedChecks', () => {
     expect(codePlan.fullReasons).toEqual(['global dependency config changed: package.json']);
     expect(codePlan.typecheck).toEqual({
       aiRuntime: true,
+      voiceRuntime: true,
       filePreviewWebview: true,
       mermaidWebview: true,
       app: true,
