@@ -32,7 +32,7 @@ Supply the Cloud product audience in the region's Config Service registration sc
 The service owns model access and subscription state. Plan details describe what the service
 offers, while confirmed account entitlements determine subscription status and model admission.
 
-Accounts Portal 0.2.1 provides `getIdentityTokens()` without a local patch. It returns a matched
+Accounts Portal 0.3.0 provides `getIdentityTokens()`. It returns a matched
 access/ID pair after refresh and checks the SDK's session, profile and sign-in generations.
 `AccountRuntime` also checks its community identity before and after the read. Its installed-SDK
 regressions for matched token refresh and sign-out isolation remain in
