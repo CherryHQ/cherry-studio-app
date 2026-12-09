@@ -9,6 +9,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { v7 as uuidv7 } from 'uuid';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
+import { DbService } from '@/backend/data/db/DbService';
 import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { readAgentSessionToolOutputAsync } from '@/backend/data/services/utils/agentSessionMessageParts';
 import type {
@@ -2336,9 +2337,68 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.loadWorkflowLoads('session');
       await store.loadDispatchedDesktopSessions('session');
       await store.getLatestContextCheckpoint('session');
+      await expect(store.getSession('session')).resolves.toMatchObject({
+        id: 'session',
+        isNameManuallyEdited: false,
+      });
+      await expect(store.getRuntimeRevision('session')).resolves.toBe(0);
 
-      expect(withRead).toHaveBeenCalledTimes(8);
-      expect(getSqlite).toHaveBeenCalledTimes(8);
+      expect(withRead).toHaveBeenCalledTimes(10);
+      expect(getSqlite).toHaveBeenCalledTimes(10);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('waits for active and queued writes before reading committed session state and revision', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      const { database, dbService: testDbService } = createTestDb(sqlite);
+      // Exercise the production reader-writer gate over a real in-memory SQLite connection.
+      const dbService = new DbService();
+      dbService['connection'] = {
+        db: database,
+        sqlite: Object.assign(testDbService.getSqlite(), {
+          execAsync: async (sql: string) => sqlite.exec(sql),
+        }),
+      };
+      const store = new SqliteAgentSessionStore(dbService);
+      sqlite.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent-1', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('session', 'agent-1', 'Before', 1, 1, 1);
+      `);
+
+      const writing = Promise.withResolvers<void>();
+      const finishWrite = Promise.withResolvers<void>();
+      const firstWrite = dbService.withWriteTx(async () => {
+        sqlite.exec("UPDATE agent_session SET name = 'Uncommitted', runtime_revision = 1");
+        writing.resolve();
+        await finishWrite.promise;
+      });
+      await writing.promise;
+
+      const prepare = jest.spyOn(sqlite, 'prepare');
+      const reads = Promise.all([store.getSession('session'), store.getRuntimeRevision('session')]);
+      const secondWrite = dbService.withWriteTx(async () => {
+        sqlite.exec(`
+          UPDATE agent_session
+          SET name = 'Committed', runtime_revision = 2, is_name_manually_edited = 1
+          WHERE id = 'session'
+        `);
+      });
+      const completed = Promise.all([reads, firstWrite, secondWrite]);
+      try {
+        await new Promise(setImmediate);
+        expect(prepare).not.toHaveBeenCalled();
+      } finally {
+        finishWrite.resolve();
+        await completed;
+      }
+      const [[session, revision]] = await completed;
+      expect(session).toMatchObject({ name: 'Committed', isNameManuallyEdited: true });
+      expect(revision).toBe(2);
     } finally {
       sqlite.close();
     }
