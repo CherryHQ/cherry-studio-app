@@ -7,6 +7,7 @@ import {
   BrandAvatarIcon,
   BrandAvatarPhoto,
   ModelAvatar,
+  ProviderAvatar,
   ProviderBrandAvatar,
 } from '..';
 
@@ -242,6 +243,36 @@ describe('BrandAvatar', () => {
     expect(mockUseProviderAvatar).toHaveBeenLastCalledWith(undefined);
     expect(mockResolveProviderIcon).toHaveBeenLastCalledWith('openai');
     expect(mockAvatarImage).toHaveBeenLastCalledWith(expect.objectContaining({ source: 1 }));
+  });
+
+  it('prefers explicit logoKey over presetProviderId and providerId, while keeping uploaded avatar first', () => {
+    mockResolveProviderIcon.mockReturnValue({ dark: 'brand-dark', light: 'brand-light' } as never);
+
+    render(
+      <ProviderBrandAvatar
+        logoKey="icon:anthropic"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockResolveProviderIcon).toHaveBeenCalledWith('anthropic');
+    expect(mockAvatarImage).toHaveBeenCalledWith(
+      expect.objectContaining({ source: 'brand-light' }),
+    );
+
+    mockUseProviderAvatar.mockReturnValue('file:///uploaded.png');
+    render(
+      <ProviderAvatar
+        logoKey="icon:anthropic"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockAvatarImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ contentFit: 'cover', source: { uri: 'file:///uploaded.png' } }),
+    );
   });
 
   function render(element: React.ReactElement) {

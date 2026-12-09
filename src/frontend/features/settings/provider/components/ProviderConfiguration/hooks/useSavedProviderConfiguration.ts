@@ -292,8 +292,14 @@ export function useSavedProviderConfiguration(providerId: string) {
           setAvatar: async (uri) => {
             try {
               await track(async () => {
-                if (uri) await providerAvatars.persist(providerId, uri);
-                else providerAvatars.remove(providerId);
+                if (uri) {
+                  await providerAvatars.persist(providerId, uri);
+                  if (provider.logoKey) {
+                    await queries.saveProviderMutation.mutateAsync({ logoKey: null });
+                  }
+                } else {
+                  providerAvatars.remove(providerId);
+                }
               });
               return true;
             } catch {
@@ -303,6 +309,13 @@ export function useSavedProviderConfiguration(providerId: string) {
               });
               return false;
             }
+          },
+          setLogoKey: async (logoKey) => {
+            const saved = await save({ logoKey });
+            if (saved) {
+              providerAvatars.remove(providerId);
+            }
+            return saved;
           },
           setBaseUrl: async (baseUrl) => {
             try {
@@ -332,6 +345,7 @@ export function useSavedProviderConfiguration(providerId: string) {
         apiKeyUrl: provider.websites?.apiKey ?? provider.websites?.official,
         avatarUri,
         isBusy: pendingCount > 0 || isAccountBusy,
+        logoKey: provider.logoKey ?? null,
         models,
         name: provider.name,
         presetProviderId: provider.presetProviderId,

@@ -1,8 +1,11 @@
 import { resolveAppProviderIcon } from '@/frontend/utils/modelIcons';
 
+import { resolveProviderIconId } from '@/shared/utils/providerLogo';
+
 import { BrandAvatar, BrandAvatarIcon } from './BrandAvatar';
 
 type ProviderBrandAvatarProps = {
+  logoKey?: string | null;
   presetProviderId?: string;
   providerId: string;
   providerName: string;
@@ -17,6 +20,7 @@ type ProviderBrandAvatarProps = {
  * settings data, while this presentation is shared by any provider surface.
  */
 export function ProviderBrandAvatar({
+  logoKey,
   presetProviderId,
   providerId,
   providerName,
@@ -24,7 +28,7 @@ export function ProviderBrandAvatar({
   size,
   testID,
 }: ProviderBrandAvatarProps) {
-  const displayIconId = presetProviderId ?? providerId;
+  const displayIconId = resolveProviderIconId(logoKey, presetProviderId, providerId) ?? providerId;
   const iconSource = resolveAppProviderIcon(displayIconId);
   const frameProps = {
     label: providerName,

@@ -1,4 +1,5 @@
 import CameraIcon from '@cherrystudio/app-icons/icons/camera';
+import { type MenuItem } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -14,6 +15,7 @@ import { withPolicy } from '@/frontend/components/Policy';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 
 import { ProviderValueSheet } from '../../ProviderValueSheet';
+import { ProviderBuiltInIconSheet } from './ProviderBuiltInIconSheet';
 
 const IDENTITY_AVATAR_SIZE = 56;
 const logger = loggerService.withContext('ProviderIdentitySection');
@@ -25,6 +27,7 @@ function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
     </BrandAvatar>
   ) : (
     <ProviderBrandAvatar
+      logoKey={value.logoKey}
       presetProviderId={value.presetProviderId}
       providerId={value.providerId}
       // The generated initial comes from the real name, never the placeholder.
@@ -46,9 +49,41 @@ function IdentitySection({
   value: ProviderConfigurationValue;
 }) {
   const { t } = useTranslation();
+  const [builtInIconSheetOpen, setBuiltInIconSheetOpen] = useState(false);
   const [renameDraft, setRenameDraft] = useState<{ open: boolean; text: string } | null>(null);
   const trimmedDraft = renameDraft?.text.trim() ?? '';
   const displayName = value.name || t('settings.provider.config.unnamed');
+  const hasCustomAvatar = Boolean(value.avatarUri || value.logoKey);
+
+  const resetAvatarToDefault = async () => {
+    if (value.logoKey) {
+      return value.actions.setLogoKey(null);
+    }
+    if (value.avatarUri) {
+      return value.actions.setAvatar(null);
+    }
+    return true;
+  };
+
+  const avatarMenuItems: MenuItem[] = [
+    {
+      id: 'choose-built-in',
+      label: t('settings.provider.avatar.chooseBuiltIn'),
+      onPress: () => {
+        Keyboard.dismiss();
+        setBuiltInIconSheetOpen(true);
+      },
+    },
+    ...(hasCustomAvatar
+      ? [
+          {
+            id: 'reset-default',
+            label: t('settings.provider.avatar.resetDefault'),
+            onPress: () => void resetAvatarToDefault(),
+          },
+        ]
+      : []),
+  ];
 
   const openRename = () => {
     Keyboard.dismiss();
@@ -78,6 +113,7 @@ function IdentitySection({
       <View className="flex-row items-end gap-4 px-1">
         <AvatarImagePicker
           accessibilityLabel={t('settings.provider.add.setAvatar')}
+          extraMenuItems={avatarMenuItems}
           onBeforeOpen={Keyboard.dismiss}
           onError={(error) => logger.error('Failed to pick a provider avatar', error as Error)}
           onSelect={(uri) => void value.actions.setAvatar(uri)}
@@ -125,6 +161,14 @@ function IdentitySection({
           value={renameDraft.text}
         />
       ) : null}
+      <ProviderBuiltInIconSheet
+        hasUploadedAvatar={Boolean(value.avatarUri)}
+        logoKey={value.logoKey}
+        onClose={() => setBuiltInIconSheetOpen(false)}
+        onResetDefault={resetAvatarToDefault}
+        onSelectLogoKey={(logoKey) => value.actions.setLogoKey(logoKey)}
+        open={builtInIconSheetOpen}
+      />
     </>
   );
 }

@@ -2,6 +2,7 @@ import { useProviderAvatar } from '@/frontend/hooks/useProviderAvatar';
 import { resolveModelIconSources } from '@/frontend/utils/modelIcons';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
+import { resolveProviderIconId } from '@/shared/utils/providerLogo';
 
 import { BrandAvatar, BrandAvatarIcon, BrandAvatarPhoto } from './BrandAvatar';
 
@@ -10,7 +11,7 @@ type ModelAvatarProps = {
   artwork?: 'model' | 'brand';
   model: Pick<Model, 'modelId' | 'name' | 'providerId'> & { id?: string };
   /** Optional provider metadata refines custom-provider icon resolution. */
-  provider?: Pick<Provider, 'id' | 'presetProviderId'>;
+  provider?: Pick<Provider, 'id' | 'logoKey' | 'presetProviderId'>;
   builtinOnly?: boolean;
   size?: number;
 };
@@ -30,7 +31,11 @@ export function ModelAvatar({
   builtinOnly,
   size,
 }: ModelAvatarProps) {
-  const providerIconId = provider?.presetProviderId ?? provider?.id ?? model.providerId;
+  const providerIconId = resolveProviderIconId(
+    provider?.logoKey,
+    provider?.presetProviderId,
+    provider?.id ?? model.providerId,
+  );
   const { iconSource, isProviderFallback, modelIconSource } = resolveModelIconSources(
     model.modelId,
     providerIconId,

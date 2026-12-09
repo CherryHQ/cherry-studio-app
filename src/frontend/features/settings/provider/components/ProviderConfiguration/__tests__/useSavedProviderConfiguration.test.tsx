@@ -37,6 +37,8 @@ const mockSave = jest.fn();
 const mockConfirm = jest.fn();
 const mockAlert = jest.fn();
 const mockToast = jest.fn();
+const mockPersistAvatar = jest.fn();
+const mockRemoveAvatar = jest.fn();
 let mockCanSignIn = false;
 
 jest.mock('@cherrystudio/ui/components', () => ({
@@ -71,7 +73,7 @@ jest.mock('../../../apiService/hooks/useProviderApiServiceQueries', () => ({
 }));
 jest.mock('@/frontend/hooks/useProviderAvatar', () => ({
   useProviderAvatar: () => undefined,
-  useProviderAvatarActions: () => ({ persist: jest.fn(), remove: jest.fn() }),
+  useProviderAvatarActions: () => ({ persist: mockPersistAvatar, remove: mockRemoveAvatar }),
 }));
 
 describe('saved provider configuration writes each change', () => {
@@ -96,6 +98,7 @@ describe('saved provider configuration writes each change', () => {
   beforeEach(() => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     jest.clearAllMocks();
+    mockProvider.logoKey = null;
     mockModels = [followingModel];
     mockApiKeys = [{ id: 'key', isEnabled: true, key: 'sk-test' }];
     mockCanSignIn = false;
@@ -294,5 +297,30 @@ describe('saved provider configuration writes each change', () => {
     act(() => renderer.update(<Probe />));
     expect(configuration.canContinue).toBe(true);
     expect(configuration.continueHint).toBeUndefined();
+  });
+
+  it('persists a built-in logoKey and clears any uploaded avatar file', async () => {
+    let saved = false;
+    await act(async () => {
+      saved = await actions().setLogoKey('icon:openai');
+    });
+
+    expect(saved).toBe(true);
+    expect(mockSave).toHaveBeenCalledWith({ logoKey: 'icon:openai' });
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
+  });
+
+  it('clears an existing built-in logoKey when an uploaded avatar is saved', async () => {
+    mockProvider.logoKey = 'icon:openai';
+    act(() => renderer.update(<Probe />));
+
+    let saved = false;
+    await act(async () => {
+      saved = await actions().setAvatar('file:///custom-avatar.png');
+    });
+
+    expect(saved).toBe(true);
+    expect(mockPersistAvatar).toHaveBeenCalledWith('custom', 'file:///custom-avatar.png');
+    expect(mockSave).toHaveBeenCalledWith({ logoKey: null });
   });
 });
