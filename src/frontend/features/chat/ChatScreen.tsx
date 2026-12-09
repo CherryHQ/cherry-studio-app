@@ -382,7 +382,7 @@ function ResolvedChatContent({
           agentId={resolvedAgentId}
           controls={controls}
           contextUsage={contextUsage}
-          dismissKeyboardOnSend={false}
+          dismissKeyboardOnSend
           imageResult={imageResult}
           placeholder={inputPlaceholder}
           sessionId={sessionId}

@@ -83,13 +83,15 @@ export class TrashService {
   }
 
   /** Snapshot the exact deletion time so a concurrent restore/re-delete cannot be purged. */
-  async candidates(before?: number) {
+  async candidates(before?: number, limit?: number) {
     const condition = before === undefined ? undefined : sql`deleted_at < ${before}`;
+    const ordering =
+      limit === undefined ? sql`` : sql` ORDER BY deleted_at ASC, kind ASC, id ASC LIMIT ${limit}`;
     return this.dbService.withRead((sqlite) =>
       readSqliteRows<TrashItem>(
         sqlite,
         sql`
-      SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows} WHERE ${condition ?? sql`1 = 1`}
+      SELECT id, kind, title, deleted_at AS "deletedAt", size, thumbnail_entry_id AS "thumbnailEntryId" FROM ${trashRows} WHERE ${condition ?? sql`1 = 1`}${ordering}
     `,
       ),
     );

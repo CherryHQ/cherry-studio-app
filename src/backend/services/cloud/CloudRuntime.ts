@@ -746,13 +746,19 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       const accountIssue = session && code && cloudSessionIssue(status, code);
       if (accountIssue) this.publish({ ...this.snapshot, phase: 'error', accountIssue });
-      if (session && (code === 'AMD_CREDENTIAL_INVALID' || code === 'AMD_ACTIVATION_REQUIRED'))
+      if (
+        session &&
+        (code === 'AMD_CREDENTIAL_INVALID' ||
+          code === 'AMD_ACTIVATION_REQUIRED' ||
+          code === 'AMD_ACCESS_DENIED')
+      )
         void this.refreshAmd();
       if (
         code === 'MODEL_UNAVAILABLE' ||
         code === 'ENTITLEMENT_INACTIVE' ||
         code === 'AMD_CREDENTIAL_INVALID' ||
-        code === 'AMD_ACTIVATION_REQUIRED'
+        code === 'AMD_ACTIVATION_REQUIRED' ||
+        code === 'AMD_ACCESS_DENIED'
       )
         void this.refreshState('admission').catch(() => {});
       if (!code && status !== 429 && (session || status !== 401)) return response;

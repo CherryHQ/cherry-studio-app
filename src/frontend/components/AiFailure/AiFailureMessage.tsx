@@ -21,6 +21,7 @@ const AI_FAILURE_MESSAGE_KEYS: Readonly<Partial<Record<AiFailureReason, string>>
   context_length: 'chat.errorPart.message.contextLength',
   model_not_found: 'chat.errorPart.message.modelNotFound',
   payload_too_large: 'chat.errorPart.message.payloadTooLarge',
+  permission: 'chat.errorPart.message.permission',
   quota: 'chat.errorPart.message.quota',
 };
 
@@ -120,14 +121,18 @@ export function AiFailureMessage({
             ? 'cloud.amd.activationRequired'
             : code === 'amd_credential_invalid'
               ? 'cloud.amd.checkStatus'
-              : rejectedRequest
-                ? 'chat.errorPart.message.requestRejected'
-                : streamDisconnected
-                  ? 'chat.errorPart.message.streamInterrupted'
-                  : providerName
-                    ? 'chat.errorPart.message.providerQuota'
-                    : (failureMessageKey ??
-                      (retryable === true ? 'chat.errorPart.retryable' : 'chat.errorPart.message')),
+              : code === 'amd_access_denied'
+                ? 'cloud.amd.accessDenied'
+                : rejectedRequest
+                  ? 'chat.errorPart.message.requestRejected'
+                  : streamDisconnected
+                    ? 'chat.errorPart.message.streamInterrupted'
+                    : providerName
+                      ? 'chat.errorPart.message.providerQuota'
+                      : (failureMessageKey ??
+                        (retryable === true
+                          ? 'chat.errorPart.retryable'
+                          : 'chat.errorPart.message')),
           { provider: providerName },
         ));
 

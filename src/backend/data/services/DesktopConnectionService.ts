@@ -296,7 +296,7 @@ function mapModel(
   }
 
   const input: CreateModelInput = {
-    capabilities: model.capabilities,
+    capabilities: model.capabilities?.length ? model.capabilities : undefined,
     contextWindow: model.contextWindow,
     description: model.description,
     endpointTypes: model.endpointTypes,

@@ -15,10 +15,11 @@ import {
   DesktopProvidersSnapshotSchema,
   type DesktopProvidersSnapshot,
 } from '@/shared/data/api/schemas/desktopConnections';
-import { ENDPOINT_TYPE, REASONING_EFFORT } from '@/shared/data/types/model';
+import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
 
 import { DesktopConnectionService } from '../DesktopConnectionService';
 import { ModelService } from '../ModelService';
+import { providerRegistryService } from '../ProviderRegistryService';
 import { createTestDb, type TestDb } from './_testDb';
 
 jest.mock('uuid', () => ({ v4: mockRandomUUID, v7: mockRandomUUID }));
@@ -833,6 +834,61 @@ describe('DesktopConnectionService provider synchronization', () => {
     await importSnapshot(snapshot(provider('openai', ['gpt-5'])));
     const [model] = await testDb.database.select().from(userModelTable);
     expect(model).toMatchObject({ presetModelId: 'gpt-5', reasoning });
+  });
+
+  it('backfills missing desktop capabilities while preserving explicit capabilities', async () => {
+    const backfillModelId = 'desktop-unspecified-capabilities';
+    const explicitModelId = 'desktop-explicit-capabilities';
+    const desktop = provider('relay', [backfillModelId, explicitModelId]);
+    const explicitCapabilities = [MODEL_CAPABILITY.REASONING];
+    await importSnapshot(
+      snapshot({
+        ...desktop,
+        models: desktop.models.map((model) => ({
+          ...model,
+          capabilities: model.id === explicitModelId ? explicitCapabilities : [],
+        })),
+      }),
+    );
+    const rows = await testDb.database.select().from(userModelTable);
+    expect(rows.find((row) => row.modelId === backfillModelId)).toMatchObject({
+      presetModelId: null,
+      capabilities: [],
+      capabilitiesExplicit: false,
+    });
+    expect(rows.find((row) => row.modelId === explicitModelId)).toMatchObject({
+      presetModelId: null,
+      capabilities: explicitCapabilities,
+      capabilitiesExplicit: true,
+    });
+
+    await installTestHost({ DbService: testDb.dbService });
+    try {
+      const registryCapabilities = [MODEL_CAPABILITY.FUNCTION_CALL];
+      providerRegistryService.installRemoteSnapshot(
+        providerRegistryService.parseRemoteSnapshot({
+          models: {
+            version: 'test',
+            models: [backfillModelId, explicitModelId].map((id) => ({
+              id,
+              name: id,
+              capabilities: registryCapabilities,
+            })),
+          },
+          providerModels: { version: 'test', overrides: [] },
+        }),
+      );
+      const models = new ModelService();
+      await expect(models.getByKey(desktop.id, backfillModelId)).resolves.toMatchObject({
+        capabilities: registryCapabilities,
+      });
+      await expect(models.getByKey(desktop.id, explicitModelId)).resolves.toMatchObject({
+        capabilities: explicitCapabilities,
+      });
+    } finally {
+      await uninstallTestHost();
+      installProviderRegistryTestSnapshot();
+    }
   });
 
   it.each([

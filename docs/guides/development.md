@@ -265,12 +265,9 @@ Sentry credentials are only needed for production monitoring.
 
 ## Validation And Contributions
 
-Follow [Testing And CI](./testing-and-ci.md) for focused checks and pre-PR gates. The complete
-repository type check is `pnpm typecheck`; it also builds the required workspace packages. After a
-draft is marked ready for review, pull request CI runs change-aware static checks and scoped
-typechecks with `--no-tests`; the complete repository test suite runs when the `ci:full` label is
-added (or manually dispatched with `mode: full`), on nightly runs, and on release tags.
+Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
+repository type check, `pnpm typecheck`, also builds the required workspace packages.
 
-Read [Git Workflow](./git-workflow.md) before preparing a contribution. The
+Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and
 guides for extending the application.

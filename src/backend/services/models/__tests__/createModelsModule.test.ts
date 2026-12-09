@@ -1,6 +1,11 @@
 import type { ModelsModule } from '@/shared/contracts';
 import { ModelPullError, ModelPullTimeoutError, ProviderSetupError } from '@/shared/contracts';
-import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
+import {
+  createUniqueModelId,
+  type Model,
+  MODEL_CAPABILITY,
+  type UniqueModelId,
+} from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { createModelsModule, type ModelsModuleDependencies } from '../createModelsModule';
@@ -95,6 +100,29 @@ describe('createModelsModule', () => {
       status: 'changes',
     });
     expect(dependencies.models.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('omits empty remote capabilities and preserves declared capabilities when saving', async () => {
+    const unmatched = model('unmatched');
+    const known = model('known', {
+      capabilities: [MODEL_CAPABILITY.FUNCTION_CALL],
+      presetModelId: 'known',
+    });
+    const { backend, dependencies } = createSubject();
+
+    await backend.reconcile('openai', { toAdd: [unmatched, known] });
+
+    expect(dependencies.models.reconcile).toHaveBeenCalledWith(
+      'openai',
+      {
+        toAdd: [
+          expect.objectContaining({ modelId: 'unmatched', capabilities: undefined }),
+          expect.objectContaining({ modelId: 'known', capabilities: known.capabilities }),
+        ],
+        toRemove: [],
+      },
+      provider,
+    );
   });
 
   it('reports a remote addition when the only local model is custom', async () => {

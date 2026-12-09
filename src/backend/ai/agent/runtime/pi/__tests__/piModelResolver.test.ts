@@ -1970,6 +1970,76 @@ describe('Pi model resolver', () => {
     },
   );
 
+  describe.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'] as const)(
+    '%s web tools',
+    (modelId) => {
+      test.each([
+        ['openai', ENDPOINT_TYPE.OPENAI_RESPONSES, 'openai', 'openai-responses', true],
+        ['openai', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'openai', 'openai-completions', false],
+        [
+          'generic',
+          ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+          'openai-compatible',
+          'openai-completions',
+          false,
+        ],
+        [
+          'openai-codex',
+          ENDPOINT_TYPE.OPENAI_RESPONSES,
+          'openai-codex',
+          'openai-codex-responses',
+          false,
+        ],
+        ['cherryin', ENDPOINT_TYPE.OPENAI_RESPONSES, 'cherryin', 'openai-responses', false],
+      ] as const)(
+        'supports function tools for %s over %s (%s) with %s, native search: %s',
+        async (providerId, endpoint, adapterFamily, api, search) => {
+          const isCodex = providerId === 'openai-codex';
+          const baseUrl = isCodex ? 'https://chatgpt.com/backend-api' : 'https://api.test';
+          const provider = makeProvider(endpoint, baseUrl, adapterFamily);
+          provider.id = providerId;
+          if (isCodex) {
+            provider.authMethods = ['oauth'];
+            resolver = createPiModelResolver({
+              resolveAuth: async () => ({
+                id: 'openai-codex',
+                auth: { apiKey: 'oauth-access' },
+                availableModelIds: [modelId],
+              }),
+            });
+            jest
+              .spyOn(piOAuthModels, 'resolveOAuthPiModel')
+              .mockResolvedValueOnce(OPENAI_CODEX_MODELS[modelId]);
+          }
+          mockGetProviderById.mockResolvedValue(provider);
+          mockGetModelById.mockResolvedValue(
+            makeModel(endpoint, {
+              apiModelId: modelId,
+              id: `${providerId}::${modelId}`,
+              modelId,
+              providerId,
+            }),
+          );
+          const reference = { modelId, providerId };
+          const nativeWebTools = {
+            search,
+            fetch: false,
+            functionToolMixing: search,
+            ...(search ? { dialect: 'openai-responses' } : {}),
+          };
+
+          await expect(resolver.nativeWebTools?.(reference, {})).resolves.toEqual(nativeWebTools);
+          const resolved = await resolver.resolveModel(reference, {}, 'session-1');
+          expect(resolved).toMatchObject({
+            model: { api },
+            supportsTools: true,
+          });
+          expect(resolved.nativeWebTools).toEqual(nativeWebTools);
+        },
+      );
+    },
+  );
+
   test('answers native web support for a configuration without selecting a key', async () => {
     const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
     mockGetProviderById.mockResolvedValue({
