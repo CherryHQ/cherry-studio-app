@@ -684,12 +684,15 @@ describe('test build configuration and branch-build.yml invariants', () => {
     }
   });
 
-  it('isolates local-test build secrets from local-release store credentials in branch-build.yml', () => {
+  it('supports PR-level triggers and isolates local-test from local-release in branch-build.yml', () => {
     const rawWorkflow = readFileSync(join(REPO_ROOT, '.github/workflows/branch-build.yml'), 'utf8');
     const workflow = parseYaml(rawWorkflow) as {
       on?: {
         workflow_dispatch?: {
-          inputs?: Record<string, { options?: string[]; default?: string }>;
+          inputs?: Record<string, { options?: string[]; default?: string; required?: boolean }>;
+        };
+        pull_request?: {
+          types?: string[];
         };
       };
       jobs: Record<
@@ -697,6 +700,7 @@ describe('test build configuration and branch-build.yml invariants', () => {
         {
           if?: string;
           environment?: string;
+          permissions?: Record<string, string>;
           steps?: Array<{
             uses?: string;
             with?: Record<string, unknown>;
@@ -707,6 +711,8 @@ describe('test build configuration and branch-build.yml invariants', () => {
       >;
     };
 
+    expect(workflow.on?.workflow_dispatch?.inputs?.branch?.required).toBe(false);
+    expect(workflow.on?.workflow_dispatch?.inputs?.branch?.default).toBe('');
     expect(workflow.on?.workflow_dispatch?.inputs?.target?.options).toEqual([
       'android-test-apk',
       'android-test-google-play',
@@ -719,10 +725,15 @@ describe('test build configuration and branch-build.yml invariants', () => {
       'test',
       'default',
     ]);
+    expect(workflow.on?.pull_request?.types).toEqual(['labeled']);
 
     const validateJob = workflow.jobs.validate!;
     expect(validateJob.if).toContain("github.repository == 'CherryHQ/cherry-studio-app'");
-    expect(validateJob.if).toContain('github.event.repository.default_branch');
+    expect(validateJob.if).toContain("github.event_name == 'workflow_dispatch'");
+    expect(validateJob.if).toContain(
+      "github.event.pull_request.head.repo.full_name == 'CherryHQ/cherry-studio-app'",
+    );
+    expect(validateJob.if).toContain("startsWith(github.event.label.name, 'build:')");
 
     const buildTestJob = workflow.jobs['build-test']!;
     expect(buildTestJob.environment).toBe('local-test');
@@ -745,21 +756,31 @@ describe('test build configuration and branch-build.yml invariants', () => {
       ['distribute-testflight', 'upload-testflight'],
     ] as const) {
       const job = workflow.jobs[jobName]!;
-      expect(job.environment).toBe('local-release');
+      expect(job.environment).toBe('local-test');
       const checkoutStep = job.steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
-      expect(checkoutStep?.with?.ref).toBe(
-        'refs/heads/${{ github.event.repository.default_branch }}',
-      );
+      expect(checkoutStep?.with?.ref).toBe('${{ needs.validate.outputs.tools_ref }}');
       const jobSerialized = JSON.stringify(job);
+      expect(jobSerialized).not.toContain('local-release');
       expect(jobSerialized).not.toContain('ref: refs/heads/${{ inputs.branch }}');
       const uploadStep = job.steps?.find((step) => step.run?.includes(expectedCommand));
       expect(uploadStep?.run).toContain('scripts/distributeBranchTest.ts');
     }
 
+    const reportPrJob = workflow.jobs['report-pr']!;
+    expect(reportPrJob.if).toContain('always()');
+    expect(reportPrJob.if).toContain("github.event_name == 'pull_request'");
+    expect(reportPrJob.if).toContain("needs.validate.result == 'success'");
+    expect(reportPrJob.permissions).toEqual({
+      contents: 'read',
+      issues: 'write',
+      'pull-requests': 'write',
+    });
+
     for (const job of Object.values(workflow.jobs)) {
       for (const step of job.steps ?? []) {
         if (step.run) {
           expect(step.run).not.toMatch(/\$\{\{\s*inputs\./);
+          expect(step.run).not.toMatch(/\$\{\{\s*github\.event\./);
         }
       }
     }

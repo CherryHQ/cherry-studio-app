@@ -358,9 +358,10 @@ matching; those require a separate runtime check.
 
 ## Branch Builds on Mac Studio
 
-Open **Actions → Branch Build → Run workflow** and run the workflow from `main`. Choose a
-repository branch (default `main`, or e.g. `feature/chat`), a target, and a backend environment
-(`test` or `default`). [Workflow source](../../.github/workflows/branch-build.yml)
+You can trigger test or branch builds in either of two ways ([Workflow source](../../.github/workflows/branch-build.yml)):
+
+- **Pull Request labels**: Add a `build:*` label on an in-repo PR (`build:android-test-apk`, `build:android-test-google-play`, `build:ios-testflight`, `build:android-dev`, or `build:ios-dev`). When the build finishes, `report-pr` posts a status summary on the PR and removes the trigger label. External fork PRs are rejected.
+- **Manual dispatch**: Open **Actions → Branch Build → Run workflow** from any in-repo branch (`branch` defaults to the selected workflow ref, or specify another branch name), pick a target, and pick a backend environment (`test` or `default`).
 
 | Target | Profile | Output / Channel | Where testers get the build |
 | --- | --- | --- | --- |
@@ -376,21 +377,26 @@ For `environment=test`, `validate` enforces target compatibility and normalizes 
 different test Config Service without changing repository secrets). After `build-test` finishes,
 `Inspect built package` automatically unpacks the built APK/AAB/IPA to verify its package/bundle
 identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name` before
-uploading artifacts or triggering downstream store distribution. Test builds run in the GitHub
-**`local-test`** environment and never receive `local-release` secrets (`SENTRY_AUTH_TOKEN`,
-`GOOGLE_PLAY_SERVICE_ACCOUNT_JSON`, or App Store Connect keys). Store uploads for
-`android-test-google-play` and `ios-testflight` run in separate downstream jobs that check out only
-`main`, download and verify the built artifact's SHA-256, and authenticate via `local-release`.
+uploading artifacts or triggering downstream store distribution. Test builds and test-track store
+uploads (`android-test-google-play` and `ios-testflight`) run in the GitHub **`local-test`**
+environment so PR branches can build and distribute without relaxing **`local-release`** (which
+stays locked to `main` and `v*.*.*` and retains `SENTRY_AUTH_TOKEN`, `EXPO_PUBLIC_SENTRY_DSN`, and
+production release credentials).
 
 ### GitHub `local-test` Environment Setup
 
-Create a GitHub Environment named `local-test` (deployment branch policy: `main`) with these
-variables/secrets:
+Create a GitHub Environment named `local-test` (deployment branch policy: all branches, so PRs
+and feature branches can run `Branch Build`) with these variables/secrets:
 
 | Secret | Required for | Purpose |
 | --- | --- | --- |
 | `CONFIG_SERVICE_ORIGIN` | `android-test-*`, `ios-testflight` (optional for `*-dev`) | Bare HTTPS origin of the test Config Service (`https://...`) |
 | `CHERRY_CLOUD_CLIENT_SECRET` | `android-test-*`, `ios-testflight` | Native Cloud signing secret for the test environment |
+| `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` | `android-test-google-play` | Google Play service account JSON for `internal` track uploads |
+| `ASC_API_KEY_ID` | `ios-testflight` | App Store Connect API key ID (or `ASC_APPLE_ID` / `ASC_APP_SPECIFIC_PASSWORD` fallback) |
+| `ASC_API_ISSUER_ID` | `ios-testflight` | App Store Connect API issuer ID |
+| `ASC_API_KEY_P8` | `ios-testflight` | App Store Connect API `.p8` private key |
+| `ASC_PROVIDER_PUBLIC_ID` | Optional (`ios-testflight`) | App Store Connect team/provider ID (when using Apple ID fallback) |
 | `CHERRYAI_CLIENT_SECRET` | Optional | Native diagnostics signing secret (`plugins/withDiagnostics.js`) |
 | `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID` | Optional | Test GitHub OAuth App Client ID (when testing GitHub plugin auth) |
 | `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET` | Optional | Test GitHub OAuth App Client Secret |
@@ -400,12 +406,12 @@ variables/secrets:
 
 ### One-Time Google Play Internal Track Permission Check
 
-The `android-test-google-play` target reuses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` from `local-release`
-to publish completed builds onto Google Play's `internal` testing track (never `production`). In
-Google Play Console → **Users and permissions**, ensure that service account has **Release apps to
-testing tracks** enabled in addition to production releases, and avoid running it concurrently with
-an active production `Release` Google Play upload. You can verify service-account authentication
-and read access to the `internal` track with:
+The `android-test-google-play` target uses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (configured in
+`local-test`) to publish completed builds onto Google Play's `internal` testing track (never
+`production`). In Google Play Console → **Users and permissions**, ensure that service account has
+**Release apps to testing tracks** enabled in addition to production releases, and avoid running
+it concurrently with an active production `Release` Google Play upload. You can verify
+service-account authentication and read access to the `internal` track with:
 
 ```bash
 node --import tsx scripts/releaseLocalBuild.ts verify-store-credentials --platform android --track internal
