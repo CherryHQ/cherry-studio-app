@@ -191,12 +191,13 @@ class StoreBillingModule : Module() {
           .build()
       })
       .build()
-    client.queryProductDetailsAsync(params) { result, products ->
+    client.queryProductDetailsAsync(params) { result, queryResult ->
       handler.post {
         when {
           destroyed -> onError("ERR_PLAY_UNAVAILABLE")
           result.responseCode != BillingResponseCode.OK -> onError(billingErrorCode(result.responseCode))
           else -> {
+            val products = queryResult.productDetailsList
             productIds.forEach { productsById.remove(it) }
             products.forEach { productsById[it.productId] = it }
             onResult(products)

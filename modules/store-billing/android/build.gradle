@@ -9,5 +9,5 @@ android {
   defaultConfig { versionCode 1; versionName '1.0.0' }
 }
 dependencies {
-  implementation 'com.android.billingclient:billing-ktx:7.1.1'
+  implementation 'com.android.billingclient:billing-ktx:8.3.0'
 }
