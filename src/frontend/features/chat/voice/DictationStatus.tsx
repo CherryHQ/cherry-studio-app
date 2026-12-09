@@ -51,7 +51,7 @@ export function DictationStatus({
         {t(listening ? 'voice.dictation.listening' : 'voice.dictation.transcribing')}
       </Text>
       {listening ? (
-        <Text className="text-base text-foreground-tertiary tabular-nums">
+        <Text className="text-base text-muted-foreground tabular-nums">
           {formatElapsed(elapsedMs)}
         </Text>
       ) : null}

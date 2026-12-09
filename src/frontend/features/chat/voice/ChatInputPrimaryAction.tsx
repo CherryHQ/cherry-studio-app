@@ -32,11 +32,13 @@ type Dictation = ReturnType<typeof useDictation>;
 export function ChatInputPrimaryAction({
   canDictate,
   dictation,
+  occluded = false,
   send,
   streaming,
 }: {
   canDictate: boolean;
   dictation: Dictation;
+  occluded?: boolean;
   send: ReactNode;
   streaming: boolean;
 }) {
@@ -56,7 +58,7 @@ export function ChatInputPrimaryAction({
           key={showsDictation ? 'dictation' : 'send'}
           {...motion}
         >
-          {showsDictation ? <DictationButton {...dictation} /> : send}
+          {showsDictation ? <DictationButton {...dictation} occluded={occluded} /> : send}
         </Animated.View>
       </View>
     </LayoutAnimationConfig>
@@ -69,16 +71,24 @@ const DISC_SIZE = 29;
 /** Listening rests a little smaller and speech grows it back; the editor clips anything larger. */
 const QUIET_SCALE = 0.86;
 
-function DictationButton({ state, level, start, stop }: Dictation) {
+function DictationButton({
+  state,
+  level,
+  occluded = false,
+  start,
+  stop,
+}: Dictation & { occluded?: boolean }) {
   const { t } = useTranslation();
   const isActive = state !== 'idle';
   const reducedMotion = useReducedMotion();
   const glyphColor = useResolveClassNames('text-background').color;
 
-  // Motion: while listening, the disc breathes with the input level so speaking is visibly heard.
-  // It follows each level sample and settles to full size when dictation ends; with reduced motion
-  // it stays still and the finish glyph alone marks listening.
+  // Motion: while listening, the disc breathes with the input level unless occluded behind the
+  // full-screen voice overlay or reduced motion, where it stays static at scale 1.
   const discStyle = useAnimatedStyle(() => {
+    if (occluded) {
+      return { transform: [{ scale: 1 }] };
+    }
     const target =
       state === 'listening' && !reducedMotion
         ? QUIET_SCALE + Math.min(1, level.get()) * (1 - QUIET_SCALE)
@@ -105,13 +115,13 @@ function DictationButton({ state, level, start, stop }: Dictation) {
         className="items-center justify-center rounded-full bg-foreground"
         style={[{ height: DISC_SIZE, width: DISC_SIZE }, discStyle]}
       >
-        {state === 'finishing' ? (
+        {!occluded && state === 'finishing' ? (
           <Spinner
             color={typeof glyphColor === 'string' ? glyphColor : undefined}
             size="sm"
             testID="chat-composer-dictation-transcribing"
           />
-        ) : isActive ? (
+        ) : !occluded && isActive ? (
           <CheckIcon className="size-[17px] text-background" />
         ) : (
           <MicIcon className="size-[17px] text-background" />
