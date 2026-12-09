@@ -68,6 +68,7 @@ export type FileSchemas = {
     POST: { body: z.infer<typeof CreateFileFolderSchema>; response: FileFolder };
   };
   '/files/folders/:id': {
+    GET: { params: { id: string }; response: FileFolder | null };
     PATCH: {
       params: { id: string };
       body: z.infer<typeof UpdateFileFolderSchema>;

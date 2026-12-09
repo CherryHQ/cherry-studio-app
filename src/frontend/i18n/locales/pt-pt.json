@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Ligação SSH predefinida",
   "agent.form.defaultSshNone": "Nenhuma",
   "agent.form.defaultSshUnavailable": "Indisponível",
+  "agent.form.defaultWorkspaceFolder": "Pasta predefinida do espaço de trabalho",
   "agent.form.instructions": "Instruções",
   "agent.form.instructionsPlaceholder": "Instruções do sistema do agente",
   "agent.form.loadFailed": "O agente não pôde ser carregado.",
@@ -3257,6 +3258,7 @@
   "voice.speech.start": "Ler em voz alta",
   "voice.speech.stop": "Parar leitura",
   "workspace.collapse": "Recolher {{name}}",
+  "workspace.defaultLoadFailed": "Não foi possível carregar a pasta predefinida do espaço de trabalho.",
   "workspace.expand": "Expandir {{name}}",
   "workspace.find": "Procurar ficheiros no espaço de trabalho",
   "workspace.list": "Listar espaço de trabalho",
@@ -3266,5 +3268,6 @@
   "workspace.openCurrent": "Espaço de arquivos: {{name}}",
   "workspace.preview": "Pré-visualizar {{name}}",
   "workspace.runningHint": "A tarefa atual mantém o espaço de trabalho inicial. A mudança se aplica às próximas tarefas.",
-  "workspace.unavailable": "Este espaço de trabalho está no lixo. Restaure-o ou escolha outra pasta para guardar novos ficheiros."
+  "workspace.unavailable": "Espaço de trabalho indisponível",
+  "workspace.unavailableHint": "Restaure a pasta do lixo ou escolha outra pasta."
 }

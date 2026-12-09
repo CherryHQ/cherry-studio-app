@@ -45,6 +45,7 @@ let mockImageMode = false;
 let mockFields: QuoteFields;
 let mockAgentModel: UniqueModelId | null | undefined;
 let mockAgentMode: AgentMode = 'standard';
+let mockDefaultWorkspaceFolderId: string | null;
 let mockHasLoadedCatalog = false;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
@@ -129,6 +130,7 @@ jest.mock('@/frontend/hooks/agent', () => ({
     agent: {
       id: id ?? 'a',
       mode: mockAgentMode,
+      defaultWorkspaceFolderId: mockDefaultWorkspaceFolderId,
       ...(mockAgentModel !== undefined ? { model: mockAgentModel } : {}),
     },
   }),
@@ -258,6 +260,7 @@ beforeEach(() => {
   mockImageMode = false;
   mockAgentModel = undefined;
   mockAgentMode = 'standard';
+  mockDefaultWorkspaceFolderId = null;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
   mockCatalogModels = new Set(['p::m']);
@@ -284,6 +287,29 @@ const mount = async () => {
     renderer = create(<ChatInput agentId="a" sessionId="s" controls={mockControls as never} />);
   });
 };
+
+test.each([
+  { image: false, mode: 'standard', sessionId: undefined, inherits: true },
+  { image: true, mode: 'standard', sessionId: undefined, inherits: true },
+  { image: false, mode: 'minimal', sessionId: undefined, inherits: false },
+  { image: false, mode: 'standard', sessionId: 's', inherits: false },
+] as const)(
+  'uses the Agent default only in a standard draft (image=$image, mode=$mode, session=$sessionId)',
+  async ({ image, mode, sessionId, inherits }) => {
+    mockImageMode = image;
+    mockAgentMode = mode;
+    mockAgentModel = 'p::m';
+    mockDefaultWorkspaceFolderId = 'reports';
+    await act(async () => {
+      renderer = create(
+        <ChatInput agentId="a" sessionId={sessionId} controls={mockControls as never} />,
+      );
+    });
+    const input = renderer.root.findByType((image ? 'PaintingInput' : 'TextSurface') as never);
+    const menu = image ? input.props.menu : input.props.leadingAction;
+    expect(menu.props.defaultFolderId).toBe(inherits ? 'reports' : null);
+  },
+);
 
 test('keeps the local draft and Stop accessible during approval while blocking submission', async () => {
   mockReasoningEfforts = ['low', 'high'];

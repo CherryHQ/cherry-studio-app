@@ -1,15 +1,25 @@
 import { useEffect, useRef } from 'react';
 
 import { useComposerActions } from '../context/ComposerProvider';
-import type { ComposerAttachmentDraft } from '../utils/composerAttachments';
+import {
+  type ComposerAttachmentDraft,
+  type ComposerAttachmentReady,
+  isComposerAttachmentReady,
+} from '../utils/composerAttachments';
 
 /** Applies route handoffs inside the mounted provider, preserving its live draft. */
 export function useComposerHandoffAppend(
   token: string,
-  handoff: { draft: string; attachments: readonly ComposerAttachmentDraft[] } | undefined,
+  handoff:
+    | {
+        draft: string;
+        attachments: readonly ComposerAttachmentDraft[];
+        preserveReadyAttachments?: boolean;
+      }
+    | undefined,
   onApplied: (token: string) => void,
 ) {
-  const { editDraft, addAttachments, getState } = useComposerActions();
+  const { addAttachments, editDraft, getState, restoreAttachments } = useComposerActions();
   const appliedToken = useRef<string | undefined>(undefined);
 
   useEffect(() => {
@@ -19,8 +29,19 @@ export function useComposerHandoffAppend(
     if (handoff) {
       const { draft } = getState();
       editDraft([draft, handoff.draft].filter(Boolean).join('\n'));
-      addAttachments([...handoff.attachments]);
+      if (handoff.preserveReadyAttachments) {
+        const readyAttachments: ComposerAttachmentReady[] = [];
+        const pendingAttachments: ComposerAttachmentDraft[] = [];
+        for (const attachment of handoff.attachments) {
+          if (isComposerAttachmentReady(attachment)) readyAttachments.push(attachment);
+          else pendingAttachments.push(attachment);
+        }
+        if (readyAttachments.length > 0) restoreAttachments(readyAttachments);
+        if (pendingAttachments.length > 0) addAttachments(pendingAttachments);
+      } else {
+        addAttachments([...handoff.attachments]);
+      }
     }
     onApplied(token);
-  }, [addAttachments, editDraft, getState, handoff, onApplied, token]);
+  }, [addAttachments, editDraft, getState, handoff, onApplied, restoreAttachments, token]);
 }

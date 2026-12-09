@@ -34,19 +34,15 @@ describe('agent api schemas', () => {
   });
 
   test.each([CreateAgentSchema, UpdateAgentSchema])(
-    'accepts a profile id or an explicit clear',
+    'accepts device defaults as UUIDs, omissions, or explicit clears',
     (schema) => {
-      const defaultSshProfileId = '00000000-0000-4000-8000-000000000001';
-      expect(schema.parse({ name: 'Agent', defaultSshProfileId })).toMatchObject({
-        defaultSshProfileId,
-      });
-      expect(schema.parse({ name: 'Agent', defaultSshProfileId: null })).toMatchObject({
-        defaultSshProfileId: null,
-      });
-      expect(schema.parse({ name: 'Agent' })).not.toHaveProperty('defaultSshProfileId');
-      expect(schema.safeParse({ name: 'Agent', defaultSshProfileId: 'router.local' }).success).toBe(
-        false,
-      );
+      const id = '00000000-0000-4000-8000-000000000001';
+      for (const field of ['defaultSshProfileId', 'defaultWorkspaceFolderId']) {
+        expect(schema.parse({ name: 'Agent', [field]: id })).toMatchObject({ [field]: id });
+        expect(schema.parse({ name: 'Agent', [field]: null })).toMatchObject({ [field]: null });
+        expect(schema.parse({ name: 'Agent' })).not.toHaveProperty(field);
+        expect(schema.safeParse({ name: 'Agent', [field]: 'not-a-uuid' }).success).toBe(false);
+      }
     },
   );
 

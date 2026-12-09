@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Connexion SSH par défaut",
   "agent.form.defaultSshNone": "Aucune",
   "agent.form.defaultSshUnavailable": "Indisponible",
+  "agent.form.defaultWorkspaceFolder": "Dossier par défaut de l’espace de travail",
   "agent.form.instructions": "Instructions",
   "agent.form.instructionsPlaceholder": "Instructions du système d'agent",
   "agent.form.loadFailed": "L'agent n'a pas pu être chargé.",
@@ -3257,6 +3258,7 @@
   "voice.speech.start": "Lire à voix haute",
   "voice.speech.stop": "Arrêter la lecture",
   "workspace.collapse": "Réduire « {{name}} »",
+  "workspace.defaultLoadFailed": "Impossible de charger le dossier par défaut de l’espace de travail.",
   "workspace.expand": "Développer « {{name}} »",
   "workspace.find": "Rechercher des fichiers dans l’espace de travail",
   "workspace.list": "Lister l’espace de travail",
@@ -3266,5 +3268,6 @@
   "workspace.openCurrent": "Espace de fichiers : {{name}}",
   "workspace.preview": "Aperçu de {{name}}",
   "workspace.runningHint": "La tâche en cours conserve son espace de travail initial. Le changement s’applique aux tâches suivantes.",
-  "workspace.unavailable": "Cet espace de travail est dans la corbeille. Restaurez-le ou choisissez un autre dossier pour enregistrer de nouveaux fichiers."
+  "workspace.unavailable": "Espace de travail indisponible",
+  "workspace.unavailableHint": "Restaurez le dossier depuis la corbeille ou choisissez un autre dossier."
 }

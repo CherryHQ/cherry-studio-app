@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Conexiune SSH implicită",
   "agent.form.defaultSshNone": "Niciuna",
   "agent.form.defaultSshUnavailable": "Indisponibilă",
+  "agent.form.defaultWorkspaceFolder": "Folder implicit pentru spațiul de lucru",
   "agent.form.instructions": "Instrucțiuni",
   "agent.form.instructionsPlaceholder": "Instrucțiuni de sistem pentru agent",
   "agent.form.loadFailed": "Agentul nu a putut fi încărcat.",
@@ -3257,6 +3258,7 @@
   "voice.speech.start": "Citește cu voce tare",
   "voice.speech.stop": "Oprește citirea",
   "workspace.collapse": "Restrânge {{name}}",
+  "workspace.defaultLoadFailed": "Folderul implicit al spațiului de lucru nu a putut fi încărcat.",
   "workspace.expand": "Extinde {{name}}",
   "workspace.find": "Găsiți fișiere în spațiul de lucru",
   "workspace.list": "Listați spațiul de lucru",
@@ -3266,5 +3268,6 @@
   "workspace.openCurrent": "Spațiu de fișiere: {{name}}",
   "workspace.preview": "Previzualizează {{name}}",
   "workspace.runningHint": "Sarcina curentă păstrează spațiul de lucru inițial. Schimbarea se aplică sarcinilor următoare.",
-  "workspace.unavailable": "Acest spațiu de lucru este în coș. Restaurați-l sau alegeți alt folder pentru a salva fișiere noi."
+  "workspace.unavailable": "Spațiul de lucru nu este disponibil",
+  "workspace.unavailableHint": "Restaurați folderul din coș sau alegeți alt folder."
 }

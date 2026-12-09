@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "既定のSSH接続",
   "agent.form.defaultSshNone": "なし",
   "agent.form.defaultSshUnavailable": "利用不可",
+  "agent.form.defaultWorkspaceFolder": "既定のワークスペースフォルダー",
   "agent.form.instructions": "説明書",
   "agent.form.instructionsPlaceholder": "エージェントシステムの命令",
   "agent.form.loadFailed": "エージェントをロードできませんでした。",
@@ -3199,6 +3200,7 @@
   "voice.speech.start": "読み上げ",
   "voice.speech.stop": "読み上げを停止",
   "workspace.collapse": "{{name}}を折りたたむ",
+  "workspace.defaultLoadFailed": "既定のワークスペースフォルダーを読み込めませんでした。",
   "workspace.expand": "{{name}}を展開",
   "workspace.find": "ワークスペースのファイルを検索",
   "workspace.list": "ワークスペースを一覧表示",
@@ -3208,5 +3210,6 @@
   "workspace.openCurrent": "ファイルワークスペース：{{name}}",
   "workspace.preview": "{{name}}をプレビュー",
   "workspace.runningHint": "実行中のタスクは開始時のワークスペースを使い続けます。切り替えは以降のタスクに適用されます。",
-  "workspace.unavailable": "このワークスペースはゴミ箱にあります。新しいファイルを保存するには、復元するか別のフォルダーを選んでください。"
+  "workspace.unavailable": "ワークスペースを利用できません",
+  "workspace.unavailableHint": "ゴミ箱からフォルダーを復元するか、別のフォルダーを選んでください。"
 }

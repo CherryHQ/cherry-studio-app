@@ -35,6 +35,7 @@ type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'rea
 export function ChatInputMenu({
   agentId,
   canClearDefaultSsh,
+  defaultFolderId,
   enabled,
   media,
   mediaDisabled = false,
@@ -47,6 +48,7 @@ export function ChatInputMenu({
 }: {
   agentId?: string;
   canClearDefaultSsh?: boolean;
+  defaultFolderId?: string | null;
   enabled: boolean;
   media: 'all' | 'images';
   mediaDisabled?: boolean;
@@ -116,6 +118,7 @@ export function ChatInputMenu({
         <>
           {target ? (
             <ChatInputWorkspaceRow
+              defaultFolderId={defaultFolderId}
               onPress={() => openWorkspace(menu.openPanel)}
               rowRef={workspaceRef}
               target={target}
@@ -164,7 +167,11 @@ export function ChatInputMenu({
         <>
           {menu.panel === 'workspace' && workspaceAddress ? (
             <FileWorkspaceSheet
-              address={workspaceAddress}
+              address={
+                workspaceAddress.sessionId
+                  ? workspaceAddress
+                  : { ...workspaceAddress, defaultFolderId }
+              }
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
               onOpenPreview={() => menu.closeMenu()}
@@ -233,25 +240,35 @@ export function ChatInputMenu({
 }
 
 function ChatInputWorkspaceRow({
+  defaultFolderId,
   onPress,
   rowRef,
   target,
 }: {
+  defaultFolderId?: string | null;
   onPress: () => void;
   rowRef: RefObject<ViewInstance | null>;
   target: ReadyChatTarget;
 }) {
   const { t } = useTranslation();
   const workspace = useFileWorkspace({
+    defaultFolderId,
     sessionId: target.kind === 'session' ? target.sessionId : undefined,
     workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
   });
+
+  const folderName = workspace.defaultFolderError ? undefined : workspace.workspace?.name;
+  const value = workspace.isDefaultUnavailable
+    ? t('workspace.unavailable')
+    : workspace.isDefaultFolderLoading
+      ? undefined
+      : (folderName ?? t('workspace.none'));
 
   return (
     <ChatToolsMenuRow
       icon={<FolderIcon className="size-5 text-muted-foreground" />}
       label={t('library.folders.title')}
-      value={workspace.workspace?.name ?? t('workspace.none')}
+      value={value}
       onPress={onPress}
       ref={rowRef}
       testID="chat-file-workspace"

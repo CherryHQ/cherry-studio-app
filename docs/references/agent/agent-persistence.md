@@ -223,6 +223,7 @@ external runtime (execution targets, delivery, resume tokens) are deliberately a
 | `avatar` | text | NULL | Emoji, bundled avatar key or stable file reference. NULL uses the name fallback. |
 | `model` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | `UniqueModelId` |
 | `defaultSshProfileId` | text | NULL | Device-local [SSH profile](../ssh.md) to bind in new standard Agent drafts |
+| `defaultWorkspaceFolderId` | text | NULL, FK → `file_folder.id` ON DELETE SET NULL | Default folder for new standard Agent drafts. Trashing preserves the preference so it can be restored. |
 | `toolApprovalMode` | text | NOT NULL DEFAULT `auto` | `default` preserves tool policy; `auto` promotes effective `ask` to `auto` and withholds `ask_user_question` |
 | `orderKey` | text | NOT NULL | `orderKeyColumns` fractional index |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` |

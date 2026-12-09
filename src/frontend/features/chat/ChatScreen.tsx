@@ -127,21 +127,39 @@ function ResolvedChatContent({
   isRouteCommitted: boolean;
 }) {
   const { t } = useTranslation();
+  const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
   const isFocused = useIsFocused() && !isPreview;
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
+  const draftHandoff = useAgentChatDraftHandoff(sessionId);
+  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
+  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const agent = useAgentApiById(resolvedAgentId);
+  const defaultFolderId =
+    !sessionId && agent.agent?.mode === 'standard' ? agent.agent.defaultWorkspaceFolderId : null;
   const workspace = useFileWorkspace(
     {
+      defaultFolderId,
       sessionId,
       workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
     },
     { loadFolders: false },
   );
-  const draftHandoff = useAgentChatDraftHandoff(sessionId);
-  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const resolveDraftWorkspaceFolderId = useMemo(
+    () =>
+      !sessionId &&
+      !workspace.hasDraftOverride &&
+      defaultFolderId &&
+      workspace.isDefaultFolderLoading
+        ? async () => {
+            const folder = await api.get(`/files/folders/${defaultFolderId}`);
+            return folder && folder.deletedAt === null ? folder.id : null;
+          }
+        : undefined,
+    [api, defaultFolderId, sessionId, workspace.hasDraftOverride, workspace.isDefaultFolderLoading],
+  );
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
   const sshDraftId =
@@ -165,7 +183,9 @@ function ResolvedChatContent({
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
     sshDraftId: isPreview ? undefined : sshDraftId,
-    workspaceFolderId: !sessionId ? workspace.folderId : undefined,
+    workspaceFolderId: !sessionId ? workspace.activeFolderId : undefined,
+    defaultWorkspaceFolderId:
+      !sessionId && !workspace.hasDraftOverride ? defaultFolderId : undefined,
   });
   const handoffToken =
     composerSession.pendingAppend ??
@@ -177,7 +197,6 @@ function ResolvedChatContent({
     },
     [completeAppend, controls.composer],
   );
-  const agent = useAgentApiById(resolvedAgentId);
   const quoteNavigation = useChatQuoteNavigation(
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
@@ -192,7 +211,6 @@ function ResolvedChatContent({
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
-  const api = useApiClient();
   const { openTurn } = quoteNavigation;
   const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
     () =>
@@ -411,7 +429,8 @@ function ResolvedChatContent({
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
-        workspaceFolderId={!sessionId ? workspace.folderId : undefined}
+        workspaceFolderId={!sessionId ? workspace.activeFolderId : undefined}
+        resolveWorkspaceFolderId={resolveDraftWorkspaceFolderId}
         key={composerSession.key}
         draftStore={controls.composer.draft}
         isFocused={isFocused}
@@ -551,7 +570,13 @@ function ComposerHandoffAppend({
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
-    handoff ? { ...handoff, draft: getHandoffDraft(handoff, t) ?? '' } : undefined,
+    handoff
+      ? {
+          ...handoff,
+          draft: getHandoffDraft(handoff, t) ?? '',
+          preserveReadyAttachments: Boolean(handoff.selection),
+        }
+      : undefined,
     onApplied,
   );
   return null;

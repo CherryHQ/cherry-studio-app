@@ -17,6 +17,9 @@ let mockPathname: string;
 let mockFocused: boolean;
 let mockLoginParams: { returnTo: string; cancelTo: string };
 let mockDefaultSshProfileId: string | null;
+let mockDefaultFolderId: string | null;
+const mockFolderQuery = jest.fn();
+const mockWorkspaceFolders = jest.fn();
 let mockSshProfiles: {
   data?: Pick<SshProfile, 'id' | 'name' | 'fingerprint' | 'isEnabled'>[];
   isLoading: boolean;
@@ -67,11 +70,13 @@ jest.mock('@cherrystudio/ui/components', () => {
     }: {
       onValueChange: (value: string) => void;
       open: boolean;
-      options: { value: string }[];
+      options: { value: string; label?: string }[];
     }) =>
       open
-        ? options.map(({ value }) => (
-            <Pressable key={value} testID={value} onPress={() => onValueChange(value)} />
+        ? options.map(({ value, label }) => (
+            <Pressable key={value} testID={value} onPress={() => onValueChange(value)}>
+              <Text>{label}</Text>
+            </Pressable>
           ))
         : null,
     SearchField: () => null,
@@ -182,11 +187,24 @@ jest.mock('@/frontend/components/ModelPicker/components/ModelPickerList', () => 
         )),
   };
 });
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [null] }));
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => [null],
+  useQuery: (path: string, options: { enabled: boolean; params?: { id: string } }) =>
+    options.enabled
+      ? path === '/files/folders'
+        ? mockWorkspaceFolders()
+        : mockFolderQuery(options.params?.id)
+      : { isLoading: false },
+}));
 jest.mock('@/frontend/hooks/agent', () => ({
   useAgentApiById: (id?: string) => ({
     agent: id
-      ? { id, name: 'Existing Agent', defaultSshProfileId: mockDefaultSshProfileId }
+      ? {
+          id,
+          name: 'Existing Agent',
+          defaultSshProfileId: mockDefaultSshProfileId,
+          defaultWorkspaceFolderId: mockDefaultFolderId,
+        }
       : undefined,
   }),
   useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
@@ -392,5 +410,103 @@ describe('default SSH profile', () => {
 
     await act(async () => save.reject(new Error('Save failed')));
     expect(value()).toBe(replacement.name);
+  });
+});
+
+describe('default workspace folder', () => {
+  const root = { id: 'folder-root', name: 'Workspace', parentId: null, deletedAt: null };
+  const child = { id: 'folder-child', name: 'Reports', parentId: root.id, deletedAt: null };
+  const renderEditor = () =>
+    act(() => {
+      const editor = <AgentEditor agentId="agent-1" />;
+      if (mounted) renderer.update(editor);
+      else renderer = create(editor);
+      mounted = true;
+    });
+  let mounted: boolean;
+  const pressable = (testID: string) =>
+    renderer.root
+      .findAllByProps({ testID })
+      .find((node) => typeof node.props.onPress === 'function')!;
+  const row = () => pressable('agent.form.defaultWorkspaceFolder');
+  const value = () => row().findByType(Text).props.children;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mounted = false;
+    mockPathname = '/agents/agent-1/edit';
+    mockFocused = true;
+    mockDefaultSshProfileId = null;
+    mockDefaultFolderId = child.id;
+    mockFolderQuery.mockImplementation((id) => ({ data: id === child.id ? child : root }));
+    mockWorkspaceFolders.mockReturnValue({ data: [root, child] });
+  });
+
+  test('labels folders by breadcrumb and preserves the selected folder across mode changes', async () => {
+    renderEditor();
+    expect(value()).toBe('Reports');
+    expect(mockWorkspaceFolders).not.toHaveBeenCalled();
+    act(() => row().props.onPress());
+    expect(pressable(child.id).findByType(Text).props.children).toBe('Workspace / Reports');
+    await act(async () => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenLastCalledWith('agent-1', {
+      defaultWorkspaceFolderId: root.id,
+    });
+    act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('minimal').props.onPress());
+    expect(row()).toBeUndefined();
+    act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('standard').props.onPress());
+    expect(value()).toBe('Workspace');
+  });
+
+  test('reflects loading, trash, missing folder, and a committed external clear', () => {
+    mockFolderQuery.mockReturnValue({ isLoading: true });
+    renderEditor();
+    expect(value()).toBe('library.loading');
+    mockFolderQuery.mockReturnValue({ data: { ...child, deletedAt: 2 } });
+    renderEditor();
+    expect(value()).toBe('workspace.unavailable');
+    mockFolderQuery.mockReturnValue({ data: null });
+    renderEditor();
+    expect(value()).toBe('workspace.unavailable');
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('workspace.none');
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  test('preserves a pending local selection when the previous default is purged', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    renderEditor();
+    act(() => row().props.onPress());
+    act(() => pressable(root.id).props.onPress());
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('Workspace');
+    mockDefaultFolderId = root.id;
+    renderEditor();
+    await act(async () => save.resolve());
+    expect(value()).toBe('Workspace');
+  });
+
+  test('applies an external clear after a pending default folder save settles', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    renderEditor();
+    act(() => row().props.onPress());
+    act(() => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
+      defaultWorkspaceFolderId: root.id,
+    });
+
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('Workspace');
+
+    await act(async () => save.resolve());
+    expect(value()).toBe('workspace.none');
+    expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
   });
 });

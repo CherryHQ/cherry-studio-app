@@ -46,12 +46,14 @@ export type ChatScrollAnchor = Readonly<{
   offset: number;
 }> | null;
 
+export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | null;
+
 /**
  * Frontend memory cache schema (TTL-capable, lost on app restart).
  */
 export type UseCacheSchema = {
-  // Optional selection for one unsent chat; a new draft starts without a token.
-  'chat.draft_workspace.${workspaceDraftId}': string | null;
+  // Null inherits the Agent default; a selection with a null folderId explicitly clears it.
+  'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.

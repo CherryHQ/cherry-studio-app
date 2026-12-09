@@ -1,6 +1,8 @@
+import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { AgentProtocolError } from '@/shared/contracts/agent';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 
 import { useComposerSendError } from '../useComposerSendError';
 
@@ -21,7 +23,10 @@ describe('useComposerSendError', () => {
   let report: ReturnType<typeof useComposerSendError> | undefined;
 
   function Probe() {
-    report = useComposerSendError();
+    const reportSendError = useComposerSendError();
+    useLayoutEffect(() => {
+      report = reportSendError;
+    }, [reportSendError]);
     return null;
   }
 
@@ -47,6 +52,15 @@ describe('useComposerSendError', () => {
       label: 'chat.input.sendFailed',
       variant: 'danger',
     });
+  });
+
+  test('explains a workspace that is no longer available when sending', () => {
+    report?.(DataApiErrorFactory.notFound('FileFolder', 'trashed-folder'));
+    expect(mockToastShow).toHaveBeenCalledWith({
+      label: 'workspace.unavailableHint',
+      variant: 'danger',
+    });
+    expect(mockAlertShow).not.toHaveBeenCalled();
   });
 
   test('explains a missing message without exposing diagnostic text', () => {

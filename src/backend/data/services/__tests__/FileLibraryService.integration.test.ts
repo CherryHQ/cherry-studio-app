@@ -292,7 +292,7 @@ describe('file library folders, versions, and workspaces', () => {
     });
   });
 
-  it('restores the entire subtree and its history, keeping Session bindings until purge', async () => {
+  it('restores the entire subtree and its history, keeping Session bindings and Agent defaults until purge', async () => {
     const root = await library.createFolder(null, 'Workspace');
     const child = await library.createFolder(root.id, 'Reports');
     await create(1, { folderId: child.id });
@@ -300,10 +300,17 @@ describe('file library folders, versions, and workspaces', () => {
     database.sqlite
       .exec(`INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Chat', 'a0', 1, 1);
       INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at) VALUES ('session', 'agent', 1, 1, 1);`);
+    const agentDefault = database.sqlite.prepare(
+      'SELECT default_workspace_folder_id FROM agent WHERE id = ?',
+    );
+    database.sqlite
+      .prepare('UPDATE agent SET default_workspace_folder_id = ? WHERE id = ?')
+      .run(child.id, 'agent');
     await library.bindWorkspace('session', root.id);
     expect(await library.trashFolder(root.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
     expect((await library.workspaceBinding('session'))?.id).toBe(root.id);
     await expect(library.workspace('session')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(agentDefault.get('agent')).toEqual({ default_workspace_folder_id: child.id });
     await expect(entries.findAvailableByIds([id(1), id(2)])).resolves.toEqual([]);
     validate();
     await library.restore('folder', root.id);
@@ -311,15 +318,33 @@ describe('file library folders, versions, and workspaces', () => {
     expect((await library.history(id(1))).map((entry) => entry.id)).toEqual([id(2), id(1)]);
     await library.trashFolder(root.id);
     const deletedAt = (await library.folder(root.id))!.deletedAt!;
-    const purged = await library.purge({
-      kind: 'folder',
-      thumbnailEntryId: null,
-      id: root.id,
-      title: root.name,
-      deletedAt,
-      size: 10,
+    const changed = jest.fn(() => {
+      expect(agentDefault.get('agent')).toEqual({ default_workspace_folder_id: null });
     });
-    expect(purged?.map((entry) => entry.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      const purged = await library.purge({
+        kind: 'folder',
+        thumbnailEntryId: null,
+        id: root.id,
+        title: root.name,
+        deletedAt,
+        size: 10,
+      });
+      expect(purged?.map((entry) => entry.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(changed).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          '/files/folders',
+          '/agent-sessions',
+          '/agent-sessions/session',
+          '/agents',
+          '/agents/agent',
+        ]),
+      );
+    } finally {
+      unsubscribe();
+    }
     await expect(library.workspaceBinding('session')).resolves.toBeNull();
     validate();
   });

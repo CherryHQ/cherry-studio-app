@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Προεπιλεγμένη σύνδεση SSH",
   "agent.form.defaultSshNone": "Καμία",
   "agent.form.defaultSshUnavailable": "Μη διαθέσιμη",
+  "agent.form.defaultWorkspaceFolder": "Προεπιλεγμένος φάκελος χώρου εργασίας",
   "agent.form.instructions": "Οδηγίες",
   "agent.form.instructionsPlaceholder": "Οδηγίες συστήματος πράκτορα",
   "agent.form.loadFailed": "Δεν ήταν δυνατή η φόρτωση του πράκτορα.",
@@ -3228,6 +3229,7 @@
   "voice.speech.start": "Ανάγνωση",
   "voice.speech.stop": "Διακοπή ανάγνωσης",
   "workspace.collapse": "Σύμπτυξη του φακέλου «{{name}}»",
+  "workspace.defaultLoadFailed": "Δεν ήταν δυνατή η φόρτωση του προεπιλεγμένου φακέλου του χώρου εργασίας.",
   "workspace.expand": "Ανάπτυξη του φακέλου «{{name}}»",
   "workspace.find": "Εύρεση αρχείων χώρου εργασίας",
   "workspace.list": "Εμφάνιση χώρου εργασίας",
@@ -3237,5 +3239,6 @@
   "workspace.openCurrent": "Χώρος αρχείων: {{name}}",
   "workspace.preview": "Προεπισκόπηση του {{name}}",
   "workspace.runningHint": "Η τρέχουσα εργασία διατηρεί τον χώρο εργασίας με τον οποίο ξεκίνησε. Η αλλαγή ισχύει για τις επόμενες εργασίες.",
-  "workspace.unavailable": "Αυτός ο χώρος εργασίας βρίσκεται στον κάδο. Επαναφέρετέ τον ή επιλέξτε άλλον φάκελο για αποθήκευση νέων αρχείων."
+  "workspace.unavailable": "Ο χώρος εργασίας δεν είναι διαθέσιμος",
+  "workspace.unavailableHint": "Επαναφέρετε τον φάκελο από τον κάδο ή επιλέξτε άλλον φάκελο."
 }

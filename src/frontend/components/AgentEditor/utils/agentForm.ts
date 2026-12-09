@@ -17,6 +17,7 @@ export type AgentFormState = {
    */
   avatarUri: string | null;
   defaultSshProfileId: string | null;
+  defaultWorkspaceFolderId: string | null;
   instructions: string;
   mode: AgentMode;
   model: UniqueModelId | null;
@@ -36,6 +37,7 @@ export function createAgentFormState(
   return {
     avatarUri: agent?.avatarUri ?? null,
     defaultSshProfileId: agent?.defaultSshProfileId ?? null,
+    defaultWorkspaceFolderId: agent?.defaultWorkspaceFolderId ?? null,
     instructions: agent?.instructions ?? template?.prompt ?? '',
     mode: agent?.mode ?? DEFAULT_AGENT_MODE,
     model: agent?.model ?? null,
@@ -59,6 +61,9 @@ export function buildAgentDto(
     value: {
       ...(form.mode === 'standard' && form.defaultSshProfileId
         ? { defaultSshProfileId: form.defaultSshProfileId }
+        : {}),
+      ...(form.mode === 'standard'
+        ? { defaultWorkspaceFolderId: form.defaultWorkspaceFolderId }
         : {}),
       instructions: form.instructions,
       mode: form.mode,

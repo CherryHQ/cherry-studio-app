@@ -34,6 +34,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
 import { modelService } from './ModelService';
+import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
 
@@ -50,6 +51,7 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     avatarUri: null,
     createdAt: timestampToISO(row.createdAt),
     defaultSshProfileId: row.defaultSshProfileId,
+    defaultWorkspaceFolderId: row.defaultWorkspaceFolderId,
     // Old switch values stay in storage but no longer constrain task-driven tools.
     disabledCapabilities: [],
     id: row.id,
@@ -318,6 +320,9 @@ export class AgentService {
         );
       }
 
+      if (updates.defaultWorkspaceFolderId != null)
+        await requireActiveFolder(tx, updates.defaultWorkspaceFolderId);
+
       const [updated] = await tx
         .update(agentTable)
         .set({
@@ -521,6 +526,8 @@ export class AgentService {
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */
   async createTx(tx: Database, dto: CreateAgentDto): Promise<AgentRow> {
     this.validateName(dto.name);
+    if (dto.defaultWorkspaceFolderId != null)
+      await requireActiveFolder(tx, dto.defaultWorkspaceFolderId);
     const modelId = await this.resolveCreateModelId(tx, dto.model);
     return (await insertWithOrderKey(
       tx,

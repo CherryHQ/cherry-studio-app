@@ -60,6 +60,7 @@
   "agent.form.defaultSsh": "Conexión SSH predeterminada",
   "agent.form.defaultSshNone": "Ninguna",
   "agent.form.defaultSshUnavailable": "No disponible",
+  "agent.form.defaultWorkspaceFolder": "Carpeta predeterminada del espacio de trabajo",
   "agent.form.instructions": "Instrucciones",
   "agent.form.instructionsPlaceholder": "Instrucciones del sistema del agente",
   "agent.form.loadFailed": "No se pudo cargar el agente.",
@@ -3257,6 +3258,7 @@
   "voice.speech.start": "Leer en voz alta",
   "voice.speech.stop": "Detener lectura",
   "workspace.collapse": "Contraer {{name}}",
+  "workspace.defaultLoadFailed": "No se pudo cargar la carpeta predeterminada del espacio de trabajo.",
   "workspace.expand": "Expandir {{name}}",
   "workspace.find": "Buscar archivos del espacio de trabajo",
   "workspace.list": "Listar espacio de trabajo",
@@ -3266,5 +3268,6 @@
   "workspace.openCurrent": "Espacio de archivos: {{name}}",
   "workspace.preview": "Vista previa de {{name}}",
   "workspace.runningHint": "La tarea actual conserva el espacio de trabajo con el que comenzó. El cambio se aplica a las tareas siguientes.",
-  "workspace.unavailable": "Este espacio de trabajo está en la papelera. Restáuralo o elige otra carpeta para guardar archivos nuevos."
+  "workspace.unavailable": "Espacio de trabajo no disponible",
+  "workspace.unavailableHint": "Restaura la carpeta de la papelera o elige otra carpeta."
 }
