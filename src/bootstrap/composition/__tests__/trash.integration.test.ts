@@ -14,6 +14,7 @@ import {
   FOREGROUND_SWEEP_DELAY_MS,
   TrashRuntime,
 } from '@/backend/services/trash/TrashRuntime';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { TRASH_RETENTION_MS } from '@/shared/data/api/schemas/trash';
 
 const mockFiles = new Set<string>();
@@ -372,6 +373,8 @@ describe('deferred foreground sweeps', () => {
   let change!: (state: AppStateStatus) => void;
   const remove = jest.fn();
   const originalAppState = AppState.currentState;
+  // Nested zero-delay timers advance the fake clock by 1 ms per yield.
+  const fullBatchDuration = FOREGROUND_SWEEP_DELAY_MS + FOREGROUND_SWEEP_BATCH_SIZE - 1;
 
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['Date'] });
@@ -423,7 +426,7 @@ describe('deferred foreground sweeps', () => {
     },
   );
 
-  test('caps the foreground batch, yields between items, and scans text caches once', async () => {
+  test('drains expired trash in deferred foreground batches with a yield per item and one cache scan per batch', async () => {
     const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
     const caches = ids.map(addTextCache);
     const list = jest.spyOn(Directory.prototype, 'list');
@@ -432,7 +435,10 @@ describe('deferred foreground sweeps', () => {
     await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
     expect((await runtime.entries.summary()).files).toBe(ids.length - 1);
     expect(list).not.toHaveBeenCalled();
-    await jest.runAllTimersAsync();
+    for (let purged = 2; purged <= FOREGROUND_SWEEP_BATCH_SIZE; purged += 1) {
+      await jest.advanceTimersByTimeAsync(1);
+      expect((await runtime.entries.summary()).files).toBe(ids.length - purged);
+    }
 
     expect((await runtime.entries.list()).items.map((item) => item.id).sort()).toEqual(
       ids.slice(FOREGROUND_SWEEP_BATCH_SIZE),
@@ -441,6 +447,80 @@ describe('deferred foreground sweeps', () => {
     expect(caches.filter((path) => mockFiles.has(path))).toEqual(
       caches.slice(FOREGROUND_SWEEP_BATCH_SIZE),
     );
+    expect(runtime.hasPendingStorageWork()).toBe(false);
+    expect(jest.getTimerCount()).toBe(1);
+
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS - 1);
+    expect((await runtime.entries.summary()).files).toBe(2);
+    expect(list).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(2);
+
+    expect((await runtime.entries.summary()).files).toBe(0);
+    expect(caches.some((path) => mockFiles.has(path))).toBe(false);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test.each(['inactive', 'background'] as const)(
+    '%s cancels a follow-up foreground batch',
+    async (state) => {
+      const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+      await runtime._doInit();
+
+      await jest.advanceTimersByTimeAsync(fullBatchDuration);
+      expect((await runtime.entries.summary()).files).toBe(2);
+      expect(jest.getTimerCount()).toBe(1);
+
+      change(state);
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+      expect((await runtime.entries.list()).items.map((item) => item.id).sort()).toEqual(
+        ids.slice(FOREGROUND_SWEEP_BATCH_SIZE),
+      );
+    },
+  );
+
+  test.each(['errors', 'stale candidates'] as const)(
+    'a full batch with only %s does not schedule another sweep',
+    async (outcome) => {
+      const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+      const warn = jest.spyOn(loggerService, 'warn').mockImplementation(() => {});
+      const purge = jest.spyOn(FileLibraryService.prototype, 'purge');
+      const error = new Error('purge failed');
+      if (outcome === 'errors') purge.mockRejectedValue(error);
+      else purge.mockResolvedValue(null);
+      await runtime._doInit();
+
+      await jest.advanceTimersByTimeAsync(fullBatchDuration);
+      expect(purge).toHaveBeenCalledTimes(FOREGROUND_SWEEP_BATCH_SIZE);
+      expect((await runtime.entries.summary()).files).toBe(ids.length);
+      if (outcome === 'errors') {
+        expect(warn).toHaveBeenCalledTimes(FOREGROUND_SWEEP_BATCH_SIZE);
+        expect(warn).toHaveBeenCalledWith('Failed to remove an expired trash item', error);
+      } else {
+        expect(warn).not.toHaveBeenCalled();
+      }
+      expect(jest.getTimerCount()).toBe(0);
+    },
+  );
+
+  test('removing empty folders counts as progress toward draining the trash', async () => {
+    const insertFolder = sqlite.prepare(`
+      INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at)
+      VALUES (?, ?, ?, 1, 1, ?)
+    `);
+    for (let index = 0; index <= FOREGROUND_SWEEP_BATCH_SIZE; index += 1) {
+      const id = `folder-${index}`;
+      insertFolder.run(id, id, id, now - TRASH_RETENTION_MS - 1);
+    }
+    await runtime._doInit();
+
+    await jest.advanceTimersByTimeAsync(fullBatchDuration);
+    expect((await runtime.entries.summary()).files).toBe(1);
+    expect(jest.getTimerCount()).toBe(1);
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+    expect((await runtime.entries.summary()).files).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   test('leaving foreground releases an in-flight yield and manual cleanup drains the trash', async () => {

@@ -97,7 +97,7 @@ export class TrashRuntime extends BaseService {
   delete(kind: TrashKind, id: string) {
     return this.mutate(async () => {
       const purgedEntries = await this.purgeItem(await this.entries.get(kind, id));
-      deleteInternalEntryTextCaches(purgedEntries);
+      if (purgedEntries !== null) deleteInternalEntryTextCaches(purgedEntries);
     });
   }
 
@@ -108,7 +108,10 @@ export class TrashRuntime extends BaseService {
       try {
         for (const item of await this.entries.candidates()) {
           try {
-            for (const entry of await this.purgeItem(item)) purgedEntries.push(entry);
+            const entries = await this.purgeItem(item);
+            if (entries !== null) {
+              for (const entry of entries) purgedEntries.push(entry);
+            }
           } catch (error) {
             failures.push(error);
           }
@@ -121,15 +124,19 @@ export class TrashRuntime extends BaseService {
     });
   }
 
-  sweep() {
-    return this.sweepExpired();
+  sweep(): Promise<void> {
+    return this.sweepExpired().then(() => undefined);
   }
 
   private sweepExpired({
     foregroundOnly = false,
     maxItems,
     yieldBetweenItems = false,
-  }: { foregroundOnly?: boolean; maxItems?: number; yieldBetweenItems?: boolean } = {}) {
+  }: {
+    foregroundOnly?: boolean;
+    maxItems?: number;
+    yieldBetweenItems?: boolean;
+  } = {}): Promise<boolean> {
     const epoch = this.foregroundEpoch;
     const shouldStop = () =>
       this.stopped ||
@@ -137,10 +144,11 @@ export class TrashRuntime extends BaseService {
       (foregroundOnly && (!this.isForeground || this.foregroundEpoch !== epoch));
 
     return this.mutate(async () => {
-      if (shouldStop()) return;
+      if (shouldStop()) return false;
       const items = await this.entries.candidates(Date.now() - TRASH_RETENTION_MS, maxItems);
       const purgedEntries: FileEntry[] = [];
       let processed = 0;
+      let madeProgress = false;
       try {
         for (const item of items) {
           if (shouldStop()) break;
@@ -150,7 +158,11 @@ export class TrashRuntime extends BaseService {
           }
           processed += 1;
           try {
-            for (const entry of await this.purgeItem(item)) purgedEntries.push(entry);
+            const entries = await this.purgeItem(item);
+            if (entries !== null) {
+              madeProgress = true;
+              for (const entry of entries) purgedEntries.push(entry);
+            }
           } catch (error) {
             logger.warn('Failed to remove an expired trash item', error as Error);
           }
@@ -158,6 +170,13 @@ export class TrashRuntime extends BaseService {
       } finally {
         deleteInternalEntryTextCaches(purgedEntries);
       }
+      return (
+        foregroundOnly &&
+        maxItems !== undefined &&
+        items.length === maxItems &&
+        madeProgress &&
+        !shouldStop()
+      );
     });
   }
 
@@ -173,11 +192,16 @@ export class TrashRuntime extends BaseService {
       )
         return;
       try {
+        const epoch = this.foregroundEpoch;
         void this.sweepExpired({
           foregroundOnly: true,
           maxItems: FOREGROUND_SWEEP_BATCH_SIZE,
           yieldBetweenItems: true,
-        }).catch((error: unknown) => logger.warn('Trash sweep deferred', error as Error));
+        })
+          .then((hasMore) => {
+            if (hasMore && this.foregroundEpoch === epoch) this.scheduleForegroundSweep();
+          })
+          .catch((error: unknown) => logger.warn('Trash sweep deferred', error as Error));
       } catch (error) {
         logger.warn('Trash sweep deferred', error as Error);
       }
@@ -202,9 +226,10 @@ export class TrashRuntime extends BaseService {
     });
   }
 
-  private async purgeItem(item: TrashItem): Promise<FileEntry[]> {
+  private async purgeItem(item: TrashItem): Promise<FileEntry[] | null> {
     storageMutationGate.assertWritable();
-    const entries = (await this.files.purge(item)) ?? [];
+    const entries = await this.files.purge(item);
+    if (!entries) return null;
     for (const entry of entries) deleteInternalEntryFiles(entry, { includeTextCache: false });
     return entries;
   }

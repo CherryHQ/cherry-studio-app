@@ -163,6 +163,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     });
   }
 
+  /** Uses `DbService.withRead()`. Call only outside `DbService.withWriteTx()` and `DbService.withRead()` callbacks. */
   async getSession(sessionId: string): Promise<AgentSessionView | null> {
     const [row] = await this.dbService.withRead((sqlite) =>
       readSqliteRows(
@@ -173,6 +174,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     return row ? toAgentSessionView(decodeAgentSessionRow(row)) : null;
   }
 
+  /** Uses `DbService.withRead()`. Call only outside `DbService.withWriteTx()` and `DbService.withRead()` callbacks. */
   async getRuntimeRevision(sessionId: string): Promise<number | null> {
     const [row] = await this.dbService.withRead((sqlite) =>
       readSqliteRows<{ revision: number }>(
