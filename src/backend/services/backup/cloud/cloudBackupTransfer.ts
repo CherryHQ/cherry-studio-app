@@ -9,6 +9,14 @@ import { BACKUP_LIMITS } from '../backupFormat';
 
 export const CLOUD_TRANSFER_TIMEOUT_MS = 10 * 60_000;
 
+function normalizeTransferByteCount(value: number | bigint | null | undefined): number {
+  if (typeof value === 'bigint') {
+    const numeric = Number(value);
+    return Number.isFinite(numeric) && numeric > 0 ? numeric : 0;
+  }
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : 0;
+}
+
 export function decodePathSegment(segment: string): string {
   try {
     return decodeURIComponent(segment);
@@ -61,7 +69,7 @@ export async function uploadBackupArchive(options: {
     signal: linked.signal,
     onProgress: ({ bytesSent, totalBytes }) => {
       if (!linked.signal.aborted) {
-        onProgress(bytesSent, totalBytes);
+        onProgress(normalizeTransferByteCount(bytesSent), normalizeTransferByteCount(totalBytes));
       }
     },
   });
@@ -114,7 +122,10 @@ export async function downloadBackupArchive(options: {
       reuseCached: false,
       onProgress: (progress) => {
         if (progress.status === 'downloading') {
-          onProgress(progress.receivedBytes, progress.totalBytes ?? 0);
+          onProgress(
+            normalizeTransferByteCount(progress.receivedBytes),
+            normalizeTransferByteCount(progress.totalBytes),
+          );
         }
       },
     });
