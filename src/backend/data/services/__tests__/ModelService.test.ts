@@ -81,6 +81,7 @@ describe('ModelService', () => {
       contextWindow: null,
       maxInputTokens: null,
       capabilities: null,
+      capabilitiesExplicit: false,
       description: null,
       endpointTypes: null,
       group: null,
@@ -146,74 +147,87 @@ describe('ModelService', () => {
   });
 
   describe.each(['gpt-6.2-astra', 'gpt-6.2-sol'])('custom %s rows', (modelId) => {
-    const registryMetadata = {
-      capabilities: expect.arrayContaining([
-        MODEL_CAPABILITY.FUNCTION_CALL,
-        MODEL_CAPABILITY.IMAGE_RECOGNITION,
-      ]),
-      endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES],
-    };
-    const explicitMetadata = {
-      capabilities: [MODEL_CAPABILITY.REASONING],
-      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
-    };
+    const registryCapabilities = expect.arrayContaining([
+      MODEL_CAPABILITY.FUNCTION_CALL,
+      MODEL_CAPABILITY.IMAGE_RECOGNITION,
+    ]);
     test.each([
       {
-        behavior: 'backfills null metadata',
-        stored: { capabilities: null, endpointTypes: null },
-        expected: registryMetadata,
+        behavior: 'backfills historical empty capabilities without adding an endpoint',
+        stored: {},
+        capabilities: registryCapabilities,
+        endpointTypes: undefined,
       },
       {
-        behavior: 'backfills empty metadata',
-        stored: { capabilities: [], endpointTypes: [] },
-        expected: registryMetadata,
+        behavior: 'preserves explicitly cleared capabilities',
+        stored: { capabilitiesExplicit: true },
+        capabilities: [],
+        endpointTypes: undefined,
       },
       {
-        behavior: 'preserves explicit metadata',
-        stored: explicitMetadata,
-        expected: explicitMetadata,
+        behavior: 'preserves stored non-empty capabilities without a provenance flag',
+        stored: { capabilities: [MODEL_CAPABILITY.REASONING] },
+        capabilities: [MODEL_CAPABILITY.REASONING],
+        endpointTypes: undefined,
       },
-    ])('$behavior when the installed catalog matches', async ({ stored, expected }) => {
-      const row: UserModelRow = {
-        createdAt: 0,
-        updatedAt: 0,
-        orderKey: 'a0',
-        inputModalitiesExplicit: false,
-        id: `openai-codex::${modelId}`,
-        providerId: 'openai-codex',
-        modelId,
-        presetModelId: null,
-        name: null,
-        maxOutputTokens: null,
-        contextWindow: null,
-        maxInputTokens: null,
-        description: null,
-        group: null,
-        inputModalities: null,
-        outputModalities: null,
-        parameters: null,
-        pricing: null,
-        reasoning: null,
-        supportsStreaming: null,
-        notes: null,
-        isDeprecated: false,
-        isEnabled: true,
-        isHidden: false,
-        ...stored,
-      };
-      const db = {
-        select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
-      };
-      const service = await createService({
-        getDb: () => db,
-        withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
-      } as unknown as DbService);
+      {
+        behavior: 'preserves an empty endpoint list to use the provider default',
+        stored: { endpointTypes: [] },
+        capabilities: registryCapabilities,
+        endpointTypes: [],
+      },
+      {
+        behavior: 'preserves an explicitly selected endpoint',
+        stored: { endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS] },
+        capabilities: registryCapabilities,
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      },
+    ])(
+      '$behavior when the installed catalog matches',
+      async ({ stored, capabilities, endpointTypes }) => {
+        const row: UserModelRow = {
+          createdAt: 0,
+          updatedAt: 0,
+          orderKey: 'a0',
+          inputModalitiesExplicit: false,
+          id: `openai-codex::${modelId}`,
+          providerId: 'openai-codex',
+          modelId,
+          presetModelId: null,
+          name: modelId,
+          maxOutputTokens: null,
+          contextWindow: null,
+          maxInputTokens: null,
+          capabilities: [],
+          capabilitiesExplicit: false,
+          description: null,
+          endpointTypes: null,
+          group: null,
+          inputModalities: null,
+          outputModalities: null,
+          parameters: null,
+          pricing: null,
+          reasoning: null,
+          supportsStreaming: true,
+          notes: null,
+          isDeprecated: false,
+          isEnabled: true,
+          isHidden: false,
+          ...stored,
+        };
+        const db = {
+          select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
+        };
+        const service = await createService({
+          getDb: () => db,
+          withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+        } as unknown as DbService);
 
-      await expect(service.getById(row.id)).resolves.toMatchObject({
-        presetModelId: null,
-        ...expected,
-      });
-    });
+        const model = await service.getById(row.id);
+        expect(model).toMatchObject({ presetModelId: null, capabilities });
+        expect(model?.endpointTypes).toEqual(endpointTypes);
+      },
+    );
   });
 
   test('preserves persisted reasoning when enriching a model from the registry', async () => {
@@ -569,6 +583,7 @@ describe('ModelService', () => {
       contextWindow: 128000,
       maxInputTokens: null,
       capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      capabilitiesExplicit: true,
       description: null,
       endpointTypes: null,
       group: null,
@@ -600,6 +615,7 @@ describe('ModelService', () => {
       {
         ...row,
         capabilities: JSON.stringify(row.capabilities),
+        capabilitiesExplicit: 1,
         inputModalities: JSON.stringify(row.inputModalities),
         outputModalities: JSON.stringify(row.outputModalities),
         inputModalitiesExplicit: 1,
@@ -660,6 +676,7 @@ describe('ModelService', () => {
       contextWindow: null,
       maxInputTokens: null,
       capabilities: null,
+      capabilitiesExplicit: false,
       description: null,
       endpointTypes: null,
       group: null,

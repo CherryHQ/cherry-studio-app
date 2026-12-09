@@ -276,11 +276,10 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
   if (!row.presetModelId && registryBaseline) {
     return {
       ...model,
-      ...(registryBaseline.capabilities.length > 0 && !model.capabilities.length
+      ...(registryBaseline.capabilities.length > 0 &&
+      !row.capabilitiesExplicit &&
+      !model.capabilities.length
         ? { capabilities: registryBaseline.capabilities }
-        : {}),
-      ...(registryBaseline.endpointTypes?.length && !model.endpointTypes?.length
-        ? { endpointTypes: registryBaseline.endpointTypes }
         : {}),
       ...(registryBaseline.imageGeneration
         ? { imageGeneration: registryBaseline.imageGeneration }
@@ -299,6 +298,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {
   return {
     capabilities: input.capabilities ?? [],
+    capabilitiesExplicit: input.capabilities !== undefined,
     contextWindow: input.contextWindow ?? null,
     description: input.description ?? null,
     endpointTypes: input.endpointTypes ?? null,
@@ -334,6 +334,8 @@ function presetDeltaToInsert(
 
   return {
     capabilities: delta(input.capabilities, baseline.capabilities),
+    capabilitiesExplicit:
+      input.capabilities !== undefined && !deepEqual(input.capabilities, baseline.capabilities),
     contextWindow: delta(input.contextWindow, baseline.contextWindow),
     description: delta(input.description, baseline.description),
     endpointTypes: delta(input.endpointTypes, baseline.endpointTypes),
@@ -907,6 +909,9 @@ export class ModelService {
             : value
           : value;
       (updates as Record<string, unknown>)[dbKey] = storedValue;
+    }
+    if (dto.capabilities !== undefined) {
+      updates.capabilitiesExplicit = true;
     }
     if (dto.inputModalities !== undefined) {
       updates.inputModalitiesExplicit = true;
