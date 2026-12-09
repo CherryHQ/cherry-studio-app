@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { v7 as uuidv7 } from 'uuid';
 
 import type {
@@ -20,17 +20,21 @@ export function useRemoteChatTurns(
     position?: HistoryPosition;
   }>();
   const read = session?.history.readTurns;
+  const openAround = session?.history.openAround;
   const scope = session ? JSON.stringify([session.scope, session.ref.sessionId]) : '';
-  const navigator: ChatTurnNavigator | undefined =
-    session && read && session.history.openAround
-      ? {
-          scope,
-          queryKey: ['chat-turns', scope, version],
-          numbersFromLatest: true,
-          read,
-          jump: ({ id, position }) =>
-            setTarget({ session, messageId: id, position, key: uuidv7() }),
-        }
-      : undefined;
+  const navigator = useMemo<ChatTurnNavigator | undefined>(
+    () =>
+      session && read && openAround
+        ? {
+            scope,
+            queryKey: ['chat-turns', scope, version],
+            numbersFromLatest: true,
+            read,
+            jump: ({ id, position }) =>
+              setTarget({ session, messageId: id, position, key: uuidv7() }),
+          }
+        : undefined,
+    [openAround, read, scope, session, version],
+  );
   return { navigation: target?.session === session ? target : undefined, navigator };
 }

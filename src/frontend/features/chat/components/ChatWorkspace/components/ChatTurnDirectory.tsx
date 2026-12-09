@@ -8,10 +8,18 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Keyboard, Pressable, Text, View } from 'react-native';
+import {
+  Keyboard,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  Pressable,
+  Text,
+  View,
+} from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   Extrapolation,
@@ -36,13 +44,19 @@ const DIRECTORY_WIDTH = 300;
 const MAX_LIST_HEIGHT = 300;
 const PANEL_LIMIT = { width: DIRECTORY_WIDTH, maxWidth: '100%', maxHeight: '100%' } as const;
 const SURFACE_SHRINK_STYLE = { flexShrink: 1 } as const;
-const LIST_LIMIT = { maxHeight: MAX_LIST_HEIGHT, flexGrow: 0 } as const;
+const ESTIMATED_ROW_HEIGHT = 44;
+const LOAD_MORE_ROW_HEIGHT = 48;
+const LOAD_MORE_ROW_STYLE = { height: LOAD_MORE_ROW_HEIGHT } as const;
+const LOAD_MORE_ITEM_KEY = '__chat-turn-directory-load-more__';
+const TOP_LOAD_THRESHOLD = 0.2;
 const LIST_CONTENT_STYLE = {
   paddingTop: 6,
   paddingBottom: 10,
   paddingLeft: 8,
   paddingRight: 12,
 } as const;
+const LIST_CONTENT_VERTICAL_PADDING =
+  LIST_CONTENT_STYLE.paddingTop + LIST_CONTENT_STYLE.paddingBottom;
 const LIST_SCROLL_INDICATOR_INSETS = { top: 4, bottom: 12, right: 0 } as const;
 const RAIL_STYLE = { gap: 4.5, width: 14 } as const;
 const TRIGGER_TICKS = ['t0', 't1', 't2', 't3', 't4', 't5', 't6'] as const;
@@ -55,7 +69,21 @@ const TICK_MIN_SCALE_Y = 0.75;
 const TICK_FISHEYE_RADIUS = 1.65;
 const TICK_TRACK_STYLE = { height: 2, width: TICK_MAX_WIDTH } as const;
 const TICK_BAR_STYLE = { width: TICK_MAX_WIDTH } as const;
-const turnKey = (turn: ChatTurn) => turn.id;
+
+type TurnListItem = { kind: 'load-more' } | { kind: 'turn'; turn: ChatTurn; turnIndex: number };
+
+const turnListItemKey = (item: TurnListItem) =>
+  item.kind === 'load-more' ? LOAD_MORE_ITEM_KEY : item.turn.id;
+const turnListItemType = (item: TurnListItem) => item.kind;
+
+function shouldRestoreTurnPosition(item: TurnListItem): boolean {
+  return item.kind === 'turn';
+}
+
+const MAINTAIN_TURN_LIST_POSITION = {
+  data: true,
+  shouldRestorePosition: shouldRestoreTurnPosition,
+} as const;
 
 export function resolveTurnDirectoryTickCount(turnCount?: number): number {
   if (turnCount === undefined || !Number.isFinite(turnCount)) return MAX_TRIGGER_TICKS;
@@ -214,21 +242,24 @@ export function ChatTurnDirectory({
   const top = contentTopInset + 12;
   const bottom = Math.max(contentBottomInset, 12) + 16;
 
-  async function select(turn: ChatTurn, targetProgress?: number) {
-    if (!presentation.current.open) return;
-    const previousProgress = scrollProgress.get();
-    if (targetProgress !== undefined) {
-      scrollProgress.set(targetProgress);
-    }
-    close();
-    const result = await navigator.jump(turn, scrollToMessage);
-    if (result === 'unavailable' || result === 'retryable' || result === 'cancelled') {
-      scrollProgress.set(previousProgress);
-    }
-    if (result === 'unavailable') toast.show({ label: t('chat.history.messageUnavailable') });
-    if (result === 'retryable')
-      toast.show({ label: t('chat.turns.jumpFailed'), variant: 'danger' });
-  }
+  const select = useCallback(
+    async (turn: ChatTurn, targetProgress?: number) => {
+      if (!presentation.current.open) return;
+      const previousProgress = scrollProgress.get();
+      if (targetProgress !== undefined) {
+        scrollProgress.set(targetProgress);
+      }
+      close();
+      const result = await navigator.jump(turn, scrollToMessage);
+      if (result === 'unavailable' || result === 'retryable' || result === 'cancelled') {
+        scrollProgress.set(previousProgress);
+      }
+      if (result === 'unavailable') toast.show({ label: t('chat.history.messageUnavailable') });
+      if (result === 'retryable')
+        toast.show({ label: t('chat.turns.jumpFailed'), variant: 'danger' });
+    },
+    [close, navigator, scrollProgress, scrollToMessage, t, toast],
+  );
 
   return (
     <View className="absolute inset-0" onLayout={onLayout} pointerEvents="box-none">
@@ -287,11 +318,246 @@ export function ChatTurnDirectory({
             className="max-h-full max-w-full shrink"
             style={[{ transformOrigin: 'right center' }, panelMotion]}
           >
-            <ChatTurnDirectoryPanel navigator={navigator} onClose={close} onSelect={select} />
+            <ChatTurnDirectoryPanel
+              key={navigator.scope}
+              navigator={navigator}
+              onClose={close}
+              onSelect={select}
+            />
           </Animated.View>
         </Animated.View>
       ) : null}
     </View>
+  );
+}
+
+type TurnRowExtraData = {
+  isFetchNextPageError: boolean;
+  isFetchingNextPage: boolean;
+  loadMore(): void;
+  loadingLabel: string;
+  locale: string | undefined;
+  moreLabel: string;
+  noText: string;
+  numbersFromLatest: boolean;
+  onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
+  retryLabel: string;
+  rowCount: number;
+  stale: boolean;
+  t: ReturnType<typeof useTranslation>['t'];
+};
+
+const ChatTurnLoadMoreRow = memo(function ChatTurnLoadMoreRow({
+  extraData,
+}: {
+  extraData: TurnRowExtraData;
+}) {
+  return (
+    <View className="items-center justify-center" style={LOAD_MORE_ROW_STYLE}>
+      {extraData.isFetchingNextPage ? (
+        <Spinner
+          accessibilityLabel={extraData.loadingLabel}
+          accessibilityRole="progressbar"
+          size="sm"
+        />
+      ) : (
+        <Button onPress={extraData.loadMore} size="sm" variant="ghost">
+          {extraData.isFetchNextPageError ? extraData.retryLabel : extraData.moreLabel}
+        </Button>
+      )}
+    </View>
+  );
+});
+
+const ChatTurnRow = memo(function ChatTurnRow({
+  extraData,
+  index,
+  item,
+}: {
+  extraData: TurnRowExtraData;
+  index: number;
+  item: ChatTurn;
+}) {
+  const { locale, noText, numbersFromLatest, onSelect, rowCount, stale, t } = extraData;
+  const number = (numbersFromLatest ? rowCount - index : index + 1).toLocaleString(locale);
+  const preview = item.preview || noText;
+  const targetProgress = !numbersFromLatest && rowCount > 1 ? index / (rowCount - 1) : undefined;
+
+  return (
+    <Pressable
+      accessibilityLabel={t(numbersFromLatest ? 'chat.turns.rowFromLatest' : 'chat.turns.row', {
+        number,
+        preview,
+      })}
+      accessibilityRole="button"
+      className="min-h-11 flex-row items-center gap-2 rounded-xl py-2 pr-2.5 pl-2 active:bg-secondary"
+      onPress={() =>
+        void onSelect(
+          stale && item.activeNodeId ? { ...item, activeNodeId: undefined } : item,
+          targetProgress,
+        )
+      }
+    >
+      <Text
+        className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
+        numberOfLines={1}
+      >
+        {numbersFromLatest ? `−${number}` : number}
+      </Text>
+      <Text className="min-w-0 flex-1 text-popover-foreground text-sm" numberOfLines={1}>
+        {preview}
+      </Text>
+    </Pressable>
+  );
+});
+
+function renderTurnListItem({ extraData, item }: LegendListRenderItemProps<TurnListItem>) {
+  const data = extraData as TurnRowExtraData;
+  if (item.kind === 'load-more') {
+    return <ChatTurnLoadMoreRow extraData={data} />;
+  }
+  return <ChatTurnRow extraData={data} index={item.turnIndex} item={item.turn} />;
+}
+
+function ChatTurnDirectoryList({
+  hasNextPage,
+  isFetchNextPageError,
+  isFetchingNextPage,
+  isStale,
+  listKey,
+  loadMore,
+  numbersFromLatest,
+  onSelect,
+  rows,
+}: {
+  hasNextPage: boolean;
+  isFetchNextPageError: boolean;
+  isFetchingNextPage: boolean;
+  isStale: boolean;
+  listKey: string;
+  loadMore(): void;
+  numbersFromLatest: boolean;
+  onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
+  rows: readonly ChatTurn[];
+}) {
+  const { i18n, t } = useTranslation();
+  const items = useMemo<TurnListItem[]>(() => {
+    const turnItems: TurnListItem[] = rows.map((turn, turnIndex) => ({
+      kind: 'turn',
+      turn,
+      turnIndex,
+    }));
+    return hasNextPage ? [{ kind: 'load-more' }, ...turnItems] : turnItems;
+  }, [hasNextPage, rows]);
+  const minListHeight = Math.min(
+    MAX_LIST_HEIGHT,
+    rows.length * ESTIMATED_ROW_HEIGHT +
+      LIST_CONTENT_VERTICAL_PADDING +
+      (hasNextPage ? LOAD_MORE_ROW_HEIGHT : 0),
+  );
+  const [measuredListHeight, setMeasuredListHeight] = useState<number | null>(null);
+  const hasLoadedRef = useRef(false);
+  const latestContentHeightRef = useRef(0);
+  const userScrolledRef = useRef(false);
+  const commitMeasuredHeight = useCallback((height: number) => {
+    if (!Number.isFinite(height) || height <= 0) return;
+    const clamped = Math.min(MAX_LIST_HEIGHT, Math.ceil(height));
+    setMeasuredListHeight((current) => (current === clamped ? current : clamped));
+  }, []);
+  const handleContentSizeChange = useCallback(
+    (_width: number, height: number) => {
+      latestContentHeightRef.current = height;
+      if (hasLoadedRef.current) commitMeasuredHeight(height);
+    },
+    [commitMeasuredHeight],
+  );
+  const handleLoad = useCallback(() => {
+    hasLoadedRef.current = true;
+    if (latestContentHeightRef.current > 0) {
+      commitMeasuredHeight(latestContentHeightRef.current);
+    }
+  }, [commitMeasuredHeight]);
+  const handleScrollBeginDrag = useCallback(() => {
+    userScrolledRef.current = true;
+  }, []);
+  const handleScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      if (
+        !hasLoadedRef.current ||
+        !userScrolledRef.current ||
+        isFetchNextPageError ||
+        !hasNextPage
+      ) {
+        return;
+      }
+      const { contentOffset, layoutMeasurement } = event.nativeEvent;
+      if (contentOffset.y <= layoutMeasurement.height * TOP_LOAD_THRESHOLD) {
+        loadMore();
+      }
+    },
+    [hasNextPage, isFetchNextPageError, loadMore],
+  );
+  const listHeight =
+    measuredListHeight === null
+      ? minListHeight
+      : Math.min(MAX_LIST_HEIGHT, Math.max(minListHeight, measuredListHeight));
+  const listStyle = useMemo(
+    () => ({ height: listHeight, maxHeight: MAX_LIST_HEIGHT, width: '100%' as const }),
+    [listHeight],
+  );
+  const listExtraData = useMemo<TurnRowExtraData>(
+    () => ({
+      isFetchNextPageError,
+      isFetchingNextPage,
+      loadMore,
+      loadingLabel: t('chat.history.loading'),
+      locale: i18n.resolvedLanguage,
+      moreLabel: t('common.more'),
+      noText: t('chat.turns.noText'),
+      numbersFromLatest,
+      onSelect,
+      retryLabel: t('common.retry'),
+      rowCount: rows.length,
+      stale: isStale,
+      t,
+    }),
+    [
+      i18n.resolvedLanguage,
+      isFetchNextPageError,
+      isFetchingNextPage,
+      isStale,
+      loadMore,
+      numbersFromLatest,
+      onSelect,
+      rows.length,
+      t,
+    ],
+  );
+
+  return (
+    <LegendList
+      automaticallyAdjustsScrollIndicatorInsets={false}
+      className="shrink"
+      contentContainerStyle={LIST_CONTENT_STYLE}
+      data={items}
+      dataKey={listKey}
+      estimatedItemSize={ESTIMATED_ROW_HEIGHT}
+      extraData={listExtraData}
+      getItemType={turnListItemType}
+      initialScrollAtEnd
+      keyboardShouldPersistTaps="always"
+      keyExtractor={turnListItemKey}
+      maintainVisibleContentPosition={MAINTAIN_TURN_LIST_POSITION}
+      onContentSizeChange={handleContentSizeChange}
+      onLoad={handleLoad}
+      onScroll={handleScroll}
+      onScrollBeginDrag={handleScrollBeginDrag}
+      recycleItems
+      renderItem={renderTurnListItem}
+      scrollEventThrottle={16}
+      scrollIndicatorInsets={LIST_SCROLL_INDICATOR_INSETS}
+      style={listStyle}
+    />
   );
 }
 
@@ -323,11 +589,13 @@ function ChatTurnDirectoryPanel({
     for (const page of turns.data?.pages ?? []) {
       for (const item of page.items) if (!byId.has(item.id)) byId.set(item.id, item);
     }
-    return [...byId.values()];
+    return [...byId.values()].toReversed();
   }, [turns.data?.pages]);
-  const loadMore = () => {
-    if (turns.hasNextPage && !turns.isFetching) void turns.fetchNextPage({ cancelRefetch: false });
-  };
+  const { fetchNextPage, hasNextPage, isFetching } = turns;
+  const loadMore = useCallback(() => {
+    if (hasNextPage && !isFetching) void fetchNextPage({ cancelRefetch: false });
+  }, [fetchNextPage, hasNextPage, isFetching]);
+  const listKey = useMemo(() => JSON.stringify(navigator.queryKey), [navigator.queryKey]);
 
   return (
     <View className="shrink rounded-3xl shadow-md" style={PANEL_LIMIT} testID="chat-turn-directory">
@@ -386,75 +654,17 @@ function ChatTurnDirectoryPanel({
           ) : rows.length === 0 && !turns.hasNextPage ? (
             <Text className="px-4 py-3 text-muted-foreground text-sm">{t('chat.turns.empty')}</Text>
           ) : (
-            <FlatList
-              automaticallyAdjustsScrollIndicatorInsets={false}
-              className="shrink"
-              contentContainerStyle={LIST_CONTENT_STYLE}
-              data={rows}
-              keyboardShouldPersistTaps="always"
-              keyExtractor={turnKey}
-              onEndReached={turns.isFetchNextPageError ? undefined : loadMore}
-              onEndReachedThreshold={0.2}
-              scrollIndicatorInsets={LIST_SCROLL_INDICATOR_INSETS}
-              ListFooterComponent={
-                turns.hasNextPage ? (
-                  <View className="items-center py-2">
-                    {turns.isFetchingNextPage ? (
-                      <Spinner
-                        accessibilityLabel={t('chat.history.loading')}
-                        accessibilityRole="progressbar"
-                        size="sm"
-                      />
-                    ) : (
-                      <Button onPress={loadMore} size="sm" variant="ghost">
-                        {t(turns.isFetchNextPageError ? 'common.retry' : 'common.more')}
-                      </Button>
-                    )}
-                  </View>
-                ) : undefined
-              }
-              renderItem={({ item, index }) => {
-                const number = (
-                  navigator.numbersFromLatest ? index + 1 : rows.length - index
-                ).toLocaleString(i18n.resolvedLanguage);
-                const preview = item.preview || t('chat.turns.noText');
-                const targetProgress =
-                  !navigator.numbersFromLatest && rows.length > 1
-                    ? 1 - index / (rows.length - 1)
-                    : undefined;
-                return (
-                  <Pressable
-                    accessibilityLabel={t(
-                      navigator.numbersFromLatest ? 'chat.turns.rowFromLatest' : 'chat.turns.row',
-                      { number, preview },
-                    )}
-                    accessibilityRole="button"
-                    className="min-h-11 flex-row items-center gap-2 rounded-xl py-2 pr-2.5 pl-2 active:bg-secondary"
-                    onPress={() =>
-                      void onSelect(
-                        turns.isStale && item.activeNodeId
-                          ? { ...item, activeNodeId: undefined }
-                          : item,
-                        targetProgress,
-                      )
-                    }
-                  >
-                    <Text
-                      className="min-w-6 shrink-0 text-muted-foreground text-xs tabular-nums"
-                      numberOfLines={1}
-                    >
-                      {navigator.numbersFromLatest ? `−${number}` : number}
-                    </Text>
-                    <Text
-                      className="min-w-0 flex-1 text-popover-foreground text-sm"
-                      numberOfLines={1}
-                    >
-                      {preview}
-                    </Text>
-                  </Pressable>
-                );
-              }}
-              style={LIST_LIMIT}
+            <ChatTurnDirectoryList
+              key={listKey}
+              hasNextPage={Boolean(turns.hasNextPage)}
+              isFetchNextPageError={turns.isFetchNextPageError}
+              isFetchingNextPage={turns.isFetchingNextPage}
+              isStale={turns.isStale}
+              listKey={listKey}
+              loadMore={loadMore}
+              numbersFromLatest={Boolean(navigator.numbersFromLatest)}
+              onSelect={onSelect}
+              rows={rows}
             />
           )}
         </BackgroundPressExclusion>
