@@ -34,6 +34,7 @@ const markdownThemeVariables = [
   '--color-link',
   '--color-border',
   '--color-secondary',
+  '--color-selection-highlight',
   '--color-code-block',
   '--color-inline-code',
   '--color-inline-code-foreground',
@@ -168,6 +169,7 @@ function useMarkdownTheme() {
     linkValue,
     borderValue,
     secondaryValue,
+    selectionHighlightValue,
     codeBlockValue,
     inlineCodeValue,
     inlineCodeForegroundValue,
@@ -181,6 +183,7 @@ function useMarkdownTheme() {
   const link = resolveCSSString(linkValue);
   const border = resolveCSSString(borderValue);
   const secondary = resolveCSSString(secondaryValue);
+  const selectionHighlight = resolveCSSString(selectionHighlightValue);
   const codeBlock = resolveCSSString(codeBlockValue);
   const inlineCode = resolveCSSString(inlineCodeValue);
   const inlineCodeForeground = resolveCSSString(inlineCodeForegroundValue);
@@ -199,6 +202,7 @@ function useMarkdownTheme() {
       mutedForeground,
       primary,
       secondary,
+      selectionHighlight,
       theme,
     }),
     [
@@ -214,6 +218,7 @@ function useMarkdownTheme() {
       mutedForeground,
       primary,
       secondary,
+      selectionHighlight,
       theme,
     ],
   );
@@ -414,7 +419,7 @@ function ThemedMarkdownContent({
     citationLinkPrefix,
     externalCodeBlockControls,
   );
-  const { mutedForeground, secondary } = sharedTheme;
+  const { mutedForeground, secondary, selectionHighlight } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
     () => normalizeLatexDelimiters(markdown, isStreaming),
@@ -440,7 +445,13 @@ function ThemedMarkdownContent({
       onLinkPress={handleLinkPress}
       selectable={selectable}
       // iOS derives the translucent highlight and handles from one opaque tint.
-      selectionColor={Platform.OS === 'ios' ? mutedForeground : secondary}
+      selectionColor={
+        Platform.OS === 'android'
+          ? selectionHighlight
+          : Platform.OS === 'ios'
+            ? mutedForeground
+            : secondary
+      }
       selectionHandleColor={mutedForeground}
       selectionMenuConfig={selectionMenuConfig}
       streamingAnimation={isStreaming && isTail}

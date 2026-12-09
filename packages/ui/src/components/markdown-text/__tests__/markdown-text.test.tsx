@@ -1,4 +1,5 @@
 import { createElement, memo, type ReactElement } from 'react';
+import { Platform } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
@@ -31,6 +32,29 @@ describe('MarkdownText', () => {
   beforeEach(() => {
     mockTheme = 'light';
     jest.mocked(useCSSVariable).mockClear();
+  });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  test.each([
+    ['android', 'selection-highlight'],
+    ['ios', 'muted-foreground'],
+    ['web', 'secondary'],
+  ] as const)('uses %s text selection colors from the theme', (platform, expected) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const renderer = render(
+      <MarkdownText fontSizeStep={0} markdown="Select this text" onLinkPress={jest.fn()} />,
+    );
+    const { markdownStyle, selectionColor, selectionHandleColor } =
+      renderer.root.findByType('EnrichedMarkdownText').props;
+
+    expect(selectionColor).toBe(expected);
+    expect(selectionHandleColor).toBe('muted-foreground');
+    expect(markdownStyle.table.headerBackgroundColor).toBe('secondary');
+    expect(markdownStyle.highlight.backgroundColor).toBe('secondary');
+    act(() => renderer.unmount());
   });
 
   test('shares theme subscriptions and style objects across mounted Markdown messages', () => {
@@ -289,16 +313,19 @@ describe('MarkdownText', () => {
   });
 
   test('remounts mounted EnrichedMarkdownText with fresh colors when switching Light and Dark themes', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
     const mockColorsByTheme: Record<string, Record<string, string>> = {
       dark: {
         '--color-foreground': '#ededed',
         '--color-inline-code': 'rgba(255,255,255,0.07)',
         '--color-inline-code-foreground': '#00c753',
+        '--color-selection-highlight': 'rgba(255,255,255,0.24)',
       },
       light: {
         '--color-foreground': '#171717',
         '--color-inline-code': 'rgba(0,0,0,0.05)',
         '--color-inline-code-foreground': '#008a3c',
+        '--color-selection-highlight': 'rgba(0,0,0,0.21)',
       },
     };
     jest
@@ -328,6 +355,7 @@ describe('MarkdownText', () => {
     expect(darkInstance.props.markdownStyle.paragraph.color).toBe('#ededed');
     expect(darkInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
     expect(darkInstance.props.markdownStyle.code.color).toBe('#00c753');
+    expect(darkInstance.props.selectionColor).toBe('rgba(255,255,255,0.24)');
 
     // Same-theme content updates keep the same native view instance and cached style object.
     act(() => renderer.update(tree('Hello `code` updated')));
@@ -344,6 +372,7 @@ describe('MarkdownText', () => {
     expect(lightInstance.props.markdownStyle.paragraph.color).toBe('#171717');
     expect(lightInstance.props.markdownStyle.code.backgroundColor).toBe('rgba(0,0,0,0.05)');
     expect(lightInstance.props.markdownStyle.code.color).toBe('#008a3c');
+    expect(lightInstance.props.selectionColor).toBe('rgba(0,0,0,0.21)');
 
     // Light -> Dark switch round-trips cleanly back to dark-mode colors.
     mockTheme = 'dark';
@@ -352,6 +381,7 @@ describe('MarkdownText', () => {
     expect(darkAgain).not.toBe(lightInstance);
     expect(darkAgain.props.markdownStyle.paragraph.color).toBe('#ededed');
     expect(darkAgain.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
+    expect(darkAgain.props.selectionColor).toBe('rgba(255,255,255,0.24)');
 
     act(() => renderer.unmount());
   });

@@ -56,11 +56,17 @@ export function ComposerInput({
   // native line box and caret.
   const baseTextStyle = useResolveClassNames('text-(length:--text-base) text-foreground');
   const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
-  const [selectionTint, selectionBackground] = useCSSVariable([
+  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
     '--color-muted-foreground',
+    '--color-selection-highlight',
     '--color-secondary',
   ]);
-  const selectionColor = Platform.OS === 'ios' ? selectionTint : selectionBackground;
+  const selectionColor =
+    Platform.OS === 'android'
+      ? selectionHighlight
+      : Platform.OS === 'ios'
+        ? selectionTint
+        : selectionFallback;
   const fallbackRef = useRef<ComposerInputHandle | null>(null);
   const inputRef = ref ?? fallbackRef;
   const contextMenuItems = useMemo<ContextMenuItem[]>(

@@ -20,8 +20,9 @@ jest.mock('heroui-native/utils', () => ({
 
 jest.mock('uniwind', () => {
   const variables: Record<string, number | string> = {
-    '--color-muted-foreground': '#666666',
-    '--color-secondary': 'rgba(0, 0, 0, 0.05)',
+    '--color-muted-foreground': 'muted-foreground',
+    '--color-selection-highlight': 'selection-highlight',
+    '--color-secondary': 'secondary',
     '--ui-text-base--line-height': 24,
   };
 
@@ -96,6 +97,7 @@ describe('Input', () => {
     mockNativeInputNode.blur.mockClear();
     mockNativeInputNode.focus.mockClear();
     mockTextFieldState = undefined;
+    jest.restoreAllMocks();
   });
 
   test('renders a HeroUI text field with adaptive defaults', () => {
@@ -120,6 +122,22 @@ describe('Input', () => {
       renderer!.update(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="" />);
     });
     expect(input.props.className).not.toContain('ios:pt-');
+  });
+
+  test.each([
+    ['android', 'selection-highlight'],
+    ['ios', 'muted-foreground'],
+    ['web', 'secondary'],
+  ] as const)('uses %s text selection colors from the theme', (platform, expected) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    renderInput(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="Cherry" />);
+    const { cursorColor, selectionColor, selectionHandleColor } = renderer!.root.findByProps({
+      mockComponent: 'hero-input',
+    }).props;
+
+    expect(selectionColor).toBe(expected);
+    expect(selectionHandleColor).toBe('muted-foreground');
+    expect(cursorColor).toBe('muted-foreground');
   });
 
   test('maps shared validation state to HeroUI', () => {
