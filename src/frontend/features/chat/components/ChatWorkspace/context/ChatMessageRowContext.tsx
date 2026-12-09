@@ -49,6 +49,7 @@ const TIMESTAMP_ONLY_ROW: ChatMessageRowState = { showsDisclaimer: false, showsT
 type MessageActionPolicy = {
   allowedModelIds: ReadonlySet<string> | null;
   isModelLocked: boolean;
+  isSessionEditUnavailable: boolean;
 };
 export const ChatMessageRowActionPolicy = createContext<MessageActionPolicy | null>(null);
 
@@ -119,9 +120,16 @@ function reconcileRows(
         : Boolean(actions.answerWith),
       canEditAnswer: Boolean(actions.editAnswer),
       canEditQuestion: Boolean(actions.editQuestion),
-      isEditAnswerUnavailable: editAnswer?.state === 'disabled' && editAnswer.reason !== 'busy',
-      isEditQuestionUnavailable:
-        editQuestion?.state === 'disabled' && editQuestion.reason !== 'busy',
+      isEditAnswerUnavailable: Boolean(
+        editAnswer &&
+        (actionPolicy?.isSessionEditUnavailable ||
+          (editAnswer.state === 'disabled' && editAnswer.reason !== 'busy')),
+      ),
+      isEditQuestionUnavailable: Boolean(
+        editQuestion &&
+        (actionPolicy?.isSessionEditUnavailable ||
+          (editQuestion.state === 'disabled' && editQuestion.reason !== 'busy')),
+      ),
       editingContext:
         editingIndex < 0 || index < editingIndex
           ? undefined
@@ -253,6 +261,7 @@ export function ChatMessageRowProvider({
     editingMessageId,
     disclaimerMessageId,
   );
+  // The policy also changes when observation fails while a history page keeps its messages.
   useLayoutEffect(() => {
     source.publish();
   }, [

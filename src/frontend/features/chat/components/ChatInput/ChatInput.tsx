@@ -44,6 +44,7 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
 import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -133,7 +134,7 @@ export const ChatInput = memo(function ChatInput({
     previousAgentId.current = agentId;
     setDraft(removeSkillMentions);
   }, [agentId, setDraft]);
-  const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
+  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
   const editingInitialTrimmed = editing?.initialText.trim();
@@ -221,15 +222,11 @@ export const ChatInput = memo(function ChatInput({
   const selectedModelId =
     (session ? sessionModelId : (sessionModelId ?? draftModelId)) ?? agent?.model ?? null;
   const modelOverrideId = pendingModelId === sessionModelId ? pendingModelId : undefined;
-  const selectModel = useCallback(
-    (modelId: UniqueModelId) => {
-      if (modelId === selectedModelId) return;
-      if (sessionId) selectSessionModel(modelId);
-      else if (agentId)
-        setDraftModel({ agentId, modelId, followsDefault: modelId === agent?.model });
-    },
-    [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId],
-  );
+  const selectModel = useCommittedCallback((modelId: UniqueModelId) => {
+    if (isApprovalPending || modelId === selectedModelId) return;
+    if (sessionId) selectSessionModel(modelId);
+    else if (agentId) setDraftModel({ agentId, modelId, followsDefault: modelId === agent?.model });
+  });
   const submitMessage = useComposerDraftModelHandoff({
     agentId,
     sessionId,
@@ -243,12 +240,9 @@ export const ChatInput = memo(function ChatInput({
     const available = replySelection.models.filter((id) => isModelAvailable(id));
     return available.length >= 2 ? available : null;
   }, [agentId, isModelAvailable, replySelection]);
-  const setReplyModels = useCallback(
-    (models: readonly UniqueModelId[] | null) => {
-      setReplySelection(models ? { agentId, models } : null);
-    },
-    [agentId],
-  );
+  const setReplyModels = useCommittedCallback((models: readonly UniqueModelId[] | null) => {
+    if (!isApprovalPending) setReplySelection(models ? { agentId, models } : null);
+  });
   const singleSelectedModel = useSelectedModelItem({
     enabled: !needsFullCatalog,
     modelId: selectedModelId,
@@ -271,11 +265,12 @@ export const ChatInput = memo(function ChatInput({
   );
   const modelSelection = useMemo(
     () => ({
+      disabled: isApprovalPending,
       modelId: selectedModelId,
       onSelect: selectModel,
       providerSetupReturnTo,
     }),
-    [providerSetupReturnTo, selectModel, selectedModelId],
+    [isApprovalPending, providerSetupReturnTo, selectModel, selectedModelId],
   );
   const generateImage = useCallback(
     async (input: PaintingInputSubmission) => {
@@ -543,12 +538,18 @@ const TextChatInput = memo(function TextChatInput({
   const modelPicker = useChatInputModelPicker({
     agentId,
     agentModelAnswersInParallel,
+    enabled: !isApprovalPending,
     replyModels,
     selectedModelId,
     selectModel,
     setReplyModels,
   });
   const clearReplyModels = useCallback(() => setReplyModels(null), [setReplyModels]);
+  const changeReasoningEffort = useCommittedCallback(
+    (effort: Parameters<typeof selectReasoningEffort>[0]) => {
+      if (!isApprovalPending) selectReasoningEffort(effort);
+    },
+  );
   const { close: closeModelPicker, open: openModelPicker } = modelPicker;
   const routeParams = useLocalSearchParams<
     ChatRouteParamsInput & { cloudModel?: string; cloudAnswerMessage?: string }
@@ -726,7 +727,8 @@ const TextChatInput = memo(function TextChatInput({
     <>
       <View pointerEvents="box-none">
         <ChatInputEffortOverlay
-          onChange={selectReasoningEffort}
+          enabled={!isApprovalPending}
+          onChange={changeReasoningEffort}
           reasoningEffort={reasoningEffort}
           reasoningEfforts={reasoningEfforts}
           selectionScope={JSON.stringify([agentId, sessionId, selectedModelId, isParallel])}
@@ -789,6 +791,7 @@ const TextChatInput = memo(function TextChatInput({
               }
               secondaryAction={
                 <ChatInputModelPill
+                  disabled={isApprovalPending}
                   model={selectedModelItem}
                   onClearReplyModels={clearReplyModels}
                   onPress={modelPicker.open}

@@ -175,9 +175,10 @@ export function AssistantMessageActionsProvider({
   const { cloudAnswerMessage } = useLocalSearchParams<{ cloudAnswerMessage?: string }>();
   const answeringMessageId = cloudAnswerMessage || pickedMessageId;
   const { allowedModelIds, isLocked: isModelLocked } = useModelChoice();
+  const isSessionEditUnavailable = Boolean(sessionId && snapshot.freshness.state === 'unavailable');
   const actionPolicy = useMemo(
-    () => ({ allowedModelIds, isModelLocked }),
-    [allowedModelIds, isModelLocked],
+    () => ({ allowedModelIds, isModelLocked, isSessionEditUnavailable }),
+    [allowedModelIds, isModelLocked, isSessionEditUnavailable],
   );
   const { hasFork, hasDelete, hasSelectBranch } = useMemo(() => {
     let hasFork = false;
@@ -291,6 +292,7 @@ export function AssistantMessageActionsProvider({
       if (
         !sessionId ||
         current.isBusy ||
+        current.actionPolicy.isSessionEditUnavailable ||
         message?.actions.editAnswer?.availability.state !== 'enabled'
       )
         return;
@@ -406,8 +408,9 @@ export function AssistantMessageActionsProvider({
   const { beginEdit } = useChatEditing();
   const editQuestion = useCallback(
     ({ messageId }: { messageId: string }) => {
-      if (latest.current.isBusy) return;
-      const message = latest.current.messages.find((message) => message.key === messageId);
+      const current = latest.current;
+      if (current.isBusy || current.actionPolicy.isSessionEditUnavailable) return;
+      const message = current.messages.find((message) => message.key === messageId);
       if (message?.actions.editQuestion?.availability.state === 'enabled')
         beginEdit({
           messageId,

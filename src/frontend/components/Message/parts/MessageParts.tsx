@@ -16,7 +16,7 @@ import { partitionMessageParts } from './partitionMessageParts';
 import { ProcessGroupPart } from './ProcessGroupPart';
 import { ReasoningDetailProvider } from './ReasoningPart';
 import { SourceGroup } from './SourceGroup';
-import { MessageWebSearchContext } from './tools/MessageWebSearchContext';
+import { MessageWebSearchContext, useMessageWebSearchStore } from './tools/MessageWebSearchContext';
 
 type MessagePartsProps = {
   message: MessageListItem;
@@ -39,6 +39,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     () => omitGeneratedImageReferences(message.data.parts ?? []),
     [message.data.parts],
   );
+  const webSearchStore = useMessageWebSearchStore(parts);
   const isSettled = message.status !== 'pending';
   const isStreaming = !isSettled;
   const isStreamingMarkdown = isStreaming && renderMode === 'markdown';
@@ -171,7 +172,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
       ) : null}
     </ReasoningDetailProvider>
   );
-  return <MessageWebSearchContext value={parts}>{content}</MessageWebSearchContext>;
+  return <MessageWebSearchContext value={webSearchStore}>{content}</MessageWebSearchContext>;
 }
 
 /** Names local attachment work, such as scan recognition, that delays the first token. */

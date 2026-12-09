@@ -5,6 +5,7 @@ import { View, type ViewInstance } from 'react-native';
 
 type ChatInputEffortGaugeProps = {
   accessibilityLabel: string;
+  disabled: boolean;
   onPress: () => void;
   ref: Ref<ViewInstance>;
 };
@@ -12,6 +13,7 @@ type ChatInputEffortGaugeProps = {
 /** Compact effort control using the same gauge glyph as desktop. */
 export function ChatInputEffortGauge({
   accessibilityLabel,
+  disabled,
   onPress,
   ref,
 }: ChatInputEffortGaugeProps) {
@@ -20,6 +22,7 @@ export function ChatInputEffortGauge({
       <Composer.Action
         accessibilityLabel={accessibilityLabel}
         className="bg-transparent"
+        disabled={disabled}
         onPress={onPress}
         testID="chat-input-effort-gauge"
       >

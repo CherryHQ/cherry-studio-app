@@ -82,6 +82,8 @@ function formatJsonPreview(value: unknown, maxLength: number): string {
       writeString(node);
     } else if (node === null || typeof node !== 'object') {
       write(JSON.stringify(node) ?? 'null');
+    } else if (node instanceof Date) {
+      write(JSON.stringify(Number.isNaN(node.getTime()) ? null : node.toISOString()));
     } else if (ancestors.has(node)) {
       writeString('[Circular]');
     } else {

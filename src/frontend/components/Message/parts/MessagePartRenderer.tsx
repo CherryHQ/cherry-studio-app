@@ -12,7 +12,6 @@ import type { MessagePartRenderMode } from './MessageParts';
 import { ReasoningPart } from './ReasoningPart';
 import { SourceUrlPart } from './SourceUrlPart';
 import { TextPart } from './TextPart';
-import { MessageWebSearchContext } from './tools/MessageWebSearchContext';
 import { ToolPartRenderer } from './tools/ToolPartRenderer';
 import { isToolMessagePart, isWebSearchToolPart } from './tools/toolPartState';
 import { TranslationPart } from './TranslationPart';
@@ -40,14 +39,14 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   resolvedText,
 }: MessagePartRendererProps) {
   if (isToolMessagePart(part)) {
-    const content = (
-      <ToolPartRenderer messageId={messageId} part={part} partId={partId} sessionId={sessionId} />
-    );
-    // The reply editor also uses these parts with its own immutable source snapshot.
-    return messageParts && isWebSearchToolPart(part) ? (
-      <MessageWebSearchContext value={messageParts}>{content}</MessageWebSearchContext>
-    ) : (
-      content
+    return (
+      <ToolPartRenderer
+        messageId={messageId}
+        messageParts={messageParts}
+        part={part}
+        partId={partId}
+        sessionId={sessionId}
+      />
     );
   }
 
@@ -121,6 +120,9 @@ function areMessagePartRendererPropsEqual(
     previous.messageId !== next.messageId ||
     previous.part !== next.part ||
     previous.renderMode !== next.renderMode ||
+    (previous.messageParts !== next.messageParts &&
+      isToolMessagePart(next.part) &&
+      isWebSearchToolPart(next.part)) ||
     (previous.isStreaming !== next.isStreaming && usesMessageStreaming(next.part, next.renderMode))
   ) {
     return false;

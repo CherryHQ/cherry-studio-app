@@ -721,8 +721,7 @@ export class AgentSessionChatClient {
       case 'runtime.failed':
         entry.observation?.unsubscribe();
         entry.observation = undefined;
-        this.updateState(entry, {
-          ...entry.state,
+        this.commitLiveMessages(entry, {
           contextStatus: null,
           contextUsages: [],
           pendingApprovals: [],

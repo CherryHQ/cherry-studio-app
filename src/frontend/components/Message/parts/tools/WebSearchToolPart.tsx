@@ -1,16 +1,26 @@
 import { MessagePart } from '@cherrystudio/ui/components';
-import { use, useMemo } from 'react';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import type { CherryMessagePart } from '@/shared/data/types/message';
 
 import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
 import { WebSourceCard } from '../WebSourceCard';
-import { MessageWebSearchContext } from './MessageWebSearchContext';
+import { type MessageWebSearchStore, useMessageWebSearchSnapshot } from './MessageWebSearchContext';
 import { getToolName, getToolStatusTone, isRecord, type ToolMessagePart } from './toolPartState';
 
-export function WebSearchToolPart({ part }: { part: ToolMessagePart }) {
+type WebSearchSource = {
+  messageParts?: readonly CherryMessagePart[];
+  store?: MessageWebSearchStore;
+};
+
+export function WebSearchToolPart({
+  messageParts,
+  part,
+  store,
+}: WebSearchSource & { part: ToolMessagePart }) {
   const { t } = useTranslation();
   const output = part.state === 'output-available' ? part.output : undefined;
   const resultCount = useMemo(() => countWebSources(output), [output]);
@@ -47,7 +57,13 @@ export function WebSearchToolPart({ part }: { part: ToolMessagePart }) {
       testID="web-search-tool-part"
       title={actionTitle}
     >
-      <WebSearchToolDetail output={output} error={outputError} emptyText={statusText} />
+      <WebSearchToolDetail
+        emptyText={statusText}
+        error={outputError}
+        messageParts={messageParts}
+        output={output}
+        store={store}
+      />
     </MessagePart.Tool>
   );
 }
@@ -56,17 +72,19 @@ function WebSearchToolDetail({
   output,
   error,
   emptyText,
-}: {
+  messageParts,
+  store,
+}: WebSearchSource & {
   output: unknown;
   error?: string;
   emptyText: string;
 }) {
-  const messageParts = use(MessageWebSearchContext);
+  const snapshot = useMessageWebSearchSnapshot(store);
+  const parts = messageParts ?? snapshot;
   const rawResults = useMemo(() => parseWebSources(output), [output]);
   const results = useMemo(
-    () =>
-      messageParts && rawResults.length ? enrichWebSources(rawResults, messageParts) : rawResults,
-    [rawResults, messageParts],
+    () => (parts && rawResults.length ? enrichWebSources(rawResults, parts) : rawResults),
+    [rawResults, parts],
   );
   return <WebSearchToolContent results={results} error={error} emptyText={emptyText} />;
 }

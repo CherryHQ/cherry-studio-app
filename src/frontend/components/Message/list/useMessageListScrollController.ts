@@ -396,12 +396,12 @@ export function useMessageListScrollController(inputs: MessageListScrollControll
       onStart: () => {
         'worklet';
         isKeyboardTransitioning.set(true);
-        runOnJS(cancelKeyboardDismissFallback)();
+        scheduleOnRN(cancelKeyboardDismissFallback);
       },
       onInteractive: () => {
         'worklet';
         isKeyboardTransitioning.set(true);
-        runOnJS(cancelKeyboardDismissFallback)();
+        scheduleOnRN(cancelKeyboardDismissFallback);
       },
       onEnd: () => {
         'worklet';

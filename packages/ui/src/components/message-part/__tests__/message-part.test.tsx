@@ -640,6 +640,11 @@ describe('MessagePart', () => {
 });
 
 describe('message part values', () => {
+  it('preserves valid and invalid nested dates in the bounded JSON preview', () => {
+    const data = { dates: [new Date('2026-12-09T08:00:00Z'), new Date(NaN)] };
+    expect(formatMessagePartValue(data, 200, 'json')).toBe(JSON.stringify(data, null, 2));
+  });
+
   it('formats structured values and reports empty values', () => {
     expect(formatMessagePartValue({ answer: 42 })).toBe('{\n  "answer": 42\n}');
     expect(formatMessagePartValue('abcdef', 3)).toBe('abc\n... truncated (6 chars)');

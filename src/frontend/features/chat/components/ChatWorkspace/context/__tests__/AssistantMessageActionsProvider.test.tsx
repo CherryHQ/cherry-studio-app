@@ -1,8 +1,12 @@
-import { createRef, type Ref, useImperativeHandle } from 'react';
+import { createRef, type ReactNode, type Ref, useImperativeHandle } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationMessage, OperationOutcome } from '@/frontend/appShell/conversation';
+import type {
+  ConversationMessage,
+  ConversationSnapshot,
+  OperationOutcome,
+} from '@/frontend/appShell/conversation';
 import { localConversationFailure } from '@/frontend/appShell/conversation/local/localConversationFailure';
 import { AgentProtocolError, type AgentErrorView } from '@/shared/contracts/agent';
 import {
@@ -128,14 +132,8 @@ function ContextProbe({
 
 const sessionRef = { source: { kind: 'local' as const }, sessionId: 'session-1' };
 
-function ProviderHarness({
-  probeRef,
-  isSubmitting = false,
-}: {
-  probeRef: Ref<ContextProbeHandle>;
-  isSubmitting?: boolean;
-}) {
-  const messages: ConversationMessage[] = [
+function createMessages(): ConversationMessage[] {
+  return [
     {
       key: 'user-1',
       state: 'success',
@@ -200,23 +198,43 @@ function ProviderHarness({
       },
     },
   ];
+}
+
+const currentFreshness = { state: 'current' } as const;
+
+function ProviderHarness({
+  probeRef,
+  isSubmitting = false,
+  freshness = currentFreshness,
+  messages = createMessages(),
+  rows,
+}: {
+  probeRef: Ref<ContextProbeHandle>;
+  isSubmitting?: boolean;
+  freshness?: ConversationSnapshot['freshness'];
+  messages?: readonly ConversationMessage[];
+  rows?: ReactNode;
+}) {
   return (
     <AssistantMessageActionsProvider
       isAssistantToolbarEnabled
       onShare={mockShare}
+      sessionId={sessionRef.sessionId}
       snapshot={{
         isSubmitting,
         title: mockSourceTitle ?? '',
-        freshness: { state: 'current' },
+        freshness,
         liveMessages: [],
         interactions: [],
         executions: [],
       }}
       messages={messages}
     >
-      <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
-        <ContextProbe ref={probeRef} />
-      </ChatMessageRowProvider>
+      {rows ?? (
+        <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+          <ContextProbe ref={probeRef} />
+        </ChatMessageRowProvider>
+      )}
     </AssistantMessageActionsProvider>
   );
 }
@@ -316,6 +334,38 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => renderer!.update(<ProviderHarness probeRef={probeRef} />));
     expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
     expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(true);
+  });
+
+  it('updates mounted edit actions when observation fails on a pinned history page', () => {
+    const messages = createMessages();
+    const rows = (
+      <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+        <ContextProbe ref={probeRef} />
+      </ChatMessageRowProvider>
+    );
+    const draw = (freshness: ConversationSnapshot['freshness']) => (
+      <ProviderHarness freshness={freshness} messages={messages} probeRef={probeRef} rows={rows} />
+    );
+    act(() => {
+      renderer = create(draw({ state: 'current' }));
+    });
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(false);
+
+    act(() =>
+      renderer!.update(
+        draw({
+          state: 'unavailable',
+          failure: { code: 'resource-unavailable', retry: 'read-again' },
+        }),
+      ),
+    );
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(true);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(true);
+
+    act(() => renderer!.update(draw({ state: 'current' })));
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(false);
   });
 
   function startCopy(messageId: string, text: string, notifySuccess?: boolean) {

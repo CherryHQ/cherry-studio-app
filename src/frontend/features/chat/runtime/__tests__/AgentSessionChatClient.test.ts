@@ -299,12 +299,26 @@ describe('AgentSessionChatClient', () => {
     expect(client.getState('session-1').contextStatus).toBe('compacting');
     publish({ type: 'context.updated', status: 'compaction-failed' });
     expect(client.getState('session-1').contextStatus).toBe('compaction-failed');
-    const messages = client.getState('session-1').liveMessages;
+    const stateBeforeDelta = client.getState('session-1');
+    const text = 'An unfinished reference [cite:source-';
+    publish({
+      type: 'message.delta',
+      messageId: 'assistant-1',
+      delta: { op: 'text.append', partId: 'text-1', text },
+    });
+    expect(client.getState('session-1')).toBe(stateBeforeDelta);
+
     publish({ type: 'runtime.failed' });
     expect(client.getState('session-1')).toMatchObject({
       status: 'error',
       contextStatus: null,
-      liveMessages: messages,
+      liveMessages: [
+        {
+          id: 'assistant-1',
+          status: 'streaming',
+          parts: [{ id: 'text-1', text, state: 'streaming' }],
+        },
+      ],
       error: { view: { code: 'EXECUTION_UNAVAILABLE' } },
     });
     await client.refresh('session-1');

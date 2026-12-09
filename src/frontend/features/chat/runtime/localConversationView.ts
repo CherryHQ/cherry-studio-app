@@ -79,7 +79,7 @@ export function createLocalConversationProjector(input: {
   const cache = createAgentMessageListProjectionCache();
   const messages = new WeakMap<
     AgentMessageView,
-    { retrying: boolean; message: ConversationMessage }
+    { hasLostObservation: boolean; retrying: boolean; message: ConversationMessage }
   >();
   let history:
     | {
@@ -142,15 +142,22 @@ export function createLocalConversationProjector(input: {
       const isSettled = message.status !== 'pending' && message.status !== 'streaming';
       const retrying =
         isSettled && message.status !== 'success' && state.pendingRetryMessageId === message.id;
+      const hasLostObservation = !isSettled && state.status === 'error';
       const cached = messages.get(message);
-      if (cached && cached.retrying === retrying) return cached.message;
+      if (cached?.retrying === retrying && cached.hasLostObservation === hasLostObservation)
+        return cached.message;
       const canModify = isSettled && !retrying && message.role !== 'system';
       const { turnId } = message;
+      const transcript = projectLocalTranscriptMessage(
+        retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
+        cache,
+      );
       const projected: ConversationMessage = {
-        ...projectLocalTranscriptMessage(
-          retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
-          cache,
-        ),
+        ...transcript,
+        // Stop withholding a partial citation without inventing a terminal runtime message.
+        display: hasLostObservation
+          ? { ...transcript.display, status: 'error' }
+          : transcript.display,
         actions: {
           ...(message.role === 'assistant' &&
           message.status === 'success' &&
@@ -221,7 +228,7 @@ export function createLocalConversationProjector(input: {
             : {}),
         },
       };
-      messages.set(message, { retrying, message: projected });
+      messages.set(message, { hasLostObservation, retrying, message: projected });
       return projected;
     },
     /** Rows keep their array while only live state streams, so history consumers stay put. */

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { AgentMessageView } from '@/shared/contracts/agent';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -117,6 +118,40 @@ it('merges live rows over history by id and hands persisted pages back to the cl
     liveMessages: [{ key: 'live' }],
   });
   expect(mockReconcile).toHaveBeenCalledWith('session', mockWindow.messages);
+});
+
+it('releases a partial citation when observation fails before the answer finalizes', () => {
+  const text = 'An unfinished reference [cite:source-';
+  const live = {
+    ...message('live', 'streaming'),
+    parts: [{ id: 'live-text', type: 'text', text, state: 'streaming' }],
+  } satisfies AgentMessageView;
+  mockState = { ...mockState, liveMessages: [live] };
+  const displayedText = () => {
+    const { display } = result.messages.find(({ key }) => key === live.id)!;
+    const parts = display.data.parts!;
+    return (
+      resolveMessageCitations(
+        parts,
+        [],
+        'display',
+        undefined,
+        display.status === 'pending',
+      ).textByPartIndex.get(0)?.markdown ?? (parts[0].type === 'text' ? parts[0].text : undefined)
+    );
+  };
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+  expect(displayedText()).toBe('An unfinished reference ');
+
+  mockState = { ...mockState, status: 'error', error: new Error('Observation failed') };
+  act(() => renderer.update(<Probe sessionId="session" />));
+
+  expect(displayedText()).toBe(text);
+  expect(mockState.liveMessages[0]).toBe(live);
+  expect(live.status).toBe('streaming');
+  expect(live.parts[0].text).toBe(text);
 });
 
 it('reconciles when a live answer finalizes or history arrives, independent of streaming text', () => {

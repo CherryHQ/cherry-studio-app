@@ -442,6 +442,43 @@ describe('ChatInputEffortOverlay motion', () => {
     expect(mockKeyboardListeners.size).toBe(0);
   });
 
+  test('disabling effort dismisses an open slider and ignores a stale selection or gauge tap', () => {
+    act(() => {
+      renderer = createMeasuredOverlay(overlay('high'));
+    });
+    open();
+    const { onAccessibilityAction } = node('chat-input-effort-slider-control').props;
+    const { onPress } = renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props;
+    act(() =>
+      renderer.update(
+        <ChatInputEffortOverlay
+          enabled={false}
+          onChange={onChange}
+          reasoningEffort="high"
+          reasoningEfforts={['low', 'high']}
+          selectionScope="model"
+        >
+          <ChatInputEffortTrigger />
+        </ChatInputEffortOverlay>,
+      ),
+    );
+
+    expect(node('chat-input-effort-gauge').props.accessibilityState.disabled).toBe(true);
+    expect(node('chat-input-effort-morph').props.accessibilityElementsHidden).toBe(false);
+    act(() => {
+      onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } });
+      onPress();
+    });
+    expect(onChange).not.toHaveBeenCalled();
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-reopen' })).toHaveLength(0);
+
+    act(() => renderer.update(overlay('high')));
+    expect(renderer.root.findAllByProps({ testID: 'chat-input-effort-slider' })).toHaveLength(0);
+    pressGauge();
+    expect(node('chat-input-effort-slider')).toBeDefined();
+  });
+
   test('measures both anchors before either result arrives and keeps the composer stable', () => {
     mockReducedMotion = true;
     const measureInRoot = jest.fn<ReturnType<Measure>, Parameters<Measure>>();
@@ -730,10 +767,15 @@ describe('ChatInputEffortOverlay motion', () => {
       const trigger = node('chat-input-effort-reopen');
       expect(trigger.props.accessibilityRole).toBe('button');
       expect(style(trigger)).toMatchObject({ height: 32, left: 728, top: 1096, width: 32 });
-      expect(
-        node(keyboard ? 'chat-input-effort-keyboard-backdrop' : 'chat-input-effort-backdrop').props
-          .pointerEvents,
-      ).toBe('none');
+      const backdrop = node(
+        keyboard ? 'chat-input-effort-keyboard-backdrop' : 'chat-input-effort-backdrop',
+      );
+      expect(backdrop.props.pointerEvents).toBe('auto');
+      expect(style(backdrop).zIndex).toEqual(expect.any(Number));
+      expect(style(trigger).zIndex).toBeGreaterThan(style(backdrop).zIndex ?? 0);
+      close();
+      expect(mockAnimation).toBe(exit);
+      expect(visualState()).toEqual(frame);
       expect(node('chat-input-effort-slider').props.pointerEvents).toBe('none');
 
       reopen();

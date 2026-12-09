@@ -95,6 +95,7 @@ function getCloseOpacity(progress: number, frame: CloseFrame | null) {
 
 type ChatInputEffortOverlayProps = {
   children: ReactNode;
+  enabled?: boolean;
   onChange: (value: ChatInputReasoningEffort) => void;
   reasoningEffort: ChatInputReasoningEffort;
   reasoningEfforts: readonly ChatInputReasoningEffort[];
@@ -128,6 +129,7 @@ export function ChatInputEffortTrigger() {
 /** Floats a gauge-anchored effort slider over the still-mounted composer. */
 export function ChatInputEffortOverlay({
   children,
+  enabled = true,
   onChange,
   reasoningEffort,
   reasoningEfforts,
@@ -157,16 +159,22 @@ export function ChatInputEffortOverlay({
   const reasoningLabel = t('chat.reasoning.title');
   const accessibilityLabel = `${reasoningLabel}: ${options[valueIndex]?.label ?? ''}`;
   const hasOptions = options.length > 0;
-  if (!hasOptions) {
+  const canOpen = enabled && hasOptions;
+  if (!canOpen) {
     if (isOpen) setIsOpen(false);
     if (previewEffort) setPreviewEffort(undefined);
   }
   const trigger = useMemo(
     () =>
       hasOptions
-        ? { accessibilityLabel, onPress: () => hostRef.current?.open(), ref: gaugeRef }
+        ? {
+            accessibilityLabel,
+            disabled: !enabled,
+            onPress: () => hostRef.current?.open(),
+            ref: gaugeRef,
+          }
         : null,
-    [accessibilityLabel, hasOptions],
+    [accessibilityLabel, enabled, hasOptions],
   );
 
   return (
@@ -182,7 +190,7 @@ export function ChatInputEffortOverlay({
         <ChatInputEffortTriggerContext value={trigger}>{children}</ChatInputEffortTriggerContext>
       </View>
 
-      {hasOptions ? (
+      {canOpen ? (
         <EffortOverlayHost
           accessibilityLabel={accessibilityLabel}
           gaugeRef={gaugeRef}
@@ -400,7 +408,7 @@ function EffortOverlayHost({
     (source: ActiveEffortLayout | null, value: string, commit: boolean) => {
       if (
         !source ||
-        !rootRef.current ||
+        !mountedRef.current ||
         source !== layout ||
         closingRef.current ||
         shouldCloseOnEnvironmentChange
@@ -479,7 +487,7 @@ function EffortOverlayHost({
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants"
         onPress={close}
-        pointerEvents={isClosing ? 'none' : 'auto'}
+        pointerEvents="auto"
         style={{
           height: viewportHeight,
           left: 0,
