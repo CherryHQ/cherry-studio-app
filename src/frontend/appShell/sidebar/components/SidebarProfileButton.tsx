@@ -12,7 +12,7 @@ type SidebarProfileButtonProps = {
 
 /** Sidebar-scoped wrapper around the shared pure-avatar Liquid Glass account menu. */
 export function SidebarProfileButton({ disabled }: SidebarProfileButtonProps) {
-  const { cloud } = useCloud();
+  const { cloud } = useCloud({ enabled: false });
   const presence = useSidebarPresence();
   const { openSettingsSubpage, prepareAccountNavigation } =
     useSidebarActions('SidebarProfileButton');

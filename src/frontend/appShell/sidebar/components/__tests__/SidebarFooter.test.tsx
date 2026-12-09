@@ -1,12 +1,22 @@
 import { Surface } from '@cherrystudio/ui/components';
-import { createContext, type ReactNode } from 'react';
+import { type ComponentProps, createContext, type ReactNode } from 'react';
 import { Pressable } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import {
+  ConversationSourceBoundary,
+  useConversationAgents,
+} from '@/frontend/appShell/conversation';
+import { useAgentSession } from '@/frontend/hooks/agent';
+import { appSidebar } from '@/frontend/utils/constants';
+
+import type { SidebarPresence } from '../../hooks/useSidebarPresence';
 import { SidebarFooter } from '../SidebarFooter';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
 const mockDestinationContext = createContext<string | undefined>(undefined);
+const mockPresenceContext = createContext<SidebarPresence>('open');
+const mockSourceLoadingContext = createContext(false);
 const mockOpenSettings = jest.fn();
 const mockStartNewConversation = jest.fn();
 const mockPrepareAccountNavigation = jest.fn();
@@ -50,18 +60,26 @@ jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({}),
 }));
 jest.mock('@/frontend/appShell/conversation', () => ({
-  ConversationSourceBoundary: ({ children }: { children: ReactNode }) => children,
-  useConversationAgents: () => ({ items: mockAgents }),
+  ConversationSourceBoundary: jest.fn(function MockConversationSourceBoundary({
+    children,
+    fallback,
+  }: ComponentProps<typeof ConversationSourceBoundary>) {
+    const { use } = jest.requireActual<typeof import('react')>('react');
+    return use(mockSourceLoadingContext) ? fallback('loading') : children;
+  }),
+  useConversationAgents: jest.fn(() => ({ items: mockAgents })),
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useChatSource: () => mockChatSource,
-  useConversationTarget: () => ({ agentId: undefined, sessionId: undefined }),
+  useConversationTarget: () => ({ agentId: undefined, sessionId: 'session-1' }),
 }));
 jest.mock('@/frontend/appShell/navigationShell/state', () => ({
   useOptionalNavigationShellLayout: () => mockShellLayout,
 }));
 jest.mock('@/frontend/data', () => ({ usePersistCache: () => [mockLastAgentId] }));
-jest.mock('@/frontend/hooks/agent', () => ({ useAgentSession: () => ({ data: undefined }) }));
+jest.mock('@/frontend/hooks/agent', () => ({
+  useAgentSession: jest.fn(() => ({ data: undefined })),
+}));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('../../context', () => ({
   useSidebarActions: () => ({
@@ -77,6 +95,10 @@ jest.mock('../../hooks/useSidebarDestination', () => ({
   useSidebarDestination: () =>
     jest.requireActual<typeof import('react')>('react').use(mockDestinationContext),
 }));
+jest.mock('../../hooks/useSidebarPresence', () => ({
+  useSidebarPresence: () =>
+    jest.requireActual<typeof import('react')>('react').use(mockPresenceContext),
+}));
 jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelection: () => mockSelection,
   useSidebarSelectionSnapshot: (select: (state: typeof mockSelectionSnapshot) => unknown) =>
@@ -87,8 +109,18 @@ jest.mock('../SidebarProfileButton', () => ({ SidebarProfileButton: () => null }
 describe('SidebarFooter', () => {
   let renderer: ReactTestRenderer;
   const footer = <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />;
-  const atDestination = (destination?: string) => (
-    <mockDestinationContext.Provider value={destination}>{footer}</mockDestinationContext.Provider>
+  const atDestination = (
+    destination?: string,
+    presence: SidebarPresence = 'open',
+    sourceLoading = false,
+  ) => (
+    <mockDestinationContext.Provider value={destination}>
+      <mockPresenceContext.Provider value={presence}>
+        <mockSourceLoadingContext.Provider value={sourceLoading}>
+          {footer}
+        </mockSourceLoadingContext.Provider>
+      </mockPresenceContext.Provider>
+    </mockDestinationContext.Provider>
   );
 
   beforeEach(() => {
@@ -153,6 +185,53 @@ describe('SidebarFooter', () => {
       source: { kind: 'local' },
     });
   });
+
+  it.each(['open', 'persistent'] as const)(
+    'loads the new-chat source when %s and retains it across close and reopen',
+    (presence) => {
+      mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+      act(() => {
+        renderer = create(atDestination(undefined, 'closed'));
+      });
+
+      expect(renderer.root.findAllByType(ConversationSourceBoundary)).toHaveLength(0);
+      expect(ConversationSourceBoundary).not.toHaveBeenCalled();
+      expect(useAgentSession).not.toHaveBeenCalled();
+      expect(useConversationAgents).not.toHaveBeenCalled();
+      const newChat = () => renderer.root.findByProps({ testID: 'sidebar-new-chat' });
+      expect(newChat().props.disabled).toBe(true);
+      expect(newChat().parent?.props).toMatchObject({ interactive: true, shape: 'circle' });
+      expect(newChat().props.style({ pressed: false })).toMatchObject({
+        height: appSidebar.dockHeight,
+        opacity: 0.4,
+        width: appSidebar.dockHeight,
+      });
+
+      act(() => renderer.update(atDestination(undefined, presence, true)));
+      const boundary = renderer.root.findByType(ConversationSourceBoundary);
+      expect(boundary.props.source).toEqual({ kind: 'local' });
+      expect(newChat().props.disabled).toBe(true);
+      expect(useConversationAgents).not.toHaveBeenCalled();
+      expect(useAgentSession).not.toHaveBeenCalled();
+
+      act(() => renderer.update(atDestination(undefined, presence)));
+      expect(useConversationAgents).toHaveBeenLastCalledWith(true);
+      expect(useAgentSession).toHaveBeenLastCalledWith('session-1');
+      expect(newChat().props.disabled).toBe(false);
+
+      act(() => renderer.update(atDestination(undefined, 'closed')));
+      expect(renderer.root.findByType(ConversationSourceBoundary)).toBe(boundary);
+      expect(useConversationAgents).toHaveBeenLastCalledWith(false);
+      expect(useAgentSession).toHaveBeenLastCalledWith(undefined);
+      expect(newChat().props.disabled).toBe(true);
+
+      act(() => renderer.update(atDestination(undefined, presence)));
+      expect(renderer.root.findByType(ConversationSourceBoundary)).toBe(boundary);
+      expect(useConversationAgents).toHaveBeenLastCalledWith(true);
+      expect(useAgentSession).toHaveBeenLastCalledWith('session-1');
+      expect(newChat().props.disabled).toBe(false);
+    },
+  );
 
   it('ignores deleted lastAgentId and falls back to an existing agent or /agents when empty', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };

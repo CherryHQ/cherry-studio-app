@@ -1,5 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { useCloud } from '@/frontend/hooks/useCloud';
+
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
 const mockCloudRefresh = jest.fn().mockResolvedValue(undefined);
@@ -19,7 +21,7 @@ jest.mock('@/frontend/appShell/cloud', () => {
 });
 
 jest.mock('@/frontend/hooks/useCloud', () => ({
-  useCloud: () => ({ cloud: { refresh: mockCloudRefresh } }),
+  useCloud: jest.fn(() => ({ cloud: { refresh: mockCloudRefresh } })),
 }));
 
 jest.mock('../../hooks/useSidebarPresence', () => ({
@@ -45,6 +47,7 @@ test('forwards sidebar presence and refreshes Cloud only when persistent', () =>
   act(() => {
     renderer = create(<SidebarProfileButton disabled={false} />);
   });
+  expect(useCloud).toHaveBeenCalledWith({ enabled: false });
   expect(lastAccountAvatarMenuProps).toMatchObject({
     active: false,
     disabled: false,

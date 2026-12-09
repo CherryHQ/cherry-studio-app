@@ -3,7 +3,7 @@ import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Spinner, Surface } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { useCallback } from 'react';
+import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
@@ -25,6 +25,7 @@ import NewConversationIcon from '../../icons/NewConversationIcon';
 import { useSidebarActions } from '../context';
 import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
+import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { SidebarProfileButton } from './SidebarProfileButton';
 
@@ -217,17 +218,23 @@ function SidebarFooterSettingsButton({
 }
 
 function SidebarFooterNewChatButton({ disabled }: { disabled: boolean }) {
+  const enabled = useSidebarPresence() !== 'closed';
   const { source, remoteTarget } = useChatSource();
+  const [hasActivated, setHasActivated] = useState(enabled);
+  if (enabled && !hasActivated) setHasActivated(true);
+  if (!enabled && !hasActivated) return <NewChatButton disabled />;
+
   const boundarySource =
     source === 'remote' && remoteTarget.connectionId
       ? { kind: 'desktop' as const, connectionId: remoteTarget.connectionId }
       : { kind: 'local' as const };
 
   return (
-    <ConversationSourceBoundary fallback={() => null} source={boundarySource}>
+    <ConversationSourceBoundary fallback={renderNewChatFallback} source={boundarySource}>
       <NewChatActionButton
         connectionId={source === 'remote' ? remoteTarget.connectionId : undefined}
         disabled={disabled}
+        enabled={enabled}
         remoteAgentId={source === 'remote' ? remoteTarget.agentId : undefined}
         sourceKind={source}
       />
@@ -235,24 +242,29 @@ function SidebarFooterNewChatButton({ disabled }: { disabled: boolean }) {
   );
 }
 
+function renderNewChatFallback() {
+  return <NewChatButton disabled />;
+}
+
 function NewChatActionButton({
   connectionId,
   disabled,
+  enabled,
   remoteAgentId,
   sourceKind,
 }: {
   connectionId?: string;
   disabled: boolean;
+  enabled: boolean;
   remoteAgentId?: string;
   sourceKind: 'local' | 'remote';
 }) {
-  const { t } = useTranslation();
   const router = useRouter();
   const { prepareAccountNavigation, startNewConversation } = useSidebarActions('SidebarFooter');
   const { agentId: localDraftAgentId, sessionId } = useConversationTarget({ kind: 'local' });
-  const currentSession = useAgentSession(sourceKind === 'local' ? sessionId : undefined);
+  const currentSession = useAgentSession(enabled && sourceKind === 'local' ? sessionId : undefined);
   const [lastAgentId] = usePersistCache('chat.last_agent_id');
-  const agents = useConversationAgents();
+  const agents = useConversationAgents(enabled);
 
   const localCandidates = [currentSession.data?.agentId, localDraftAgentId, lastAgentId].filter(
     (id): id is string => Boolean(id),
@@ -293,21 +305,28 @@ function NewChatActionButton({
 
   const isDisabled =
     disabled ||
+    !enabled ||
     (sourceKind === 'remote' ? !resolvedAgentId : !resolvedAgentId && Boolean(agents.isPending));
+
+  return <NewChatButton disabled={isDisabled} onPress={handlePress} />;
+}
+
+function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () => void }) {
+  const { t } = useTranslation();
 
   return (
     <Surface interactive shape="circle">
       <Pressable
         accessibilityLabel={t('navigation.newChat')}
         accessibilityRole="button"
-        accessibilityState={{ disabled: isDisabled }}
-        disabled={isDisabled}
-        onPress={handlePress}
+        accessibilityState={{ disabled }}
+        disabled={disabled}
+        onPress={onPress}
         style={({ pressed }) => ({
           alignItems: 'center',
           height: appSidebar.dockHeight,
           justifyContent: 'center',
-          opacity: isDisabled ? 0.4 : pressed ? 0.6 : 1,
+          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
           width: appSidebar.dockHeight,
         })}
         testID="sidebar-new-chat"

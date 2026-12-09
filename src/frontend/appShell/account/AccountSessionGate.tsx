@@ -6,9 +6,16 @@ import {
   useRouter,
   useSegments,
 } from 'expo-router';
-import { type PropsWithChildren, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type PropsWithChildren,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { View } from 'react-native';
 
+import { setCurrentAccountRoute } from './accountNavigation';
 import {
   accountSessionReturnTo,
   accountSignInHref,
@@ -35,6 +42,10 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
   const covered =
     (state.isRestoringSession && !isAccountCallbackRoute(pathname)) ||
     (needsSignIn && !isAccountRoute(pathname));
+
+  useLayoutEffect(() => {
+    setCurrentAccountRoute({ pathname, returnTo });
+  }, [pathname, returnTo]);
 
   useEffect(() => {
     if (

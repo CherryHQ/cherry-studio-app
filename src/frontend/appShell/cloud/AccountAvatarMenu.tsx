@@ -6,22 +6,27 @@ import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { Image, PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
-import { usePathname, useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useRouter } from 'expo-router';
+import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { AccessibilityInfo, AppState, Platform, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { useAccountActions } from '@/frontend/appShell/account';
+import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
 import { CloudAvatarRing } from './CloudAvatarRing';
 import { formatQuotaPercent, formatQuotaWindow } from './cloudQuotaFormatting';
-import { selectCloudSubscriptionSummary } from './cloudSubscriptionSummary';
+import {
+  type CloudQuotaWindowEntry,
+  selectCloudSubscriptionSummary,
+} from './cloudSubscriptionSummary';
 import { openSubscriptionSheet, type SubscriptionSheetSource } from './subscriptionSheetStore';
 
 export type AccountAvatarMenuProps = {
@@ -53,7 +58,6 @@ export function AccountAvatarMenu({
 }: AccountAvatarMenuProps) {
   const { t, i18n } = useTranslation();
   const router = useRouter();
-  const pathname = usePathname();
   const [userName] = usePreference('app.user.name');
   const {
     canSwitchOrganization,
@@ -65,49 +69,37 @@ export function AccountAvatarMenu({
     switchOrganization,
   } = useAccountActions({ onBeforeNavigate, returnTo });
   const { state: cloudState } = useCloud();
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
+  const [expiryCheck, setExpiryCheck] = useState<{ snapshot: CloudState; at: number }>();
+  const checkedAt = expiryCheck?.snapshot === cloudState ? expiryCheck.at : undefined;
 
-  useEffect(() => {
-    const foreground = AppState.addEventListener('change', (status) => {
-      setIsForeground(status === 'active');
-    });
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
-    return () => {
-      foreground.remove();
-      motion.remove();
-    };
-  }, []);
-
+  let nextExpiryAt: number | undefined;
+  if (!account.isEnterprise) {
+    for (const { expires_at } of getActiveCloudEntitlements(cloudState, checkedAt)) {
+      const expiresAt = Date.parse(expires_at ?? '');
+      if (Number.isFinite(expiresAt)) {
+        nextExpiryAt = Math.min(nextExpiryAt ?? expiresAt, expiresAt);
+      }
+    }
+  }
   const summary = selectCloudSubscriptionSummary(cloudState, {
+    includeModels: false,
     isEnterprise: account.isEnterprise,
+    now: checkedAt,
   });
+  // A confirmed subscription can expire while the Cloud snapshot stays the same.
+  useEffect(() => {
+    if (nextExpiryAt === undefined) return;
+    return scheduleSubscriptionExpiry(nextExpiryAt, (at) =>
+      setExpiryCheck({ snapshot: cloudState, at }),
+    );
+  }, [nextExpiryAt, cloudState]);
+
   const canShowUpgrade = canShowCloudUpgradeEntries({
     platform: Platform.OS,
     distributionChannel: cloudState.distributionChannel,
     billingState: cloudState.billing,
   });
   const quotas = summary.activeQuotaWindows;
-  const ringActive = active && isForeground && !disabled && !reducedMotion;
-
-  // Frame 0 renders the rainbow subscription rim; subsequent frames step through quota windows.
-  const [activeIndex, setActiveIndex] = useState(0);
-  const frameCount = quotas.length + 1;
-  const rotating = Boolean(summary.isSubscribed && ringActive && quotas.length);
-  if (!rotating && activeIndex !== 0) setActiveIndex(0);
-  const index = activeIndex % frameCount;
-
-  useEffect(() => {
-    if (!rotating) return;
-    const timer = setTimeout(
-      () => setActiveIndex((current) => (current + 1) % frameCount),
-      index === 0 ? 4000 : 3000,
-    );
-    return () => clearTimeout(timer);
-  }, [frameCount, index, rotating]);
-
-  const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
   const displayName = userName.trim() || t('settings.profile.title');
   const avatarImage = <ProfileAvatarImage accessibilityLabel={displayName} size={36} />;
 
@@ -162,7 +154,7 @@ export function AccountAvatarMenu({
   const navigateToSettingsSubpage = (target: '/settings/profile' | '/settings/usage') => {
     if (onOpenSettingsSubpage) {
       onOpenSettingsSubpage(target);
-    } else if (pathname !== target) {
+    } else if (getCurrentAccountRoute().pathname !== target) {
       onBeforeNavigate?.();
       router.push(target);
     }
@@ -256,31 +248,6 @@ export function AccountAvatarMenu({
     </View>
   );
 
-  const enterpriseCornerBadge = account.isEnterprise ? (
-    <View
-      aria-hidden
-      className="absolute right-0 bottom-0 size-4 overflow-hidden rounded-full border border-background bg-background"
-      pointerEvents="none"
-    >
-      <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
-    </View>
-  ) : null;
-
-  const triggerAvatar = summary.isSubscribed ? (
-    <View className="relative size-11 items-center justify-center">
-      <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
-        {avatarImage}
-      </CloudAvatarRing>
-    </View>
-  ) : (
-    <Surface interactive shape="circle">
-      <View className="relative size-11 items-center justify-center">
-        {avatarImage}
-        {enterpriseCornerBadge}
-      </View>
-    </Surface>
-  );
-
   const accessibilityValue = [
     displayName,
     summary.activePlan?.display_name,
@@ -310,7 +277,107 @@ export function AccountAvatarMenu({
       preferredWidth={244}
       testID={testID}
     >
-      {triggerAvatar}
+      <AccountTriggerAvatar
+        active={active && !disabled}
+        isEnterprise={account.isEnterprise}
+        isSubscribed={summary.isSubscribed}
+        quotas={quotas}
+      >
+        {avatarImage}
+      </AccountTriggerAvatar>
     </PopoverMenu>
+  );
+}
+
+function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) => void) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const checkExpiry = () => {
+    clearTimeout(timer);
+    const now = Date.now();
+    if (now >= expiresAt) {
+      onExpiry(now);
+    } else {
+      // Native timers take a signed 32-bit delay, which can be shorter than a paid period.
+      timer = setTimeout(checkExpiry, Math.min(expiresAt - now, 2_147_483_647));
+    }
+  };
+  checkExpiry();
+  const subscription = AppState.addEventListener('change', (status) => {
+    if (status === 'active') checkExpiry();
+  });
+  return () => {
+    subscription.remove();
+    clearTimeout(timer);
+  };
+}
+
+function AccountTriggerAvatar({
+  active,
+  children,
+  isEnterprise,
+  isSubscribed,
+  quotas,
+}: PropsWithChildren<{
+  active: boolean;
+  isEnterprise: boolean;
+  isSubscribed: boolean;
+  quotas: readonly CloudQuotaWindowEntry[];
+}>) {
+  const initialReducedMotion = useReducedMotion();
+  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
+  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
+
+  useEffect(() => {
+    const foreground = AppState.addEventListener('change', (status) => {
+      setIsForeground(status === 'active');
+    });
+    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
+    return () => {
+      foreground.remove();
+      motion.remove();
+    };
+  }, []);
+
+  const ringActive = active && isForeground && !reducedMotion;
+  // Frame 0 renders the rainbow subscription rim; subsequent frames step through quota windows.
+  const [activeIndex, setActiveIndex] = useState(0);
+  const frameCount = quotas.length + 1;
+  const rotating = Boolean(isSubscribed && ringActive && quotas.length);
+  if (!rotating && activeIndex !== 0) setActiveIndex(0);
+  const index = activeIndex % frameCount;
+
+  useEffect(() => {
+    if (!rotating) return;
+    const timer = setTimeout(
+      () => setActiveIndex((current) => (current + 1) % frameCount),
+      index === 0 ? 4000 : 3000,
+    );
+    return () => clearTimeout(timer);
+  }, [frameCount, index, rotating]);
+
+  const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
+  const enterpriseCornerBadge = isEnterprise ? (
+    <View
+      aria-hidden
+      className="absolute right-0 bottom-0 size-4 overflow-hidden rounded-full border border-background bg-background"
+      pointerEvents="none"
+    >
+      <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
+    </View>
+  ) : null;
+
+  return isSubscribed ? (
+    <View className="relative size-11 items-center justify-center">
+      <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
+        {children}
+      </CloudAvatarRing>
+    </View>
+  ) : (
+    <Surface interactive shape="circle">
+      <View className="relative size-11 items-center justify-center">
+        {children}
+        {enterpriseCornerBadge}
+      </View>
+    </Surface>
   );
 }

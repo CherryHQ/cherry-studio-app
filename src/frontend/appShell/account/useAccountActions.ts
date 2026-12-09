@@ -1,10 +1,10 @@
 import { useAlert, useToast } from '@cherrystudio/ui/components';
-import { useGlobalSearchParams, usePathname, useRouter, useSegments } from 'expo-router';
+import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { rememberAccountReturnTo } from './accountNavigation';
-import { accountSessionReturnTo, accountSignInHref } from './accountRoute';
+import { getCurrentAccountRoute, rememberAccountReturnTo } from './accountNavigation';
+import { accountSignInHref } from './accountRoute';
 import { organizationLabel } from './organizationLabel';
 import { useAccount } from './useAccount';
 import { useAccountErrorReporter } from './useAccountErrorReporter';
@@ -19,9 +19,6 @@ export function useAccountActions({
 } = {}) {
   const { t } = useTranslation();
   const router = useRouter();
-  const pathname = usePathname();
-  const params = useGlobalSearchParams();
-  const segments = useSegments();
   const { alert } = useAlert();
   const { toast } = useToast();
   const { account, state } = useAccount();
@@ -30,25 +27,26 @@ export function useAccountActions({
   const organization = organizationLabel(state);
   const isSignedIn = state.isSignedIn || state.isEnterprise;
   const canSwitchOrganization = isSignedIn && !state.privateAddress;
-  const resolvedReturnTo = returnTo ?? accountSessionReturnTo(pathname, params, segments);
 
   const openSignIn = useCallback(
     (overrideReturnTo?: string) => {
       if (account.getState().isBusy) return;
+      const destination = overrideReturnTo ?? returnTo ?? getCurrentAccountRoute().returnTo;
       onBeforeNavigate?.();
-      router.push(accountSignInHref(overrideReturnTo ?? resolvedReturnTo));
+      router.push(accountSignInHref(destination));
     },
-    [account, onBeforeNavigate, resolvedReturnTo, router],
+    [account, onBeforeNavigate, returnTo, router],
   );
 
   const switchOrganization = useCallback(
     (overrideReturnTo?: string) => {
       if (account.getState().isBusy) return;
+      const destination = overrideReturnTo ?? returnTo ?? getCurrentAccountRoute().returnTo;
       onBeforeNavigate?.();
-      rememberAccountReturnTo(overrideReturnTo ?? resolvedReturnTo);
+      rememberAccountReturnTo(destination);
       void account.switchSpace().catch(reportAccountError);
     },
-    [account, onBeforeNavigate, reportAccountError, resolvedReturnTo],
+    [account, onBeforeNavigate, reportAccountError, returnTo],
   );
 
   const signOut = useCallback(() => {
