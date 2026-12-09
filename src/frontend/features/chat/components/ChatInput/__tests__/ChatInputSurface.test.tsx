@@ -53,15 +53,23 @@ jest.mock('../components/ContextUsageRing', () => {
     },
   };
 });
-jest.mock('../../../voice/DictationCancelAction', () => ({ DictationCancelAction: () => null }));
-jest.mock('../../../voice/DictationStatus', () => ({ DictationStatus: () => null }));
-jest.mock('../../../voice/useDictation', () => ({ useDictation: () => ({ state: 'idle' }) }));
+let mockDictationState: 'idle' | 'starting' | 'listening' | 'finishing' = 'idle';
+const mockDictationLevel = { get: () => 0.4, set: jest.fn() };
+jest.mock('../../../voice/DictationVoiceOverlay', () => {
+  const React = jest.requireActual('react');
+  return {
+    DictationVoiceOverlay: (props: object) => React.createElement('VoiceOverlay', props),
+  };
+});
+jest.mock('../../../voice/useDictation', () => ({
+  useDictation: () => ({ state: mockDictationState, level: mockDictationLevel }),
+}));
 jest.mock('../../../voice/useDictationAvailability', () => ({
   useDictationAvailability: () => true,
 }));
 jest.mock('../../../voice/ChatInputPrimaryAction', () => ({
-  ChatInputPrimaryAction: ({ send }: any) =>
-    jest.requireActual('react').createElement('Dictation', null, send),
+  ChatInputPrimaryAction: ({ send, occluded }: any) =>
+    jest.requireActual('react').createElement('Dictation', { occluded }, send),
 }));
 
 describe('ChatInputSurface', () => {
@@ -86,6 +94,7 @@ describe('ChatInputSurface', () => {
     mockEditing = false;
     mockDraft = '';
     mockAttachments = [];
+    mockDictationState = 'idle';
   });
   afterEach(() => act(() => renderer.unmount()));
   test('keeps one right-side trigger inside secondary actions and preserves its open state while editing changes', () => {
@@ -165,5 +174,38 @@ describe('ChatInputSurface', () => {
     expect(ring().props.open).toBe(true);
     act(() => renderer.update(render('other')));
     expect(ring().props.open).toBe(false);
+  });
+
+  test('mounts DictationVoiceOverlay only while dictation is active and keeps editor mounted across transitions', () => {
+    act(() => {
+      renderer = create(render());
+    });
+    expect(renderer.root.findAllByType('VoiceOverlay' as never)).toHaveLength(0);
+    expect(renderer.root.findByType('Dictation' as never).props.occluded).toBe(false);
+    act(() => ring().props.onPress());
+    expect(ring().props.open).toBe(true);
+
+    mockDictationState = 'starting';
+    act(() => renderer.update(render()));
+    expect(renderer.root.findAllByType('VoiceOverlay' as never)).toHaveLength(1);
+    expect(renderer.root.findByType('Dictation' as never).props.occluded).toBe(true);
+    expect(ring().props.open).toBe(true);
+
+    mockDictationState = 'listening';
+    act(() => renderer.update(render()));
+    const overlays = renderer.root.findAllByType('VoiceOverlay' as never);
+    expect(overlays).toHaveLength(1);
+    expect(overlays[0].props.state).toBe('listening');
+    expect(overlays[0].props.level).toBe(mockDictationLevel);
+    expect(ring().props.open).toBe(true);
+
+    mockDictationState = 'finishing';
+    act(() => renderer.update(render()));
+    expect(ring().props.open).toBe(true);
+
+    mockDictationState = 'idle';
+    act(() => renderer.update(render()));
+    expect(renderer.root.findAllByType('VoiceOverlay' as never)).toHaveLength(0);
+    expect(ring().props.open).toBe(true);
   });
 });

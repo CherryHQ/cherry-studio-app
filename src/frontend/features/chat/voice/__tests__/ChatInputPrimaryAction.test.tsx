@@ -47,7 +47,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 
-function render(streaming = false) {
+function render(streaming = false, occluded = false) {
   let renderer!: ReactTestRenderer;
   function Probe() {
     const level = useSharedValue(0);
@@ -61,6 +61,7 @@ function render(streaming = false) {
           stop: jest.fn(),
           cancel: jest.fn(),
         }}
+        occluded={occluded}
         send={<Text testID="send">send</Text>}
         streaming={streaming}
       />
@@ -129,4 +130,10 @@ test('transcription keeps the slot and shows progress instead of the finish acti
   mockIsSubmitting = true;
   mockDictationState = 'finishing';
   expect(render()).toEqual({ dictation: true, send: false, transcribing: true });
+});
+
+test('suppresses spinner and active glyph animation when occluded behind the voice modal', () => {
+  mockIsSubmitting = true;
+  mockDictationState = 'finishing';
+  expect(render(false, true)).toEqual({ dictation: true, send: false, transcribing: false });
 });

@@ -64,6 +64,19 @@ test('shows recording time as minutes and seconds', () => {
   expect(formatElapsed(600_000)).toBe('10:00');
 });
 
+test('renders elapsed time with muted-foreground (>=4.5:1 WCAG contrast) instead of foreground-tertiary', () => {
+  const status = renderListening();
+  const elapsedText = status.root
+    .findAllByType('Text' as never)
+    .find(
+      (node) =>
+        typeof node.props.className === 'string' && node.props.className.includes('tabular-nums'),
+    );
+  expect(elapsedText).toBeTruthy();
+  expect(elapsedText!.props.className).toContain('text-muted-foreground');
+  expect(elapsedText!.props.className).not.toContain('text-foreground-tertiary');
+});
+
 test.each([false, true])(
   'keeps the recording dot fully visible until the native read reports Reduce Motion is %p',
   async (enabled) => {

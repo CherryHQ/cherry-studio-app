@@ -9,7 +9,6 @@ import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerSurface,
-  useComposerDraftSelector,
   useComposerHasSendableContent,
   useComposerSubmit,
 } from '@/frontend/components/Composer';
@@ -17,8 +16,7 @@ import { usePreference } from '@/frontend/data/hooks';
 import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { ChatInputPrimaryAction } from '../../voice/ChatInputPrimaryAction';
-import { DictationCancelAction } from '../../voice/DictationCancelAction';
-import { DictationStatus } from '../../voice/DictationStatus';
+import { DictationVoiceOverlay } from '../../voice/DictationVoiceOverlay';
 import { useDictation } from '../../voice/useDictation';
 import { useDictationAvailability } from '../../voice/useDictationAvailability';
 import { ContextUsageRing } from './components/ContextUsageRing';
@@ -59,47 +57,42 @@ export function ChatInputSurface({ dictation = false, ...props }: ChatInputSurfa
   return dictation ? <DictationChatInputSurface {...props} /> : <ChatInputLayout {...props} />;
 }
 
-function selectHasDraftText(draft: string) {
-  return draft.length > 0;
-}
-
 /**
- * Dictation spans three slots: cancel replaces the leading action, its status stands in for the
- * placeholder until text arrives, and the primary slot finishes it.
+ * Dictation keeps the composer untouched and hands live recording + wave feedback to the
+ * standalone full-screen `DictationVoiceOverlay`, committing recognized text back into the draft.
  */
 function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation'>) {
   const dictation = useDictation();
   const canDictate = useDictationAvailability();
-  const hasDraft = useComposerDraftSelector(selectHasDraftText);
   const { state } = dictation;
   useLockTabBarMinimize(state !== 'idle');
-  const status = (state === 'listening' || state === 'finishing') && !hasDraft ? state : null;
   const { streaming } = props;
+  const occluded = state !== 'idle';
   const renderPrimary = useCallback(
     (send: ReactNode) => (
       <ChatInputPrimaryAction
         canDictate={canDictate}
         dictation={dictation}
+        occluded={occluded}
         send={send}
         streaming={streaming}
       />
     ),
-    [canDictate, dictation, streaming],
+    [canDictate, dictation, occluded, streaming],
   );
+
   return (
-    <ChatInputLayout
-      {...props}
-      leadingAction={
-        state === 'idle' ? (
-          props.leadingAction
-        ) : (
-          <DictationCancelAction onCancel={dictation.cancel} />
-        )
-      }
-      placeholder={status ? '' : props.placeholder}
-      status={status ? <DictationStatus state={status} /> : undefined}
-      renderPrimary={renderPrimary}
-    />
+    <>
+      {state !== 'idle' ? (
+        <DictationVoiceOverlay
+          level={dictation.level}
+          onCancel={dictation.cancel}
+          onStop={dictation.stop}
+          state={state}
+        />
+      ) : null}
+      <ChatInputLayout {...props} renderPrimary={renderPrimary} />
+    </>
   );
 }
 
@@ -119,11 +112,8 @@ function ChatInputLayout({
   onLinkPress,
   placeholder,
   attachmentMode = 'images',
-  status,
   renderPrimary,
 }: Omit<ChatInputSurfaceProps, 'dictation'> & {
-  /** Replaces the secondary action and, unlike it, also shows in the resting row. */
-  status?: ReactNode;
   renderPrimary?: (send: ReactNode) => ReactNode;
 }) {
   const { t } = useTranslation();
@@ -161,7 +151,7 @@ function ChatInputLayout({
       <Composer.EditorLeading>
         {leadingAction ?? <View className="w-8 shrink-0" />}
       </Composer.EditorLeading>
-      {status ?? <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>}
+      <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
       <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
         {trailingAction ? (
           <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
