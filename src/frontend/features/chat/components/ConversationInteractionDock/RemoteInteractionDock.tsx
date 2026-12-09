@@ -253,7 +253,9 @@ function ApprovalDockView({
 
   return (
     <InteractionCard
+      attentionVariant="approval"
       avoidKeyboard={avoidKeyboard}
+      isSubmitting={Boolean(submitting)}
       footer={
         <ContentStack gap="control">
           {scrollStackActions ? (
@@ -506,7 +508,9 @@ function QuestionDockView({
 
   return (
     <InteractionCard
+      attentionVariant="question"
       avoidKeyboard={avoidKeyboard}
+      isSubmitting={Boolean(submitting)}
       footer={questionFooter}
       footerBordered={Boolean(questionFooter)}
       header={
@@ -670,7 +674,9 @@ function StructuredFormDockView({
 
   return (
     <InteractionCard
+      attentionVariant={isQuestionInteractionForm(form) ? 'question' : 'approval'}
       avoidKeyboard={avoidKeyboard}
+      isSubmitting={Boolean(submitting)}
       footer={formFooter}
       footerBordered={Boolean(formFooter)}
       header={

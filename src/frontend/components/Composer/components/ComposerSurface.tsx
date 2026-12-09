@@ -1,4 +1,5 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
+import { useVisualThemePaused } from '@cherrystudio/ui/visual-theme-contract';
 import {
   type ComponentProps,
   createContext,
@@ -22,6 +23,7 @@ import {
   useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
+  useComposerPresentationSignals,
   useOptionalComposerFocusSource,
 } from '../context/ComposerProvider';
 import { useComposerSendError } from '../hooks/useComposerSendError';
@@ -77,12 +79,14 @@ function ComposerValueBridge({
   occluded = false,
   ...props
 }: Omit<ComponentProps<typeof Composer>, 'value'> & { occluded?: boolean }) {
+  const themePaused = useVisualThemePaused();
+  const isFrozen = occluded || themePaused;
   const { getState } = useComposerActions();
   const selector = useMemo(() => {
-    if (!occluded) return selectDraft;
+    if (!isFrozen) return selectDraft;
     const snapshot = getState().draft;
     return () => snapshot;
-  }, [getState, occluded]);
+  }, [getState, isFrozen]);
   const value = useComposerDraftSelector(selector);
   return <Composer {...props} value={value} />;
 }
@@ -141,6 +145,7 @@ export function ComposerSurface({
     sendFailedLabel: labels?.sendFailed,
   });
   const { failedSend } = useComposerMeta();
+  const { isInputFocused } = useComposerPresentationSignals();
   const attachments = useComposerAttachments();
   const isSubmitting = useComposerIsSubmitting();
   const hasContent = useComposerHasSendableContent();
@@ -260,6 +265,7 @@ export function ComposerSurface({
         <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
       ) : null}
       <ComposerValueBridge
+        activeSignal={isInputFocused}
         canSend={isSendable}
         labels={composerLabels}
         occluded={occluded}

@@ -1,3 +1,4 @@
+import { VisualThemeActivityProvider } from '@cherrystudio/ui/visual-theme-contract';
 import { type ReactNode, useEffect } from 'react';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -710,6 +711,43 @@ describe('ComposerSurface', () => {
       renderer?.update(<Harness occluded={false} />);
     });
     expect(mockComposerProps?.value).toBe('final live caption');
+  });
+
+  it('freezes Composer.value while visual theme activity is paused and flushes when resumed', () => {
+    const onSend = jest.fn(async () => {});
+    const onStop = jest.fn();
+    function Harness({ paused }: { paused: boolean }) {
+      return (
+        <VisualThemeActivityProvider paused={paused}>
+          <ComposerTestProvider initialDraft="before pause">
+            <ComposerSurface onSend={onSend} onStop={onStop} streaming={false} />
+            <StateProbe />
+          </ComposerTestProvider>
+        </VisualThemeActivityProvider>
+      );
+    }
+
+    act(() => {
+      renderer = create(<Harness paused={false} />);
+    });
+    expect(mockComposerProps?.value).toBe('before pause');
+
+    act(() => {
+      renderer?.update(<Harness paused />);
+    });
+    const frozenSnapshot = mockComposerProps;
+
+    act(() => {
+      mockComposerActions?.setDraft('hidden 1');
+      mockComposerActions?.setDraft('hidden 2');
+    });
+    expect(mockComposerProps).toBe(frozenSnapshot);
+    expect(mockComposerProps?.value).toBe('before pause');
+
+    act(() => {
+      renderer?.update(<Harness paused={false} />);
+    });
+    expect(mockComposerProps?.value).toBe('hidden 2');
   });
 
   function render(

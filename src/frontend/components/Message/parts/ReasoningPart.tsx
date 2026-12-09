@@ -7,7 +7,11 @@ import {
   Typography,
   Glyph,
 } from '@cherrystudio/ui/components';
-import { useMessageListDisclosureToggle, ContentStack } from '@cherrystudio/ui/layout';
+import {
+  useMessageListDisclosureToggle,
+  useMessageListLiveTailVisible,
+  ContentStack,
+} from '@cherrystudio/ui/layout';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import {
   createContext,
@@ -109,6 +113,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
   const handleDisclosureToggle = useMessageListDisclosureToggle();
   const [isDetailOpen, setIsDetailOpen] = useState(false);
   const isThinking = isStreaming && part.state === 'streaming';
+  const isLiveTailVisible = useMessageListLiveTailVisible(isThinking);
   const statusText = t(
     isThinking ? 'chat.reasoningStatus.thinking' : 'chat.reasoningStatus.thought',
   );
@@ -127,6 +132,7 @@ export function ReasoningPart({ isStreaming, part, source, partId }: ReasoningPa
     <>
       <MessagePart.ToolGroup
         onDisclosureToggle={handleDisclosureToggle}
+        paused={!isLiveTailVisible}
         state={isThinking ? 'running' : 'complete'}
         testID="reasoning"
         title={statusText}

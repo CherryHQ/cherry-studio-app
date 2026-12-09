@@ -1,5 +1,5 @@
 import { MessagePart, Typography } from '@cherrystudio/ui/components';
-import { ContentStack } from '@cherrystudio/ui/layout';
+import { ContentStack, useMessageListLiveTailVisible } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
@@ -66,6 +66,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
   const hasContent = boundaries.length > 0 || body.length > 0 || process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
+  const isLiveTailVisible = useMessageListLiveTailVisible(isWaitingForResponse);
   const isStoppedWithoutAnswer =
     message.role === 'assistant' &&
     message.status === 'paused' &&
@@ -166,9 +167,12 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
       ) : null}
       {isWaitingForResponse ? (
         message.inputFileEntryIds ? (
-          <PendingInputReply fileEntryIds={message.inputFileEntryIds} />
+          <PendingInputReply fileEntryIds={message.inputFileEntryIds} paused={!isLiveTailVisible} />
         ) : (
-          <MessagePart.Pending accessibilityLabel={t('chat.message.waitingForResponse')} />
+          <MessagePart.Pending
+            accessibilityLabel={t('chat.message.waitingForResponse')}
+            paused={!isLiveTailVisible}
+          />
         )
       ) : null}
       {isStoppedWithoutAnswer ? (
@@ -182,12 +186,19 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
 }
 
 /** Names local attachment work, such as scan recognition, that delays the first token. */
-function PendingInputReply({ fileEntryIds }: { fileEntryIds: readonly string[] }) {
+function PendingInputReply({
+  fileEntryIds,
+  paused,
+}: {
+  fileEntryIds: readonly string[];
+  paused: boolean;
+}) {
   const { t } = useTranslation();
   const recognizing = useFileOcrActive(fileEntryIds);
   return (
     <MessagePart.Pending
       accessibilityLabel={t('chat.message.waitingForResponse')}
+      paused={paused}
       reason={recognizing ? t('chat.message.recognizingText') : undefined}
     />
   );

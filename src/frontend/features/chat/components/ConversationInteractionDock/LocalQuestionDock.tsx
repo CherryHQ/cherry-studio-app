@@ -65,6 +65,7 @@ export function LocalQuestionDock({
 
   return (
     <InteractionCard
+      attentionVariant="question"
       avoidKeyboard={avoidKeyboard}
       footer={
         form.isReview ? (

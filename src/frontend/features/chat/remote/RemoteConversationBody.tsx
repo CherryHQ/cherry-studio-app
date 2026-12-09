@@ -5,6 +5,7 @@ import {
   ContentStack,
   useConversationLayout,
 } from '@cherrystudio/ui/layout';
+import { VisualThemeActivityProvider } from '@cherrystudio/ui/visual-theme-contract';
 import { router, useIsFocused, useIsPreview } from 'expo-router';
 import { type ComponentProps, memo, type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -351,128 +352,130 @@ export function RemoteConversationBody({
   )?.cancel;
 
   return (
-    <ChatScreenFrame header={header} headerPlacement={headerPlacement} surface={surface}>
-      <ChatShareSelectionProvider target={shareTarget} messages={messages}>
-        <ComposerSessionProvider
-          key={`${source.scope}:${identity}`}
-          initialDraft={() => readRemoteDraft(draftKey)}
-          isFocused={isFocused}
-        >
-          <RemoteDraftPersistence
-            draftKey={draftKey}
-            source={source}
-            activeDraftId={activeDraftId}
-            agentId={target.agentId ?? agent?.id}
-          />
-          <ComposerDropArea enabled={hasComposer && supportsAttachments}>
-            <FullScreenLayerHost>
-              {/* Native background taps yield to scrolling and excluded message content. */}
-              <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
-                {opened.error ? (
-                  <Composer.Clearance>
-                    <StateRegion placement="fill">
-                      <ContentState.Error
-                        prominence="prominent"
-                        title={t('remoteAgent.loadFailed')}
-                        primaryAction={{ children: t('common.retry'), onPress: opened.retry }}
-                      />
-                    </StateRegion>
-                  </Composer.Clearance>
-                ) : hasAgentsError ? (
-                  <Composer.Clearance>
-                    <StateRegion placement="fill">
-                      <ContentState.Error
-                        prominence="prominent"
-                        title={t('remoteAgent.loadFailed')}
-                        primaryAction={{
-                          children: t('common.retry'),
-                          onPress: () => void agents.refetch(),
-                        }}
-                      />
-                    </StateRegion>
-                  </Composer.Clearance>
-                ) : hasNoAgents ? (
-                  <Composer.Clearance>
-                    <StateRegion placement="fill">
-                      <ContentState.Empty title={t('remoteAgent.noAgents')} />
-                    </StateRegion>
-                  </Composer.Clearance>
-                ) : existing && opened.isLoading && !opened.session ? (
-                  <Composer.Clearance>
-                    <StateRegion placement="fill">
-                      <ContentState.Loading title={t('chat.history.loading')} />
-                    </StateRegion>
-                  </Composer.Clearance>
-                ) : (
-                  <ChatWorkspace
-                    executionSource="desktop"
-                    contentTopInset={headerPlacement === 'inline' ? 0 : undefined}
-                    surface={surface}
-                    turnNavigator={turns.navigator}
-                    isTranslationEnabled={Boolean(opened.session?.readingAidScope)}
-                    readingAidScope={opened.session?.readingAidScope}
-                    feedbackHintBottomOffset={composerHeight}
-                    renderUsage={renderRemoteUsage}
-                    messages={messages}
-                    snapshot={snapshot}
-                    messageWindow={history}
-                    connectionId={connectionId}
+    <VisualThemeActivityProvider paused={!isFocused}>
+      <ChatScreenFrame header={header} headerPlacement={headerPlacement} surface={surface}>
+        <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+          <ComposerSessionProvider
+            key={`${source.scope}:${identity}`}
+            initialDraft={() => readRemoteDraft(draftKey)}
+            isFocused={isFocused}
+          >
+            <RemoteDraftPersistence
+              draftKey={draftKey}
+              source={source}
+              activeDraftId={activeDraftId}
+              agentId={target.agentId ?? agent?.id}
+            />
+            <ComposerDropArea enabled={hasComposer && supportsAttachments}>
+              <FullScreenLayerHost>
+                {/* Native background taps yield to scrolling and excluded message content. */}
+                <ComposerDismissArea disabled={!hasComposer} testID="chat-background">
+                  {opened.error ? (
+                    <Composer.Clearance>
+                      <StateRegion placement="fill">
+                        <ContentState.Error
+                          prominence="prominent"
+                          title={t('remoteAgent.loadFailed')}
+                          primaryAction={{ children: t('common.retry'), onPress: opened.retry }}
+                        />
+                      </StateRegion>
+                    </Composer.Clearance>
+                  ) : hasAgentsError ? (
+                    <Composer.Clearance>
+                      <StateRegion placement="fill">
+                        <ContentState.Error
+                          prominence="prominent"
+                          title={t('remoteAgent.loadFailed')}
+                          primaryAction={{
+                            children: t('common.retry'),
+                            onPress: () => void agents.refetch(),
+                          }}
+                        />
+                      </StateRegion>
+                    </Composer.Clearance>
+                  ) : hasNoAgents ? (
+                    <Composer.Clearance>
+                      <StateRegion placement="fill">
+                        <ContentState.Empty title={t('remoteAgent.noAgents')} />
+                      </StateRegion>
+                    </Composer.Clearance>
+                  ) : existing && opened.isLoading && !opened.session ? (
+                    <Composer.Clearance>
+                      <StateRegion placement="fill">
+                        <ContentState.Loading title={t('chat.history.loading')} />
+                      </StateRegion>
+                    </Composer.Clearance>
+                  ) : (
+                    <ChatWorkspace
+                      executionSource="desktop"
+                      contentTopInset={headerPlacement === 'inline' ? 0 : undefined}
+                      surface={surface}
+                      turnNavigator={turns.navigator}
+                      isTranslationEnabled={Boolean(opened.session?.readingAidScope)}
+                      readingAidScope={opened.session?.readingAidScope}
+                      feedbackHintBottomOffset={composerHeight}
+                      renderUsage={renderRemoteUsage}
+                      messages={messages}
+                      snapshot={snapshot}
+                      messageWindow={history}
+                      connectionId={connectionId}
+                      sessionId={target.sessionId}
+                      assistantAvatarUri={assistantAvatarUri}
+                      assistantEmoji={agent?.emoji}
+                      assistantName={agent?.name}
+                      isAssistantToolbarEnabled={!isPreview}
+                      contentBottomInset={contentBottomInset}
+                      keyboardOffset={keyboardOffset}
+                      pendingSend={pendingSend}
+                      onPendingSendDisplayed={ignorePending}
+                    />
+                  )}
+                </ComposerDismissArea>
+              </FullScreenLayerHost>
+              {!hasComposer && availability.state !== 'enabled' ? (
+                <StateRegion spacing="none" bottomInset={statusBottomInset}>
+                  {conversationStatus}
+                </StateRegion>
+              ) : null}
+              {hasComposer ? (
+                <ChatShareComposerGuard>
+                  <RemoteConversationComposerDock
+                    composerDockProps={composerDockProps}
+                    isSheet={isSheet}
                     sessionId={target.sessionId}
-                    assistantAvatarUri={assistantAvatarUri}
-                    assistantEmoji={agent?.emoji}
-                    assistantName={agent?.name}
-                    isAssistantToolbarEnabled={!isPreview}
-                    contentBottomInset={contentBottomInset}
-                    keyboardOffset={keyboardOffset}
-                    pendingSend={pendingSend}
-                    onPendingSendDisplayed={ignorePending}
+                    interactionSnapshot={interactionSnapshot}
+                    conversationStatus={conversationStatus}
+                    composerKey={existing ? 'session' : composerGeneration}
+                    hasSession={Boolean(session)}
+                    workspaceId={snapshot.workspaceId}
+                    workspaceKind={snapshot.workspaceKind}
+                    send={existing ? snapshot.actions.send : undefined}
+                    cancel={cancel}
+                    undelivered={existing ? snapshot.undelivered : draft.state?.undelivered}
+                    upload={existing ? snapshot.upload : draft.state?.upload}
+                    preparation={preparation}
+                    draftId={activeDraftId}
+                    draftKey={draftKey}
+                    agent={agent}
+                    selectedModel={modelSelection.model}
+                    setModel={modelSelection.setModel}
+                    draftState={draft.state}
+                    draftError={Boolean(draft.error)}
+                    workspaces={workspaceCatalog}
+                    workspaceProgress={workspaces.data}
+                    selectedWorkspace={selectedWorkspace}
+                    supportsAttachments={supportsAttachments}
+                    onSelectWorkspace={selectWorkspace}
+                    onSessionCreated={onSessionCreated}
                   />
-                )}
-              </ComposerDismissArea>
-            </FullScreenLayerHost>
-            {!hasComposer && availability.state !== 'enabled' ? (
-              <StateRegion spacing="none" bottomInset={statusBottomInset}>
-                {conversationStatus}
-              </StateRegion>
-            ) : null}
-            {hasComposer ? (
-              <ChatShareComposerGuard>
-                <RemoteConversationComposerDock
-                  composerDockProps={composerDockProps}
-                  isSheet={isSheet}
-                  sessionId={target.sessionId}
-                  interactionSnapshot={interactionSnapshot}
-                  conversationStatus={conversationStatus}
-                  composerKey={existing ? 'session' : composerGeneration}
-                  hasSession={Boolean(session)}
-                  workspaceId={snapshot.workspaceId}
-                  workspaceKind={snapshot.workspaceKind}
-                  send={existing ? snapshot.actions.send : undefined}
-                  cancel={cancel}
-                  undelivered={existing ? snapshot.undelivered : draft.state?.undelivered}
-                  upload={existing ? snapshot.upload : draft.state?.upload}
-                  preparation={preparation}
-                  draftId={activeDraftId}
-                  draftKey={draftKey}
-                  agent={agent}
-                  selectedModel={modelSelection.model}
-                  setModel={modelSelection.setModel}
-                  draftState={draft.state}
-                  draftError={Boolean(draft.error)}
-                  workspaces={workspaceCatalog}
-                  workspaceProgress={workspaces.data}
-                  selectedWorkspace={selectedWorkspace}
-                  supportsAttachments={supportsAttachments}
-                  onSelectWorkspace={selectWorkspace}
-                  onSessionCreated={onSessionCreated}
-                />
-              </ChatShareComposerGuard>
-            ) : null}
-            <ChatShareSelectionControls />
-          </ComposerDropArea>
-        </ComposerSessionProvider>
-      </ChatShareSelectionProvider>
-    </ChatScreenFrame>
+                </ChatShareComposerGuard>
+              ) : null}
+              <ChatShareSelectionControls />
+            </ComposerDropArea>
+          </ComposerSessionProvider>
+        </ChatShareSelectionProvider>
+      </ChatScreenFrame>
+    </VisualThemeActivityProvider>
   );
 }
 

@@ -23,6 +23,7 @@ import { AutoCollapseProcessSetting } from './components/AutoCollapseProcessSett
 import { EnterToSendSetting } from './components/EnterToSendSetting';
 import { MultiModelCardsSetting } from './components/MultiModelCardsSetting';
 import { SessionBranchTreeSetting } from './components/SessionBranchTreeSetting';
+import { VisualThemeSetting } from './components/VisualThemeSetting';
 
 const themeModes = [ThemeMode.system, ThemeMode.light, ThemeMode.dark] as const;
 
@@ -69,6 +70,7 @@ export default function AppearanceSettingsScreen() {
               value={settingPreferences.theme.value}
             />
           </Section.Item>
+          <VisualThemeSetting />
         </Section>
 
         <Section>

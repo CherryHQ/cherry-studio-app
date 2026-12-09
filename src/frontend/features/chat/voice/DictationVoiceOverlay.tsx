@@ -1,4 +1,5 @@
 import { Typography, VoiceVisualizer } from '@cherrystudio/ui/components';
+import { useVisualThemeAmbientPause } from '@cherrystudio/ui/visual-theme-contract';
 import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { SharedValue } from 'react-native-reanimated';
@@ -47,6 +48,8 @@ export function DictationVoiceOverlay({
   onStop: () => void;
   state: Exclude<DictationState, 'idle'>;
 }) {
+  useVisualThemeAmbientPause(true);
+
   const { t } = useTranslation();
   const { dismissInput } = useComposerPresentationActions();
   const hasDismissedRef = useRef(false);

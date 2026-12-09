@@ -48,6 +48,7 @@ import {
 } from '@/frontend/appShell/startup';
 import { SystemEntryBridge } from '@/frontend/appShell/systemEntry';
 import { UuRemoteCallbackBridge } from '@/frontend/appShell/uuRemote';
+import { VisualThemeBridge } from '@/frontend/appShell/visualTheme/VisualThemeBridge';
 import { MermaidRendererHost } from '@/frontend/components/MermaidDiagram/host';
 import { QueryProvider } from '@/frontend/data/QueryProvider';
 import { LanguagePreferenceObserver } from '@/frontend/i18n';
@@ -80,35 +81,37 @@ function RootLayout() {
                               <AppStatusBar />
                               <BackgroundKeyboardDismissBridge />
                               <OrganizationLockAppearance>
-                                <AppAlertProvider>
-                                  <BottomSheetProvider>
-                                    <RouteHeaderProvider rootAction="back">
-                                      <AppUpdateProvider>
-                                        <BackgroundActivityBridge />
-                                        <LanguagePreferenceObserver />
-                                        <MarkdownClipboardFeedback />
-                                        <UuRemoteCallbackBridge />
-                                        {/* Before the navigator, so opaque screens cover the renderer page. */}
-                                        <MermaidRendererHost />
-                                        <FeedbackCaptureProvider>
-                                          <FeedbackHintProvider>
-                                            <AccountSessionGate>
-                                              <ConversationProvider>
-                                                <SystemEntryBridge>
-                                                  <StartupChatInputMeasurement>
-                                                    <RootStack />
-                                                  </StartupChatInputMeasurement>
-                                                </SystemEntryBridge>
-                                              </ConversationProvider>
-                                            </AccountSessionGate>
-                                          </FeedbackHintProvider>
-                                        </FeedbackCaptureProvider>
-                                        <PrivacyConsentGate />
-                                        <PostSplashOverlays />
-                                      </AppUpdateProvider>
-                                    </RouteHeaderProvider>
-                                  </BottomSheetProvider>
-                                </AppAlertProvider>
+                                <VisualThemeBridge>
+                                  <AppAlertProvider>
+                                    <BottomSheetProvider>
+                                      <RouteHeaderProvider rootAction="back">
+                                        <AppUpdateProvider>
+                                          <BackgroundActivityBridge />
+                                          <LanguagePreferenceObserver />
+                                          <MarkdownClipboardFeedback />
+                                          <UuRemoteCallbackBridge />
+                                          {/* Before the navigator, so opaque screens cover the renderer page. */}
+                                          <MermaidRendererHost />
+                                          <FeedbackCaptureProvider>
+                                            <FeedbackHintProvider>
+                                              <AccountSessionGate>
+                                                <ConversationProvider>
+                                                  <SystemEntryBridge>
+                                                    <StartupChatInputMeasurement>
+                                                      <RootStack />
+                                                    </StartupChatInputMeasurement>
+                                                  </SystemEntryBridge>
+                                                </ConversationProvider>
+                                              </AccountSessionGate>
+                                            </FeedbackHintProvider>
+                                          </FeedbackCaptureProvider>
+                                          <PrivacyConsentGate />
+                                          <PostSplashOverlays />
+                                        </AppUpdateProvider>
+                                      </RouteHeaderProvider>
+                                    </BottomSheetProvider>
+                                  </AppAlertProvider>
+                                </VisualThemeBridge>
                               </OrganizationLockAppearance>
                             </NavigationThemeProvider>
                           </AppErrorBoundary>

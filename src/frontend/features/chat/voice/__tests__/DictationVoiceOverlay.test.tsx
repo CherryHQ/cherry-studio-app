@@ -4,7 +4,12 @@ import { DictationVoiceOverlay } from '../DictationVoiceOverlay';
 
 let mockDraft = '';
 const mockDismissInput = jest.fn();
+const mockAmbientPause = jest.fn();
 const mockVoiceVisualizerOverlayRender = jest.fn();
+
+jest.mock('@cherrystudio/ui/visual-theme-contract', () => ({
+  useVisualThemeAmbientPause: (active?: boolean) => mockAmbientPause(active),
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
@@ -81,6 +86,7 @@ test('renders standalone VoiceVisualizer.Overlay, suppresses status until listen
     overlay.props.onShow?.();
   });
   expect(mockDismissInput).toHaveBeenCalledTimes(1);
+  expect(mockAmbientPause).toHaveBeenCalledWith(true);
   expect(overlay.props.phase).toBe('starting');
   expect(overlay.props.rawLevel).toBe(level);
   expect(overlay.props.cancelLabel).toBe('voice.dictation.cancel');

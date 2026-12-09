@@ -106,6 +106,7 @@ export function LocalApprovalDock({
   return (
     <InteractionCard
       avoidKeyboard={avoidKeyboard}
+      isSubmitting={response.isSubmitting}
       footer={
         <ContentStack gap="control">
           <InteractionCard.Action

@@ -229,6 +229,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
         <ComposerDock
           {...composerDockProps}
           surface={showExpandedDock ? undefined : composerDockProps.surface}
+          decorationsPaused={showExpandedDock}
           onHeightChange={handleComposerHeightChange}
         >
           <InteractionCard.ComposerStack
