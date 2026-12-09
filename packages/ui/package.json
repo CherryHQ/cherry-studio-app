@@ -44,6 +44,12 @@
       "import": "./src/shell.ts",
       "default": "./src/shell.ts"
     },
+    "./visual-theme-contract": {
+      "types": "./src/visual-theme-contract/index.ts",
+      "react-native": "./src/visual-theme-contract/index.ts",
+      "import": "./src/visual-theme-contract/index.ts",
+      "default": "./src/visual-theme-contract/index.ts"
+    },
     "./background-activity": {
       "types": "./src/background-activity/index.ts",
       "react-native": "./src/background-activity/index.ts",

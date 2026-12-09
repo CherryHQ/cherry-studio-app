@@ -252,10 +252,18 @@ async function checkPrivateAdapters() {
   for (const file of productionFiles) {
     const relativePath = path.relative(repoRoot, file);
     const source = await readFile(file, 'utf8');
+    const isZeroSkiaScope =
+      isInside(file, path.join(uiSourceRoot, 'visual-theme-contract')) ||
+      isInside(file, path.join(uiSourceRoot, 'components/voice-visualizer'));
     for (const { line, specifier } of getModuleReferences(file, source)) {
       if (specifier === 'heroui-native') {
         violations.push(
           `${relativePath}:${line} imports the heroui-native root barrel; import an explicit subpath such as heroui-native/dialog`,
+        );
+      }
+      if (isZeroSkiaScope && isPackageImport(specifier, '@shopify/react-native-skia')) {
+        violations.push(
+          `${relativePath}:${line} imports ${specifier} inside a zero-Skia contract/base UI boundary`,
         );
       }
     }
