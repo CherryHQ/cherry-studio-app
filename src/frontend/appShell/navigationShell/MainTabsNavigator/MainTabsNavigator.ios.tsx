@@ -3,22 +3,23 @@ import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } 
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import {
   type ComponentProps,
+  memo,
   type ReactNode,
   useCallback,
-  useDeferredValue,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from 'react';
-import { useTranslation } from 'react-i18next';
 import {
   AccessibilityInfo,
   I18nManager,
+  type StyleProp,
   StyleSheet,
   useWindowDimensions,
   View,
+  type ViewStyle,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
@@ -29,37 +30,16 @@ import Animated, {
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
-import { SafeAreaListener, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Screen, ScreenContainer, Tabs } from 'react-native-screens';
+import { Screen, ScreenContainer } from 'react-native-screens';
 import { scheduleOnRN } from 'react-native-worklets';
-import { useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
-import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
-import {
-  type TabBarMenuAction,
-  type TabBarMenuActionEvent,
-  TabBarMenuAnchorView,
-  type TabBarMenuItem,
-  TabBarScrollBindingView,
-  TabBarStateObserverView,
-} from '../../../../../modules/tab-bar-menu';
-import { resolveActiveDockTab, resolveDockPopoverActions, resolveDockTabs } from '../dockTabs';
+import { resolveDockTabs } from '../dockTabs';
 import { mainTabsRouterOverride } from '../mainTabsRouter';
+import { getNavStackRoute, NAV_ROUTE_MANIFEST } from '../navRouteManifest';
 import {
-  getNavStackRoute,
-  getNavTitleKey,
-  NAV_DESTINATION_IDS,
-  NAV_ROUTE_MANIFEST,
-  type NavTabId,
-} from '../navRouteManifest';
-import {
-  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
-  DEFAULT_TAB_BAR_INLINE_METRICS,
   useHasLocalEdgeBack,
-  useIsTabBarMinimizeLocked,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
@@ -70,53 +50,65 @@ import {
   IOS_EDGE_BACK_HIT_WIDTH,
   IOS_EDGE_BACK_MAX_SCRIM_OPACITY,
   IOS_EDGE_BACK_UNDERLAY_PARALLAX,
-  orderMoreContainerRoutes,
   resolveEdgeBackVisualOffset,
   resolveIosTabEdgeBack,
   shouldCommitEdgeBack,
 } from './iosTabEdgeBack';
-import { navTabBarIcons } from './navTabBarIcons';
 
-const MINIMIZED_TAB_BAR_THRESHOLD = DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT - 8;
+type AnimatedViewStyle = ComponentProps<typeof Animated.View>['style'];
+type IosTabRoute = TabNavigationState<ParamListBase>['routes'][number];
 
-const tabIdsByStackRoute = new Map<string, NavTabId>();
-for (const id of NAV_DESTINATION_IDS) {
-  if (id !== 'settings') tabIdsByStackRoute.set(getNavStackRoute(id), id);
+type IosTabScreenProps = {
+  activityState: 0 | 1 | 2;
+  animatedStyle?: AnimatedViewStyle;
+  baseScreenStyle: StyleProp<ViewStyle>;
+  isRevealed: boolean;
+  render?: () => ReactNode;
+  route: IosTabRoute;
+  scrimBaseStyle: StyleProp<ViewStyle>;
+  underlayScrimStyle?: AnimatedViewStyle;
+};
+
+function areIosTabScreenPropsEqual(prev: IosTabScreenProps, next: IosTabScreenProps) {
+  if (
+    prev.activityState !== next.activityState ||
+    prev.animatedStyle !== next.animatedStyle ||
+    prev.baseScreenStyle !== next.baseScreenStyle ||
+    prev.isRevealed !== next.isRevealed ||
+    (next.isRevealed &&
+      (prev.scrimBaseStyle !== next.scrimBaseStyle ||
+        prev.underlayScrimStyle !== next.underlayScrimStyle))
+  ) {
+    return false;
+  }
+
+  if (prev.activityState === 0 && next.activityState === 0 && prev.route === next.route) {
+    return true;
+  }
+
+  return prev.render === next.render;
 }
 
-const repeatedTabSelection = { popToRoot: false, scrollToTop: false };
-type TabsHostProps = ComponentProps<typeof Tabs.Host>;
-
-function NativeTabBarInsetObserver({
-  outerBottomInset,
-  reportDockHeight,
-}: {
-  outerBottomInset: number;
-  reportDockHeight: (height: number) => void;
-}) {
-  // A native inset event can already be queued when the tab or dock visibility changes.
-  const isObserving = useRef(false);
-  useLayoutEffect(() => {
-    isObserving.current = true;
-    return () => {
-      isObserving.current = false;
-    };
-  }, []);
-
+const IosTabScreen = memo(function IosTabScreen({
+  activityState,
+  animatedStyle,
+  baseScreenStyle,
+  isRevealed,
+  render,
+  scrimBaseStyle,
+  underlayScrimStyle,
+}: IosTabScreenProps) {
   return (
-    <SafeAreaListener
-      onChange={({ insets }) => {
-        const extraBottomInset = Math.round(insets.bottom - outerBottomInset);
-        // Ignore minimized or accessory-inflated bar heights so dock clearance stays canonical.
-        if (isObserving.current && extraBottomInset >= MINIMIZED_TAB_BAR_THRESHOLD) {
-          reportDockHeight(extraBottomInset);
-        }
-      }}
-      pointerEvents="none"
-      style={StyleSheet.absoluteFill}
-    />
+    <Screen activityState={activityState} enabled style={StyleSheet.absoluteFill}>
+      <Animated.View style={[baseScreenStyle, animatedStyle]}>
+        {render?.()}
+        {isRevealed ? (
+          <Animated.View pointerEvents="none" style={[scrimBaseStyle, underlayScrimStyle]} />
+        ) : null}
+      </Animated.View>
+    </Screen>
   );
-}
+}, areIosTabScreenPropsEqual);
 
 type IosTabEdgeBackSurfaceProps = {
   backgroundColor: string;
@@ -134,8 +126,8 @@ type IosTabEdgeBackSurfaceProps = {
 };
 
 /**
- * Owns one dedicated `Gesture.Pan()` instance per `<Tabs.Screen>` so RNGH never shares or
- * reassigns a worklet-frozen `handlerTag` across separate `GestureDetector` hosts.
+ * Wraps the borderless iOS tab ScreenContainer in a leading-edge pan gesture for secondary views,
+ * unpinned More modules, cross-tab pushed screens, and focus-scoped local edge-back handlers.
  */
 function IosTabEdgeBackSurface({
   backgroundColor,
@@ -262,46 +254,33 @@ function IosTabEdgeBackSurface({
   );
 }
 
-type NativeMainTabsCreateProps = {
+type IosMainTabsCreateProps = {
   routerHistory?: TabNavigationState<ParamListBase>['history'];
 };
 
-type NativeMainTabsContentProps = NavigatorContentProps<
+type IosMainTabsContentProps = NavigatorContentProps<
   object,
   Record<string, never>,
   object,
-  NativeMainTabsCreateProps
+  IosMainTabsCreateProps
 >;
 
-function NativeMainTabsContent({
+function IosMainTabsContent({
   actions,
   descriptors,
   routerHistory,
   state,
-}: NativeMainTabsContentProps) {
+}: IosMainTabsContentProps) {
   const { pinnedTabs, shellMode } = useNavigationShellLayout();
-  const { isDockVisible, isShellNavVisible } = useNavigationShellVisibility();
+  const { isShellNavVisible } = useNavigationShellVisibility();
   const hasLocalEdgeBack = useHasLocalEdgeBack();
-  const {
-    invokeLocalBackHandler,
-    navigateToDestination,
-    reorderMiddleTab,
-    reportDockHeight,
-    reportTabBarInlineMetrics,
-    unpinTabFromDock,
-  } = useNavigationShellActions();
-  const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();
-  const { theme } = useUniwind();
-  const [backgroundColor, foregroundColor, scrimColor] = useThemeColor([
-    'background',
-    'foreground',
-    'constant-black',
-  ]);
-  const outerInsets = useSafeAreaInsets();
+  const { invokeLocalBackHandler } = useNavigationShellActions();
+  const [backgroundColor, scrimColor] = useThemeColor(['background', 'constant-black']);
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
   const initialReducedMotion = useReducedMotion();
   const [reducedMotion, setReducedMotion] = useState(Boolean(initialReducedMotion));
+
   useEffect(() => {
     let active = true;
     void AccessibilityInfo.isReduceMotionEnabled?.()
@@ -318,50 +297,13 @@ function NativeMainTabsContent({
       subscription?.remove();
     };
   }, []);
+
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;
-  const { t } = useTranslation();
 
   const dockTabs = useMemo(() => resolveDockTabs(pinnedTabs), [pinnedTabs]);
   const dockStackRoutes = useMemo(() => new Set(dockTabs.map(getNavStackRoute)), [dockTabs]);
-  const tabBarMenuItems = useMemo<TabBarMenuItem[]>(() => {
-    const items: TabBarMenuItem[] = [];
-    for (const id of pinnedTabs) {
-      const { canMoveLeft, canMoveRight, canUnpin } = resolveDockPopoverActions(pinnedTabs, id);
-      const actions: TabBarMenuAction[] = [];
-      if (canMoveLeft) {
-        actions.push({ id: 'move-left', title: t('navigation.moveLeft') });
-      }
-      if (canMoveRight) {
-        actions.push({ id: 'move-right', title: t('navigation.moveRight') });
-      }
-      if (canUnpin) {
-        actions.push({ destructive: true, id: 'unpin', title: t('navigation.unpinFromDock') });
-      }
-      if (actions.length > 0) {
-        items.push({ actions, screenKey: getNavStackRoute(id) });
-      }
-    }
-    return items;
-  }, [pinnedTabs, t]);
-  const handleTabBarMenuAction = ({ actionId, screenKey }: TabBarMenuActionEvent) => {
-    const tabId = tabIdsByStackRoute.get(screenKey);
-    if (!tabId || tabId === 'chat' || tabId === 'more') return;
-    const pinnedId: NavigationPinTabId = tabId;
-    const currentIndex = pinnedTabs.indexOf(pinnedId);
-    if (currentIndex < 0) return;
-    if (actionId === 'move-left') {
-      reorderMiddleTab(pinnedId, currentIndex - 1);
-    } else if (actionId === 'move-right') {
-      reorderMiddleTab(pinnedId, currentIndex + 1);
-    } else if (actionId === 'unpin') {
-      unpinTabFromDock(pinnedId);
-    }
-  };
   const focusedRoute = state.routes[state.index];
-  const focusedTabId = tabIdsByStackRoute.get(focusedRoute.name);
-  const activeDockTab = resolveActiveDockTab(focusedTabId, pinnedTabs) ?? 'chat';
-  const selectedScreenKey = getNavStackRoute(activeDockTab);
 
   const [visitedKeys, setVisitedKeys] = useState(() => new Set([focusedRoute.key]));
   if (!visitedKeys.has(focusedRoute.key)) {
@@ -487,206 +429,95 @@ function NativeMainTabsContent({
   });
 
   const moreStackRoute = getNavStackRoute('more');
-  const moreContainerRoutes = useMemo(
-    () => orderMoreContainerRoutes(state.routes, moreStackRoute, dockStackRoutes, visitedKeys),
-    [dockStackRoutes, moreStackRoute, state.routes, visitedKeys],
+  const baseScreenStyle = useMemo(
+    () => [styles.screenContent, { backgroundColor }],
+    [backgroundColor],
   );
-
-  const [provenance, setProvenance] = useState(0);
-  const navStateRequest = useMemo(
-    () => ({ selectedScreenKey, baseProvenance: provenance }),
-    [provenance, selectedScreenKey],
+  const scrimBaseStyle = useMemo(
+    () => [StyleSheet.absoluteFill, { backgroundColor: scrimColor }],
+    [scrimColor],
   );
-  // Let the router reconcile a native tap before sending the next controlled selection.
-  const deferredRequest = useDeferredValue(navStateRequest);
-  const tabBarMinimizeBehavior =
-    !isLiquidGlassAvailable || activeDockTab === 'drawings' || isTabBarMinimizeLocked
-      ? 'never'
-      : activeDockTab === 'chat'
-        ? 'onScrollUp'
-        : 'onScrollDown';
-  useEffect(() => {
-    if (tabBarMinimizeBehavior === 'never') {
-      reportTabBarInlineMetrics(DEFAULT_TAB_BAR_INLINE_METRICS);
+  const { routes } = state;
+  const orderedVisitedRoutes = useMemo(() => {
+    const moreRoutes: typeof routes = [];
+    const otherRoutes: typeof routes = [];
+    for (const route of routes) {
+      if (!visitedKeys.has(route.key)) continue;
+      if (route.name === moreStackRoute) {
+        moreRoutes.push(route);
+      } else {
+        otherRoutes.push(route);
+      }
     }
-  }, [reportTabBarInlineMetrics, tabBarMinimizeBehavior]);
-  const onTabSelected: NonNullable<TabsHostProps['onTabSelected']> = ({
-    nativeEvent: { selectedScreenKey: nextKey, provenance: nextProvenance, actionOrigin },
-  }) => {
-    setProvenance((current) => Math.max(current, nextProvenance));
-    const tabId = tabIdsByStackRoute.get(nextKey);
-    if (actionOrigin !== 'programmatic-js' && tabId && dockStackRoutes.has(nextKey)) {
-      navigateToDestination(tabId);
-    }
-  };
+    return [...moreRoutes, ...otherRoutes];
+  }, [moreStackRoute, routes, visitedKeys]);
 
   return (
-    <Tabs.Host
-      colorScheme={theme === 'dark' ? 'dark' : 'light'}
-      ios={{
-        tabBarControllerMode: 'tabBar',
-        tabBarHiddenAnimationEnabled: true,
-        tabBarMinimizeBehavior,
-        tabBarTintColor: foregroundColor,
-      }}
-      nativeContainerStyle={{ backgroundColor }}
-      navStateRequest={
-        dockStackRoutes.has(deferredRequest.selectedScreenKey) ? deferredRequest : navStateRequest
-      }
-      onTabSelected={onTabSelected}
-      onTabSelectionRejected={({ nativeEvent }) =>
-        setProvenance((current) => Math.max(current, nativeEvent.provenance))
-      }
-      rejectStaleNavStateUpdates
-      tabBarHidden={!isDockVisible}
+    <IosTabEdgeBackSurface
+      backgroundColor={backgroundColor}
+      clearReveal={clearReveal}
+      commitEdgeBack={commitEdgeBack}
+      dragOffset={dragOffset}
+      enabled={isEdgeBackEnabled}
+      isRTL={isRTL}
+      reducedMotion={reducedMotion}
+      revealRouteKey={revealRouteKey}
+      rtlSign={rtlSign}
+      safeWidth={safeWidth}
+      startReveal={startReveal}
     >
-      {dockTabs.map((tabId) => {
-        const stackRoute = getNavStackRoute(tabId);
-        const route = state.routes.find(({ name }) => name === stackRoute);
-        const { icon, selectedIcon } = navTabBarIcons[tabId];
-        const isSelected = selectedScreenKey === stackRoute;
-
-        return (
-          <Tabs.Screen
-            ios={{
-              icon: { type: 'imageSource', imageSource: icon, renderingMode: 'template' },
-              selectedIcon: {
-                type: 'imageSource',
-                imageSource: selectedIcon,
-                renderingMode: 'template',
-              },
-              overrideScrollViewContentInsetAdjustmentBehavior: false,
-            }}
-            key={stackRoute}
-            screenKey={stackRoute}
-            specialEffects={{ repeatedTabSelection }}
-            style={{ backgroundColor }}
-            tabBarItemAccessibilityLabel={t(getNavTitleKey(tabId))}
-            tabBarItemTestID={`floating-nav-tab-${tabId}`}
-            title=""
-          >
-            <IosTabEdgeBackSurface
-              backgroundColor={backgroundColor}
-              clearReveal={clearReveal}
-              commitEdgeBack={commitEdgeBack}
-              dragOffset={dragOffset}
-              enabled={isSelected && isEdgeBackEnabled}
-              isRTL={isRTL}
-              reducedMotion={reducedMotion}
-              revealRouteKey={isSelected ? revealRouteKey : null}
-              rtlSign={rtlSign}
-              safeWidth={safeWidth}
-              startReveal={startReveal}
-            >
-              {tabId === 'more' ? (
-                <ScreenContainer enabled style={styles.screenContainer}>
-                  {moreContainerRoutes.map((moreRoute) => {
-                    const isMoreFocused = moreRoute.key === focusedRoute.key;
-                    const isMoreRevealed = revealedKey === moreRoute.key;
-                    return (
-                      <Screen
-                        activityState={isMoreFocused ? 2 : isMoreRevealed ? 1 : 0}
-                        enabled
-                        key={moreRoute.key}
-                        style={StyleSheet.absoluteFill}
-                      >
-                        <Animated.View
-                          style={[
-                            styles.screenContent,
-                            isMoreFocused
-                              ? foregroundAnimatedStyle
-                              : isMoreRevealed
-                                ? underlayAnimatedStyle
-                                : undefined,
-                          ]}
-                        >
-                          {descriptors[moreRoute.key]?.render()}
-                          {isMoreRevealed ? (
-                            <Animated.View
-                              pointerEvents="none"
-                              style={[
-                                StyleSheet.absoluteFill,
-                                { backgroundColor: scrimColor },
-                                underlayScrimStyle,
-                              ]}
-                            />
-                          ) : null}
-                        </Animated.View>
-                      </Screen>
-                    );
-                  })}
-                </ScreenContainer>
-              ) : route && visitedKeys.has(route.key) ? (
-                <Animated.View
-                  key={route.key}
-                  style={[
-                    styles.screenContent,
-                    route.key === focusedRoute.key ? foregroundAnimatedStyle : undefined,
-                  ]}
-                >
-                  {descriptors[route.key]?.render()}
-                </Animated.View>
-              ) : null}
-              {isSelected && TabBarMenuAnchorView ? (
-                <TabBarMenuAnchorView
-                  enabled={isDockVisible && shellMode === 'compact-dock'}
-                  items={tabBarMenuItems}
-                  onAction={handleTabBarMenuAction}
-                />
-              ) : null}
-              {isSelected &&
-              isLiquidGlassAvailable &&
-              tabId !== 'chat' &&
-              TabBarScrollBindingView ? (
-                <TabBarScrollBindingView
-                  bindingKey={focusedRoute.key}
-                  edgeEffect="soft"
-                  enabled={isDockVisible && shellMode === 'compact-dock'}
-                />
-              ) : null}
-              {isSelected &&
-              isLiquidGlassAvailable &&
-              isDockVisible &&
-              shellMode === 'compact-dock' &&
-              TabBarStateObserverView ? (
-                <TabBarStateObserverView
-                  enabled={tabBarMinimizeBehavior !== 'never'}
-                  onStateChange={reportTabBarInlineMetrics}
-                  outerBottomInset={outerInsets.bottom}
-                />
-              ) : null}
-              {isSelected && isDockVisible && shellMode === 'compact-dock' ? (
-                <NativeTabBarInsetObserver
-                  outerBottomInset={outerInsets.bottom}
-                  reportDockHeight={reportDockHeight}
-                />
-              ) : null}
-            </IosTabEdgeBackSurface>
-          </Tabs.Screen>
-        );
-      })}
-    </Tabs.Host>
+      <ScreenContainer enabled style={styles.screenContainer}>
+        {orderedVisitedRoutes.map((route) => {
+          const isFocused = route.key === focusedRoute.key;
+          const isRevealed = revealedKey === route.key;
+          const animatedStyle =
+            isFocused && isEdgeBackEnabled
+              ? foregroundAnimatedStyle
+              : isRevealed
+                ? underlayAnimatedStyle
+                : undefined;
+          return (
+            <IosTabScreen
+              activityState={isFocused ? 2 : isRevealed ? 1 : 0}
+              animatedStyle={animatedStyle}
+              baseScreenStyle={baseScreenStyle}
+              isRevealed={isRevealed}
+              key={route.key}
+              render={descriptors[route.key]?.render}
+              route={route}
+              scrimBaseStyle={scrimBaseStyle}
+              underlayScrimStyle={isRevealed ? underlayScrimStyle : undefined}
+            />
+          );
+        })}
+      </ScreenContainer>
+    </IosTabEdgeBackSurface>
   );
 }
 
-const NativeMainTabs = createStandardRouterNavigator(NativeMainTabsContent, TabRouter, {
+const IosMainTabs = createStandardRouterNavigator(IosMainTabsContent, TabRouter, {
   createProps: ({ state }) => ({
     routerHistory: (state as TabNavigationState<ParamListBase>).history,
   }),
 });
 
+/**
+ * Borderless iOS keep-alive tab navigator using React Native Screens without a system `UITabBar`.
+ * Floating navigation is rendered externally by `FloatingNavDock` (`BottomTabBar`), while
+ * `IosTabEdgeBackSurface` preserves leading-edge swipe-back for secondary views and unpinned modules.
+ */
 export function MainTabsNavigator() {
   return (
-    <NativeMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.marketplace.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
-      <NativeMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
-    </NativeMainTabs>
+    <IosMainTabs backBehavior="history" UNSTABLE_router={mainTabsRouterOverride}>
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.chat.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.agents.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.drawings.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.plugins.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.marketplace.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.files.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.devices.stackRoute} />
+      <IosMainTabs.Screen name={NAV_ROUTE_MANIFEST.more.stackRoute} />
+    </IosMainTabs>
   );
 }
 

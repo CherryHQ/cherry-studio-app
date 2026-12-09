@@ -5,17 +5,9 @@ import {
 } from '@cherrystudio/ui/components';
 import { KeyboardAwareLegendList } from '@legendapp/list/keyboard';
 import { type LegendListRef, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import {
-  memo,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { memo, useCallback, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type LayoutChangeEvent, Platform, View } from 'react-native';
+import { type LayoutChangeEvent, View } from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import {
   type SharedValue,
@@ -25,13 +17,10 @@ import {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { useIsTabBarMinimizeLocked } from '@/frontend/appShell/navigationShell/state';
 import { MarkdownTextConfigProvider } from '@/frontend/components/MarkdownText';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
-import { TabBarScrollBindingView } from '../../../../modules/tab-bar-menu';
 import { MessageListDisclosureProvider } from './list/MessageListDisclosureContext';
 import {
   getMessageListScrollProgress,
@@ -62,35 +51,6 @@ function areMessageListItemsEqual(previous: MessageListItem, next: MessageListIt
     deepEqual(previous, next)
   );
 }
-
-const MessageListTabBarScrollBinding = memo(function MessageListTabBarScrollBinding({
-  baseKey,
-  hasScrollableLayout,
-}: {
-  baseKey: string;
-  hasScrollableLayout: boolean;
-}) {
-  const isTabBarMinimizeLocked = useIsTabBarMinimizeLocked();
-  const [rebindEpoch, setRebindEpoch] = useState(0);
-
-  useEffect(() => {
-    if (!hasScrollableLayout || isTabBarMinimizeLocked) return;
-    // Wait one frame so LegendList's UIScrollView bounds and Tabs.Host's updated
-    // tabBarMinimizeBehavior ('never' -> 'onScrollUp') commit before rebinding.
-    const frameId = requestAnimationFrame(() => {
-      setRebindEpoch((current) => current + 1);
-    });
-    return () => {
-      cancelAnimationFrame(frameId);
-    };
-  }, [baseKey, hasScrollableLayout, isTabBarMinimizeLocked]);
-
-  if (!TabBarScrollBindingView) return null;
-  return (
-    <TabBarScrollBindingView bindingKey={`${baseKey}:${rebindEpoch}`} edgeEffect="soft" enabled />
-  );
-});
-
 const MessageListScrollToBottom = memo(function MessageListScrollToBottom({
   bottomAccessoryHeight,
   contentHeight,
@@ -308,7 +268,6 @@ export function MessageList({
     liveTailRef.current?.setInView(key, isInView);
   }, []);
   const isLiveTailInView = useSharedValue({ dataKey, isInView: true });
-  const [hasListLayout, setHasListLayout] = useState(false);
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {
       const current = contentHeight.get();
@@ -323,7 +282,6 @@ export function MessageList({
     (event: LayoutChangeEvent) => {
       const height = event.nativeEvent.layout.height;
       viewportHeight.set(height);
-      if (height > 0) setHasListLayout(true);
       handleLayout(event);
     },
     [handleLayout, viewportHeight],
@@ -506,12 +464,6 @@ export function MessageList({
             scrollOffset={scrollOffset}
             viewportHeight={viewportHeight}
           />
-          {Platform.OS === 'ios' && isLiquidGlassAvailable && TabBarScrollBindingView ? (
-            <MessageListTabBarScrollBinding
-              baseKey={dataKey ?? messages[0]?.id ?? 'live'}
-              hasScrollableLayout={hasListLayout && messages.length > 0}
-            />
-          ) : null}
         </View>
       </MessageListLiveTailProvider>
     </MessageListDisclosureProvider>

@@ -76,9 +76,8 @@ export function ChatTranscript({
   );
   const liveDockHeight = composer?.meta.compactDockHeight;
   const dockLift = composer?.meta.dockLift;
-  const dockDrop = composer?.meta.dockDrop;
   const visualBottomAccessoryHeight = useDerivedValue(() =>
-    Math.max(0, (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0) - (dockDrop?.get() ?? 0)),
+    Math.max(0, (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0)),
   );
   const scrollProgress = useSharedValue(1);
   const reportedHeaderHeight = useHeaderHeight();

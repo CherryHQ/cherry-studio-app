@@ -241,7 +241,10 @@ export const NON_IMPORT_APP_RULES: readonly NonImportMappingRule[] = [
   {
     description: 'react-native-skia patch',
     matches: (filePath) => filePath.startsWith('patches/@shopify__react-native-skia@'),
-    tests: ['scripts/__tests__/skiaCompilerMemory.test.ts'],
+    tests: [
+      'scripts/__tests__/skiaCompilerMemory.test.ts',
+      'scripts/__tests__/skiaViewScreenshotPatch.test.ts',
+    ],
   },
   {
     description: 'sherpa-onnx patch',

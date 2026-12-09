@@ -81,10 +81,63 @@ function readAnimatedStyle(style: unknown): Record<string, unknown> {
 }
 
 jest.mock('@cherrystudio/ui/components', () => {
-  const { createElement } = jest.requireActual('react');
+  const { createElement, Fragment } = jest.requireActual('react');
+  const { View: RNView } = jest.requireActual('react-native');
   return {
+    BottomTabBar: ({
+      containerRef,
+      items,
+      onLayout,
+      renderItemWrapper,
+      testID,
+      ...rest
+    }: {
+      containerRef?: React.Ref<ViewInstance>;
+      items: {
+        accessibilityLabel: string;
+        detached?: boolean;
+        isPreview?: boolean;
+        renderIcon: (state: { isActive: boolean }) => ReactNode;
+        testID?: string;
+        value: string;
+      }[];
+      onLayout?: (event: unknown) => void;
+      renderItemWrapper?: (item: unknown, children: ReactNode) => ReactNode;
+      testID?: string;
+    }) =>
+      createElement(
+        RNView,
+        {
+          ...rest,
+          items,
+          onLayout,
+          ref: containerRef,
+          testID: testID ? `${testID}-row` : undefined,
+        },
+        items.map((item) => {
+          const isActive = (rest as { value?: string }).value === item.value;
+          const node = createElement(
+            RNView,
+            { testID: item.testID },
+            item.renderIcon({ isActive }),
+          );
+          return createElement(
+            Fragment,
+            { key: item.value },
+            renderItemWrapper ? renderItemWrapper(item, node) : node,
+          );
+        }),
+      ),
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
+  };
+});
+
+jest.mock('react-native-gesture-handler', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    GestureDetector: ({ children }: { children?: ReactNode }) =>
+      createElement('GestureDetector', null, children),
   };
 });
 
@@ -455,13 +508,58 @@ describe('FloatingNavDock', () => {
     expect(reselectedChatPill.props.style).toEqual({ opacity: 1 });
   });
 
-  test('leaves the compact bottom bar to the native navigator on iOS without subscribing to shell state', () => {
+  test('renders CherryUI BottomTabBar on iOS with borderless chrome, 24pt icons, and middle-tab gesture wrappers', () => {
     mockPlatformOS = 'ios';
+    mockShellState.activeDestination = 'chat';
+    mockShellState.activeDockTab = 'chat';
+
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
-    expect(renderer!.toJSON()).toBeNull();
-    expect(mockUseNavigationShell).not.toHaveBeenCalled();
+
+    const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
+    expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
+
+    const row = renderer!.root.findByProps({ testID: 'floating-nav-row' });
+    expect(row.props.interactive).toBe(true);
+    expect(row.props.suppressIndicator).toBe(false);
+    expect(row.props.value).toBe('chat');
+
+    const chatIcon = renderer!.root
+      .findByProps({ testID: 'floating-nav-tab-chat' })
+      .findByType(NavIcon);
+    expect(chatIcon.props).toMatchObject({ color: 'foreground', filled: true, size: 24 });
+
+    const agentsIcon = renderer!.root
+      .findByProps({ testID: 'floating-nav-tab-agents' })
+      .findByType(NavIcon);
+    expect(agentsIcon.props).toMatchObject({ color: 'muted-foreground', filled: false, size: 24 });
+
+    // Only middle pinned tabs are wrapped in a drag GestureDetector; chat/more are excluded.
+    expect(dock.findAllByType('GestureDetector' as never)).toHaveLength(1);
+    expect(renderer!.root.findByProps({ testID: 'floating-nav-tab-agents' }).parent?.type).toBe(
+      'GestureDetector',
+    );
+
+    mockShellState.pinnedTabs = ['agents', 'drawings'];
+    mockShellState.dragState = {
+      draggingOut: true,
+      id: 'drawings',
+      insertIndex: 1,
+      overDock: false,
+      source: 'dock',
+    };
+    act(() => {
+      renderer!.update(<FloatingNavDock />);
+    });
+    expect(renderer!.root.findByProps({ testID: 'floating-nav-row' }).props.suppressIndicator).toBe(
+      true,
+    );
+    expect(
+      renderer!.root
+        .findByProps({ testID: 'floating-nav-row' })
+        .props.items.find((item: { value: string }) => item.value === 'drawings'),
+    ).toMatchObject({ detached: true });
   });
 
   test('uses Web press wash, selection haptics on inactive switches, and bounded ripple on Android', () => {

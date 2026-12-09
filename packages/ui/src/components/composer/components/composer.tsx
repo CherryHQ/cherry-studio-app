@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
-import { I18nManager, StyleSheet, View } from 'react-native';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { StyleSheet, View } from 'react-native';
 
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerLabels, ComposerProps } from '../composer.types';
@@ -14,7 +13,7 @@ import {
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
 import { ComposerCollapsible } from './composer-collapsible';
-import { ComposerDock, useComposerInlineLeadingOffset } from './composer-dock';
+import { ComposerDock } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
@@ -88,22 +87,12 @@ function ComposerRoot({
     [onChangeText, onSend, onStop],
   );
 
-  const inlineLeadingOffset = useComposerInlineLeadingOffset();
-  const surfaceFrameStyle = useAnimatedStyle(() => {
-    const offset = inlineLeadingOffset?.get() ?? 0;
-    return I18nManager.isRTL ? { left: 0, right: offset } : { left: offset, right: 0 };
-  }, [inlineLeadingOffset]);
-
   return (
     <View pointerEvents="box-none" style={style} testID={testID}>
-      <Animated.View
+      <View
         className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
         pointerEvents="auto"
-        style={[
-          styles.surfaceBackground,
-          !isExpansionPresented && styles.surfaceShadowShape,
-          surfaceFrameStyle,
-        ]}
+        style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
       >
         <SurfaceFrame
           className={isExpansionPresented ? 'bg-popover' : 'border border-border bg-card'}
@@ -112,7 +101,7 @@ function ComposerRoot({
         >
           <ComposerExpansionBackground />
         </SurfaceFrame>
-      </Animated.View>
+      </View>
       <View pointerEvents="box-none" style={surfaceStyle}>
         <ComposerValueContext value={value}>
           <ComposerStateContext value={state}>
@@ -140,7 +129,9 @@ function ComposerRoot({
 const styles = StyleSheet.create({
   surfaceBackground: {
     bottom: 0,
+    left: 0,
     position: 'absolute',
+    right: 0,
     top: 0,
   },
   surfaceFill: {

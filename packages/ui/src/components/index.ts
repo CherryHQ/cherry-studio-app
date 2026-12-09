@@ -28,6 +28,13 @@ export type {
   BottomSheetSize,
   BottomSheetSizes,
 } from './bottom-sheet';
+export {
+  BOTTOM_TAB_BAR_PILL_HEIGHT,
+  BOTTOM_TAB_BAR_PILL_WIDTH,
+  BOTTOM_TAB_BAR_ROW_HEIGHT,
+  BottomTabBar,
+} from './bottom-tab-bar';
+export type { BottomTabBarItem, BottomTabBarProps } from './bottom-tab-bar';
 export { Breadcrumbs } from './breadcrumbs';
 export type { BreadcrumbItem, BreadcrumbsProps } from './breadcrumbs';
 export { Button } from './button';
@@ -56,7 +63,6 @@ export {
 export type {
   ComposerActionProps,
   ComposerCollapsibleProps,
-  ComposerDockInlineLayout,
   ComposerDockProps,
   ComposerInputHandle,
   ComposerInputProps,

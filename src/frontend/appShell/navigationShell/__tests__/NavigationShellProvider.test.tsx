@@ -6,7 +6,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationShellProvider } from '../NavigationShellProvider';
-import { DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT } from '../shellMode';
+import { DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT } from '../shellMode';
 import {
   useHasLocalEdgeBack,
   useHideFloatingDock,
@@ -260,8 +260,8 @@ describe('NavigationShellProvider', () => {
     expect(latest.shellMode).toBe('compact-dock');
     expect(latest.isDockVisible).toBe(true);
     expect(latest.isVerticalRailVisible).toBe(false);
-    expect(latest.restingDockHeight).toBe(DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT);
-    expect(latest.dockClearance).toBe(72);
+    expect(latest.restingDockHeight).toBe(DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT);
+    expect(latest.dockClearance).toBe(42);
 
     mockInsets = { bottom: 0, left: 0, right: 0, top: 20 };
     act(() => {
@@ -273,7 +273,7 @@ describe('NavigationShellProvider', () => {
     });
     expect(latest.shellMode).toBe('compact-dock');
     expect(latest.isVerticalRailVisible).toBe(false);
-    expect(latest.dockClearance).toBe(72);
+    expect(latest.dockClearance).toBe(68);
 
     mockWindowClass = 'wide';
     mockDimensions = { height: 834, width: 1194 };
@@ -345,7 +345,7 @@ describe('NavigationShellProvider', () => {
       });
       expect(latest.isDockVisible).toBe(false);
       expect(latest.dockClearance).toBe(0);
-      expect(latest.restingDockClearance).toBe(72);
+      expect(latest.restingDockClearance).toBe(42);
     } finally {
       addListenerSpy.mockRestore();
     }
@@ -547,6 +547,37 @@ describe('NavigationShellProvider', () => {
     expect(latestInteraction.dragState).toBeNull();
     expect(mockSetPreference).toHaveBeenCalledWith(['agents', 'drawings']);
   });
+
+  it.each(['pin', 'reorder', 'unpin'] as const)(
+    'clears a cancelled %s drag without saving its preview',
+    (operation) => {
+      if (operation !== 'pin') mockPinnedPreference = ['agents', 'drawings'];
+      act(() => {
+        renderer = create(dragShell());
+      });
+      const handlers = operation === 'pin' ? moreHandlers : drawingsHandlers;
+      const y = operation === 'unpin' ? 700 : 790;
+      const event = eventAt(140, y);
+      act(() => {
+        latest.registerDockRect({ height: 46, width: 400, x: 0, y: 780 });
+        beginDrag(handlers, 140, y);
+      });
+      expect(latestInteraction.dragState).toMatchObject({
+        draggingOut: operation === 'unpin',
+        id: 'drawings',
+        overDock: operation !== 'unpin',
+      });
+
+      act(() => {
+        // Some cancellations reach onFinalize without an onEnd callback.
+        if (operation !== 'reorder') handlers.onEnd?.(event, false);
+        handlers.onFinalize?.(event, false);
+      });
+
+      expect(latestInteraction.dragState).toBeNull();
+      expect(mockSetPreference).not.toHaveBeenCalled();
+    },
+  );
 
   it('tracks symmetrical middle drop slots, 72pt top slop, and executes pin/reorder/unpin on drop', () => {
     act(() => {

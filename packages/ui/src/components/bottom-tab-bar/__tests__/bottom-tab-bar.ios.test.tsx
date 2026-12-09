@@ -1,0 +1,849 @@
+import type { ReactNode } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { LOUPE_CANVAS_BLEED_X } from '../bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
+import { BottomTabBar } from '../bottom-tab-bar.ios';
+import {
+  BOTTOM_TAB_BAR_PILL_HEIGHT,
+  BOTTOM_TAB_BAR_PILL_WIDTH,
+  BOTTOM_TAB_BAR_ROW_HEIGHT,
+  type BottomTabBarItem,
+} from '../bottom-tab-bar.types';
+
+const mockHapticsSelection = jest.fn();
+const mockDisposeSnapshot = jest.fn();
+const mockMakeImageFromView = jest.fn();
+const mockRuntimeMake = jest.fn(() => ({ tag: 'loupe-effect' }));
+const mockSharedValueGet = jest.fn();
+const mockAnimatedStyles = new WeakMap<object, () => Record<string, unknown>>();
+let mockCommittedImage: unknown;
+let mockReducedMotion = false;
+
+jest.mock('../../../haptics', () => ({
+  haptics: {
+    selection: () => mockHapticsSelection(),
+  },
+}));
+
+jest.mock('@shopify/react-native-skia', () => ({
+  Canvas: ({ children, ...props }: { children?: ReactNode }) => {
+    const React = jest.requireActual('react');
+    return React.createElement('Canvas', props, children);
+  },
+  ImageShader: ({ children, image, ...props }: { children?: ReactNode; image: unknown }) => {
+    const React = jest.requireActual('react');
+    React.useLayoutEffect(() => {
+      mockCommittedImage = image;
+      return () => {
+        mockCommittedImage = undefined;
+      };
+    }, [image]);
+    return React.createElement('ImageShader', { ...props, image }, children);
+  },
+  Rect: ({ children, ...props }: { children?: ReactNode }) => {
+    const React = jest.requireActual('react');
+    return React.createElement('Rect', props, children);
+  },
+  Shader: ({ children, ...props }: { children?: ReactNode }) => {
+    const React = jest.requireActual('react');
+    return React.createElement('Shader', props, children);
+  },
+  Skia: {
+    Color: () => new Float32Array([0.5, 0.5, 0.5, 1]),
+    RuntimeEffect: {
+      Make: (...args: unknown[]) => mockRuntimeMake(...(args as [])),
+    },
+  },
+  makeImageFromView: (...args: unknown[]) => mockMakeImageFromView(...args),
+}));
+
+jest.mock('uniwind', () => ({
+  useResolveClassNames: (className: string) => ({
+    backgroundColor: `resolved:${className}`,
+    color: `resolved:${className}`,
+  }),
+  useUniwind: () => ({ theme: 'light' }),
+}));
+
+jest.mock('react-native-worklets', () => ({
+  createShareable: <T,>(_runtime: number, value: T) => ({ isHost: true, value }),
+  scheduleOnRN: (fn: (...args: unknown[]) => void, ...args: unknown[]) => fn(...args),
+  UIRuntimeId: 1,
+}));
+
+jest.mock('react-native-gesture-handler', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    Gesture: {
+      Pan: () => {
+        const handlers: Record<string, unknown> = {};
+        const gesture = {
+          handlers,
+          enabled: () => gesture,
+          activeOffsetX: () => gesture,
+          failOffsetY: () => gesture,
+          onStart: (handler: unknown) => {
+            handlers.onStart = handler;
+            return gesture;
+          },
+          onUpdate: (handler: unknown) => {
+            handlers.onUpdate = handler;
+            return gesture;
+          },
+          onEnd: (handler: unknown) => {
+            handlers.onEnd = handler;
+            return gesture;
+          },
+          onFinalize: (handler: unknown) => {
+            handlers.onFinalize = handler;
+            return gesture;
+          },
+        };
+        return gesture;
+      },
+    },
+    GestureDetector: ({ children, gesture }: { children?: ReactNode; gesture: unknown }) =>
+      createElement('GestureDetector', { gesture }, children),
+  };
+});
+
+jest.mock('react-native-reanimated', () => {
+  const { View: RNView } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: {
+      View: ({ style, ...props }: Record<string, unknown>) => {
+        const { createElement } = jest.requireActual('react');
+        return createElement(RNView, { ...props, style });
+      },
+    },
+    Easing: { bezier: () => 'bezier', linear: 'linear' },
+    ReduceMotion: { System: 'system' },
+    useAnimatedStyle: (factory: () => Record<string, unknown>) => {
+      const style = {};
+      mockAnimatedStyles.set(style, factory);
+      return style;
+    },
+    useDerivedValue: (factory: () => Record<string, unknown>) => ({
+      get: () => factory(),
+      value: factory(),
+    }),
+    useReducedMotion: () => mockReducedMotion,
+    useSharedValue: <T,>(initialValue: T) => {
+      const { useRef } = jest.requireActual('react');
+      const ref = useRef(null as unknown);
+      if (ref.current === null) {
+        let current = initialValue;
+        ref.current = {
+          get: () => {
+            mockSharedValueGet();
+            return current;
+          },
+          set: (next: T) => {
+            current = next;
+          },
+          get value() {
+            return current;
+          },
+          set value(next: T) {
+            current = next;
+          },
+        };
+      }
+      return ref.current;
+    },
+    withDelay: jest.fn((_delay: number, value: number) => value),
+    withSequence: jest.fn((...values: number[]) => values[values.length - 1]),
+    withSpring: jest.fn((value: number) => value),
+    withTiming: jest.fn((value: number) => value),
+  };
+});
+
+const reanimated = jest.requireMock('react-native-reanimated') as {
+  withDelay: jest.Mock;
+  withSequence: jest.Mock;
+  withSpring: jest.Mock;
+  withTiming: jest.Mock;
+};
+
+function readAnimatedStyle(style: unknown): Record<string, unknown> {
+  if (Array.isArray(style)) {
+    return Object.assign({}, ...style.map(readAnimatedStyle));
+  }
+  if (style && typeof style === 'object') {
+    const updater = mockAnimatedStyles.get(style);
+    if (updater) {
+      return updater();
+    }
+    return StyleSheet.flatten(style as never) as Record<string, unknown>;
+  }
+  return {};
+}
+
+function makeItems(overrides?: Partial<Record<'agents' | 'drawings', Partial<BottomTabBarItem>>>) {
+  return [
+    {
+      accessibilityLabel: 'Chat',
+      renderIcon: ({ isActive }: { isActive: boolean }) => (
+        <View testID={`icon-chat-${isActive ? 'active' : 'idle'}`} />
+      ),
+      testID: 'tab-chat',
+      value: 'chat',
+    },
+    {
+      accessibilityLabel: 'Agents',
+      renderIcon: ({ isActive }: { isActive: boolean }) => (
+        <View testID={`icon-agents-${isActive ? 'active' : 'idle'}`} />
+      ),
+      testID: 'tab-agents',
+      value: 'agents',
+      ...overrides?.agents,
+    },
+    ...(overrides?.drawings
+      ? [
+          {
+            accessibilityLabel: 'Drawings',
+            renderIcon: ({ isActive }: { isActive: boolean }) => (
+              <View testID={`icon-drawings-${isActive ? 'active' : 'idle'}`} />
+            ),
+            testID: 'tab-drawings',
+            value: 'drawings',
+            ...overrides.drawings,
+          },
+        ]
+      : []),
+    {
+      accessibilityLabel: 'More',
+      renderIcon: ({ isActive }: { isActive: boolean }) => (
+        <View testID={`icon-more-${isActive ? 'active' : 'idle'}`} />
+      ),
+      testID: 'tab-more',
+      value: 'more',
+    },
+  ] satisfies BottomTabBarItem[];
+}
+
+async function flushCaptureFrames() {
+  await act(async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 60));
+  });
+}
+
+async function flushAnimationFrame() {
+  await act(async () => {
+    await new Promise((resolve) => globalThis.requestAnimationFrame(() => resolve(undefined)));
+  });
+}
+
+async function flushCoalesceWindow() {
+  await act(async () => {
+    await new Promise((resolve) => globalThis.setTimeout(resolve, 120));
+  });
+}
+
+describe('BottomTabBar.ios', () => {
+  let renderer: ReactTestRenderer | undefined;
+
+  function measureStrip(width = 354) {
+    act(() => {
+      renderer!.root.findByProps({ testID: 'dock-strip' }).props.onLayout({
+        nativeEvent: { layout: { width } },
+      });
+    });
+  }
+
+  function getScrubHandlers() {
+    return renderer!.root.findByType('GestureDetector' as never).props.gesture.handlers;
+  }
+
+  function getPillX() {
+    return readAnimatedStyle(
+      renderer!.root.findByProps({ testID: 'dock-resting-wrapper' }).props.style,
+    ).transform;
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockReducedMotion = false;
+    mockMakeImageFromView.mockReset().mockResolvedValue({ dispose: mockDisposeSnapshot });
+  });
+
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+  });
+
+  it('renders borderless resting geometry, captures active icon strip, and mounts GPU SkSL loupe canvas', async () => {
+    const items = makeItems({ drawings: {} });
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          accessibilityLabel="Main navigation"
+          items={items}
+          onValueChange={jest.fn()}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+
+    const row = renderer!.root.findByProps({ testID: 'dock-row' });
+    expect(row.props.accessibilityRole).toBe('tablist');
+    expect(row.props.className.split(' ')).toEqual(
+      expect.arrayContaining(['h-[48px]', 'w-full', 'flex-row', 'px-6']),
+    );
+    expect(row.props.className).not.toMatch(/\bborder\b/);
+
+    const strip = renderer!.root.findByProps({ testID: 'dock-strip' });
+    act(() => {
+      strip.props.onLayout({ nativeEvent: { layout: { width: 354 } } });
+    });
+
+    await flushCaptureFrames();
+    expect(mockMakeImageFromView).toHaveBeenCalled();
+
+    const expectedX = (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    const restingWrapper = renderer!.root.findByProps({ testID: 'dock-resting-wrapper' });
+    expect(readAnimatedStyle(restingWrapper.props.style)).toMatchObject({
+      height: BOTTOM_TAB_BAR_PILL_HEIGHT,
+      opacity: 1,
+      transform: [{ translateX: expectedX }],
+      width: BOTTOM_TAB_BAR_PILL_WIDTH,
+    });
+
+    const restingPill = renderer!.root.findByProps({ testID: 'dock-resting-pill' });
+    expect(restingPill.props.className.split(' ')).toEqual(
+      expect.arrayContaining(['bg-secondary-active/75', 'dark:bg-secondary-active']),
+    );
+
+    const loupeIcons = renderer!.root.findByProps({ testID: 'dock-loupe-icons' });
+    expect(readAnimatedStyle(loupeIcons.props.style)).toMatchObject({
+      transform: [{ translateX: -expectedX }],
+      width: 354,
+    });
+
+    const canvas = renderer!.root.findByType('Canvas' as never);
+    expect(canvas.props.testID).toBe('dock-lens');
+    expect(canvas.findByType('Shader' as never)).toBeTruthy();
+    expect(canvas.findByType('ImageShader' as never)).toBeTruthy();
+
+    expect(BOTTOM_TAB_BAR_ROW_HEIGHT).toBe(48);
+    expect(BOTTOM_TAB_BAR_PILL_WIDTH).toBe(76);
+    expect(BOTTOM_TAB_BAR_PILL_HEIGHT).toBe(44);
+
+    const chatTab = renderer!.root.findByProps({ testID: 'tab-chat' });
+    expect(chatTab.props.accessibilityRole).toBe('tab');
+    expect(chatTab.props.accessibilityState).toEqual({ disabled: undefined, selected: true });
+    expect(chatTab.findByProps({ testID: 'icon-chat-idle' })).toBeTruthy();
+
+    act(() => renderer?.unmount());
+    renderer = undefined;
+    expect(mockDisposeSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the UI-thread loupe and spring a 1-frame head start before route switching without reading shared values', async () => {
+    const onValueChange = jest.fn();
+    const items = makeItems({ drawings: {} });
+
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+
+    const strip = renderer!.root.findByProps({ testID: 'dock-strip' });
+    act(() => {
+      strip.props.onLayout({ nativeEvent: { layout: { width: 354 } } });
+    });
+
+    await flushCaptureFrames();
+    mockSharedValueGet.mockClear();
+
+    const moreTab = renderer!.root.findByProps({ testID: 'tab-more' });
+    act(() => {
+      moreTab.props.onPress();
+    });
+
+    const targetMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    expect(mockSharedValueGet).not.toHaveBeenCalled();
+    expect(mockHapticsSelection).toHaveBeenCalledTimes(1);
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      targetMoreX,
+      expect.objectContaining({ damping: 32, stiffness: 520 }),
+    );
+    expect(reanimated.withSequence).toHaveBeenCalled();
+    expect(reanimated.withDelay).toHaveBeenCalledWith(140, 0);
+
+    await flushAnimationFrame();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('more');
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="more" />,
+      );
+    });
+
+    const loupeIcons = renderer!.root.findByProps({ testID: 'dock-loupe-icons' });
+    expect(readAnimatedStyle(loupeIcons.props.style).transform).toEqual([
+      { translateX: -targetMoreX },
+    ]);
+
+    // Rapid burst taps within the rapid-tap window coalesce intermediate route mounts and commit only the last tab.
+    onValueChange.mockClear();
+    const agentsTab = renderer!.root.findByProps({ testID: 'tab-agents' });
+    const drawingsTab = renderer!.root.findByProps({ testID: 'tab-drawings' });
+    const chatTab = renderer!.root.findByProps({ testID: 'tab-chat' });
+    act(() => {
+      agentsTab.props.onPress();
+      drawingsTab.props.onPress();
+      chatTab.props.onPress();
+    });
+    expect(onValueChange).not.toHaveBeenCalled();
+    await flushAnimationFrame();
+    expect(onValueChange).not.toHaveBeenCalled();
+    await flushCoalesceWindow();
+    expect(onValueChange).toHaveBeenCalledTimes(1);
+    expect(onValueChange).toHaveBeenCalledWith('chat');
+  });
+
+  it('ignores stale startTransition commits without yanking pillX backward or restarting the loupe', async () => {
+    const onValueChange = jest.fn();
+    const items = makeItems({ drawings: {} });
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-agents' }).props.onPress();
+    });
+    await flushAnimationFrame();
+    expect(onValueChange).toHaveBeenCalledWith('agents');
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress();
+    });
+
+    const targetMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    expect(getPillX()).toEqual([{ translateX: targetMoreX }]);
+    reanimated.withSpring.mockClear();
+    reanimated.withSequence.mockClear();
+
+    // Simulate the earlier 'agents' transition committing after 'more' was tapped.
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="agents" />,
+      );
+    });
+    expect(reanimated.withSpring).not.toHaveBeenCalled();
+    expect(reanimated.withSequence).not.toHaveBeenCalled();
+    expect(getPillX()).toEqual([{ translateX: targetMoreX }]);
+
+    await flushCoalesceWindow();
+    expect(onValueChange).toHaveBeenLastCalledWith('more');
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="more" />,
+      );
+    });
+    expect(reanimated.withSpring).not.toHaveBeenCalled();
+    expect(reanimated.withSequence).not.toHaveBeenCalled();
+  });
+
+  it('handles rapid A -> B -> A before B dispatches without calling onValueChange', async () => {
+    const onValueChange = jest.fn();
+    const items = makeItems({ drawings: {} });
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const chatX = (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-agents' }).props.onPress();
+      renderer!.root.findByProps({ testID: 'tab-chat' }).props.onPress();
+    });
+
+    expect(mockHapticsSelection).toHaveBeenCalledTimes(2);
+    expect(getPillX()).toEqual([{ translateX: chatX }]);
+    await flushCoalesceWindow();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
+  it('never blocks external navigation updates after a dispatched tap', async () => {
+    const onValueChange = jest.fn();
+    const items = makeItems({ drawings: {} });
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-agents' }).props.onPress();
+    });
+    await flushAnimationFrame();
+    expect(onValueChange).toHaveBeenCalledWith('agents');
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="more" />,
+      );
+    });
+
+    const targetMoreX = 3 * (354 / 4) + (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2;
+    expect(getPillX()).toEqual([{ translateX: targetMoreX }]);
+  });
+
+  it('keeps an unaffected slot and both active-icon strips stable across tab switches', async () => {
+    const renderIcon = jest.fn(() => <View />);
+    const items = makeItems({ drawings: { renderIcon } });
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+    renderIcon.mockClear();
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="more" />,
+      );
+    });
+    expect(renderIcon).not.toHaveBeenCalled();
+
+    act(() => renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress());
+    expect(onValueChange).toHaveBeenCalledWith('more');
+    expect(mockHapticsSelection).not.toHaveBeenCalled();
+  });
+
+  it.each(['suppressed', 'reduced motion'])(
+    'unmounts the canvas and skips capture while %s',
+    async (mode) => {
+      const items = makeItems();
+      const onValueChange = jest.fn();
+      act(() => {
+        renderer = create(
+          <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+        );
+      });
+      measureStrip();
+      await flushCaptureFrames();
+      expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
+      mockMakeImageFromView.mockClear();
+
+      mockReducedMotion = mode === 'reduced motion';
+      act(() => {
+        renderer!.update(
+          <BottomTabBar
+            items={items}
+            onValueChange={onValueChange}
+            suppressIndicator={mode === 'suppressed'}
+            testID="dock"
+            value="chat"
+          />,
+        );
+      });
+      measureStrip(360);
+      await flushCaptureFrames();
+
+      expect(mockMakeImageFromView).not.toHaveBeenCalled();
+      expect(renderer!.root.findAllByProps({ testID: 'dock-capture' })).toHaveLength(0);
+      expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+    },
+  );
+
+  it('skips offscreen capture when hidden while keeping an already-captured canvas warm across keyboard toggles', async () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          interactive={false}
+          items={items}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+    expect(mockMakeImageFromView).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'dock-capture' })).toHaveLength(0);
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar
+          interactive
+          items={items}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    await flushCaptureFrames();
+    expect(mockMakeImageFromView).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
+
+    mockMakeImageFromView.mockClear();
+    act(() => {
+      renderer!.update(
+        <BottomTabBar
+          interactive={false}
+          items={items}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    await flushCaptureFrames();
+    expect(mockMakeImageFromView).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'dock-capture' })).toHaveLength(0);
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
+  });
+
+  it.each(['onEnd', 'onFinalize'])(
+    'returns to the committed tab when scrub is cancelled via %s',
+    (callback) => {
+      const onValueChange = jest.fn();
+      act(() => {
+        renderer = create(
+          <BottomTabBar
+            items={makeItems()}
+            onValueChange={onValueChange}
+            testID="dock"
+            value="chat"
+          />,
+        );
+      });
+      measureStrip();
+      const handlers = getScrubHandlers();
+      const event = { x: 330, velocityX: 200 };
+      act(() => {
+        handlers.onStart(event);
+        handlers.onUpdate(event);
+      });
+      expect(
+        renderer!.root.findByProps({ testID: 'tab-more' }).props.accessibilityState.selected,
+      ).toBe(true);
+
+      act(() => {
+        if (callback === 'onEnd') handlers.onEnd(event, false);
+        handlers.onFinalize(event, false);
+      });
+
+      expect(onValueChange).not.toHaveBeenCalled();
+      expect(
+        renderer!.root.findByProps({ testID: 'tab-chat' }).props.accessibilityState.selected,
+      ).toBe(true);
+      expect(getPillX()).toEqual([{ translateX: (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2 }]);
+    },
+  );
+
+  it('realigns the pill when a slot disappears and the selected index stays zero', () => {
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          items={makeItems({ drawings: {} })}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    measureStrip();
+    expect(getPillX()).toEqual([{ translateX: (354 / 4 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2 }]);
+
+    act(() => {
+      renderer!.update(
+        <BottomTabBar
+          items={makeItems()}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+
+    expect(getPillX()).toEqual([{ translateX: (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2 }]);
+    expect(reanimated.withSequence).not.toHaveBeenCalled();
+  });
+
+  it('uses only a matching snapshot and disposes the old image after replacement commits', async () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    const nextImage = { dispose: jest.fn() };
+    let committedImageAtDisposal: unknown;
+    const previousImage = {
+      dispose: jest.fn(() => {
+        committedImageAtDisposal = mockCommittedImage;
+      }),
+    };
+    mockMakeImageFromView.mockResolvedValueOnce(previousImage).mockResolvedValueOnce(nextImage);
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+    expect(renderer!.root.findByType('ImageShader' as never).props.image).toBe(previousImage);
+
+    measureStrip(360);
+    expect(renderer!.root.findAllByType('ImageShader' as never)).toHaveLength(0);
+    expect(previousImage.dispose).not.toHaveBeenCalled();
+    await flushCaptureFrames();
+
+    expect(previousImage.dispose).toHaveBeenCalledTimes(1);
+    expect(committedImageAtDisposal).toBe(nextImage);
+    expect(nextImage.dispose).not.toHaveBeenCalled();
+    act(() => renderer!.unmount());
+    renderer = undefined;
+    expect(nextImage.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('disposes a late screenshot after the capture view is unmounted', async () => {
+    const image = { dispose: jest.fn() };
+    const capture = Promise.withResolvers<typeof image>();
+    mockMakeImageFromView.mockReturnValueOnce(capture.promise);
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+    expect(mockMakeImageFromView).toHaveBeenCalledTimes(1);
+    act(() => renderer!.unmount());
+    renderer = undefined;
+
+    await act(async () => capture.resolve(image));
+    expect(image.dispose).toHaveBeenCalledTimes(1);
+  });
+
+  it('draws only the moving capsule and bleed in a fixed canvas, reusing unchanged uniforms', async () => {
+    act(() => {
+      renderer = create(
+        <BottomTabBar items={makeItems()} onValueChange={jest.fn()} testID="dock" value="chat" />,
+      );
+    });
+    measureStrip();
+    await flushCaptureFrames();
+
+    const canvas = renderer!.root.findByType('Canvas' as never);
+    const rect = canvas.findByType('Rect' as never);
+    const uniforms = canvas.findByType('Shader' as never).props.uniforms;
+    expect(canvas.props.style.width).toBe(354 + LOUPE_CANVAS_BLEED_X * 2);
+    expect(rect.props.rect.get().width).toBe(0);
+
+    const handlers = getScrubHandlers();
+    const event = { x: 177, velocityX: 350 };
+    act(() => {
+      handlers.onStart(event);
+      handlers.onUpdate(event);
+    });
+    const halfWidth = (BOTTOM_TAB_BAR_PILL_WIDTH * 1.16 * 1.05) / 2;
+    expect(rect.props.rect.get()).toMatchObject({
+      x: expect.closeTo(177 - halfWidth),
+      width: expect.closeTo(2 * (halfWidth + LOUPE_CANVAS_BLEED_X)),
+    });
+    const activeUniforms = uniforms.get();
+    expect(uniforms.get()).toBe(activeUniforms);
+
+    act(() => {
+      handlers.onUpdate({ ...event, x: 0 });
+    });
+    expect(rect.props.rect.get().x).toBe(0);
+    act(() => {
+      handlers.onUpdate({ ...event, x: 354 });
+    });
+    const rightRect = rect.props.rect.get();
+    expect(rightRect.x + rightRect.width).toBe(canvas.props.style.width);
+
+    act(() => {
+      handlers.onEnd(event, false);
+    });
+    expect(rect.props.rect.get().width).toBe(0);
+  });
+
+  it('supports renderItemWrapper, detached drag retention, preview slots, suppressIndicator, and reducedMotion', async () => {
+    const renderItemWrapper = jest.fn((item: BottomTabBarItem, children: ReactNode) => (
+      <View testID={`wrapped-${item.value}`}>{children}</View>
+    ));
+
+    act(() => {
+      renderer = create(
+        <BottomTabBar
+          items={makeItems({
+            agents: { detached: true },
+            drawings: { isPreview: true },
+          })}
+          onValueChange={jest.fn()}
+          renderItemWrapper={renderItemWrapper}
+          suppressIndicator
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+
+    const strip = renderer!.root.findByProps({ testID: 'dock-strip' });
+    act(() => {
+      strip.props.onLayout({ nativeEvent: { layout: { width: 354 } } });
+    });
+
+    await flushCaptureFrames();
+
+    expect(renderer!.root.findByProps({ testID: 'dock-detached-agents' })).toBeTruthy();
+    expect(renderer!.root.findByProps({ testID: 'wrapped-agents' })).toBeTruthy();
+    expect(renderer!.root.findByProps({ testID: 'dock-preview-drawings' })).toBeTruthy();
+    expect(renderer!.root.findByProps({ testID: 'dock-dashed-border-drawings' })).toBeTruthy();
+
+    expect(
+      readAnimatedStyle(renderer!.root.findByProps({ testID: 'dock-resting-wrapper' }).props.style)
+        .opacity,
+    ).toBe(0);
+    expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(0);
+
+    mockReducedMotion = true;
+    const onValueChange = jest.fn();
+    act(() => {
+      renderer!.update(
+        <BottomTabBar
+          items={makeItems()}
+          onValueChange={onValueChange}
+          testID="dock"
+          value="chat"
+        />,
+      );
+    });
+    reanimated.withSequence.mockClear();
+    reanimated.withSpring.mockClear();
+    act(() => {
+      renderer!.root.findByProps({ testID: 'tab-more' }).props.onPress();
+    });
+    expect(onValueChange).toHaveBeenCalledWith('more');
+    expect(reanimated.withSequence).not.toHaveBeenCalled();
+    expect(reanimated.withSpring).not.toHaveBeenCalled();
+  });
+});

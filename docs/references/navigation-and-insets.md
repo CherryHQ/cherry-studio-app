@@ -96,10 +96,11 @@ Before enabling it, verify:
   is a Stack starting at the keep-alive [(tabs)](../../src/app/%28drawer%29/%28content%29/%28main%29/%28tabs%29/_layout.tsx)
   group (`(chat)`, `agents`, `drawings`, `plugins`, `skills`, `library`, `devices`, and `more`),
   with secondary overlays (`scheduled-tasks`, `trash`, and `paintings`) pushed above it. Route
-  groups are omitted from public URLs. The [iOS tab navigator](../../src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.ios.tsx)
-  shows UIKit's native `UITabBarController` Liquid Glass tab bar in compact posture. Wide and
-  foldable postures hide it and show `WideNavRail` or `VerticalNavRail`. Android and Web use
-  `FloatingNavDock` in compact posture.
+  groups are omitted from public URLs. [MainTabsNavigator](../../src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx)
+  renders a hidden keep-alive tab navigator while `FloatingNavDock` shows the bottom navigation
+  dock in compact posture (using CherryUI's borderless `BottomTabBar` with a transient Liquid Glass
+  switching lens on iOS, and `NavTabStrip` on Android and Web). Wide and foldable postures hide it
+  and show `WideNavRail` or `VerticalNavRail`.
 - Opening an unpinned module from More (「更多」) switches keep-alive tabs. The module root returns
   to More via the header Back action, Android system Back, or iOS leading-edge swipe-back (which
   reveals More underneath during the drag). Cross-tab pushed screens, compact `/scheduled-tasks`,

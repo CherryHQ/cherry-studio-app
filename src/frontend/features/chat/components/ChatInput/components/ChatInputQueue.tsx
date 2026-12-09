@@ -12,7 +12,6 @@ import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 
-import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import { useComposerActions } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import type { AgentQueuedInput, QuoteFields } from '@/shared/contracts/agent';
@@ -33,7 +32,6 @@ const EMPTY_QUOTE_FIELDS: QuoteFields = {};
 export const ChatInputQueue = memo(function ChatInputQueue({ sessionId }: { sessionId?: string }) {
   const inputs = useAgentQueuedInputs(sessionId);
   const isExecuting = useAgentSessionExecuting(sessionId);
-  useLockTabBarMinimize(inputs.length > 0);
   const { t } = useTranslation();
   const { client } = useAgentChatClient();
   const { alert } = useAlert();

@@ -1351,7 +1351,6 @@
   "navigation.moreEmpty": "Todos los módulos ya están fijados en la barra inferior",
   "navigation.moreHint": "Mantén pulsado para fijar o arrastra a la barra inferior",
   "navigation.moreHintFull": "Barra inferior llena: mantén pulsado un icono inferior para desfijar o reordenar",
-  "navigation.moreHintNative": "Mantén pulsado un módulo para fijarlo en la barra inferior.",
   "navigation.moveLeft": "Mover a la izquierda",
   "navigation.moveRight": "Mover a la derecha",
   "navigation.new": "Crear nuevo",

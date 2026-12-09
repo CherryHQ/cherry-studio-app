@@ -50,16 +50,15 @@ export {
 } from './dockTabs';
 export {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
-  DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT,
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   FILES_MASTER_WIDTH,
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP,
+  IOS_FLOATING_DOCK_CLEARANCE_GAP,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
-  usesNativeCompactTabBar,
   VERTICAL_RAIL_WIDTH,
   WIDE_RAIL_WIDTH,
   type NavigationShellMode,
@@ -71,20 +70,6 @@ export type DockRect = {
   width: number;
   x: number;
   y: number;
-};
-
-export type TabBarInlineMetrics = {
-  minimized: boolean;
-  orbLeadingExtent: number;
-  orbCenterFromBottom: number;
-  orbHeight: number;
-};
-
-export const DEFAULT_TAB_BAR_INLINE_METRICS: TabBarInlineMetrics = {
-  minimized: false,
-  orbLeadingExtent: 0,
-  orbCenterFromBottom: 0,
-  orbHeight: 0,
 };
 
 export type NavPinPopoverState = {
@@ -175,7 +160,7 @@ export type NavigationShellState = NavigationShellLayoutState &
 
 export type NavigationShellActions = {
   closePinPopover: () => void;
-  endDrag: () => void;
+  endDrag: (commit: boolean) => void;
   getBackFallbackHref: () => Href;
   invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
@@ -184,12 +169,10 @@ export type NavigationShellActions = {
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
   registerLocalBackHandler: (handler: () => void) => () => void;
-  registerLockTabBarMinimize: () => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
   reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
-  reportTabBarInlineMetrics: (metrics: TabBarInlineMetrics) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
   toggleFileListCollapsed: () => void;
   unpinTabFromDock: (id: NavigationPinTabId) => boolean;
@@ -211,9 +194,6 @@ export const NavigationShellActionsContext = createContext<NavigationShellAction
 export const NavigationShellInteractionContext = createContext<NavigationShellInteraction | null>(
   null,
 );
-export const NavigationShellTabBarInlineContext =
-  createContext<SharedValue<TabBarInlineMetrics> | null>(null);
-export const NavigationShellTabBarMinimizeContext = createContext<boolean>(false);
 export const NavigationShellLocalBackContext = createContext<boolean>(false);
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
@@ -349,25 +329,6 @@ export function useHideFloatingDock(hidden: boolean): void {
 }
 
 /**
- * Prevents the native iOS 26 tab bar from minimizing while focused content requires full-width
- * chrome (such as a composer with an active draft, attachment, edit banner, or queue).
- */
-export function useLockTabBarMinimize(locked: boolean): void {
-  const register = useOptionalNavigationShellActions()?.registerLockTabBarMinimize;
-  useFocusedShellRegistration(locked, register);
-}
-
-/** Returns UI-thread metrics for the iOS 26 scroll-minimized native tab bar orb, if available. */
-export function useNavigationTabBarInlineMetrics(): SharedValue<TabBarInlineMetrics> | null {
-  return use(NavigationShellTabBarInlineContext);
-}
-
-/** Returns whether any focused screen currently locks iOS 26 tab bar scroll minimization. */
-export function useIsTabBarMinimizeLocked(): boolean {
-  return use(NavigationShellTabBarMinimizeContext);
-}
-
-/**
  * Registers a focus-scoped back handler for an in-screen layer (such as a folder drill-down)
  * so iOS edge-back and sidebar drawer coordination know a local back step takes priority.
  */
@@ -393,7 +354,6 @@ export function useLocalEdgeBack(onBack: () => void, enabled = true): void {
 export function useHasLocalEdgeBack(): boolean {
   return use(NavigationShellLocalBackContext);
 }
-
 /** Reports a permanent middle column width so BottomSheets center inside the open pane. */
 export function useReportMiddleColumnWidth(source: MiddleColumnSource, width: number): void {
   const report = useOptionalNavigationShellActions()?.reportMiddleColumnWidth;
