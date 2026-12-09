@@ -33,12 +33,19 @@ Otherwise, keep both changes in the same PR. See [UI Development](./ui-developme
 
 1. Run targeted local tests (`pnpm test:changed` or explicit test paths) plus the change-aware
    static gate (`pnpm check:changed`) in [Testing And CI](./testing-and-ci.md).
-2. Create a normal PR as a draft. For a user-requested stack, submit all layers with
-   `gh stack submit --auto`.
+2. Create a normal PR as ready for review (non-draft) once implementation and local gates are
+   complete so remote PR CI runs immediately. Create a draft PR only when the change is still in
+   progress, expects follow-up commits before review, or the user explicitly asks for a draft. If
+   an automated agent cannot run required local checks or its platform only allows creating
+   drafts, record the skipped checks as `inconclusive` with the blocker and note that a
+   maintainer needs to mark the PR ready for review. For a user-requested stack, submit all layers
+   with `gh stack submit --auto` (add `--open` only when the whole stack is ready for review;
+   otherwise mark individual layers ready as they finish, noting that PR CI only runs on non-draft
+   layers targeting `main`).
 3. After successful PR or stack creation, close device sessions, stop this workspace's Metro, and
    delete its temporary device using [Parallel Device Testing](./parallel-device-testing.md#cleanup).
-4. Rerun targeted tests and `pnpm check:changed` after later draft changes, then mark the final
-   head ready for review.
+4. If a PR started as a draft and changed after its local gates, rerun targeted tests and
+   `pnpm check:changed` on the final head before marking it ready for review.
 5. Treat remote PR CI (incremental static checks with `--no-tests`) plus nightly and release full
    runs as the remote gate in [Testing And CI](./testing-and-ci.md).
 

@@ -73,7 +73,7 @@ Tests mirror the ownership boundary described in
 Run `pnpm ui:check-boundaries` when changing CherryUI exports, direct provider imports, or a private
 platform adapter family.
 
-## Before Creating A Draft PR
+## Before Creating A PR
 
 Run targeted unit tests covering the changed files and affected consumers (using `pnpm test:changed`
 or explicit file paths such as `pnpm test:app -- path/to/file.test.ts --runInBand` and
@@ -112,13 +112,15 @@ same commit as the change itself.
 
 ## Ready For Review
 
-Pull requests start as drafts. If the draft changed after its local gates, rerun your targeted tests
-and `pnpm check:changed` on the final head before marking it ready.
+Open a completed PR as ready for review (non-draft) once its local gates pass; use a draft PR only
+while work is still in progress or when the user asks for one. If a draft PR changed after its local
+gates, rerun your targeted tests and `pnpm check:changed` on the final head before marking it ready.
 [PR CI](../../.github/workflows/pr-ci.yml) shares `scripts/changedChecks.ts` with `--no-tests` for
-non-draft PRs targeting `main`: it runs scoped typechecks, incremental lint/format, and triggered
-specialized checks while skipping unit tests and bypassing `pnpm install` on workflow-only or
-docs-only PRs. Add the `ci:full` label to a PR (or dispatch `pr-ci.yml` with `mode: full`) when
-you want a full remote test run on that PR. A new push cancels the PR's previous run, and
+non-draft PRs targeting `main` (draft PRs skip PR CI): it runs scoped typechecks, incremental
+lint/format, and triggered specialized checks while skipping unit tests and bypassing `pnpm install`
+on workflow-only PRs (Markdown doc changes still install dependencies to run `docs:check-links`).
+Add the `ci:full` label before the next non-draft PR event (push, reopen, or ready-for-review), or
+dispatch `pr-ci.yml` with `mode: full`, when you want a full remote test run on that PR. A new push cancels the PR's previous run, and
 [Cancel closed PR CI](../../.github/workflows/ci-cancel-closed-pr.yml) cancels unfinished PR CI runs
 when a PR closes. The `CI` job succeeds only when planning succeeds and every planned `test`,
 `typecheck`, and `lint` job reports success without unexpected skips; use `CI` as the required check
