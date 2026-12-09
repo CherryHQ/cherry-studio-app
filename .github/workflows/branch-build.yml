@@ -1,485 +1,31 @@
 name: Branch Build
-run-name: "${{ github.event_name == 'pull_request' && format('{0} (PR #{1})', github.event.label.name, github.event.pull_request.number) || format('{0} ({1}) from {2}', inputs.target, inputs.environment, inputs.branch || github.ref_name) }}"
+run-name: ${{ inputs.target }} from ${{ inputs.branch }}
 
 on:
   workflow_dispatch:
     inputs:
       branch:
-        description: Repository branch to build (defaults to the current workflow ref)
-        required: false
-        default: ''
+        description: Repository branch to build (e.g. feature/chat)
+        required: true
         type: string
       target:
-        description: Package target to build and distribute
+        description: Package to build
         required: true
-        default: android-test-apk
+        default: android-dev
         type: choice
         options:
-          - android-test-apk
-          - android-test-google-play
-          - ios-testflight
           - android-dev
           - ios-dev
           - android-production
-      environment:
-        description: Backend environment (test injects GitHub local-test environment variables)
-        required: true
-        default: test
-        type: choice
-        options:
-          - test
-          - default
-      config_service_origin:
-        description: Optional CONFIG_SERVICE_ORIGIN override (bare HTTPS origin; defaults to local-test secret)
-        required: false
-        default: ''
-        type: string
-  pull_request:
-    types: [labeled]
 
 permissions:
   contents: read
 
 jobs:
-  validate:
-    name: Validate inputs
-    if: >-
-      github.repository == 'CherryHQ/cherry-studio-app' &&
-      (
-        github.event_name == 'workflow_dispatch' ||
-        (
-          github.event_name == 'pull_request' &&
-          github.event.pull_request.head.repo.full_name == 'CherryHQ/cherry-studio-app' &&
-          startsWith(github.event.label.name, 'build:')
-        )
-      )
-    runs-on: ubuntu-latest
-    outputs:
-      target: ${{ steps.resolve.outputs.target }}
-      environment: ${{ steps.resolve.outputs.environment }}
-      source_branch: ${{ steps.resolve.outputs.source_branch }}
-      source_ref: ${{ steps.resolve.outputs.source_ref }}
-      tools_ref: ${{ steps.resolve.outputs.tools_ref }}
-      pr_number: ${{ steps.resolve.outputs.pr_number }}
-      trigger_label: ${{ steps.resolve.outputs.trigger_label }}
-      platform: ${{ steps.resolve.outputs.platform }}
-      profile: ${{ steps.resolve.outputs.profile }}
-      extension: ${{ steps.resolve.outputs.extension }}
-      inspect_kind: ${{ steps.resolve.outputs.inspect_kind }}
-      expected_channel: ${{ steps.resolve.outputs.expected_channel }}
-      use_test_env: ${{ steps.resolve.outputs.use_test_env }}
-      distribute_mode: ${{ steps.resolve.outputs.distribute_mode }}
-      config_service_origin_override: ${{ steps.resolve.outputs.config_service_origin_override }}
-    steps:
-      - name: Validate trigger parameters
-        id: resolve
-        env:
-          EVENT_NAME: ${{ github.event_name }}
-          WORKFLOW_REF_NAME: ${{ github.ref_name }}
-          WORKFLOW_SHA: ${{ github.sha }}
-          INPUT_BRANCH: ${{ inputs.branch }}
-          INPUT_TARGET: ${{ inputs.target }}
-          INPUT_ENVIRONMENT: ${{ inputs.environment }}
-          INPUT_ORIGIN: ${{ inputs.config_service_origin }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
-          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-          PR_LABEL: ${{ github.event.label.name }}
-        run: |
-          if [[ "$EVENT_NAME" == 'pull_request' ]]; then
-            case "$PR_LABEL" in
-              build:android-test-apk)
-                target=android-test-apk
-                environment=test
-                ;;
-              build:android-test-google-play)
-                target=android-test-google-play
-                environment=test
-                ;;
-              build:ios-testflight)
-                target=ios-testflight
-                environment=test
-                ;;
-              build:android-dev)
-                target=android-dev
-                environment=test
-                ;;
-              build:ios-dev)
-                target=ios-dev
-                environment=test
-                ;;
-              *)
-                echo "::error::Unsupported build label: '$PR_LABEL'. Expected one of build:android-test-apk, build:android-test-google-play, build:ios-testflight, build:android-dev, build:ios-dev."
-                exit 1
-                ;;
-            esac
-
-            source_branch="$PR_HEAD_REF"
-            source_ref="$PR_HEAD_SHA"
-            tools_ref="$PR_HEAD_SHA"
-            pr_number="$PR_NUMBER"
-            trigger_label="$PR_LABEL"
-            raw_origin=''
-          else
-            target="$INPUT_TARGET"
-            environment="$INPUT_ENVIRONMENT"
-            trimmed_branch="$(printf '%s' "$INPUT_BRANCH" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-            source_branch="${trimmed_branch:-$WORKFLOW_REF_NAME}"
-            source_ref="refs/heads/$source_branch"
-            tools_ref="$WORKFLOW_SHA"
-            pr_number=''
-            trigger_label=''
-            raw_origin="$INPUT_ORIGIN"
-          fi
-
-          if [[ -z "$source_branch" || "$source_branch" =~ [[:space:]] || "$source_branch" == *..* || "$source_branch" == -* ]]; then
-            echo "::error::Invalid branch input: '$source_branch'."
-            exit 1
-          fi
-
-          case "$target" in
-            android-test-apk)
-              if [[ "$environment" != 'test' ]]; then
-                echo '::error::android-test-apk requires environment=test.'
-                exit 1
-              fi
-              platform=android
-              profile=production-test
-              extension=apk
-              inspect_kind=android-apk
-              expected_channel=test-apk
-              distribute_mode=artifact
-              ;;
-            android-test-google-play)
-              if [[ "$environment" != 'test' ]]; then
-                echo '::error::android-test-google-play requires environment=test.'
-                exit 1
-              fi
-              platform=android
-              profile=production-test-google-play
-              extension=aab
-              inspect_kind=android-aab
-              expected_channel=test-google-play
-              distribute_mode=google-play
-              ;;
-            ios-testflight)
-              if [[ "$environment" != 'test' ]]; then
-                echo '::error::ios-testflight requires environment=test.'
-                exit 1
-              fi
-              platform=ios
-              profile=production-test
-              extension=ipa
-              inspect_kind=ios-ipa
-              expected_channel=test-ios
-              distribute_mode=testflight
-              ;;
-            android-dev)
-              platform=android
-              profile=development
-              extension=apk
-              inspect_kind=android-apk
-              expected_channel=''
-              distribute_mode=artifact
-              ;;
-            ios-dev)
-              platform=ios
-              profile=development
-              extension=ipa
-              inspect_kind=ios-ipa
-              expected_channel=''
-              distribute_mode=artifact
-              ;;
-            android-production)
-              if [[ "$environment" != 'default' ]]; then
-                echo '::error::android-production requires environment=default. Select android-test-apk for test-environment APK builds.'
-                exit 1
-              fi
-              platform=android
-              profile=production
-              extension=apk
-              inspect_kind=android-apk
-              expected_channel=''
-              distribute_mode=artifact
-              ;;
-            *)
-              echo "::error::Unknown package target: '$target'."
-              exit 1
-              ;;
-          esac
-
-          case "$environment" in
-            test)
-              use_test_env=true
-              ;;
-            default)
-              use_test_env=false
-              ;;
-            *)
-              echo "::error::Unknown environment: '$environment'."
-              exit 1
-              ;;
-          esac
-
-          trimmed_origin="$(printf '%s' "$raw_origin" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
-          normalized_origin=''
-          if [[ -n "$trimmed_origin" ]]; then
-            if [[ "$use_test_env" != 'true' ]]; then
-              echo '::error::config_service_origin override is only supported when environment=test.'
-              exit 1
-            fi
-            normalized_origin="$(TRIMMED_ORIGIN="$trimmed_origin" node -e '
-              const raw = process.env.TRIMMED_ORIGIN ?? "";
-              if (/\s/.test(raw)) throw new Error("CONFIG_SERVICE_ORIGIN must not contain whitespace.");
-              const cleaned = raw.replace(/\/+$/, "");
-              const url = new URL(cleaned);
-              if (url.protocol !== "https:") throw new Error("CONFIG_SERVICE_ORIGIN must use https://.");
-              if (url.username || url.password || url.search || url.hash) {
-                throw new Error("CONFIG_SERVICE_ORIGIN must not include credentials, query, or hash.");
-              }
-              if (url.pathname !== "/") {
-                throw new Error("CONFIG_SERVICE_ORIGIN must be a bare HTTPS origin without a path.");
-              }
-              process.stdout.write(url.origin);
-            ')"
-          fi
-
-          {
-            printf 'target=%s\n' "$target"
-            printf 'environment=%s\n' "$environment"
-            printf 'source_branch=%s\n' "$source_branch"
-            printf 'source_ref=%s\n' "$source_ref"
-            printf 'tools_ref=%s\n' "$tools_ref"
-            printf 'pr_number=%s\n' "$pr_number"
-            printf 'trigger_label=%s\n' "$trigger_label"
-            printf 'platform=%s\n' "$platform"
-            printf 'profile=%s\n' "$profile"
-            printf 'extension=%s\n' "$extension"
-            printf 'inspect_kind=%s\n' "$inspect_kind"
-            printf 'expected_channel=%s\n' "$expected_channel"
-            printf 'use_test_env=%s\n' "$use_test_env"
-            printf 'distribute_mode=%s\n' "$distribute_mode"
-            printf 'config_service_origin_override=%s\n' "$normalized_origin"
-          } >> "$GITHUB_OUTPUT"
-
-  build-test:
-    name: Build test package
-    needs: [validate]
-    if: needs.validate.outputs.use_test_env == 'true'
-    runs-on: [self-hosted, macOS, ARM64, release]
-    environment: local-test
-    timeout-minutes: 180
-    outputs:
-      artifact_name: ${{ steps.build.outputs.artifact_name }}
-      app_version: ${{ steps.inspect.outputs.app_version }}
-      native_build_version: ${{ steps.inspect.outputs.native_build_version }}
-      sha256: ${{ steps.inspect.outputs.sha256 }}
-      embedded_config_origin: ${{ steps.inspect.outputs.embedded_config_origin }}
-      embedded_channel: ${{ steps.inspect.outputs.embedded_channel }}
-      commit_short: ${{ steps.build.outputs.commit_short }}
-      config_host: ${{ steps.config.outputs.config_host }}
-    steps:
-      - name: Checkout workflow tools
-        uses: actions/checkout@v5
-        env:
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
-        with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
-          path: trusted-tools
-          persist-credentials: false
-
-      - name: Install workflow tool dependencies
-        working-directory: trusted-tools
-        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-
-      - name: Checkout branch
-        uses: actions/checkout@v5
-        env:
-          # Dependency installs can leave local development hooks in a reused checkout.
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
-        with:
-          ref: ${{ needs.validate.outputs.source_ref }}
-          path: branch-source
-          persist-credentials: false
-
-      - name: Verify target profile and test configuration
-        id: config
-        env:
-          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
-          BUILD_TARGET: ${{ needs.validate.outputs.target }}
-          TARGET_PROFILE: ${{ needs.validate.outputs.profile }}
-          ORIGIN_OVERRIDE: ${{ needs.validate.outputs.config_service_origin_override }}
-          SECRET_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
-          SECRET_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
-        run: |
-          node -e '
-            const fs = require("node:fs");
-            const eas = JSON.parse(fs.readFileSync("branch-source/eas.json", "utf8"));
-            const profile = process.env.TARGET_PROFILE;
-            if (!eas?.build?.[profile]) {
-              console.error(`::error::Branch "${process.env.SOURCE_BRANCH}" eas.json does not define build profile "${profile}". Rebase or merge main before building.`);
-              process.exit(1);
-            }
-          '
-
-          raw_origin="$ORIGIN_OVERRIDE"
-          if [[ -z "$raw_origin" ]]; then
-            raw_origin="$SECRET_ORIGIN"
-          fi
-
-          resolved_origin=''
-          config_host=''
-          if [[ -n "$raw_origin" ]]; then
-            resolved_origin="$(node --import tsx trusted-tools/scripts/distributeBranchTest.ts validate-origin --origin "$raw_origin")"
-            config_host="$(RESOLVED_ORIGIN="$resolved_origin" node -e 'process.stdout.write(new URL(process.env.RESOLVED_ORIGIN ?? "").host)')"
-          elif [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
-            echo '::error::Missing CONFIG_SERVICE_ORIGIN in local-test GitHub Environment (and no config_service_origin override was provided).'
-            exit 1
-          fi
-
-          if [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
-            if [[ -z "$SECRET_CLOUD_CLIENT_SECRET" ]]; then
-              echo '::error::Missing CHERRY_CLOUD_CLIENT_SECRET in local-test GitHub Environment.'
-              exit 1
-            fi
-          fi
-
-          if [[ -n "$resolved_origin" ]]; then
-            echo "Resolved test Config Service host: $config_host"
-          else
-            echo 'No CONFIG_SERVICE_ORIGIN configured for dev-client build; continuing without override.'
-          fi
-
-          {
-            printf 'resolved_origin=%s\n' "$resolved_origin"
-            printf 'config_host=%s\n' "$config_host"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Install branch dependencies
-        working-directory: branch-source
-        run: pnpm install --frozen-lockfile
-
-      - name: Build test package
-        id: build
-        working-directory: branch-source
-        env:
-          BUILD_TARGET: ${{ needs.validate.outputs.target }}
-          PLATFORM: ${{ needs.validate.outputs.platform }}
-          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
-          EXTENSION: ${{ needs.validate.outputs.extension }}
-          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
-          CONFIG_SERVICE_ORIGIN: ${{ steps.config.outputs.resolved_origin }}
-          CHERRY_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
-          CHERRYAI_CLIENT_SECRET: ${{ secrets.CHERRYAI_CLIENT_SECRET }}
-          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID }}
-          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET }}
-          EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN: ${{ secrets.EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN }}
-          EXPO_PUBLIC_SENTRY_DSN: ''
-          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
-          SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
-          SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'true'
-          EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
-          EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '0'
-          GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
-          PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH: '40'
-        run: |
-          commit="$(git rev-parse --short HEAD)"
-          name="cherry-studio-$BUILD_TARGET-$commit"
-          if [[ "${GITHUB_RUN_ATTEMPT:-1}" != '1' ]]; then
-            name="$name-$GITHUB_RUN_ATTEMPT"
-          fi
-          output_dir="$(mktemp -d "$RUNNER_TEMP/branch-build.XXXXXX")"
-          artifact_name="$name.$EXTENSION"
-          output="$output_dir/$artifact_name"
-          pnpm build:local --platform "$PLATFORM" --profile "$PROFILE_NAME" --non-interactive --output "$output"
-          {
-            printf 'path=%s\n' "$output"
-            printf 'artifact_name=%s\n' "$artifact_name"
-            printf 'commit_short=%s\n' "$commit"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Inspect built package
-        id: inspect
-        working-directory: trusted-tools
-        env:
-          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
-          BUILD_TARGET: ${{ needs.validate.outputs.target }}
-          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
-          INSPECT_KIND: ${{ needs.validate.outputs.inspect_kind }}
-          EXPECTED_CONFIG_ORIGIN: ${{ steps.config.outputs.resolved_origin }}
-          EXPECTED_CHANNEL: ${{ needs.validate.outputs.expected_channel }}
-          DISTRIBUTE_MODE: ${{ needs.validate.outputs.distribute_mode }}
-          ARTIFACT_PATH: ${{ steps.build.outputs.path }}
-          ARTIFACT_NAME: ${{ steps.build.outputs.artifact_name }}
-          COMMIT_SHORT: ${{ steps.build.outputs.commit_short }}
-          CONFIG_HOST: ${{ steps.config.outputs.config_host }}
-        run: |
-          expected_android_pkg="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.android.package}${suffix}`);')"
-          expected_ios_bundle="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.ios.bundleIdentifier}${suffix}`);')"
-
-          inspect_args=(
-            --kind "$INSPECT_KIND"
-            --artifact-path "$ARTIFACT_PATH"
-            --github-output "$GITHUB_OUTPUT"
-          )
-          if [[ "$INSPECT_KIND" == 'ios-ipa' ]]; then
-            inspect_args+=(--expected-bundle-id "$expected_ios_bundle")
-          else
-            inspect_args+=(--expected-package "$expected_android_pkg")
-          fi
-          if [[ -n "$EXPECTED_CONFIG_ORIGIN" ]]; then
-            inspect_args+=(--expected-config-origin "$EXPECTED_CONFIG_ORIGIN")
-          fi
-          if [[ -n "$EXPECTED_CHANNEL" ]]; then
-            inspect_args+=(--expected-channel "$EXPECTED_CHANNEL")
-          fi
-
-          node --import tsx scripts/distributeBranchTest.ts inspect "${inspect_args[@]}"
-
-          app_version="$(grep '^app_version=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
-          native_build="$(grep '^native_build_version=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
-          sha256="$(grep '^sha256=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
-          embedded_origin="$(grep '^embedded_config_origin=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
-          embedded_channel="$(grep '^embedded_channel=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
-
-          {
-            echo "### Test Build Summary (\`$BUILD_TARGET\`)"
-            echo
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Branch | \`$SOURCE_BRANCH\` (\`$COMMIT_SHORT\`) |"
-            echo "| Profile | \`$PROFILE_NAME\` |"
-            echo "| Config Host | \`${CONFIG_HOST:-none}\` |"
-            echo "| Embedded Config Origin | \`${embedded_origin:-none}\` |"
-            echo "| Embedded Channel | \`${embedded_channel:-none}\` |"
-            echo "| Version / Native Build | \`${app_version:-unknown}\` (\`$native_build\`) |"
-            echo "| Artifact | \`$ARTIFACT_NAME\` |"
-            echo "| SHA-256 | \`$sha256\` |"
-            echo "| Distribution | \`$DISTRIBUTE_MODE\` |"
-            echo
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Upload package
-        uses: actions/upload-artifact@v7
-        with:
-          path: ${{ steps.build.outputs.path }}
-          archive: false
-          if-no-files-found: error
-          retention-days: 7
-
-  build-default:
-    name: Build default package
-    needs: [validate]
-    if: needs.validate.outputs.use_test_env == 'false'
+  build:
+    if: github.repository == 'CherryHQ/cherry-studio-app' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: [self-hosted, macOS, ARM64, release]
     timeout-minutes: 180
-    outputs:
-      artifact_name: ${{ steps.build.outputs.artifact_name }}
-      commit_short: ${{ steps.build.outputs.commit_short }}
     defaults:
       run:
         working-directory: branch-source
@@ -492,7 +38,7 @@ jobs:
           GIT_CONFIG_KEY_0: core.hooksPath
           GIT_CONFIG_VALUE_0: /dev/null
         with:
-          ref: ${{ needs.validate.outputs.source_ref }}
+          ref: refs/heads/${{ inputs.branch }}
           path: branch-source
           persist-credentials: false
 
@@ -502,28 +48,42 @@ jobs:
       - name: Build package
         id: build
         env:
-          BUILD_TARGET: ${{ needs.validate.outputs.target }}
-          PLATFORM: ${{ needs.validate.outputs.platform }}
-          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
-          EXTENSION: ${{ needs.validate.outputs.extension }}
+          BUILD_TARGET: ${{ inputs.target }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           SENTRY_DISABLE_AUTO_UPLOAD: 'true'
           SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
         run: |
+          case "$BUILD_TARGET" in
+            android-dev)
+              platform=android
+              profile=development
+              extension=apk
+              ;;
+            ios-dev)
+              platform=ios
+              profile=development
+              extension=ipa
+              ;;
+            android-production)
+              platform=android
+              profile=production
+              extension=apk
+              ;;
+            *)
+              echo '::error::Unknown package target.'
+              exit 1
+              ;;
+          esac
+
           commit="$(git rev-parse --short HEAD)"
           name="cherry-studio-$BUILD_TARGET-$commit"
           if [[ "${GITHUB_RUN_ATTEMPT:-1}" != '1' ]]; then
             name="$name-$GITHUB_RUN_ATTEMPT"
           fi
           output_dir="$(mktemp -d "$RUNNER_TEMP/branch-build.XXXXXX")"
-          artifact_name="$name.$EXTENSION"
-          output="$output_dir/$artifact_name"
-          pnpm build:local --platform "$PLATFORM" --profile "$PROFILE_NAME" --non-interactive --output "$output"
-          {
-            printf 'path=%s\n' "$output"
-            printf 'artifact_name=%s\n' "$artifact_name"
-            printf 'commit_short=%s\n' "$commit"
-          } >> "$GITHUB_OUTPUT"
+          output="$output_dir/$name.$extension"
+          pnpm build:local --platform "$platform" --profile "$profile" --non-interactive --output "$output"
+          printf 'path=%s\n' "$output" >> "$GITHUB_OUTPUT"
 
       - name: Upload package
         uses: actions/upload-artifact@v7
@@ -532,250 +92,3 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
-
-  distribute-google-play:
-    name: Distribute to Google Play Internal
-    needs: [validate, build-test]
-    if: needs.validate.outputs.distribute_mode == 'google-play'
-    runs-on: ubuntu-latest
-    environment: local-test
-    concurrency:
-      group: cherry-studio-app-branch-google-play
-      cancel-in-progress: false
-    timeout-minutes: 30
-    steps:
-      - name: Checkout workflow tools
-        uses: actions/checkout@v5
-        env:
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
-        with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
-          persist-credentials: false
-
-      - name: Install pnpm
-        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
-        with:
-          version: 12.2.1
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v6
-        with:
-          node-version: 24.19.0
-          cache: pnpm
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-
-      - name: Download built AAB
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.build-test.outputs.artifact_name }}
-          path: ${{ runner.temp }}/branch-distribute
-
-      - name: Upload to Google Play internal track
-        env:
-          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
-          ARTIFACT_DIR: ${{ runner.temp }}/branch-distribute
-          ARTIFACT_NAME: ${{ needs.build-test.outputs.artifact_name }}
-          EXPECTED_SHA256: ${{ needs.build-test.outputs.sha256 }}
-          APP_VERSION: ${{ needs.build-test.outputs.app_version }}
-          NATIVE_BUILD_VERSION: ${{ needs.build-test.outputs.native_build_version }}
-          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
-          COMMIT_SHORT: ${{ needs.build-test.outputs.commit_short }}
-          CONFIG_HOST: ${{ needs.build-test.outputs.config_host }}
-        run: |
-          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
-            echo '::error::Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the local-test GitHub Environment.'
-            exit 1
-          fi
-          release_name="${APP_VERSION:-test} (${COMMIT_SHORT:-branch})"
-          node --import tsx scripts/distributeBranchTest.ts upload-google-play \
-            --artifact-path "$ARTIFACT_DIR/$ARTIFACT_NAME" \
-            --expected-sha256 "$EXPECTED_SHA256" \
-            --native-build-version "$NATIVE_BUILD_VERSION" \
-            --release-name "$release_name" \
-            --branch "$SOURCE_BRANCH" \
-            --commit "$COMMIT_SHORT" \
-            --config-host "$CONFIG_HOST" \
-            --summary "$GITHUB_STEP_SUMMARY"
-
-  distribute-testflight:
-    name: Distribute to TestFlight
-    needs: [validate, build-test]
-    if: needs.validate.outputs.distribute_mode == 'testflight'
-    runs-on: [self-hosted, macOS, ARM64, release]
-    environment: local-test
-    timeout-minutes: 30
-    steps:
-      - name: Checkout workflow tools
-        uses: actions/checkout@v5
-        env:
-          GIT_CONFIG_COUNT: '1'
-          GIT_CONFIG_KEY_0: core.hooksPath
-          GIT_CONFIG_VALUE_0: /dev/null
-        with:
-          ref: ${{ needs.validate.outputs.tools_ref }}
-          persist-credentials: false
-
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
-
-      - name: Download built IPA
-        uses: actions/download-artifact@v8
-        with:
-          name: ${{ needs.build-test.outputs.artifact_name }}
-          path: ${{ runner.temp }}/branch-distribute
-
-      - name: Upload to App Store Connect / TestFlight
-        env:
-          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
-          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
-          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
-          ASC_APPLE_ID: ${{ secrets.ASC_APPLE_ID }}
-          ASC_APP_SPECIFIC_PASSWORD: ${{ secrets.ASC_APP_SPECIFIC_PASSWORD }}
-          ASC_PROVIDER_PUBLIC_ID: ${{ secrets.ASC_PROVIDER_PUBLIC_ID }}
-          ARTIFACT_DIR: ${{ runner.temp }}/branch-distribute
-          ARTIFACT_NAME: ${{ needs.build-test.outputs.artifact_name }}
-          EXPECTED_SHA256: ${{ needs.build-test.outputs.sha256 }}
-          APP_VERSION: ${{ needs.build-test.outputs.app_version }}
-          NATIVE_BUILD_VERSION: ${{ needs.build-test.outputs.native_build_version }}
-          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
-          COMMIT_SHORT: ${{ needs.build-test.outputs.commit_short }}
-          CONFIG_HOST: ${{ needs.build-test.outputs.config_host }}
-        run: |
-          if [[ -z "${ASC_API_KEY_ID:-}" && -z "${ASC_APPLE_ID:-}" ]]; then
-            echo '::error::Missing App Store Connect credentials (ASC_API_KEY_* or ASC_APPLE_ID/ASC_APP_SPECIFIC_PASSWORD) in the local-test GitHub Environment.'
-            exit 1
-          fi
-          node --import tsx scripts/distributeBranchTest.ts upload-testflight \
-            --artifact-path "$ARTIFACT_DIR/$ARTIFACT_NAME" \
-            --expected-sha256 "$EXPECTED_SHA256" \
-            --app-version "$APP_VERSION" \
-            --native-build-version "$NATIVE_BUILD_VERSION" \
-            --branch "$SOURCE_BRANCH" \
-            --commit "$COMMIT_SHORT" \
-            --config-host "$CONFIG_HOST" \
-            --summary "$GITHUB_STEP_SUMMARY"
-
-  report-pr:
-    name: Report PR build status
-    needs: [validate, build-test, build-default, distribute-google-play, distribute-testflight]
-    if: ${{ always() && github.event_name == 'pull_request' && needs.validate.result == 'success' }}
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      issues: write
-      pull-requests: write
-    steps:
-      - name: Post PR comment and remove trigger label
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GITHUB_REPOSITORY: ${{ github.repository }}
-          GITHUB_SERVER_URL: ${{ github.server_url }}
-          GITHUB_RUN_ID: ${{ github.run_id }}
-          PR_NUMBER: ${{ needs.validate.outputs.pr_number }}
-          TRIGGER_LABEL: ${{ needs.validate.outputs.trigger_label }}
-          BUILD_TARGET: ${{ needs.validate.outputs.target }}
-          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
-          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
-          USE_TEST_ENV: ${{ needs.validate.outputs.use_test_env }}
-          DISTRIBUTE_MODE: ${{ needs.validate.outputs.distribute_mode }}
-          BUILD_TEST_RESULT: ${{ needs.build-test.result }}
-          BUILD_DEFAULT_RESULT: ${{ needs.build-default.result }}
-          DISTRIBUTE_GP_RESULT: ${{ needs.distribute-google-play.result }}
-          DISTRIBUTE_TF_RESULT: ${{ needs.distribute-testflight.result }}
-          TEST_ARTIFACT_NAME: ${{ needs.build-test.outputs.artifact_name }}
-          TEST_COMMIT_SHORT: ${{ needs.build-test.outputs.commit_short }}
-          DEFAULT_ARTIFACT_NAME: ${{ needs.build-default.outputs.artifact_name }}
-          DEFAULT_COMMIT_SHORT: ${{ needs.build-default.outputs.commit_short }}
-          CONFIG_HOST: ${{ needs.build-test.outputs.config_host }}
-          EMBEDDED_CHANNEL: ${{ needs.build-test.outputs.embedded_channel }}
-          APP_VERSION: ${{ needs.build-test.outputs.app_version }}
-          NATIVE_BUILD_VERSION: ${{ needs.build-test.outputs.native_build_version }}
-          SHA256: ${{ needs.build-test.outputs.sha256 }}
-        run: |
-          node -e '
-            const token = process.env.GH_TOKEN;
-            const repo = process.env.GITHUB_REPOSITORY;
-            const prNumber = process.env.PR_NUMBER;
-            const label = process.env.TRIGGER_LABEL;
-            const target = process.env.BUILD_TARGET;
-            const profile = process.env.PROFILE_NAME;
-            const branch = process.env.SOURCE_BRANCH;
-            const useTestEnv = process.env.USE_TEST_ENV === "true";
-            const distributeMode = process.env.DISTRIBUTE_MODE;
-            const buildResult = useTestEnv ? process.env.BUILD_TEST_RESULT : process.env.BUILD_DEFAULT_RESULT;
-            const distributeResult =
-              distributeMode === "google-play"
-                ? process.env.DISTRIBUTE_GP_RESULT
-                : distributeMode === "testflight"
-                  ? process.env.DISTRIBUTE_TF_RESULT
-                  : "skipped";
-            const artifactName = useTestEnv ? process.env.TEST_ARTIFACT_NAME : process.env.DEFAULT_ARTIFACT_NAME;
-            const commitShort = useTestEnv ? process.env.TEST_COMMIT_SHORT : process.env.DEFAULT_COMMIT_SHORT;
-            const succeeded = buildResult === "success" && (distributeMode === "artifact" || distributeResult === "success");
-            const runUrl = `${process.env.GITHUB_SERVER_URL}/${repo}/actions/runs/${process.env.GITHUB_RUN_ID}`;
-
-            const rows = [
-              `| Trigger | PR #${prNumber} label \`${label}\` |`,
-              `| Branch | \`${branch}\`${commitShort ? ` (\`${commitShort}\`)` : ""} |`,
-              `| Profile | \`${profile}\` |`,
-              `| Build | \`${buildResult}\` |`,
-            ];
-            if (useTestEnv) {
-              rows.push(`| Config host | \`${process.env.CONFIG_HOST || "none"}\` |`);
-              rows.push(`| Embedded channel | \`${process.env.EMBEDDED_CHANNEL || "none"}\` |`);
-              rows.push(`| Version | \`${process.env.APP_VERSION || "unknown"}\` (\`${process.env.NATIVE_BUILD_VERSION || "n/a"}\`) |`);
-              rows.push(`| SHA-256 | \`${process.env.SHA256 || "n/a"}\` |`);
-            }
-            if (distributeMode !== "artifact") {
-              rows.push(`| Distribution (\`${distributeMode}\`) | \`${distributeResult}\` |`);
-            }
-            rows.push(`| Artifact | \`${artifactName || "n/a"}\` |`);
-            rows.push(`| Workflow run | [View run logs & artifacts](${runUrl}) |`);
-
-            const body = [
-              `### Branch Build (\`${target}\`): ${succeeded ? "Succeeded" : "Failed"}`,
-              "",
-              "| Field | Value |",
-              "| --- | --- |",
-              ...rows,
-            ].join("\n");
-
-            async function request(method, path, payload) {
-              const res = await fetch(`https://api.github.com${path}`, {
-                method,
-                headers: {
-                  Authorization: `Bearer ${token}`,
-                  Accept: "application/vnd.github+json",
-                  "X-GitHub-Api-Version": "2022-11-28",
-                  ...(payload ? { "Content-Type": "application/json" } : {}),
-                },
-                ...(payload ? { body: JSON.stringify(payload) } : {}),
-              });
-              return res;
-            }
-
-            (async () => {
-              const commentRes = await request("POST", `/repos/${repo}/issues/${prNumber}/comments`, { body });
-              if (!commentRes.ok) {
-                const text = await commentRes.text();
-                throw new Error(`Failed to comment on PR #${prNumber}: ${commentRes.status} ${text}`);
-              }
-              if (label) {
-                const delRes = await request(
-                  "DELETE",
-                  `/repos/${repo}/issues/${prNumber}/labels/${encodeURIComponent(label)}`,
-                );
-                if (!delRes.ok && delRes.status !== 404) {
-                  const text = await delRes.text();
-                  console.warn(`::warning::Failed to remove label "${label}" from PR #${prNumber}: ${delRes.status} ${text}`);
-                }
-              }
-            })().catch((err) => {
-              console.error(err);
-              process.exit(1);
-            });
-          '

@@ -358,35 +358,50 @@ matching; those require a separate runtime check.
 
 ## Branch Builds on Mac Studio
 
-You can trigger test or branch builds in either of two ways ([Workflow source](../../.github/workflows/branch-build.yml)):
+Open **Actions → Branch Build → Run workflow** and use the workflow from `main`. Enter the
+repository branch to build, such as `feature/chat`, and select one package. The task runs the
+selected branch's `pnpm build:local`. [Workflow source](../../.github/workflows/branch-build.yml)
 
-- **Pull Request labels**: Add a `build:*` label on an in-repo PR (`build:android-test-apk`, `build:android-test-google-play`, `build:ios-testflight`, `build:android-dev`, or `build:ios-dev`). When the build finishes, `report-pr` posts a status summary on the PR and removes the trigger label. External fork PRs are rejected.
-- **Manual dispatch**: Open **Actions → Branch Build → Run workflow** from any in-repo branch (`branch` defaults to the selected workflow ref, or specify another branch name), pick a target, and pick a backend environment (`test` or `default`).
+- `android-dev` (default) builds the Android development APK.
+- `ios-dev` builds the iOS development IPA for physical devices.
+- `android-production` builds an APK with the production profile and increments the remote Android
+  `versionCode`. The workflow disables Sentry build uploads.
+
+Download the package from **Artifacts** on the workflow run page within 7 days.
+
+## Test Environment Builds on Mac Studio
+
+Test-environment packaging and distribution use the dedicated
+[Test Build](../../.github/workflows/test-build.yml) workflow so PR and test builds stay completely
+separate from `.github/workflows/branch-build.yml` and `.github/workflows/release.yml`. It uses
+pure `workflow_dispatch` triggers (no PR labels required) for agents and developers:
+
+```bash
+gh workflow run test-build.yml --ref <branch> -f target=android-test-apk
+```
+
+You can also open **Actions → Test Build → Run workflow** in GitHub, select the workflow branch,
+optionally set `branch` (defaults to the selected workflow ref), pick `target`, and optionally set
+`config_service_origin` (`https://<host>` override for a single run).
 
 | Target | Profile | Output / Channel | Where testers get the build |
 | --- | --- | --- | --- |
-| `android-test-apk` (default) | `production-test` | Production-identity APK (`test-apk`, `environment=test`) | GitHub Actions **Artifacts** on the workflow run page (retained 7 days) |
-| `android-test-google-play` | `production-test-google-play` | Production-identity AAB (`test-google-play`, `environment=test`) | Uploaded automatically to Google Play **Internal testing** track (`completed`) |
-| `ios-testflight` | `production-test` | Production-identity IPA (`test-ios`, `environment=test`) | Uploaded automatically to App Store Connect / **TestFlight** |
-| `android-dev` | `development` | Android development client APK (`test` or `default` env) | GitHub Actions **Artifacts** (retained 7 days) |
-| `ios-dev` | `development` | iOS development client IPA (`test` or `default` env) | GitHub Actions **Artifacts** (retained 7 days) |
-| `android-production` | `production` | Android production APK (`environment=default` only; increments remote `versionCode`) | GitHub Actions **Artifacts** (retained 7 days) |
+| `android-test-apk` (default) | `production-test` | Production-identity APK (`test-apk`) | GitHub Actions **Artifacts** on the workflow run page (retained 7 days) |
+| `android-test-google-play` | `production-test-google-play` | Production-identity AAB (`test-google-play`) | Uploaded automatically to Google Play **Internal testing** track (`completed`) |
+| `ios-testflight` | `production-test` | Production-identity IPA (`test-ios`) | Uploaded automatically to App Store Connect / **TestFlight** |
+| `android-dev` | `development` | Android development client APK | GitHub Actions **Artifacts** (retained 7 days) |
+| `ios-dev` | `development` | iOS development client IPA | GitHub Actions **Artifacts** (retained 7 days) |
 
-For `environment=test`, `validate` enforces target compatibility and normalizes any optional
-`config_service_origin` input (bare `https://<host>` origin override for pointing a single run at a
-different test Config Service without changing repository secrets). After `build-test` finishes,
-`Inspect built package` automatically unpacks the built APK/AAB/IPA to verify its package/bundle
-identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name` before
-uploading artifacts or triggering downstream store distribution. Test builds and test-track store
-uploads (`android-test-google-play` and `ios-testflight`) run in the GitHub **`local-test`**
-environment so PR branches can build and distribute without relaxing **`local-release`** (which
-stays locked to `main` and `v*.*.*` and retains `SENTRY_AUTH_TOKEN`, `EXPO_PUBLIC_SENTRY_DSN`, and
-production release credentials).
+After `build` finishes, `Inspect built package` unpacks the built APK/AAB/IPA to verify its
+package/bundle identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name`
+before uploading artifacts or triggering downstream store distribution. All test build and test-track
+distribution jobs run in the GitHub **`local-test`** environment (all branches enabled), keeping
+**`local-release`** completely isolated and locked to `main` and `v*.*.*`.
 
 ### GitHub `local-test` Environment Setup
 
-Create a GitHub Environment named `local-test` (deployment branch policy: all branches, so PRs
-and feature branches can run `Branch Build`) with these variables/secrets:
+Configure a GitHub Environment named `local-test` (deployment branch policy: all branches) with
+these variables/secrets:
 
 | Secret | Required for | Purpose |
 | --- | --- | --- |

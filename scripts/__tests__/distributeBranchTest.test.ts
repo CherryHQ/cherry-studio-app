@@ -605,7 +605,7 @@ describe('distribution helpers', () => {
   });
 });
 
-describe('test build configuration and branch-build.yml invariants', () => {
+describe('test build configuration and test-build.yml invariants', () => {
   it('defines production-test and production-test-google-play profiles with isolated channels and test EAS env', () => {
     const easConfig = JSON.parse(readFileSync(join(REPO_ROOT, 'eas.json'), 'utf8')) as {
       build: Record<
@@ -684,23 +684,20 @@ describe('test build configuration and branch-build.yml invariants', () => {
     }
   });
 
-  it('supports PR-level triggers and isolates local-test from local-release in branch-build.yml', () => {
-    const rawWorkflow = readFileSync(join(REPO_ROOT, '.github/workflows/branch-build.yml'), 'utf8');
+  it('uses pure workflow_dispatch and isolates local-test from local-release in test-build.yml', () => {
+    const rawWorkflow = readFileSync(join(REPO_ROOT, '.github/workflows/test-build.yml'), 'utf8');
     const workflow = parseYaml(rawWorkflow) as {
       on?: {
         workflow_dispatch?: {
           inputs?: Record<string, { options?: string[]; default?: string; required?: boolean }>;
         };
-        pull_request?: {
-          types?: string[];
-        };
+        pull_request?: unknown;
       };
       jobs: Record<
         string,
         {
           if?: string;
           environment?: string;
-          permissions?: Record<string, string>;
           steps?: Array<{
             uses?: string;
             with?: Record<string, unknown>;
@@ -711,6 +708,8 @@ describe('test build configuration and branch-build.yml invariants', () => {
       >;
     };
 
+    expect(workflow.on?.workflow_dispatch).toBeDefined();
+    expect(workflow.on?.pull_request).toBeUndefined();
     expect(workflow.on?.workflow_dispatch?.inputs?.branch?.required).toBe(false);
     expect(workflow.on?.workflow_dispatch?.inputs?.branch?.default).toBe('');
     expect(workflow.on?.workflow_dispatch?.inputs?.target?.options).toEqual([
@@ -719,33 +718,24 @@ describe('test build configuration and branch-build.yml invariants', () => {
       'ios-testflight',
       'android-dev',
       'ios-dev',
-      'android-production',
     ]);
-    expect(workflow.on?.workflow_dispatch?.inputs?.environment?.options).toEqual([
-      'test',
-      'default',
-    ]);
-    expect(workflow.on?.pull_request?.types).toEqual(['labeled']);
+    expect(workflow.on?.workflow_dispatch?.inputs?.environment).toBeUndefined();
 
     const validateJob = workflow.jobs.validate!;
     expect(validateJob.if).toContain("github.repository == 'CherryHQ/cherry-studio-app'");
-    expect(validateJob.if).toContain("github.event_name == 'workflow_dispatch'");
-    expect(validateJob.if).toContain(
-      "github.event.pull_request.head.repo.full_name == 'CherryHQ/cherry-studio-app'",
-    );
-    expect(validateJob.if).toContain("startsWith(github.event.label.name, 'build:')");
+    expect(validateJob.if).not.toContain('default_branch');
 
-    const buildTestJob = workflow.jobs['build-test']!;
-    expect(buildTestJob.environment).toBe('local-test');
-    const buildTestSerialized = JSON.stringify(buildTestJob);
-    expect(buildTestSerialized).not.toContain('SENTRY_AUTH_TOKEN');
-    expect(buildTestSerialized).not.toContain('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON');
-    expect(buildTestSerialized).not.toContain('ASC_API_KEY');
-    expect(buildTestSerialized).not.toContain('ASC_APP_SPECIFIC_PASSWORD');
-    expect(buildTestSerialized).not.toContain('local-release');
-    const buildStep = buildTestJob.steps?.find((step) => step.env?.EXPO_PUBLIC_SENTRY_DSN === '');
+    const buildJob = workflow.jobs.build!;
+    expect(buildJob.environment).toBe('local-test');
+    const buildSerialized = JSON.stringify(buildJob);
+    expect(buildSerialized).not.toContain('SENTRY_AUTH_TOKEN');
+    expect(buildSerialized).not.toContain('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON');
+    expect(buildSerialized).not.toContain('ASC_API_KEY');
+    expect(buildSerialized).not.toContain('ASC_APP_SPECIFIC_PASSWORD');
+    expect(buildSerialized).not.toContain('local-release');
+    const buildStep = buildJob.steps?.find((step) => step.env?.EXPO_PUBLIC_SENTRY_DSN === '');
     expect(buildStep).toBeDefined();
-    const inspectStep = buildTestJob.steps?.find((step) =>
+    const inspectStep = buildJob.steps?.find((step) =>
       step.run?.includes('scripts/distributeBranchTest.ts inspect'),
     );
     expect(inspectStep?.run).toContain('--expected-config-origin');
@@ -765,16 +755,6 @@ describe('test build configuration and branch-build.yml invariants', () => {
       const uploadStep = job.steps?.find((step) => step.run?.includes(expectedCommand));
       expect(uploadStep?.run).toContain('scripts/distributeBranchTest.ts');
     }
-
-    const reportPrJob = workflow.jobs['report-pr']!;
-    expect(reportPrJob.if).toContain('always()');
-    expect(reportPrJob.if).toContain("github.event_name == 'pull_request'");
-    expect(reportPrJob.if).toContain("needs.validate.result == 'success'");
-    expect(reportPrJob.permissions).toEqual({
-      contents: 'read',
-      issues: 'write',
-      'pull-requests': 'write',
-    });
 
     for (const job of Object.values(workflow.jobs)) {
       for (const step of job.steps ?? []) {

@@ -1,0 +1,479 @@
+name: Test Build
+run-name: "${{ inputs.target }} from ${{ inputs.branch || github.ref_name }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: Repository branch to build (defaults to the current workflow ref)
+        required: false
+        default: ''
+        type: string
+      target:
+        description: Test package target to build and distribute
+        required: true
+        default: android-test-apk
+        type: choice
+        options:
+          - android-test-apk
+          - android-test-google-play
+          - ios-testflight
+          - android-dev
+          - ios-dev
+      config_service_origin:
+        description: Optional CONFIG_SERVICE_ORIGIN override (bare HTTPS origin; defaults to local-test secret)
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Validate inputs
+    if: github.repository == 'CherryHQ/cherry-studio-app'
+    runs-on: ubuntu-latest
+    outputs:
+      target: ${{ steps.resolve.outputs.target }}
+      source_branch: ${{ steps.resolve.outputs.source_branch }}
+      source_ref: ${{ steps.resolve.outputs.source_ref }}
+      tools_ref: ${{ steps.resolve.outputs.tools_ref }}
+      platform: ${{ steps.resolve.outputs.platform }}
+      profile: ${{ steps.resolve.outputs.profile }}
+      extension: ${{ steps.resolve.outputs.extension }}
+      inspect_kind: ${{ steps.resolve.outputs.inspect_kind }}
+      expected_channel: ${{ steps.resolve.outputs.expected_channel }}
+      distribute_mode: ${{ steps.resolve.outputs.distribute_mode }}
+      config_service_origin_override: ${{ steps.resolve.outputs.config_service_origin_override }}
+    steps:
+      - name: Validate dispatch parameters
+        id: resolve
+        env:
+          WORKFLOW_REF_NAME: ${{ github.ref_name }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          INPUT_BRANCH: ${{ inputs.branch }}
+          INPUT_TARGET: ${{ inputs.target }}
+          INPUT_ORIGIN: ${{ inputs.config_service_origin }}
+        run: |
+          trimmed_branch="$(printf '%s' "$INPUT_BRANCH" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          source_branch="${trimmed_branch:-$WORKFLOW_REF_NAME}"
+          if [[ -z "$source_branch" || "$source_branch" =~ [[:space:]] || "$source_branch" == *..* || "$source_branch" == -* ]]; then
+            echo "::error::Invalid branch input: '$source_branch'."
+            exit 1
+          fi
+
+          target="$INPUT_TARGET"
+          case "$target" in
+            android-test-apk)
+              platform=android
+              profile=production-test
+              extension=apk
+              inspect_kind=android-apk
+              expected_channel=test-apk
+              distribute_mode=artifact
+              ;;
+            android-test-google-play)
+              platform=android
+              profile=production-test-google-play
+              extension=aab
+              inspect_kind=android-aab
+              expected_channel=test-google-play
+              distribute_mode=google-play
+              ;;
+            ios-testflight)
+              platform=ios
+              profile=production-test
+              extension=ipa
+              inspect_kind=ios-ipa
+              expected_channel=test-ios
+              distribute_mode=testflight
+              ;;
+            android-dev)
+              platform=android
+              profile=development
+              extension=apk
+              inspect_kind=android-apk
+              expected_channel=''
+              distribute_mode=artifact
+              ;;
+            ios-dev)
+              platform=ios
+              profile=development
+              extension=ipa
+              inspect_kind=ios-ipa
+              expected_channel=''
+              distribute_mode=artifact
+              ;;
+            *)
+              echo "::error::Unknown package target: '$target'."
+              exit 1
+              ;;
+          esac
+
+          trimmed_origin="$(printf '%s' "$INPUT_ORIGIN" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          normalized_origin=''
+          if [[ -n "$trimmed_origin" ]]; then
+            normalized_origin="$(TRIMMED_ORIGIN="$trimmed_origin" node -e '
+              const raw = process.env.TRIMMED_ORIGIN ?? "";
+              if (/\s/.test(raw)) throw new Error("CONFIG_SERVICE_ORIGIN must not contain whitespace.");
+              const cleaned = raw.replace(/\/+$/, "");
+              const url = new URL(cleaned);
+              if (url.protocol !== "https:") throw new Error("CONFIG_SERVICE_ORIGIN must use https://.");
+              if (url.username || url.password || url.search || url.hash) {
+                throw new Error("CONFIG_SERVICE_ORIGIN must not include credentials, query, or hash.");
+              }
+              if (url.pathname !== "/") {
+                throw new Error("CONFIG_SERVICE_ORIGIN must be a bare HTTPS origin without a path.");
+              }
+              process.stdout.write(url.origin);
+            ')"
+          fi
+
+          {
+            printf 'target=%s\n' "$target"
+            printf 'source_branch=%s\n' "$source_branch"
+            printf 'source_ref=refs/heads/%s\n' "$source_branch"
+            printf 'tools_ref=%s\n' "$WORKFLOW_SHA"
+            printf 'platform=%s\n' "$platform"
+            printf 'profile=%s\n' "$profile"
+            printf 'extension=%s\n' "$extension"
+            printf 'inspect_kind=%s\n' "$inspect_kind"
+            printf 'expected_channel=%s\n' "$expected_channel"
+            printf 'distribute_mode=%s\n' "$distribute_mode"
+            printf 'config_service_origin_override=%s\n' "$normalized_origin"
+          } >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build test package
+    needs: [validate]
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-test
+    timeout-minutes: 180
+    outputs:
+      artifact_name: ${{ steps.build.outputs.artifact_name }}
+      app_version: ${{ steps.inspect.outputs.app_version }}
+      native_build_version: ${{ steps.inspect.outputs.native_build_version }}
+      sha256: ${{ steps.inspect.outputs.sha256 }}
+      embedded_config_origin: ${{ steps.inspect.outputs.embedded_config_origin }}
+      embedded_channel: ${{ steps.inspect.outputs.embedded_channel }}
+      commit_short: ${{ steps.build.outputs.commit_short }}
+      config_host: ${{ steps.config.outputs.config_host }}
+    steps:
+      - name: Checkout workflow tools
+        uses: actions/checkout@v5
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.tools_ref }}
+          path: trusted-tools
+          persist-credentials: false
+
+      - name: Install workflow tool dependencies
+        working-directory: trusted-tools
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Checkout branch
+        uses: actions/checkout@v5
+        env:
+          # Dependency installs can leave local development hooks in a reused checkout.
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.source_ref }}
+          path: branch-source
+          persist-credentials: false
+
+      - name: Verify target profile and test configuration
+        id: config
+        env:
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          BUILD_TARGET: ${{ needs.validate.outputs.target }}
+          TARGET_PROFILE: ${{ needs.validate.outputs.profile }}
+          ORIGIN_OVERRIDE: ${{ needs.validate.outputs.config_service_origin_override }}
+          SECRET_ORIGIN: ${{ secrets.CONFIG_SERVICE_ORIGIN }}
+          SECRET_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const eas = JSON.parse(fs.readFileSync("branch-source/eas.json", "utf8"));
+            const profile = process.env.TARGET_PROFILE;
+            if (!eas?.build?.[profile]) {
+              console.error(`::error::Branch "${process.env.SOURCE_BRANCH}" eas.json does not define build profile "${profile}". Rebase or merge main before building.`);
+              process.exit(1);
+            }
+          '
+
+          raw_origin="$ORIGIN_OVERRIDE"
+          if [[ -z "$raw_origin" ]]; then
+            raw_origin="$SECRET_ORIGIN"
+          fi
+
+          resolved_origin=''
+          config_host=''
+          if [[ -n "$raw_origin" ]]; then
+            resolved_origin="$(node --import tsx trusted-tools/scripts/distributeBranchTest.ts validate-origin --origin "$raw_origin")"
+            config_host="$(RESOLVED_ORIGIN="$resolved_origin" node -e 'process.stdout.write(new URL(process.env.RESOLVED_ORIGIN ?? "").host)')"
+          elif [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
+            echo '::error::Missing CONFIG_SERVICE_ORIGIN in local-test GitHub Environment (and no config_service_origin override was provided).'
+            exit 1
+          fi
+
+          if [[ "$BUILD_TARGET" == android-test-* || "$BUILD_TARGET" == ios-testflight ]]; then
+            if [[ -z "$SECRET_CLOUD_CLIENT_SECRET" ]]; then
+              echo '::error::Missing CHERRY_CLOUD_CLIENT_SECRET in local-test GitHub Environment.'
+              exit 1
+            fi
+          fi
+
+          if [[ -n "$resolved_origin" ]]; then
+            echo "Resolved test Config Service host: $config_host"
+          else
+            echo 'No CONFIG_SERVICE_ORIGIN configured for dev-client build; continuing without override.'
+          fi
+
+          {
+            printf 'resolved_origin=%s\n' "$resolved_origin"
+            printf 'config_host=%s\n' "$config_host"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Install branch dependencies
+        working-directory: branch-source
+        run: pnpm install --frozen-lockfile
+
+      - name: Build test package
+        id: build
+        working-directory: branch-source
+        env:
+          BUILD_TARGET: ${{ needs.validate.outputs.target }}
+          PLATFORM: ${{ needs.validate.outputs.platform }}
+          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
+          EXTENSION: ${{ needs.validate.outputs.extension }}
+          EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          CONFIG_SERVICE_ORIGIN: ${{ steps.config.outputs.resolved_origin }}
+          CHERRY_CLOUD_CLIENT_SECRET: ${{ secrets.CHERRY_CLOUD_CLIENT_SECRET }}
+          CHERRYAI_CLIENT_SECRET: ${{ secrets.CHERRYAI_CLIENT_SECRET }}
+          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID }}
+          EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET: ${{ secrets.EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET }}
+          EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN: ${{ secrets.EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN }}
+          EXPO_PUBLIC_SENTRY_DSN: ''
+          SENTRY_DISABLE_AUTO_UPLOAD: 'true'
+          SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
+          SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'true'
+          EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
+          EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '0'
+          GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
+          PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH: '40'
+        run: |
+          commit="$(git rev-parse --short HEAD)"
+          name="cherry-studio-$BUILD_TARGET-$commit"
+          if [[ "${GITHUB_RUN_ATTEMPT:-1}" != '1' ]]; then
+            name="$name-$GITHUB_RUN_ATTEMPT"
+          fi
+          output_dir="$(mktemp -d "$RUNNER_TEMP/test-build.XXXXXX")"
+          artifact_name="$name.$EXTENSION"
+          output="$output_dir/$artifact_name"
+          pnpm build:local --platform "$PLATFORM" --profile "$PROFILE_NAME" --non-interactive --output "$output"
+          {
+            printf 'path=%s\n' "$output"
+            printf 'artifact_name=%s\n' "$artifact_name"
+            printf 'commit_short=%s\n' "$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Inspect built package
+        id: inspect
+        working-directory: trusted-tools
+        env:
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          BUILD_TARGET: ${{ needs.validate.outputs.target }}
+          PROFILE_NAME: ${{ needs.validate.outputs.profile }}
+          INSPECT_KIND: ${{ needs.validate.outputs.inspect_kind }}
+          EXPECTED_CONFIG_ORIGIN: ${{ steps.config.outputs.resolved_origin }}
+          EXPECTED_CHANNEL: ${{ needs.validate.outputs.expected_channel }}
+          DISTRIBUTE_MODE: ${{ needs.validate.outputs.distribute_mode }}
+          ARTIFACT_PATH: ${{ steps.build.outputs.path }}
+          ARTIFACT_NAME: ${{ steps.build.outputs.artifact_name }}
+          COMMIT_SHORT: ${{ steps.build.outputs.commit_short }}
+          CONFIG_HOST: ${{ steps.config.outputs.config_host }}
+        run: |
+          expected_android_pkg="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.android.package}${suffix}`);')"
+          expected_ios_bundle="$(node -e 'const app = JSON.parse(require("node:fs").readFileSync("app.json", "utf8")); const suffix = process.env.PROFILE_NAME === "development" ? ".dev" : ""; process.stdout.write(`${app.expo.ios.bundleIdentifier}${suffix}`);')"
+
+          inspect_args=(
+            --kind "$INSPECT_KIND"
+            --artifact-path "$ARTIFACT_PATH"
+            --github-output "$GITHUB_OUTPUT"
+          )
+          if [[ "$INSPECT_KIND" == 'ios-ipa' ]]; then
+            inspect_args+=(--expected-bundle-id "$expected_ios_bundle")
+          else
+            inspect_args+=(--expected-package "$expected_android_pkg")
+          fi
+          if [[ -n "$EXPECTED_CONFIG_ORIGIN" ]]; then
+            inspect_args+=(--expected-config-origin "$EXPECTED_CONFIG_ORIGIN")
+          fi
+          if [[ -n "$EXPECTED_CHANNEL" ]]; then
+            inspect_args+=(--expected-channel "$EXPECTED_CHANNEL")
+          fi
+
+          node --import tsx scripts/distributeBranchTest.ts inspect "${inspect_args[@]}"
+
+          app_version="$(grep '^app_version=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
+          native_build="$(grep '^native_build_version=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
+          sha256="$(grep '^sha256=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
+          embedded_origin="$(grep '^embedded_config_origin=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
+          embedded_channel="$(grep '^embedded_channel=' "$GITHUB_OUTPUT" | tail -n 1 | cut -d= -f2-)"
+
+          {
+            echo "### Test Build Summary (\`$BUILD_TARGET\`)"
+            echo
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Branch | \`$SOURCE_BRANCH\` (\`$COMMIT_SHORT\`) |"
+            echo "| Profile | \`$PROFILE_NAME\` |"
+            echo "| Config Host | \`${CONFIG_HOST:-none}\` |"
+            echo "| Embedded Config Origin | \`${embedded_origin:-none}\` |"
+            echo "| Embedded Channel | \`${embedded_channel:-none}\` |"
+            echo "| Version / Native Build | \`${app_version:-unknown}\` (\`$native_build\`) |"
+            echo "| Artifact | \`$ARTIFACT_NAME\` |"
+            echo "| SHA-256 | \`$sha256\` |"
+            echo "| Distribution | \`$DISTRIBUTE_MODE\` |"
+            echo
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload package
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.build.outputs.path }}
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+  distribute-google-play:
+    name: Distribute to Google Play Internal
+    needs: [validate, build]
+    if: needs.validate.outputs.distribute_mode == 'google-play'
+    runs-on: ubuntu-latest
+    environment: local-test
+    concurrency:
+      group: cherry-studio-app-test-google-play
+      cancel-in-progress: false
+    timeout-minutes: 30
+    steps:
+      - name: Checkout workflow tools
+        uses: actions/checkout@v5
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.tools_ref }}
+          persist-credentials: false
+
+      - name: Install pnpm
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+        with:
+          version: 12.2.1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Download built AAB
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/test-distribute
+
+      - name: Upload to Google Play internal track
+        env:
+          GOOGLE_PLAY_SERVICE_ACCOUNT_JSON: ${{ secrets.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON }}
+          ARTIFACT_DIR: ${{ runner.temp }}/test-distribute
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          APP_VERSION: ${{ needs.build.outputs.app_version }}
+          NATIVE_BUILD_VERSION: ${{ needs.build.outputs.native_build_version }}
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          COMMIT_SHORT: ${{ needs.build.outputs.commit_short }}
+          CONFIG_HOST: ${{ needs.build.outputs.config_host }}
+        run: |
+          if [[ -z "${GOOGLE_PLAY_SERVICE_ACCOUNT_JSON:-}" ]]; then
+            echo '::error::Missing GOOGLE_PLAY_SERVICE_ACCOUNT_JSON in the local-test GitHub Environment.'
+            exit 1
+          fi
+          release_name="${APP_VERSION:-test} (${COMMIT_SHORT:-branch})"
+          node --import tsx scripts/distributeBranchTest.ts upload-google-play \
+            --artifact-path "$ARTIFACT_DIR/$ARTIFACT_NAME" \
+            --expected-sha256 "$EXPECTED_SHA256" \
+            --native-build-version "$NATIVE_BUILD_VERSION" \
+            --release-name "$release_name" \
+            --branch "$SOURCE_BRANCH" \
+            --commit "$COMMIT_SHORT" \
+            --config-host "$CONFIG_HOST" \
+            --summary "$GITHUB_STEP_SUMMARY"
+
+  distribute-testflight:
+    name: Distribute to TestFlight
+    needs: [validate, build]
+    if: needs.validate.outputs.distribute_mode == 'testflight'
+    runs-on: [self-hosted, macOS, ARM64, release]
+    environment: local-test
+    timeout-minutes: 30
+    steps:
+      - name: Checkout workflow tools
+        uses: actions/checkout@v5
+        env:
+          GIT_CONFIG_COUNT: '1'
+          GIT_CONFIG_KEY_0: core.hooksPath
+          GIT_CONFIG_VALUE_0: /dev/null
+        with:
+          ref: ${{ needs.validate.outputs.tools_ref }}
+          persist-credentials: false
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile --ignore-scripts --prefer-offline
+
+      - name: Download built IPA
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.artifact_name }}
+          path: ${{ runner.temp }}/test-distribute
+
+      - name: Upload to App Store Connect / TestFlight
+        env:
+          ASC_API_KEY_ID: ${{ secrets.ASC_API_KEY_ID }}
+          ASC_API_ISSUER_ID: ${{ secrets.ASC_API_ISSUER_ID }}
+          ASC_API_KEY_P8: ${{ secrets.ASC_API_KEY_P8 }}
+          ASC_APPLE_ID: ${{ secrets.ASC_APPLE_ID }}
+          ASC_APP_SPECIFIC_PASSWORD: ${{ secrets.ASC_APP_SPECIFIC_PASSWORD }}
+          ASC_PROVIDER_PUBLIC_ID: ${{ secrets.ASC_PROVIDER_PUBLIC_ID }}
+          ARTIFACT_DIR: ${{ runner.temp }}/test-distribute
+          ARTIFACT_NAME: ${{ needs.build.outputs.artifact_name }}
+          EXPECTED_SHA256: ${{ needs.build.outputs.sha256 }}
+          APP_VERSION: ${{ needs.build.outputs.app_version }}
+          NATIVE_BUILD_VERSION: ${{ needs.build.outputs.native_build_version }}
+          SOURCE_BRANCH: ${{ needs.validate.outputs.source_branch }}
+          COMMIT_SHORT: ${{ needs.build.outputs.commit_short }}
+          CONFIG_HOST: ${{ needs.build.outputs.config_host }}
+        run: |
+          if [[ -z "${ASC_API_KEY_ID:-}" && -z "${ASC_APPLE_ID:-}" ]]; then
+            echo '::error::Missing App Store Connect credentials (ASC_API_KEY_* or ASC_APPLE_ID/ASC_APP_SPECIFIC_PASSWORD) in the local-test GitHub Environment.'
+            exit 1
+          fi
+          node --import tsx scripts/distributeBranchTest.ts upload-testflight \
+            --artifact-path "$ARTIFACT_DIR/$ARTIFACT_NAME" \
+            --expected-sha256 "$EXPECTED_SHA256" \
+            --app-version "$APP_VERSION" \
+            --native-build-version "$NATIVE_BUILD_VERSION" \
+            --branch "$SOURCE_BRANCH" \
+            --commit "$COMMIT_SHORT" \
+            --config-host "$CONFIG_HOST" \
+            --summary "$GITHUB_STEP_SUMMARY"
