@@ -1,4 +1,5 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -245,26 +246,23 @@ describe('BrandAvatar', () => {
     expect(mockAvatarImage).toHaveBeenLastCalledWith(expect.objectContaining({ source: 1 }));
   });
 
-  it('prefers explicit logoKey over presetProviderId and providerId, while keeping uploaded avatar first', () => {
-    mockResolveProviderIcon.mockReturnValue({ dark: 'brand-dark', light: 'brand-light' } as never);
-
+  it('prefers explicit logoKey verbatim over presetProviderId and providerId, while keeping uploaded avatar first', () => {
     render(
       <ProviderBrandAvatar
-        logoKey="icon:anthropic"
+        logoKey="icon:doubao"
         presetProviderId="openai"
         providerId="custom-openai"
         providerName="Custom OpenAI"
       />,
     );
-    expect(mockResolveProviderIcon).toHaveBeenCalledWith('anthropic');
     expect(mockAvatarImage).toHaveBeenCalledWith(
-      expect.objectContaining({ source: 'brand-light' }),
+      expect.objectContaining({ source: PROVIDER_ICONS.doubao.light }),
     );
 
     mockUseProviderAvatar.mockReturnValue('file:///uploaded.png');
     render(
       <ProviderAvatar
-        logoKey="icon:anthropic"
+        logoKey="icon:doubao"
         presetProviderId="openai"
         providerId="custom-openai"
         providerName="Custom OpenAI"

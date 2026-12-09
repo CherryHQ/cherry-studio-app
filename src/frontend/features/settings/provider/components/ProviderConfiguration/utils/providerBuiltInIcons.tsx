@@ -17,16 +17,18 @@ function createIconItem(
   catalogEntry?: ProviderCatalogEntry,
 ): IconPickerItem<ProviderIconKey> {
   const label = catalogEntry?.name ?? formatBuiltInIconLabel(iconId);
-  const iconSource = PROVIDER_ICONS[iconId];
-  const keywords = label.toLowerCase() !== iconId.toLowerCase() ? [iconId] : undefined;
 
   return {
     accessibilityLabel: label,
-    keywords,
     label,
+    // Read the lazy PROVIDER_ICONS getter only when the tile actually renders.
     renderIcon: ({ size }) => (
       <BrandAvatar label={label} size={size}>
-        <BrandAvatarIcon displayContext="provider" recyclingKey={iconId} source={iconSource} />
+        <BrandAvatarIcon
+          displayContext="provider"
+          recyclingKey={iconId}
+          source={PROVIDER_ICONS[iconId]}
+        />
       </BrandAvatar>
     ),
     value: iconId,

@@ -7,7 +7,6 @@ import { useProviderAvatar } from '@/frontend/hooks/useProviderAvatar';
 import { resolveModelIconSources } from '@/frontend/utils/modelIcons';
 import type { Model } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
-import { resolveProviderIconId } from '@/shared/utils/providerLogo';
 
 type ModelPickerIconProps = {
   model: Pick<Model, 'modelId' | 'name' | 'providerId'> & { id?: string };
@@ -22,11 +21,9 @@ export function ModelPickerIcon({ model, provider, builtinOnly, size = 32 }: Mod
   const iconTheme = theme === 'dark' ? 'dark' : 'light';
   const { iconSource, isProviderFallback, modelIconSource } = resolveModelIconSources(
     model.modelId,
-    resolveProviderIconId(
-      provider?.logoKey,
-      provider?.presetProviderId,
-      provider?.id ?? (builtinOnly ? model.providerId : undefined),
-    ),
+    provider?.presetProviderId ?? provider?.id ?? (builtinOnly ? model.providerId : undefined),
+    'model',
+    provider?.logoKey,
   );
   const providerAvatarUri = useProviderAvatar(
     builtinOnly ? undefined : (provider?.id ?? model.providerId),

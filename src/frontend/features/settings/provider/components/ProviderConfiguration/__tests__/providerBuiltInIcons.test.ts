@@ -2,15 +2,34 @@ import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 
 import type { ProviderCatalogEntry } from '@/shared/contracts/providers';
 
-jest.mock('@/frontend/components/Avatar', () => ({
-  BrandAvatar: 'BrandAvatar',
-  BrandAvatarIcon: 'BrandAvatarIcon',
-}));
-
 import {
   buildProviderBuiltInIconSections,
   formatBuiltInIconLabel,
 } from '../utils/providerBuiltInIcons';
+
+const mockSampleIconGetter = jest.fn();
+
+jest.mock('@cherrystudio/ui/icons/providers', () => {
+  const actual = jest.requireActual('@cherrystudio/ui/icons/providers');
+  const wrapped = {};
+  for (const key of Object.keys(actual.PROVIDER_ICONS)) {
+    Object.defineProperty(wrapped, key, {
+      enumerable: true,
+      get: () => {
+        if (key === 'deepseek') {
+          mockSampleIconGetter();
+        }
+        return actual.PROVIDER_ICONS[key];
+      },
+    });
+  }
+  return { ...actual, PROVIDER_ICONS: wrapped };
+});
+
+jest.mock('@/frontend/components/Avatar', () => ({
+  BrandAvatar: 'BrandAvatar',
+  BrandAvatarIcon: 'BrandAvatarIcon',
+}));
 
 describe('formatBuiltInIconLabel', () => {
   it('formats hyphenated and underscore icon ids into readable labels', () => {
@@ -34,13 +53,16 @@ describe('buildProviderBuiltInIconSections', () => {
     { id: 'deepseek', isEnabled: true, isInstalled: false, isRecommended: false, name: 'DeepSeek' },
   ];
 
-  it('builds a recommended section preserving catalog order and an alphabetical all section', () => {
+  it('builds a recommended section preserving catalog order and an alphabetical all section lazily', () => {
+    mockSampleIconGetter.mockClear();
+
     const sections = buildProviderBuiltInIconSections({
       allTitle: 'All',
       catalogEntries,
       recommendedTitle: 'Popular',
     });
 
+    expect(mockSampleIconGetter).not.toHaveBeenCalled();
     expect(sections.map((section) => section.id)).toEqual(['recommended', 'all']);
     expect(sections[0]).toMatchObject({ id: 'recommended', title: 'Popular' });
     expect(sections[0].items.map((item) => item.value)).toEqual(['anthropic', 'openai']);
@@ -50,13 +72,12 @@ describe('buildProviderBuiltInIconSections', () => {
     expect(allSection).toMatchObject({ id: 'all', title: 'All' });
     expect(allSection.items).toHaveLength(Object.keys(PROVIDER_ICONS).length);
 
-    const deepseekItem = allSection.items.find((item) => item.value === 'deepseek');
-    expect(deepseekItem?.label).toBe('DeepSeek');
-    expect(deepseekItem?.keywords).toBeUndefined();
+    const deepseekItem = allSection.items.find((item) => item.value === 'deepseek')!;
+    expect(deepseekItem.label).toBe('DeepSeek');
+    expect(deepseekItem.keywords).toBeUndefined();
 
-    const aiStudioItem = allSection.items.find((item) => item.value === 'ai-studio');
-    expect(aiStudioItem?.label).toBe('AI Studio');
-    expect(aiStudioItem?.keywords).toContain('ai-studio');
+    deepseekItem.renderIcon({ selected: false, size: 44 });
+    expect(mockSampleIconGetter).toHaveBeenCalledTimes(1);
 
     const sortedLabels = allSection.items.map((item) => item.label ?? item.value);
     const expectedSortedLabels = [...sortedLabels].sort((a, b) => a.localeCompare(b));

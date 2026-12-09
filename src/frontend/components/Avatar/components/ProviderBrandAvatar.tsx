@@ -1,6 +1,4 @@
-import { resolveAppProviderIcon } from '@/frontend/utils/modelIcons';
-
-import { resolveProviderIconId } from '@/shared/utils/providerLogo';
+import { resolveProviderBrandIcon } from '@/frontend/utils/modelIcons';
 
 import { BrandAvatar, BrandAvatarIcon } from './BrandAvatar';
 
@@ -28,8 +26,7 @@ export function ProviderBrandAvatar({
   size,
   testID,
 }: ProviderBrandAvatarProps) {
-  const displayIconId = resolveProviderIconId(logoKey, presetProviderId, providerId) ?? providerId;
-  const iconSource = resolveAppProviderIcon(displayIconId);
+  const iconSource = resolveProviderBrandIcon(logoKey, presetProviderId, providerId);
   const frameProps = {
     label: providerName,
     ...(shape !== undefined && { shape }),

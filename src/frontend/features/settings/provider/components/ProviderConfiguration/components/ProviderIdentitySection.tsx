@@ -49,21 +49,11 @@ function IdentitySection({
   value: ProviderConfigurationValue;
 }) {
   const { t } = useTranslation();
-  const [builtInIconSheetOpen, setBuiltInIconSheetOpen] = useState(false);
+  const [builtInIconSheet, setBuiltInIconSheet] = useState<{ open: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState<{ open: boolean; text: string } | null>(null);
   const trimmedDraft = renameDraft?.text.trim() ?? '';
   const displayName = value.name || t('settings.provider.config.unnamed');
   const hasCustomAvatar = Boolean(value.avatarUri || value.logoKey);
-
-  const resetAvatarToDefault = async () => {
-    if (value.logoKey) {
-      return value.actions.setLogoKey(null);
-    }
-    if (value.avatarUri) {
-      return value.actions.setAvatar(null);
-    }
-    return true;
-  };
 
   const avatarMenuItems: MenuItem[] = [
     {
@@ -71,7 +61,7 @@ function IdentitySection({
       label: t('settings.provider.avatar.chooseBuiltIn'),
       onPress: () => {
         Keyboard.dismiss();
-        setBuiltInIconSheetOpen(true);
+        setBuiltInIconSheet({ open: true });
       },
     },
     ...(hasCustomAvatar
@@ -79,7 +69,7 @@ function IdentitySection({
           {
             id: 'reset-default',
             label: t('settings.provider.avatar.resetDefault'),
-            onPress: () => void resetAvatarToDefault(),
+            onPress: () => void value.actions.setLogoKey(null),
           },
         ]
       : []),
@@ -116,7 +106,9 @@ function IdentitySection({
           extraMenuItems={avatarMenuItems}
           onBeforeOpen={Keyboard.dismiss}
           onError={(error) => logger.error('Failed to pick a provider avatar', error as Error)}
-          onSelect={(uri) => void value.actions.setAvatar(uri)}
+          onSelect={async (uri) => {
+            await value.actions.setAvatar(uri);
+          }}
           size={IDENTITY_AVATAR_SIZE}
         >
           <View>
@@ -161,14 +153,16 @@ function IdentitySection({
           value={renameDraft.text}
         />
       ) : null}
-      <ProviderBuiltInIconSheet
-        hasUploadedAvatar={Boolean(value.avatarUri)}
-        logoKey={value.logoKey}
-        onClose={() => setBuiltInIconSheetOpen(false)}
-        onResetDefault={resetAvatarToDefault}
-        onSelectLogoKey={(logoKey) => value.actions.setLogoKey(logoKey)}
-        open={builtInIconSheetOpen}
-      />
+      {builtInIconSheet ? (
+        <ProviderBuiltInIconSheet
+          hasUploadedAvatar={Boolean(value.avatarUri)}
+          logoKey={value.logoKey}
+          onClose={() => setBuiltInIconSheet((current) => current && { open: false })}
+          onResetDefault={() => value.actions.setLogoKey(null)}
+          onSelectLogoKey={(logoKey) => value.actions.setLogoKey(logoKey)}
+          open={builtInIconSheet.open}
+        />
+      ) : null}
     </>
   );
 }

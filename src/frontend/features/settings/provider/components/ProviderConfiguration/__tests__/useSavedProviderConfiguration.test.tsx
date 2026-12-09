@@ -323,4 +323,37 @@ describe('saved provider configuration writes each change', () => {
     expect(mockPersistAvatar).toHaveBeenCalledWith('custom', 'file:///custom-avatar.png');
     expect(mockSave).toHaveBeenCalledWith({ logoKey: null });
   });
+
+  it('serializes avatar updates so resetting while setLogoKey is in flight still persists null', async () => {
+    const resolveSaves: (() => void)[] = [];
+    mockSave.mockImplementation(
+      () => new Promise((resolve) => resolveSaves.push(() => resolve(mockProvider))),
+    );
+
+    let firstPromise!: Promise<boolean>;
+    let secondPromise!: Promise<boolean>;
+    await act(async () => {
+      firstPromise = actions().setLogoKey('icon:anthropic');
+      secondPromise = actions().setLogoKey(null);
+    });
+
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(mockSave).toHaveBeenNthCalledWith(1, { logoKey: 'icon:anthropic' });
+
+    await act(async () => resolveSaves[0]());
+    expect(mockSave).toHaveBeenCalledTimes(2);
+    expect(mockSave).toHaveBeenNthCalledWith(2, { logoKey: null });
+
+    await act(async () => resolveSaves[1]());
+    await expect(Promise.all([firstPromise, secondPromise])).resolves.toEqual([true, true]);
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
+
+    mockSave.mockClear();
+    mockRemoveAvatar.mockClear();
+    await act(async () => {
+      expect(await actions().setLogoKey(null)).toBe(true);
+    });
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(mockRemoveAvatar).toHaveBeenCalledWith('custom');
+  });
 });

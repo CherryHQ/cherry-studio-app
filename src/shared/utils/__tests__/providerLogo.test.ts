@@ -2,7 +2,6 @@ import {
   formatProviderLogoKey,
   normalizeProviderLogoKey,
   parseProviderLogoKey,
-  resolveProviderIconId,
 } from '../providerLogo';
 
 describe('providerLogo', () => {
@@ -27,11 +26,5 @@ describe('providerLogo', () => {
     expect(normalizeProviderLogoKey('https://example.com/a.png')).toEqual({ ok: false });
     expect(normalizeProviderLogoKey('data:image/png;base64,abc')).toEqual({ ok: false });
     expect(normalizeProviderLogoKey('icon:bad/path')).toEqual({ ok: false });
-  });
-
-  test('resolves display icon priority logoKey > presetProviderId > providerId', () => {
-    expect(resolveProviderIconId('icon:anthropic', 'openai', 'custom-1')).toBe('anthropic');
-    expect(resolveProviderIconId(null, 'openai', 'custom-1')).toBe('openai');
-    expect(resolveProviderIconId(null, null, 'custom-1')).toBe('custom-1');
   });
 });

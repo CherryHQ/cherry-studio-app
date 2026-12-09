@@ -40,15 +40,3 @@ export function normalizeProviderLogoKey(
   }
   return { ok: true, value: trimmed };
 }
-
-/**
- * Resolves the effective built-in brand icon id for a provider:
- * chosen `logoKey` -> `presetProviderId` -> `providerId`.
- */
-export function resolveProviderIconId(
-  logoKey: string | null | undefined,
-  presetProviderId?: string | null,
-  providerId?: string,
-): string | undefined {
-  return parseProviderLogoKey(logoKey) ?? presetProviderId ?? providerId;
-}
