@@ -140,6 +140,32 @@ test('native task identities survive restart and cold acknowledgement only remov
   expect(notifications).toContain('!entry.notification.extras.getBoolean("terminal")');
 });
 
+test('silent terminal updates retain only an explicitly requested, active terminal attention channel', () => {
+  const bridge = readFileSync(
+    join(
+      process.cwd(),
+      'modules/system-integration/android/src/main/java/expo/modules/systemintegration/BackgroundExecution.kt',
+    ),
+    'utf8',
+  );
+  const show = bridge.slice(bridge.indexOf('fun show('), bridge.indexOf('private fun replyKey('));
+  const preserve = show.slice(
+    show.indexOf('val preserveAttention ='),
+    show.indexOf('val channelId ='),
+  );
+  expect(show).toContain(
+    'val preserveAttentionRequested = options?.get("preserveAttention") == true',
+  );
+  expect(preserve).toContain('!alert && !ongoing && preserveAttentionRequested');
+  expect(preserve).toContain('manager.activeNotifications.any');
+  expect(preserve).toContain('it.id == id');
+  expect(preserve).toContain('it.notification.channelId == ATTENTION_CHANNEL');
+  expect(preserve).toContain('it.notification.extras.getBoolean("terminal")');
+  expect(show).toContain('if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL');
+  expect(show).toMatch(/if \(!preserveAttention\) \{\s*manager\.createNotificationChannel\(/);
+  expect(show.match(/manager\.createNotificationChannel\(/g)).toHaveLength(1);
+});
+
 test('Android 16 text replies use an ordinary notice and retire with the owning card', () => {
   const notifications = readFileSync(
     join(

@@ -59,9 +59,16 @@ internal object BackgroundExecution {
     @Suppress("UNCHECKED_CAST")
     val actions = options?.get("actions") as? Map<String, Any?>
     val manager = context.getSystemService(NotificationManager::class.java)
-    val channelId = if (alert) ATTENTION_CHANNEL else RUNNING_CHANNEL
-    manager.createNotificationChannel(NotificationChannel(channelId, channelName,
-      if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
+    val preserveAttentionRequested = options?.get("preserveAttention") == true
+    val preserveAttention = !alert && !ongoing && preserveAttentionRequested &&
+      manager.activeNotifications.any {
+        it.id == id && it.notification.channelId == ATTENTION_CHANNEL && it.notification.extras.getBoolean("terminal")
+      }
+    val channelId = if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL
+    if (!preserveAttention) {
+      manager.createNotificationChannel(NotificationChannel(channelId, channelName,
+        if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
+    }
     val intent = if (url != null) Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.packageName)
       else context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
