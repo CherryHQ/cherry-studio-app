@@ -88,7 +88,7 @@ import type {
   RuntimeScriptSandbox,
 } from '../../durableTypes';
 import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
-import type { RuntimeTool } from '../../types';
+import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import { piSubmissionMetadata, piToolBlueprint } from '../piDurableProjection';
@@ -6979,6 +6979,67 @@ describe('Native web tools', () => {
       await runtime.close();
     }
   });
+
+  test.each([
+    { providerId: 'openai', searchTool: { type: 'web_search' } },
+    { providerId: 'cherryin', searchTool: { type: 'function', name: 'web_search' } },
+  ])(
+    'routes search after switching GPT-6 models in the same session on $providerId',
+    async ({ providerId, searchTool }) => {
+      const response = sse([...item(0, answer), completed]);
+      const nativeSearch: PiNativeWebTools = {
+        search: true,
+        fetch: false,
+        functionToolMixing: true,
+        dialect: 'openai-responses',
+      };
+      const state = nativeFixture([response, response, response]);
+      const resolveNativeWebTools = async (model: RuntimeModel) =>
+        model.providerId === 'openai'
+          ? nativeSearch
+          : { search: false, fetch: false, functionToolMixing: false };
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.nativeWebTools = resolveNativeWebTools;
+      state.dependencies.resolveModel = async (model, ...args) => {
+        const resolved = await resolveModel(model, ...args);
+        return {
+          ...resolved,
+          model: { ...resolved.model, id: model.modelId, provider: model.providerId },
+          nativeWebTools: await resolveNativeWebTools(model),
+        };
+      };
+      const searchConfiguration = { ...configuration, tools: [webTool('web_search')] };
+      bindRuntimeTools(state, searchConfiguration.tools);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: {
+            ...searchConfiguration,
+            model: { providerId: 'openai', modelId: 'gpt-6-astra' },
+          },
+        });
+        await submitAndWait(runtime, input('gpt-6-astra'));
+        expect(state.payloads[0]).toMatchObject({
+          model: 'gpt-6-astra',
+          tools: [expect.objectContaining({ type: 'web_search' })],
+        });
+
+        for (const modelId of ['gpt-6.2-astra', 'gpt-6.2-sol']) {
+          await runtime.configure(lane, { ...searchConfiguration, model: { providerId, modelId } });
+          await submitAndWait(runtime, input(modelId));
+          expect(state.payloads.at(-1)).toMatchObject({
+            model: modelId,
+            tools: [expect.objectContaining(searchTool)],
+          });
+        }
+        expect(state.payloads).toHaveLength(3);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('withdraws native routes when the frozen official endpoint drifts to a custom endpoint', async () => {
     const state = nativeFixture(

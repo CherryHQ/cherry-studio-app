@@ -276,6 +276,12 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
   if (!row.presetModelId && registryBaseline) {
     return {
       ...model,
+      ...(registryBaseline.capabilities.length > 0 && !model.capabilities.length
+        ? { capabilities: registryBaseline.capabilities }
+        : {}),
+      ...(registryBaseline.endpointTypes?.length && !model.endpointTypes?.length
+        ? { endpointTypes: registryBaseline.endpointTypes }
+        : {}),
       ...(registryBaseline.imageGeneration
         ? { imageGeneration: registryBaseline.imageGeneration }
         : {}),

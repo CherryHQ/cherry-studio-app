@@ -3,7 +3,7 @@ import type { DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
+import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
 
 import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
@@ -142,6 +142,77 @@ describe('ModelService', () => {
       name: 'My name',
       maxOutputTokens: 4096,
       presetModelId: null,
+    });
+  });
+
+  describe.each(['gpt-6.2-astra', 'gpt-6.2-sol'])('custom %s rows', (modelId) => {
+    const registryMetadata = {
+      capabilities: expect.arrayContaining([
+        MODEL_CAPABILITY.FUNCTION_CALL,
+        MODEL_CAPABILITY.IMAGE_RECOGNITION,
+      ]),
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_RESPONSES],
+    };
+    const explicitMetadata = {
+      capabilities: [MODEL_CAPABILITY.REASONING],
+      endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+    };
+    test.each([
+      {
+        behavior: 'backfills null metadata',
+        stored: { capabilities: null, endpointTypes: null },
+        expected: registryMetadata,
+      },
+      {
+        behavior: 'backfills empty metadata',
+        stored: { capabilities: [], endpointTypes: [] },
+        expected: registryMetadata,
+      },
+      {
+        behavior: 'preserves explicit metadata',
+        stored: explicitMetadata,
+        expected: explicitMetadata,
+      },
+    ])('$behavior when the installed catalog matches', async ({ stored, expected }) => {
+      const row: UserModelRow = {
+        createdAt: 0,
+        updatedAt: 0,
+        orderKey: 'a0',
+        inputModalitiesExplicit: false,
+        id: `openai-codex::${modelId}`,
+        providerId: 'openai-codex',
+        modelId,
+        presetModelId: null,
+        name: null,
+        maxOutputTokens: null,
+        contextWindow: null,
+        maxInputTokens: null,
+        description: null,
+        group: null,
+        inputModalities: null,
+        outputModalities: null,
+        parameters: null,
+        pricing: null,
+        reasoning: null,
+        supportsStreaming: null,
+        notes: null,
+        isDeprecated: false,
+        isEnabled: true,
+        isHidden: false,
+        ...stored,
+      };
+      const db = {
+        select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
+      };
+      const service = await createService({
+        getDb: () => db,
+        withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+      } as unknown as DbService);
+
+      await expect(service.getById(row.id)).resolves.toMatchObject({
+        presetModelId: null,
+        ...expected,
+      });
     });
   });
 
