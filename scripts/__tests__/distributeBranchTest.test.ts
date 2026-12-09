@@ -750,11 +750,10 @@ describe('test build configuration and test-build.yml invariants', () => {
       ['distribute-testflight', 'upload-testflight'],
     ] as const) {
       const job = workflow.jobs[jobName]!;
-      expect(job.environment).toBe('local-test');
+      expect(job.environment).toBe('local-release');
       const checkoutStep = job.steps?.find((step) => step.uses?.startsWith('actions/checkout@'));
-      expect(checkoutStep?.with?.ref).toBe('${{ needs.build.outputs.commit_sha }}');
+      expect(checkoutStep?.with?.ref).toBe('${{ github.sha }}');
       const jobSerialized = JSON.stringify(job);
-      expect(jobSerialized).not.toContain('local-release');
       expect(jobSerialized).not.toContain('ref: refs/heads/${{ inputs.branch }}');
       const uploadStep = job.steps?.find((step) => step.run?.includes(expectedCommand));
       expect(uploadStep?.run).toContain('scripts/distributeBranchTest.ts');
