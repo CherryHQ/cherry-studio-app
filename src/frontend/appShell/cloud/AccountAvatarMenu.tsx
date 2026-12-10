@@ -4,7 +4,7 @@ import LogInIcon from '@cherrystudio/app-icons/icons/log-in';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Image, PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
+import { PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +13,6 @@ import { useReducedMotion } from 'react-native-reanimated';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
-import { getAppLogo } from '@/frontend/appShell/branding';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud, useCloudForegroundRefresh } from '@/frontend/hooks/useCloud';
@@ -283,7 +282,6 @@ export function AccountAvatarMenu({
     >
       <AccountTriggerAvatar
         active={active && !disabled}
-        isEnterprise={account.isEnterprise}
         isSubscribed={isSubscribed}
         quotas={quotas}
       >
@@ -318,12 +316,10 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
 function AccountTriggerAvatar({
   active,
   children,
-  isEnterprise,
   isSubscribed,
   quotas,
 }: PropsWithChildren<{
   active: boolean;
-  isEnterprise: boolean;
   isSubscribed: boolean;
   quotas: readonly CloudQuotaWindowEntry[];
 }>) {
@@ -360,28 +356,16 @@ function AccountTriggerAvatar({
   }, [frameCount, index, rotating]);
 
   const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
-  const enterpriseCornerBadge = isEnterprise ? (
-    <View
-      aria-hidden
-      className="absolute right-0 bottom-0 size-4 overflow-hidden rounded-full border border-background bg-background"
-      pointerEvents="none"
-    >
-      <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
-    </View>
-  ) : null;
 
   return isSubscribed ? (
-    <View className="relative size-11 items-center justify-center">
+    <View className="size-11 items-center justify-center">
       <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
         {children}
       </CloudAvatarRing>
     </View>
   ) : (
     <Surface interactive shape="circle">
-      <View className="relative size-11 items-center justify-center">
-        {children}
-        {enterpriseCornerBadge}
-      </View>
+      <View className="size-11 items-center justify-center">{children}</View>
     </Surface>
   );
 }

@@ -113,7 +113,6 @@ jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
-    Image: (props: object) => createElement('Image', props),
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
       return createElement('PopoverMenu', props, props.children, props.header);
@@ -122,7 +121,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => 1 }));
 jest.mock('@/frontend/components/Avatar', () => ({ ProfileAvatarImage: () => null }));
 jest.mock('@/frontend/data/CacheService', () => ({ cacheService: {} }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Lin'] }));
@@ -440,6 +438,8 @@ test('enterprise organization hides cloud subscription row and keeps organizatio
   };
   mockCloudState = subscribedState;
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual([
     'switch-organization',
     'switch-account',
@@ -460,6 +460,8 @@ test('private deployment hides switch-organization and keeps switch-account and 
     privateAddress: 'https://ai.acme.internal/api',
   };
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
   act(() => renderer.unmount());
 });
