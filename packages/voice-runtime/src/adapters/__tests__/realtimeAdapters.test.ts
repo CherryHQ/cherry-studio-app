@@ -33,9 +33,14 @@ describe('Realtime S2S adapters', () => {
 
     await session.connect();
     const ws = sockets[0]!;
+    expect(ws.options?.headers?.['OpenAI-Beta']).toBeUndefined();
     expect(JSON.parse(ws.sent[0] as string)).toMatchObject({
       type: 'session.update',
-      session: { voice: 'marin' },
+      session: {
+        type: 'realtime',
+        output_modalities: ['audio'],
+        audio: { output: { voice: 'marin' } },
+      },
     });
 
     ws.emitMessage(JSON.stringify({ type: 'session.updated' }));
@@ -85,6 +90,15 @@ describe('Realtime S2S adapters', () => {
       { fetch: fetchMock },
     );
     expect(answer).toBe('v=0\r\na=answer');
+    const [offerUrl, offerInit] = fetchMock.mock.calls[0]!;
+    expect(offerUrl).toBe('https://api.openai.com/v1/realtime/calls');
+    expect(offerInit?.body).toBeInstanceOf(FormData);
+    const form = offerInit?.body as FormData;
+    expect(form.get('sdp')).toBe('v=0\r\na=offer');
+    expect(JSON.parse(form.get('session') as string)).toEqual({
+      type: 'realtime',
+      model: 'gpt-realtime',
+    });
   });
 
   it('supports Gemini Live BidiGenerateContent flow', async () => {
@@ -104,11 +118,16 @@ describe('Realtime S2S adapters', () => {
     const ws = sockets[0]!;
     expect(ws.options?.headers?.['x-goog-api-key']).toBe('gem-key');
     expect(JSON.parse(ws.sent[0] as string)).toMatchObject({
-      setup: { model: 'models/gemini-2.5-flash-native-audio-preview-12-2025' },
+      setup: {
+        model: 'models/gemini-2.5-flash-native-audio-preview-12-2025',
+        tools: [{ functionDeclarations: [{ name: 'lookup', behavior: 'NON_BLOCKING' }] }],
+      },
     });
 
     ws.emitMessage(JSON.stringify({ setupComplete: {} }));
     session.sendAudio(new Uint8Array([7, 8]));
+    session.sendText('hello');
+    expect(JSON.parse(ws.sent[2] as string)).toEqual({ realtimeInput: { text: 'hello' } });
     ws.emitMessage(
       JSON.stringify({
         serverContent: {

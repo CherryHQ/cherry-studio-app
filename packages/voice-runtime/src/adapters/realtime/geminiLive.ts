@@ -238,6 +238,9 @@ export function createGeminiLiveSession(
                         name: tool.name,
                         description: tool.description,
                         parameters: tool.parameters,
+                        ...(normalizedModel.startsWith('models/gemini-2.5-')
+                          ? { behavior: 'NON_BLOCKING' }
+                          : {}),
                       })),
                     },
                   ],
@@ -263,14 +266,7 @@ export function createGeminiLiveSession(
     sendText(text: string) {
       const trimmed = text.trim();
       if (!ws || closed || !trimmed) return;
-      ws.send(
-        JSON.stringify({
-          clientContent: {
-            turns: [{ role: 'user', parts: [{ text: trimmed }] }],
-            turnComplete: true,
-          },
-        }),
-      );
+      ws.send(JSON.stringify({ realtimeInput: { text: trimmed } }));
       emit({ type: 'phase', phase: 'thinking' });
     },
     interrupt() {

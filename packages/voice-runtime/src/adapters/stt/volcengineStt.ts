@@ -65,6 +65,7 @@ export function createVolcengineSttStreamSession(
   let ws: WebSocketLike | null = null;
   let closed = false;
   let seq = 1;
+  let previousFinalText = '';
 
   const emit = (event: SttTranscriptEvent) => {
     for (const listener of listeners) listener(event);
@@ -108,13 +109,20 @@ export function createVolcengineSttStreamSession(
     }
 
     const payload = decodeVolcJsonPayload<VolcengineAsrServerPayload>(frame.payload);
-    const text = payload.result?.text?.trim();
-    if (!text) return;
+    const rawText = payload.result?.text?.trim();
+    if (!rawText) return;
 
     const isDefinite =
       (frame.flags & 0x3) === VolcMessageFlags.LAST_NO_SEQUENCE ||
       (frame.flags & 0x3) === VolcMessageFlags.LAST_NEG_SEQUENCE ||
       Boolean(payload.result?.utterances?.some((u) => u.definite));
+
+    // Volcengine SAUC may repeat previously finalized utterances as a prefix.
+    const text = rawText.startsWith(previousFinalText)
+      ? rawText.slice(previousFinalText.length).trimStart()
+      : rawText;
+    if (isDefinite) previousFinalText = rawText;
+    if (!text) return;
 
     emit({
       type: isDefinite ? 'final' : 'partial',
@@ -138,6 +146,7 @@ export function createVolcengineSttStreamSession(
     async connect(signal?: AbortSignal) {
       closed = false;
       seq = 1;
+      previousFinalText = '';
       const socket = wsFactory(wsUrl, {
         headers: buildHeaders(
           {

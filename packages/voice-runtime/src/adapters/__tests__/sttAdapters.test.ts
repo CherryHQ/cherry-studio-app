@@ -49,9 +49,18 @@ describe('STT adapters', () => {
 
     await session.connect();
     const ws = sockets[0]!;
+    expect(ws.options?.headers?.['OpenAI-Beta']).toBeUndefined();
     expect(ws.sent).toHaveLength(1);
     expect(JSON.parse(ws.sent[0] as string)).toMatchObject({
-      type: 'transcription_session.update',
+      type: 'session.update',
+      session: {
+        type: 'transcription',
+        audio: {
+          input: {
+            transcription: { model: 'gpt-4o-mini-transcribe', language: 'zh' },
+          },
+        },
+      },
     });
 
     session.sendPcm(new Uint8Array([1, 2, 3, 4]));
@@ -116,10 +125,24 @@ describe('STT adapters', () => {
         json: { result: { text: '已经说完', utterances: [{ text: '已经说完', definite: true }] } },
       }),
     );
+    ws.emitMessage(
+      encodeVolcJsonFrame({
+        messageType: VolcMessageType.FULL_SERVER_RESPONSE,
+        flags: VolcMessageFlags.LAST_NEG_SEQUENCE,
+        sequence: -3,
+        json: {
+          result: {
+            text: '已经说完 下一句',
+            utterances: [{ text: '下一句', definite: true }],
+          },
+        },
+      }),
+    );
 
     expect(events).toEqual([
       { type: 'partial', text: '正在说话', isEndpoint: false },
       { type: 'final', text: '已经说完', isEndpoint: true },
+      { type: 'final', text: '下一句', isEndpoint: true },
     ]);
     await session.close();
   });

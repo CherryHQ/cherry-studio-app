@@ -197,13 +197,7 @@ export function createOpenAiRealtimeSttSession(
       closed = false;
       partialText = '';
       const socket = wsFactory(wsUrl, {
-        headers: buildHeaders(
-          {
-            Authorization: `Bearer ${apiKey}`,
-            'OpenAI-Beta': 'realtime=v1',
-          },
-          options.credential.headers,
-        ),
+        headers: buildHeaders({ Authorization: `Bearer ${apiKey}` }, options.credential.headers),
       });
       ws = socket;
       await openWebSocket(socket, 'openai', signal);
@@ -212,19 +206,24 @@ export function createOpenAiRealtimeSttSession(
 
       socket.send(
         JSON.stringify({
-          type: 'transcription_session.update',
+          type: 'session.update',
           session: {
-            input_audio_format: 'pcm16',
-            input_audio_transcription: {
-              model: options.model ?? 'gpt-4o-mini-transcribe',
-              ...(options.language ? { language: options.language } : {}),
-              ...(options.prompt ? { prompt: options.prompt } : {}),
-            },
-            turn_detection: {
-              type: 'server_vad',
-              threshold: 0.5,
-              prefix_padding_ms: 300,
-              silence_duration_ms: 500,
+            type: 'transcription',
+            audio: {
+              input: {
+                format: { type: 'audio/pcm', rate: 24000 },
+                transcription: {
+                  model: options.model ?? 'gpt-4o-mini-transcribe',
+                  ...(options.language ? { language: options.language } : {}),
+                  ...(options.prompt ? { prompt: options.prompt } : {}),
+                },
+                turn_detection: {
+                  type: 'server_vad',
+                  threshold: 0.5,
+                  prefix_padding_ms: 300,
+                  silence_duration_ms: 500,
+                },
+              },
             },
           },
         }),

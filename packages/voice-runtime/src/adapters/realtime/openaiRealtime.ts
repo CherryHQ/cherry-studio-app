@@ -42,6 +42,8 @@ interface OpenAiRealtimeServerEvent {
   readonly error?: { readonly message?: string; readonly code?: string };
 }
 
+const OPENAI_PCM_FORMAT = { type: 'audio/pcm', rate: 24000 } as const;
+
 export interface OpenAiRealtimeProtocolDriver {
   sendSessionUpdate(): void;
   sendAudio(pcm16: Uint8Array): void;
@@ -73,12 +75,19 @@ export function createOpenAiRealtimeProtocolDriver(
       sendJson({
         type: 'session.update',
         session: {
-          modalities: ['audio', 'text'],
-          voice: options.voiceId ?? 'marin',
-          input_audio_format: 'pcm16',
-          output_audio_format: 'pcm16',
-          input_audio_transcription: { model: 'gpt-4o-mini-transcribe' },
-          turn_detection: { type: 'semantic_vad' },
+          type: 'realtime',
+          output_modalities: ['audio'],
+          audio: {
+            input: {
+              format: OPENAI_PCM_FORMAT,
+              transcription: { model: 'gpt-4o-mini-transcribe' },
+              turn_detection: { type: 'semantic_vad' },
+            },
+            output: {
+              format: OPENAI_PCM_FORMAT,
+              voice: options.voiceId ?? 'marin',
+            },
+          },
           ...(options.instructions ? { instructions: options.instructions } : {}),
           ...(options.tools?.length
             ? {
@@ -273,16 +282,13 @@ export async function createOpenAiWebRtcOfferExchange(
 
   let response: Response;
   try {
-    response = await fn(`${baseUrl}/realtime/calls?model=${encodeURIComponent(model)}`, {
+    const body = new FormData();
+    body.append('sdp', sdpOffer);
+    body.append('session', JSON.stringify({ type: 'realtime', model }));
+    response = await fn(`${baseUrl}/realtime/calls`, {
       method: 'POST',
-      headers: buildHeaders(
-        {
-          Authorization: `Bearer ${apiKey}`,
-          'Content-Type': 'application/sdp',
-        },
-        credential.headers,
-      ),
-      body: sdpOffer,
+      headers: buildHeaders({ Authorization: `Bearer ${apiKey}` }, credential.headers),
+      body,
       signal,
     });
   } catch (error) {
@@ -365,13 +371,7 @@ export function createOpenAiRealtimeSession(
       closed = false;
       emit({ type: 'phase', phase: 'connecting' });
       const socket = wsFactory(wsUrl, {
-        headers: buildHeaders(
-          {
-            Authorization: `Bearer ${apiKey}`,
-            'OpenAI-Beta': 'realtime=v1',
-          },
-          options.credential.headers,
-        ),
+        headers: buildHeaders({ Authorization: `Bearer ${apiKey}` }, options.credential.headers),
       });
       ws = socket;
       try {
