@@ -153,6 +153,40 @@ jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration:
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));
+jest.mock('@/frontend/components/FileFolderPicker', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    FileWorkspaceFolderSheet: ({
+      folders,
+      isUnavailable,
+      onSelect,
+      open,
+      selectedFolderId,
+      title,
+    }: {
+      folders: { id: string; name: string }[];
+      isUnavailable?: boolean;
+      onSelect: (folderId: string | null) => void;
+      open: boolean;
+      selectedFolderId: string | null;
+      title?: string;
+    }) =>
+      open ? (
+        <>
+          <Text testID="workspace-sheet-meta">{`${title ?? ''}:${selectedFolderId ?? 'null'}`}</Text>
+          {isUnavailable ? <Text>workspace.unavailableHint</Text> : null}
+          <Pressable testID="file-workspace-unlink" onPress={() => onSelect(null)}>
+            <Text>workspace.none</Text>
+          </Pressable>
+          {folders.map((folder) => (
+            <Pressable key={folder.id} testID={folder.id} onPress={() => onSelect(folder.id)}>
+              <Text>{folder.name}</Text>
+            </Pressable>
+          ))}
+        </>
+      ) : null,
+  };
+});
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ModelPickerDrawer: jest.requireActual(
     '@/frontend/components/ModelPicker/components/ModelPickerDrawer',
@@ -442,22 +476,39 @@ describe('default workspace folder', () => {
     mockWorkspaceFolders.mockReturnValue({ data: [root, child] });
   });
 
-  test('labels folders by breadcrumb and preserves the selected folder across mode changes', async () => {
+  test('opens FileWorkspaceFolderSheet, saves selection/unlink, ignores re-select, and preserves across mode changes', async () => {
     renderEditor();
     expect(value()).toBe('Reports');
     expect(mockWorkspaceFolders).not.toHaveBeenCalled();
     act(() => row().props.onPress());
-    expect(pressable(child.id).findByType(Text).props.children).toBe('Workspace / Reports');
+    expect(renderer.root.findByProps({ testID: 'workspace-sheet-meta' }).props.children).toBe(
+      `agent.form.defaultWorkspaceFolder:${child.id}`,
+    );
+    expect(pressable(child.id).findByType(Text).props.children).toBe('Reports');
     await act(async () => pressable(root.id).props.onPress());
     expect(mockUpdateAgent).toHaveBeenLastCalledWith('agent-1', {
       defaultWorkspaceFolderId: root.id,
     });
+    expect(renderer.root.findAllByProps({ testID: 'workspace-sheet-meta' })).toHaveLength(0);
+
+    act(() => row().props.onPress());
+    await act(async () => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findAllByProps({ testID: 'workspace-sheet-meta' })).toHaveLength(0);
+
     act(() => pressable('agent.mode.title').props.onPress());
     await act(async () => pressable('minimal').props.onPress());
     expect(row()).toBeUndefined();
     act(() => pressable('agent.mode.title').props.onPress());
     await act(async () => pressable('standard').props.onPress());
     expect(value()).toBe('Workspace');
+
+    act(() => row().props.onPress());
+    await act(async () => pressable('file-workspace-unlink').props.onPress());
+    expect(mockUpdateAgent).toHaveBeenLastCalledWith('agent-1', {
+      defaultWorkspaceFolderId: null,
+    });
+    expect(value()).toBe('workspace.none');
   });
 
   test('reflects loading, trash, missing folder, and a committed external clear', () => {
@@ -467,9 +518,16 @@ describe('default workspace folder', () => {
     mockFolderQuery.mockReturnValue({ data: { ...child, deletedAt: 2 } });
     renderEditor();
     expect(value()).toBe('workspace.unavailable');
+    act(() => row().props.onPress());
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+      'workspace.unavailableHint',
+    );
     mockFolderQuery.mockReturnValue({ data: null });
     renderEditor();
     expect(value()).toBe('workspace.unavailable');
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+      'workspace.unavailableHint',
+    );
     mockDefaultFolderId = null;
     renderEditor();
     expect(value()).toBe('workspace.none');

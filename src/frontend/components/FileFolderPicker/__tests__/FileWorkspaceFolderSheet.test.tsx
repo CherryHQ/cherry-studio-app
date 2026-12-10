@@ -1,0 +1,255 @@
+import type { ReactNode } from 'react';
+import { Text } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
+
+import { FileWorkspaceFolderSheet } from '../FileWorkspaceFolderSheet';
+
+const mockRequestCreate = jest.fn();
+const mockOpenFileEntry = jest.fn();
+const mockFileEntryPages = jest.fn();
+let mockFocused = true;
+let mockIsCreating = false;
+
+jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ t: (key: string) => key }),
+}));
+jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/circle-slash', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
+jest.mock('@cherrystudio/ui/components', () => {
+  const { Pressable, Text: RNText } = jest.requireActual('react-native');
+  return {
+    BottomSheet: ({
+      children,
+      footer,
+      open,
+      title,
+    }: {
+      children: ReactNode;
+      footer?: ReactNode;
+      open: boolean;
+      title?: string;
+    }) =>
+      open ? (
+        <>
+          {title ? <RNText>{title}</RNText> : null}
+          {children}
+          {footer}
+        </>
+      ) : null,
+    Button: ({
+      children,
+      disabled,
+      onPress,
+      testID,
+    }: {
+      children: ReactNode;
+      disabled?: boolean;
+      onPress?: () => void;
+      testID?: string;
+    }) => (
+      <Pressable disabled={disabled} onPress={onPress} testID={testID}>
+        <RNText>{children}</RNText>
+      </Pressable>
+    ),
+    ContentState: {
+      Empty: ({ title }: { title: string }) => <RNText>{title}</RNText>,
+      Error: ({
+        primaryAction,
+        title,
+      }: {
+        primaryAction?: { children: string; onPress: () => void };
+        title: string;
+      }) => (
+        <>
+          <RNText>{title}</RNText>
+          {primaryAction ? (
+            <Pressable onPress={primaryAction.onPress} testID="retry-action">
+              <RNText>{primaryAction.children}</RNText>
+            </Pressable>
+          ) : null}
+        </>
+      ),
+      Loading: ({ title }: { title: string }) => <RNText>{title}</RNText>,
+    },
+  };
+});
+jest.mock('@legendapp/list/react-native', () => {
+  const React = jest.requireActual('react');
+  return {
+    LegendList: ({
+      data,
+      extraData,
+      keyExtractor,
+      renderItem,
+    }: {
+      data: readonly unknown[];
+      extraData: unknown;
+      keyExtractor?: (item: unknown) => string;
+      renderItem: (info: { item: unknown; index: number; extraData: unknown }) => ReactNode;
+    }) =>
+      React.createElement(
+        'LegendList',
+        null,
+        data.map((item, index) =>
+          React.createElement(
+            React.Fragment,
+            { key: keyExtractor ? keyExtractor(item) : index },
+            renderItem({ item, index, extraData }),
+          ),
+        ),
+      ),
+  };
+});
+jest.mock('@/frontend/components/FileEntryPreview', () => ({
+  FileEntrySkeleton: () => null,
+  LoadedFileEntryPreview: () => null,
+  useOpenFileEntry: () => ({ openFileEntry: mockOpenFileEntry }),
+}));
+jest.mock('@/frontend/hooks/file', () => ({
+  useFileEntryPages: (args: unknown) => {
+    mockFileEntryPages(args);
+    return {
+      entries: [],
+      error: null,
+      hasNext: false,
+      isLoading: false,
+      isLoadingMore: false,
+      loadNext: jest.fn(),
+      refresh: jest.fn(),
+    };
+  },
+}));
+jest.mock('../useCreateFileFolder', () => ({
+  useCreateFileFolder: () => ({
+    isCreating: mockIsCreating,
+    requestCreate: mockRequestCreate,
+  }),
+}));
+
+const rootFolder: FileFolder = {
+  id: 'folder-root',
+  name: 'Workspace',
+  parentId: null,
+  createdAt: 1,
+  updatedAt: 1,
+  deletedAt: null,
+};
+const childFolder: FileFolder = {
+  id: 'folder-child',
+  name: 'Reports',
+  parentId: rootFolder.id,
+  createdAt: 2,
+  updatedAt: 2,
+  deletedAt: null,
+};
+
+let renderer: ReactTestRenderer | undefined;
+
+beforeEach(() => {
+  mockFocused = true;
+  mockIsCreating = false;
+  jest.clearAllMocks();
+});
+
+afterEach(() => {
+  act(() => renderer?.unmount());
+  renderer = undefined;
+});
+
+function pressable(testID: string) {
+  return renderer!.root
+    .findAllByProps({ testID })
+    .find((node) => typeof node.props.onPress === 'function');
+}
+
+it('expands and collapses nested folders and selects folders or unlink', async () => {
+  const onSelect = jest.fn();
+  const onClose = jest.fn();
+
+  act(() => {
+    renderer = create(
+      <FileWorkspaceFolderSheet
+        folders={[rootFolder, childFolder]}
+        onClose={onClose}
+        onSelect={onSelect}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+
+  expect(pressable('file-workspace-unlink')).toBeDefined();
+  expect(pressable(`file-workspace-option-${rootFolder.id}`)).toBeDefined();
+  expect(pressable(`file-workspace-option-${childFolder.id}`)).toBeUndefined();
+
+  act(() => pressable(`file-workspace-expand-${rootFolder.id}`)!.props.onPress());
+  expect(pressable(`file-workspace-option-${childFolder.id}`)).toBeDefined();
+  expect(
+    renderer!.root.findAllByProps({ testID: `file-workspace-files-${rootFolder.id}` }).length,
+  ).toBeGreaterThan(0);
+
+  act(() => pressable(`file-workspace-expand-${rootFolder.id}`)!.props.onPress());
+  expect(pressable(`file-workspace-option-${childFolder.id}`)).toBeUndefined();
+
+  await act(async () => pressable(`file-workspace-option-${rootFolder.id}`)!.props.onPress());
+  expect(onSelect).toHaveBeenCalledWith(rootFolder.id);
+
+  await act(async () => pressable('file-workspace-unlink')!.props.onPress());
+  expect(onSelect).toHaveBeenCalledWith(null);
+});
+
+it('renders unavailable hint, custom notice, error retry, and create folder footer state', () => {
+  const onRetry = jest.fn();
+
+  act(() => {
+    renderer = create(
+      <FileWorkspaceFolderSheet
+        error={new Error('Load failed')}
+        folders={[]}
+        isUnavailable
+        notice={<Text testID="custom-notice">Notice</Text>}
+        onClose={jest.fn()}
+        onRetry={onRetry}
+        onSelect={jest.fn()}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+
+  expect(renderer!.root.findAllByProps({ testID: 'custom-notice' }).length).toBeGreaterThan(0);
+  expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+    'workspace.unavailableHint',
+  );
+  expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+    'library.loadFailed',
+  );
+
+  act(() => pressable('retry-action')!.props.onPress());
+  expect(onRetry).toHaveBeenCalledTimes(1);
+
+  const createBtn = pressable('file-workspace-create-folder')!;
+  expect(createBtn.props.disabled).toBe(false);
+  act(() => createBtn.props.onPress());
+  expect(mockRequestCreate).toHaveBeenCalledTimes(1);
+
+  act(() => {
+    renderer!.update(
+      <FileWorkspaceFolderSheet
+        folders={[]}
+        isSaving
+        onClose={jest.fn()}
+        onSelect={jest.fn()}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+  expect(pressable('file-workspace-create-folder')!.props.disabled).toBe(true);
+});
