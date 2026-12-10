@@ -67,13 +67,14 @@ export function TeamAgentListSection({
     () => ({ paddingBottom: bottomInset, paddingHorizontal: 16, paddingTop: 8 }),
     [bottomInset],
   );
+  const lastId = filteredAgents.at(-1)?.id;
   const listExtraData = useMemo<TeamAgentExtraData>(
     () => ({
       cloudLabel: t('teamAgent.cloudExecution'),
-      lastId: filteredAgents.at(-1)?.id,
+      lastId,
       onSelectAgent,
     }),
-    [filteredAgents, onSelectAgent, t],
+    [lastId, onSelectAgent, t],
   );
   const renderItem = useCallback(
     ({ extraData, index, item }: LegendListRenderItemProps<TeamAgent>) => {

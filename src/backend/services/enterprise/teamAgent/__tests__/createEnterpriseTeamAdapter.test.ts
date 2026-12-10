@@ -1061,3 +1061,87 @@ it('falls back to GET /sessions when Astra createSession omits channel metadata'
     `GET /ai-employees/${employeeId}/agents/${agentId}/sessions/${createdId}?protocol=v2`,
   ]);
 });
+
+it('reuses projected tool entries across live-delta chunks on the same streaming message', async () => {
+  const connection = await fixture('hermes', false);
+  const original = mockRequest.getMockImplementation()!;
+  mockRequest.mockImplementation(async (request) => {
+    if (request.path.includes(`/sessions/${sessionId}?protocol=v2`)) {
+      return {
+        data: {
+          messages: [],
+          pending: [],
+          run: { requestId: submission.requestId, state: 'running' },
+          canApprove: true,
+          idempotentSubmit: false,
+          cursor: '10',
+          live: null,
+        },
+      };
+    }
+    return original(request);
+  });
+
+  await connection.readView(target, new AbortController().signal);
+
+  const frames = [
+    {
+      type: 'message',
+      entryId: '11',
+      messages: [
+        {
+          id: 'a1',
+          role: 'assistant',
+          parts: [
+            {
+              partId: 't1',
+              type: 'dynamic-tool',
+              toolCallId: 'call-1',
+              toolName: 'search',
+              state: 'output-available',
+              input: { q: 'perf' },
+              output: { hits: [1, 2] },
+            },
+          ],
+        },
+      ],
+    },
+    {
+      type: 'live',
+      live: {
+        messageId: 'a1',
+        turnId: 't1',
+        stepId: 's2',
+        parts: [{ partId: 'p2', type: 'text', text: 'Done' }],
+      },
+    },
+    {
+      type: 'live-delta',
+      streamDone: true,
+      run: { requestId: submission.requestId, state: 'done' },
+      stepId: 's2',
+      deltas: [{ partIndex: 0, type: 'text', textDelta: '!' }],
+    },
+  ];
+  const encoder = new TextEncoder();
+  let chunkIndex = 0;
+  jest.mocked(expoFetch).mockResolvedValueOnce(
+    eventStream({
+      read: async () =>
+        chunkIndex < frames.length
+          ? {
+              done: false,
+              value: encoder.encode(`data: ${JSON.stringify(frames[chunkIndex++])}\n\n`),
+            }
+          : { done: true, value: undefined },
+      cancel: async () => {},
+    }),
+  );
+
+  const snapshots: TeamChatView[] = [];
+  await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
+
+  expect(snapshots).toHaveLength(3);
+  expect(snapshots[1].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
+  expect(snapshots[2].messages[0].tools[0]).toBe(snapshots[0].messages[0].tools[0]);
+});

@@ -237,3 +237,59 @@ it('scopes session notifications by agentId and reuses cached peer sessions on f
   unsubscribe();
   source.dispose();
 });
+
+it('suppresses self agents invalidation during listAgents refresh while still notifying sessions', async () => {
+  const { source, refresh, publishDirectory } = fixture({ ...ready, phase: 'loading', agents: [] });
+  refresh.mockImplementationOnce(async () => {
+    publishDirectory(ready);
+  });
+  const listener = jest.fn();
+  const unsubscribe = source.catalog.subscribe!(listener);
+
+  await source.catalog.listAgents(undefined, new AbortController().signal);
+  expect(listener.mock.calls).toEqual([['sessions']]);
+
+  listener.mockClear();
+  publishDirectory({ ...ready, agents: [] });
+  expect(listener.mock.calls).toEqual([['agents'], ['sessions']]);
+
+  unsubscribe();
+  source.dispose();
+});
+
+it('prevents stale in-flight listSessions responses from overwriting agentSessions after invalidation', async () => {
+  const twoAgents: TeamDirectoryState = {
+    ...ready,
+    agents: [
+      { id: 'a1', name: 'Agent 1', canCreateSession: true },
+      { id: 'a2', name: 'Agent 2', canCreateSession: true },
+    ],
+  };
+  const { source, listSessions, publishSessions } = fixture(twoAgents);
+  const staleA1 = Promise.withResolvers<TeamSession[]>();
+  const validA2 = Promise.withResolvers<TeamSession[]>();
+  listSessions.mockImplementation(async (agentId: string) =>
+    agentId === 'a1' ? staleA1.promise : validA2.promise,
+  );
+  const { signal } = new AbortController();
+
+  const initialLoad = source.catalog.listSessions({}, undefined, signal);
+  await Promise.resolve();
+  publishSessions('a1');
+  staleA1.resolve([{ agentId: 'a1', sessionId: 'stale-a1', canDelete: true }]);
+  validA2.resolve([{ agentId: 'a2', sessionId: 's-a2', canDelete: true }]);
+  await initialLoad;
+
+  listSessions.mockClear();
+  listSessions.mockImplementation(async (agentId: string) => [
+    { agentId, sessionId: `fresh-${agentId}`, canDelete: true },
+  ]);
+  const reloaded = await source.catalog.listSessions({}, undefined, signal);
+
+  expect(listSessions.mock.calls.map(([id]) => id)).toEqual(['a1']);
+  expect(reloaded.items.map((item) => item.ref.sessionId)).toEqual([
+    JSON.stringify(['a1', 'fresh-a1']),
+    JSON.stringify(['a2', 's-a2']),
+  ]);
+  source.dispose();
+});

@@ -74,7 +74,7 @@ export function useCatalog<T>(
         timer = undefined;
         void queryClient.invalidateQueries(
           { queryKey: JSON.parse(serializedKey), exact: true },
-          { cancelRefetch: false },
+          { cancelRefetch: source.ref.kind === 'team' },
         );
       }, 300);
     });

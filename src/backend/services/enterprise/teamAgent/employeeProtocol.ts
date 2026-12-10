@@ -263,10 +263,40 @@ const toolText = (value: unknown) => {
 };
 
 type EmployeeMessage = EmployeeView['messages'][number];
+type EmployeeMessagePart = NonNullable<EmployeeMessage['parts'][number]>;
+type EmployeeToolPart = Extract<EmployeeMessagePart, { type: 'dynamic-tool' }>;
 const projectedMessageCache = new WeakMap<
   EmployeeMessage,
   Partial<Record<TeamMessage['status'], TeamMessage>>
 >();
+const projectedToolCache = new WeakMap<EmployeeToolPart, TeamMessage['tools'][number]>();
+
+function projectToolPart(part: EmployeeToolPart): TeamMessage['tools'][number] {
+  const cached = projectedToolCache.get(part);
+  if (cached) return cached;
+  const projected: TeamMessage['tools'][number] = {
+    id: part.toolCallId,
+    name: part.toolName,
+    state:
+      part.state === 'output-available'
+        ? 'completed'
+        : part.state === 'output-error'
+          ? 'failed'
+          : 'input-ready',
+    input: toolText(part.input),
+    ...(part.inputRef ? { inputRef: encodePartContentRef(part.inputRef) } : {}),
+    ...(part.state === 'output-available' && (part.output !== undefined || part.outputRef)
+      ? { output: toolText(part.output) }
+      : part.state === 'output-error'
+        ? { output: toolText(part.errorText) }
+        : {}),
+    ...('outputRef' in part && part.outputRef
+      ? { outputRef: encodePartContentRef(part.outputRef) }
+      : {}),
+  };
+  projectedToolCache.set(part, projected);
+  return projected;
+}
 
 export function employeeView(
   view: EmployeeView,
@@ -340,26 +370,7 @@ export function employeeView(
         )
           continue;
         parts.push({ type: 'tool', id: part.toolCallId });
-        tools.push({
-          id: part.toolCallId,
-          name: part.toolName,
-          state:
-            part.state === 'output-available'
-              ? 'completed'
-              : part.state === 'output-error'
-                ? 'failed'
-                : 'input-ready',
-          input: toolText(part.input),
-          ...(part.inputRef ? { inputRef: encodePartContentRef(part.inputRef) } : {}),
-          ...(part.state === 'output-available' && (part.output !== undefined || part.outputRef)
-            ? { output: toolText(part.output) }
-            : part.state === 'output-error'
-              ? { output: toolText(part.errorText) }
-              : {}),
-          ...('outputRef' in part && part.outputRef
-            ? { outputRef: encodePartContentRef(part.outputRef) }
-            : {}),
-        });
+        tools.push(projectToolPart(part));
       } else if (part.type === 'data-image') {
         parts.push({ id: partKey, type: 'attachment-placeholder', kind: 'image' });
       } else if (part.type === 'data-file' || part.type === 'data-artifact') {
