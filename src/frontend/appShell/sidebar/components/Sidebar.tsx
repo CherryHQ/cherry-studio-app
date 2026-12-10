@@ -262,7 +262,15 @@ function SidebarContent({
       const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;
       cancelPending();
       if (page === target) return;
-      if (!isOnSettings && drawer && isOverlay)
+      if (isOnSettings) {
+        if (page === '/settings') {
+          router.push(target);
+        } else {
+          router.replace(target);
+        }
+        return;
+      }
+      if (drawer && isOverlay)
         settingsOrigin.current = { identity: getPageIdentity(), covered: false };
       router.push(target);
     },
@@ -475,6 +483,7 @@ function SidebarContent({
             <SidebarBody dockHeight={dockHeight} />
             <SidebarHeader />
             <SidebarFooter
+              accountMenuCovered={isSearching}
               covered={isSearching || (isOverlay && isRouteCovered)}
               dockHeight={dockHeight}
               onDockHeightChange={setDockHeight}

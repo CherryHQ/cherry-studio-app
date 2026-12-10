@@ -21,11 +21,13 @@ import { CloudAvatarRing } from '../CloudAvatarRing';
 import * as cloudSubscriptionSummary from '../cloudSubscriptionSummary';
 
 const mockPush = jest.fn();
+const mockReplace = jest.fn();
 const mockOpenSignIn = jest.fn();
 const mockSwitchOrganization = jest.fn();
 const mockRequestSignOut = jest.fn();
 const mockOpenSubscriptionSheet = jest.fn();
 const mockOnBeforeNavigate = jest.fn();
+const mockUseCloudForegroundRefresh = jest.fn();
 
 const dailyWindow = {
   window_type: 'calendar_day',
@@ -99,7 +101,7 @@ let mockCloudState: CloudState;
 let lastPopoverProps: PopoverMenuProps | undefined;
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: mockPush }),
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
@@ -158,6 +160,7 @@ jest.mock('../subscriptionSheetStore', () => ({
 }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: jest.fn(() => ({ cloud: { refresh: jest.fn() }, state: mockCloudState })),
+  useCloudForegroundRefresh: (...args: unknown[]) => mockUseCloudForegroundRefresh(...args),
 }));
 
 function renderMenu(active = true) {
@@ -501,6 +504,54 @@ test('uses onOpenSettingsSubpage when provided so overlay drawer stays open for 
   expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/usage');
   expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
   expect(mockPush).not.toHaveBeenCalled();
+
+  act(() => renderer.unmount());
+});
+
+test('passes active foreground-refresh intent only for non-enterprise surfaces', () => {
+  const inactive = renderMenu(false);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(false);
+  act(() => inactive.renderer.unmount());
+
+  mockAccountState = { ...baseAccount, isEnterprise: true, isSignedIn: true };
+  const enterprise = renderMenu(true);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(false);
+  act(() => enterprise.renderer.unmount());
+
+  mockAccountState = { ...baseAccount, isEnterprise: false, isSignedIn: true };
+  const community = renderMenu(true);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(true);
+  act(() => community.renderer.unmount());
+});
+
+test('uses replace instead of push when switching between settings subpages directly', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const { item, renderer } = renderMenu();
+
+  setCurrentAccountRoute({ pathname: '/settings', returnTo: '/settings' });
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+  expect(mockReplace).not.toHaveBeenCalled();
+
+  jest.clearAllMocks();
+  setCurrentAccountRoute({ pathname: '/settings/profile', returnTo: '/settings/profile' });
+  act(() => item('subscription')!.onPress());
+  expect(mockReplace).toHaveBeenCalledWith('/settings/usage');
+  expect(mockPush).not.toHaveBeenCalled();
+
+  act(() => renderer.unmount());
+});
+
+test('hides subscribed row and ring when signed out even if cached entitlements remain', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: false };
+  mockCloudState = subscribedState;
+  const { item, renderer } = renderMenu();
+
+  expect(item('subscription')).toBeUndefined();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
 
   act(() => renderer.unmount());
 });

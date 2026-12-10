@@ -38,6 +38,8 @@ let mockSelectionSnapshot = {
 const mockSelection = { progress: { get: () => 1 }, exit: jest.fn(), requestDelete: jest.fn() };
 let mockLastAgentId: string | undefined;
 let mockAgents: { id: string }[] = [{ id: 'agent-default' }];
+let mockAgentsState = { hasNextPage: false, isPending: false, isError: false };
+let lastProfileProps: { disabled?: boolean } | undefined;
 
 jest.mock('@cherrystudio/app-icons/icons/settings', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/trash-2', () => () => null);
@@ -67,7 +69,7 @@ jest.mock('@/frontend/appShell/conversation', () => ({
     const { use } = jest.requireActual<typeof import('react')>('react');
     return use(mockSourceLoadingContext) ? fallback('loading') : children;
   }),
-  useConversationAgents: jest.fn(() => ({ items: mockAgents })),
+  useConversationAgents: jest.fn(() => ({ items: mockAgents, ...mockAgentsState })),
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useChatSource: () => mockChatSource,
@@ -104,7 +106,12 @@ jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelectionSnapshot: (select: (state: typeof mockSelectionSnapshot) => unknown) =>
     select(mockSelectionSnapshot),
 }));
-jest.mock('../SidebarProfileButton', () => ({ SidebarProfileButton: () => null }));
+jest.mock('../SidebarProfileButton', () => ({
+  SidebarProfileButton: (props: { disabled?: boolean }) => {
+    lastProfileProps = props;
+    return null;
+  },
+}));
 
 describe('SidebarFooter', () => {
   let renderer: ReactTestRenderer;
@@ -133,6 +140,8 @@ describe('SidebarFooter', () => {
     mockSelectionSnapshot = { isSelecting: true, isDeleting: false, selectedIds: new Set(['s1']) };
     mockLastAgentId = undefined;
     mockAgents = [{ id: 'agent-default' }];
+    mockAgentsState = { hasNextPage: false, isPending: false, isError: false };
+    lastProfileProps = undefined;
   });
 
   afterEach(() => {
@@ -268,5 +277,57 @@ describe('SidebarFooter', () => {
     expect(renderer.root.findAllByType(SidebarProfileButton)).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'sidebar-settings' })).toHaveLength(0);
     expect(renderer.root.findByProps({ testID: 'sidebar-new-chat' })).toBeTruthy();
+  });
+
+  it('ignores unconfirmed lastAgentId while paginated agents load and disables new-chat on agent error', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    mockLastAgentId = 'agent-deleted';
+    mockAgents = [{ id: 'agent-existing' }];
+    mockAgentsState = { hasNextPage: true, isPending: false, isError: false };
+    act(() => {
+      renderer = create(atDestination());
+    });
+
+    const newChat = () => renderer.root.findByProps({ testID: 'sidebar-new-chat' });
+    act(() => newChat().props.onPress());
+    expect(mockStartNewConversation).toHaveBeenCalledWith({
+      agentId: 'agent-existing',
+      source: { kind: 'local' },
+    });
+
+    mockAgents = [];
+    mockAgentsState = { hasNextPage: false, isPending: false, isError: true };
+    act(() =>
+      renderer.update(
+        <SidebarFooter
+          accountMenuCovered={false}
+          covered
+          dockHeight={44}
+          onDockHeightChange={jest.fn()}
+        />,
+      ),
+    );
+    expect(lastProfileProps?.disabled).toBe(false);
+    expect(newChat().props.disabled).toBe(true);
+    act(() => newChat().props.onPress());
+    expect(mockRouterPush).not.toHaveBeenCalled();
+  });
+
+  it('falls back to a loaded remote agent when remoteTarget agentId is absent from loaded items', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    mockChatSource = {
+      source: 'remote',
+      remoteTarget: { connectionId: 'pc-1', agentId: 'agent-stale' },
+    };
+    mockAgents = [{ id: 'agent-remote-active' }];
+    act(() => {
+      renderer = create(atDestination());
+    });
+
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenCalledWith({
+      agentId: 'agent-remote-active',
+      source: { kind: 'desktop', connectionId: 'pc-1' },
+    });
   });
 });

@@ -1,27 +1,19 @@
-import { Fragment, type ReactElement, type ReactNode, useEffect, useRef, useState } from 'react';
+import { Fragment, type ReactElement, type ReactNode, useRef } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
-  Platform,
   Pressable,
-  useWindowDimensions,
   View,
   type ViewInstance,
 } from 'react-native';
 import { Pressable as GesturePressable } from 'react-native-gesture-handler';
-import { KeyboardEvents } from 'react-native-keyboard-controller';
-import Animated, { interpolate, useAnimatedStyle } from 'react-native-reanimated';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { cn } from '../../../utils';
-import { getAnchoredPanelLayout } from '../anchored-panel-layout';
+import { AnchoredMenuSurface } from '../anchored-menu-surface';
 import { AnchoredTrigger } from '../anchored-trigger';
 import { type MenuInteractionValue, useMenuInteraction } from '../menu-interaction';
-import { MenuOverlay } from '../menu-overlay';
-import { MenuPanel } from '../menu-panel';
 import { MenuRow } from '../menu-row';
 import type { MenuAnchor } from '../menu.types';
-import { useMenuMotion } from '../use-menu-motion';
 import { useMenuState } from '../use-menu-state';
 
 export type PopoverMenuItem = Readonly<{
@@ -143,110 +135,48 @@ function PopoverMenuContent({
   preferredPlacement: 'above' | 'below';
   preferredWidth: number;
 }) {
-  const insets = useSafeAreaInsets();
-  const { height, width } = useWindowDimensions();
-  const [panelHeight, setPanelHeight] = useState(0);
-  const { progress, isVisible } = useMenuMotion(isOpen, panelHeight > 0);
-
-  useEffect(() => {
-    if (Platform.OS !== 'android' || !isOpen) return;
-    const subscriptions = (['keyboardWillShow', 'keyboardWillHide'] as const).map((event) =>
-      KeyboardEvents.addListener(event, () => onClose()),
-    );
-    return () => subscriptions.forEach((subscription) => subscription.remove());
-  }, [isOpen, onClose]);
-
-  const {
-    left,
-    maxHeight,
-    opensAbove,
-    top,
-    visibleHeight,
-    width: menuWidth,
-  } = getAnchoredPanelLayout({
-    anchor,
-    height,
-    insets,
-    panelHeight,
-    preferredAlign,
-    preferredMaxHeight: 480,
-    preferredPlacement,
-    preferredWidth,
-    width,
-  });
-  const slideDirection = anchor.pageX + anchor.width / 2 < left + menuWidth / 2 ? -1 : 1;
-
-  const containerStyle = useAnimatedStyle(() => {
-    const animatedHeight = interpolate(progress.value, [0, 1], [32, visibleHeight]);
-    return {
-      height: animatedHeight,
-      left,
-      opacity: Math.min(progress.value * 4, 1),
-      top: opensAbove ? top + visibleHeight - animatedHeight : top,
-      width: interpolate(progress.value, [0, 1], [32, menuWidth]),
-    };
-  });
-
   return (
-    <MenuOverlay
+    <AnchoredMenuSurface
+      anchor={anchor}
       isOpen={isOpen}
-      isVisible={isVisible}
+      menuTestID={menuTestID}
       onClose={onClose}
       onClosed={onClosed}
-      testID={menuTestID}
+      preferredAlign={preferredAlign}
+      preferredPlacement={preferredPlacement}
+      preferredWidth={preferredWidth}
     >
-      <Animated.View className="absolute" role="menu" style={containerStyle}>
-        <MenuPanel
-          contentStyle={{
-            position: 'absolute',
-            width: menuWidth,
-            ...(opensAbove ? { bottom: 0 } : { top: 0 }),
-          }}
-          isOpen={isOpen}
-          maxHeight={maxHeight}
-          onLayout={({ nativeEvent }) => {
-            const nextHeight = Math.ceil(nativeEvent.layout.height);
-            setPanelHeight((current) =>
-              Math.abs(current - nextHeight) > 1 ? nextHeight : current,
-            );
-          }}
-          progress={progress}
-          slideDirection={slideDirection}
-          testID={menuTestID}
-        >
-          {header ? (
-            <>
-              <PopoverMenuHeader
-                accessibilityLabel={headerAccessibilityLabel}
-                onPress={onHeaderPress}
-                testID={headerTestID}
-              >
-                {header}
-              </PopoverMenuHeader>
-              {items.length > 0 ? <View className="mx-3 my-1 h-px bg-border" /> : null}
-            </>
+      {header ? (
+        <>
+          <PopoverMenuHeader
+            accessibilityLabel={headerAccessibilityLabel}
+            onPress={onHeaderPress}
+            testID={headerTestID}
+          >
+            {header}
+          </PopoverMenuHeader>
+          {items.length > 0 ? <View className="mx-3 my-1 h-px bg-border" /> : null}
+        </>
+      ) : null}
+      {items.map((item, index) => (
+        <Fragment key={item.id}>
+          {index > 0 && item.group !== items[index - 1]?.group ? (
+            <View className="mx-3 my-1 h-px bg-border" />
           ) : null}
-          {items.map((item, index) => (
-            <Fragment key={item.id}>
-              {index > 0 && item.group !== items[index - 1]?.group ? (
-                <View className="mx-3 my-1 h-px bg-border" />
-              ) : null}
-              <MenuRow
-                accessibilityValue={item.accessibilityValue}
-                destructive={item.destructive}
-                disabled={item.disabled}
-                icon={item.icon}
-                label={item.label}
-                onPress={item.onPress}
-                testID={item.testID}
-                trailing={item.trailing}
-                variant="compact"
-              />
-            </Fragment>
-          ))}
-        </MenuPanel>
-      </Animated.View>
-    </MenuOverlay>
+          <MenuRow
+            accessibilityValue={item.accessibilityValue}
+            destructive={item.destructive}
+            disabled={item.disabled}
+            icon={item.icon}
+            label={item.label}
+            onPress={item.onPress}
+            testID={item.testID}
+            trailing={item.trailing}
+            variant="compact"
+          />
+        </Fragment>
+      ))}
+    </AnchoredMenuSurface>
   );
 }
 

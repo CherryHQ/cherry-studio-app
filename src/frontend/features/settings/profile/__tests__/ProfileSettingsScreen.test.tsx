@@ -8,6 +8,9 @@ import ProfileSettingsScreen from '../ProfileSettingsScreen';
 
 const mockPersistAvatar = jest.fn();
 const mockSetUserName = jest.fn(async () => undefined);
+const mockOpenSignIn = jest.fn();
+const mockSwitchOrganization = jest.fn();
+const mockRequestSignOut = jest.fn();
 
 const baseAccount: AccountState = {
   hasPrompted: true,
@@ -35,24 +38,45 @@ jest.mock('@cherrystudio/ui/components', () => {
     (name: string) =>
     ({ children, ...props }: { children?: ReactNode }) =>
       createElement(name, props, children);
+  const SectionItem = ({
+    children,
+    trailing,
+    ...props
+  }: {
+    children?: ReactNode;
+    trailing?: ReactNode;
+  }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
     Button: host('Button'),
     Image: host('Image'),
-    Section: Object.assign(host('Section'), { Item: host('SectionItem') }),
+    Section: Object.assign(host('Section'), { Item: SectionItem }),
     useToast: () => ({ toast: { show: jest.fn() } }),
   };
 });
 jest.mock('@/frontend/appShell/account', () => ({
-  organizationLabel: (state: AccountState) => {
-    if (state.privateAddress) {
-      return { kind: 'server', label: new URL(state.privateAddress).host };
+  useAccountActions: () => {
+    let organization: { kind: 'server' | 'organization'; label: string } | undefined;
+    if (mockAccountState.privateAddress) {
+      try {
+        organization = { kind: 'server', label: new URL(mockAccountState.privateAddress).host };
+      } catch {
+        organization = undefined;
+      }
+    } else if (mockAccountState.isEnterprise && mockAccountState.organizationName) {
+      organization = { kind: 'organization', label: mockAccountState.organizationName };
     }
-    if (state.isEnterprise && state.organizationName) {
-      return { kind: 'organization', label: state.organizationName };
-    }
-    return undefined;
+    return {
+      canSwitchOrganization:
+        (mockAccountState.isSignedIn || mockAccountState.isEnterprise) &&
+        !mockAccountState.privateAddress,
+      isSignedIn: mockAccountState.isSignedIn || mockAccountState.isEnterprise,
+      openSignIn: mockOpenSignIn,
+      organization,
+      requestSignOut: mockRequestSignOut,
+      state: mockAccountState,
+      switchOrganization: mockSwitchOrganization,
+    };
   },
-  useAccount: () => ({ state: mockAccountState }),
 }));
 jest.mock('@/frontend/appShell/branding', () => ({
   getAppLogo: () => 'mock-logo',
@@ -98,6 +122,7 @@ describe('ProfileSettingsScreen', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     mockAccountState = { ...baseAccount };
   });
 
@@ -115,7 +140,7 @@ describe('ProfileSettingsScreen', () => {
     return { items, sections };
   }
 
-  test('signed-out state renders avatar, nickname, and read-only community card without action buttons', () => {
+  test('signed-out state renders avatar, nickname, and sign-in button in community card', () => {
     const { items, sections } = renderProfile();
 
     expect(renderer!.root.findByType('ProfileEditableAvatar' as never)).toBeTruthy();
@@ -124,31 +149,41 @@ describe('ProfileSettingsScreen', () => {
     expect(items).toHaveLength(1);
     expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
     expect(items[0].props.description).toBe('account.signInDescription');
-    expect(renderTextContent(items[0].props.trailing)).toContain('account.notSignedIn');
-    expect(items[0].props.onPress).toBeUndefined();
-    expect(renderer!.root.findAllByType('Button' as never)).toHaveLength(0);
+    const signInButton = renderer!.root.findByProps({ testID: 'profile-account-sign-in' });
+    act(() => signInButton.props.onPress());
+    expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
   });
 
-  test('signed-in community state renders read-only cloud account card and identifier row', () => {
+  test('signed-in community state renders cloud card, identifier row, and switch/sign-out actions', () => {
     mockAccountState = {
       ...baseAccount,
       isSignedIn: true,
       maskedIdentifier: 'ada@example.com',
       name: 'Ada Lovelace',
     };
-    const { items } = renderProfile();
+    const { items, sections } = renderProfile();
 
-    expect(items).toHaveLength(2);
+    expect(sections).toHaveLength(2);
+    expect(items).toHaveLength(5);
     expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
     expect(items[0].props.description).toBe('Ada Lovelace');
     expect(renderTextContent(items[0].props.trailing)).toContain('account.signedIn');
     expect(items[1].props.label).toBe('account.title');
     expect(renderTextContent(items[1].props.trailing)).toBe('ada@example.com');
-    for (const item of items) expect(item.props.onPress).toBeUndefined();
-    expect(renderer!.root.findAllByType('Button' as never)).toHaveLength(0);
+
+    act(() =>
+      renderer!.root.findByProps({ testID: 'profile-switch-organization' }).props.onPress(),
+    );
+    expect(mockSwitchOrganization).toHaveBeenCalledTimes(1);
+
+    act(() => renderer!.root.findByProps({ testID: 'profile-switch-account' }).props.onPress());
+    expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+
+    act(() => renderer!.root.findByProps({ testID: 'profile-sign-out' }).props.onPress());
+    expect(mockRequestSignOut).toHaveBeenCalledTimes(1);
   });
 
-  test('enterprise organization state renders organization banner and read-only identity rows', () => {
+  test('enterprise organization state renders org banner, identity rows, and organization actions', () => {
     mockAccountState = {
       ...baseAccount,
       isEnterprise: true,
@@ -157,9 +192,11 @@ describe('ProfileSettingsScreen', () => {
       name: 'Ada Lovelace',
       organizationName: 'Acme Corp',
     };
-    const { items } = renderProfile();
+    const { items, sections } = renderProfile();
 
-    expect(items).toHaveLength(3);
+    expect(sections).toHaveLength(2);
+    expect(sections[1].props.footer).toBe('account.signOutConfirm.description');
+    expect(items).toHaveLength(6);
     expect(renderTextContent(items[0].props.label)).toBe('Acme Corp');
     expect(renderTextContent(items[0].props.description)).toContain('account.kind.organization');
     expect(renderTextContent(items[0].props.trailing)).toContain('account.signedIn');
@@ -167,28 +204,29 @@ describe('ProfileSettingsScreen', () => {
     expect(renderTextContent(items[1].props.trailing)).toBe('Ada Lovelace');
     expect(items[2].props.label).toBe('account.title');
     expect(renderTextContent(items[2].props.trailing)).toBe('ada@acme.com');
-    for (const item of items) expect(item.props.onPress).toBeUndefined();
-    expect(renderer!.root.findAllByType('Button' as never)).toHaveLength(0);
+
+    act(() =>
+      renderer!.root.findByProps({ testID: 'profile-switch-organization' }).props.onPress(),
+    );
+    expect(mockSwitchOrganization).toHaveBeenCalledTimes(1);
   });
 
-  test('private deployment state renders server host card and read-only server details', () => {
+  test('private deployment falls back card title to server address when organization label is missing', () => {
     mockAccountState = {
       ...baseAccount,
+      isBusy: true,
       isEnterprise: true,
       isSignedIn: true,
-      privateAddress: 'https://chat.internal.example',
+      privateAddress: 'invalid-url',
       privateUsername: 'ada.internal',
     };
     const { items } = renderProfile();
 
-    expect(items).toHaveLength(3);
-    expect(renderTextContent(items[0].props.label)).toBe('chat.internal.example');
+    expect(renderTextContent(items[0].props.label)).toBe('invalid-url');
     expect(renderTextContent(items[0].props.description)).toContain('account.kind.private');
-    expect(items[1].props.label).toBe('account.username');
-    expect(renderTextContent(items[1].props.trailing)).toBe('ada.internal');
-    expect(items[2].props.label).toBe('account.address');
-    expect(renderTextContent(items[2].props.trailing)).toBe('https://chat.internal.example');
-    for (const item of items) expect(item.props.onPress).toBeUndefined();
-    expect(renderer!.root.findAllByType('Button' as never)).toHaveLength(0);
+    expect(renderer!.root.findByProps({ testID: 'profile-switch-account' }).props.disabled).toBe(
+      true,
+    );
+    expect(renderer!.root.findByProps({ testID: 'profile-sign-out' }).props.disabled).toBe(true);
   });
 });

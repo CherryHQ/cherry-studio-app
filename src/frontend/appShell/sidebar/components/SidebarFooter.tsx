@@ -32,10 +32,12 @@ import { SidebarProfileButton } from './SidebarProfileButton';
 // Floats over the session list while the body owns enough bottom padding to
 // keep its final row reachable.
 export function SidebarFooter({
+  accountMenuCovered,
   covered,
   dockHeight,
   onDockHeightChange,
 }: {
+  accountMenuCovered?: boolean;
   covered: boolean;
   dockHeight: number;
   onDockHeightChange: (height: number) => void;
@@ -77,6 +79,7 @@ export function SidebarFooter({
   }
 
   const normalDisabled = covered || isSelecting || isDeleting;
+  const accountMenuDisabled = (accountMenuCovered ?? covered) || isSelecting || isDeleting;
 
   return (
     <View
@@ -113,7 +116,7 @@ export function SidebarFooter({
           pointerEvents={isSelecting ? 'none' : 'auto'}
           style={normalStyle}
         >
-          {!isWideRail ? <SidebarProfileButton disabled={normalDisabled} /> : null}
+          {!isWideRail ? <SidebarProfileButton disabled={accountMenuDisabled} /> : null}
           <View className="flex-row items-center gap-2">
             {!isWideRail ? (
               <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
@@ -269,13 +272,15 @@ function NewChatActionButton({
   const localCandidates = [currentSession.data?.agentId, localDraftAgentId, lastAgentId].filter(
     (id): id is string => Boolean(id),
   );
-  const hasLoadedAllAgents = !agents.isPending && !agents.hasNextPage;
   const resolvedLocalAgentId =
     localCandidates.find((id) => agents.items.some((agent) => agent.id === id)) ??
-    (hasLoadedAllAgents ? agents.items[0]?.id : (localCandidates[0] ?? agents.items[0]?.id));
-
-  const resolvedAgentId =
-    sourceKind === 'remote' ? (remoteAgentId ?? agents.items[0]?.id) : resolvedLocalAgentId;
+    agents.items[0]?.id;
+  const resolvedRemoteAgentId =
+    (remoteAgentId && agents.items.some((agent) => agent.id === remoteAgentId)
+      ? remoteAgentId
+      : undefined) ?? agents.items[0]?.id;
+  const resolvedAgentId = sourceKind === 'remote' ? resolvedRemoteAgentId : resolvedLocalAgentId;
+  const hasAgentsError = Boolean(agents.isError || agents.error);
 
   const handlePress = useCallback(() => {
     if (sourceKind === 'remote') {
@@ -292,10 +297,13 @@ function NewChatActionButton({
       return;
     }
 
+    if (agents.isPending || hasAgentsError) return;
     prepareAccountNavigation();
     router.push('/agents');
   }, [
+    agents.isPending,
     connectionId,
+    hasAgentsError,
     prepareAccountNavigation,
     resolvedAgentId,
     router,
@@ -306,7 +314,9 @@ function NewChatActionButton({
   const isDisabled =
     disabled ||
     !enabled ||
-    (sourceKind === 'remote' ? !resolvedAgentId : !resolvedAgentId && Boolean(agents.isPending));
+    (sourceKind === 'remote'
+      ? !resolvedAgentId
+      : !resolvedAgentId && (Boolean(agents.isPending) || hasAgentsError));
 
   return <NewChatButton disabled={isDisabled} onPress={handlePress} />;
 }

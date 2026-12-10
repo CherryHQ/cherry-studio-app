@@ -15,7 +15,7 @@ caller-preserving sign-in/setup return flows.
 - Sidebar destination entries: `testID:sidebar-scheduled-tasks`, `testID:sidebar-settings`, and
   new-conversation action `testID:sidebar-new-chat`.
 - Tap the circular avatar trigger (`testID:sidebar-account-menu`) to open the Liquid Glass account
-  popover menu (profile header `account-menu-profile` and merged subscription/quota row
+  popover menu (profile header `testID:account-menu-profile` and merged subscription/quota row
   `testID:account-menu-subscription`), or tap `testID:sidebar-settings` directly for Settings. For an
   active paid subscription, the avatar ring cycles through the rainbow subscription rim and each
   quota window.

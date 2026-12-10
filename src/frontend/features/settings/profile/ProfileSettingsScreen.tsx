@@ -1,12 +1,12 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Image, Section, useToast } from '@cherrystudio/ui/components';
+import { Button, Image, Section, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
-import { organizationLabel, useAccount } from '@/frontend/appShell/account';
+import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
@@ -28,32 +28,34 @@ function AccountTile() {
   );
 }
 
-function AccountStatusBadge({ isSignedIn }: { isSignedIn: boolean }) {
+function AccountStatusBadge() {
   const { t } = useTranslation();
-  return isSignedIn ? (
+  return (
     <View className="flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
       <View className="size-1.5 rounded-full bg-success" />
       <Text className="font-medium text-xs text-success-subtle-foreground">
         {t('account.signedIn')}
       </Text>
     </View>
-  ) : (
-    <View className="flex-row items-center gap-1.5 rounded-full bg-secondary px-2.5 py-1">
-      <View className="size-1.5 rounded-full bg-muted-foreground" />
-      <Text className="font-medium text-xs text-muted-foreground">{t('account.notSignedIn')}</Text>
-    </View>
   );
 }
 
-/** Profile identity editor with a read-only overview of the active space or organization. */
+/** Profile identity editor and account management controls. */
 export default function ProfileSettingsScreen() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const inputRef = useRef<TextInputInstance>(null);
   const [userName, setUserName] = usePreference('app.user.name');
   const profile = useBackendModule('profile');
-  const { state } = useAccount();
-  const organization = organizationLabel(state);
+  const {
+    canSwitchOrganization,
+    isSignedIn,
+    openSignIn,
+    organization,
+    requestSignOut,
+    state,
+    switchOrganization,
+  } = useAccountActions({ returnTo: '/settings/profile' });
   const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
     (sourceUri: string) => profile.persistAvatar(sourceUri),
@@ -84,10 +86,9 @@ export default function ProfileSettingsScreen() {
     Keyboard.dismiss();
   }, []);
 
-  const isSignedIn = state.isSignedIn || state.isEnterprise;
   const accountName = state.name || state.maskedIdentifier;
   const cardTitle = state.privateAddress
-    ? (organization?.label ?? t('account.kind.private'))
+    ? (organization?.label ?? state.privateAddress)
     : state.isEnterprise
       ? (organization?.label ?? t('account.enterprise'))
       : t('account.cloudAccount');
@@ -200,7 +201,21 @@ export default function ProfileSettingsScreen() {
           }
           leading={<AccountTile />}
           testID="profile-account-card"
-          trailing={<AccountStatusBadge isSignedIn={isSignedIn} />}
+          trailing={
+            !isSignedIn ? (
+              <Button
+                disabled={state.isBusy}
+                onPress={() => openSignIn()}
+                size="sm"
+                testID="profile-account-sign-in"
+                variant="default"
+              >
+                {t('account.login.signIn')}
+              </Button>
+            ) : (
+              <AccountStatusBadge />
+            )
+          }
         />
         {detailRows.map((row) => (
           <Section.Item
@@ -216,6 +231,35 @@ export default function ProfileSettingsScreen() {
           />
         ))}
       </Section>
+      {isSignedIn ? (
+        <Section
+          // Only an organization's data leaves with its sign-out; a community account keeps it.
+          footer={state.isEnterprise ? t('account.signOutConfirm.description') : undefined}
+        >
+          {canSwitchOrganization ? (
+            <Section.Item
+              disabled={state.isBusy}
+              label={t('account.switchOrganization')}
+              onPress={() => switchOrganization()}
+              testID="profile-switch-organization"
+            />
+          ) : null}
+          <Section.Item
+            disabled={state.isBusy}
+            label={t('account.switch')}
+            onPress={() => openSignIn()}
+            testID="profile-switch-account"
+          />
+          <Section.Item
+            destructive
+            disabled={state.isBusy}
+            label={t('account.signOut')}
+            onPress={requestSignOut}
+            showChevron={false}
+            testID="profile-sign-out"
+          />
+        </Section>
+      ) : null}
     </SettingsScrollPage>
   );
 }

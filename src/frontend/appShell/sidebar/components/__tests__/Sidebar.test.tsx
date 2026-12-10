@@ -178,9 +178,15 @@ jest.mock('../../SidebarSelectionProvider', () => ({
   SidebarSelectionProvider: ({ children }: { children: ReactNode }) => children,
 }));
 let mockBodyMountCount = 0;
+let lastFooterProps: Record<string, unknown> | undefined;
 
 jest.mock('../SidebarHeader', () => ({ SidebarHeader: () => null }));
-jest.mock('../SidebarFooter', () => ({ SidebarFooter: () => null }));
+jest.mock('../SidebarFooter', () => ({
+  SidebarFooter: (props: Record<string, unknown>) => {
+    lastFooterProps = props;
+    return null;
+  },
+}));
 jest.mock('../SidebarBody', () => ({
   SidebarBody: () => {
     const { useSidebarActions } = jest.requireActual('../../context');
@@ -220,6 +226,7 @@ describe('Sidebar', () => {
     mockColumnKind = undefined;
     mockBodyMountCount = 0;
     mockUseShellActions = false;
+    lastFooterProps = undefined;
   });
 
   afterEach(() => {
@@ -524,6 +531,16 @@ describe('Sidebar', () => {
     mockParams = {};
     act(() => renderer.update(sidebar()));
     expect(mockCloseDrawer).not.toHaveBeenCalled();
+    expect(lastFooterProps).toMatchObject({ accountMenuCovered: false, covered: true });
+
+    act(() => mockActions.openSettingsSubpage('/settings/usage'));
+    expect(mockReplace).toHaveBeenCalledWith('/settings/usage');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+
+    mockPage = ['settings'];
+    act(() => renderer.update(sidebar()));
+    act(() => mockActions.openSettingsSubpage('/settings/profile'));
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
 
     mockPage = ['(chat)'];
     mockParams = { sessionId: 'previous' };

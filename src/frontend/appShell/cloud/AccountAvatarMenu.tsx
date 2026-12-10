@@ -17,7 +17,7 @@ import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavig
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
-import { useCloud } from '@/frontend/hooks/useCloud';
+import { useCloud, useCloudForegroundRefresh } from '@/frontend/hooks/useCloud';
 import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 
 import { canShowCloudUpgradeEntries } from './billingChannel';
@@ -69,6 +69,7 @@ export function AccountAvatarMenu({
     switchOrganization,
   } = useAccountActions({ onBeforeNavigate, returnTo });
   const { state: cloudState } = useCloud();
+  useCloudForegroundRefresh(active && !account.isEnterprise);
   const [expiryCheck, setExpiryCheck] = useState<{ snapshot: CloudState; at: number }>();
   const checkedAt = expiryCheck?.snapshot === cloudState ? expiryCheck.at : undefined;
 
@@ -115,9 +116,10 @@ export function AccountAvatarMenu({
       ? account.name || account.maskedIdentifier || t('account.signedIn')
       : t('account.notSignedIn');
 
+  const isSubscribed = isSignedIn && !account.isEnterprise && summary.isSubscribed;
   const showCloudRow =
     !account.isEnterprise &&
-    (summary.isSubscribed ||
+    (isSubscribed ||
       (account.isSignedIn &&
         cloudState.phase === 'ready' &&
         cloudState.account?.account.status === 'active' &&
@@ -130,7 +132,7 @@ export function AccountAvatarMenu({
         percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
       })}`
     : planLabel;
-  const subscriptionA11yLabel = !summary.isSubscribed
+  const subscriptionA11yLabel = !isSubscribed
     ? t('cloud.upgrade')
     : primaryQuota
       ? `${planLabel} · ${formatQuotaWindow(primaryQuota.window, i18n.language, t)} ${t(
@@ -141,7 +143,7 @@ export function AccountAvatarMenu({
         )}`
       : planLabel;
 
-  const subscriptionTrailing = summary.isSubscribed ? (
+  const subscriptionTrailing = isSubscribed ? (
     <Text className="text-xs text-muted-foreground tabular-nums">{subscriptionLabel}</Text>
   ) : (
     <View className="rounded-full bg-foreground px-2 py-0.5">
@@ -154,8 +156,14 @@ export function AccountAvatarMenu({
   const navigateToSettingsSubpage = (target: '/settings/profile' | '/settings/usage') => {
     if (onOpenSettingsSubpage) {
       onOpenSettingsSubpage(target);
-    } else if (getCurrentAccountRoute().pathname !== target) {
-      onBeforeNavigate?.();
+      return;
+    }
+    const currentPath = getCurrentAccountRoute().pathname;
+    if (currentPath === target) return;
+    onBeforeNavigate?.();
+    if (currentPath.startsWith('/settings/')) {
+      router.replace(target);
+    } else {
       router.push(target);
     }
   };
@@ -168,7 +176,7 @@ export function AccountAvatarMenu({
       id: 'subscription',
       label: t('cloud.subscription'),
       onPress: () => {
-        if (summary.isSubscribed) {
+        if (isSubscribed) {
           navigateToSettingsSubpage('/settings/usage');
         } else {
           openSubscriptionSheet({ source });
@@ -226,7 +234,7 @@ export function AccountAvatarMenu({
 
   const header = (
     <View className="flex-row items-center gap-2.5">
-      {!account.isEnterprise && summary.isSubscribed ? (
+      {isSubscribed ? (
         <CloudAvatarRing active={false} ratio={undefined} size={42}>
           {avatarImage}
         </CloudAvatarRing>
@@ -280,7 +288,7 @@ export function AccountAvatarMenu({
       <AccountTriggerAvatar
         active={active && !disabled}
         isEnterprise={account.isEnterprise}
-        isSubscribed={summary.isSubscribed}
+        isSubscribed={isSubscribed}
         quotas={quotas}
       >
         {avatarImage}
