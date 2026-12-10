@@ -51,7 +51,7 @@ function createFakeReader(
 }
 
 describe('voiceAccountResolver', () => {
-  it('matches configured chat providers across OpenAI, Gemini, MiniMax CN/Global, DashScope, DeepSeek, and New API', async () => {
+  it('matches configured chat providers across OpenAI, Gemini, MiniMax CN/Global, DeepSeek, and New API', async () => {
     const providers: Provider[] = [
       makeProvider({
         id: 'openai',
@@ -76,12 +76,6 @@ describe('voiceAccountResolver', () => {
         name: 'MiniMax Global',
         presetProviderId: 'minimax-global',
         baseUrl: 'https://api.minimax.io',
-      }),
-      makeProvider({
-        id: 'dashscope',
-        name: 'Alibaba Bailian',
-        presetProviderId: 'dashscope',
-        baseUrl: 'https://dashscope.aliyuncs.com',
       }),
       makeProvider({
         id: 'deepseek',
@@ -116,7 +110,6 @@ describe('voiceAccountResolver', () => {
         gemini: ['gem-key'],
         minimax: ['mm-cn'],
         'minimax-global': ['mm-global'],
-        dashscope: ['ds-dash'],
         deepseek: ['ds-key'],
         silicon: ['sf-key'],
         'disabled-openai': ['sk-disabled'],
@@ -130,7 +123,6 @@ describe('voiceAccountResolver', () => {
       ['gemini', 'gemini', undefined],
       ['minimax', 'minimax', 'cn'],
       ['minimax', 'minimax-global', 'global'],
-      ['dashscope', 'dashscope', 'cn'],
       ['deepseek', 'deepseek', undefined],
       ['openai-compatible', 'silicon', undefined],
     ]);

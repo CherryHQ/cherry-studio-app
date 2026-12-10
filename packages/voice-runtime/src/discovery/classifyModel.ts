@@ -9,7 +9,6 @@ export function classifyOpenAiVoiceModel(modelId: string): VoiceCapabilityKind[]
     capabilities.add('realtime-s2s');
   }
   if (/transcribe/.test(id)) {
-    capabilities.add('stt-stream');
     capabilities.add('stt-batch');
   }
   if (

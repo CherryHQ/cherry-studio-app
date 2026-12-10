@@ -5,17 +5,11 @@ export type VoiceVendorId =
   | 'gemini'
   | 'volcengine'
   | 'minimax'
-  | 'dashscope'
   | 'elevenlabs'
   | 'deepseek'
   | 'openai-compatible';
 
-export type VoiceCapabilityKind =
-  | 'stt-batch'
-  | 'stt-stream'
-  | 'tts-batch'
-  | 'tts-stream'
-  | 'realtime-s2s';
+export type VoiceCapabilityKind = 'stt-batch' | 'tts-batch' | 'tts-stream' | 'realtime-s2s';
 
 export type VoiceRegion = 'cn' | 'global';
 

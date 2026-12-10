@@ -9,7 +9,7 @@ describe('voice discovery', () => {
   it('classifies voice models accurately and ignores chat-only models', () => {
     expect(classifyOpenAiVoiceModel('gpt-realtime-1.5')).toEqual(['realtime-s2s']);
     expect(classifyOpenAiVoiceModel('gpt-4o-mini-tts')).toEqual(['tts-stream', 'tts-batch']);
-    expect(classifyOpenAiVoiceModel('gpt-4o-transcribe')).toEqual(['stt-stream', 'stt-batch']);
+    expect(classifyOpenAiVoiceModel('gpt-4o-transcribe')).toEqual(['stt-batch']);
     expect(classifyOpenAiVoiceModel('whisper-1')).toEqual(['stt-batch']);
     expect(classifyOpenAiVoiceModel('gpt-4o')).toEqual([]);
 

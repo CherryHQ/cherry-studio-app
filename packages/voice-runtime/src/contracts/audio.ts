@@ -16,14 +16,14 @@ export interface AudioChunk {
 }
 
 /**
- * Abstract audio playback destination shared by streaming TTS and the full-duplex Cascade engine.
- * Native/platform layers implement this sink to provide ring-buffered PCM output with instant flush and gain ducking.
+ * Abstract audio playback destination shared by streaming TTS and S2S Realtime WebSocket sessions.
+ * Native/platform layers implement this sink to provide ring-buffered PCM output with instant flush and gain control.
  */
 export interface AudioOutputSink {
   write(chunk: AudioChunk): Promise<void> | void;
   /** Immediately silences queued and active playback (barge-in). */
   flush(): Promise<void> | void;
-  /** Scales playback gain between 0 and 1 for two-stage gentle barge-in ducking. */
+  /** Scales playback gain between 0 and 1. */
   setGain?(gain: number): void;
   /** Signals no further chunks will arrive for the current utterance and waits for drain. */
   finish?(): Promise<void> | void;

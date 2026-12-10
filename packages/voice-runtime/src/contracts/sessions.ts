@@ -47,15 +47,6 @@ export interface VoiceTransportDeps {
   readonly createWebSocket?: WebSocketFactory;
 }
 
-export type SttTranscriptEvent =
-  | {
-      readonly type: 'partial' | 'final';
-      readonly text: string;
-      readonly language?: string;
-      readonly isEndpoint?: boolean;
-    }
-  | { readonly type: 'error'; readonly error: VoiceRuntimeError };
-
 export interface SttBatchInput {
   readonly audio: Uint8Array;
   readonly mimeType: string;
@@ -74,14 +65,6 @@ export interface SttBatchResult {
 
 export interface SttBatchAdapter {
   transcribe(input: SttBatchInput): Promise<SttBatchResult>;
-}
-
-export interface SttStreamSession {
-  connect(signal?: AbortSignal): Promise<void>;
-  sendPcm(pcm16: Uint8Array): void;
-  commit(): void;
-  close(): Promise<void>;
-  subscribe(listener: (event: SttTranscriptEvent) => void): () => void;
 }
 
 export interface TtsSynthesizeOptions {

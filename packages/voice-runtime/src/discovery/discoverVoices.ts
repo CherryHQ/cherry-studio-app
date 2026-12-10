@@ -177,7 +177,6 @@ export async function discoverVoiceVoices(
     case 'openai':
     case 'gemini':
     case 'volcengine':
-    case 'dashscope':
     case 'deepseek':
     case 'openai-compatible':
       return [...getVoiceVendor(input.vendorId).builtinVoices];

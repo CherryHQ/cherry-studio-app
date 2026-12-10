@@ -1,7 +1,7 @@
 {
   "name": "@cherrystudio/voice-runtime",
   "version": "0.0.1-alpha.1",
-  "description": "Portable voice runtime, vendor catalog, model/voice discovery, streaming adapters, and full-duplex cascade engine for Cherry Studio",
+  "description": "Portable voice runtime, vendor catalog, model/voice discovery, streaming TTS/STT adapters, and S2S Realtime adapters for Cherry Studio",
   "private": true,
   "sideEffects": false,
   "scripts": {
@@ -17,12 +17,6 @@
       "react-native": "./src/adapters/index.ts",
       "import": "./src/adapters/index.ts",
       "default": "./src/adapters/index.ts"
-    },
-    "./cascade": {
-      "types": "./src/cascade/index.ts",
-      "react-native": "./src/cascade/index.ts",
-      "import": "./src/cascade/index.ts",
-      "default": "./src/cascade/index.ts"
     },
     "./catalog": {
       "types": "./src/catalog/index.ts",

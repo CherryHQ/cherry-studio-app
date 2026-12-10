@@ -16,7 +16,6 @@
       "@cherrystudio/ai-runtime/runtime": ["./packages/ai-runtime/src/runtime/index.ts"],
       "@cherrystudio/ai-runtime/utils": ["./packages/ai-runtime/src/utils/index.ts"],
       "@cherrystudio/voice-runtime/adapters": ["./packages/voice-runtime/src/adapters/index.ts"],
-      "@cherrystudio/voice-runtime/cascade": ["./packages/voice-runtime/src/cascade/index.ts"],
       "@cherrystudio/voice-runtime/catalog": ["./packages/voice-runtime/src/catalog/index.ts"],
       "@cherrystudio/voice-runtime/contracts": ["./packages/voice-runtime/src/contracts/index.ts"],
       "@cherrystudio/voice-runtime/discovery": ["./packages/voice-runtime/src/discovery/index.ts"],

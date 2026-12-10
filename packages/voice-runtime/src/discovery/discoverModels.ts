@@ -226,7 +226,6 @@ export async function discoverVoiceModels(
       return discoverElevenLabsModels(input.credential, input.signal, deps);
     case 'volcengine':
     case 'minimax':
-    case 'dashscope':
     case 'deepseek':
       return [...getVoiceVendor(input.vendorId).builtinModels];
   }

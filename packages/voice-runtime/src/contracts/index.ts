@@ -20,8 +20,6 @@ export {
   type SttBatchAdapter,
   type SttBatchInput,
   type SttBatchResult,
-  type SttStreamSession,
-  type SttTranscriptEvent,
   type TtsStreamAdapter,
   type TtsSynthesizeOptions,
   type VoiceCallPhase,
