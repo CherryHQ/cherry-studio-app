@@ -105,10 +105,10 @@ remain available under their existing identities.
 
 The SDK's requests go through an allowlist of exact URLs: Config Service `POST /v1/resolve`, and
 the IdP, Portal and enterprise API endpoints the SDK uses in each known region. A region is known
-from a Config Service answer (including its switch target), the SDK's signed-in region or the
-single-region registration. The latest answer is kept in MMKV, so a sign-in started before a
-restart, or one using the SDK's copy of that answer while Config Service is unreachable, can still
-complete.
+from a Config Service answer (including its switch target) whose registration calls back into the
+installed build, the SDK's signed-in region or the single-region registration. The latest answer is
+kept in MMKV, so a sign-in started before a restart, or one using the SDK's copy of that answer
+while Config Service is unreachable, can still complete.
 
 `AccountSessionContext` supplies product addresses for the selected session. The required
 `endpoints.api_base_url` is the enterprise API. The optional community subscription API origin

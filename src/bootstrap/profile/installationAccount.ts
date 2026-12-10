@@ -160,7 +160,7 @@ function createCloudSignIn(options: {
   const { redirectUri } = options;
   // One namespace per Config Service and callback, so another environment's sign-in never loads.
   const namespace = sha256HexOfText(JSON.stringify([options.configOrigin, redirectUri]));
-  const allowlist = sdkAllowlist(options.store, `sign-in-urls:${namespace}`);
+  const allowlist = sdkAllowlist(options.store, `sign-in-urls:${namespace}`, redirectUri);
   const legacy = legacyRegistration(options.store, options.configOrigin, redirectUri);
   allowlist.add(legacy.cached);
   const readLegacy = async () => {
@@ -290,11 +290,12 @@ function regionContext(region: RegionRegistration): AccountSessionContext {
 
 /**
  * Exact URLs the SDK may call besides Config Service: the endpoints of each region known from a
- * Config Service answer, the signed-in region or the single-region registration. The latest answer
- * is kept across restarts, so a sign-in started before a restart, or one that uses the SDK's copy
- * of that answer while Config Service is unreachable, can still exchange its code.
+ * Config Service answer, the signed-in region or the single-region registration. Only answer
+ * registrations that call back into this build count. The latest answer is kept across restarts, so
+ * a sign-in started before a restart, or one that uses the SDK's copy of that answer while Config
+ * Service is unreachable, can still exchange its code.
  */
-function sdkAllowlist(store: MMKVStore, key: string) {
+function sdkAllowlist(store: MMKVStore, key: string, redirectUri: string) {
   const urls = new Set<string>();
   const saved = store.getString(key);
   if (saved) {
@@ -316,10 +317,13 @@ function sdkAllowlist(store: MMKVStore, key: string) {
       let answer: string[];
       try {
         const resolved = parseResolved(await response.json());
-        answer = [...sdkUrls(resolved), ...sdkUrls(resolved.switchTarget)];
+        answer = [resolved, resolved.switchTarget]
+          .filter((registration) => registration?.redirectUri === redirectUri)
+          .flatMap((registration) => sdkUrls(registration));
       } catch {
         return;
       }
+      if (!answer.length) return;
       store.set(key, JSON.stringify(answer));
       for (const url of answer) urls.add(url);
     },
