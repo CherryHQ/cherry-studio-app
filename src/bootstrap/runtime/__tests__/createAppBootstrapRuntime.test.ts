@@ -9,6 +9,10 @@ import type { DesktopConnectionManager } from '@/backend/services/desktopConnect
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
+jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
+  runningUpdate: { channel: 'production-ios' },
+}));
+
 const mockBackend = { kind: 'backend' };
 const mockAgentHostDependencies = { configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
@@ -884,6 +888,7 @@ describe('createAppBootstrapRuntime', () => {
         subscribe: mockEnterpriseAccount.subscribe,
       },
       expect.any(String),
+      { distributionChannel: Platform.OS === 'ios' ? 'production-ios' : null },
     );
     expect(runtime.backend).toBe(mockBackend);
     expect(runtime.dataApi).toBe(mockDataApi);

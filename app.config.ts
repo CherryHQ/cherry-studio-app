@@ -2,12 +2,20 @@ import 'tsx/cjs';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import reportingServices from './src/frontend/appShell/observability/reportingServices.json';
+import { isCloudDistributionChannel } from './src/shared/contracts/cloudDistributionChannel';
 import { APP_LANGUAGES } from './src/shared/utils/languages';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const profile = process.env.PROFILE ?? 'production';
   if (!['development', 'preview', 'production'].includes(profile)) {
     throw new Error(`Unknown PROFILE: ${profile}. Expected development, preview, or production.`);
+  }
+  const cloudDistributionChannel =
+    profile === 'production' ? undefined : process.env.CLOUD_DISTRIBUTION_CHANNEL || undefined;
+  if (cloudDistributionChannel && !isCloudDistributionChannel(cloudDistributionChannel)) {
+    throw new Error(
+      'CLOUD_DISTRIBUTION_CHANNEL must be empty or a production distribution channel.',
+    );
   }
   const apkUpdatesSetting = process.env.APK_UPDATES_ENABLED ?? 'false';
   if (!['true', 'false'].includes(apkUpdatesSetting)) {
@@ -28,7 +36,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
   const groupIdentifier = `group.${bundleIdentifier}`;
   const widgetBundleIdentifier = `${bundleIdentifier}.ExpoWidgetsTarget`;
-  const eas = config.extra?.eas;
+  const extra = { ...config.extra };
+  delete extra.cloudDistributionChannel;
+  const eas = extra.eas;
   const reporting = {
     environment: profile,
     services: Object.fromEntries(
@@ -146,7 +156,8 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         return plugin;
       }),
     extra: {
-      ...config.extra,
+      ...extra,
+      ...(cloudDistributionChannel && { cloudDistributionChannel }),
       configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.

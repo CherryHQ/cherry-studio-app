@@ -21,8 +21,11 @@ export type SubscriptionSheetActionProps = Readonly<{
   channelSummaryLabel?: string;
   legalFootnote?: string;
   showRestore?: boolean;
+  isPrimaryDisabled?: boolean;
   isPrimaryBusy?: boolean;
   isRestoreBusy?: boolean;
+  unavailableNotice?: string;
+  priceOverrideLabel?: string;
   onPrimaryAction?: (selectedPlan: CloudPlanSummary | undefined) => void;
   onRestore?: () => void;
 }>;
@@ -33,7 +36,9 @@ type SubscriptionSheetProps = {
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
   account: Pick<AccountState, 'isSignedIn' | 'isEnterprise' | 'isBusy'>;
-  actionProps?: SubscriptionSheetActionProps;
+  actionProps?:
+    | SubscriptionSheetActionProps
+    | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
   onSignIn?: () => void;
 };
 
@@ -47,7 +52,7 @@ export function SubscriptionSheet({
   request,
   summary,
   account,
-  actionProps,
+  actionProps: providedActions,
   onSignIn,
 }: SubscriptionSheetProps) {
   const { t, i18n } = useTranslation();
@@ -67,6 +72,9 @@ export function SubscriptionSheet({
     availablePaidPlans.find((plan) => plan.id === selectedPlanId) ??
     featuredAvailablePlan ??
     availablePaidPlans[0];
+  const actionPlan = isSubscribed ? activePlan : selectedPlan;
+  const actionProps =
+    typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions;
   const planTitle = activePlan?.display_name ?? selectedPlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiryTime)
@@ -93,6 +101,7 @@ export function SubscriptionSheet({
       headerAction={
         actionProps?.showRestore && account.isSignedIn && actionProps.onRestore ? (
           <Button
+            disabled={actionProps.isPrimaryBusy}
             loading={actionProps.isRestoreBusy}
             onPress={actionProps.onRestore}
             size="sm"
@@ -233,7 +242,8 @@ function SubscriptionSheetFooter({
   onSignIn,
   planTitle,
   selectedPlan,
-}: Pick<SubscriptionSheetProps, 'account' | 'actionProps' | 'onSignIn'> & {
+}: Pick<SubscriptionSheetProps, 'account' | 'onSignIn'> & {
+  actionProps?: SubscriptionSheetActionProps;
   activePlan?: CloudPlanSummary;
   expiryDate?: string;
   isSubscribed: boolean;
@@ -266,6 +276,13 @@ function SubscriptionSheetFooter({
   const price = plan?.subscription_price
     ? formatSubscriptionPrice(plan.subscription_price, i18n.language, t)
     : undefined;
+  const priceLabel = actionProps?.priceOverrideLabel ?? price?.combinedLabel;
+  const showPrimary =
+    !isSubscribed || !actionProps?.isPrimaryDisabled || actionProps.onPrimaryAction;
+  const isPrimaryDisabled =
+    actionProps?.isPrimaryDisabled ||
+    actionProps?.isRestoreBusy ||
+    (!isSubscribed && !selectedPlan && !actionProps?.onPrimaryAction);
   const primaryLabel =
     actionProps?.primaryCtaLabel ??
     (isSubscribed
@@ -284,7 +301,7 @@ function SubscriptionSheetFooter({
           </Text>
           <View className="shrink items-end">
             <Text className="text-right font-medium text-foreground tabular-nums">
-              {price?.combinedLabel ?? activePlan?.display_name ?? CLOUD_PROVIDER_NAME}
+              {priceLabel ?? activePlan?.display_name ?? CLOUD_PROVIDER_NAME}
             </Text>
             {expiryDate ? (
               <Text className="text-right text-xs text-muted-foreground tabular-nums">
@@ -296,28 +313,41 @@ function SubscriptionSheetFooter({
       ) : (
         <View className="flex-row items-center justify-between gap-3 rounded-2xl border-2 border-foreground bg-card px-4 py-3">
           <Text className="min-w-0 flex-1 font-medium text-foreground">
-            {price?.intervalLabel ?? t('cloud.sheet.pricingUnavailable')}
+            {price?.intervalLabel ?? (priceLabel ? planTitle : t('cloud.sheet.pricingUnavailable'))}
           </Text>
-          {price ? (
+          {priceLabel ? (
             <Text className="shrink text-right text-lg font-bold text-foreground tabular-nums">
-              {price.combinedLabel}
+              {priceLabel}
             </Text>
           ) : null}
         </View>
       )}
-      <Button
-        disabled={!isSubscribed && !selectedPlan && !actionProps?.onPrimaryAction}
-        icon={actionProps?.showExternalIcon ? <ExternalLinkIcon /> : undefined}
-        loading={actionProps?.isPrimaryBusy}
-        onPress={() => actionProps?.onPrimaryAction?.(plan)}
-        shape="pill"
-        size="lg"
-        testID="subscription-sheet-primary-cta"
-        variant="default"
-      >
-        {primaryLabel}
-      </Button>
-      <Text className="text-center text-xs text-muted-foreground">{footnote}</Text>
+      {showPrimary ? (
+        <Button
+          disabled={isPrimaryDisabled}
+          icon={
+            actionProps?.showExternalIcon && !isPrimaryDisabled ? <ExternalLinkIcon /> : undefined
+          }
+          loading={actionProps?.isPrimaryBusy}
+          onPress={() => {
+            if (!isPrimaryDisabled) actionProps?.onPrimaryAction?.(plan);
+          }}
+          shape="pill"
+          size="lg"
+          testID="subscription-sheet-primary-cta"
+          variant="default"
+        >
+          {primaryLabel}
+        </Button>
+      ) : null}
+      {showPrimary || actionProps?.unavailableNotice ? (
+        <Text
+          accessibilityLiveRegion="polite"
+          className="text-center text-xs text-muted-foreground"
+        >
+          {actionProps?.unavailableNotice ?? footnote}
+        </Text>
+      ) : null}
     </View>
   );
 }
