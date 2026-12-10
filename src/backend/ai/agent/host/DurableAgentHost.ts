@@ -2289,7 +2289,7 @@ export class DurableAgentHost implements AgentProtocol {
     const parsed = AgentDeleteTurnInputSchema.parse(input);
     this.assertIdle(parsed.sessionId);
     return this.admit(parsed.sessionId, 'command', async () => {
-      await this.syncSession(parsed.sessionId, true);
+      await this.syncSession(parsed.sessionId, true, { retireObsolete: false });
       const removed = await this.store.listTurnMessages(parsed.sessionId, parsed.turnId);
       const affectedParents = new Set(removed.map((row) => row.parentId ?? null));
       const result = await this.store.deleteTurn(parsed);
@@ -2300,10 +2300,8 @@ export class DurableAgentHost implements AgentProtocol {
       if (result.status === 'turn-unsettled') fail('SESSION_BUSY', 'The turn has not settled.');
       for (const parentId of affectedParents)
         await this.refreshBranchSiblings(parsed.sessionId, parentId);
-      // The same Cherry transaction invalidated the old revision. A crash before retirement is safe.
-      await this.detachConversation(parsed.sessionId).catch((error: unknown) =>
-        logger.warn('Deferred obsolete working-copy cleanup', error as Error),
-      );
+      // The Cherry transaction invalidated the old revision. Retire the copies when reused.
+      await this.detachLiveSession(parsed.sessionId);
       if (result.branchDeleted || this.getSessionStatus(parsed.sessionId)?.turnId === parsed.turnId)
         this.setStatus(parsed.sessionId, null);
       this.publish(
@@ -2396,6 +2394,33 @@ export class DurableAgentHost implements AgentProtocol {
     this.storedContextUsages.delete(sessionId);
     this.publishContextUsages(sessionId);
     for (const lane of await this.sessionLanes(sessionId)) await this.detachLane(lane);
+  }
+
+  private async detachLiveSession(sessionId: string) {
+    this.cancelStoredContextUsageRefresh(sessionId);
+    this.storedContextUsages.delete(sessionId);
+    this.publishContextUsages(sessionId);
+    while (true) {
+      const pending = [];
+      for (let slot = 0; slot < LANES_PER_SESSION; slot++) {
+        const attachment = this.attachments.get(laneKey(runtimeLane(sessionId, slot)));
+        if (attachment) pending.push(attachment);
+      }
+      if (pending.length === 0) break;
+      await Promise.allSettled(pending);
+    }
+    const states = this.liveStates(sessionId);
+    for (const state of states) {
+      state.background?.retire();
+      this.live.delete(laneKey(state.lane));
+    }
+    this.reconcileScreenAwake();
+    const detached = await Promise.allSettled(states.map(async (state) => state.unsubscribe()));
+    for (const result of detached)
+      if (result.status === 'rejected')
+        logger.warn('Could not detach the obsolete Agent observation', result.reason as Error, {
+          sessionId,
+        });
   }
 
   private async detachLane(lane: RuntimeLane) {
@@ -3109,13 +3134,19 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   /** Retires obsolete copies and settles reservations; returns the Session's current copies. */
-  private async syncSession(sessionId: string, requireIdle = false) {
+  private async syncSession(
+    sessionId: string,
+    requireIdle = false,
+    { retireObsolete = true }: { retireObsolete?: boolean } = {},
+  ) {
     await this.settlements.get(sessionId);
-    const revision = await this.store.getRuntimeRevision(sessionId);
     const current: RuntimeLane[] = [];
-    for (const copy of await this.conversations.lanes(sessionId))
-      if (copy.revision === revision) current.push(copy.lane);
-      else await this.detachLane(copy.lane);
+    if (retireObsolete) {
+      const revision = await this.store.getRuntimeRevision(sessionId);
+      for (const copy of await this.conversations.lanes(sessionId))
+        if (copy.revision === revision) current.push(copy.lane);
+        else await this.detachLane(copy.lane);
+    }
     await this.reconcileUnsettled(sessionId);
     // Observation may lag native admission. Durable reservations also guard history mutations.
     if (

@@ -11,6 +11,7 @@ import type {
 
 import { AgentSessionChatClient } from '../AgentSessionChatClient';
 import {
+  markDeletedMessagesInHistory,
   resetAgentMessageHistoryHead,
   useAgentMessageHistoryWindow,
 } from '../useAgentMessageHistoryWindow';
@@ -570,5 +571,202 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.hasOlderMessages).toBe(false);
     expect(window.hasUnfetchedOlderMessages).toBe(false);
+  });
+
+  async function mountLiveWindow(sessionId: string) {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let window!: ReturnType<typeof useAgentMessageHistoryWindow>;
+    function Probe() {
+      const current = useAgentMessageHistoryWindow(sessionId);
+      useLayoutEffect(() => {
+        window = current;
+      });
+      return null;
+    }
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      );
+    });
+    await act(settle);
+    const prefix = queryKeys.agentSessions.messages(sessionId);
+    const [query] = queryClient.getQueryCache().findAll({ queryKey: prefix });
+    return {
+      visibleIds: () => window.messages.map(({ id }) => id),
+      window: () => window,
+      queryKey: query!.queryKey,
+      data: () =>
+        queryClient.getQueryData<{
+          pages: AgentSessionMessagePage[];
+          deletedIds?: readonly string[];
+        }>(query!.queryKey),
+      refresh: () => queryClient.invalidateQueries({ queryKey: prefix }),
+      loadOlder: () =>
+        act(async () => {
+          await window.loadOlder();
+          await settle();
+        }),
+    };
+  }
+
+  test('hides consecutive committed deletions before refresh and keeps the second hidden through a stale response', async () => {
+    const sessionId = 'committed-deletions';
+    const messages = makeTestMessages(sessionId, 8);
+    mockGet.mockResolvedValueOnce({ items: messages.toReversed() });
+    const history = await mountLiveWindow(sessionId);
+    await history.loadOlder();
+    expect(history.visibleIds()).toEqual(messages.map(({ id }) => id));
+    const initialPages = history.data()?.pages;
+    const first = Promise.withResolvers<AgentSessionMessagePage>();
+    mockGet.mockReturnValueOnce(first.promise);
+    let refetch: Promise<void> | undefined;
+    try {
+      await act(async () => {
+        markDeletedMessagesInHistory(queryClient, sessionId, ['m-0', 'm-1']);
+        refetch = history.refresh();
+        await settle();
+      });
+      expect(history.visibleIds()).toEqual(['m-2', 'm-3', 'm-4', 'm-5', 'm-6', 'm-7']);
+      expect(history.data()?.pages).toBe(initialPages);
+
+      await act(async () => {
+        markDeletedMessagesInHistory(queryClient, sessionId, ['m-2', 'm-3']);
+        await settle();
+      });
+      expect(history.visibleIds()).toEqual(['m-4', 'm-5', 'm-6', 'm-7']);
+      expect(history.data()?.deletedIds).toEqual(['m-0', 'm-1', 'm-2', 'm-3']);
+    } finally {
+      await act(async () => {
+        first.resolve({ items: messages.slice(2).toReversed() });
+        await refetch;
+        await settle();
+      });
+    }
+    expect(history.visibleIds()).toEqual(['m-4', 'm-5', 'm-6', 'm-7']);
+    expect(history.data()?.deletedIds).toEqual(['m-2', 'm-3']);
+
+    mockGet.mockResolvedValueOnce({ items: messages.slice(4).toReversed() });
+    await act(async () => {
+      await history.refresh();
+      await settle();
+    });
+    expect(history.visibleIds()).toEqual(['m-4', 'm-5', 'm-6', 'm-7']);
+    expect(history.data()).not.toHaveProperty('deletedIds');
+  });
+
+  test('preserves all 14 remaining messages after deleting the oldest turn from a grown 16-message head', async () => {
+    const sessionId = 'delete-from-grown-head';
+    const messages = makeTestMessages(sessionId, 16);
+    let settled = messages.slice(0, 10);
+    mockGet.mockImplementation(async (_url, options) => {
+      const limit = options?.query?.limit ?? 12;
+      const items = settled.toReversed().slice(0, limit);
+      return items.length < settled.length ? { items, nextCursor: items.at(-1)!.id } : { items };
+    });
+    const history = await mountLiveWindow(sessionId);
+    await history.loadOlder();
+    await history.loadOlder();
+    for (const count of [12, 14, 16]) {
+      settled = messages.slice(0, count);
+      await act(async () => {
+        await history.refresh();
+        await settle();
+      });
+    }
+    expect(history.visibleIds()).toEqual(messages.map(({ id }) => id));
+    expect(history.window().hasOlderMessages).toBe(false);
+
+    settled = messages.slice(2);
+    await act(async () => {
+      markDeletedMessagesInHistory(queryClient, sessionId, ['m-0', 'm-1']);
+      await history.refresh();
+      await settle();
+    });
+    expect(history.visibleIds()).toEqual(settled.map(({ id }) => id));
+    expect(history.data()?.pages[0]?.nextCursor).toBeUndefined();
+    expect(history.window().hasOlderMessages).toBe(false);
+  });
+
+  test.each([
+    { scenario: 'the head boundary turn', deletedFrom: 30, deletedTo: 32, nextCursor: 'm-16' },
+    { scenario: 'the entire head', deletedFrom: 30, deletedTo: 42, nextCursor: 'm-18' },
+  ])(
+    'uses fresh cursors and loads all remaining pages after deleting $scenario',
+    async ({ deletedFrom, deletedTo, nextCursor }) => {
+      const sessionId = 'delete-head-cursor';
+      const messages = makeTestMessages(sessionId, 42);
+      let remaining = messages;
+      mockGet.mockImplementation(async (_url, options) => {
+        const { cursor, limit = 8 } = options?.query ?? {};
+        const end = cursor ? remaining.findIndex(({ id }) => id === cursor) : remaining.length;
+        if (end < 0) throw new Error(`Invalid cursor ${cursor}`);
+        const items = remaining.slice(0, end).toReversed().slice(0, limit);
+        return end > items.length ? { items, nextCursor: items.at(-1)!.id } : { items };
+      });
+      const history = await mountLiveWindow(sessionId);
+      await history.loadOlder();
+      await history.loadOlder();
+      await history.loadOlder();
+      expect(history.data()?.pages.map((page) => page.nextCursor)).toEqual(['m-30', 'm-18']);
+
+      const deletedIds = messages.slice(deletedFrom, deletedTo).map(({ id }) => id);
+      remaining = messages.filter(({ id }) => !deletedIds.includes(id));
+      mockGet.mockClear();
+      await act(async () => {
+        markDeletedMessagesInHistory(queryClient, sessionId, deletedIds);
+        await history.refresh();
+        await settle();
+      });
+      expect(history.window().error).toBeUndefined();
+      expect(history.data()?.pages[0]?.nextCursor).toBe(nextCursor);
+      expect(mockGet.mock.calls.map(([, options]) => options?.query?.cursor)).toEqual([
+        undefined,
+        nextCursor,
+      ]);
+      for (let index = 0; index < 12 && history.window().hasOlderMessages; index++) {
+        await history.loadOlder();
+      }
+      expect(history.window().error).toBeUndefined();
+      expect(history.visibleIds()).toEqual(remaining.map(({ id }) => id));
+      expect(history.window().hasOlderMessages).toBe(false);
+    },
+  );
+
+  test('marks a cached around-message window without changing sibling query results', async () => {
+    const sessionId = 'history-query-filters';
+    const messages = makeTestMessages(sessionId, 2);
+    mockGet.mockResolvedValueOnce({ items: messages.toReversed() });
+    const history = await mountLiveWindow(sessionId);
+    const prefix = queryKeys.agentSessions.messages(sessionId);
+    const aroundKey = [...prefix, { aroundMessageId: 'm-0', settledOnly: true }];
+    queryClient.setQueryData(aroundKey, {
+      pages: [{ items: messages }],
+      pageParams: [{ aroundMessageId: 'm-0' }],
+    });
+    const siblingQueries = [
+      { filter: { answers: true }, data: [{ id: 'm-0' }] },
+      { filter: 'turns', data: [{ id: 't-0' }] },
+      { filter: 'resources', data: [{ id: 'resource-0' }] },
+      { filter: { reasoning: true, messageId: 'm-0', isStreaming: false }, data: 'reasoning' },
+    ];
+    for (const { filter, data } of siblingQueries)
+      queryClient.setQueryData([...prefix, filter], data);
+
+    await act(async () => {
+      markDeletedMessagesInHistory(queryClient, sessionId, ['m-0', 'uncached']);
+      await settle();
+    });
+    expect(history.visibleIds()).toEqual(['m-1']);
+    expect(history.data()?.deletedIds).toEqual(['m-0']);
+    expect(queryClient.getQueryData(aroundKey)).toEqual({
+      pages: [{ items: messages }],
+      pageParams: [{ aroundMessageId: 'm-0' }],
+      deletedIds: ['m-0'],
+    });
+    for (const { filter, data } of siblingQueries) {
+      expect(queryClient.getQueryData([...prefix, filter])).toBe(data);
+    }
   });
 });

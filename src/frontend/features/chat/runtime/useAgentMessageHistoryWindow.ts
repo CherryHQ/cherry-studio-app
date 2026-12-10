@@ -44,14 +44,18 @@ export type MessageNavigation = {
   preparedPage?: AgentSessionMessagePage;
 };
 
-function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMessageView[] {
+function flattenMessagePages(
+  pages: readonly AgentSessionMessagePage[],
+  deletedIds?: readonly string[],
+): AgentMessageView[] {
   const messages: AgentMessageView[] = [];
   const seen = new Set<string>();
+  const excluded = deletedIds?.length ? new Set(deletedIds) : undefined;
   for (let pageIndex = pages.length - 1; pageIndex >= 0; pageIndex -= 1) {
     const page = pages[pageIndex];
     for (let itemIndex = page.items.length - 1; itemIndex >= 0; itemIndex -= 1) {
       const message = page.items[itemIndex];
-      if (!seen.has(message.id)) {
+      if (!excluded?.has(message.id) && !seen.has(message.id)) {
         seen.add(message.id);
         messages.push(message);
       }
@@ -63,12 +67,32 @@ function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMe
 type MessageHistoryData = InfiniteData<
   AgentSessionMessagePage,
   ListAgentSessionMessagesQueryParams
->;
+> & {
+  /** Committed deletions still present in cached server pages. */
+  deletedIds?: readonly string[];
+};
+
+function deletedIdsInPages(
+  pages: readonly AgentSessionMessagePage[],
+  existing?: readonly string[],
+  incoming?: readonly string[],
+): string[] {
+  if (!existing?.length && !incoming?.length) return [];
+  const itemIds = new Set(pages.flatMap((page) => page.items.map((item) => item.id)));
+  return [...new Set([...(existing ?? []), ...(incoming ?? [])])].filter((id) => itemIds.has(id));
+}
 
 function shareMessageHistory(previous: unknown, incoming: unknown): MessageHistoryData {
   const next = incoming as MessageHistoryData;
   const old = previous as MessageHistoryData | undefined;
-  if (!old) return next;
+  const survivingDeletedIds = deletedIdsInPages(next.pages, old?.deletedIds, next.deletedIds);
+  const nextDeletedIds = survivingDeletedIds.length
+    ? deepEqual(survivingDeletedIds, old?.deletedIds)
+      ? old?.deletedIds
+      : survivingDeletedIds
+    : undefined;
+  const deletionState = nextDeletedIds ? { deletedIds: nextDeletedIds } : {};
+  if (!old) return { pages: next.pages, pageParams: next.pageParams, ...deletionState };
 
   const oldMessages = new Map<string, AgentMessageView>();
   for (const page of old.pages) {
@@ -95,21 +119,52 @@ function shareMessageHistory(previous: unknown, incoming: unknown): MessageHisto
   const samePages =
     pages.length === old.pages.length && pages.every((page, index) => page === old.pages[index]);
   const pageParams = deepEqual(old.pageParams, next.pageParams) ? old.pageParams : next.pageParams;
-  return samePages && pageParams === old.pageParams
+  const sameDeletedIds = nextDeletedIds === old.deletedIds;
+  return samePages && pageParams === old.pageParams && sameDeletedIds
     ? old
-    : { pages: samePages ? old.pages : pages, pageParams };
+    : { pages: samePages ? old.pages : pages, pageParams, ...deletionState };
 }
 
-const pendingHeadResets = new WeakSet<InfiniteData<AgentSessionMessagePage>>();
+const pendingHeadResets = new WeakSet<MessageHistoryData>();
+
+export function isHistoryWindowQueryFilter(filter: unknown): filter is { settledOnly: unknown } {
+  return Boolean(filter && typeof filter === 'object' && 'settledOnly' in filter);
+}
+
+export function markDeletedMessagesInHistory(
+  queryClient: QueryClient,
+  sessionId: string,
+  messageIds: readonly string[],
+) {
+  if (messageIds.length === 0) return;
+  const prefix = queryKeys.agentSessions.messages(sessionId);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+    if (!isHistoryWindowQueryFilter(query.queryKey[prefix.length]) || !query.state.data) continue;
+    const { queryKey } = query;
+    const previous = queryClient.getQueryData<MessageHistoryData>(queryKey);
+    const next = queryClient.setQueryData<MessageHistoryData>(
+      queryKey,
+      (data) => {
+        if (!data) return data;
+        const deletedIds = deletedIdsInPages(data.pages, data.deletedIds, messageIds);
+        return !deletedIds.length || deepEqual(deletedIds, data.deletedIds)
+          ? data
+          : { ...data, deletedIds };
+      },
+      { updatedAt: query.state.dataUpdatedAt },
+    );
+    if (previous && pendingHeadResets.has(previous) && next && next !== previous) {
+      pendingHeadResets.add(next);
+    }
+  }
+}
 
 export function resetAgentMessageHistoryHead(queryClient: QueryClient, sessionId: string) {
   const prefix = queryKeys.agentSessions.messages(sessionId);
   for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
     const filter = query.queryKey[prefix.length];
     if (
-      !filter ||
-      typeof filter !== 'object' ||
-      !('settledOnly' in filter) ||
+      !isHistoryWindowQueryFilter(filter) ||
       ('aroundMessageId' in filter && filter.aroundMessageId)
     )
       continue;
@@ -119,7 +174,7 @@ export function resetAgentMessageHistoryHead(queryClient: QueryClient, sessionId
     const { queryKey } = query;
     // The first request can still be reading the previous branch before data exists.
     void queryClient.cancelQueries({ queryKey, exact: true });
-    const head = queryClient.setQueryData<InfiniteData<AgentSessionMessagePage>>(
+    const head = queryClient.setQueryData<MessageHistoryData>(
       queryKey,
       (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
       { updatedAt: query.state.dataUpdatedAt },
@@ -227,7 +282,7 @@ export function useAgentMessageHistoryWindow(
 
       const isLiveEdgeHeadRefetch = !pageParam.aroundMessageId && !pageParam.cursor;
       const previous = isLiveEdgeHeadRefetch
-        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)
+        ? queryClient.getQueryData<MessageHistoryData>(queryKey)
         : undefined;
       const isBranchReset = previous && pendingHeadResets.has(previous);
       const previousPage0 = previous?.pages[0];
@@ -242,6 +297,19 @@ export function useAgentMessageHistoryWindow(
         return page;
       }
 
+      const deletedSet = previous?.deletedIds?.length ? new Set(previous.deletedIds) : undefined;
+      const isAnchorDeleted = Boolean(anchorId && deletedSet?.has(anchorId));
+      const targetAnchorId = isAnchorDeleted
+        ? previousPage0.items.findLast((item) => !deletedSet?.has(item.id))?.id
+        : anchorId;
+      if (isAnchorDeleted && previousPage0.nextCursor && !targetAnchorId) {
+        return fetchPage({
+          ...pageParam,
+          limit: messageWindowPolicy.initialFetchCount,
+          settledOnly,
+        });
+      }
+
       // Preserve loaded older messages in page 0 across live-edge refetches so settling turns
       // append to the tail without evicting older items from the head of the list.
       const initialLimit = Math.min(
@@ -250,6 +318,7 @@ export function useAgentMessageHistoryWindow(
       );
       const maxScanItems = previousPage0.items.length + messageWindowPolicy.initialFetchCount * 2;
       const firstPage = await fetchPage({ ...pageParam, limit: initialLimit, settledOnly });
+      if (!previousPage0.nextCursor && !firstPage.nextCursor) return firstPage;
       const collected: AgentMessageView[] = [];
       const seenIds = new Set<string>();
       const appendUnique = (items: readonly AgentMessageView[]) => {
@@ -266,7 +335,7 @@ export function useAgentMessageHistoryWindow(
 
       appendUnique(firstPage.items);
       let lastPage = firstPage;
-      let anchorIndex = collected.findIndex((item) => item.id === anchorId);
+      let anchorIndex = collected.findIndex((item) => item.id === targetAnchorId);
       while (anchorIndex < 0 && lastPage.nextCursor && collected.length < maxScanItems) {
         const currentCursor = lastPage.nextCursor;
         const olderPage = await fetchPage({
@@ -277,13 +346,19 @@ export function useAgentMessageHistoryWindow(
         });
         lastPage = olderPage;
         const added = appendUnique(olderPage.items);
-        anchorIndex = collected.findIndex((item) => item.id === anchorId);
+        anchorIndex = collected.findIndex((item) => item.id === targetAnchorId);
         if (added === 0 || olderPage.nextCursor === currentCursor) {
           break;
         }
       }
 
       if (anchorIndex >= 0) {
+        if (isAnchorDeleted && previousPage0.nextCursor) {
+          return {
+            items: collected,
+            ...(lastPage.nextCursor ? { nextCursor: lastPage.nextCursor } : {}),
+          };
+        }
         const preservedItems = collected.slice(0, anchorIndex + 1);
         const hasOlderAfterAnchor =
           anchorIndex < collected.length - 1 || Boolean(lastPage.nextCursor);
@@ -310,9 +385,10 @@ export function useAgentMessageHistoryWindow(
     // page anyway, so retaining a long transcript in memory buys nothing.
     gcTime: messageWindowPolicy.staleTimeMs,
   });
+  const deletedIds = (query.data as MessageHistoryData | undefined)?.deletedIds;
   const allMessages = useMemo(
-    () => flattenMessagePages(query.data?.pages ?? []),
-    [query.data?.pages],
+    () => flattenMessagePages(query.data?.pages ?? [], deletedIds),
+    [deletedIds, query.data?.pages],
   );
   const { hasHiddenMessages, hiddenMessageCount, revealMore, visibleMessages } =
     useMessageRenderWindow(allMessages);
