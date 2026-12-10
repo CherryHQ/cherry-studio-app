@@ -1,11 +1,13 @@
 import { ReadableStream, type ReadableStreamDefaultController } from 'node:stream/web';
 import { TextDecoder, TextEncoder } from 'node:util';
 
+import { installLogWriter, type LogRecord } from '@logger';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import { HttpError } from '@/backend/services/http';
 import type {
   CloudBillingMethods,
@@ -2548,6 +2550,52 @@ test('publishes only the current signed-in identity’s validated origin', async
     change(null);
     expect(runtime.getState()).not.toHaveProperty('apiOrigin');
   } finally {
+    await runtime._doStop();
+  }
+});
+
+test('emits redacted schema diagnostics when Alipay quote or purchase payloads fail validation', async () => {
+  const logs: LogRecord[] = [];
+  const uninstall = installLogWriter((record) => logs.push(record));
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+
+    mockGet.mockResolvedValueOnce({ unexpected: 'secret-quote-payload' });
+    await expect(runtime.getAlipayQuote('plus')).rejects.toThrow();
+    const quoteLog = logs.at(-1);
+    expect(quoteLog).toBeDefined();
+    expect(projectDiagnosticLog(quoteLog!)).toMatchObject({
+      message: 'Alipay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'alipay.quote',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(quoteLog!))).not.toContain('secret-quote-payload');
+
+    mockPostJson.mockResolvedValueOnce({ purchase_id: 'secret-unwrapped-purchase' });
+    await expect(runtime.createAlipayPurchase(alipayInput)).rejects.toThrow();
+    const purchaseLog = logs.at(-1);
+    expect(purchaseLog).toBeDefined();
+    expect(projectDiagnosticLog(purchaseLog!)).toMatchObject({
+      message: 'Alipay checkout failed',
+      module: 'CloudRuntime',
+      facts: {
+        serviceName: 'CloudRuntime',
+        operation: 'alipay.purchase',
+        phase: 'parse_response',
+        reasonCode: 'invalid_response_schema',
+      },
+    });
+    expect(JSON.stringify(projectDiagnosticLog(purchaseLog!))).not.toContain(
+      'secret-unwrapped-purchase',
+    );
+  } finally {
+    uninstall();
     await runtime._doStop();
   }
 });
