@@ -1,8 +1,75 @@
 /* global __dirname */
 const { execFileSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } = require('node:fs');
+const os = require('node:os');
 const { join } = require('node:path');
+
+function resolveXdgCacheDir(env = process.env) {
+  const base = (env.XDG_CACHE_HOME && env.XDG_CACHE_HOME.trim()) || join(os.homedir(), '.cache');
+  return join(base, 'cherry-studio-app', 'libssh2');
+}
+
+function sha256File(filePath) {
+  return createHash('sha256').update(readFileSync(filePath)).digest('hex');
+}
+
+function downloadArchive(archiveUrl, expectedSha256, targetPath) {
+  execFileSync(
+    'curl', // NOSONAR trusted build tool resolved from PATH
+    [
+      '--fail',
+      '--location',
+      '--silent',
+      '--show-error',
+      '--retry',
+      '2',
+      '--connect-timeout',
+      '30',
+      '--max-time',
+      '120',
+      '--retry-max-time',
+      '180',
+      '--proto',
+      '=https',
+      '--proto-redir',
+      '=https',
+      '--output',
+      targetPath,
+      archiveUrl,
+    ],
+    { stdio: 'inherit', timeout: 210000 },
+  );
+  if (sha256File(targetPath) !== expectedSha256) {
+    throw new Error('libssh2 archive SHA-256 mismatch');
+  }
+}
+
+function ensureVerifiedCachedArchive(pin) {
+  const cacheDir = resolveXdgCacheDir();
+  mkdirSync(cacheDir, { recursive: true });
+  const cachedArchive = join(cacheDir, `libssh2-${pin.archiveSha256}.tar.gz`);
+
+  try {
+    if (existsSync(cachedArchive) && sha256File(cachedArchive) === pin.archiveSha256) {
+      return cachedArchive;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+
+  const stagedArchive = join(
+    cacheDir,
+    `.download-${process.pid}-${randomBytes(6).toString('hex')}.tar.gz`,
+  );
+  try {
+    downloadArchive(pin.archiveUrl, pin.archiveSha256, stagedArchive);
+    renameSync(stagedArchive, cachedArchive);
+    return cachedArchive;
+  } finally {
+    rmSync(stagedArchive, { force: true });
+  }
+}
 
 /** Fetch once per archive digest; only publish a fully verified, extracted tree. */
 function prepareLibssh2(moduleRoot = __dirname) {
@@ -22,34 +89,7 @@ function prepareLibssh2(moduleRoot = __dirname) {
   mkdirSync(cache, { recursive: true });
   const temporary = mkdtempSync(join(cache, 'download-'));
   try {
-    const archive = join(temporary, 'libssh2.tar.gz');
-    execFileSync(
-      'curl', // NOSONAR trusted build tool resolved from PATH
-      [
-        '--fail',
-        '--location',
-        '--silent',
-        '--show-error',
-        '--retry',
-        '2',
-        '--connect-timeout',
-        '30',
-        '--max-time',
-        '120',
-        '--retry-max-time',
-        '180',
-        '--proto',
-        '=https',
-        '--proto-redir',
-        '=https',
-        '--output',
-        archive,
-        pin.archiveUrl,
-      ],
-      { stdio: 'inherit', timeout: 210000 },
-    );
-    const actual = createHash('sha256').update(readFileSync(archive)).digest('hex');
-    if (actual !== pin.archiveSha256) throw new Error('libssh2 archive SHA-256 mismatch');
+    const archive = ensureVerifiedCachedArchive(pin);
     const extracted = join(temporary, 'source');
     mkdirSync(extracted);
     // prettier-ignore
