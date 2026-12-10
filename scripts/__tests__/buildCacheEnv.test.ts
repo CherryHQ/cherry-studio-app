@@ -24,14 +24,16 @@ describe('buildCacheEnv', () => {
     expect(resolveXdgCacheRoot(makeEnv({ XDG_CACHE_HOME: '   ' }))).toContain('cherry-studio-app');
   });
 
-  it('detects the first valid space-free executable ccache binary on PATH and rejects directories', () => {
+  it('matches CocoaPods command -v semantics and rejects whitespace, directories, or relative PATH first hits', () => {
     expect(detectCcacheBinary(makeEnv({ PATH: '' }))).toBeNull();
-    const detected = detectCcacheBinary(
-      makeEnv({ PATH: '/nonexistent:/with space/bin:/opt/homebrew/bin:/usr/local/bin' }),
-      (candidate) =>
-        candidate === '/with space/bin/ccache' || candidate === '/opt/homebrew/bin/ccache',
-    );
-    expect(detected).toBe('/opt/homebrew/bin/ccache');
+    // An earlier executable containing spaces must NOT be skipped in favor of a later binary
+    expect(
+      detectCcacheBinary(
+        makeEnv({ PATH: '/with space/bin:/opt/homebrew/bin:/usr/local/bin' }),
+        (candidate) =>
+          candidate === '/with space/bin/ccache' || candidate === '/opt/homebrew/bin/ccache',
+      ),
+    ).toBeNull();
 
     const temp = mkdtempSync(join(tmpdir(), 'cherry-ccache-detect-'));
     try {
@@ -45,11 +47,12 @@ describe('buildCacheEnv', () => {
       writeFileSync(join(realDir, 'ccache'), '#!/bin/sh\n', { mode: 0o755 });
 
       expect(
-        detectCcacheBinary(makeEnv({ PATH: `${dirWithCcacheName}:${spaceDir}:${realDir}` })),
+        detectCcacheBinary(makeEnv({ PATH: `${dirWithCcacheName}:${realDir}:${spaceDir}` })),
       ).toBe(join(realDir, 'ccache'));
-      expect(detectCcacheBinary(makeEnv({ PATH: '.' }), (c) => c === resolve('.', 'ccache'))).toBe(
-        resolve('.', 'ccache'),
-      );
+      expect(detectCcacheBinary(makeEnv({ PATH: `${spaceDir}:${realDir}` }))).toBeNull();
+      expect(
+        detectCcacheBinary(makeEnv({ PATH: '.' }), (c) => c === resolve('.', 'ccache')),
+      ).toBeNull();
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -64,6 +67,15 @@ describe('buildCacheEnv', () => {
         ccachePath: null,
       }),
     ).toEqual({ enabled: false, env: {} });
+
+    expect(
+      resolveAdaptiveCcacheEnv({
+        platform: undefined,
+        workdir: '/tmp/eas-workdir',
+        env: makeEnv({ CHERRY_DISABLE_CCACHE: '1', USE_CCACHE: '1' }),
+        ccachePath: '/opt/homebrew/bin/ccache',
+      }),
+    ).toEqual({ enabled: false, env: { USE_CCACHE: '0' } });
 
     expect(
       resolveAdaptiveCcacheEnv({

@@ -1,8 +1,8 @@
 diff --git a/QuickCrypto.podspec b/QuickCrypto.podspec
-index 72abe7ee49..b7d4936a49 100644
+index 72abe7ee49..0dcd304621 100644
 --- a/QuickCrypto.podspec
 +++ b/QuickCrypto.podspec
-@@ -40,22 +40,76 @@ Pod::Spec.new do |s|
+@@ -40,22 +40,87 @@ Pod::Spec.new do |s|
        raise "[QuickCrypto] openssl_sha256 is unset — publish the openssl-apple-#{openssl_version} release and paste its checksum into QuickCrypto.podspec"
      end
  
@@ -21,32 +21,43 @@ index 72abe7ee49..b7d4936a49 100644
 -    system("curl -sSfL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 -o #{archive.shellescape} #{url.shellescape}") || raise("[QuickCrypto] Failed to download static OpenSSL")
 +    deadline = Time.now + 780
 +    stale_seconds = 720
-+    pid_file = File.join(lock_dir, "pid")
++    owner_token = "#{Process.pid}-#{Time.now.to_f}-#{rand(1_000_000_000)}"
++    owner_file = File.join(lock_dir, "owner")
 +    loop do
 +      begin
 +        Dir.mkdir(lock_dir)
-+        File.write(pid_file, "#{Process.pid}\n")
++        File.write(owner_file, "#{owner_token}\n")
 +        break
 +      rescue Errno::EEXIST
-+        pid_dead = false
-+        if File.exist?(pid_file)
++        is_stale = false
++        if File.exist?(owner_file)
 +          begin
-+            owner_pid = Integer(File.read(pid_file).strip)
++            token = File.read(owner_file).strip
++            owner_pid = Integer(token.split("-")[0])
 +            if owner_pid > 0
 +              begin
 +                Process.kill(0, owner_pid)
++                is_stale = false
 +              rescue Errno::ESRCH
-+                pid_dead = true
++                is_stale = true
 +              rescue Errno::EPERM
-+                pid_dead = false
++                is_stale = false
 +              end
 +            end
 +          rescue ArgumentError, SystemCallError
-+            pid_dead = false
++            is_stale = File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > stale_seconds)
 +          end
++        else
++          is_stale = File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > stale_seconds)
 +        end
-+        if pid_dead || (File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > stale_seconds))
-+          FileUtils.rm_rf(lock_dir)
++        if is_stale
++          trash_dir = "#{lock_dir}.reclaim-#{Process.pid}-#{rand(1_000_000_000)}"
++          begin
++            File.rename(lock_dir, trash_dir)
++            FileUtils.rm_rf(trash_dir)
++          rescue SystemCallError
++            FileUtils.rm_rf(trash_dir)
++          end
 +          next
 +        end
 +        raise "[QuickCrypto] Timed out waiting for OpenSSL cache lock" if Time.now >= deadline
@@ -77,7 +88,7 @@ index 72abe7ee49..b7d4936a49 100644
 +        Pod::UI.puts "[QuickCrypto] ♻️  Using cached static OpenSSL #{openssl_version}"
 +      end
 +    ensure
-+      if !File.exist?(pid_file) || File.read(pid_file).strip == Process.pid.to_s
++      if File.exist?(owner_file) && File.read(owner_file).strip == owner_token
 +        FileUtils.rm_rf(lock_dir)
 +      end
      end

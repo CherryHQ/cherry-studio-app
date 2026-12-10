@@ -1,6 +1,6 @@
 import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join, resolve } from 'node:path';
+import { delimiter, isAbsolute, join, resolve } from 'node:path';
 
 export type BuildTargetPlatform = 'android' | 'ios' | 'all';
 
@@ -28,9 +28,10 @@ function defaultIsExecutable(candidate: string): boolean {
 }
 
 /**
- * Finds the first executable `ccache` binary on `PATH` without spawning a shell.
- * Resolves relative `PATH` entries and rejects paths with whitespace because React Native's
- * Xcode wrapper (`ccache-clang.sh`) invokes `$CCACHE_BINARY` unquoted.
+ * Finds the first executable `ccache` binary on `PATH` using `command -v` first-hit semantics.
+ * Rejects relative `PATH` entries or paths containing whitespace because CocoaPods resolves
+ * `command -v ccache` from a different working directory and React Native invokes `$CCACHE_BINARY`
+ * without shell quoting.
  */
 export function detectCcacheBinary(
   env: NodeJS.ProcessEnv = process.env,
@@ -41,9 +42,13 @@ export function detectCcacheBinary(
   for (const entry of pathValue.split(delimiter)) {
     const dir = entry.trim();
     if (!dir) continue;
-    const candidate = resolve(dir, 'ccache');
-    if (/\s/.test(candidate)) continue;
-    if (isExecutable(candidate)) return candidate;
+    const rawCandidate = join(dir, 'ccache');
+    const resolvedCandidate = resolve(dir, 'ccache');
+    if (!isExecutable(resolvedCandidate)) continue;
+    if (!isAbsolute(dir) || /\s/.test(rawCandidate) || /\s/.test(resolvedCandidate)) {
+      return null;
+    }
+    return resolvedCandidate;
   }
   return null;
 }
@@ -66,7 +71,7 @@ export function resolveAdaptiveCcacheEnv({
   if (env.CHERRY_DISABLE_CCACHE === '1' || env.USE_CCACHE === '0') {
     return {
       enabled: false,
-      env: platform === 'ios' || platform === 'all' ? { USE_CCACHE: '0' } : {},
+      env: platform !== 'android' ? { USE_CCACHE: '0' } : {},
     };
   }
   if (platform === 'android' || !ccachePath) {

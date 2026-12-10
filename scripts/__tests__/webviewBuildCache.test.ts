@@ -206,7 +206,7 @@ describe('webviewBuildCache', () => {
     rmSync(nextCache.cacheDir, { recursive: true, force: true });
     const lockDir = `${nextCache.cacheDir}.lock`;
     mkdirSync(lockDir, { recursive: true });
-    writeFileSync(join(lockDir, 'pid'), '999999\n');
+    writeFileSync(join(lockDir, 'owner'), '999999-deadtoken\n');
 
     const reclaimed = runEnsure(root, 'file-preview-webview', probeEnv);
     expect(reclaimed.cacheHit).toBe(false);

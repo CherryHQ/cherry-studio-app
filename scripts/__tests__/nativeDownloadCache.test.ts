@@ -46,8 +46,13 @@ describe('native download XDG cache patches', () => {
     expect(anydocGradle).toContain('XDG_CACHE_HOME');
     expect(anydocGradle).toContain('anydocRequestedAbis');
     expect(anydocGradle).toContain('abiFilters(*anydocRequestedAbis)');
-    expect(anydocGradle).toContain('getInputStream(entry)');
-    expect(anydocGradle).toContain('include "libs/${abi}/libanydoc_mobile.a"');
+    expect(anydocGradle).toContain('java.util.zip.CRC32');
+    expect(anydocGradle).toContain('crc.value == entry.crc');
+    expect(anydocGradle).toContain('.libanydoc_mobile.a.tmp-');
+
+    const branchBuildWorkflow = readFileSync('.github/workflows/branch-build.yml', 'utf8');
+    expect(branchBuildWorkflow).toContain("inputs.target != 'android-production' && '0' || ''");
+    expect(branchBuildWorkflow).not.toContain("inputs.target == 'android-production' && '' || '0'");
 
     const quickCryptoDir = dirname(require.resolve('react-native-quick-crypto/package.json'));
     const podspec = readFileSync(join(quickCryptoDir, 'QuickCrypto.podspec'), 'utf8');
@@ -88,7 +93,9 @@ const args = process.argv.slice(2);
 const zipPath = args[1];
 const content = fs.readFileSync(zipPath, 'utf8');
 if (args[0] === '-tq') {
-  if (content !== 'VALID_ANYDOC_ZIP' && content !== 'MISSING_SLICE_ZIP') process.exit(2);
+  if (!['VALID_ANYDOC_ZIP', 'MISSING_SLICE_ZIP', 'HEADERS_ONLY_ZIP'].includes(content)) {
+    process.exit(2);
+  }
   process.exit(0);
 }
 const dest = args[args.indexOf('-d') + 1];
@@ -102,6 +109,10 @@ if (content === 'VALID_ANYDOC_ZIP') {
   const bin = path.join(dest, 'AnydocCore.xcframework', 'ios-arm64', 'AnydocCore.framework', 'AnydocCore');
   fs.mkdirSync(path.dirname(bin), { recursive: true });
   fs.writeFileSync(bin, 'macho-slice');
+} else if (content === 'HEADERS_ONLY_ZIP') {
+  const hdr = path.join(dest, 'AnydocCore.xcframework', 'ios-arm64', 'AnydocCore.framework', 'Headers', 'AnydocCore.h');
+  fs.mkdirSync(path.dirname(hdr), { recursive: true });
+  fs.writeFileSync(hdr, '// header only, no Mach-O binary');
 } else if (content !== 'MISSING_SLICE_ZIP') {
   process.exit(2);
 }
@@ -169,25 +180,29 @@ if (content === 'VALID_ANYDOC_ZIP') {
       expect(third.status).toBe(0);
       expect(existsSync(join(pkg3, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(true);
       expect(readFileSync(curlLog, 'utf8')).toBe('fetch\nfetch\n');
-      // Archive missing slice binary must NOT be cached or replace existing libs
-      const pkgBadSlice = setupPkg('pkg-bad-slice');
-      const badSliceResult = spawnSync(
-        process.execPath,
-        [join(pkgBadSlice, 'scripts/install-anydoc-core.js')],
-        {
-          env: {
-            ...baseEnv,
-            ANYDOC_IOS_CORE_URL: 'https://example.test/incomplete-slice.zip',
-            ZIP_PAYLOAD: 'MISSING_SLICE_ZIP',
+      // Archive missing slice binary or containing only headers must NOT be cached or installed
+      for (const badPayload of ['MISSING_SLICE_ZIP', 'HEADERS_ONLY_ZIP'] as const) {
+        const pkgBadSlice = setupPkg(`pkg-bad-${badPayload}`);
+        const badSliceResult = spawnSync(
+          process.execPath,
+          [join(pkgBadSlice, 'scripts/install-anydoc-core.js')],
+          {
+            env: {
+              ...baseEnv,
+              ANYDOC_IOS_CORE_URL: `https://example.test/${badPayload}.zip`,
+              ZIP_PAYLOAD: badPayload,
+            },
+            encoding: 'utf8',
           },
-          encoding: 'utf8',
-        },
-      );
-      expect(badSliceResult.status).toBe(0);
-      expect(badSliceResult.stderr + badSliceResult.stdout).toContain('missing valid slice binary');
-      expect(existsSync(join(pkgBadSlice, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(false);
-      expect(readdirSync(anydocCacheDir).filter((f) => f.endsWith('.zip'))).toHaveLength(1);
-      expect(readdirSync(anydocCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+        );
+        expect(badSliceResult.status).toBe(0);
+        expect(badSliceResult.stderr + badSliceResult.stdout).toContain(
+          'missing valid slice binary',
+        );
+        expect(existsSync(join(pkgBadSlice, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(false);
+        expect(readdirSync(anydocCacheDir).filter((f) => f.endsWith('.zip'))).toHaveLength(1);
+        expect(readdirSync(anydocCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+      }
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -424,6 +439,8 @@ fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT');
       const script = readFileSync(join(emDir, 'vendor-grammars.mjs'), 'utf8');
       expect(script).toContain('validateGrammarTarballBuffer');
       expect(script).toContain('src/parser.c');
+      expect(script).toContain('src/scanner.c');
+      expect(script).toContain('Promise.allSettled');
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       rmSync(temp, { recursive: true, force: true });

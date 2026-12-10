@@ -4645,10 +4645,10 @@ index b6d98e88b5d2c1ea76d622326e01bfb3118f96a6..671abdbeec78838bbf2ce3cff092dda8
    borderColor: string;
    borderRadius: number;
 diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
-index c19e3a30b2..f98ef597c2 100644
+index c19e3a30b2..f445d32197 100644
 --- a/vendor-grammars.mjs
 +++ b/vendor-grammars.mjs
-@@ -51,6 +51,165 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
+@@ -51,6 +51,195 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
  let manifestPath = path.join(here, 'grammar-versions.json');
  
  const LOG_PREFIX = '[react-native-enriched-markdown]';
@@ -4660,39 +4660,54 @@ index c19e3a30b2..f98ef597c2 100644
 +
 +const cacheSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 +
-+function isPidDead(pid) {
++function isPidAlive(pid) {
 +  if (!Number.isInteger(pid) || pid <= 0) return false;
 +  try {
 +    process.kill(pid, 0);
-+    return false;
++    return true;
 +  } catch (err) {
-+    return err.code === 'ESRCH';
++    return err.code !== 'ESRCH';
 +  }
 +}
 +
 +function isGrammarLockStale(lockDir, staleMs) {
-+  const pidPath = path.join(lockDir, 'pid');
-+  if (fs.existsSync(pidPath)) {
-+    const ownerPid = Number.parseInt(fs.readFileSync(pidPath, 'utf8').trim(), 10);
-+    if (isPidDead(ownerPid)) return true;
++  const ownerPath = path.join(lockDir, 'owner');
++  if (fs.existsSync(ownerPath)) {
++    const ownerToken = fs.readFileSync(ownerPath, 'utf8').trim();
++    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
++    if (Number.isInteger(ownerPid) && ownerPid > 0) {
++      return !isPidAlive(ownerPid);
++    }
 +  }
 +  return Date.now() - fs.statSync(lockDir).mtimeMs > staleMs;
++}
++
++function reclaimGrammarLock(lockDir) {
++  const trashDir = `${lockDir}.reclaim-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
++  try {
++    fs.renameSync(lockDir, trashDir);
++    fs.rmSync(trashDir, { recursive: true, force: true });
++  } catch {
++    fs.rmSync(trashDir, { recursive: true, force: true });
++  }
 +}
 +
 +async function withGrammarCacheLock(lockDir, fn) {
 +  fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 +  const staleMs = 300_000;
 +  const deadline = Date.now() + 360_000;
++  const ownerToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
++  const ownerPath = path.join(lockDir, 'owner');
 +  for (;;) {
 +    try {
 +      fs.mkdirSync(lockDir);
-+      fs.writeFileSync(path.join(lockDir, 'pid'), `${process.pid}\n`);
++      fs.writeFileSync(ownerPath, `${ownerToken}\n`);
 +      break;
 +    } catch (err) {
 +      if (err.code !== 'EEXIST') throw err;
 +      try {
 +        if (isGrammarLockStale(lockDir, staleMs)) {
-+          fs.rmSync(lockDir, { recursive: true, force: true });
++          reclaimGrammarLock(lockDir);
 +          continue;
 +        }
 +      } catch {
@@ -4708,8 +4723,7 @@ index c19e3a30b2..f98ef597c2 100644
 +    return await fn();
 +  } finally {
 +    try {
-+      const pidPath = path.join(lockDir, 'pid');
-+      if (!fs.existsSync(pidPath) || fs.readFileSync(pidPath, 'utf8').trim() === String(process.pid)) {
++      if (fs.existsSync(ownerPath) && fs.readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
 +        fs.rmSync(lockDir, { recursive: true, force: true });
 +      }
 +    } catch {
@@ -4730,20 +4744,31 @@ index c19e3a30b2..f98ef597c2 100644
 +    else throw new Error(`extracted npm tarball for ${key} has no package/ directory`);
 +  }
 +  const pkgJsonPath = path.join(root, 'package.json');
-+  if (fs.existsSync(pkgJsonPath)) {
-+    const pkgMeta = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
-+    const expected = specs[0];
-+    if (pkgMeta.name !== expected.package || pkgMeta.version !== expected.version) {
-+      throw new Error(
-+        `cached tarball identity mismatch for ${key}: found ${pkgMeta.name}@${pkgMeta.version}`
-+      );
-+    }
++  if (!fs.existsSync(pkgJsonPath)) {
++    throw new Error(`extracted npm tarball for ${key} is missing package.json`);
++  }
++  const pkgMeta = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
++  const expected = specs[0];
++  if (pkgMeta.name !== expected.package || pkgMeta.version !== expected.version) {
++    throw new Error(
++      `cached tarball identity mismatch for ${key}: found ${pkgMeta.name}@${pkgMeta.version}`
++    );
 +  }
 +  for (const spec of specs) {
 +    const base = spec.subPath ? path.join(root, spec.subPath) : root;
 +    const parserPath = path.join(base, 'src/parser.c');
-+    if (!fs.existsSync(parserPath) || fs.statSync(parserPath).size === 0) {
++    if (!fs.existsSync(parserPath) || !fs.statSync(parserPath).isFile() || fs.statSync(parserPath).size === 0) {
 +      throw new Error(`${key}: missing valid src/parser.c in extracted grammar archive`);
++    }
++    if (spec.scanner) {
++      const scannerPath = path.join(base, 'src/scanner.c');
++      if (!fs.existsSync(scannerPath) || !fs.statSync(scannerPath).isFile() || fs.statSync(scannerPath).size === 0) {
++        throw new Error(`${key}: scanner:true but src/scanner.c missing in extracted grammar archive`);
++      }
++    }
++    const highlightsPath = grammarHighlights(spec, root);
++    if (!highlightsPath || !fs.existsSync(highlightsPath) || !fs.statSync(highlightsPath).isFile() || fs.statSync(highlightsPath).size === 0) {
++      throw new Error(`${key}: missing valid queries/highlights.scm in extracted grammar archive`);
 +    }
 +  }
 +  return root;
@@ -4773,12 +4798,17 @@ index c19e3a30b2..f98ef597c2 100644
 +  const cacheDir = resolveGrammarsCacheDir();
 +  const cachePath = path.join(cacheDir, cacheName);
 +  const readValid = () => {
-+    if (!fs.existsSync(cachePath)) return null;
-+    const buf = fs.readFileSync(cachePath);
-+    if (expectedSha256) {
-+      return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
++    try {
++      if (!fs.existsSync(cachePath)) return null;
++      const buf = fs.readFileSync(cachePath);
++      if (expectedSha256) {
++        return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
++      }
++      return isGzipBuffer(buf) ? buf : null;
++    } catch (err) {
++      if (err.code === 'ENOENT') return null;
++      throw err;
 +    }
-+    return isGzipBuffer(buf) ? buf : null;
 +  };
 +  if (!forceRefresh) {
 +    const immediate = readValid();
@@ -4814,7 +4844,7 @@ index c19e3a30b2..f98ef597c2 100644
  const log = (message) => console.log(`${LOG_PREFIX} ${message}`);
  const warn = (message) => console.warn(`${LOG_PREFIX} ${message}`);
  
-@@ -127,20 +286,20 @@ async function fetchRuntimeLib(runtime) {
+@@ -127,20 +316,20 @@ async function fetchRuntimeLib(runtime) {
    if (!runtime.sha256) {
      fail(`runtime.sha256 missing in grammar-versions.json; cannot verify ${url}`);
    }
@@ -4845,11 +4875,13 @@ index c19e3a30b2..f98ef597c2 100644
      );
    }
    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-runtime-'));
-@@ -403,30 +562,56 @@ async function downloadNpmTarballs(grammars, ids) {
+@@ -402,33 +591,70 @@ async function downloadNpmTarballs(grammars, ids) {
+   }
  
    const extracted = new Map();
-   await Promise.all(
+-  await Promise.all(
 -    [...byPkg.entries()].map(async ([key, { spec }]) => {
++  const settled = await Promise.allSettled(
 +    [...byPkg.entries()].map(async ([key, { spec, ids: pkgIds }]) => {
        const url = npmTarballUrl(spec.package, spec.version);
 -      log(`downloading ${key} ...`);
@@ -4865,6 +4897,20 @@ index c19e3a30b2..f98ef597c2 100644
          const res = await fetch(url);
 -        if (!res.ok) fail(`${key}: HTTP ${res.status} for ${url}`);
 -        buf = Buffer.from(await res.arrayBuffer());
+-      } catch (err) {
+-        fail(`${key}: download failed: ${err.message}`);
+-      }
+-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
+-      const tgz = path.join(tmp, 'pkg.tar.gz');
+-      fs.writeFileSync(tgz, buf);
+-      const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
+-      if (untar.status !== 0) fail(`tar extract failed for ${key}`);
+-      let root = path.join(tmp, 'package');
+-      if (!fs.existsSync(root)) {
+-        const fallback = fs.readdirSync(tmp, { withFileTypes: true })
+-          .find((e) => e.isDirectory());
+-        if (fallback) root = path.join(tmp, fallback.name);
+-        else fail(`extracted npm tarball for ${key} has no package/ directory`);
 +        if (!res.ok) throw new Error(`${key}: HTTP ${res.status} for ${url}`);
 +        return Buffer.from(await res.arrayBuffer());
 +      };
@@ -4885,44 +4931,44 @@ index c19e3a30b2..f98ef597c2 100644
 +        }
 +      };
 +
++      const cached = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
++        validateFn: validateBuffer,
++      });
++      if (cached.fromCache) log(`using cached ${key}`);
 +      let result;
 +      try {
-+        const cached = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
++        result = extractIntoFreshDir(cached.buf);
++      } catch (extractErr) {
++        if (!cached.fromCache) throw extractErr;
++        const refreshed = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
 +          validateFn: validateBuffer,
++          forceRefresh: true,
 +        });
-+        if (cached.fromCache) log(`using cached ${key}`);
-+        try {
-+          result = extractIntoFreshDir(cached.buf);
-+        } catch (extractErr) {
-+          if (!cached.fromCache) throw extractErr;
-+          const refreshed = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
-+            validateFn: validateBuffer,
-+            forceRefresh: true,
-+          });
-+          result = extractIntoFreshDir(refreshed.buf);
-+        }
-       } catch (err) {
--        fail(`${key}: download failed: ${err.message}`);
--      }
--      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
--      const tgz = path.join(tmp, 'pkg.tar.gz');
--      fs.writeFileSync(tgz, buf);
--      const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
--      if (untar.status !== 0) fail(`tar extract failed for ${key}`);
--      let root = path.join(tmp, 'package');
--      if (!fs.existsSync(root)) {
--        const fallback = fs.readdirSync(tmp, { withFileTypes: true })
--          .find((e) => e.isDirectory());
--        if (fallback) root = path.join(tmp, fallback.name);
--        else fail(`extracted npm tarball for ${key} has no package/ directory`);
-+        fail(err.message);
++        result = extractIntoFreshDir(refreshed.buf);
        }
 -      extracted.set(key, { root, tmp });
-+      extracted.set(key, result);
++      return [key, result];
      })
    );
++  const firstRejected = settled.find((item) => item.status === 'rejected');
++  if (firstRejected) {
++    for (const item of settled) {
++      if (item.status === 'fulfilled') {
++        fs.rmSync(item.value[1].tmp, { recursive: true, force: true });
++      }
++    }
++    fail(firstRejected.reason?.message ?? String(firstRejected.reason));
++  }
++  for (const item of settled) {
++    if (item.status === 'fulfilled') {
++      const [key, value] = item.value;
++      extracted.set(key, value);
++    }
++  }
    return extracted;
-@@ -505,6 +690,21 @@ async function main() {
+ }
+ 
+@@ -505,6 +731,21 @@ async function main() {
      }
    }
  
@@ -6617,7 +6663,7 @@ new file mode 100644
 +  }
 +}
 diff --git a/vendor-ratex.mjs b/vendor-ratex.mjs
-index 82cab781db..e26d8d3d98 100644
+index 82cab781db..7e1cddbddd 100644
 --- a/vendor-ratex.mjs
 +++ b/vendor-ratex.mjs
 @@ -79,9 +79,11 @@ async function download(url, label) {
@@ -6634,7 +6680,7 @@ index 82cab781db..e26d8d3d98 100644
      return fs.readFileSync(dest);
    } finally {
      fs.rmSync(tmp, { recursive: true, force: true });
-@@ -91,24 +93,127 @@ async function download(url, label) {
+@@ -91,24 +93,146 @@ async function download(url, label) {
  // Reads a manifest asset from a local path when the url points at an existing file
  // (offline), otherwise downloads it. The sha256 is verified either way; a mismatch is
  // fatal and prints the computed digest to paste back into ratex-version.json on a re-pin.
@@ -6643,39 +6689,54 @@ index 82cab781db..e26d8d3d98 100644
 +  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown');
 +}
 +
-+function isPidDead(pid) {
++function isPidAlive(pid) {
 +  if (!Number.isInteger(pid) || pid <= 0) return false;
 +  try {
 +    process.kill(pid, 0);
-+    return false;
++    return true;
 +  } catch (err) {
-+    return err.code === 'ESRCH';
++    return err.code !== 'ESRCH';
 +  }
 +}
 +
 +function isRatexLockStale(lockDir, staleMs) {
-+  const pidPath = path.join(lockDir, 'pid');
-+  if (fs.existsSync(pidPath)) {
-+    const ownerPid = Number.parseInt(fs.readFileSync(pidPath, 'utf8').trim(), 10);
-+    if (isPidDead(ownerPid)) return true;
++  const ownerPath = path.join(lockDir, 'owner');
++  if (fs.existsSync(ownerPath)) {
++    const ownerToken = fs.readFileSync(ownerPath, 'utf8').trim();
++    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
++    if (Number.isInteger(ownerPid) && ownerPid > 0) {
++      return !isPidAlive(ownerPid);
++    }
 +  }
 +  return Date.now() - fs.statSync(lockDir).mtimeMs > staleMs;
++}
++
++function reclaimRatexLock(lockDir) {
++  const trashDir = `${lockDir}.reclaim-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
++  try {
++    fs.renameSync(lockDir, trashDir);
++    fs.rmSync(trashDir, { recursive: true, force: true });
++  } catch {
++    fs.rmSync(trashDir, { recursive: true, force: true });
++  }
 +}
 +
 +async function withRatexCacheLock(lockDir, fn) {
 +  fs.mkdirSync(path.dirname(lockDir), { recursive: true });
 +  const staleMs = 600_000;
 +  const deadline = Date.now() + 660_000;
++  const ownerToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
++  const ownerPath = path.join(lockDir, 'owner');
 +  for (;;) {
 +    try {
 +      fs.mkdirSync(lockDir);
-+      fs.writeFileSync(path.join(lockDir, 'pid'), `${process.pid}\n`);
++      fs.writeFileSync(ownerPath, `${ownerToken}\n`);
 +      break;
 +    } catch (err) {
 +      if (err.code !== 'EEXIST') throw err;
 +      try {
 +        if (isRatexLockStale(lockDir, staleMs)) {
-+          fs.rmSync(lockDir, { recursive: true, force: true });
++          reclaimRatexLock(lockDir);
 +          continue;
 +        }
 +      } catch {
@@ -6691,8 +6752,7 @@ index 82cab781db..e26d8d3d98 100644
 +    return await fn();
 +  } finally {
 +    try {
-+      const pidPath = path.join(lockDir, 'pid');
-+      if (!fs.existsSync(pidPath) || fs.readFileSync(pidPath, 'utf8').trim() === String(process.pid)) {
++      if (fs.existsSync(ownerPath) && fs.readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
 +        fs.rmSync(lockDir, { recursive: true, force: true });
 +      }
 +    } catch {
@@ -6710,6 +6770,15 @@ index 82cab781db..e26d8d3d98 100644
 -  } else {
 -    log(`fetching ${label} from ${url}`);
 -    buf = await download(url, label);
+-  }
+-  const digest = crypto.createHash('sha256').update(buf).digest('hex');
+-  if (digest !== sha256) {
+-    fail(
+-      `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
+-        'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
+-    );
+-  }
+-  return buf;
 +    const digest = crypto.createHash('sha256').update(buf).digest('hex');
 +    if (digest !== sha256) {
 +      fail(
@@ -6718,20 +6787,19 @@ index 82cab781db..e26d8d3d98 100644
 +      );
 +    }
 +    return buf;
-   }
--  const digest = crypto.createHash('sha256').update(buf).digest('hex');
--  if (digest !== sha256) {
--    fail(
--      `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
--        'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
--    );
++  }
 +
 +  const cacheDir = resolveRatexCacheDir();
 +  const cachedPath = path.join(cacheDir, `${label}-${sha256}.bin`);
 +  const readVerified = () => {
-+    if (!fs.existsSync(cachedPath)) return null;
-+    const bytes = fs.readFileSync(cachedPath);
-+    return crypto.createHash('sha256').update(bytes).digest('hex') === sha256 ? bytes : null;
++    try {
++      if (!fs.existsSync(cachedPath)) return null;
++      const bytes = fs.readFileSync(cachedPath);
++      return crypto.createHash('sha256').update(bytes).digest('hex') === sha256 ? bytes : null;
++    } catch (err) {
++      if (err.code === 'ENOENT') return null;
++      throw err;
++    }
 +  };
 +  const hit = readVerified();
 +  if (hit) {
@@ -6767,8 +6835,7 @@ index 82cab781db..e26d8d3d98 100644
 +    });
 +  } catch (err) {
 +    fail(err.message);
-   }
--  return buf;
++  }
  }
  
  function extractTo(buf, ext, args, tmp) {

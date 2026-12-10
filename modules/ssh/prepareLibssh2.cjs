@@ -1,6 +1,6 @@
 /* global __dirname */
 const { execFileSync } = require('node:child_process');
-const { createHash } = require('node:crypto');
+const { createHash, randomBytes } = require('node:crypto');
 const {
   existsSync,
   mkdirSync,
@@ -29,37 +29,52 @@ function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-function isPidDead(pid) {
+function isPidAlive(pid) {
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);
-    return false;
+    return true;
   } catch (error) {
-    return error.code === 'ESRCH';
+    return error.code !== 'ESRCH';
   }
 }
 
 function isLockStale(lockDir, staleMs) {
-  const pidPath = join(lockDir, 'pid');
-  if (existsSync(pidPath)) {
-    const ownerPid = Number.parseInt(readFileSync(pidPath, 'utf8').trim(), 10);
-    if (isPidDead(ownerPid)) return true;
+  const ownerPath = join(lockDir, 'owner');
+  if (existsSync(ownerPath)) {
+    const ownerToken = readFileSync(ownerPath, 'utf8').trim();
+    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
+    if (Number.isInteger(ownerPid) && ownerPid > 0) {
+      return !isPidAlive(ownerPid);
+    }
   }
   return Date.now() - statSync(lockDir).mtimeMs > staleMs;
 }
 
-function withArchiveLock(lockDir, fn, { timeoutMs = 360_000, staleMs = 300_000 } = {}) {
+function reclaimStaleLock(lockDir) {
+  const trashDir = `${lockDir}.reclaim-${process.pid}-${randomBytes(6).toString('hex')}`;
+  try {
+    renameSync(lockDir, trashDir);
+    rmSync(trashDir, { recursive: true, force: true });
+  } catch {
+    rmSync(trashDir, { recursive: true, force: true });
+  }
+}
+
+function withArchiveLock(lockDir, fn, { timeoutMs = 210_000, staleMs = 180_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
+  const ownerToken = `${process.pid}-${randomBytes(6).toString('hex')}`;
+  const ownerPath = join(lockDir, 'owner');
   for (;;) {
     try {
       mkdirSync(lockDir);
-      writeFileSync(join(lockDir, 'pid'), `${process.pid}\n`);
+      writeFileSync(ownerPath, `${ownerToken}\n`);
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
         if (isLockStale(lockDir, staleMs)) {
-          rmSync(lockDir, { recursive: true, force: true });
+          reclaimStaleLock(lockDir);
           continue;
         }
       } catch {
@@ -75,8 +90,7 @@ function withArchiveLock(lockDir, fn, { timeoutMs = 360_000, staleMs = 300_000 }
     return fn();
   } finally {
     try {
-      const pidPath = join(lockDir, 'pid');
-      if (!existsSync(pidPath) || readFileSync(pidPath, 'utf8').trim() === String(process.pid)) {
+      if (existsSync(ownerPath) && readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
         rmSync(lockDir, { recursive: true, force: true });
       }
     } catch {
@@ -122,8 +136,12 @@ function ensureVerifiedCachedArchive(pin) {
   const cachedArchive = join(cacheDir, `libssh2-${pin.archiveSha256}.tar.gz`);
   const lockDir = `${cachedArchive}.lock`;
 
-  if (existsSync(cachedArchive) && sha256File(cachedArchive) === pin.archiveSha256) {
-    return cachedArchive;
+  try {
+    if (existsSync(cachedArchive) && sha256File(cachedArchive) === pin.archiveSha256) {
+      return cachedArchive;
+    }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
   }
 
   return withArchiveLock(lockDir, () => {
