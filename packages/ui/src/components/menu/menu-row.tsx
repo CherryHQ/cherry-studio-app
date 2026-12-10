@@ -20,7 +20,7 @@ const ROW_CLASS_NAMES = {
 
 export type MenuRowVariant = keyof typeof ROW_CLASS_NAMES;
 
-/** Every action and toggle has one press target, one accessible node, and wrapping text. */
+/** Every action and toggle has one press target and one accessible node; default rows wrap while compact rows stay single-line. */
 export function MenuRow({
   accessibilityRole = 'menuitem',
   accessibilityState,
@@ -86,10 +86,15 @@ export function MenuRow({
           variant === 'compact' ? 'font-medium text-sm' : 'text-base',
           destructive ? 'text-destructive' : 'text-popover-foreground',
         )}
+        numberOfLines={variant === 'compact' ? 1 : undefined}
       >
         {label}
       </Text>
-      {trailing ? <MenuRowDecoration>{trailing}</MenuRowDecoration> : null}
+      {trailing ? (
+        <MenuRowDecoration className={variant === 'compact' ? 'shrink-0' : undefined}>
+          {trailing}
+        </MenuRowDecoration>
+      ) : null}
     </>
   );
 
@@ -119,11 +124,12 @@ export function MenuRow({
   );
 }
 
-function MenuRowDecoration({ children }: { children: ReactNode }) {
+function MenuRowDecoration({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <View
       accessibilityElementsHidden
       accessible={false}
+      className={className}
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
     >

@@ -1,5 +1,4 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
 import LogInIcon from '@cherrystudio/app-icons/icons/log-in';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
@@ -127,11 +126,6 @@ export function AccountAvatarMenu({
 
   const planLabel = summary.activePlan?.display_name?.trim() || t('cloud.subscribed');
   const primaryQuota = summary.primaryQuotaWindow;
-  const subscriptionLabel = primaryQuota
-    ? `${planLabel} · ${t('cloud.remainingPercent', {
-        percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
-      })}`
-    : planLabel;
   const subscriptionA11yLabel = !isSubscribed
     ? t('cloud.upgrade')
     : primaryQuota
@@ -144,10 +138,18 @@ export function AccountAvatarMenu({
       : planLabel;
 
   const subscriptionTrailing = isSubscribed ? (
-    <Text className="text-xs text-muted-foreground tabular-nums">{subscriptionLabel}</Text>
+    primaryQuota ? (
+      <Text className="text-xs text-muted-foreground tabular-nums" numberOfLines={1}>
+        {t('cloud.remainingPercentShort', {
+          percent: formatQuotaPercent(primaryQuota.ratio, i18n.language),
+        })}
+      </Text>
+    ) : undefined
   ) : (
     <View className="rounded-full bg-foreground px-2 py-0.5">
-      <Text className="font-semibold text-xs text-background">{t('cloud.upgrade')}</Text>
+      <Text className="font-semibold text-xs text-background" numberOfLines={1}>
+        {t('cloud.upgrade')}
+      </Text>
     </View>
   );
 
@@ -171,10 +173,9 @@ export function AccountAvatarMenu({
   if (showCloudRow) {
     items.push({
       accessibilityValue: { text: subscriptionA11yLabel },
-      group: 'cloud',
       icon: <SparklesIcon className="size-4 text-popover-foreground" />,
       id: 'subscription',
-      label: t('cloud.subscription'),
+      label: isSubscribed ? planLabel : t('cloud.subscription'),
       onPress: () => {
         if (isSubscribed) {
           navigateToSettingsSubpage('/settings/usage');
@@ -190,7 +191,6 @@ export function AccountAvatarMenu({
   if (!isSignedIn) {
     items.push({
       disabled: account.isBusy,
-      group: 'account',
       icon: <LogInIcon className="size-4 text-popover-foreground" />,
       id: 'sign-in',
       label: t('account.login.signIn'),
@@ -201,7 +201,6 @@ export function AccountAvatarMenu({
     if (canSwitchOrganization) {
       items.push({
         disabled: account.isBusy,
-        group: 'account',
         icon: <Building2Icon className="size-4 text-popover-foreground" />,
         id: 'switch-organization',
         label: t('account.switchOrganization'),
@@ -212,7 +211,6 @@ export function AccountAvatarMenu({
 
     items.push({
       disabled: account.isBusy,
-      group: 'account',
       icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
       id: 'switch-account',
       label: t('account.switch'),
@@ -223,7 +221,6 @@ export function AccountAvatarMenu({
     items.push({
       destructive: true,
       disabled: account.isBusy,
-      group: 'account',
       icon: <LogOutIcon className="size-4 text-destructive" />,
       id: 'sign-out',
       label: t('account.signOut'),
@@ -252,7 +249,6 @@ export function AccountAvatarMenu({
           </Text>
         </View>
       </View>
-      <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
     </View>
   );
 
@@ -282,7 +278,7 @@ export function AccountAvatarMenu({
       onHeaderPress={() => navigateToSettingsSubpage('/settings/profile')}
       preferredAlign={preferredAlign}
       preferredPlacement="above"
-      preferredWidth={244}
+      preferredWidth={256}
       testID={testID}
     >
       <AccountTriggerAvatar
