@@ -6,6 +6,7 @@ import {
   type RegionEndpoints,
   type RegionRegistration,
 } from '@cherryinternal/accounts-portal/client';
+import { loggerService } from '@logger';
 import { reloadAppAsync } from 'expo';
 import Constants from 'expo-constants';
 import * as Crypto from 'expo-crypto';
@@ -337,10 +338,13 @@ function sdkUrls(registration: RegionRegistration | undefined): string[] {
 
 /**
  * Registration that single-region builds saved in SecureStore, with an MMKV copy. Their SDK keys
- * are prefixed with `legacyPrefix` of it.
+ * are prefixed with `legacyPrefix` of it. MMKV also records when SecureStore has none, so later
+ * starts skip the SecureStore read.
  */
 function legacyRegistration(store: MMKVStore, origin: string, redirectUri: string) {
   const bindingKey = `accounts-portal.registration.${sha256HexOfText(JSON.stringify([origin, redirectUri]))}`;
+  const configKey = `registration-config:${bindingKey}`;
+  const stateKey = `registration-state:${bindingKey}`;
   const parse = (value: string | null | undefined): RegionRegistration | undefined => {
     if (!value) return undefined;
     try {
@@ -352,15 +356,37 @@ function legacyRegistration(store: MMKVStore, origin: string, redirectUri: strin
       return undefined;
     }
   };
-  const cached = parse(store.getString(`registration-config:${bindingKey}`));
+  const readSecureStore = async () => {
+    try {
+      const value = await SecureStore.getItemAsync(bindingKey, STORAGE_OPTIONS);
+      if (!value) {
+        store.remove(configKey);
+        store.set(stateKey, 'absent');
+        return undefined;
+      }
+      const registration = parse(value);
+      if (registration) {
+        store.set(configKey, value);
+        store.set(stateKey, 'present');
+        return registration;
+      }
+    } catch {
+      // A failed read is logged below, like an unusable registration.
+    }
+    loggerService
+      .withContext('AccountRuntime')
+      .error('Could not read the cloud login registration');
+    return undefined;
+  };
+  const cached = parse(store.getString(configKey));
   let saved: Promise<RegionRegistration | undefined> | undefined;
   return {
     cached,
     read: () =>
       (saved ??=
-        cached || store.getString(`registration-state:${bindingKey}`) === 'absent'
+        cached || store.getString(stateKey) === 'absent'
           ? Promise.resolve(cached)
-          : SecureStore.getItemAsync(bindingKey, STORAGE_OPTIONS).then(parse, () => undefined)),
+          : readSecureStore()),
   };
 }
 
