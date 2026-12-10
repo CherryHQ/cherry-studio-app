@@ -6,16 +6,14 @@ export const WIDE_RAIL_WIDTH = 60;
 export const VERTICAL_RAIL_WIDTH = 64;
 export const FILES_MASTER_WIDTH = 288;
 export const DEFAULT_FLOATING_DOCK_ROW_HEIGHT = 46;
-export const DEFAULT_IOS_NATIVE_TAB_BAR_HEIGHT = 56;
-export const FLOATING_DOCK_CLEARANCE_GAP = 12;
-export const IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP = 2;
+export const DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT = 48;
+export const FLOATING_DOCK_CLEARANCE_GAP = 16;
+export const IOS_FLOATING_DOCK_CLEARANCE_GAP = 10;
 const FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
+const IOS_FLOATING_DOCK_SAFE_AREA_OFFSET = 16;
 export const FLOATING_DOCK_ANDROID_BOTTOM_GAP = 8;
 export const FLOATING_DOCK_MIN_BOTTOM_PADDING = 12;
-
-export function usesNativeCompactTabBar(platform: string = 'ios'): boolean {
-  return platform === 'ios';
-}
+const IOS_FLOATING_DOCK_MIN_BOTTOM_PADDING = 10;
 
 export function resolveFloatingDockBottomPadding(
   bottomInset: number,
@@ -27,6 +25,12 @@ export function resolveFloatingDockBottomPadding(
       FLOATING_DOCK_MIN_BOTTOM_PADDING,
     );
   }
+  if (platform === 'ios') {
+    return Math.max(
+      bottomInset - IOS_FLOATING_DOCK_SAFE_AREA_OFFSET,
+      IOS_FLOATING_DOCK_MIN_BOTTOM_PADDING,
+    );
+  }
   return Math.max(bottomInset - FLOATING_DOCK_SAFE_AREA_OFFSET, FLOATING_DOCK_MIN_BOTTOM_PADDING);
 }
 
@@ -35,15 +39,11 @@ export function resolveFloatingDockClearance(
   rowHeight: number,
   bottomInset: number,
   platform: string = 'ios',
-  liquidGlass: boolean = false,
 ): number {
-  if (usesNativeCompactTabBar(platform)) {
-    const gap = liquidGlass ? IOS_LIQUID_GLASS_DOCK_CLEARANCE_GAP : FLOATING_DOCK_CLEARANCE_GAP;
-    return Math.max(0, rowHeight) + gap;
-  }
+  const gap = platform === 'ios' ? IOS_FLOATING_DOCK_CLEARANCE_GAP : FLOATING_DOCK_CLEARANCE_GAP;
   return (
     Math.max(0, resolveFloatingDockBottomPadding(bottomInset, platform) + rowHeight - bottomInset) +
-    FLOATING_DOCK_CLEARANCE_GAP
+    gap
   );
 }
 

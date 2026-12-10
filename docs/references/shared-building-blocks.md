@@ -13,6 +13,7 @@ it already exists.
 | Need | Owner |
 | --- | --- |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
+| Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
 | Egress region for provider discovery, recommendations and distribution | `RegionService` in `src/backend/services/region`; Config Service `POST /v1/resolve` lookup independent of data-collection consent, ten-minute success cache and explicit unknown-region result |
 | Provider discovery and first-install recommendation edition | `getProviderCatalogEdition` in `src/backend/services/providers/providerCatalogEdition.ts`; all distributions prefer detected egress region, then device region, retaining the domestic default only when both are unavailable |
@@ -29,7 +30,7 @@ it already exists.
 | OAuth `state`, PKCE S256, native callback URL | `randomOauthValue`, `createPkceChallenge`, `nativeCallbackUrl` in `src/backend/utils/oauth.ts` |
 | Built-in browser plugin authorization and grant renewal | `BrowserPluginAuthorizationRuntime` in `src/backend/services/builtInMcp/authorization` |
 | Built-in authorization attempt and renewal cancellation | `createPluginAuthorizationLifetime` in `src/backend/services/builtInMcp/authorization/pluginAuthorization.ts`; each provider owns its pending state and grant cleanup |
-| Community service metadata for the current login | Backend-only `AccountRuntime.refreshCommunityServices`, backed by `bootstrap/profile/installationAccount`; refreshes only the saved region's product routing without replacing authentication |
+| Official cloud sign-in, its region and the region's product addresses | Accounts Portal SDK `createCherryAccount`, composed in `bootstrap/profile/installationAccount` and exposed through `AccountRuntime` |
 | OAuth discovery, registration, code exchange, refresh | MCP SDK functions over `createFetchBridge`, as in `src/backend/services/mcp/McpOAuthRuntime.ts` |
 | Google Cloud service-account signing and token exchange | `VertexAuthClient` in `src/backend/services/providers/vertex`, shared by model discovery and the pi-durable model resolver |
 | Vertex service-account field validation | `VertexAuthFieldsSchema` in `src/shared/utils/vertexAuth.ts`, shared by provider settings and backend configuration checks |
@@ -143,8 +144,9 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | List selection state and controls | `src/frontend/components/Selection`, with `SelectionIndicator` from CherryUI and `common.selection.*` copy; management pages use `RouteHeader.selection` for the count and single exit |
 | Opening external links and in-app browsers | `openExternalUrl`, `openInAppBrowser` (with `AbortSignal`-scoped dismissal), and `openAuthBrowserSession` in `src/frontend/utils/openExternalUrl.ts` |
 | Compact counts | `formatCompactNumber` in `src/frontend/utils/compactNumber.ts` |
-| Library folder browsing, creation, and selection for moves and Session workspaces | `FileFolderPicker` and `useCreateFileFolder` in `src/frontend/components/FileFolderPicker`; `FileFolderBreadcrumbs` owns the shared path navigation |
-| Optional conversation workspace association, including unsent drafts | `useFileWorkspace` in `src/frontend/hooks/file`; chat owns `FileWorkspaceSheet`, reusing the shared file pages and `FileEntryPreview` viewer |
+| Library folder browsing, creation, and selection for moves | `FileFolderPicker` and `useCreateFileFolder` in `src/frontend/components/FileFolderPicker`; `FileFolderBreadcrumbs` owns the shared path navigation |
+| Workspace folder tree sheet for selecting/unlinking a workspace folder with inline file previews | `FileWorkspaceFolderSheet` in `src/frontend/components/FileFolderPicker` (shared by chat's `FileWorkspaceSheet` and `AgentEditor`) |
+| Optional conversation workspace association, including unsent drafts | `useFileWorkspace` in `src/frontend/hooks/file`; chat owns `FileWorkspaceSheet`, reusing `FileWorkspaceFolderSheet` and `FileEntryPreview` |
 | Logical folder, file lineage, and workspace metadata | `FileLibraryService` and `fileLibraryRows` in `src/backend/data/services` |
 | Editing an Agent from management or the chat header | `AgentEditor` in `src/frontend/components/AgentEditor`; one auto-saving form with page and sheet presentations |
 | Choosing a new or existing conversation for an incoming share | `ConversationDestinationList` from `src/frontend/appShell/sidebar`, reusing the sidebar Agent groups; `systemEntry` owns the share handoff |

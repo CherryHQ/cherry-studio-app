@@ -11,6 +11,7 @@ import { useTranslation } from 'react-i18next';
 import { Text, View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
+import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
 
@@ -18,6 +19,17 @@ import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUs
 import { ContextUsageProgress } from './ContextUsageProgress';
 
 type CompactContext = () => Promise<'compacted' | 'unchanged' | 'unavailable'>;
+
+const capacityFormatters = new Map<string, Intl.NumberFormat>();
+
+function getCapacityFormatter(language: string): Intl.NumberFormat {
+  let formatter = capacityFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.NumberFormat(language);
+    capacityFormatters.set(language, formatter);
+  }
+  return formatter;
+}
 
 export function ContextUsageRing({
   usage,
@@ -83,7 +95,7 @@ export function ContextUsageRing({
         placement="above"
         text={t('chat.contextUsage.summary', {
           percent,
-          capacity: new Intl.NumberFormat(language).format(usage.capacity),
+          capacity: getCapacityFormatter(language).format(usage.capacity),
         })}
         testID="chat-context-usage-popover"
         width={272}
@@ -155,12 +167,17 @@ function ContextCompactionButton({
         toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
       }
     } catch (error) {
-      if (error instanceof AgentProtocolError && error.view.code === 'CANCELLED') return;
-      if (error instanceof AgentProtocolError && error.view.code === 'SESSION_BUSY') {
-        toast.show({ label: t('chat.compaction.unavailable') });
-        return;
+      let messageKey = 'chat.compaction.failed';
+      if (error instanceof AgentProtocolError) {
+        if (error.view.code === 'CANCELLED') return;
+        if (error.view.code === 'SESSION_BUSY') {
+          toast.show({ label: t('chat.compaction.unavailable') });
+          return;
+        }
+        const reason = error.view.failure?.reasonCode;
+        if (reason !== 'unknown') messageKey = aiFailureReasonTitleKey(reason) ?? messageKey;
       }
-      toast.show({ label: t('chat.compaction.failed'), variant: 'danger' });
+      toast.show({ label: t(messageKey), variant: 'danger' });
     } finally {
       setCompacting(false);
     }

@@ -8,11 +8,13 @@ import { ZoomableImage } from './ZoomableImage';
 
 export function ArtifactImageViewer({
   accessibilityLabel,
+  bottomBalanceInset,
   onLoad,
   onZoomChange,
   uri,
 }: {
   accessibilityLabel: string;
+  bottomBalanceInset?: number;
   onLoad?: ComponentProps<typeof ZoomableImage>['onLoad'];
   onZoomChange?: (isZoomed: boolean) => void;
   uri: string;
@@ -47,6 +49,7 @@ export function ArtifactImageViewer({
           <ZoomableImage
             key={uri}
             accessibilityLabel={accessibilityLabel}
+            bottomBalanceInset={bottomBalanceInset}
             height={height}
             onError={() => {
               setFailedUri(uri);

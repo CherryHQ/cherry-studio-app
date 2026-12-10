@@ -3,13 +3,17 @@ import { useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { queryKeys } from '@/frontend/data';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import type { AgentMessageView, AgentProtocol } from '@/shared/contracts/agent';
 import type {
   AgentSessionMessagePage,
   ListAgentSessionMessagesQuery,
 } from '@/shared/data/api/schemas/agentSessionMessages';
 
-import { useAgentMessageHistoryWindow } from '../useAgentMessageHistoryWindow';
+import { AgentSessionChatClient } from '../AgentSessionChatClient';
+import {
+  resetAgentMessageHistoryHead,
+  useAgentMessageHistoryWindow,
+} from '../useAgentMessageHistoryWindow';
 
 const mockGet = jest.fn(
   async (
@@ -227,7 +231,10 @@ describe('useAgentMessageHistoryWindow', () => {
 
     mockGet.mockImplementation(async (_url, options) => {
       const limit = options?.query?.limit ?? 12;
-      const newestFirst = history.slice(0, settledCount).toReversed();
+      const newestFirst = history
+        .slice(0, settledCount)
+        .toReversed()
+        .map((row) => ({ ...row, parts: [...row.parts] }));
       const pageItems = newestFirst.slice(0, limit);
       const hasMore = newestFirst.length > limit;
       return hasMore
@@ -266,6 +273,7 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.hasUnfetchedOlderMessages).toBe(true);
 
+    const previousMessages = window.messages;
     // New turn (indices 28..29) settles on live edge; all 12 loaded head items (16..27) must remain.
     settledCount = 30;
     await act(async () => {
@@ -284,6 +292,9 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.messages).toHaveLength(14);
     expect(window.messages[0]?.id).toBe('m-16');
+    for (const [index, row] of previousMessages.entries()) {
+      expect(window.messages[index]).toBe(row);
+    }
     expect(window.messages.at(-1)?.id).toBe('m-29');
     expect(window.hasUnfetchedOlderMessages).toBe(true);
   });
@@ -417,6 +428,93 @@ describe('useAgentMessageHistoryWindow', () => {
     );
     expect(window.messages.map((message) => message.id)).toEqual(['b-46', 'b-47', 'b-48', 'b-49']);
     expect(window.hasUnfetchedOlderMessages).toBe(true);
+  });
+
+  test('resets a paginated live-edge window in one head request after explicit branch selection', async () => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sessionId = 'explicit-branch';
+    let history = makeTestMessages(sessionId, 24, 'a');
+    const branch = makeTestMessages(sessionId, 24, 'b');
+    const prefix = queryKeys.agentSessions.messages(sessionId);
+    let refresh: Promise<void> | undefined;
+    const protocol: Partial<AgentProtocol> = {
+      selectMessage: async ({ messageId }) => {
+        history = branch;
+        return {
+          agentId: 'agent',
+          id: sessionId,
+          name: '',
+          isNameManuallyEdited: false,
+          forkBoundaryMessageId: null,
+          forkedFromSessionId: null,
+          createdAt: '2026-01-01T00:00:00.000Z',
+          updatedAt: '2026-01-01T00:00:00.000Z',
+          activeNodeId: messageId,
+        };
+      },
+    };
+    const chatClient = new AgentSessionChatClient(protocol as AgentProtocol, {
+      onBranchSelected: (id) => resetAgentMessageHistoryHead(queryClient, id),
+      onTranscriptChanged: () => {
+        refresh = queryClient.invalidateQueries({ queryKey: prefix });
+      },
+    });
+    mockGet.mockImplementation(async (_url, options) => {
+      const query = options?.query;
+      const end = query?.cursor ? Number(query.cursor) : history.length;
+      const start = Math.max(0, end - (query?.limit ?? 12));
+      return {
+        items: history.slice(start, end).toReversed(),
+        ...(start ? { nextCursor: String(start) } : {}),
+      };
+    });
+
+    let window!: ReturnType<typeof useAgentMessageHistoryWindow>;
+    function Probe() {
+      const current = useAgentMessageHistoryWindow(sessionId);
+      useLayoutEffect(() => {
+        window = current;
+      });
+      return null;
+    }
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      );
+    });
+    await act(settle);
+    const loadOlderPage = async () => {
+      // Reveal the 12 loaded rows before asking for the next server page.
+      for (let step = 0; step < 3; step++) {
+        await act(async () => {
+          await window.loadOlder();
+          await settle();
+        });
+      }
+    };
+    await loadOlderPage();
+    expect(mockGet.mock.calls.some(([, options]) => options?.query?.cursor === '12')).toBe(true);
+
+    mockGet.mockClear();
+    await act(async () => {
+      await chatClient.selectMessage(sessionId, 'b-23');
+      await refresh;
+      await settle();
+    });
+    expect(mockGet).toHaveBeenCalledTimes(1);
+    expect(mockGet).toHaveBeenCalledWith(
+      `/agent-sessions/${sessionId}/messages`,
+      expect.objectContaining({ query: expect.objectContaining({ limit: 12 }) }),
+    );
+    expect(window.messages.at(-1)?.id).toBe('b-23');
+    expect(window.hasUnfetchedOlderMessages).toBe(true);
+
+    mockGet.mockClear();
+    await loadOlderPage();
+    expect(mockGet.mock.calls.some(([, options]) => options?.query?.cursor === '12')).toBe(true);
+    chatClient.dispose();
   });
 
   test('grows past 12 messages on live-edge invalidation without inventing an older cursor when all history was loaded', async () => {

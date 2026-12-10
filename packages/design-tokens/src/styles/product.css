@@ -32,6 +32,7 @@
   /* Pressed state for `--secondary` fills. Not a Shadcn name — upstream models
    * interaction states as hover, which a touch surface does not have. */
   --secondary-active: var(--gray-alpha-300);
+  --selection-highlight: var(--gray-alpha-500);
   /* Fixed control fill from desktop's switch brand-600; not a text color. */
   --control-active: oklch(0.67 0.192 146);
 

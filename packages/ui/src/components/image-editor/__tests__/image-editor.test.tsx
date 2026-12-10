@@ -1,0 +1,358 @@
+import type { ReactNode } from 'react';
+import { View } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
+import { scheduleOnRN } from 'react-native-worklets';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { FULL_IMAGE_CROP } from '../crop-geometry';
+import { ImageEditor } from '../image-editor';
+import type { ImageEditorLabels } from '../image-editor.types';
+
+type PanEvent = {
+  translationX: number;
+  translationY: number;
+  numberOfPointers: number;
+  absoluteX?: number;
+  absoluteY?: number;
+};
+type PanHandlers = {
+  onBegin: (event: { absoluteX?: number; absoluteY?: number }) => void;
+  onStart: () => void;
+  onTouchesDown: (event: {
+    numberOfTouches: number;
+    changedTouches?: { absoluteX?: number; absoluteY?: number }[];
+  }) => void;
+  onUpdate: (event: PanEvent) => void;
+  onEnd: (event: PanEvent, success: boolean) => void;
+  onFinalize: (event: PanEvent, success: boolean) => void;
+};
+const mockCreateSharedValue = jest.fn((value: unknown) => ({ value }));
+const mockPanMinDistance = jest.fn();
+
+jest.mock('react-native-gesture-handler', () => ({
+  Gesture: {
+    Pan: () => {
+      const builder = new Proxy(
+        { handlers: {} },
+        {
+          get: (target, prop: string) => {
+            if (prop === 'handlers') return target.handlers;
+            return (argument: unknown) => {
+              if (prop === 'minDistance') mockPanMinDistance(argument);
+              if (prop.startsWith('on')) Object.assign(target.handlers, { [prop]: argument });
+              return builder;
+            };
+          },
+        },
+      );
+      return builder;
+    },
+  },
+  GestureDetector: ({ children }: { children: ReactNode }) => children,
+}));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: jest.fn((callback: (...args: unknown[]) => void, ...args: unknown[]) =>
+    callback(...args),
+  ),
+}));
+jest.mock('react-native-reanimated', () => {
+  const { useState } = jest.requireActual('react');
+  const { View: AnimatedView } = jest.requireActual('react-native');
+  return {
+    __esModule: true,
+    default: { View: AnimatedView },
+    useAnimatedStyle: (read: () => object) => read(),
+    useSharedValue: (initial: unknown) => useState(() => mockCreateSharedValue(initial))[0],
+  };
+});
+jest.mock('../../image', () => ({
+  Image: (props: object) => jest.requireActual('react').createElement('SourceImage', props),
+}));
+jest.mock('../../menu', () => ({
+  ActionMenu: ({ children }: { children: ReactNode }) => children,
+}));
+let mockPreviewReady = true;
+jest.mock('../image-crop-preview/image-crop-preview', () => {
+  const React = jest.requireActual('react');
+  return {
+    ImageCropPreview: ({ onReadyChange }: { onReadyChange?: (ready: boolean) => void }) => {
+      React.useEffect(() => {
+        onReadyChange?.(mockPreviewReady);
+      }, [onReadyChange]);
+      return null;
+    },
+  };
+});
+
+const labels: ImageEditorLabels = {
+  cancel: 'Cancel',
+  done: 'Done',
+  loading: 'Loading',
+  saving: 'Saving',
+  title: 'Crop',
+  reset: 'Reset',
+  rotate: 'Rotate',
+  undo: 'Undo',
+  redo: 'Redo',
+  aspect: 'Crop',
+  aspectRatio: 'Aspect ratio',
+  direction: 'Direction',
+  perspective: 'Perspective',
+  compare: 'Compare',
+  zero: 'Zero',
+  increase: (label) => `Increase ${label}`,
+  decrease: (label) => `Decrease ${label}`,
+  free: 'Free',
+  original: 'Original',
+  screen: 'Screen',
+  screenLandscape: 'Landscape',
+  straighten: 'Straighten',
+  horizontal: 'Horizontal',
+  vertical: 'Vertical',
+  flipHorizontal: 'Flip horizontal',
+  flipVertical: 'Flip vertical',
+  cropLeft: 'Left edge',
+  cropRight: 'Right edge',
+  cropTop: 'Top edge',
+  cropBottom: 'Bottom edge',
+};
+
+let renderer: ReactTestRenderer;
+const onSubmit = jest.fn();
+const onCancel = jest.fn();
+
+function loadEditor(mode?: 'crop') {
+  act(() => {
+    renderer = create(
+      <ImageEditor
+        uri="file:///camera.jpg"
+        labels={labels}
+        mode={mode}
+        getGeometry={(_edit, source) => ({
+          ...source,
+          bounds: FULL_IMAGE_CROP,
+          matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1],
+        })}
+        onCancel={onCancel}
+        onSubmit={onSubmit}
+        onError={jest.fn()}
+      />,
+    );
+  });
+
+  const viewport = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
+  const image = renderer.root.findByType('SourceImage' as never);
+  act(() => {
+    viewport!.props.onLayout({ nativeEvent: { layout: { width: 200, height: 200 } } });
+    image.props.onLoad({ source: { width: 400, height: 400 } });
+  });
+}
+
+function findAction(label: string) {
+  return renderer.root
+    .findAllByProps({ accessibilityLabel: label })
+    .find((button) => typeof button.props.onPress === 'function')!;
+}
+
+function pressDone() {
+  const done = findAction(labels.done);
+  expect(done.props.accessibilityState.disabled).toBe(false);
+  act(() => done.props.onPress());
+}
+
+function cropEdge() {
+  return renderer.root.findAllByProps({ accessibilityLabel: labels.cropLeft }).at(-1)!;
+}
+
+function cropPan(): PanHandlers {
+  return renderer.root
+    .findAllByType(GestureDetector)
+    .find(({ props }) => props.children.props.accessibilityLabel === labels.cropLeft)!.props.gesture
+    .handlers;
+}
+
+function displayedCrop() {
+  const index = mockCreateSharedValue.mock.calls.findIndex(
+    ([initial]) => initial === FULL_IMAGE_CROP,
+  );
+  return mockCreateSharedValue.mock.results[index].value.value;
+}
+
+const leftDrag = { translationX: 50, translationY: 0, numberOfPointers: 1 };
+const leftCrop = { x: 0.25, y: 0, width: 0.75, height: 1 };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockPreviewReady = true;
+});
+afterEach(() => {
+  act(() => renderer.unmount());
+  jest.restoreAllMocks();
+});
+
+test('crop mode submits the initial full frame and omits direction and perspective', () => {
+  loadEditor('crop');
+  for (const label of [labels.direction, labels.perspective]) {
+    expect(renderer.root.findAllByProps({ accessibilityLabel: label })).toHaveLength(0);
+  }
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: FULL_IMAGE_CROP }));
+  expect(onCancel).not.toHaveBeenCalled();
+});
+
+test('dragging updates only the displayed crop until release commits one history entry', () => {
+  loadEditor('crop');
+  const compare = renderer.root.findAllByProps({ accessibilityLabel: labels.compare })[0];
+  act(() => cropPan().onStart());
+  expect(scheduleOnRN).toHaveBeenCalledTimes(1);
+  expect(scheduleOnRN).toHaveBeenLastCalledWith(expect.any(Function), true);
+  expect(findAction(labels.done).props.disabled).toBe(true);
+  expect(compare.props.disabled).toBe(true);
+
+  act(() => cropPan().onUpdate({ ...leftDrag, translationX: 20 }));
+  const viewport = renderer.root.findAllByType(View).find((view) => view.props.onLayout);
+  act(() => viewport!.props.onLayout({ nativeEvent: { layout: { width: 400, height: 400 } } }));
+  act(() => cropPan().onUpdate(leftDrag));
+  expect(displayedCrop()).toEqual(leftCrop);
+  expect(cropEdge().props.accessibilityValue.now).toBe(0);
+  expect(scheduleOnRN).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+
+  act(() => {
+    cropPan().onEnd(leftDrag, true);
+    cropPan().onFinalize(leftDrag, true);
+  });
+  expect(scheduleOnRN).toHaveBeenCalledTimes(3);
+  expect(scheduleOnRN).toHaveBeenNthCalledWith(2, expect.any(Function), leftCrop);
+  expect(scheduleOnRN).toHaveBeenNthCalledWith(3, expect.any(Function), false);
+  expect(compare.props.disabled).toBe(false);
+  act(() => findAction(labels.undo).props.onPress());
+  expect(displayedCrop()).toEqual(FULL_IMAGE_CROP);
+  expect(findAction(labels.undo).props.disabled).toBe(true);
+  act(() => findAction(labels.redo).props.onPress());
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: leftCrop }));
+});
+
+test.each(['multi-touch update', 'second finger down', 'system cancellation'])(
+  '%s restores the starting crop and leaves history untouched',
+  (cancellation) => {
+    loadEditor('crop');
+    act(() => cropPan().onStart());
+    act(() => cropPan().onUpdate(leftDrag));
+    expect(displayedCrop()).toEqual(leftCrop);
+
+    act(() => {
+      const pan = cropPan();
+      if (cancellation === 'system cancellation') {
+        pan.onEnd(leftDrag, false);
+        pan.onFinalize(leftDrag, false);
+      } else {
+        if (cancellation === 'multi-touch update') {
+          pan.onUpdate({ ...leftDrag, numberOfPointers: 2 });
+        } else {
+          pan.onTouchesDown({ numberOfTouches: 2 });
+        }
+        expect(displayedCrop()).toEqual(FULL_IMAGE_CROP);
+        pan.onUpdate(leftDrag);
+        pan.onEnd(leftDrag, true);
+        pan.onFinalize(leftDrag, true);
+      }
+      expect(displayedCrop()).toEqual(FULL_IMAGE_CROP);
+    });
+
+    expect(scheduleOnRN).toHaveBeenCalledTimes(2);
+    expect(scheduleOnRN).toHaveBeenLastCalledWith(expect.any(Function), false);
+    expect(findAction(labels.undo).props.disabled).toBe(true);
+    pressDone();
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: FULL_IMAGE_CROP }));
+  },
+);
+
+test('submits a sub-slop single-finger nudge using full touch-down displacement and configures minDistance(0)', () => {
+  loadEditor('crop');
+  expect(mockPanMinDistance).toHaveBeenCalledWith(0);
+
+  act(() => {
+    const pan = cropPan();
+    pan.onTouchesDown({
+      numberOfTouches: 1,
+      changedTouches: [{ absoluteX: 100, absoluteY: 50 }],
+    });
+    pan.onStart();
+    // Simulate a 4px displacement with translationX lagging behind touch slop.
+    pan.onUpdate({
+      translationX: 1,
+      translationY: 0,
+      absoluteX: 104,
+      absoluteY: 50,
+      numberOfPointers: 1,
+    });
+    pan.onEnd(
+      {
+        translationX: 1,
+        translationY: 0,
+        absoluteX: 104,
+        absoluteY: 50,
+        numberOfPointers: 1,
+      },
+      true,
+    );
+    pan.onFinalize(
+      {
+        translationX: 1,
+        translationY: 0,
+        absoluteX: 104,
+        absoluteY: 50,
+        numberOfPointers: 1,
+      },
+      true,
+    );
+  });
+
+  // 4px on 200px wide frame = 0.02 normalized x shift.
+  expect(displayedCrop()).toEqual({ x: 0.02, y: 0, width: 0.98, height: 1 });
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledWith(
+    expect.objectContaining({ crop: { x: 0.02, y: 0, width: 0.98, height: 1 } }),
+  );
+});
+
+test('disables done and compare until transformed preview reports ready', () => {
+  mockPreviewReady = false;
+  loadEditor('crop');
+  expect(findAction(labels.done).props.disabled).toBe(true);
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.compare })[0].props.disabled,
+  ).toBe(true);
+});
+
+test('accessibility actions increment and decrement the crop edge', () => {
+  loadEditor('crop');
+  expect(cropEdge().props.accessibilityRole).toBe('adjustable');
+  expect(cropEdge().props.accessibilityActions).toEqual([
+    { name: 'increment' },
+    { name: 'decrement' },
+  ]);
+  act(() => cropEdge().props.onAccessibilityAction({ nativeEvent: { actionName: 'increment' } }));
+  expect(cropEdge().props.accessibilityValue.now).toBe(2);
+  expect(displayedCrop()).toEqual({ ...FULL_IMAGE_CROP, x: 0.02, width: 0.98 });
+  act(() => cropEdge().props.onAccessibilityAction({ nativeEvent: { actionName: 'decrement' } }));
+  expect(cropEdge().props.accessibilityValue.now).toBe(0);
+  pressDone();
+  expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ crop: FULL_IMAGE_CROP }));
+});
+
+test('default edit mode cancels on Done when the image is untouched', () => {
+  loadEditor();
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.direction }).length,
+  ).toBeGreaterThan(0);
+  expect(
+    renderer.root.findAllByProps({ accessibilityLabel: labels.perspective }).length,
+  ).toBeGreaterThan(0);
+  pressDone();
+  expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+});

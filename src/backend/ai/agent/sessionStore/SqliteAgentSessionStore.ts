@@ -1,4 +1,14 @@
-import { and, asc, eq, inArray, isNotNull, isNull, notInArray, sql } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  eq,
+  getTableColumns,
+  inArray,
+  isNotNull,
+  isNull,
+  notInArray,
+  sql,
+} from 'drizzle-orm';
 import type { SQLiteDatabase } from 'expo-sqlite';
 import { ZodError } from 'zod';
 
@@ -12,7 +22,11 @@ import {
 } from '@/backend/core/lifecycle';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database, DbService } from '@/backend/data/db/DbService';
-import { readSqliteRows } from '@/backend/data/db/readSqliteRows';
+import {
+  createSqliteRowDecoder,
+  readSqliteRows,
+  sqliteSelection,
+} from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionMessageTable,
   agentSessionTable,
@@ -92,6 +106,8 @@ import type {
 import { finalizeMessageStats } from './messageSettlement';
 
 const UNSETTLED_MESSAGE_STATUSES = ['pending', 'streaming'] as const;
+const agentSessionSelection = sqliteSelection(getTableColumns(agentSessionTable));
+const decodeAgentSessionRow = createSqliteRowDecoder(agentSessionTable);
 const settledAssistantStatusSql = sql`message.status NOT IN (${sql.join(
   UNSETTLED_MESSAGE_STATUSES.map((status) => sql`${status}`),
   sql`, `,
@@ -147,23 +163,25 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
     });
   }
 
+  /** Uses `DbService.withRead()`. Call only outside `DbService.withWriteTx()` and `DbService.withRead()` callbacks. */
   async getSession(sessionId: string): Promise<AgentSessionView | null> {
-    const [row] = await this.dbService
-      .getDb()
-      .select()
-      .from(agentSessionTable)
-      .where(eq(agentSessionTable.id, sessionId))
-      .limit(1);
-    return row ? toAgentSessionView(row) : null;
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${agentSessionSelection} FROM ${agentSessionTable} WHERE ${eq(agentSessionTable.id, sessionId)} LIMIT 1`,
+      ),
+    );
+    return row ? toAgentSessionView(decodeAgentSessionRow(row)) : null;
   }
 
+  /** Uses `DbService.withRead()`. Call only outside `DbService.withWriteTx()` and `DbService.withRead()` callbacks. */
   async getRuntimeRevision(sessionId: string): Promise<number | null> {
-    const [row] = await this.dbService
-      .getDb()
-      .select({ revision: agentSessionTable.runtimeRevision })
-      .from(agentSessionTable)
-      .where(eq(agentSessionTable.id, sessionId))
-      .limit(1);
+    const [row] = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<{ revision: number }>(
+        sqlite,
+        sql`SELECT ${agentSessionTable.runtimeRevision} AS "revision" FROM ${agentSessionTable} WHERE ${eq(agentSessionTable.id, sessionId)} LIMIT 1`,
+      ),
+    );
     return row?.revision ?? null;
   }
 
@@ -765,7 +783,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         .orderBy(agentSessionMessageTable.createdAt, agentSessionMessageTable.id)
         .limit(1);
       // Later checkpoints may retain the old answer verbatim. Rebuilding falls back to an earlier
-      // one and replays the edited transcript, unless a copy refreshes its newest answer below.
+      // one and replays the edited transcript unless a copy provides a refreshed checkpoint.
       await clearCheckpointsFrom(tx, input.sessionId, firstRow!);
       const data = { ...source.data };
       delete data.translations;
@@ -792,7 +810,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
               eq(agentSessionMessageTable.sessionId, input.sessionId),
               eq(agentSessionMessageTable.id, assistantMessageId),
               eq(agentSessionMessageTable.turnId, checkpoint.anchorTurnId),
-              eq(agentSessionMessageTable.status, 'success'),
+              eq(agentSessionMessageTable.role, 'assistant'),
+              notInArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
             ),
           );
 
@@ -1464,7 +1483,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         JOIN agent_session_message AS message ON message.id = path.id
         WHERE message.session_id = ${sessionId}
           AND message.role = 'assistant'
-          AND message.status = 'success'
+          AND ${settledAssistantStatusSql}
           AND message.context_checkpoint IS NOT NULL
           ${excludeAssistantMessageId ? sql`AND message.id != ${excludeAssistantMessageId}` : sql``}
         ORDER BY path.distance ASC, message.id DESC
@@ -1500,7 +1519,8 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
           and(
             eq(agentSessionMessageTable.id, assistantMessageId),
             eq(agentSessionMessageTable.turnId, turnId),
-            eq(agentSessionMessageTable.status, 'success'),
+            eq(agentSessionMessageTable.role, 'assistant'),
+            notInArray(agentSessionMessageTable.status, [...UNSETTLED_MESSAGE_STATUSES]),
           ),
         ),
     );

@@ -129,6 +129,7 @@ export function ChatWorkspace({
     dataKey || `${executionSource}:${sessionId ?? 'draft'}`,
     messageWindow.readCitations,
     messageWindow.revision,
+    messageWindow.citationRetryRevision,
   );
   useConversationFeedbackHint(
     messageWindow.dataKey || sessionId || 'draft',

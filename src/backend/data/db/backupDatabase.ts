@@ -192,12 +192,20 @@ async function validateDatabaseContents(db: SQLiteDatabase): Promise<void> {
     'PRAGMA foreign_key_list(agent_session)',
   );
   const workspaceKey = sessionKeys.find((key) => key.from === 'workspace_folder_id')?.id;
+  const agentKeys = await db.getAllAsync<{ id: number; from: string }>(
+    'PRAGMA foreign_key_list(agent)',
+  );
+  const defaultWorkspaceKey = agentKeys.find(
+    (key) => key.from === 'default_workspace_folder_id',
+  )?.id;
   const violations = await db.getAllAsync<{ table: string; fkid: number }>(
     'PRAGMA foreign_key_check',
   );
   if (
     violations.some(
-      (violation) => violation.table !== 'agent_session' || violation.fkid !== workspaceKey,
+      ({ table, fkid }) =>
+        !(table === 'agent_session' && fkid === workspaceKey) &&
+        !(table === 'agent' && fkid === defaultWorkspaceKey),
     )
   )
     throw new BackupError('invalid');
@@ -371,6 +379,9 @@ export async function restoreDeviceState(
     const now = Date.now();
     await db.runAsync(
       'UPDATE agent_session SET workspace_folder_id = NULL WHERE workspace_folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_folder WHERE id = agent_session.workspace_folder_id)',
+    );
+    await db.runAsync(
+      'UPDATE agent SET default_workspace_folder_id = NULL WHERE default_workspace_folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_folder WHERE id = agent.default_workspace_folder_id)',
     );
     await db.runAsync('DELETE FROM desktop_connection');
     await db.runAsync('DELETE FROM app_state WHERE key = ?', BACKUP_PROFILE_KEY);

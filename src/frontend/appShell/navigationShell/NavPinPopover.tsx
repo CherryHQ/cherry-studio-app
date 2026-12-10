@@ -10,6 +10,7 @@ import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { canPinTab, resolveDockPopoverActions } from './dockTabs';
 import {
+  type NavPinPopoverState,
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellInteraction,
@@ -20,17 +21,18 @@ const POPOVER_ESTIMATED_WIDTH = 220;
 
 /** Floating capsule action bar shown after a 350ms long-press on 「更多」 cards or dock middle tabs. */
 export function NavPinPopover() {
+  const { popover } = useNavigationShellInteraction();
+  if (!popover) return null;
+  return <NavPinPopoverContent popover={popover} />;
+}
+
+function NavPinPopoverContent({ popover }: { popover: NavPinPopoverState }) {
   const { t } = useTranslation();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const { pinnedTabs } = useNavigationShell();
   const { closePinPopover, pinTabToDock, reorderMiddleTab, unpinTabFromDock } =
     useNavigationShellActions();
-  const { popover } = useNavigationShellInteraction();
   const [foregroundColor, mutedForegroundColor] = useThemeColor(['foreground', 'muted-foreground']);
-
-  if (!popover) {
-    return null;
-  }
 
   const left = Math.max(
     POPOVER_MARGIN,

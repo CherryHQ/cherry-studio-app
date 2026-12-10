@@ -12,7 +12,6 @@ jest.mock('../ReasoningPart', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  ContextMenuExclusion: (props: object) => jest.requireActual('react').createElement('View', props),
   MessagePart: {
     Pending: (props: object) => jest.requireActual('react').createElement('Pending', props),
     Status: (props: object) => jest.requireActual('react').createElement('Status', props),
@@ -587,9 +586,9 @@ describe('MessageParts', () => {
         'MessagePartRenderer',
       ]);
       expect(renderer.root.findAllByType('GeneratedFileStrip')).toHaveLength(1);
-      expect(renderer.root.findByType('GeneratedFileStrip').props.parts).toEqual([
+      expect(renderer.root.findByType('GeneratedFileStrip').props.part).toBe(
         message.data.parts![1],
-      ]);
+      );
     },
   );
 });

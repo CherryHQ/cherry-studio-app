@@ -2,18 +2,21 @@ import { useAlert } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform } from 'react-native';
 
 import { accountSignInHref, rememberCloudModelTap, useAccount } from '@/frontend/appShell/account';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_NAME, type CloudModelUse } from '@/shared/contracts/cloud';
 
+import { canShowCloudUpgradeEntries } from './billingChannel';
 import { getCloudModelOffers, getCloudModelTapNotice } from './cloudModelOffers';
+import { openSubscriptionSheet, type SubscriptionSheetSource } from './subscriptionSheetStore';
 import { useCloudModelActivation } from './useCloudModelActivation';
 
 export function useCloudModelBrowser(
   enabled: boolean,
   use?: CloudModelUse,
-  { autoRefresh = true }: { autoRefresh?: boolean } = {},
+  { autoRefresh = true, source }: { autoRefresh?: boolean; source?: SubscriptionSheetSource } = {},
 ) {
   const { cloud, state } = useCloud();
   const { account, state: accountState } = useAccount();
@@ -59,7 +62,8 @@ export function useCloudModelBrowser(
     (id: string, returnTo: string, close?: () => void, resume = true) => {
       const current = account.getState();
       if (current.isRestoringSession || current.isEnterprise) return;
-      const offer = getCloudModelOffers(cloud.getState(), use).get(id);
+      const currentCloud = cloud.getState();
+      const offer = getCloudModelOffers(currentCloud, use).get(id);
       if (
         (offer?.reason === 'signed_out' && (!current.isSignedIn || current.needsSignIn)) ||
         offer?.reason === 'reauth_required'
@@ -74,11 +78,27 @@ export function useCloudModelBrowser(
         );
         return;
       }
+      if (
+        offer?.reason === 'subscription_required' &&
+        canShowCloudUpgradeEntries({
+          platform: Platform.OS,
+          distributionChannel: currentCloud.distributionChannel,
+          billingState: currentCloud.billing,
+        })
+      ) {
+        close?.();
+        openSubscriptionSheet({
+          source: source ?? 'model_picker',
+          modelId: id,
+          modelName: offer.model.display_name,
+        });
+        return;
+      }
       if (offer?.reason === 'activation_required' || offer?.canViewUsage) {
         void activate(id, close);
         return;
       }
-      const notice = getCloudModelTapNotice(offer);
+      const notice = offer?.reason === 'signed_out' ? undefined : getCloudModelTapNotice(offer);
       if (notice) {
         alert.show({
           title: offer?.model.display_name ?? CLOUD_PROVIDER_NAME,
@@ -86,7 +106,7 @@ export function useCloudModelBrowser(
         });
       }
     },
-    [account, alert, activate, cloud, router, t, use],
+    [account, alert, activate, cloud, router, source, t, use],
   );
   return { state, offers, refresh, press, accountState, signInAgain };
 }

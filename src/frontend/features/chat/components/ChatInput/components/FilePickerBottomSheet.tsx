@@ -4,7 +4,7 @@ import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
 
-import { useComposerActions, useComposerState } from '@/frontend/components/Composer';
+import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import {
   type ComposerAttachmentReady,
   createReadyAttachmentDraft,
@@ -39,7 +39,7 @@ export function FilePickerBottomSheet({
   returnFocusRef,
 }: FilePickerBottomSheetProps) {
   const { t } = useTranslation();
-  const { attachments } = useComposerState();
+  const attachments = useComposerAttachments();
   const { addAttachments } = useComposerActions();
   const { requestCreate, isCreating } = useCreateFileFolder(null);
   const [selection, setSelection] = useState<ReadonlyMap<FileEntryId, ComposerAttachmentReady>>(

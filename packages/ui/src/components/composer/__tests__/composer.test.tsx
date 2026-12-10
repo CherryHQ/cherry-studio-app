@@ -1,5 +1,5 @@
 import { createRef, useLayoutEffect, useState } from 'react';
-import { StyleSheet, Text, TextInput, View } from 'react-native';
+import { Platform, StyleSheet, Text, TextInput, View } from 'react-native';
 import { EnrichedMarkdownTextInput } from 'react-native-enriched-markdown';
 import { withSpring, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -27,8 +27,9 @@ jest.mock('heroui-native/utils', () => {
 jest.mock('uniwind', () => ({
   useCSSVariable: (names: string[]) => {
     const variables: Record<string, string> = {
-      '--color-muted-foreground': '#666666',
-      '--color-secondary': 'rgba(0, 0, 0, 0.05)',
+      '--color-muted-foreground': 'muted-foreground',
+      '--color-selection-highlight': 'selection-highlight',
+      '--color-secondary': 'secondary',
     };
 
     return names.map((name) => variables[name]);
@@ -110,6 +111,7 @@ describe('Composer', () => {
     renderer = undefined;
     mockReducedMotion = false;
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
   function render(props: Partial<ComposerProps> = {}) {
@@ -361,6 +363,19 @@ describe('Composer', () => {
     const input = tree.root.findByType(TextInput);
 
     expect(input.props.style).toEqual(expect.objectContaining({ color: '#111827', fontSize: 16 }));
+  });
+
+  it.each([
+    ['android', 'selection-highlight'],
+    ['ios', 'muted-foreground'],
+    ['web', 'secondary'],
+  ] as const)('uses %s text selection colors from the theme', (platform, expected) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    const tree = render({ children: <Composer.Input /> });
+    const { cursorColor, selectionColor } = tree.root.findByType(EnrichedMarkdownTextInput).props;
+
+    expect(selectionColor).toBe(expected);
+    expect(cursorColor).toBe('muted-foreground');
   });
 
   it.each([

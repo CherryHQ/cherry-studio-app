@@ -1,3 +1,4 @@
+import { useLayoutEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -28,10 +29,12 @@ function Probe({
   enabled = true,
   route = '/home',
   captureScreenshot = true,
+  onLayout,
 }: {
   enabled?: boolean;
   route?: string;
   captureScreenshot?: boolean;
+  onLayout?: () => void;
 }) {
   useShakeFeedback({
     enabled,
@@ -41,6 +44,7 @@ function Probe({
     canStart,
     captureScreenshot,
   });
+  useLayoutEffect(() => onLayout?.(), [onLayout]);
   return null;
 }
 function shake(start = 0) {
@@ -116,7 +120,8 @@ test.each(['background', 'route', 'unmount', 'disabled'])(
     });
     expect(onCaptured).not.toHaveBeenCalled();
     expect(removeFeedbackScreenshot).toHaveBeenCalledWith(screenshot);
-    expect(mockRemove).toHaveBeenCalled();
+    if (change === 'route') expect(mockRemove).not.toHaveBeenCalled();
+    else expect(mockRemove).toHaveBeenCalled();
   },
 );
 
@@ -137,6 +142,23 @@ test('disabling stops observation and prevents background/foreground from restar
   expect(captureFeedbackScreenshot).not.toHaveBeenCalled();
   act(() => renderer.update(<Probe enabled={false} route="/settings/privacy" />));
   expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
+});
+
+test('a motion event during the disabling commit cannot start a capture', () => {
+  act(() => renderer.update(<Probe enabled={false} onLayout={() => shake()} />));
+  expect(captureFeedbackScreenshot).not.toHaveBeenCalled();
+});
+
+test('motion peaks on different routes never count as the same shake', async () => {
+  act(() => mockMotion({ x: 3, y: 0, z: 1, timestamp: 0 }));
+  act(() => renderer.update(<Probe route="/settings" />));
+  await act(async () => {
+    mockMotion({ x: 0, y: 0, z: 1, timestamp: 50 });
+    mockMotion({ x: -3, y: 0, z: 1, timestamp: 200 });
+  });
+  expect(captureFeedbackScreenshot).not.toHaveBeenCalled();
+  await act(async () => shake(400));
+  expect(onCaptured).toHaveBeenCalledWith(screenshot);
 });
 
 test('captures the overlay, then waits for dismissal before opening feedback', async () => {
@@ -194,11 +216,32 @@ test.each(['background', 'route', 'unmount', 'disabled'])(
 );
 
 test('sensitive surfaces enter text feedback without capturing pixels', async () => {
+  const motion = mockMotion;
   act(() => renderer.update(<Probe route="/settings/provider/secret" captureScreenshot={false} />));
+  expect(mockMotion).toBe(motion);
+  expect(mockRemove).not.toHaveBeenCalled();
+  expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
+  expect(removeAppState).not.toHaveBeenCalled();
   await act(async () => shake());
   expect(captureFeedbackScreenshot).not.toHaveBeenCalled();
   expect(prepareForNavigation).toHaveBeenCalledTimes(1);
   expect(onCaptured).toHaveBeenCalledWith(undefined);
+});
+
+test('a late capture from the previous route cannot disarm a new handoff', async () => {
+  const previous = Promise.withResolvers<typeof screenshot>();
+  const current = Promise.withResolvers<boolean>();
+  jest.mocked(captureFeedbackScreenshot).mockReturnValueOnce(previous.promise);
+  prepareForNavigation.mockReturnValueOnce(current.promise);
+  act(() => shake());
+  act(() => renderer.update(<Probe route="/more" />));
+  await act(async () => shake(3000));
+  await act(async () => previous.resolve({ ...screenshot, id: 'previous' }));
+  act(() => shake(6000));
+  expect(captureFeedbackScreenshot).toHaveBeenCalledTimes(2);
+  expect(removeFeedbackScreenshot).toHaveBeenCalledWith({ ...screenshot, id: 'previous' });
+  await act(async () => current.resolve(true));
+  expect(onCaptured.mock.calls).toEqual([[screenshot]]);
 });
 
 test('a blocker appearing during capture still cancels handoff and deletes the image', async () => {

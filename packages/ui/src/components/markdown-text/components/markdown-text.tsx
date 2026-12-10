@@ -5,6 +5,7 @@ import {
   type ReactElement,
   type ReactNode,
   use,
+  useCallback,
   useMemo,
   useState,
 } from 'react';
@@ -33,6 +34,7 @@ const markdownThemeVariables = [
   '--color-link',
   '--color-border',
   '--color-secondary',
+  '--color-selection-highlight',
   '--color-code-block',
   '--color-inline-code',
   '--color-inline-code-foreground',
@@ -48,6 +50,8 @@ const markdownThemeVariables = [
 export type MarkdownSelectionMenuLabels = {
   copy: string;
   copyAsMarkdown: string;
+  copyCell?: string;
+  copyRow?: string;
 };
 
 /** One app action shown beside Copy in the native menu of selected text. */
@@ -92,7 +96,7 @@ function createMarkdownTypographyStyle(
 
   return {
     paragraph: { ...prose, marginBottom: 12, marginTop: 0 },
-    h1: { ...scale.xl, fontWeight: '700', marginBottom: 10, marginTop: 0 },
+    h1: { ...scale.xl, fontWeight: '600', marginBottom: 10, marginTop: 0 },
     h2: { ...scale.lg, fontWeight: '600', marginBottom: 8, marginTop: 0 },
     h3: { ...scale.base, fontWeight: '600', marginBottom: 8, marginTop: 0 },
     h4: { ...scale.base, fontWeight: '600', marginBottom: 6, marginTop: 0 },
@@ -165,6 +169,7 @@ function useMarkdownTheme() {
     linkValue,
     borderValue,
     secondaryValue,
+    selectionHighlightValue,
     codeBlockValue,
     inlineCodeValue,
     inlineCodeForegroundValue,
@@ -178,6 +183,7 @@ function useMarkdownTheme() {
   const link = resolveCSSString(linkValue);
   const border = resolveCSSString(borderValue);
   const secondary = resolveCSSString(secondaryValue);
+  const selectionHighlight = resolveCSSString(selectionHighlightValue);
   const codeBlock = resolveCSSString(codeBlockValue);
   const inlineCode = resolveCSSString(inlineCodeValue);
   const inlineCodeForeground = resolveCSSString(inlineCodeForegroundValue);
@@ -196,6 +202,7 @@ function useMarkdownTheme() {
       mutedForeground,
       primary,
       secondary,
+      selectionHighlight,
       theme,
     }),
     [
@@ -211,6 +218,7 @@ function useMarkdownTheme() {
       mutedForeground,
       primary,
       secondary,
+      selectionHighlight,
       theme,
     ],
   );
@@ -378,12 +386,20 @@ function ThemedMarkdownContent({
   // Its native streaming mode still ends with the part, releasing pending tail
   // blocks and forcing a final layout even when the Markdown hasn't changed.
   const MarkdownRenderer = isStreaming || hasStreamed ? StreamdownText : EnrichedMarkdownText;
-  const handleLinkPress = ({ url }: LinkPressEvent) => onLinkPress(url);
+  const handleLinkPress = useCallback(({ url }: LinkPressEvent) => onLinkPress(url), [onLinkPress]);
   const selectionMenuConfig = useMemo(
     () =>
       selectionMenuLabels && {
         copy: { label: selectionMenuLabels.copy },
         copyAsMarkdown: { label: selectionMenuLabels.copyAsMarkdown },
+        copyCell:
+          selectionMenuLabels.copyCell === undefined
+            ? undefined
+            : { label: selectionMenuLabels.copyCell },
+        copyRow:
+          selectionMenuLabels.copyRow === undefined
+            ? undefined
+            : { label: selectionMenuLabels.copyRow },
       },
     [selectionMenuLabels],
   );
@@ -403,7 +419,7 @@ function ThemedMarkdownContent({
     citationLinkPrefix,
     externalCodeBlockControls,
   );
-  const { mutedForeground, secondary } = sharedTheme;
+  const { mutedForeground, secondary, selectionHighlight } = sharedTheme;
 
   const normalizedMarkdown = useMemo(
     () => normalizeLatexDelimiters(markdown, isStreaming),
@@ -429,7 +445,13 @@ function ThemedMarkdownContent({
       onLinkPress={handleLinkPress}
       selectable={selectable}
       // iOS derives the translucent highlight and handles from one opaque tint.
-      selectionColor={Platform.OS === 'ios' ? mutedForeground : secondary}
+      selectionColor={
+        Platform.OS === 'android'
+          ? selectionHighlight
+          : Platform.OS === 'ios'
+            ? mutedForeground
+            : secondary
+      }
       selectionHandleColor={mutedForeground}
       selectionMenuConfig={selectionMenuConfig}
       streamingAnimation={isStreaming && isTail}

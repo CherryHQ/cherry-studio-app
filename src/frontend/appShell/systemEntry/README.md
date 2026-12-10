@@ -12,19 +12,22 @@ until the user sends it. The destination list owns Agent loading, empty and erro
 the page does not wait for an Agent query. Route parameters carry a memory-only handoff token,
 never shared text, file paths or callback functions.
 
-`useSystemEntryClaims` owns the claim loop. A resolved claim has already completed its native entry,
-so the hook delivers it through the latest render rather than the effect that started it, holds it
-while the shell cannot open it, and runs a claim requested meanwhile once the current one settles.
-The bridge's synchronous phase guard admits one choice and keeps the next share queued until the
-current destination route has left.
+`useSystemEntryClaims` owns the claim loop. A resolved claim reserves the native entry until
+`SystemEntryBridge` settles it: confirming a destination runs `accept(id)` to import attachments into
+the library and hands the result to chat, while closing or navigating back runs `discard(id)` to
+drop native staging without touching the user's file library. Unaccepted shares remain staged on
+app disposal so they can resume on next foreground. The bridge delivers claims through the latest
+render, holds them while the shell cannot open them, runs a queued claim once the current one
+settles, and uses a synchronous phase guard to keep the next share queued until the current
+destination route has left.
 
 The route push keeps the previous chat mounted. A handoff back into that Session appends without
 losing its live draft. Drafts in conversations that are not mounted are not persisted by this flow.
-Choosing a destination dismisses to chat, which replaces the current page when chat is not in the
-stack. Close, system back and an interactive pop end this share when the destination route exits,
-leaving the previous route and composer unchanged. A cancelled share does not reopen on foreground.
-All content remains transient, as with composer handoffs; this is not durable per-conversation
-draft storage.
+Choosing a destination imports and dismisses to chat, which replaces the current page when chat is
+not in the stack. Close, system back and an interactive pop discard this share when the
+destination route exits, leaving the previous route, file library and composer unchanged. A
+cancelled share does not reopen on foreground. All content remains transient, as with composer
+handoffs; this is not durable per-conversation draft storage.
 
-`useSystemEntryReceiving` reports a claimed share that is still importing, so app-shell surfaces can
-treat that launch as a share before its destination page opens.
+`useSystemEntryReceiving` reports an accepted share that is currently importing, so app-shell
+surfaces can reflect active share import progress.

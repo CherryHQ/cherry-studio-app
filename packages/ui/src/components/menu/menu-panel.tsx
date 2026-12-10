@@ -4,7 +4,7 @@ import { ScrollView } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
-import { menuBlurRadius, menuRestingScale, menuSlideDistance } from './menu-motion';
+import { menuRestingScale, menuSlideDistance } from './menu-motion';
 import { MenuSurface } from './menu-surface';
 
 export function useMenuPanelRadius() {
@@ -37,7 +37,6 @@ export function MenuPanel({
   testID?: string;
 }) {
   const panelStyle = useAnimatedStyle(() => ({
-    filter: [{ blur: Math.max(0, 1 - progress.value) * menuBlurRadius }],
     opacity: progress.value,
     transform: [
       { translateX: menuSlideDistance * slideDirection * (1 - progress.value) },

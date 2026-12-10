@@ -2,16 +2,19 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { ActionMenu, type MenuItem, Surface } from '@cherrystudio/ui/components';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 import { useUuRemoteAction } from '@/frontend/appShell/uuRemote';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
 
 import { useSidebarActions } from '../context';
@@ -19,11 +22,10 @@ import { useSidebarDesktopPrewarm } from '../hooks/useSidebarDesktopPrewarm';
 import { useSidebarHeaderTop } from '../hooks/useSidebarHeaderTop';
 import { useSidebarColumn } from '../SidebarColumn';
 import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
-import { SidebarFade } from './SidebarFade/SidebarFade';
 import { SidebarTitle } from './SidebarTitle';
 
 /**
- * Brand row floating over the body, which scrolls underneath it. The blur band
+ * Brand row floating over the body, which scrolls underneath it. The gradient
  * dissolves rows as they rise past the title instead of cutting them at a hard
  * edge.
  *
@@ -37,13 +39,24 @@ export function SidebarHeader() {
   const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
   const insets = useSafeAreaInsets();
   const rowTop = useSidebarHeaderTop();
-  const headerInset = rowTop + appSidebar.headerRowHeight + appSidebar.headerGapY;
+  const rowBottom = rowTop + appSidebar.headerRowHeight;
+  const headerInset = rowBottom + appSidebar.headerGapY;
   const showCloseButton = column.kind === 'overlay';
+  const { theme } = useUniwind();
+  const surfaceColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
+  const { backgroundColor: transparentSurfaceColor } = useResolveClassNames(
+    theme === 'dark' ? 'bg-sidebar/0' : 'bg-background/0',
+  );
 
   return (
     <View className="absolute top-0 right-0 left-0" pointerEvents="box-none">
-      {/* Match the body's top inset so the first resting row stays outside the blur. */}
-      <SidebarFade edge="top" size={headerInset} />
+      {/* Match the body's top inset so the first resting row stays outside the fade. */}
+      <LinearGradient
+        colors={[surfaceColor, surfaceColor, transparentSurfaceColor ?? 'transparent']}
+        locations={[0, rowBottom / headerInset, 1]}
+        pointerEvents="none"
+        style={{ height: headerInset }}
+      />
       <View
         className="absolute right-0 left-0 flex-row items-center gap-2 px-5"
         style={{

@@ -30,20 +30,24 @@ const toneClassName = {
 export function MessagePartProcess({
   children,
   defaultExpanded = false,
+  expanded,
   onDisclosureToggle,
+  onExpandedChange,
   state,
   statusText,
   statusTone = 'default',
   testID = 'process',
   title,
 }: MessagePartProcessProps) {
-  const [isOpen, setIsOpen] = useState(defaultExpanded);
+  const [localOpen, setLocalOpen] = useState(defaultExpanded);
   const isRunning = state === 'running';
+  const isOpen = expanded ?? localOpen;
   const colorClassName =
     statusTone === 'default' ? 'text-muted-foreground' : toneClassName[statusTone];
   const toggle = () => {
     onDisclosureToggle?.();
-    setIsOpen((open) => !open);
+    if (expanded === undefined) setLocalOpen(!isOpen);
+    onExpandedChange?.(!isOpen);
   };
 
   return (
@@ -73,15 +77,15 @@ export function MessagePartProcess({
           <DisclosureChevron expanded={isOpen} className="size-3 shrink-0 text-muted-foreground" />
         ) : null}
       </MessagePartStatus>
-      {isRunning ? (
-        <View className="gap-1">{children}</View>
-      ) : (
-        <MessagePartCollapsible className="gap-1" isOpen={isOpen} testID={`${testID}-detail`}>
-          <MessagePartStatusDensityScope density="compact">
-            {children}
-          </MessagePartStatusDensityScope>
-        </MessagePartCollapsible>
-      )}
+      <MessagePartCollapsible
+        className="gap-1"
+        isOpen={isRunning || isOpen}
+        testID={`${testID}-detail`}
+      >
+        <MessagePartStatusDensityScope density={isRunning ? 'default' : 'compact'}>
+          {children}
+        </MessagePartStatusDensityScope>
+      </MessagePartCollapsible>
     </View>
   );
 }

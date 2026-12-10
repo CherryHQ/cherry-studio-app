@@ -14,6 +14,7 @@ import { Keyboard } from 'react-native';
 
 import { usePreference } from '@/frontend/data/hooks';
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { chatHref, chatRouteParams, type ChatTarget, parseChatRoute } from './chatRoute';
 import {
@@ -30,10 +31,10 @@ import {
 } from './teamChatRoute';
 
 type ChatSource = 'local' | 'remote' | 'team';
+export type FocusSource = { get(): boolean; subscribe(listener: () => void): () => void };
+
 type ChatSourceNavigation = {
   source: ChatSource;
-  /** Whether a chat, rather than another page beside the sidebar, fills the content region. */
-  isChatFocused: boolean;
   remoteTarget: RemoteChatTarget;
   teamTarget: TeamChatTarget;
   openLocal(target: ChatTarget): void;
@@ -45,7 +46,29 @@ type ChatSourceNavigation = {
   selectDevice(connectionId?: string): void;
 };
 const Context = createContext<ChatSourceNavigation | null>(null);
+const ChatFocusContext = createContext(false);
 const LocalChatContext = createContext<ChatTarget | undefined>(undefined);
+
+function sameChatTarget(a: ChatTarget | undefined, b: ChatTarget | undefined) {
+  if (a === b) return true;
+  if (!a || !b || a.kind !== b.kind) return false;
+  if (a.composerHandoff !== b.composerHandoff || a.selectionHandoff !== b.selectionHandoff)
+    return false;
+  if (a.kind === 'session' && b.kind === 'session')
+    return (
+      a.sessionId === b.sessionId &&
+      a.messageId === b.messageId &&
+      a.messageRequestId === b.messageRequestId
+    );
+  return (
+    a.kind === 'draft' &&
+    b.kind === 'draft' &&
+    a.agentId === b.agentId &&
+    a.draftId === b.draftId &&
+    a.workspaceDraftId === b.workspaceDraftId &&
+    a.sshDraftId === b.sshDraftId
+  );
+}
 
 /**
  * The drawer owns source navigation; each source keeps its own last chat target. Pages opened beside
@@ -57,20 +80,17 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   const pathname = usePathname();
   const params = useGlobalSearchParams<RemoteChatRouteParams & TeamChatRouteParams>();
   const isChatFocused = pathname === '/' || pathname === '/remote' || pathname === '/team';
-  const coveredChat = useRef<{
+  const [coveredChat, setCoveredChat] = useState<{
     params: RemoteChatRouteParams & TeamChatRouteParams;
     pathname: string;
-  }>({
-    params: {},
-    pathname: '/',
-  });
-  useLayoutEffect(() => {
-    if (isChatFocused) coveredChat.current = { params, pathname };
-  }, [isChatFocused, params, pathname]);
-
-  // Updates to the snapshot are committed only while this render uses the live route.
-  // eslint-disable-next-line react-hooks/refs
-  const chat = isChatFocused ? { params, pathname } : coveredChat.current;
+  }>(() => (isChatFocused ? { params, pathname } : { params: {}, pathname: '/' }));
+  // Keep the last chat behind other pages, even when the covering route has chat-like params.
+  const nextChat =
+    isChatFocused && (coveredChat.pathname !== pathname || !deepEqual(coveredChat.params, params))
+      ? { params, pathname }
+      : null;
+  if (nextChat) setCoveredChat(nextChat);
+  const chat = nextChat ?? coveredChat;
   const rawSource: ChatSource =
     chat.pathname === '/team' ? 'team' : chat.pathname === '/remote' ? 'remote' : 'local';
   const {
@@ -104,8 +124,10 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     [teamBindingId, teamAgentId, teamSessionId],
   );
   const localRoute = useMemo(() => parseChatRoute(chat.params), [chat.params]);
-  const localChat =
+  const nextLocalChat =
     source === 'local' && localRoute.status === 'ready' ? localRoute.target : undefined;
+  const [stableLocalChat, setStableLocalChat] = useState<ChatTarget | undefined>(nextLocalChat);
+  if (!sameChatTarget(stableLocalChat, nextLocalChat)) setStableLocalChat(nextLocalChat);
   const deviceSelection = useRef({ localRoute, pathname, remoteTarget, source, teamTarget });
   useLayoutEffect(() => {
     deviceSelection.current = { localRoute, pathname, remoteTarget, source, teamTarget };
@@ -234,7 +256,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   const value = useMemo(
     () => ({
       source,
-      isChatFocused,
       remoteTarget,
       teamTarget,
       openLocal,
@@ -246,7 +267,6 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
     }),
     [
       source,
-      isChatFocused,
       remoteTarget,
       teamTarget,
       openLocal,
@@ -259,13 +279,20 @@ export function ChatSourceProvider({ children }: PropsWithChildren) {
   );
   return (
     <Context value={value}>
-      <LocalChatContext value={localChat}>{children}</LocalChatContext>
+      <ChatFocusContext value={isChatFocused}>
+        <LocalChatContext value={stableLocalChat}>{children}</LocalChatContext>
+      </ChatFocusContext>
     </Context>
   );
 }
 
 export function useOptionalChatSource() {
   return use(Context);
+}
+
+/** Whether a chat fills the content region beside the sidebar. */
+export function useIsChatFocused(): boolean {
+  return use(ChatFocusContext);
 }
 
 export function useChatSource() {

@@ -303,12 +303,14 @@ function collectSourceTestIds(rootDir: string): Set<string> {
           if (prefix) ids.add(prefix);
         };
         for (const match of content.matchAll(
-          /\btestID\s*(?:=|:)\s*(?:\{\s*)?['"`]([A-Za-z0-9_.:/${}-]+)['"`]/gu,
+          /\b(?:[a-z][A-Za-z0-9]*TestID|testID)\s*(?:=|:)\s*(?:\{\s*)?['"`]([A-Za-z0-9_.:/${}-]+)['"`]/gu,
         )) {
           addToken(match[1]);
         }
         // Also extract string literals inside JSX expressions such as `testID={cond ? 'a' : 'b'}`.
-        for (const exprMatch of content.matchAll(/\btestID\s*=\s*\{([^}\n]+)\}/gu)) {
+        for (const exprMatch of content.matchAll(
+          /\b(?:[a-z][A-Za-z0-9]*TestID|testID)\s*=\s*\{([^}\n]+)\}/gu,
+        )) {
           for (const literalMatch of exprMatch[1].matchAll(/['"`]([A-Za-z0-9_.:/${}-]+)['"`]/gu)) {
             addToken(literalMatch[1]);
           }

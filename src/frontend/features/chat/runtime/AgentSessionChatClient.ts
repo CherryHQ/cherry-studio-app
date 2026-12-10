@@ -40,11 +40,13 @@ export type AgentSessionChatState = {
   contextStatus?: AgentSessionSnapshot['contextStatus'];
   contextUsages?: AgentSessionSnapshot['contextUsages'];
   transcriptRevision?: number;
+  citationHistoryRevision?: number;
   status: AgentSessionChatStatus;
 };
 
 type AgentSessionChatClientOptions = {
   onSessionChanged?: (sessionId: string) => void;
+  onBranchSelected?: (sessionId: string) => void;
   onTranscriptChanged?: (sessionId: string) => void;
   onSnapshotInstalled?: (
     sessionId: string,
@@ -108,6 +110,7 @@ const IDLE_SESSION_STATE: AgentSessionChatState = Object.freeze({
   pendingQuestion: null,
   sessionId: '',
   transcriptRevision: 0,
+  citationHistoryRevision: 0,
   status: 'idle',
 });
 
@@ -120,6 +123,7 @@ function createSessionState(sessionId: string): AgentSessionChatState {
     pendingQuestion: null,
     sessionId,
     transcriptRevision: 0,
+    citationHistoryRevision: 0,
     status: 'idle',
   };
 }
@@ -298,6 +302,9 @@ export class AgentSessionChatClient {
   }
 
   async resumeObservedSessions(): Promise<void> {
+    if (!this.isObservationPaused) {
+      return;
+    }
     this.isObservationPaused = false;
     await Promise.allSettled(
       [...this.sessions.entries()]
@@ -341,6 +348,7 @@ export class AgentSessionChatClient {
   /** Shows the branch containing `messageId`; work on other branches keeps running. */
   async selectMessage(sessionId: string, messageId: string): Promise<AgentSessionView> {
     const session = await this.protocol.selectMessage({ sessionId, messageId });
+    this.options.onBranchSelected?.(sessionId);
     this.options.onSessionChanged?.(sessionId);
     this.invalidateTranscript(sessionId);
     return session;
@@ -384,6 +392,7 @@ export class AgentSessionChatClient {
     // another answer and keeps its source visible. A returned Session also needs invalidation.
     return this.runTranscriptSubmission(input.sessionId, () => this.protocol.retryMessage(input), {
       pendingRetryMessageId: input.modelId === undefined ? input.messageId : undefined,
+      changesCitationHistory: input.modelId === undefined,
       applied: (session) => {
         if (session) {
           this.options.onSessionChanged?.(session.id);
@@ -395,8 +404,12 @@ export class AgentSessionChatClient {
 
   async editUserMessage(input: AgentEditUserMessageInput): Promise<void> {
     // Editing adds a sibling question; it never hides or rewrites the original exchange.
-    return this.runTranscriptSubmission(input.sessionId, () =>
-      this.protocol.editUserMessage(input),
+    return this.runTranscriptSubmission(
+      input.sessionId,
+      () => this.protocol.editUserMessage(input),
+      {
+        changesCitationHistory: true,
+      },
     );
   }
 
@@ -404,7 +417,11 @@ export class AgentSessionChatClient {
   private async runTranscriptSubmission<Result>(
     sessionId: string,
     submit: () => Promise<Result>,
-    options: { pendingRetryMessageId?: string; applied?: (result: Result) => void } = {},
+    options: {
+      pendingRetryMessageId?: string;
+      changesCitationHistory?: boolean;
+      applied?: (result: Result) => void;
+    } = {},
   ): Promise<Result> {
     const entry = this.getEntry(sessionId);
     const submission = this.beginSubmission(entry, {
@@ -415,7 +432,7 @@ export class AgentSessionChatClient {
       throwIfSubmissionCancelled(submission);
       const result = await submit();
       this.options.onSessionChanged?.(sessionId);
-      this.invalidateTranscript(sessionId);
+      this.invalidateTranscript(sessionId, options.changesCitationHistory ?? false);
       options.applied?.(result);
       return result;
     } finally {
@@ -665,6 +682,7 @@ export class AgentSessionChatClient {
       transcriptRevision: isRefresh
         ? (entry.state.transcriptRevision ?? 0) + 1
         : (entry.state.transcriptRevision ?? 0),
+      citationHistoryRevision: (entry.state.citationHistoryRevision ?? 0) + Number(isRefresh),
       sessionId: snapshot.session.id,
       snapshot,
       status: 'ready',
@@ -678,9 +696,22 @@ export class AgentSessionChatClient {
 
   private applyEvent(entry: SessionEntry, event: AgentEvent): void {
     switch (event.type) {
-      case 'queue.updated':
-        this.updateState(entry, { ...entry.state, queuedInputs: event.inputs });
+      case 'queue.updated': {
+        // An unplaced steer can return from the live transcript to the ordinary queue.
+        const change: Partial<AgentSessionChatState> = { queuedInputs: event.inputs };
+        let removed = false;
+        for (const input of event.inputs) {
+          for (const id of [input.userMessage.id, input.assistantMessageId]) {
+            if (!entry.liveMessages.delete(id)) continue;
+            this.toolInputPreviews.clearMessage(id);
+            if (entry.state.enteringUserMessageId === id) change.enteringUserMessageId = undefined;
+            removed = true;
+          }
+        }
+        if (removed) this.commitLiveMessages(entry, change);
+        else this.updateState(entry, { ...entry.state, ...change });
         return;
+      }
       case 'context.updated':
         this.updateState(entry, { ...entry.state, contextStatus: event.status });
         return;
@@ -690,17 +721,19 @@ export class AgentSessionChatClient {
       case 'runtime.failed':
         entry.observation?.unsubscribe();
         entry.observation = undefined;
-        this.updateState(entry, {
-          ...entry.state,
+        this.commitLiveMessages(entry, {
           contextStatus: null,
           contextUsages: [],
           pendingApprovals: [],
           pendingQuestion: null,
           status: 'error',
           error: new AgentProtocolError({
-            code: 'EXECUTION_UNAVAILABLE',
-            message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: event.retryable ?? true,
+            code:
+              event.reason === 'session-isolated'
+                ? 'SESSION_RECOVERY_FAILED'
+                : 'EXECUTION_UNAVAILABLE',
+            message: 'Agent runtime observation failed.',
+            retryable: event.reason === undefined,
           }),
         });
         return;
@@ -828,12 +861,14 @@ export class AgentSessionChatClient {
               message.turnId === event.message.turnId &&
               !isTerminalMessage(message),
           );
-        this.commitLiveMessages(
-          entry,
-          transcriptChanged
+        this.commitLiveMessages(entry, {
+          ...(transcriptChanged
             ? { transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1 }
-            : undefined,
-        );
+            : {}),
+          ...(event.type === 'message.edited'
+            ? { citationHistoryRevision: (entry.state.citationHistoryRevision ?? 0) + 1 }
+            : {}),
+        });
         if (transcriptChanged) this.options.onTranscriptChanged?.(entry.state.sessionId);
         if (event.type === 'message.finalized') this.reconcileTurnCompletion(entry);
         return;
@@ -854,6 +889,7 @@ export class AgentSessionChatClient {
         );
         this.commitLiveMessages(entry, {
           transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1,
+          citationHistoryRevision: (entry.state.citationHistoryRevision ?? 0) + 1,
           ...(isActiveTurnDeleted
             ? { activeTurn: null, pendingApprovals: [], pendingQuestion: null }
             : {}),
@@ -1019,12 +1055,15 @@ export class AgentSessionChatClient {
     }
   }
 
-  private invalidateTranscript(sessionId: string): void {
+  private invalidateTranscript(sessionId: string, changesCitationHistory = true): void {
     const entry = this.sessions.get(sessionId);
     if (entry) {
       this.updateState(entry, {
         ...entry.state,
         transcriptRevision: (entry.state.transcriptRevision ?? 0) + 1,
+        ...(changesCitationHistory
+          ? { citationHistoryRevision: (entry.state.citationHistoryRevision ?? 0) + 1 }
+          : {}),
       });
     }
     this.options.onTranscriptChanged?.(sessionId);

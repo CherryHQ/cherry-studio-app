@@ -257,6 +257,29 @@ describe('MessagePart', () => {
     expect(renderer!.root.findByProps({ children: 'Reasoning and tools' })).toBeDefined();
   });
 
+  it('retains an open tool sheet when its expanded process settles', () => {
+    const tool = (
+      <MessagePart.Tool state="complete" testID="open-tool" title="Tool">
+        <Text>Open tool result</Text>
+      </MessagePart.Tool>
+    );
+    const process = (state: 'running' | 'complete') => (
+      <MessagePart.Process state={state} expanded title="Process">
+        {tool}
+      </MessagePart.Process>
+    );
+    act(() => {
+      renderer = create(process('running'));
+    });
+    expect(findRenderedByTestId(renderer!, 'process')).toHaveLength(1);
+    expect(findRenderedByTestId(renderer!, 'process-trigger')).toHaveLength(0);
+    act(() => findPressableByTestId(renderer!, 'open-tool-trigger').props.onPress());
+    const detail = renderer!.root.findByProps({ children: 'Open tool result' });
+    act(() => renderer!.update(process('complete')));
+    expect(renderer!.root.findByProps({ children: 'Open tool result' })).toBe(detail);
+    expect(findPressableByTestId(renderer!, 'process-trigger')).toBeDefined();
+  });
+
   it('keeps a manually reopened completed process open through later renders', () => {
     const onDisclosureToggle = jest.fn();
     const content = (defaultExpanded: boolean, title: string) => (
@@ -442,7 +465,7 @@ describe('MessagePart', () => {
     expect(statusTextNode!.findByType(DynamicElapsed)).toBeDefined();
   });
 
-  it('preserves reading an open run when it first enters the completed process', () => {
+  it('opens an uncontrolled completed process by default and lets the reader toggle it', () => {
     act(() => {
       renderer = create(
         <MessagePart.Process
@@ -457,6 +480,47 @@ describe('MessagePart', () => {
     });
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
     act(() => renderer!.root.findByProps({ testID: 'process-trigger' }).props.onPress());
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
+    act(() => renderer!.root.findByProps({ testID: 'process-trigger' }).props.onPress());
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
+  });
+
+  it('requests controlled process changes and waits for the parent to update expanded', () => {
+    const onDisclosureToggle = jest.fn();
+    const onExpandedChange = jest.fn();
+    const renderProcess = (expanded: boolean) => (
+      <MessagePart.Process
+        defaultExpanded
+        expanded={expanded}
+        onDisclosureToggle={onDisclosureToggle}
+        onExpandedChange={onExpandedChange}
+        state="complete"
+        testID="process"
+        title="Thinking process"
+      >
+        <Text>Tool history</Text>
+      </MessagePart.Process>
+    );
+
+    act(() => {
+      renderer = create(renderProcess(false));
+    });
+    const trigger = findPressableByTestId(renderer!, 'process-trigger');
+    expect(trigger.props.accessibilityState.expanded).toBe(false);
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
+    act(() => trigger.props.onPress());
+    expect(onDisclosureToggle).toHaveBeenCalledTimes(1);
+    expect(onExpandedChange).toHaveBeenNthCalledWith(1, true);
+    expect(trigger.props.accessibilityState.expanded).toBe(false);
+
+    act(() => renderer!.update(renderProcess(true)));
+    expect(trigger.props.accessibilityState.expanded).toBe(true);
+    expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(1);
+    act(() => trigger.props.onPress());
+    expect(onDisclosureToggle).toHaveBeenCalledTimes(2);
+    expect(onExpandedChange).toHaveBeenNthCalledWith(2, false);
+    expect(trigger.props.accessibilityState.expanded).toBe(true);
+    act(() => renderer!.update(renderProcess(false)));
     expect(findRenderedByTestId(renderer!, 'process-detail')).toHaveLength(0);
   });
 
@@ -576,6 +640,11 @@ describe('MessagePart', () => {
 });
 
 describe('message part values', () => {
+  it('preserves valid and invalid nested dates in the bounded JSON preview', () => {
+    const data = { dates: [new Date('2026-12-09T08:00:00Z'), new Date(NaN)] };
+    expect(formatMessagePartValue(data, 200, 'json')).toBe(JSON.stringify(data, null, 2));
+  });
+
   it('formats structured values and reports empty values', () => {
     expect(formatMessagePartValue({ answer: 42 })).toBe('{\n  "answer": 42\n}');
     expect(formatMessagePartValue('abcdef', 3)).toBe('abc\n... truncated (6 chars)');

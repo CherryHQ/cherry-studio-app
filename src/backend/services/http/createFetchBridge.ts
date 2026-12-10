@@ -8,6 +8,8 @@ export interface CreateFetchBridgeOptions {
   unsupportedMethodError(): Error;
   maxResponseBytes: number;
   timeoutMs?: number;
+  /** `'omit'` sends every request without cookies. */
+  credentials?: 'omit';
 }
 
 /**
@@ -56,6 +58,7 @@ export function createFetchBridge(options: CreateFetchBridgeOptions): typeof glo
       maxResponseBytes: options.maxResponseBytes,
       timeoutMs: options.timeoutMs,
       signal: request.signal,
+      ...(options.credentials && { credentials: options.credentials }),
     };
     const result = await client.request<string>(
       request.method === 'GET'

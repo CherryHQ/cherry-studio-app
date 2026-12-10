@@ -33,6 +33,7 @@ const mockChildren = jest.fn();
 const mockPath = jest.fn();
 const mockConfirm = jest.fn();
 const mockToast = jest.fn();
+const mockStartNewConversation = jest.fn();
 const mockProgress = { set: jest.fn() };
 let mockSelectedSessionId: string | undefined;
 let mockSidebarPresence: 'open' | 'closed' = 'open';
@@ -96,7 +97,16 @@ jest.mock('@/frontend/appShell/conversation', () => {
       mockSource ?? {
         scope: 'local-scope',
         ref: { kind: 'local' },
-        catalog: { listSessionChildren: jest.fn() },
+        state: {
+          getSnapshot: () => ({ availability: { state: 'enabled' } }),
+          subscribe: () => () => {},
+        },
+        catalog: {
+          listSessionChildren: jest.fn(),
+          previewSession: () => ({
+            remove: { availability: { state: 'enabled' }, execute: jest.fn() },
+          }),
+        },
       },
     useConversationPreview: (ref: ConversationSummary['ref']) => mockPreview(ref),
     useConversationAgentStatus: () => undefined,
@@ -159,7 +169,11 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
   useSidebarPresence: () => mockSidebarPresence,
 }));
 jest.mock('../../context', () => ({
-  useSidebarActions: () => ({ closeDrawer: mockCloseDrawer, navigateToSession: jest.fn() }),
+  useSidebarActions: () => ({
+    closeDrawer: mockCloseDrawer,
+    navigateToSession: jest.fn(),
+    startNewConversation: mockStartNewConversation,
+  }),
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/ConversationStatus', () => ({ ConversationStatus: () => null }));
@@ -184,7 +198,15 @@ jest.mock('@cherrystudio/ui/components', () => ({
     return children ?? (mockRetainDisclosureContent ? retained : null) ?? null;
   },
   DisclosureChevron: () => null,
-  ContentState: { Loading: () => null, Empty: () => null, Error: () => null },
+  ContentState: {
+    Loading: () => null,
+    Empty: ({ description }: { description?: string }) =>
+      (jest.requireActual('react') as typeof import('react')).createElement('ContentStateEmpty', {
+        testID: 'content-state-empty',
+        description,
+      }),
+    Error: () => null,
+  },
   ContextMenu: { Trigger: jest.requireActual('react-native').Pressable },
   SelectionIndicator: () => null,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
@@ -431,6 +453,57 @@ it.each(['sessions', 'agents'] as const)(
     ).toBe(true);
   },
 );
+
+it('keeps flat viewport references stable while drawer visibility gates desktop queries', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockIsSessionTreeEnabled = false;
+  mockSidebarPresence = 'closed';
+  mockPath.mockImplementation(() => ({ items: [] }));
+  mockSource = {
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' } }),
+      subscribe: () => () => {},
+    },
+    catalog: {
+      listAgents: async () => ({ items: [] }),
+      listSessions: async () => ({ items: [] }),
+      listSessionChildren: async () => ({ items: [] }),
+    },
+    dispose: () => {},
+  };
+
+  let viewport: { renderItem?: unknown; extraData?: unknown } = {};
+  const renderViewport: RenderSidebarViewport = (header, list) => {
+    viewport = { renderItem: list?.renderItem, extraData: list?.extraData };
+    return header;
+  };
+  const registerEndReachedHandler = jest.fn();
+  const updateList = () =>
+    act(() =>
+      renderer.update(
+        <SidebarConversationList
+          mode="sessions"
+          showLoading
+          registerEndReachedHandler={registerEndReachedHandler}
+          renderViewport={renderViewport}
+        />,
+      ),
+    );
+
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, false, { includeBranches: true });
+  const closedList = viewport;
+  expect(closedList.renderItem).toEqual(expect.any(Function));
+  expect(closedList.extraData).toBeDefined();
+
+  mockSidebarPresence = 'open';
+  updateList();
+  expect(mockSessions).toHaveBeenLastCalledWith(undefined, true, { includeBranches: true });
+  expect(viewport.renderItem).toBe(closedList.renderItem);
+  expect(viewport.extraData).toBe(closedList.extraData);
+});
 
 it('keeps the selected lineage visible when its root and ancestors are outside loaded pages', () => {
   mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
@@ -702,6 +775,11 @@ it('merges overlaid team agents and sessions with CloudMark, local-only selectio
   expect(mockCloseDrawer).not.toHaveBeenCalled();
   expect(mockOpenTeam).not.toHaveBeenCalled();
   expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, true, { includeBranches: false });
+  press('sidebar-agent-new-chat-team-agent-1');
+  expect(mockStartNewConversation).toHaveBeenCalledWith({
+    source: { kind: 'team', bindingId: 'binding-1' },
+    agentId: 'team-agent-1',
+  });
 
   act(() => {
     renderer.update(
@@ -795,6 +873,153 @@ it.each(['applied', 'rejected', 'unselected'] as const)(
   },
 );
 
+it('renders a New chat item at the top of an expanded local Agent group and dispatches startNewConversation', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+
+  press('sidebar-agent-agent-1');
+
+  const actionNodes = renderer.root.findAll(
+    (node) =>
+      (node.props.testID === 'sidebar-agent-new-chat-agent-1' ||
+        node.props.testID === 'sidebar-session-session-1') &&
+      (node.props.accessibilityRole === 'button' || node.props.accessibilityRole === 'link'),
+  );
+  expect([...new Set(actionNodes.map((node) => node.props.testID))]).toEqual([
+    'sidebar-agent-new-chat-agent-1',
+    'sidebar-session-session-1',
+  ]);
+
+  press('sidebar-agent-new-chat-agent-1');
+  expect(mockStartNewConversation).toHaveBeenCalledWith({
+    source: { kind: 'local' },
+    agentId: 'agent-1',
+  });
+});
+
+it('renders the New chat item for a desktop Agent group and dispatches with the desktop source', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockSource = {
+    ref: { kind: 'desktop', connectionId: 'pc-1' },
+    scope: 'desktop-scope' as ConversationSource['scope'],
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' } }),
+      subscribe: () => () => {},
+    },
+    catalog: {
+      listAgents: async () => ({ items: [] }),
+      listSessions: async () => ({ items: [] }),
+    },
+    dispose() {},
+  };
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+
+  press('sidebar-agent-agent-1');
+  press('sidebar-agent-new-chat-agent-1');
+
+  expect(mockStartNewConversation).toHaveBeenCalledWith({
+    source: { kind: 'desktop', connectionId: 'pc-1' },
+    agentId: 'agent-1',
+  });
+});
+
+it.each([
+  ['empty', { data: {}, items: [], isPending: false, isSuccess: true, isError: false }],
+  ['loading', { data: undefined, items: [], isPending: true, isLoading: true, isSuccess: false }],
+])(
+  'shows the Agent group New session item when sessions are %s without empty placeholder',
+  (_state, queryState) => {
+    mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+    mockSessions.mockReturnValue(queryState);
+    act(() => {
+      renderer.update(
+        <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+      );
+    });
+
+    press('sidebar-agent-agent-1');
+    const newSessionItem = renderer.root.findByProps({ testID: 'sidebar-agent-new-chat-agent-1' });
+    expect(newSessionItem).toBeDefined();
+    expect(renderer.root.findByProps({ children: 'session.list.newSession' })).toBeDefined();
+    expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(0);
+  },
+);
+
+it('still renders the empty placeholder in sessions mode and destination picker when empty', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockSessions.mockReturnValue({
+    data: {},
+    items: [],
+    isPending: false,
+    isSuccess: true,
+    isError: false,
+  });
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="sessions" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+
+  act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
+  press('share-agent-expand-agent-1');
+  expect(renderer.root.findAllByProps({ testID: 'content-state-empty' })).toHaveLength(1);
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+});
+
+it('disables the Agent New chat item during selection mode and omits it in destination and sessions modes', () => {
+  mockUseSelectionProvider = true;
+  act(() => renderer.update(<SelectableSidebar />));
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+
+  act(() =>
+    renderer.update(
+      <mockSelectionModule.SidebarSelectionProvider scope="local-scope">
+        <SelectionProbe />
+        <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />
+      </mockSelectionModule.SidebarSelectionProvider>,
+    ),
+  );
+  const selection = mockSelectionStore!;
+  press('sidebar-agent-agent-1');
+  expect(
+    renderer.root.findByProps({ testID: 'sidebar-agent-new-chat-agent-1' }).props.disabled,
+  ).toBe(false);
+
+  act(() => selection.enter());
+  expect(
+    renderer.root.findByProps({ testID: 'sidebar-agent-new-chat-agent-1' }).props.disabled,
+  ).toBe(true);
+  expect(selection.shownIds()).toEqual([
+    JSON.stringify(['local-scope', mockSession.ref.sessionId]),
+  ]);
+
+  mockUseSelectionProvider = false;
+  act(() => renderer.update(<ConversationDestinationList onSelect={onSelect} />));
+  press('share-agent-expand-agent-1');
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-agent-new-chat-agent-1' })).toHaveLength(
+    0,
+  );
+});
 it('updates a registered list without unregistering it until the list unmounts', () => {
   const unregisterFirst = jest.fn();
   const unregisterLatest = jest.fn();

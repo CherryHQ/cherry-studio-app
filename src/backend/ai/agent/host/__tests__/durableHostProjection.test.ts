@@ -1,4 +1,6 @@
-import type { RuntimeDurableTurn } from '../../runtime';
+import { ZodError } from 'zod';
+
+import { RuntimeCorruptLaneError, type RuntimeDurableTurn } from '../../runtime';
 import { DurableTurnMetadataSchema, projectDurableHostTurn } from '../durableHostProjection';
 
 function turn(overrides: Partial<RuntimeDurableTurn>): RuntimeDurableTurn {
@@ -258,4 +260,32 @@ test('durable userParts retain the snapshot and reject ambiguous carriers before
   expect(
     DurableTurnMetadataSchema.safeParse({ ...metadata, userParts: [quoted, quoted] }).success,
   ).toBe(false);
+  expect(() =>
+    projectDurableHostTurn(turn({ metadata: { ...metadata, retainedParts: [quoted] } })),
+  ).toThrow(RuntimeCorruptLaneError);
+});
+
+test('validates mutable runtime parts and turn metadata at the projection boundary', () => {
+  const source = {
+    id: 'source',
+    type: 'source-url',
+    sourceId: 'search-1',
+    url: 'https://example.com',
+  } satisfies RuntimeDurableTurn['parts'][number];
+  const current = turn({ parts: [source] });
+  const first = projectDurableHostTurn(current);
+  source.url = 'https://example.org';
+  const next = projectDurableHostTurn(current);
+  expect(first.assistant?.parts[0]).toHaveProperty('url', 'https://example.com');
+  expect(next.assistant?.parts[0]).toHaveProperty('url', 'https://example.org');
+
+  source.url = 'not a URL';
+  for (const invalid of [current, { ...current, metadata: {} }]) {
+    expect(() => projectDurableHostTurn(invalid)).toThrow(RuntimeCorruptLaneError);
+    try {
+      projectDurableHostTurn(invalid);
+    } catch (error) {
+      expect((error as Error).cause).toBeInstanceOf(ZodError);
+    }
+  }
 });

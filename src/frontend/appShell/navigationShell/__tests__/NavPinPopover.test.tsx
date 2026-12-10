@@ -13,6 +13,7 @@ const mockReorderMiddleTab = jest.fn();
 const mockUnpinTabFromDock = jest.fn();
 let mockPinnedTabs: NavigationPinTabId[];
 let mockPopover: NavPinPopoverState | null = { id: 'drawings', source: 'more', x: 100, y: 200 };
+const mockUseThemeColor = jest.fn(() => ['#111111', '#666666']);
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => 'ChevronLeftIcon');
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => 'ChevronRightIcon');
@@ -28,7 +29,7 @@ jest.mock('react-i18next', () => ({
 }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
-  useThemeColor: () => ['#111111', '#666666'],
+  useThemeColor: () => mockUseThemeColor(),
 }));
 
 jest.mock('../state', () => ({
@@ -43,6 +44,18 @@ jest.mock('../state', () => ({
     popover: mockPopover,
   }),
 }));
+
+test('skips popover hooks when closed', () => {
+  mockPopover = null;
+  let renderer: ReactTestRenderer | undefined;
+  act(() => {
+    renderer = create(<NavPinPopover />);
+  });
+
+  expect(renderer!.toJSON()).toBeNull();
+  expect(mockUseThemeColor).not.toHaveBeenCalled();
+  act(() => renderer?.unmount());
+});
 
 describe('NavPinPopover opened from More', () => {
   let renderer: ReactTestRenderer | undefined;

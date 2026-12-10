@@ -7,11 +7,15 @@ binds cancellation. Region detection runs independently of the data-collection c
 unanswered or declined disclosure does not delay or disable the lookup, and changing that setting
 does not cancel detection or clear its cache.
 
-Config Service's `POST /v1/resolve` endpoint (`CONFIG_SERVICE_ORIGIN`) supplies `region` (`CN` or
-`GLOBAL`) anonymously over the shared HTTP client (`requestConfigServiceResolve`, shared with cloud
-login discovery) with a five-second timeout and a 32 KiB response cap. When `CONFIG_SERVICE_ORIGIN`
-is absent or invalid, or on unsupported platforms, no lookup is issued and the region remains
-unknown.
+The region (`CN` or `GLOBAL`) comes from Config Service's `POST /v1/resolve`
+(`CONFIG_SERVICE_ORIGIN`) through the Accounts Portal SDK's `resolveRegion`
+(`resolveConfigServiceRegion`, shared with guest Cloud catalog discovery). The SDK sends the client,
+platform, app version and the device's locale signals read through `expo-localization` (time zone,
+Region setting, languages, script, currency and calendar). The request is anonymous, sends no
+cookies, rejects redirects, times out after five seconds and reads at most 32 KiB. An answer without
+a complete mobile registration for its region leaves the region unknown. When
+`CONFIG_SERVICE_ORIGIN` is absent or invalid, or on unsupported platforms, no lookup is issued and
+the region remains unknown.
 
 Only successful region values are cached; no region, IP address or coordinates are persisted. A
 failed lookup returns `null`, including after a previous result expires. Unknown is never classified

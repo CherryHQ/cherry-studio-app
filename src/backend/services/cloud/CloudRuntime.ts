@@ -22,21 +22,39 @@ import {
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
+  type CloudAlipayCreatePurchaseInput,
+  type CloudAlipayPurchase,
+  CloudAlipayPurchaseEnvelopeSchema,
+  type CloudAlipayQuote,
+  CloudAlipayQuoteSchema,
   CloudAmdStatusSchema,
+  CloudBillingMethodsSchema,
+  type CloudBillingMethodsState,
   CloudModelCatalogSchema,
   CloudPlansSchema,
+  CloudStoreAccountSchema,
+  CloudStorePurchaseSchema,
+  CloudWebCheckoutSessionSchema,
   cloudModelUnavailable,
   isCloudAmdModel,
   isCloudModelListed,
   resolveCloudDefaultModelId,
   supportsCloudModelUse,
+  type CloudDistributionChannel,
   type CloudModelUse,
   type CloudModule,
+  type CloudRefreshMode,
   type CloudState,
+  type CloudStoreAccount,
+  type CloudStoreProvider,
+  type CloudStorePurchase,
+  type CloudStorePurchaseInput,
+  type CloudWebCheckoutSession,
 } from '@/shared/contracts/cloud';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { adoptCloudDefaultModel } from './adoptCloudDefaultModel';
 import { cloudActivationPath, CLOUD_AMD_STATUS_PATH, readCloudActivationEntry } from './cloudAmd';
@@ -57,8 +75,14 @@ import {
 } from './officialRelayGrant';
 import { projectCloudModels } from './projectCloudModels';
 
+const cloudRuntimeLogger = loggerService.withContext('CloudRuntime');
+
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
 const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
+const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
+const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
+const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
+const BILLING_METHODS_STALE_MS = 30_000;
 
 const EMPTY: CloudState = {
   phase: 'signed_out',
@@ -91,6 +115,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private source: CloudIdentitySource | undefined;
   private configuration: CloudServiceConfig | undefined;
   private version = '';
+  private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
   private pendingDefaultAdoption = false;
   private lifetime = new AbortController();
@@ -100,6 +125,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private guestOrigin: string | undefined;
   private guestRetryUntil = 0;
   private loadingPlans: Promise<void> | undefined;
+  private loadingBillingMethods: Promise<void> | undefined;
+  private billingRefreshedAt = 0;
+  private pendingBillingRefresh = false;
+  private legacyReentered = false;
   private loadingAmd: Promise<void> | undefined;
   private readonly modelRetryUntil = new Map<string, number>();
   private projection: Promise<void> = Promise.resolve();
@@ -118,9 +147,24 @@ export class CloudRuntime extends BaseService implements CloudModule {
     super();
   }
 
-  configure(source: CloudIdentitySource, version: string): void {
+  configure(
+    source: CloudIdentitySource,
+    version: string,
+    { distributionChannel = null }: { distributionChannel?: CloudDistributionChannel | null } = {},
+  ): void {
     this.source = source;
     this.version = version;
+    this.distributionChannel = distributionChannel;
+    if (this.started) this.changeIdentity();
+    if (distributionChannel !== null && this.snapshot.distributionChannel !== distributionChannel) {
+      this.publish({ ...this.snapshot, distributionChannel });
+    }
+  }
+
+  private emptyState(): CloudState {
+    return this.distributionChannel
+      ? { ...EMPTY, distributionChannel: this.distributionChannel }
+      : EMPTY;
   }
 
   readonly getState = (): CloudState => this.snapshot;
@@ -150,7 +194,9 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private changeIdentity(): void {
     if (this.stopped) return;
     const identity = this.source?.getIdentity();
-    const key = identity ? JSON.stringify([identity.key, identity.apiOrigin]) : null;
+    const key = identity
+      ? JSON.stringify([identity.key, identity.apiOrigin, this.distributionChannel])
+      : null;
     if (key === this.identityKey) return;
     this.lifetime.abort();
     void this.session?.revoke().catch(() => {});
@@ -165,14 +211,30 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
+    this.pendingBillingRefresh = Boolean(
+      identity?.justSignedIn || this.distributionChannel === 'production-google-play',
+    );
     this.refreshing = undefined;
     this.loadingPlans = undefined;
+    this.loadingBillingMethods = undefined;
+    this.billingRefreshedAt = 0;
+    this.legacyReentered = false;
     this.guestOrigin = undefined;
     this.loadingAmd = undefined;
     this.modelRetryUntil.clear();
     this.modelRefreshedAt = 0;
     this.projectedCatalog = undefined;
-    this.publish(key ? { ...EMPTY, phase: 'loading' } : EMPTY);
+    this.publish(
+      key
+        ? {
+            ...EMPTY,
+            phase: 'loading',
+            ...(this.configuration && { apiOrigin: this.configuration.apiOrigin }),
+            distributionChannel: this.distributionChannel,
+            billing: { phase: 'idle' },
+          }
+        : this.emptyState(),
+    );
     this.project([], this.lifetime.signal);
     // Restore once when the cold-start account becomes available; repeated identity notifications
     // keep the same key. A newly signed-in account must load its own state as well.
@@ -182,11 +244,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
     if (mode === 'manual') return this.refreshState('manual');
+    if (!this.identityKey) {
+      return mode === 'if-stale' && this.needsModelRefresh()
+        ? this.refreshState('background')
+        : Promise.resolve();
+    }
     if (
-      !this.identityKey ||
-      (mode === 'if-stale' &&
-        this.refreshedQuotaRevision === this.quotaRevision &&
-        !this.needsModelRefresh())
+      mode === 'if-stale' &&
+      this.refreshedQuotaRevision === this.quotaRevision &&
+      !this.needsModelRefresh()
     )
       return Promise.resolve();
     return this.refreshState('background');
@@ -196,11 +262,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
     if (!this.started || this.stopped) return;
     if (!this.identityKey) return this.refresh();
     const { signal } = this.lifetime;
+    const billing = this.refreshBillingMethods('manual');
     // An in-flight read may have taken its snapshot before the browser changed the account.
-    await Promise.allSettled([this.refreshing, this.loadingAmd]);
+    await Promise.allSettled([this.refreshing, this.loadingPlans, this.loadingAmd]);
     if (signal.aborted) return;
 
-    const catalog = this.refresh();
+    const catalog = this.refreshState('manual');
     const status =
       this.snapshot.account?.account.status === 'active'
         ? this.refreshAmd()
@@ -208,12 +275,305 @@ export class CloudRuntime extends BaseService implements CloudModule {
             if (!signal.aborted && this.snapshot.account?.account.status === 'active')
               return this.refreshAmd();
           });
-    await Promise.all([catalog, status]);
+    const results = await Promise.allSettled([catalog, status, billing]);
+    await this.loadingPlans;
+    const failure = results.find((result) => result.status === 'rejected');
+    if (failure) throw failure.reason;
   };
+
+  async refreshBillingMethods(mode: CloudRefreshMode = 'manual'): Promise<void> {
+    if (!this.started || this.stopped || !this.identityKey) return;
+    if (this.loadingBillingMethods) return this.loadingBillingMethods;
+    if (
+      (mode === 'if-stale' || mode === 'background') &&
+      this.snapshot.billing?.phase === 'ready' &&
+      Date.now() - this.billingRefreshedAt <= BILLING_METHODS_STALE_MS
+    )
+      return;
+
+    const signal = this.lifetime.signal;
+    const attempt = this.loadBillingMethods(signal).finally(() => {
+      if (this.loadingBillingMethods === attempt) this.loadingBillingMethods = undefined;
+    });
+    this.loadingBillingMethods = attempt;
+    const phase = this.snapshot.billing?.phase;
+    if (phase !== 'ready' && phase !== 'loading') {
+      this.publish({ ...this.snapshot, billing: { phase: 'loading' } });
+    }
+    return attempt;
+  }
+
+  private async loadBillingMethods(signal: AbortSignal): Promise<void> {
+    try {
+      const session = await this.getBillingSession(signal);
+      let result = CloudBillingMethodsSchema.safeParse(await session.get(BILLING_METHODS_PATH));
+      signal.throwIfAborted();
+      if (
+        result.success &&
+        result.data.channel_status === 'legacy' &&
+        this.distributionChannel &&
+        !this.legacyReentered
+      ) {
+        this.legacyReentered = true;
+        await session.reenter();
+        signal.throwIfAborted();
+        result = CloudBillingMethodsSchema.safeParse(await session.get(BILLING_METHODS_PATH));
+        signal.throwIfAborted();
+      }
+
+      this.billingRefreshedAt = Date.now();
+      const billing: CloudBillingMethodsState = result.success
+        ? { phase: 'ready', data: result.data }
+        : { phase: 'unsupported' };
+      if (JSON.stringify(billing) !== JSON.stringify(this.snapshot.billing)) {
+        this.publish({ ...this.snapshot, billing });
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (isHttpError(error) && error.status === 404) {
+        this.publish({ ...this.snapshot, billing: { phase: 'unsupported' } });
+        return;
+      }
+      this.reportBillingError(error);
+    }
+  }
+
+  async createWebCheckout(planId?: string): Promise<CloudWebCheckoutSession> {
+    const result = await this.postBilling(
+      '/api/v1/account/billing/web-checkout',
+      planId ? { plan_id: planId } : {},
+      true,
+    );
+    return CloudWebCheckoutSessionSchema.parse(result);
+  }
+
+  async associateStoreAccount(provider: CloudStoreProvider): Promise<CloudStoreAccount> {
+    return CloudStoreAccountSchema.parse(
+      await this.postBilling('/api/v1/account/billing/store/associate', { provider }),
+    );
+  }
+
+  async verifyStorePurchase({
+    provider,
+    purchaseReference,
+    intent,
+  }: CloudStorePurchaseInput): Promise<CloudStorePurchase> {
+    const signal = this.lifetime.signal;
+    const result = CloudStorePurchaseSchema.parse(
+      await this.postBilling('/api/v1/account/billing/store/verify', {
+        provider,
+        purchase_reference: purchaseReference,
+        intent,
+      }),
+    );
+    if (result.status === 'active') {
+      // Cloud has confirmed the purchase even if a follow-up catalog read fails.
+      await this.refreshProvider().catch(() => {});
+      signal.throwIfAborted();
+    }
+    return result;
+  }
+
+  async getAlipayQuote(planId: string, flowId?: string): Promise<CloudAlipayQuote> {
+    const query = new URLSearchParams({ plan_id: planId });
+    if (flowId) query.set('flow_id', flowId.toLowerCase());
+    return this.requestAlipay(async (session) => {
+      const response = await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, {
+        logPath: ALIPAY_QUOTE_PATH,
+      });
+      try {
+        return { value: CloudAlipayQuoteSchema.parse(response) };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('Alipay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'alipay.quote',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
+    });
+  }
+
+  async createAlipayPurchase({
+    planId,
+    quoteVersion,
+    offerType,
+    flowId,
+  }: CloudAlipayCreatePurchaseInput): Promise<CloudAlipayPurchase> {
+    return this.requestAlipayPurchase((session) =>
+      session.postJson(
+        ALIPAY_PURCHASES_PATH,
+        {
+          plan_id: planId,
+          quote_version: quoteVersion,
+          offer_type: offerType,
+          ...(flowId && { flow_id: flowId.toLowerCase() }),
+        },
+        { logPath: ALIPAY_PURCHASES_PATH },
+      ),
+    );
+  }
+
+  async getAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId);
+  }
+
+  async checkAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'check');
+  }
+
+  async refreshAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'refresh');
+  }
+
+  async cancelAlipayPurchase(purchaseId: string): Promise<CloudAlipayPurchase> {
+    return this.alipayPurchaseRequest(purchaseId, 'cancel');
+  }
+
+  private alipayPurchaseRequest(
+    purchaseId: string,
+    action?: 'check' | 'refresh' | 'cancel',
+  ): Promise<CloudAlipayPurchase> {
+    const path = `${ALIPAY_PURCHASES_PATH}/${encodeURIComponent(purchaseId)}`;
+    const logPath = `${ALIPAY_PURCHASES_PATH}/[purchase-id]`;
+    return this.requestAlipayPurchase((session) =>
+      action
+        ? session.postEmpty(`${path}/${action}`, { logPath: `${logPath}/${action}` })
+        : session.get(path, { logPath }),
+    );
+  }
+
+  private requestAlipayPurchase(
+    request: (session: CloudSession) => Promise<unknown>,
+  ): Promise<CloudAlipayPurchase> {
+    return this.requestAlipay(async (session) => {
+      const response = await request(session);
+      try {
+        const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(response);
+        return { value: purchase, purchase };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('Alipay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'alipay.purchase',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
+    });
+  }
+
+  private async requestAlipay<T>(
+    request: (session: CloudSession) => Promise<{ value: T; purchase?: CloudAlipayPurchase }>,
+  ): Promise<T> {
+    const signal = this.lifetime.signal;
+    try {
+      const session = await this.getBillingSession(signal);
+      const { value, purchase } = await request(session);
+      signal.throwIfAborted();
+      if (purchase?.status === 'paid') {
+        await this.refreshProvider().catch(() => {});
+        signal.throwIfAborted();
+      }
+      return value;
+    } catch (error) {
+      if (!signal.aborted) {
+        const httpError = isHttpError(error) ? error : undefined;
+        const failure = error instanceof CloudGatewayRequestError ? error : undefined;
+        const status = httpError?.status ?? failure?.statusCode;
+        const code = httpError?.code ?? failure?.code;
+        if (status === 401) this.reportBillingError(error);
+        else if (
+          status === 404 &&
+          (code === 'ALIPAY_CHECKOUT_UNAVAILABLE' || code === 'PAYMENT_METHOD_UNAVAILABLE')
+        ) {
+          void this.refreshBillingMethods('manual').catch(() => {});
+        } else if (status === 404 && code === 'ALIPAY_PLAN_NOT_PURCHASABLE') {
+          void this.refresh('manual').catch(() => {});
+        }
+      }
+      throw error;
+    }
+  }
+
+  async reenterSession(): Promise<void> {
+    const signal = this.lifetime.signal;
+    const session = await this.getBillingSession(signal);
+    await this.loadingBillingMethods;
+    signal.throwIfAborted();
+    this.publish({ ...this.snapshot, billing: { phase: 'loading' } });
+    try {
+      this.legacyReentered = true;
+      await session.reenter();
+      signal.throwIfAborted();
+    } catch (error) {
+      if (!signal.aborted) this.reportBillingError(error);
+      throw error;
+    }
+    await this.refreshProvider();
+  }
+
+  private async getBillingSession(signal: AbortSignal): Promise<CloudSession> {
+    const source = this.source;
+    const identity = source?.getIdentity();
+    if (!this.started || this.stopped || !this.identityKey || !source || !identity)
+      throw new CloudGatewayRequestError(401, 'AUTH_REQUIRED');
+    if (!this.configuration) throw new CloudGatewayRequestError(503, 'CLOUD_SERVICE_UNAVAILABLE');
+    return this.getSession(source, identity, this.configuration.apiOrigin, signal);
+  }
+
+  private async postBilling(
+    path: string,
+    body: unknown,
+    refreshOnConflict = false,
+  ): Promise<unknown> {
+    const signal = this.lifetime.signal;
+    try {
+      const session = await this.getBillingSession(signal);
+      const response = await session.postJson(path, body, { logPath: path });
+      signal.throwIfAborted();
+      return response;
+    } catch (error) {
+      if (!signal.aborted && isHttpError(error)) {
+        if (error.status === 401) this.reportBillingError(error);
+        if (
+          error.status === 404 ||
+          (refreshOnConflict && error.status === 409) ||
+          error.code === 'PAYMENT_METHOD_UNAVAILABLE' ||
+          error.code === 'STORE_PROVIDER_UNAVAILABLE'
+        ) {
+          void this.refreshBillingMethods('manual').catch(() => {});
+        }
+      }
+      throw error;
+    }
+  }
+
+  private reportBillingError(error: unknown): void {
+    this.reportSessionIssue(error);
+    const diagnostics = isHttpError(error)
+      ? {
+          code: error.code ?? (error.status === 401 ? 'AUTH_REQUIRED' : undefined),
+          requestId: error.requestId,
+        }
+      : error instanceof CloudGatewayRequestError
+        ? { code: error.code, requestId: error.gatewayRequestId }
+        : {};
+    this.publish({ ...this.snapshot, billing: { phase: 'error', ...diagnostics } });
+  }
 
   private async loadGuestCatalog(signal: AbortSignal): Promise<void> {
     if (this.snapshot.guestCatalog !== 'ready')
-      this.publish({ ...EMPTY, guestCatalog: 'loading', isRefreshing: this.snapshot.isRefreshing });
+      this.publish({
+        ...this.emptyState(),
+        guestCatalog: 'loading',
+        isRefreshing: this.snapshot.isRefreshing,
+      });
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -243,7 +603,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       });
       signal.throwIfAborted();
       const { data: models } = CloudModelCatalogSchema.parse(data);
-      const next: CloudState = { ...EMPTY, guestCatalog: 'ready', models };
+      const next: CloudState = { ...this.emptyState(), guestCatalog: 'ready', models };
       await this.project(
         models.filter((model) => isCloudModelListed(next, model.id)),
         signal,
@@ -267,7 +627,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
-      this.publish({ ...EMPTY, guestCatalog: 'error' });
+      this.publish({ ...this.emptyState(), guestCatalog: 'error' });
       await this.project([], signal);
       throw error;
     }
@@ -382,8 +742,17 @@ export class CloudRuntime extends BaseService implements CloudModule {
       throw error;
     }
     current.throwIfAborted();
-    if (mode !== 'admission' && this.session && this.snapshot.account?.account.status === 'active')
+    if (
+      mode !== 'admission' &&
+      this.session &&
+      this.snapshot.account?.account.status === 'active'
+    ) {
       this.refreshPlans(this.session, current);
+      if (this.pendingBillingRefresh) {
+        this.pendingBillingRefresh = false;
+        void this.refreshBillingMethods('if-stale').catch(() => {});
+      }
+    }
   }
 
   readonly getRelayGrant: RelayGrantProvider = async (audience, rejectedGrant) => {
@@ -397,8 +766,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
 
     const { signal } = this.lifetime;
     try {
-      if (!this.configuration) await source.refreshServices?.(identity.key, signal);
-      signal.throwIfAborted();
       const origin = this.configuration?.apiOrigin;
       if (!origin) throw new RelayAdmissionError('relay-unavailable', true);
       if (officialRelayCloudOrigin(audience) !== origin)
@@ -406,8 +773,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
       const session = await this.getSession(source, identity, origin, signal);
       return await session.getRelayGrant(audience, rejectedGrant);
     } catch (error) {
-      // Service discovery can replace the identity generation too. Never use its old
-      // credentials, but let the next attempt use the newly selected account/services.
+      // An identity change aborts this attempt. Never use its old credentials, but let the next
+      // attempt use the newly selected account/services.
       if (signal.aborted) {
         if (!this.stopped && (source.getIdentity() || source.isRestoring?.()))
           throw new RelayAdmissionError('relay-unavailable', true);
@@ -436,6 +803,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       device,
       this.version,
       signal,
+      this.distributionChannel,
     ));
   }
 
@@ -445,17 +813,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
   ): Promise<void> {
     const identity = this.source?.getIdentity();
     if (!this.source || !identity) throw new CloudAccessError('unavailable');
-    if (!this.configuration || this.snapshot.phase === 'error') {
-      try {
-        await this.source.refreshServices?.(identity.key, signal);
-      } catch (error) {
-        signal.throwIfAborted();
-        // Keep a known service usable when only configuration discovery is unavailable.
-        loggerService
-          .withContext('CloudRuntime')
-          .warn('Could not refresh Cloud service configuration', error as Error);
-      }
-    }
     signal.throwIfAborted();
     const configuration = this.configuration;
     if (!configuration) throw new CloudAccessError('unavailable');
@@ -490,6 +847,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       phase: 'ready',
       isRefreshing: false,
       account,
+      apiOrigin: configuration.apiOrigin,
       plans: this.snapshot.plans,
       models,
     };
@@ -508,6 +866,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
       ...next,
       plans: this.snapshot.plans,
       amd: this.snapshot.amd,
+      distributionChannel: this.snapshot.distributionChannel,
+      billing: this.snapshot.billing,
     });
   }
 
@@ -585,7 +945,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
       )
         throw new CloudAccessError('unavailable');
       const body = await request.text();
-      if ((JSON.parse(body) as { model?: unknown }).model !== modelId)
+      const json = safeParseJson(body);
+      if (
+        !json.ok ||
+        json.value === null ||
+        typeof json.value !== 'object' ||
+        Array.isArray(json.value) ||
+        !('model' in json.value) ||
+        json.value.model !== modelId
+      )
         throw new CloudAccessError('not_entitled');
       const controller = new AbortController();
       const linked = linkAbortSignals([lifetime, request.signal, controller.signal]);
@@ -737,13 +1105,19 @@ export class CloudRuntime extends BaseService implements CloudModule {
       }
       const accountIssue = session && code && cloudSessionIssue(status, code);
       if (accountIssue) this.publish({ ...this.snapshot, phase: 'error', accountIssue });
-      if (session && (code === 'AMD_CREDENTIAL_INVALID' || code === 'AMD_ACTIVATION_REQUIRED'))
+      if (
+        session &&
+        (code === 'AMD_CREDENTIAL_INVALID' ||
+          code === 'AMD_ACTIVATION_REQUIRED' ||
+          code === 'AMD_ACCESS_DENIED')
+      )
         void this.refreshAmd();
       if (
         code === 'MODEL_UNAVAILABLE' ||
         code === 'ENTITLEMENT_INACTIVE' ||
         code === 'AMD_CREDENTIAL_INVALID' ||
-        code === 'AMD_ACTIVATION_REQUIRED'
+        code === 'AMD_ACTIVATION_REQUIRED' ||
+        code === 'AMD_ACCESS_DENIED'
       )
         void this.refreshState('admission').catch(() => {});
       if (!code && status !== 429 && (session || status !== 401)) return response;
@@ -847,10 +1221,14 @@ export class CloudRuntime extends BaseService implements CloudModule {
     this.stopped = true;
     this.lifetime.abort();
     this.session = undefined;
+    this.pendingBillingRefresh = false;
+    this.legacyReentered = false;
+    this.billingRefreshedAt = 0;
     this.publish(EMPTY);
     await Promise.allSettled([
       this.refreshing,
       this.loadingPlans,
+      this.loadingBillingMethods,
       this.loadingAmd,
       this.projection,
     ]);

@@ -268,13 +268,15 @@ describe('JobService runtime writers', () => {
   });
 
   describe('recovery reads', () => {
-    it('getActiveByType returns newest first with id tiebreak', async () => {
+    it('getActiveByType and getActiveByTypeTx return newest first with id tiebreak', async () => {
       await insertJob({ createdAt: 100, id: 'a', status: 'running' });
       await insertJob({ createdAt: 300, id: 'b', status: 'pending' });
       await insertJob({ createdAt: 300, id: 'c', status: 'delayed' });
       await insertJob({ createdAt: 200, id: 'terminal', status: 'completed' });
       const rows = await service.getActiveByType('t');
+      const txRows = await service.getActiveByTypeTx(tx, 't');
       expect(rows.map((row) => row.id)).toEqual(['c', 'b', 'a']);
+      expect(txRows.map((row) => row.id)).toEqual(['c', 'b', 'a']);
     });
 
     it('earliestDelayedAt returns the minimum delayed due time', async () => {

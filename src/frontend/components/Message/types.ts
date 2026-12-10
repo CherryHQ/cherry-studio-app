@@ -85,6 +85,8 @@ export type MessageListProps = {
   hasNewerMessages?: boolean;
   /** Omit when the parent resizes the viewport to avoid the keyboard. */
   keyboardOffset?: number;
+  /** Signals a programmatic send-time blur whose native keyboard transition may arrive on the next frame. */
+  isKeyboardDismissPending?: SharedValue<boolean>;
   /** Use 'always' when an outer press target owns background dismissal. */
   keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
   messages: readonly MessageListItem[];
@@ -98,11 +100,22 @@ export type MessageListProps = {
   renderMessage: MessageRenderer;
 };
 
+export type MessageListVisibleRow = { id: string; top: number; bottom: number };
+
+export type MessageListVisibleRowSnapshot = {
+  dataKey?: string;
+  scrollOffset: number;
+  /** Measured rows in the render window, in scroll content coordinates. */
+  rows: readonly MessageListVisibleRow[];
+};
+
 /** Controlled direct manipulation without exposing the virtualized-list implementation. */
 export type MessageListHandle = {
   beginInteraction(): void;
   scrollBy(distance: number): void;
   endInteraction(): void;
+  getScrollOffset?(): number;
+  getVisibleRowSnapshot?(): MessageListVisibleRowSnapshot | null;
   scrollToMessage(messageId: string): Promise<boolean>;
 };
 

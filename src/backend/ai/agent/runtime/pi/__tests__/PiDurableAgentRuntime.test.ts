@@ -20,12 +20,14 @@ import {
   createRegistry,
   defineDocFamily,
   GenerationTask,
+  InboxDoc,
   LiveDoc,
   MemoryStorage,
   StorageRequestError,
   SystemEntry,
   UserEntry,
   type JsonObject,
+  type Harness,
   type ConversationId,
   type Storage,
   type TaskId,
@@ -63,6 +65,7 @@ import {
 } from '../../../host/agentSystemPrompt';
 import { DurableAgentHost } from '../../../host/DurableAgentHost';
 import type { MobileAgentHostPorts } from '../../../host/MobileAgentHost';
+import { toAgentErrorView } from '../../../host/runtimeProjection';
 import type { SkillTurnEntry, SkillTurnScope } from '../../../host/skillScope';
 import { formatMessageQuote, toRuntimeHistory } from '../../../host/turnRuntimeInput';
 import { createSqliteStoreHarness } from '../../../sessionStore/__tests__/_sqliteStoreHarness';
@@ -84,8 +87,8 @@ import type {
   RuntimeSqlValue,
   RuntimeScriptSandbox,
 } from '../../durableTypes';
-import { RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
-import type { RuntimeTool } from '../../types';
+import { laneKey, RuntimeCorruptLaneError, runtimeLane } from '../../durableTypes';
+import type { RuntimeModel, RuntimeTool } from '../../types';
 import { bindPiStream, resolvePiApiAdapter } from '../piApiAdapters';
 import { PiDurableAgentRuntime } from '../PiDurableAgentRuntime';
 import { piSubmissionMetadata, piToolBlueprint } from '../piDurableProjection';
@@ -320,7 +323,7 @@ function durableHostFixture(
 
   const runtime = state.create();
   const host = new DurableAgentHost(harness.store, ports, background, runtime);
-  return { host, runtime, harness, sessionId, agentId };
+  return { host, runtime, harness, sessionId, agentId, ports };
 }
 
 async function submitAndWait(
@@ -1810,9 +1813,17 @@ describe('Persistent Agent facade', () => {
       code: 'non_streaming_mode_unsupported',
     },
     { contentType: 'application/json', body: 'bad JSON', code: 'non_streaming_response_invalid' },
+    {
+      contentType: 'application/json',
+      body: JSON.stringify({
+        error: { code: 'new_api_error', message: 'Insufficient quota (compaction-test-secret)' },
+      }),
+      code: 'new_api_error',
+      statusCode: 403,
+    },
   ])(
-    'preserves non-retryable blocking compaction failure $code after reopening',
-    async ({ contentType, body, code }) => {
+    'preserves blocking compaction failure $code and history after reopening',
+    async ({ contentType, body, code, statusCode }) => {
       const state = fixture();
       const model = {
         ...wire,
@@ -1830,7 +1841,7 @@ describe('Persistent Agent facade', () => {
       });
       const fetch = jest.fn(
         async (_input: unknown, _init?: RequestInit) =>
-          new Response(body, { headers: { 'content-type': contentType } }),
+          new Response(body, { status: statusCode, headers: { 'content-type': contentType } }),
       );
       const streamFn = await bindPiStream(
         {
@@ -1845,6 +1856,7 @@ describe('Persistent Agent facade', () => {
         model,
         streamFn,
         shouldStream: false,
+        redactionValues: ['compaction-test-secret'],
       });
       let runtime = state.create();
       await runtime.initialize(state.database, state.ports);
@@ -1865,6 +1877,9 @@ describe('Persistent Agent facade', () => {
             referencedFileEntryIds: [],
           },
         });
+        const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+        const conversation = (await engine.conversation(laneKey(lane)))!;
+        const before = await conversation.context(BACKGROUND_CONTEXT);
         await submitAndWait(
           runtime,
           {
@@ -1884,11 +1899,33 @@ describe('Persistent Agent facade', () => {
         });
         const failedTurn = {
           status: 'failed',
-          error: { code, retryable: false },
+          error: {
+            code,
+            retryable: statusCode !== undefined,
+            origin: 'provider',
+            ...(statusCode ? { context: { statusCode } } : {}),
+          },
         };
-        expect((await runtime.message(lane, 'answer-finite-compaction'))?.turn).toMatchObject(
-          failedTurn,
-        );
+        const result = (await runtime.message(lane, 'answer-finite-compaction'))?.turn;
+        expect(result).toMatchObject(failedTurn);
+        if (statusCode) {
+          expect(toAgentErrorView(result!.error!)).toMatchObject({
+            failure: {
+              reasonCode: 'quota',
+              source: { layer: 'provider', code: 'new_api_error' },
+              context: { statusCode: 403 },
+            },
+          });
+          expect(JSON.stringify(result?.error)).not.toContain('compaction-test-secret');
+          const liveFailure = (await engine.snapshotDocument(LiveDoc, conversation.id))
+            ?.compactionFailure?.error;
+          expect(liveFailure).toContain('Insufficient quota');
+          expect(liveFailure).not.toMatch(/[{}]|cherry_pi_compaction_error:|pi_compaction_failure/);
+          expect(liveFailure).not.toContain('compaction-test-secret');
+        }
+        const after = await conversation.context(BACKGROUND_CONTEXT);
+        expect(after.head?.id).toBe(before.head?.id);
+        expect(after.messages).toEqual(expect.arrayContaining(before.messages));
         await runtime.close();
         runtime = state.create();
         await runtime.initialize(state.database, state.ports);
@@ -2710,9 +2747,7 @@ describe('Persistent Agent facade', () => {
       await submitAndWait(runtime, input('three'));
       expect(answers()).toEqual(['Corrected', 'Response 2']);
       expect(f.providerSessions[2]).toBe(f.providerSessions[0]);
-      // The fork inherits the edit natively, and can edit that inherited answer again.
-      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
-      expect(answers()).toEqual(['Corrected', 'Response 2']);
+      // A fresh fork can edit its inherited answer before it owns any input records.
       expect(
         await runtime.editReply(fork, {
           messageId: 'answer-one',
@@ -2720,6 +2755,8 @@ describe('Persistent Agent facade', () => {
           parts: [{ id: text!.id, expectedText: 'Corrected', text: 'Inherited edit' }],
         }),
       ).toBeDefined();
+      await submitAndWait(runtime, input('fork-one'), 'completed', fork);
+      expect(answers()).toEqual(['Inherited edit', 'Response 2']);
       await submitAndWait(runtime, input('fork-two'), 'completed', fork);
       expect(answers()).toEqual(['Inherited edit', 'Response 2', 'Response 4']);
       // The source copy keeps its own history.
@@ -3270,6 +3307,233 @@ describe('Persistent Agent facade', () => {
       await observation?.unsubscribe();
       await host.close();
       harness.cleanup();
+    }
+  });
+
+  async function startQueuedConversation() {
+    const state = fixture();
+    const firstStarted = deferred<() => void>();
+    const nextStarted = deferred<() => void>();
+    let nextAborted = false;
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      streamFn: (_model, context, options) => {
+        state.requests.push(context);
+        const stream = new AssistantMessageEventStream();
+        const finish = () => {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...emptyAssistantMessage(wire),
+              stopReason: 'stop',
+              content: [{ type: 'text', text: 'Answer' }],
+            },
+          });
+          stream.end();
+        };
+        const isFirst = state.requests.length === 1;
+        options?.signal?.addEventListener(
+          'abort',
+          () => {
+            if (!isFirst) nextAborted = true;
+            stream.push({
+              type: 'error',
+              reason: 'aborted',
+              error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+            });
+            stream.end();
+          },
+          { once: true },
+        );
+        (isFirst ? firstStarted : nextStarted).resolve(finish);
+        return stream;
+      },
+    });
+    const { host, runtime, harness, sessionId, agentId } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    let unsubscribe: (() => void) | undefined;
+    const close = async () => {
+      unsubscribe?.();
+      await host.close();
+      harness.cleanup();
+    };
+    try {
+      await host.initialize();
+      const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+      const firstAssistantId = uuid();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstAssistantId,
+        parts: [{ type: 'text', text: 'A' }],
+      });
+      const completeFirst = await firstStarted.promise;
+      const firstCancelled = deferred<void>();
+      const finalized = new Map<string, ReturnType<typeof deferred<void>>>();
+      const observation = await host.observeSession(sessionId, (event) => {
+        if (event.type !== 'message.finalized') return;
+        if (event.message.id === firstAssistantId && event.message.status === 'cancelled')
+          firstCancelled.resolve();
+        if (event.message.status === 'success') finalized.get(event.message.id)?.resolve();
+      });
+      unsubscribe = observation.unsubscribe;
+      const send = (text: string) =>
+        host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text }],
+        });
+      const b = await send('B');
+      const c = await send('C');
+      const stopFirst = () =>
+        host.cancelTurn({ sessionId, turnId: observation.snapshot.activeTurn!.id });
+      const pause = async () => {
+        await stopFirst();
+        await firstCancelled.promise;
+        expect((await engine.inspect()).tasks).toEqual([]);
+        expect(state.requests).toHaveLength(1);
+      };
+      const expectNext = async (text: string) => {
+        const complete = await nextStarted.promise;
+        expect(state.requests[1]?.messages.findLast(({ role }) => role === 'user')).toMatchObject({
+          content: text,
+        });
+        return complete;
+      };
+      return {
+        host,
+        runtime,
+        engine,
+        harness,
+        sessionId,
+        send,
+        b,
+        c,
+        stopFirst,
+        pause,
+        expectNext,
+        completeFirst,
+        nextAborted: () => nextAborted,
+        finalized,
+        close,
+      };
+    } catch (error) {
+      await close();
+      throw error;
+    }
+  }
+
+  test.each(['edited', 'fresh'] as const)(
+    'explicitly sending a %s message starts it before the paused queue',
+    async (kind) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      try {
+        await f.pause();
+        if (kind === 'edited') {
+          await expect(
+            f.host.cancelQueuedInput({ sessionId: f.sessionId, turnId: f.b.turnId }),
+          ).resolves.toBe('withdrawn');
+          expect(await f.harness.store.getMessage(f.sessionId, f.b.userMessageId)).toBeNull();
+        }
+        const before = (await f.engine.inspect()).submissions;
+        const text = kind === 'edited' ? 'B edited' : 'New question';
+        const sent = await f.send(text);
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual(before);
+        const firstHeld = kind === 'edited' ? f.c : f.b;
+        expect(
+          await f.engine.inputParents(key, [sent.userMessageId, firstHeld.userMessageId]),
+        ).toMatchObject([
+          { userMessageId: sent.userMessageId, parentMessageId: expect.any(String) },
+          { parentMessageId: sent.assistantMessageId },
+        ]);
+        expect(
+          await f.harness.store.getMessage(f.sessionId, firstHeld.userMessageId),
+        ).toMatchObject({
+          parentId: sent.assistantMessageId,
+        });
+        expect(await f.harness.store.getSession(f.sessionId)).toMatchObject({
+          activeNodeId: f.c.assistantMessageId,
+        });
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test.each(['B', 'C'] as const)(
+    'manually sending %s starts the selected paused input',
+    async (text) => {
+      const f = await startQueuedConversation();
+      const key = laneKey(runtimeLane(f.sessionId));
+      const [selected, remaining] = text === 'B' ? [f.b, f.c] : [f.c, f.b];
+      try {
+        await f.pause();
+        const queued = await f.engine.inputRecord(key, remaining.assistantMessageId);
+        await expect(
+          f.host.steerQueuedInput({ sessionId: f.sessionId, turnId: selected.turnId }),
+        ).resolves.toBe('accepted');
+        await f.expectNext(text);
+        expect(
+          (await f.engine.inspect()).submissions.filter(({ status }) => status === 'queued'),
+        ).toEqual([queued]);
+        expect(await f.engine.inputParents(key, [remaining.userMessageId])).toMatchObject([
+          { parentMessageId: selected.assistantMessageId },
+        ]);
+      } finally {
+        await f.close();
+      }
+    },
+  );
+
+  test('stopping A leaves B running when A completes during the stop request', async () => {
+    const f = await startQueuedConversation();
+    try {
+      const native = (f.engine as unknown as { harness: Harness }).harness;
+      const abortTask = native.abortTask.bind(native);
+      const racingStop = jest.spyOn(native, 'abortTask').mockImplementationOnce(async (...args) => {
+        f.completeFirst();
+        await f.expectNext('B');
+        return abortTask(...args);
+      });
+      await f.stopFirst();
+      expect(racingStop).toHaveBeenCalledTimes(1);
+      const finishB = await f.expectNext('B');
+      const bCompleted = deferred<void>();
+      f.finalized.set(f.b.assistantMessageId, bCompleted);
+      expect(f.nextAborted()).toBe(false);
+      finishB();
+      await bCompleted.promise;
+    } finally {
+      await f.close();
+    }
+  });
+
+  test('deleteSession clears held queued follow-ups left after cancelTurn', async () => {
+    const f = await startQueuedConversation();
+    try {
+      await f.pause();
+      expect((await f.engine.inspect()).submissions.map(({ status }) => status)).toEqual([
+        'queued',
+        'queued',
+      ]);
+      // The previous queue-preserving implementation could have persisted this flag.
+      await f.engine.commitConversation(laneKey(runtimeLane(f.sessionId)), async (tx, id) => {
+        const item = (await tx.doc(InboxDoc, id)).items[0]!;
+        if (item.mode !== 'write') item.onAbort = 'keep';
+      });
+      await f.host.deleteSession({ sessionId: f.sessionId });
+      expect(await f.runtime.hasUnfinishedWork()).toBe(false);
+    } finally {
+      await f.close();
     }
   });
 
@@ -4028,7 +4292,108 @@ describe('Persistent Agent facade', () => {
     }
   });
 
-  test('stopping a streamed partial settles the task and preserves the answer across reopen', async () => {
+  test('both payload compactions after a tool round retain the current question, call and result', async () => {
+    const state = fixture();
+    const execute = jest.fn(async () => ({ value: 'tool output to keep', artifacts: [] }));
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'lookup' },
+      providerName: 'lookup',
+      displayName: 'Lookup',
+      description: 'Read a value.',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute,
+    };
+    state.ports.resolveTool = async () => tool;
+    const resolve = state.dependencies.resolveModel;
+    const requests: TranscriptContext[] = [];
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolve(...args)),
+      streamFn: (_model, context) => {
+        requests.push(context);
+        const stream = new AssistantMessageEventStream();
+        const text = JSON.stringify(context.messages);
+        const reply = emptyAssistantMessage(wire);
+        if (text.includes('Write a conversation summary')) {
+          const summary = text.includes('Earlier context compacted')
+            ? 'All history compacted'
+            : 'Earlier context compacted';
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: {
+              ...reply,
+              stopReason: 'stop',
+              content: [{ type: 'text', text: summary }],
+            },
+          });
+        } else if (text.includes('Question current-tool') && !text.includes('current-call')) {
+          stream.push({
+            type: 'done',
+            reason: 'toolUse',
+            message: {
+              ...reply,
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'current-call', name: 'lookup', arguments: {} }],
+            },
+          });
+        } else if (
+          text.includes('tool output to keep') &&
+          !text.includes('All history compacted')
+        ) {
+          stream.push(
+            providerErrorEvent(reply, {
+              statusCode: 413,
+              code: 'request_too_large',
+              message: '413 Request too large',
+            }),
+          );
+        } else {
+          stream.push({
+            type: 'done',
+            reason: 'stop',
+            message: { ...reply, stopReason: 'stop', content: [{ type: 'text', text: 'Done' }] },
+          });
+        }
+        stream.end();
+        return stream;
+      },
+    });
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, tools: [tool] },
+      });
+      await submitAndWait(runtime, input('older-history'));
+      await submitAndWait(runtime, input('recent-history'));
+      await submitAndWait(runtime, input('current-tool'));
+      expect(execute).toHaveBeenCalledTimes(1);
+      const summaries = requests
+        .map(({ messages }) => JSON.stringify(messages))
+        .filter((message) => message.includes('Write a conversation summary'));
+      expect(summaries).toHaveLength(2);
+      for (const summary of summaries) {
+        expect(summary).not.toMatch(/Question current-tool|current-call|tool output to keep/);
+      }
+      const rebuilt = requests.at(-1)!.messages;
+      expect(JSON.stringify(rebuilt)).toContain('Question current-tool');
+      expect(JSON.stringify(rebuilt)).toContain('All history compacted');
+      const resultIndex = rebuilt.findIndex(
+        (message) => message.role === 'toolResult' && message.toolCallId === 'current-call',
+      );
+      expect(resultIndex).toBeGreaterThan(0);
+      expect(rebuilt[resultIndex - 1]).toMatchObject({
+        role: 'assistant',
+        content: [{ type: 'toolCall', id: 'current-call' }],
+      });
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('stopping a streamed partial preserves the answer and restored context across reopen', async () => {
     const state = fixture();
     const resolveModel = state.dependencies.resolveModel;
     let signal: AbortSignal | undefined;
@@ -4048,7 +4413,19 @@ describe('Persistent Agent facade', () => {
     });
     let runtime = state.create();
     await runtime.initialize(state.database, state.ports);
-    await runtime.ensureConversation(seed);
+    const summary = { role: 'user', content: 'Saved summary', timestamp: 0 };
+    await runtime.ensureConversation({
+      ...seed,
+      history: {
+        history: [],
+        referencedFileEntryIds: [],
+        contextCheckpoint: {
+          version: 1,
+          anchorTurnId: 'previous-turn',
+          payload: { kind: 'pi-durable-context-v1', messages: [summary] },
+        },
+      },
+    });
     const partial = deferred<void>();
     const stopped = deferred<void>();
     const observation = await runtime.observe(lane, (event) => {
@@ -4071,6 +4448,19 @@ describe('Persistent Agent facade', () => {
       expect((await runtime.message(lane, 'answer-stopped'))?.turn).toMatchObject({
         status: 'cancelled',
         parts: [{ type: 'text', text: 'Partial answer', state: 'done' }],
+      });
+      await expect(
+        runtime.exportTurn(lane, 'stopped', { currentContext: true }),
+      ).resolves.toMatchObject({
+        contextCheckpoint: {
+          anchorTurnId: 'turn-stopped',
+          payload: {
+            messages: expect.arrayContaining([
+              summary,
+              expect.objectContaining({ role: 'user', content: 'Question stopped' }),
+            ]),
+          },
+        },
       });
       expect(await runtime.hasUnfinishedWork()).toBe(false);
     } finally {
@@ -4319,6 +4709,305 @@ describe('Persistent Agent facade', () => {
       await runtime.close();
     }
   });
+
+  test('reports an HTTP 403 quota failure for manual compaction and can retry after recovery', async () => {
+    const state = fixture();
+    const model = {
+      ...wire,
+      api: 'openai-completions' as const,
+      baseUrl: 'https://provider.test/v1',
+    };
+    const releaseReply = deferred<void>();
+    let quotaExhausted = true;
+    const streamFn = await bindPiStream(
+      {
+        ...resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS),
+        loadStreamSimple: async () => streamCompletions as PiStreamFn,
+      },
+      {
+        shouldStream: false,
+        apiKey: 'key',
+        fetch: async (_url, init) => {
+          await releaseReply.promise;
+          const summarizing = String(init?.body).includes('Write a conversation summary');
+          if (summarizing && quotaExhausted) {
+            return Response.json(
+              { error: { code: 'new_api_error', message: 'Insufficient quota' } },
+              { status: 403 },
+            );
+          }
+          return Response.json({
+            choices: [
+              {
+                message: { content: summarizing ? 'Recovered summary' : 'Answer' },
+                finish_reason: 'stop',
+              },
+            ],
+          });
+        },
+        headers: {},
+        maxRetries: 0,
+        maxTokens: model.maxTokens,
+      },
+    );
+    const resolveModel = state.dependencies.resolveModel;
+    state.dependencies.resolveModel = async (...args) => ({
+      ...(await resolveModel(...args)),
+      model,
+      shouldStream: false,
+      streamFn,
+    });
+    const { host, harness, sessionId, agentId, runtime } = durableHostFixture(state, {
+      resolve: async () => ({ tools: [], pluginGuides: [] }),
+    });
+    const earlierId = uuid();
+    const messageId = uuid();
+    const earlierSettled = deferred<void>();
+    const latestSettled = deferred<void>();
+    let unsubscribe: (() => void) | undefined;
+    try {
+      await host.initialize();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId: earlierId,
+        parts: [{ type: 'text', text: 'Earlier question' }],
+      });
+      ({ unsubscribe } = await host.observeSession(sessionId, (event) => {
+        if (event.type !== 'message.finalized') return;
+        if (event.message.id === earlierId) earlierSettled.resolve();
+        if (event.message.id === messageId) latestSettled.resolve();
+      }));
+      releaseReply.resolve();
+      await earlierSettled.promise;
+      await host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: messageId,
+        parts: [{ type: 'text', text: 'recent material '.repeat(2_000) }],
+      });
+      await latestSettled.promise;
+      const activeLane = runtimeLane(sessionId);
+      const latest = (await runtime.message(activeLane, messageId))!.turn;
+      expect(latest.status).toBe('completed');
+
+      const error: unknown = await host
+        .compactContext({ sessionId, messageId })
+        .catch((error: unknown) => error);
+      expect(error).toBeInstanceOf(AgentProtocolError);
+      expect(error).toMatchObject({
+        view: {
+          code: 'EXECUTION_FAILED',
+          failure: {
+            reasonCode: 'quota',
+            source: { layer: 'provider', code: 'new_api_error' },
+            context: { statusCode: 403 },
+          },
+        },
+      });
+      const engine = (runtime as unknown as { runtime: PiDurableRuntime }).runtime;
+      const conversation = (await engine.conversation(laneKey(activeLane)))!;
+      const liveFailure = (await engine.snapshotDocument(LiveDoc, conversation.id))
+        ?.compactionFailure?.error;
+      expect(liveFailure).toContain('Insufficient quota');
+      expect(liveFailure).not.toMatch(/[{}]|cherry_pi_compaction_error:|pi_compaction_failure/);
+      const requestId = latest.identity.requestId;
+      await expect(
+        runtime.exportTurn(activeLane, requestId, { currentContext: true }),
+      ).resolves.toEqual({
+        contextCheckpoint: null,
+      });
+
+      quotaExhausted = false;
+      await expect(host.compactContext({ sessionId, messageId })).resolves.toBe('compacted');
+      const { contextCheckpoint } = await runtime.exportTurn(activeLane, requestId, {
+        currentContext: true,
+      });
+      expect(JSON.stringify(contextCheckpoint?.payload)).toContain('Recovered summary');
+    } finally {
+      releaseReply.resolve();
+      unsubscribe?.();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
+  test.each(['reuse', 'rebuild', 'retry', 'edit-and-rebuild'] as const)(
+    'compacts after a cancelled turn and handles the next request through %s',
+    async (next) => {
+      const state = fixture();
+      let storage = state.storage;
+      state.create = () => new PiDurableAgentRuntime(state.dependencies, async () => storage);
+      const cancelledQuestion = 'Question to cancel';
+      const started = deferred<void>();
+      let held = false;
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.resolveModel = async (...args) => {
+        const resolved = await resolveModel(...args);
+        return {
+          ...resolved,
+          streamFn: (model, context, options) => {
+            const lastUser = context.messages.findLast(({ role }) => role === 'user');
+            if (!held && lastUser?.content === cancelledQuestion) {
+              held = true;
+              state.requests.push(context);
+              const stream = new AssistantMessageEventStream();
+              options?.signal?.addEventListener(
+                'abort',
+                () => {
+                  stream.push({
+                    type: 'error',
+                    reason: 'aborted',
+                    error: { ...emptyAssistantMessage(wire), stopReason: 'aborted' },
+                  });
+                },
+                { once: true },
+              );
+              started.resolve();
+              return stream;
+            }
+            return resolved.streamFn(model, context, options);
+          },
+        };
+      };
+      const { host, runtime, harness, agentId, ports } = durableHostFixture(state, {
+        resolve: async () => ({ tools: [], pluginGuides: [] }),
+      });
+      const { store } = harness;
+      const { id: sessionId } = await harness.createEmptySession({ agentId });
+      const target = runtimeLane(sessionId);
+      const finalized = new Map<string, (status: string) => void>();
+      const whenFinalized = (id: string) => {
+        const result = deferred<string>();
+        finalized.set(id, result.resolve);
+        return result.promise;
+      };
+      const send = (text: string, assistantMessageId = uuid()) =>
+        host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId,
+          parts: [{ type: 'text', text }],
+        });
+      let observation: Awaited<ReturnType<DurableAgentHost['observeSession']>> | undefined;
+      try {
+        await host.initialize();
+        observation = await host.observeSession(sessionId, (event) => {
+          if (event.type === 'message.finalized')
+            finalized.get(event.message.id)?.(event.message.status);
+        });
+        const oldQuestion = 'Question in the summarized prefix';
+        const recentQuestion = 'recent material '.repeat(2_000);
+        const recentAnswerId = uuid();
+        for (const [question, id] of [
+          [oldQuestion, uuid()],
+          [recentQuestion, recentAnswerId],
+        ] as const) {
+          const finished = whenFinalized(id);
+          await send(question, id);
+          await expect(finished).resolves.toBe('success');
+        }
+
+        const id = uuid();
+        const cancelled = whenFinalized(id);
+        const submission = await send(cancelledQuestion, id);
+        await started.promise;
+        const withdrawn = await send('Queued question to withdraw');
+        const queued = (await runtime.message(target, withdrawn.assistantMessageId))!.turn;
+        expect(queued).toMatchObject({ status: 'queued', inputBoundary: null });
+        await expect(host.cancelQueuedInput({ sessionId, turnId: withdrawn.turnId })).resolves.toBe(
+          'withdrawn',
+        );
+        await host.cancelTurn({ sessionId, turnId: submission.turnId });
+        await expect(cancelled).resolves.toBe('cancelled');
+        const turn = (await runtime.message(target, id))!.turn;
+        expect(turn).toMatchObject({ status: 'cancelled', inputBoundary: expect.any(String) });
+
+        await expect(host.compactContext({ sessionId, messageId: id })).resolves.toBe('compacted');
+        await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toMatchObject({
+          assistantMessageId: id,
+          checkpoint: { anchorTurnId: turn.identity.turnId },
+        });
+        await expect(runtime.exportTurn(target, turn.identity.requestId)).resolves.toEqual({
+          contextCheckpoint: null,
+        });
+        await expect(
+          runtime.exportTurn(target, queued.identity.requestId, { currentContext: true }),
+        ).resolves.toEqual({
+          contextCheckpoint: null,
+        });
+
+        const expectedAnswer =
+          next === 'edit-and-rebuild' ? 'Corrected recent answer' : 'Response 2';
+        if (next === 'edit-and-rebuild') {
+          const recent = await store.getMessage(sessionId, recentAnswerId);
+          const text = recent!.parts.find((part) => part.type === 'text')!;
+          await host.editMessage({
+            sessionId,
+            messageId: recentAnswerId,
+            parts: [{ id: text.id, expectedText: 'Response 2', text: expectedAnswer }],
+          });
+          await expect(store.getLatestContextCheckpoint(sessionId)).resolves.toMatchObject({
+            assistantMessageId: id,
+            checkpoint: {
+              anchorTurnId: turn.identity.turnId,
+              payload: {
+                messages: expect.arrayContaining([
+                  expect.objectContaining({
+                    role: 'assistant',
+                    content: [{ type: 'text', text: expectedAnswer }],
+                  }),
+                ]),
+              },
+            },
+          });
+        }
+
+        if (next === 'rebuild' || next === 'edit-and-rebuild') {
+          jest.spyOn(ports.durableStorage!, 'discard').mockImplementation(() => {
+            storage = new ReopenableMemoryStorage();
+          });
+          await host.clearWorkingStorage();
+          await expect(runtime.hasConversation(target)).resolves.toBe(false);
+        }
+        const loadCheckpoint = jest.spyOn(store, 'getLatestContextCheckpoint');
+        const nextId = next === 'retry' ? id : uuid();
+        const finished = whenFinalized(nextId);
+        if (next === 'retry') {
+          await host.retryMessage({ sessionId, messageId: id });
+          expect(loadCheckpoint).toHaveBeenCalledWith(sessionId, id, expect.any(String));
+        } else {
+          await send('Next question', nextId);
+          if (next === 'reuse') expect(loadCheckpoint).not.toHaveBeenCalled();
+        }
+        await expect(finished).resolves.toBe('success');
+
+        const messages = state.requests.at(-1)!.messages;
+        const users = messages.filter(({ role }) => role === 'user').map(({ content }) => content);
+        if (next === 'retry') {
+          expect(users).toEqual([oldQuestion, recentQuestion, cancelledQuestion]);
+        } else {
+          expect(users).toEqual([
+            [{ type: 'text', text: expect.stringContaining('Response 4') }],
+            recentQuestion,
+            cancelledQuestion,
+            'Next question',
+          ]);
+          expect(messages).toContainEqual(
+            expect.objectContaining({
+              role: 'assistant',
+              content: [{ type: 'text', text: expectedAnswer }],
+            }),
+          );
+        }
+      } finally {
+        observation?.unsubscribe();
+        await host.close();
+        harness.cleanup();
+      }
+    },
+  );
 
   test('reopens an existing working copy and continues without replaying tools', async () => {
     const fixtureState = fixture();
@@ -4639,6 +5328,17 @@ describe('Persistent Agent facade', () => {
 const webUrl = 'https://example.com/ok';
 const exaIdentity = { kind: 'remote', providerId: 'exa-mcp', isOfficialDirect: true } as const;
 const jinaIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+const exaSearchResponse = {
+  status: 200,
+  headers: {},
+  bodyText: JSON.stringify({
+    jsonrpc: '2.0',
+    id: 1,
+    result: {
+      content: [{ type: 'text', text: `Title: Example\nURL: ${webUrl}\nHighlights: Found` }],
+    },
+  }),
+};
 
 function webToolFixture() {
   const searchKeywords = jest.fn<
@@ -4837,20 +5537,19 @@ describe('Client web service isolation', () => {
 
   test('retains same-batch citations, stops the failed search service, and runs independent fetch until it fails', async () => {
     const state = fixture();
-    const webSearch = webToolFixture();
-    webSearch.fetchUrls
-      .mockImplementationOnce(async () => ({
-        query: webUrl,
-        providerId: 'jina',
-        capability: 'fetchUrls',
-        inputs: [webUrl],
-        results: [{ title: 'Page', url: webUrl, content: 'Page body', sourceInput: webUrl }],
-      }))
-      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
-    const tools = createWebTools({
-      webSearch,
-      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    const service = realWebSearch({ 'chat.web_search.default_fetch_urls_provider': 'fetch' });
+    const transport = jest.mocked(mobileWebSearchTransport.request);
+    transport.mockImplementation(async (request) => {
+      const query = JSON.parse(String(request.body)).params.arguments.query;
+      if (query === 'query-1') return exaSearchResponse;
+      if (query === 'query-2') return { status: 429, headers: {}, bodyText: '{}' };
+      throw new Error(`Unexpected Exa search query: ${query}`);
     });
+    const download = jest.mocked(downloadWebPage);
+    download
+      .mockResolvedValueOnce({ url: webUrl, content: 'Page body', isHtml: false })
+      .mockRejectedValueOnce(new HttpError('Unavailable', { kind: 'http', status: 503 }));
+    const tools = await configuredWebTools(service);
     scriptedToolRequests(state, [
       [searchCall('query-1'), searchCall('query-2')],
       [searchCall('query-3')],
@@ -4868,21 +5567,117 @@ describe('Client web service isolation', () => {
     const content = successfulResult.content[0];
     if (content.type !== 'text') throw new Error('Missing search result content');
     const searchResult = JSON.parse(content.text).value[0];
-    expect(searchResult).toMatchObject({ url: webUrl, id: expect.any(String) });
+    expect(searchResult.url).toBe(webUrl);
     expect(searchResult.id).toMatch(/^.+$/);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(searchResult.id);
-    expect(JSON.stringify(state.requests[2].messages)).toContain(webUrl);
+    const retainedResult = state.requests[2].messages.find(
+      (message) => message.role === 'toolResult' && message.toolCallId === 'call-1-0',
+    );
+    if (retainedResult?.role !== 'toolResult' || retainedResult.content[0]?.type !== 'text')
+      throw new Error('Missing retained search result text');
+    expect(retainedResult.content[0].text).toContain(searchResult.id);
+    expect(retainedResult.content[0].text).toContain(webUrl);
     expect(parts).toEqual(
       expect.arrayContaining([
+        expect.objectContaining({
+          providerName: 'web_search',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'exa-mcp',
+              failures: [expect.objectContaining({ input: 'query-2', status: 429 })],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_search', state: 'denied' }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'output-available',
+          output: expect.objectContaining({
+            value: [expect.objectContaining({ content: 'Page body', url: webUrl })],
+          }),
+        }),
+        expect.objectContaining({
+          providerName: 'web_fetch',
+          state: 'error',
+          output: expect.objectContaining({
+            value: expect.objectContaining({
+              providerId: 'fetch',
+              failures: [
+                expect.objectContaining({ input: 'https://example.com/fails', status: 503 }),
+              ],
+            }),
+          }),
+        }),
         expect.objectContaining({ providerName: 'web_fetch', state: 'denied' }),
       ]),
     );
-    expect(webSearch.searchKeywords.mock.calls.map(([request]) => request)).toEqual([
-      { providerId: 'exa-mcp', keywords: ['query-1'] },
-      { providerId: 'exa-mcp', keywords: ['query-2'] },
+    expect(transport.mock.calls.map(([request]) => request.url)).toEqual([
+      'https://mcp.exa.ai/mcp',
+      'https://mcp.exa.ai/mcp',
     ]);
-    expect(webSearch.fetchUrls).toHaveBeenCalledTimes(2);
+    expect(
+      transport.mock.calls
+        .map(([request]) => JSON.parse(String(request.body)).params.arguments.query)
+        .sort(),
+    ).toEqual(['query-1', 'query-2']);
+    expect(download.mock.calls.map(([url]) => url)).toEqual([webUrl, 'https://example.com/fails']);
+  });
+
+  test('cancels an independent read in progress and prevents further web calls in the turn', async () => {
+    const state = fixture();
+    const webSearch = webToolFixture();
+    const fetchStarted = deferred<AbortSignal>();
+    webSearch.fetchUrls.mockImplementationOnce(async (_request, options) => {
+      const signal = options?.signal;
+      if (!signal) throw new Error('Missing page read cancellation signal');
+      signal.throwIfAborted();
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+        fetchStarted.resolve(signal);
+      });
+    });
+    const tools = createWebTools({
+      webSearch,
+      serviceIdentities: { searchKeywords: exaIdentity, fetchUrls: jinaIdentity },
+    });
+    bindRuntimeTools(state, tools);
+    scriptedToolRequests(state, [
+      [searchCall()],
+      [fetchCall()],
+      [searchCall('query-1'), fetchCall()],
+    ]);
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    await runtime.ensureConversation({ ...seed, configuration: { ...seed.configuration, tools } });
+    const request = input('cancel-web');
+    const terminal = deferred<RuntimeDurableTurn>();
+    const observation = await runtime.observe(lane, (event) => {
+      if (
+        event.type === 'turn.updated' &&
+        event.turn.identity.requestId === request.requestId &&
+        !['running', 'queued'].includes(event.turn.status)
+      )
+        terminal.resolve(event.turn);
+    });
+    try {
+      await runtime.submit(lane, request);
+      const signal = await Promise.race([fetchStarted.promise, terminal.promise]);
+      if ('status' in signal)
+        throw new Error(`Turn ended with status ${signal.status} before web_fetch started`);
+      await runtime.stop(lane, request.requestId);
+      const turn = await terminal.promise;
+      expect(turn.status).toBe('cancelled');
+      expect(signal.aborted).toBe(true);
+      expect(turn.parts).toContainEqual(
+        expect.objectContaining({ providerName: 'web_fetch', state: 'interrupted' }),
+      );
+      expect(state.requests).toHaveLength(2);
+      expect(webSearch.searchKeywords).toHaveBeenCalledTimes(1);
+      expect(webSearch.fetchUrls).toHaveBeenCalledTimes(1);
+    } finally {
+      await observation.unsubscribe();
+      await runtime.close();
+    }
   });
 
   test('requires approval before an independent fetch after a search failure', async () => {
@@ -5254,24 +6049,7 @@ describe('Client web service isolation', () => {
               new AxiosError(code === 'ECONNRESET' ? 'socket hang up' : 'Network Error', code),
             ),
           );
-        transport.mockResolvedValue({
-          status: 200,
-          headers: {},
-          bodyText: JSON.stringify({
-            jsonrpc: '2.0',
-            id: 1,
-            result: {
-              content: [
-                {
-                  type: 'text',
-                  text: `Title: Example
-URL: ${webUrl}
-Highlights: Found`,
-                },
-              ],
-            },
-          }),
-        });
+        transport.mockResolvedValue(exaSearchResponse);
       } else {
         transport.mockRejectedValueOnce(new WebSearchTransportError('network', 'offline'));
       }
@@ -5448,6 +6226,55 @@ describe('Native web tools', () => {
     functionToolMixing: true,
     dialect: 'anthropic',
   };
+
+  test.each([
+    ['preferred', 'web_search'],
+    ['fallback', 'function'],
+  ] as const)(
+    'routes web-only Minimal Mode tools like Standard Mode under the %s policy',
+    async (modelTools, searchType) => {
+      const response = sse([...item(0, answer), completed]);
+      const state = nativeFixture([response, response]);
+      state.ports.scriptSandbox = testScriptSandbox();
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      const webTools = { ...configuration.webTools, modelTools };
+      const minimalLane = runtimeLane('minimal-session');
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: { ...configuration, webTools },
+        });
+        await submitAndWait(runtime, input('standard'));
+
+        await runtime.ensureConversation({
+          ...seed,
+          lane: minimalLane,
+          configuration: { ...configuration, tools: tools.slice(0, 2), webTools },
+        });
+        await submitAndWait(runtime, input('minimal'), 'completed', minimalLane);
+
+        const [standard, minimal] = state.payloads;
+        expect(minimal!.tools).toEqual(standard!.tools.filter(({ name }) => name !== 'read_file'));
+        expect(minimal!.tools).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({
+              type: searchType,
+              ...(searchType === 'function' ? { name: 'web_search' } : {}),
+            }),
+            expect.objectContaining({ type: 'function', name: 'web_fetch' }),
+          ]),
+        );
+        expect(toolNames(minimal!)).toHaveLength(2);
+        expect(toolNames(minimal!)).not.toContain('codemode');
+        expect((await runtime.message(minimalLane, 'answer-minimal'))?.turn.status).toBe(
+          'completed',
+        );
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test.each([
     ['deepseek-chat', 'openai-completions', streamCompletions],
@@ -6152,6 +6979,67 @@ describe('Native web tools', () => {
       await runtime.close();
     }
   });
+
+  test.each([
+    { providerId: 'openai', searchTool: { type: 'web_search' } },
+    { providerId: 'cherryin', searchTool: { type: 'function', name: 'web_search' } },
+  ])(
+    'routes search after switching GPT-6 models in the same session on $providerId',
+    async ({ providerId, searchTool }) => {
+      const response = sse([...item(0, answer), completed]);
+      const nativeSearch: PiNativeWebTools = {
+        search: true,
+        fetch: false,
+        functionToolMixing: true,
+        dialect: 'openai-responses',
+      };
+      const state = nativeFixture([response, response, response]);
+      const resolveNativeWebTools = async (model: RuntimeModel) =>
+        model.providerId === 'openai'
+          ? nativeSearch
+          : { search: false, fetch: false, functionToolMixing: false };
+      const resolveModel = state.dependencies.resolveModel;
+      state.dependencies.nativeWebTools = resolveNativeWebTools;
+      state.dependencies.resolveModel = async (model, ...args) => {
+        const resolved = await resolveModel(model, ...args);
+        return {
+          ...resolved,
+          model: { ...resolved.model, id: model.modelId, provider: model.providerId },
+          nativeWebTools: await resolveNativeWebTools(model),
+        };
+      };
+      const searchConfiguration = { ...configuration, tools: [webTool('web_search')] };
+      bindRuntimeTools(state, searchConfiguration.tools);
+      const runtime = state.create();
+      await runtime.initialize(state.database, state.ports);
+      try {
+        await runtime.ensureConversation({
+          ...seed,
+          configuration: {
+            ...searchConfiguration,
+            model: { providerId: 'openai', modelId: 'gpt-6-astra' },
+          },
+        });
+        await submitAndWait(runtime, input('gpt-6-astra'));
+        expect(state.payloads[0]).toMatchObject({
+          model: 'gpt-6-astra',
+          tools: [expect.objectContaining({ type: 'web_search' })],
+        });
+
+        for (const modelId of ['gpt-6.2-astra', 'gpt-6.2-sol']) {
+          await runtime.configure(lane, { ...searchConfiguration, model: { providerId, modelId } });
+          await submitAndWait(runtime, input(modelId));
+          expect(state.payloads.at(-1)).toMatchObject({
+            model: modelId,
+            tools: [expect.objectContaining(searchTool)],
+          });
+        }
+        expect(state.payloads).toHaveLength(3);
+      } finally {
+        await runtime.close();
+      }
+    },
+  );
 
   test('withdraws native routes when the frozen official endpoint drifts to a custom endpoint', async () => {
     const state = nativeFixture(

@@ -1,4 +1,4 @@
-import { CardStack, ContentState, Image } from '@cherrystudio/ui/components';
+import { CardStack, ContentState } from '@cherrystudio/ui/components';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -9,6 +9,7 @@ import { useFileShareConversionPreview } from '@/frontend/appShell/sharing/previ
 import {
   fileEntryPreviewKind,
   LoadedFileEntryPreview,
+  PreviewImage,
 } from '@/frontend/components/FileEntryPreview';
 import { DocumentExportError } from '@/shared/contracts/documentExport';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -25,6 +26,16 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
   const [format, setFormat] = useState<ShareFormat>('original');
   const watermark = request.watermark;
   const [index, setIndex] = useState(0);
+  const [aspectRatios, setAspectRatios] = useState<Record<string, number>>({});
+  const [failedUris, setFailedUris] = useState<Record<string, true>>({});
+  const recordAspectRatio = useCallback((uri: string, width: number, height: number) => {
+    if (width <= 0 || height <= 0) return;
+    const ratio = width / height;
+    setAspectRatios((current) => (current[uri] === ratio ? current : { ...current, [uri]: ratio }));
+  }, []);
+  const recordFailure = useCallback((uri: string) => {
+    setFailedUris((current) => (current[uri] ? current : { ...current, [uri]: true }));
+  }, []);
   const canConvert =
     request.allowConversion &&
     request.files.every((file) => fileEntryPreviewKind(file.entry) === 'html');
@@ -93,31 +104,75 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
       }
     });
   };
-  const renderItem = useCallback((item: Preview, frame: { width: number }) => {
-    const previewSize = Math.max(48, Math.min(112, frame.width - 32));
-    return item.original && fileEntryPreviewKind(item.original.entry) !== 'image' ? (
-      <View className="flex-1 items-center justify-center gap-5 px-4" pointerEvents="none">
-        <LoadedFileEntryPreview
-          entry={item.original.entry}
-          previewUri={undefined}
-          uri={item.original.uri}
-          size={previewSize}
-          iconSize={(previewSize / 112) * 60}
-          variant="icon"
-        />
-        <Text className="text-center font-medium text-base text-foreground" numberOfLines={2}>
-          {item.name}
-        </Text>
-      </View>
-    ) : (
-      <Image
-        source={{ uri: item.uri }}
-        contentFit="contain"
-        className="h-full w-full bg-card"
-        recyclingKey={item.uri}
-      />
-    );
-  }, []);
+  const renderItem = useCallback(
+    (item: Preview, frame: { width: number; height: number }, bottomInset: number) => {
+      const previewSize = Math.max(48, Math.min(112, frame.width - 32));
+      if (item.original && fileEntryPreviewKind(item.original.entry) !== 'image') {
+        return (
+          <View
+            className="flex-1 items-center justify-center gap-5 overflow-hidden rounded-3xl bg-card px-4 dark:border dark:border-border dark:bg-background"
+            pointerEvents="none"
+          >
+            <LoadedFileEntryPreview
+              entry={item.original.entry}
+              previewUri={undefined}
+              uri={item.original.uri}
+              size={previewSize}
+              iconSize={(previewSize / 112) * 60}
+              variant="icon"
+            />
+            <Text className="text-center font-medium text-base text-foreground" numberOfLines={2}>
+              {item.name}
+            </Text>
+          </View>
+        );
+      }
+      if (format !== 'original') {
+        return (
+          <PreviewImage
+            key={item.uri}
+            label={item.name}
+            source={{ uri: item.uri }}
+            contentFit="contain"
+            className="h-full w-full bg-card"
+            recyclingKey={item.uri}
+          />
+        );
+      }
+      const isSingle = previews.length === 1;
+      const horizontalMargin = isSingle ? 16 : 0;
+      const availWidth = Math.max(1, frame.width - horizontalMargin * 2);
+      const availHeight = Math.max(1, frame.height - (isSingle ? bottomInset : 0));
+      const ratio = aspectRatios[item.uri];
+      const hasFailed = Boolean(failedUris[item.uri]);
+      const fittedWidth = ratio ? Math.min(availWidth, availHeight * ratio) : availWidth;
+      const fittedHeight = ratio ? fittedWidth / ratio : Math.min(availWidth, availHeight);
+      return (
+        <View className="flex-1 items-center justify-center">
+          <View
+            className={
+              hasFailed
+                ? 'overflow-hidden rounded-3xl bg-card dark:border dark:border-border dark:bg-background'
+                : 'overflow-hidden rounded-3xl border border-border-subtle'
+            }
+            style={{ height: fittedHeight, width: fittedWidth }}
+          >
+            <PreviewImage
+              key={item.uri}
+              label={item.name}
+              source={{ uri: item.uri }}
+              contentFit={ratio ? 'cover' : 'contain'}
+              className="h-full w-full"
+              onError={() => recordFailure(item.uri)}
+              onLoad={({ source }) => recordAspectRatio(item.uri, source.width, source.height)}
+              recyclingKey={item.uri}
+            />
+          </View>
+        </View>
+      );
+    },
+    [aspectRatios, failedUris, format, previews.length, recordAspectRatio, recordFailure],
+  );
   return (
     <ShareSheet
       height={552}
@@ -191,12 +246,13 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
                   items={previews}
                   index={index}
                   onIndexChange={setIndex}
+                  surface={format === 'original' ? 'none' : 'card'}
                   renderItem={(item, frame) => (
                     <View
                       className="flex-1"
                       style={{ paddingBottom: previews.length === 1 ? bottomInset : 0 }}
                     >
-                      {renderItem(item, frame)}
+                      {renderItem(item, frame, bottomInset)}
                     </View>
                   )}
                   labels={{

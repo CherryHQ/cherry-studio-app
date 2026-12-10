@@ -53,6 +53,7 @@ export function createFileHandlers(
       },
     },
     '/files/folders/:id': {
+      GET: ({ params }) => library.folder(z.uuid().parse(params.id)),
       PATCH: ({ params, body }) =>
         library.updateFolder(z.uuid().parse(params.id), UpdateFileFolderSchema.parse(body)),
       DELETE: ({ params }) => trash.trashFolder(z.uuid().parse(params.id)),

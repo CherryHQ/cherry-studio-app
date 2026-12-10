@@ -1,4 +1,9 @@
-import { type InfiniteData, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  useInfiniteQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { queryKeys, useApiClient } from '@/frontend/data';
@@ -11,6 +16,7 @@ import {
   type AgentSessionMessagePage,
   type ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 export type AgentMessageHistoryWindow = {
   dataKey: string;
@@ -52,6 +58,74 @@ function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMe
     }
   }
   return messages;
+}
+
+type MessageHistoryData = InfiniteData<
+  AgentSessionMessagePage,
+  ListAgentSessionMessagesQueryParams
+>;
+
+function shareMessageHistory(previous: unknown, incoming: unknown): MessageHistoryData {
+  const next = incoming as MessageHistoryData;
+  const old = previous as MessageHistoryData | undefined;
+  if (!old) return next;
+
+  const oldMessages = new Map<string, AgentMessageView>();
+  for (const page of old.pages) {
+    for (const item of page.items) {
+      oldMessages.set(item.id, item);
+    }
+  }
+  const pages = next.pages.map((page, index) => {
+    const items = page.items.map((item) => {
+      const match = oldMessages.get(item.id);
+      return match && deepEqual(match, item) ? match : item;
+    });
+    const oldPage = old.pages[index];
+    if (
+      oldPage &&
+      items.length === oldPage.items.length &&
+      items.every((item, itemIndex) => item === oldPage.items[itemIndex]) &&
+      oldPage.nextCursor === page.nextCursor &&
+      oldPage.previousCursor === page.previousCursor
+    )
+      return oldPage;
+    return { ...page, items };
+  });
+  const samePages =
+    pages.length === old.pages.length && pages.every((page, index) => page === old.pages[index]);
+  const pageParams = deepEqual(old.pageParams, next.pageParams) ? old.pageParams : next.pageParams;
+  return samePages && pageParams === old.pageParams
+    ? old
+    : { pages: samePages ? old.pages : pages, pageParams };
+}
+
+const pendingHeadResets = new WeakSet<InfiniteData<AgentSessionMessagePage>>();
+
+export function resetAgentMessageHistoryHead(queryClient: QueryClient, sessionId: string) {
+  const prefix = queryKeys.agentSessions.messages(sessionId);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+    const filter = query.queryKey[prefix.length];
+    if (
+      !filter ||
+      typeof filter !== 'object' ||
+      !('settledOnly' in filter) ||
+      ('aroundMessageId' in filter && filter.aroundMessageId)
+    )
+      continue;
+
+    // Infinite Query refetches as many pages as it currently holds. Keep the first page
+    // visible during the branch change, but drop the old cursors before invalidation.
+    const { queryKey } = query;
+    // The first request can still be reading the previous branch before data exists.
+    void queryClient.cancelQueries({ queryKey, exact: true });
+    const head = queryClient.setQueryData<InfiniteData<AgentSessionMessagePage>>(
+      queryKey,
+      (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+      { updatedAt: query.state.dataUpdatedAt },
+    );
+    if (head) pendingHeadResets.add(head);
+  }
 }
 
 /**
@@ -152,16 +226,20 @@ export function useAgentMessageHistoryWindow(
       };
 
       const isLiveEdgeHeadRefetch = !pageParam.aroundMessageId && !pageParam.cursor;
-      const previousPage0 = isLiveEdgeHeadRefetch
-        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)?.pages[0]
+      const previous = isLiveEdgeHeadRefetch
+        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)
         : undefined;
+      const isBranchReset = previous && pendingHeadResets.has(previous);
+      const previousPage0 = previous?.pages[0];
       const anchorId = previousPage0?.items.at(-1)?.id;
-      if (!previousPage0 || !anchorId) {
-        return fetchPage({
+      if (isBranchReset || !previousPage0 || !anchorId) {
+        const page = await fetchPage({
           ...pageParam,
           limit: messageWindowPolicy.initialFetchCount,
           settledOnly,
         });
+        if (isBranchReset) pendingHeadResets.delete(previous);
+        return page;
       }
 
       // Preserve loaded older messages in page 0 across live-edge refetches so settling turns
@@ -226,6 +304,7 @@ export function useAgentMessageHistoryWindow(
       return fetchPage({ ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly });
     },
     queryKey,
+    structuralSharing: shareMessageHistory,
     staleTime: messageWindowPolicy.staleTimeMs,
     // Loaded pages outlive the page only while still fresh; past that a revisit refetches every
     // page anyway, so retaining a long transcript in memory buys nothing.

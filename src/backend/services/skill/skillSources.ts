@@ -6,9 +6,10 @@
 
 import { createHttpClient, type HttpClient, isHttpError } from '@/backend/services/http';
 import { SkillsError } from '@/shared/contracts/skills';
-import type { Skill, SkillSource } from '@/shared/data/types/skill';
+import type { Skill, SkillPackageIssue, SkillSource } from '@/shared/data/types/skill';
 import { cherryinSkillLocator, parseCherryinSkillUrl } from '@/shared/utils/cherryinSkills';
 
+import type { SkillCollectionArchive } from './skillArchive';
 import {
   parseSkillEntry,
   SKILL_FILE_MAX_BYTES,
@@ -25,15 +26,16 @@ export type SkillSourceCandidate = {
   version: string | null;
   tags: string[];
   source: SkillSource;
-  /** Already downloaded immutable bytes, retained only for the candidate's bounded lifetime. */
-  acquisition?: SkillAcquisition;
+  archiveMember?: {
+    key: string;
+    archive: SkillCollectionArchive;
+    entryName: string;
+  };
 };
 
-export type SkillAcquisition = {
-  files: SkillPackageFiles;
-  /** Expected package name from the source (the containing directory). */
-  expectedName: string;
-};
+export type SkillAcquisition =
+  | { ok: true; files: SkillPackageFiles; expectedName: string }
+  | { ok: false; issues: SkillPackageIssue[] };
 
 export interface SkillSourceAdapter {
   readonly registry: SkillSource['registry'];
@@ -233,11 +235,19 @@ export function createGithubSkillSource(clients: GithubSkillSourceClients): Skil
         );
       }
       if (blobs.length > SKILL_PACKAGE_MAX_FILES) {
-        throw new SkillsError('package-too-large', 'The Skill directory has too many files.');
+        throw new SkillsError('package-too-large', 'The Skill directory has too many files.', {
+          details: { actual: blobs.length, limit: SKILL_PACKAGE_MAX_FILES, unit: 'files' },
+        });
       }
       const declared = blobs.reduce((sum, entry) => sum + (entry.size ?? 0), 0);
       if (declared > SKILL_PACKAGE_MAX_BYTES) {
-        throw new SkillsError('package-too-large', 'The Skill package exceeds the size limit.');
+        throw new SkillsError('package-too-large', 'The Skill package exceeds the size limit.', {
+          details: {
+            actual: blobs.every((entry) => entry.size !== undefined) ? declared : undefined,
+            limit: SKILL_PACKAGE_MAX_BYTES,
+            unit: 'bytes',
+          },
+        });
       }
       const files = new Map<string, Uint8Array>();
       let total = 0;
@@ -245,11 +255,17 @@ export function createGithubSkillSource(clients: GithubSkillSourceClients): Skil
         const bytes = await downloadBytes(clients.raw, location, sha, entry.path, signal);
         total += bytes.byteLength;
         if (total > SKILL_PACKAGE_MAX_BYTES) {
-          throw new SkillsError('package-too-large', 'The Skill package exceeds the size limit.');
+          throw new SkillsError('package-too-large', 'The Skill package exceeds the size limit.', {
+            details: { limit: SKILL_PACKAGE_MAX_BYTES, unit: 'bytes' },
+          });
         }
         files.set(entry.path.slice(prefix.length), bytes);
       }
-      return { files, expectedName: location.directory.split('/').pop() || candidate.name };
+      return {
+        ok: true,
+        files,
+        expectedName: location.directory.split('/').pop() || candidate.name,
+      };
     },
   };
 }
@@ -308,13 +324,17 @@ async function downloadBytes(
   path: string,
   signal?: AbortSignal,
 ): Promise<Uint8Array> {
-  const response = await request<ArrayBuffer>(raw, {
-    method: 'GET',
-    path: `/${encodeURIComponent(location.owner)}/${encodeURIComponent(location.repo)}/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`,
-    responseType: 'arraybuffer',
-    signal,
-    maxResponseBytes: SKILL_FILE_MAX_BYTES,
-  });
+  const response = await request<ArrayBuffer>(
+    raw,
+    {
+      method: 'GET',
+      path: `/${encodeURIComponent(location.owner)}/${encodeURIComponent(location.repo)}/${sha}/${path.split('/').map(encodeURIComponent).join('/')}`,
+      responseType: 'arraybuffer',
+      signal,
+      maxResponseBytes: SKILL_FILE_MAX_BYTES,
+    },
+    path,
+  );
   return new Uint8Array(response);
 }
 
@@ -332,12 +352,19 @@ async function downloadText(
 async function request<T>(
   client: HttpClient,
   input: Parameters<HttpClient['request']>[0],
+  filePath?: string,
 ): Promise<T> {
   try {
     return (await client.request<T>(input)).data;
   } catch (error) {
     if (isHttpError(error)) {
       if (error.kind === 'cancelled') throw error;
+      if (error.code === 'RESPONSE_TOO_LARGE' && input.maxResponseBytes !== undefined) {
+        throw new SkillsError('package-too-large', 'The GitHub response exceeds the size limit.', {
+          cause: error,
+          details: { limit: input.maxResponseBytes, unit: 'bytes', subject: filePath },
+        });
+      }
       if (error.status === 404) {
         throw new SkillsError('not-found', 'The Skill was not found on GitHub.', { cause: error });
       }

@@ -10,6 +10,13 @@ filename with middle truncation, optional secondary metadata, and a caller-compo
 It keeps the preview outside touch and accessibility handling so opening, selection and context-menu
 actions belong to the row. Callers own file data, translated descriptions, menus and loading.
 
+`BottomTabBar` renders a borderless compact horizontal tab row (`px-6`, `48pt` row height)
+with a centered `76×44pt` neutral capsule selection pill at rest and, on iOS, a GPU-accelerated
+Skia SkSL Liquid Glass loupe during tab switches and horizontal scrubbing. The fixed canvas draws
+only the moving capsule and its shadow margin. It has no idle redraw loop at rest and unmounts
+when the bar is hidden, the indicator is suppressed, or Reduced Motion is enabled. Callers own tab
+routes, translated accessibility labels, icons, and optional item gesture wrappers.
+
 `Breadcrumbs` presents a caller-owned path with shared separators, ancestor press targets and
 current-location emphasis. It scrolls to the end as the path changes. Each item has a key, a label
 and an optional `onPress`; omit the action for the current location. `disabled` blocks ancestor
@@ -22,6 +29,8 @@ vertical movement yields to the sheet, and cancelled flings never change the ind
 items, index, translated labels, content, selection, conversion, file access and delivery. Background
 slots must disable irrelevant interactions. The default `fill` layout lets a single item occupy
 its whole frame without pagination space; `compact` keeps the bounded media geometry for one item.
+`surface` defaults to `'card'` (`bg-card` container and dark-mode hairline border) and accepts `'none'`
+when content (such as original photos fitted to their own aspect ratio) owns its frame directly.
 Collections use 290-point cards when available, without rotation or overlapping stack layers.
 
 
@@ -62,7 +71,8 @@ labels sit side by side in accessible press targets. The screen owns placement, 
 which actions are available.
 
 `ImageEditor` keeps crop, aspect presets, straightening, horizontal/vertical perspective,
-mirroring, quarter turns and bounded undo/redo history local until Done. Three compact tools group
+mirroring, quarter turns and bounded undo/redo history local until Done; passing `mode="crop"` shows
+only crop aspect controls and submits the active crop on Done even when unchanged. Three compact tools group
 crop ratios, rotation/mirroring and perspective sliders in content-sized panels. The tool tabs use
 inline icons and labels. Undo, redo, hold-to-compare and restore sit
 below the canvas; individual sliders expose zero and fine-step controls.
@@ -1060,6 +1070,11 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 
 Components name curve and duration pairings after the gesture. This vocabulary covers package
 components; app-local easings remain outside it.
+
+`useLiveReducedMotion()` and `useAmbientMotion(active)` are exported from
+`@cherrystudio/ui/motion-preferences`.
+The ambient gate combines the live system preference with foreground app state. Callers pass their
+own visibility or activity state through `active` and supply a static presentation when it returns false.
 
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color
 tokens. This workspace does so in `src/frontend/styles/global.css`.

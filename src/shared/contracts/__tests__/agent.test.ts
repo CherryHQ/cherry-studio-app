@@ -65,7 +65,8 @@ test('transient context and runtime events round-trip without diagnostic payload
     },
     { type: 'context.usage.updated', usages: [] },
     { type: 'runtime.failed' },
-    { type: 'runtime.failed', retryable: false },
+    { type: 'runtime.failed', reason: 'session-isolated' },
+    { type: 'runtime.failed', reason: 'storage-unavailable' },
     { type: 'runtime.recovered' },
   ])
     expect(AgentEventSchema.parse(roundTrip(event))).toEqual(event);
@@ -387,6 +388,25 @@ describe('Agent tool and managed-file contracts', () => {
     expect(AgentMessagePartSchema.parse(roundTrip(part))).toEqual(part);
     expect(AgentMessagePartSchema.parse(roundTrip(part))).not.toHaveProperty('input');
   });
+  test('round-trips the parent call of a nested tool receipt and rejects an empty parent', () => {
+    const part = {
+      id: 'receipt',
+      type: 'dynamic-tool',
+      toolCallId: 'parent/c1',
+      parentToolCallId: 'parent',
+      toolRef: MCP_TOOL_REF,
+      toolName: 'search',
+      title: 'Search',
+      state: 'output-available',
+      input: {},
+      output: { value: null, artifacts: [] },
+    };
+    expect(AgentMessagePartSchema.parse(roundTrip(part))).toEqual(part);
+    expect(
+      AgentMessagePartSchema.safeParse(roundTrip({ ...part, parentToolCallId: '' })).success,
+    ).toBe(false);
+  });
+
   test('rejects the retired turn-only capability field', () => {
     // Capability enablement moved to the Agent record; a stale caller still
     // sending the composer-era field must fail loudly, not silently no-op.

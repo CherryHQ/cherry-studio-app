@@ -174,7 +174,9 @@ type ServerRuntimeState = {
 };
 
 /** Distinguishes "we gave up waiting" from a real transport error. */
-class McpTimeoutError extends Error {}
+class McpTimeoutError extends Error {
+  override readonly name = 'McpTimeoutError';
+}
 
 /** Runtime work superseded by invalidation; it must not count as a server failure. */
 class McpEvictedError extends Error {}
@@ -356,12 +358,13 @@ export class McpRuntimeService extends BaseService implements McpModule {
 
   private async saveOAuthConnection(attemptId: string, callbackUrl: string): Promise<McpServer> {
     const completed = await this.oauth.complete(attemptId, callbackUrl);
+    const oauth = { authorizationId: completed.authorizationId, clientId: completed.clientId };
     try {
       this.lifetime.signal.throwIfAborted();
       await this.getServerInfo({
         endpointUrl: completed.input.endpointUrl,
         headers: completed.input.headers,
-        oauth: { authorizationId: completed.authorizationId, clientId: completed.clientId },
+        oauth,
       });
       this.lifetime.signal.throwIfAborted();
       storageMutationGate.assertWritable();
@@ -371,7 +374,7 @@ export class McpRuntimeService extends BaseService implements McpModule {
           endpointUrl: completed.input.endpointUrl,
           headers: completed.input.headers,
         },
-        { authorizationId: completed.authorizationId, clientId: completed.clientId },
+        oauth,
         completed.previous,
         this.lifetime.signal,
       );

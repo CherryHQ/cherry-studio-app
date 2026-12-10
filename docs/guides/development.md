@@ -70,7 +70,7 @@ binary is required; JavaScript lazy imports alone cannot defer native package in
 
 ### Enriched Markdown Patch
 
-`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 96
+`patches/react-native-enriched-markdown@1.1.1.patch` is the app's largest dependency patch: 106
 files of native code, generated props, and matching JavaScript and TypeScript. An upgrade re-ports
 every native block below and needs a native rebuild with iOS/Android device acceptance of paste,
 undo, selection, and accessibility. Keep this table current when a block is added or retired; a
@@ -83,6 +83,7 @@ block leaves when upstream ships an equivalent.
 | Android input height invalidation and scroll clamp | Bug fix | #1028 | Not upstream | Upstream re-measures after insertion |
 | Android measurement snapshot on the UI thread | Bug fix | #973, #1028 | Not upstream | Upstream measures on the UI thread |
 | Android GFM split measurement and height reconciliation | Bug fix | Rendered Markdown could overflow its message row | 1.1.1 shares mutable measurement state and measures text with different span ordering from the view | Upstream isolates measurement state, uses insertion-ordered spans in layout and measurement, and reconciles Fabric height with mounted segments |
+| Android GFM text selection keeps the parent interception lock during long presses | Bug fix | Refs #2200 | 1.1.1 releases the Android text editor's lock when a plain-text touch moves | Upstream preserves the editor's lock and releases the locks acquired by link and checkbox gestures |
 | Android simple line breaking for live input and height measurement | Bug fix | Google Play 0.5.3 (204) input ANR | 1.1.1 forces high-quality paragraph optimization | Upstream uses simple line breaking in both input and measurement |
 | iOS input measurement without main-thread waits | Bug fix | Duo startup and display-transition deadlock | [#582](https://github.com/software-mansion/enriched-markdown/pull/582) leaves input measurement unresolved | Upstream input layout consumes immutable text without waiting for the main thread |
 | Serial streaming render worker | Bug fix | #1022 | Not upstream | Upstream serializes streaming renders |
@@ -97,12 +98,13 @@ block leaves when upstream ships an equivalent.
 | Inline math beside CJK text, resolved before emphasis (shared md4c) | Bug fix | #1837 | md4c requires whitespace or punctuation around `$` and resolves it in the emphasis pass; remark-math, used by Cherry Studio desktop, does neither | Upstream md4c delimits math at CJK neighbours and keeps math spans literal |
 | iOS Markdown paste with asynchronous clipboard reads and one formatted edit | Bug fix | #1467, #1476, Sentry CHERRY-STUDIO-APP-3X and 3J | 1.1.1 processes programmatic replacements through the typing path | Upstream reads the clipboard asynchronously and commits the formatted paste in one edit |
 | Table scrolling | Bug fix | #606 | Not upstream | Upstream scrolls wide tables |
+| Android and iOS table cell and row copy | Product feature | #1639 | 1.1.1 copies the whole table | Upstream supports localized cell and tab-separated row copy |
 | Android table touches cancel the pending drawer swipe | Bug fix | #1914 | 1.1.1 leaves the drawer eligible on touch-down | Upstream reserves drags starting on the table grid while allowing the parent list to scroll vertically |
 | iOS code text drawn only around the visible window | Bug fix | #1530 | Not fixed in 1.1.1; a full-size backing store leaves a code block of a few thousand lines blank | Upstream draws long code blocks without a full-size backing store |
 | Native soft-keyboard submit and Send label on iOS and Android, plus hardware Return on iOS | Product feature | #1573, #1591, #1879 | Not upstream | Upstream supplies a submit event that preserves IME composition and explicit newlines |
 | Native input custom edit actions at the caret and selection | Product feature | #1573, #1591 | 1.1.1 limits custom actions to nonempty selections | Upstream exposes custom actions in both insertion and selection menus |
 | Link variant `icon` and `iconTint` (codegen `Props.h`, TS, both platforms) | Product feature | #606 | Propose as an issue; upstream already has `icon` for context menus and admonitions | Upstream ships link icons |
-| Input link presses with local text-range bounds (native recognizers, emitters, JS and codegen declarations) | Product feature | Inline message quotes | Not upstream in 1.1.1 | Upstream exposes input link taps and their bounds |
+| Input link presses with local text-range bounds (native recognizers, emitters, JS and codegen declarations) | Product feature | Inline message quotes, #1729 | Not upstream in 1.1.1 | Upstream exposes input link taps and their bounds without intercepting non-link caret taps |
 | Code block 192 pt viewport, header and divider (gesture arbitration part is a fix) | Product customization | #606 | Not upstream | Never, unless the design changes |
 | Standalone code block external controls (style, generated props, layout/cache, menus and accessibility) | Product customization | CherryUI `CodeBlock` | Not upstream | Upstream supports caller-owned code-block controls without changing scrolling |
 | Table scrollbar that does not fade | Product customization | #606 | Not upstream | Never, unless the design changes |
@@ -264,12 +266,9 @@ Sentry credentials are only needed for production monitoring.
 
 ## Validation And Contributions
 
-Follow [Testing And CI](./testing-and-ci.md) for focused checks and pre-PR gates. The complete
-repository type check is `pnpm typecheck`; it also builds the required workspace packages. After a
-draft is marked ready for review, pull request CI runs change-aware static checks and scoped
-typechecks with `--no-tests`; the complete repository test suite runs when the `ci:full` label is
-added (or manually dispatched with `mode: full`), on nightly runs, and on release tags.
+Follow [Testing And CI](./testing-and-ci.md) for local validation and remote CI. The complete
+repository type check, `pnpm typecheck`, also builds the required workspace packages.
 
-Read [Git Workflow](./git-workflow.md) before preparing a contribution. The
+Read [Git Workflow](./git-workflow.md#pull-request-lifecycle) before preparing a pull request. The
 [documentation index](../README.md) links to architecture, code organization, UI conventions, and
 guides for extending the application.

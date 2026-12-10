@@ -109,9 +109,12 @@ describe('ProcessGroupPart', () => {
       expect(renderer!.root.findByType('MessagePartProcess').props.title).toBe(
         'chat.process.toolCalls:2',
       );
-      expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
-        isProcessOpen,
-      );
+      const process = renderer!.root.findByType('MessagePartProcess');
+      expect(process.props.expanded).toBe(isProcessOpen);
+      if (!isProcessOpen) {
+        expect(renderer!.root.findAllByType('MessagePartToolGroup')).toHaveLength(0);
+        act(() => process.props.onExpandedChange(true));
+      }
       expect(renderer!.root.findByType('MessagePartToolGroup').props.expanded).toBe(true);
       expect(renderer!.root.findAllByType('MessagePartRenderer')).toHaveLength(2);
       act(() => renderer!.root.findByType('MessagePartToolGroup').props.onExpandedChange(false));
@@ -119,9 +122,14 @@ describe('ProcessGroupPart', () => {
     },
   );
 
-  test.each([true, false])(
-    'waits for the entire reply to finish before applying process auto-collapse=%s to a tool-free reply',
-    (autoCollapse) => {
+  test.each([
+    { status: 'success', autoCollapse: true, expanded: false },
+    { status: 'success', autoCollapse: false, expanded: true },
+    { status: 'paused', autoCollapse: true, expanded: true },
+    { status: 'error', autoCollapse: true, expanded: true },
+  ] as const)(
+    'keeps the process root on $status and applies expanded=$expanded with auto-collapse=$autoCollapse',
+    ({ status, autoCollapse, expanded }) => {
       mockAutoCollapseProcess = autoCollapse;
       const reasoning = { state: 'done', text: 'Reasoning', type: 'reasoning' } as const;
       const parts = [reasoning, { state: 'streaming', text: 'Answer', type: 'text' }] as const;
@@ -137,14 +145,21 @@ describe('ProcessGroupPart', () => {
       act(() => {
         renderer = create(draw('pending'));
       });
-      expect(renderer!.root.findByType('MessagePartProcess').props.state).toBe('running');
-      expect(renderer!.root.findByType('MessagePartRenderer').props.part).toBe(reasoning);
+      const process = renderer!.root.findByType('MessagePartProcess');
+      expect(process.props).toMatchObject({ state: 'running', expanded: true });
+      const preview = renderer!.root.findByType('MessagePartRenderer');
+      expect(preview.props.part).toBe(reasoning);
 
-      act(() => renderer!.update(draw('success')));
+      act(() => renderer!.update(draw(status)));
+      expect(renderer!.root.findByType('MessagePartProcess')).toBe(process);
+      expect(process.props).toMatchObject({ state: 'complete', expanded });
+      if (expanded) expect(renderer!.root.findByType('MessagePartRenderer')).toBe(preview);
 
-      expect(renderer!.root.findByType('MessagePartProcess').props.defaultExpanded).toBe(
-        !autoCollapse,
-      );
+      act(() => process.props.onExpandedChange(!expanded));
+      expect(process.props.expanded).toBe(!expanded);
+      act(() => renderer!.update(draw('pending')));
+      act(() => renderer!.update(draw(status)));
+      expect(process.props.expanded).toBe(!expanded);
     },
   );
 
@@ -191,6 +206,7 @@ describe('ProcessGroupPart', () => {
   });
 
   test('shows a neutral operation count on multi-tool groups without mutating tool titles and omits count on single-tool groups', () => {
+    mockAutoCollapseProcess = false;
     const getToolTitle = jest.fn((name: string) => `title:${name}`);
     const commands = ['first', 'second'].map<ToolMessagePart>((toolCallId) => ({
       type: 'dynamic-tool',
@@ -250,6 +266,7 @@ describe('ProcessGroupPart', () => {
   });
 
   test('keeps process and tool summaries neutral while preserving pending approvals', () => {
+    mockAutoCollapseProcess = false;
     const base = { type: 'dynamic-tool' as const, toolName: 'read_file', input: {} };
     const parts: ToolMessagePart[] = [
       {
@@ -312,6 +329,7 @@ describe('ProcessGroupPart', () => {
   });
 
   test('uses a neutral activity title for a run with several different tools', () => {
+    mockAutoCollapseProcess = false;
     const parts: ToolMessagePart[] = ['read_file', 'write_file', 'web_search'].map(
       (toolName, index) => ({
         type: 'dynamic-tool',
@@ -397,6 +415,7 @@ describe('ProcessGroupPart', () => {
   });
 
   test('uses runtime timing and excludes overlapping approval waits', () => {
+    mockAutoCollapseProcess = false;
     const part = { state: 'done' as const, text: 'Reasoning', type: 'reasoning' as const };
     const message: MessageListItem = {
       createdAt: '2026-09-02T00:00:00.000Z',

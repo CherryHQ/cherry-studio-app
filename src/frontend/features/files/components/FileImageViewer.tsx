@@ -8,22 +8,28 @@ import {
 } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
+import { useHeaderHeight } from 'expo-router/react-navigation';
 import { StatusBar } from 'expo-status-bar';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
 
 import { useSaveImageToPhotos } from '@/frontend/appShell/fileExport';
+import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { usePaneChrome } from '@/frontend/appShell/layout';
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
 import { queryKeys } from '@/frontend/data';
+import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
 import { useFileImageEdit } from '../hooks/useFileImageEdit';
+import { resolveFileImageViewerBottomBalanceInset } from '../utils/imageViewerLayout';
 import { readPngDimensions } from '../utils/readPngDimensions';
 import { FileViewerFooter } from './FileViewerFooter';
 import { FileViewerHeader } from './FileViewerHeader';
@@ -40,6 +46,8 @@ export function FileImageViewer({
   const { t } = useTranslation();
   const { theme } = useUniwind();
   const { toast } = useToast();
+  const insets = useSafeAreaInsets();
+  const reportedHeaderHeight = useHeaderHeight();
   const editing = useFileImageEdit(initialFile, imageEditRequestId);
   // A pane is not a stack screen: it has no screen options to set, and sits below the status bar.
   const isInPane = usePaneChrome() !== null;
@@ -51,6 +59,15 @@ export function FileImageViewer({
   const [width, setWidth] = useState(0);
   const isDocument =
     file.entry.provenance === 'document-export' && file.entry.mediaType === 'image/png';
+  const bottomBalanceInset = resolveFileImageViewerBottomBalanceInset({
+    bottomInset: insets.bottom,
+    defaultHeaderRowHeight: mainHeaderRowHeight,
+    headerHeight: reportedHeaderHeight,
+    isDocument,
+    isInPane,
+    returnsToSourceChat: addToChat.returnsToSourceChat,
+    topInset: insets.top,
+  });
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const dimensionsQuery = useQuery({
@@ -79,11 +96,13 @@ export function FileImageViewer({
       },
     });
   }
-  items.push({
-    id: 'save',
-    label: t('sharing.saveToPhotos'),
-    onPress: () => void saveToPhotos(),
-  });
+  if (!isSvgMediaType(file.entry.mediaType)) {
+    items.push({
+      id: 'save',
+      label: t('sharing.saveToPhotos'),
+      onPress: () => void saveToPhotos(),
+    });
+  }
 
   if (editing.isEditing) {
     return (
@@ -100,38 +119,7 @@ export function FileImageViewer({
           uri={file.uri}
           getGeometry={imageEditGeometry}
           isSaving={editing.isSaving}
-          labels={{
-            cancel: t('common.cancel'),
-            done: t('common.done'),
-            title: t('imageEditor.title'),
-            loading: t('fileViewer.loading'),
-            saving: t('imageEditor.saving'),
-            reset: t('imageEditor.reset'),
-            rotate: t('imageEditor.rotate'),
-            undo: t('imageEditor.undo'),
-            redo: t('imageEditor.redo'),
-            aspect: t('imageEditor.aspect'),
-            aspectRatio: t('imageEditor.aspectRatio'),
-            direction: t('imageEditor.direction'),
-            perspective: t('imageEditor.perspective'),
-            compare: t('imageEditor.compare'),
-            zero: t('imageEditor.zero'),
-            increase: (label) => t('imageEditor.increase', { label }),
-            decrease: (label) => t('imageEditor.decrease', { label }),
-            free: t('imageEditor.free'),
-            original: t('imageEditor.original'),
-            screen: t('imageEditor.screen'),
-            screenLandscape: t('imageEditor.screenLandscape'),
-            straighten: t('imageEditor.straighten'),
-            horizontal: t('imageEditor.horizontal'),
-            vertical: t('imageEditor.vertical'),
-            flipHorizontal: t('imageEditor.flipHorizontal'),
-            flipVertical: t('imageEditor.flipVertical'),
-            cropLeft: t('imageEditor.cropLeft'),
-            cropRight: t('imageEditor.cropRight'),
-            cropTop: t('imageEditor.cropTop'),
-            cropBottom: t('imageEditor.cropBottom'),
-          }}
+          labels={imageEditorLabels(t)}
           onCancel={editing.cancel}
           onSubmit={(edit) => void editing.save(edit)}
           onError={() => {
@@ -161,6 +149,7 @@ export function FileImageViewer({
           {!isDocument ? (
             <ArtifactImageViewer
               accessibilityLabel={file.entry.filename}
+              bottomBalanceInset={bottomBalanceInset}
               onZoomChange={setIsZoomed}
               onLoad={({ source }) => setStillImageUri(source.isAnimated ? undefined : file.uri)}
               uri={file.uri}

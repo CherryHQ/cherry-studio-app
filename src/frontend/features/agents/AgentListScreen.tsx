@@ -22,24 +22,17 @@ import { memo, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   type AccessibilityProps,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
   View,
   type ViewProps,
 } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useTeamAgentState, useTeamDirectorySync } from '@/frontend/appShell/conversation/team';
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { chatRouteParams, teamChatHref, useChatSource } from '@/frontend/appShell/navigation/chat';
-import {
-  useNavigationDockClearance,
-  useOptionalNavigationShellActions,
-  useOptionalNavigationShellLayout,
-  usesNativeCompactTabBar,
-} from '@/frontend/appShell/navigationShell/state';
+import { useOptionalNavigationShellActions } from '@/frontend/appShell/navigationShell/state';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import {
@@ -110,17 +103,9 @@ function AgentListScreenBody() {
   const { isDeletionPending, isEditing, selectedIds } = useSelectionState();
   const pendingDeletionIds = usePendingDeletionIds(agentSelectionScope);
   const bottomInset = useListBottomInset();
-  const { bottom } = useSafeAreaInsets();
-  const dockClearance = useNavigationDockClearance();
-  const shellMode = useOptionalNavigationShellLayout()?.shellMode;
-  const usesAutomaticBottomInset =
-    usesNativeCompactTabBar(Platform.OS) && shellMode === 'compact-dock';
-  const paddingBottom = usesAutomaticBottomInset
-    ? Math.max(24, bottomInset - bottom - dockClearance)
-    : bottomInset;
   const listContentStyle = useMemo(
-    () => ({ paddingBottom, paddingHorizontal: 16, paddingTop: 8 }),
-    [paddingBottom],
+    () => ({ paddingBottom: bottomInset, paddingHorizontal: 16, paddingTop: 8 }),
+    [bottomInset],
   );
   const visibleAgents = useMemo(
     () => agents.filter((agent) => !pendingDeletionIds.has(agent.id)),
@@ -370,7 +355,7 @@ function AgentListScreenBody() {
         ) : null}
         {activeTab === 'team' ? (
           <TeamAgentListSection
-            bottomInset={paddingBottom}
+            bottomInset={bottomInset}
             isFiltering={isFiltering}
             onSelectAgent={openTeamAgentChat}
             query={query}

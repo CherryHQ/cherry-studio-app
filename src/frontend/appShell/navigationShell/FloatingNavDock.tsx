@@ -1,22 +1,41 @@
-import { Surface } from '@cherrystudio/ui/components';
+import { BottomTabBar, type BottomTabBarItem, Surface } from '@cherrystudio/ui/components';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { Platform, View, type ViewInstance } from 'react-native';
+import {
+  memo,
+  type ReactNode,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+} from 'react';
+import { useTranslation } from 'react-i18next';
+import { type LayoutChangeEvent, Platform, View, type ViewInstance } from 'react-native';
+import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
 
-import { resolveDockDragPreview } from './dockTabs';
+import {
+  type DockDragPreviewState,
+  getNavTitleKey,
+  type NavDestinationId,
+  type NavTabId,
+  resolveDockDragPreview,
+} from './dockTabs';
+import { NavIcon } from './NavIcon';
 import {
   navChromeTimingConfig,
   NavDragStatusPill,
   NavTabStrip,
   useMeasureNavBounds,
 } from './NavTabStrip';
-import { resolveFloatingDockBottomPadding, usesNativeCompactTabBar } from './shellMode';
-import { useNavigationShell, useNavigationShellInteraction } from './state';
+import { resolveFloatingDockBottomPadding } from './shellMode';
+import { type NavDragState, useNavigationShell, useNavigationShellInteraction } from './state';
+import { usePinDragGesture } from './usePinDragGesture';
 
 const DOCK_FADE_START = { x: 0.5, y: 0 } as const;
 const DOCK_FADE_END = { x: 0.5, y: 1 } as const;
@@ -48,6 +67,106 @@ const DOCK_TRAY_STYLE = {
 
 function toColor(value: unknown, fallback: string): string {
   return typeof value === 'string' ? value : fallback;
+}
+
+const DockMiddleTabGestureWrapper = memo(function DockMiddleTabGestureWrapper({
+  children,
+  tabId,
+}: {
+  children: ReactNode;
+  tabId: NavigationPinTabId;
+}) {
+  const panGesture = usePinDragGesture(tabId, 'dock');
+  return <GestureDetector gesture={panGesture}>{children}</GestureDetector>;
+});
+
+type IosDockTabBarProps = {
+  activeDockTab: NavTabId | undefined;
+  dragState: NavDragState | null;
+  foregroundColor: string;
+  isDockVisible: boolean;
+  mutedForegroundColor: string;
+  onLayout: (event: LayoutChangeEvent) => void;
+  onSelectDestination: (id: NavDestinationId) => void;
+  pinnedTabs: readonly NavigationPinTabId[];
+  preview: DockDragPreviewState;
+  rowRef: RefObject<ViewInstance | null>;
+};
+
+function IosDockTabBar({
+  activeDockTab,
+  dragState,
+  foregroundColor,
+  isDockVisible,
+  mutedForegroundColor,
+  onLayout,
+  onSelectDestination,
+  pinnedTabs,
+  preview,
+  rowRef,
+}: IosDockTabBarProps) {
+  const { t } = useTranslation();
+  const isDragOutUnpinning =
+    dragState?.source === 'dock' && dragState.draggingOut && !preview.tabs.includes(dragState.id);
+
+  const renderedTabs = useMemo(() => {
+    const entries = preview.tabs.map((id) => ({ detached: false, id }));
+    if (isDragOutUnpinning && dragState) {
+      const originalMiddleIndex = pinnedTabs.indexOf(dragState.id);
+      const insertAt = Math.min(entries.length, Math.max(1, originalMiddleIndex + 1));
+      entries.splice(insertAt, 0, { detached: true, id: dragState.id });
+    }
+    return entries;
+  }, [dragState, isDragOutUnpinning, pinnedTabs, preview.tabs]);
+
+  const items = useMemo<BottomTabBarItem<NavTabId>[]>(
+    () =>
+      renderedTabs.map(({ detached, id: tabId }) => ({
+        accessibilityLabel: t(getNavTitleKey(tabId)),
+        detached,
+        isPreview: !detached && tabId === preview.previewTabId && dragState?.source === 'more',
+        renderIcon: ({ isActive }) => {
+          const isDragPreview =
+            !detached &&
+            ((tabId === preview.previewTabId && dragState?.source === 'more') ||
+              (dragState?.source === 'dock' && dragState.id === tabId && !dragState.draggingOut));
+          const isVisualActive = isActive || isDragPreview;
+          return (
+            <NavIcon
+              color={isVisualActive ? foregroundColor : mutedForegroundColor}
+              filled={isVisualActive}
+              id={tabId}
+              size={24}
+              strokeWidth={2}
+            />
+          );
+        },
+        testID: `floating-nav-tab-${tabId}`,
+        value: tabId,
+      })),
+    [dragState, foregroundColor, mutedForegroundColor, preview.previewTabId, renderedTabs, t],
+  );
+
+  const renderItemWrapper = useCallback((item: BottomTabBarItem<NavTabId>, children: ReactNode) => {
+    if (item.value === 'chat' || item.value === 'more') {
+      return children;
+    }
+    return <DockMiddleTabGestureWrapper tabId={item.value}>{children}</DockMiddleTabGestureWrapper>;
+  }, []);
+
+  return (
+    <BottomTabBar
+      containerRef={rowRef}
+      interactive={isDockVisible}
+      items={items}
+      onLayout={onLayout}
+      onValueChange={onSelectDestination}
+      renderItemWrapper={renderItemWrapper}
+      suppressIndicator={Boolean(dragState)}
+      testID="floating-nav"
+      value={activeDockTab}
+    />
+  );
 }
 
 function FloatingNavDockContent() {
@@ -178,35 +297,47 @@ function FloatingNavDockContent() {
             </Surface>
           </View>
         ) : null}
-        <View
-          ref={rowRef}
-          className="flex-row items-center justify-center gap-2 px-6"
-          onLayout={handleRowLayout}
-          pointerEvents={isDockVisible ? 'auto' : 'none'}
-          testID="floating-nav-row"
-        >
-          <NavTabStrip
+        {Platform?.OS === 'ios' ? (
+          <IosDockTabBar
             activeDockTab={activeDockTab}
             dragState={dragState}
             foregroundColor={foregroundColor}
+            isDockVisible={isDockVisible}
             mutedForegroundColor={mutedForegroundColor}
+            onLayout={handleRowLayout}
             onSelectDestination={navigateToDestination}
-            orientation="horizontal"
             pinnedTabs={pinnedTabs}
             preview={preview}
-            rippleColor={rippleColor}
-            testIDPrefix="floating-nav"
+            rowRef={rowRef}
           />
-        </View>
+        ) : (
+          <View
+            ref={rowRef}
+            className="flex-row items-center justify-center gap-2 px-6"
+            onLayout={handleRowLayout}
+            pointerEvents={isDockVisible ? 'auto' : 'none'}
+            testID="floating-nav-row"
+          >
+            <NavTabStrip
+              activeDockTab={activeDockTab}
+              dragState={dragState}
+              foregroundColor={foregroundColor}
+              mutedForegroundColor={mutedForegroundColor}
+              onSelectDestination={navigateToDestination}
+              orientation="horizontal"
+              pinnedTabs={pinnedTabs}
+              preview={preview}
+              rippleColor={rippleColor}
+              testIDPrefix="floating-nav"
+            />
+          </View>
+        )}
       </View>
     </Animated.View>
   );
 }
 
-/** Bottom floating navigation dock for compact non-iOS windows (iOS uses native `UITabBar`). */
+/** Bottom floating navigation dock for compact windows across iOS, Android, and Web. */
 export function FloatingNavDock() {
-  if (usesNativeCompactTabBar(Platform?.OS ?? 'ios')) {
-    return null;
-  }
   return <FloatingNavDockContent />;
 }

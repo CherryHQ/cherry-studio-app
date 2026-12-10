@@ -1,8 +1,4 @@
-import {
-  BackgroundPressExclusion,
-  ContextMenuExclusion,
-  MessagePart,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, MessagePart } from '@cherrystudio/ui/components';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -48,7 +44,7 @@ export function SourceGroup({
   }
 
   return (
-    <ContextMenuExclusion>
+    <>
       <BackgroundPressExclusion className="-mx-2 self-start">
         <Pressable
           accessibilityLabel={label}
@@ -82,6 +78,6 @@ export function SourceGroup({
           </View>
         </MessagePart.Detail>
       ) : null}
-    </ContextMenuExclusion>
+    </>
   );
 }

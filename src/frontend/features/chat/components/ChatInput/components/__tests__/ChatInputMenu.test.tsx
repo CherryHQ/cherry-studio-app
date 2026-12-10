@@ -10,6 +10,14 @@ const mockPush = jest.fn();
 const mockSetParams = jest.fn();
 const mockFocus = jest.fn();
 const mockCamera = jest.fn();
+const mockAddAttachments = jest.fn();
+const shot = {
+  id: 'photo:file:///raw-camera.jpg',
+  kind: 'image',
+  mediaType: 'image/jpeg',
+  name: 'Image',
+  uri: 'file:///raw-camera.jpg',
+};
 const mockPhotos = jest.fn();
 const mockUpload = jest.fn();
 const mockReplaceInput = jest.fn(async (present: () => void) => present());
@@ -30,15 +38,27 @@ jest.mock('@cherrystudio/ui/components', () => ({
     Action: (props: object) => jest.requireActual('react').createElement('Action', props),
   },
   Image: () => null,
+  ImageEditor: (props: object) => jest.requireActual('react').createElement('CropEditor', props),
   useToast: () => ({ toast: { show: jest.fn() } }),
 }));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerMeta: () => ({ inputRef: { current: { focus: mockFocus } } }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockReplaceInput }),
-  useComposerMediaActions: () => ({ openCamera: mockCamera, openPhotoLibrary: mockPhotos }),
+  useComposerActions: () => ({ addAttachments: mockAddAttachments }),
+  useComposerMediaActions: () => ({
+    captureCameraPhoto: mockCamera,
+    openPhotoLibrary: mockPhotos,
+  }),
   useComposerDocumentPicker: () => mockUpload,
 }));
-const mockUseFileWorkspace = jest.fn((..._args: unknown[]) => ({}));
+const mockUseFileWorkspace = jest.fn<
+  {
+    isDefaultUnavailable?: boolean;
+    isDefaultFolderLoading?: boolean;
+    workspace?: { name: string };
+  },
+  unknown[]
+>(() => ({}));
 const mockUsePluginCatalog = jest.fn(() => ({ data: [] }));
 const mockUsePluginConnections = jest.fn(() => ({ data: [] }));
 const mockUseChatInputMcpPrompts = jest.fn((..._args: unknown[]) => []);
@@ -83,8 +103,10 @@ const trigger = () => renderer.root.findByType('Action' as never).props;
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { agentId: 'agent-b' };
+  mockUseFileWorkspace.mockReturnValue({});
   mockReplaceInput.mockImplementation(async (present) => present());
-  mockCamera.mockResolvedValue(undefined);
+  mockCamera.mockReset();
+  mockCamera.mockResolvedValue(null);
 });
 afterEach(() => act(() => renderer.unmount()));
 
@@ -132,6 +154,56 @@ test('keeps workspace selection available in the image-only tools menu', async (
   expect(menu().open).toBe(true);
   expect(renderer.root.findAllByType('WorkspaceSheet' as never)).toHaveLength(0);
 });
+
+test.each([
+  { state: { workspace: { name: 'Reports' } }, expected: 'Reports' },
+  { state: { isDefaultUnavailable: true }, expected: 'workspace.unavailable' },
+  { state: { isDefaultFolderLoading: true }, expected: undefined },
+  { state: {}, expected: 'workspace.none' },
+])('shows the inherited workspace state $expected in a draft', async ({ state, expected }) => {
+  mockUseFileWorkspace.mockReturnValue(state);
+  await act(async () => {
+    renderer = create(<ChatInputMenu enabled media="all" defaultFolderId="reports" />);
+  });
+  await act(async () => trigger().onPress());
+  const row = renderer.root.findByProps({ testID: 'chat-file-workspace' });
+  expect(row.findAllByType('Text' as never).map((node) => node.props.children)).toEqual(
+    expected ? ['library.folders.title', expected] : ['library.folders.title'],
+  );
+  act(() => row.props.onPress());
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+    workspaceDraftId: expect.any(String),
+    defaultFolderId: 'reports',
+  });
+});
+
+test.each(['minimal', 'standard'] as const)(
+  '%s opens the file picker, with workspace navigation reserved for standard mode',
+  async (mode) => {
+    mockParams = { sessionId: 'chat-session' };
+    mockUpload.mockResolvedValue(undefined);
+    await act(async () => {
+      renderer = create(<ChatInputMenu enabled media="all" mode={mode} skillAgentId="agent-b" />);
+    });
+    await act(async () => trigger().onPress());
+    expect(renderer.root.findAllByProps({ testID: 'chat-file-workspace' }).length > 0).toBe(
+      mode === 'standard',
+    );
+    expect(renderer.root.findAllByProps({ testID: 'chat-composer-skills' }).length > 0).toBe(
+      mode === 'standard',
+    );
+    act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.file' }).props.onPress());
+    const picker = renderer.root.findByType('FilePickerSheet' as never).props;
+    expect(picker.open).toBe(true);
+    expect(picker.allowCreateFolder).toBe(mode === 'standard');
+    await act(async () => {
+      picker.onUpload();
+      menu().onClosed();
+      picker.onClosed();
+    });
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('closes an active tool panel when disabled and keeps it closed when enabled again', async () => {
   await mount();
@@ -298,4 +370,92 @@ test('disables media tiles, closes file picker, and blocks prompt files', async 
 
   act(() => renderer.root.findByProps({ testID: 'chat-composer-prompts' }).props.onPress());
   expect(renderer.root.findByType('PromptSheet' as never).props.allowAttachments).toBe(false);
+});
+
+const cropSheet = () =>
+  renderer.root
+    .findAllByType('Sheet' as never)
+    .find((sheet) => sheet.props.testID === 'chat-camera-crop-sheet');
+const cropEditor = () => renderer.root.findByType('CropEditor' as never).props;
+
+async function captureForCrop() {
+  mockCamera.mockResolvedValueOnce(shot);
+  await mount();
+  await act(async () => trigger().onPress());
+  act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.camera' }).props.onPress());
+  expect(mockCamera).not.toHaveBeenCalled();
+  await act(async () => menu().onClosed());
+  expect(mockCamera).toHaveBeenCalledTimes(1);
+}
+
+test('opens a crop editor for the raw capture and adds only the confirmed crop', async () => {
+  await captureForCrop();
+  expect(mockAddAttachments.mock.calls).toEqual([]);
+  expect(cropSheet()?.props.open).toBe(true);
+  expect(cropEditor()).toMatchObject({ uri: shot.uri, mode: 'crop' });
+
+  const crop = { x: 0.1, y: 0.2, width: 0.5, height: 0.4 };
+  act(() => cropEditor().onSubmit({ rotation: 0, crop }));
+  expect(mockAddAttachments).toHaveBeenCalledTimes(1);
+  expect(mockAddAttachments).toHaveBeenCalledWith([{ ...shot, crop }]);
+  expect(cropSheet()?.props.open).toBe(false);
+  await act(async () => cropSheet()?.props.onClosed());
+  expect(cropSheet()).toBeUndefined();
+  expect(mockCamera).toHaveBeenCalledTimes(1);
+});
+
+test.each(['Cancel', 'Android Back'])(
+  '%s relaunches the camera once after the editor closes',
+  async (action) => {
+    await captureForCrop();
+    const { onBack, onClosed } = cropSheet()!.props;
+    const cancel = action === 'Cancel' ? cropEditor().onCancel : onBack;
+    act(() => cancel());
+    expect(mockCamera).toHaveBeenCalledTimes(1);
+    expect(cropSheet()?.props.open).toBe(false);
+
+    await act(async () => {
+      onClosed();
+      onClosed();
+    });
+    expect(mockCamera).toHaveBeenCalledTimes(2);
+    expect(cropSheet()).toBeUndefined();
+    expect(menu().open).toBe(false);
+    expect(mockAddAttachments).not.toHaveBeenCalled();
+  },
+);
+
+test('stops relaunching when crop fails', async () => {
+  await captureForCrop();
+  act(() => cropEditor().onError());
+  expect(cropSheet()?.props.open).toBe(false);
+  await act(async () => cropSheet()?.props.onClosed());
+  expect(mockCamera).toHaveBeenCalledTimes(1);
+  expect(cropSheet()).toBeUndefined();
+});
+
+test('closes the crop sheet when composer becomes disabled without reopening', async () => {
+  await captureForCrop();
+  act(() =>
+    renderer.update(
+      <ChatInputMenu agentId="agent-b" enabled={false} media="all" skillAgentId="agent-b" />,
+    ),
+  );
+  expect(cropSheet()).toBeUndefined();
+
+  act(() =>
+    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
+  );
+  expect(cropSheet()).toBeUndefined();
+});
+
+test('closes the crop sheet when dismissToken changes', async () => {
+  await captureForCrop();
+  expect(cropSheet()?.props.open).toBe(true);
+
+  mockParams = { agentId: 'agent-b', selectionHandoff: 'handoff-1' };
+  act(() =>
+    renderer.update(<ChatInputMenu agentId="agent-b" enabled media="all" skillAgentId="agent-b" />),
+  );
+  expect(cropSheet()).toBeUndefined();
 });

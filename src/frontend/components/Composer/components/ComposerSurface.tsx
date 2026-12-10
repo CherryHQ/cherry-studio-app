@@ -13,6 +13,7 @@ import { useTranslation } from 'react-i18next';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
+import type { ComposerDraft } from '../ComposerDraft';
 import {
   useComposerActions,
   useComposerAttachments,
@@ -21,6 +22,7 @@ import {
   useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
+  useOptionalComposerFocusSource,
 } from '../context/ComposerProvider';
 import { useComposerSendError } from '../hooks/useComposerSendError';
 import {
@@ -75,6 +77,33 @@ function ComposerValueBridge(props: Omit<ComponentProps<typeof Composer>, 'value
   return <Composer {...props} value={draft} />;
 }
 
+function ComposerFailedSendObserver({
+  failedSend,
+  reportSendError,
+}: {
+  failedSend: ComposerDraft['failedSend'];
+  reportSendError: ReturnType<typeof useComposerSendError>;
+}) {
+  const focus = useOptionalComposerFocusSource();
+  useLayoutEffect(() => {
+    const report = () => {
+      if (focus?.get() === false) return;
+      const failure = failedSend.get();
+      if (!failure) return;
+      failedSend.set(undefined);
+      reportSendError(failure.error, failure.attemptId);
+    };
+    const unsubscribe = failedSend.subscribe(report);
+    const unsubscribeFocus = focus?.subscribe(report);
+    report();
+    return () => {
+      unsubscribe();
+      unsubscribeFocus?.();
+    };
+  }, [failedSend, focus, reportSendError]);
+  return null;
+}
+
 /**
  * The composer root owns sending. Callers arrange the content while the surface applies the
  * admission policy, preserves newer edits, and reports the outcome.
@@ -100,19 +129,7 @@ export function ComposerSurface({
     getSendErrorLabel,
     sendFailedLabel: labels?.sendFailed,
   });
-  const { failedSend, isFocused } = useComposerMeta();
-  useLayoutEffect(() => {
-    if (!failedSend || !isFocused) return;
-    const report = () => {
-      const failure = failedSend.get();
-      if (!failure) return;
-      failedSend.set(undefined);
-      reportSendError(failure.error, failure.attemptId);
-    };
-    const unsubscribe = failedSend.subscribe(report);
-    report();
-    return unsubscribe;
-  }, [failedSend, isFocused, reportSendError]);
+  const { failedSend } = useComposerMeta();
   const attachments = useComposerAttachments();
   const isSubmitting = useComposerIsSubmitting();
   const hasContent = useComposerHasSendableContent();
@@ -228,6 +245,9 @@ export function ComposerSurface({
 
   return (
     <ComposerSubmitContext value={handleReturnSubmit}>
+      {failedSend ? (
+        <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
+      ) : null}
       <ComposerValueBridge
         canSend={isSendable}
         labels={composerLabels}

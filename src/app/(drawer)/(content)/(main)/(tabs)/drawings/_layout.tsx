@@ -22,9 +22,7 @@ export default function DrawingsStackLayout() {
           contentStyle: { backgroundColor },
           headerTransparent: isLiquidGlassAvailable,
           headerTintColor: foregroundColor,
-          scrollEdgeEffects: isLiquidGlassAvailable
-            ? ({ top: 'soft', bottom: 'soft' } as const)
-            : undefined,
+          scrollEdgeEffects: isLiquidGlassAvailable ? ({ top: 'soft' } as const) : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >
@@ -32,7 +30,12 @@ export default function DrawingsStackLayout() {
         {/* The stage draws its own backdrop and grows out of the tapped card. */}
         <Stack.Screen
           name="templates"
-          options={{ animation: 'none', headerShown: false, presentation: 'transparentModal' }}
+          options={{
+            animation: 'none',
+            contentStyle: { backgroundColor: 'transparent' },
+            headerShown: false,
+            presentation: 'transparentModal',
+          }}
         />
       </Stack>
     </NavRouteHeaderScope>

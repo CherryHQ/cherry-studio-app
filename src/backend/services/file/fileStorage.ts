@@ -30,7 +30,7 @@ import {
   type AiContentWrite,
 } from './aiContentMetadata';
 import { deleteFilePreview } from './filePreviewCache';
-import { deleteFileTextCache } from './fileTextCache';
+import { deleteFileTextCache, deleteFileTextCaches } from './fileTextCache';
 
 const DATA_DIRECTORY_NAME = 'Data';
 const FILE_DIRECTORY_NAME = 'Files';
@@ -182,6 +182,9 @@ async function writeInternalFile(
     if (!Number.isSafeInteger(size) || size < 0) {
       throw new Error(`Internal file has an invalid size: ${destination.uri}`);
     }
+    if (size === 0 && (input.source === 'base64' || mediaType.toLowerCase().startsWith('image/'))) {
+      throw new Error(`Internal image file is empty after write: ${destination.uri}`);
+    }
 
     return { filename, id, mediaType, provenance: input.provenance, size };
   } catch (error) {
@@ -246,6 +249,7 @@ export async function discardInternalEntries(
   entries: Pick<FileEntryService, 'delete'>,
   createdEntries: readonly Pick<FileEntry, 'filename' | 'id' | 'updatedAt'>[],
 ): Promise<void> {
+  const deletedEntries: Pick<FileEntry, 'id'>[] = [];
   for (const entry of createdEntries) {
     try {
       await entries.delete(entry.id);
@@ -253,15 +257,11 @@ export async function discardInternalEntries(
       logger.warn('Failed to delete a discarded FileEntry', error as Error, { id: entry.id });
       continue;
     }
-    try {
-      deleteInternalFile(entry);
-      deleteFilePreview(entry);
-      deleteFileTextCache(entry);
-    } catch (error) {
-      logger.warn('Failed to delete a discarded internal file', error as Error, { id: entry.id });
-    }
+    deletedEntries.push(entry);
+    deleteInternalEntryFiles(entry, { includeTextCache: false });
     publishFileEntryChanges([entry.id]);
   }
+  deleteInternalEntryTextCaches(deletedEntries);
 }
 
 /**
@@ -378,13 +378,25 @@ export async function deleteInternalEntry(
 }
 
 /** Clean up bytes after their metadata removal commits, including grouped trash deletion. */
-export function deleteInternalEntryFiles(entry: FileEntry): void {
+export function deleteInternalEntryFiles(
+  entry: Pick<FileEntry, 'filename' | 'id' | 'updatedAt'>,
+  options?: { includeTextCache?: boolean },
+): void {
   try {
     deleteInternalFile(entry);
     deleteFilePreview(entry);
-    deleteFileTextCache(entry);
+    if (options?.includeTextCache !== false) deleteFileTextCache(entry);
   } catch (error) {
     logger.warn('Failed to unlink a deleted internal file', error as Error, { id: entry.id });
+  }
+}
+
+export function deleteInternalEntryTextCaches(entries: readonly Pick<FileEntry, 'id'>[]): void {
+  if (entries.length === 0) return;
+  try {
+    deleteFileTextCaches(entries);
+  } catch (error) {
+    logger.warn('Failed to unlink deleted file text caches', error as Error);
   }
 }
 

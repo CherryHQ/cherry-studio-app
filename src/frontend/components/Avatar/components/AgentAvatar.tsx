@@ -36,9 +36,10 @@ export function AgentAvatar({
 }: AgentAvatarProps) {
   const builtInImage = avatar === DEEPSEEK_AGENT_AVATAR ? DEEPSEEK_AVATAR_IMAGE : undefined;
   const source = uri ? { uri } : builtInImage;
-  const avatarEmoji =
-    emoji?.trim() ||
-    (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
+  const avatarEmoji = source
+    ? undefined
+    : emoji?.trim() ||
+      (avatar && AgentEmojiAvatarSchema.safeParse(avatar).success ? avatar : undefined);
 
   return (
     <Avatar accessibilityLabel={accessibilityLabel ?? name} size={size} testID={testID}>

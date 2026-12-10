@@ -8,7 +8,6 @@ import {
   withCrossTabStackOptions,
 } from '@/frontend/appShell/navigationShell';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
 export default function PluginsStackLayout() {
   const foreground = useThemeColor('foreground');
@@ -22,7 +21,6 @@ export default function PluginsStackLayout() {
           headerTransparent: false,
           headerTintColor: foreground,
           contentStyle: { backgroundColor: background },
-          scrollEdgeEffects: isLiquidGlassAvailable ? ({ bottom: 'soft' } as const) : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}
       >

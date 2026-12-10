@@ -10,6 +10,10 @@ import { TeamAgentRuntime } from '@/backend/services/teamAgent';
 import type { BackendInfrastructure } from '@/bootstrap/composition/createBackendServices';
 import { createAppBootstrapRuntime } from '@/bootstrap/runtime/createAppBootstrapRuntime';
 
+jest.mock('@/backend/services/appUpdate/runningUpdate', () => ({
+  runningUpdate: { channel: 'production-ios' },
+}));
+
 const mockBackend = { kind: 'backend' };
 const mockAgentHostDependencies = { configureVoice: jest.fn() };
 const mockDataApiDependencies = { kind: 'data-api-dependencies' };
@@ -59,7 +63,6 @@ const mockEnterpriseAccount = {
   createEnterpriseSession: jest.fn(),
   getCommunityIdentity: jest.fn(() => null),
   getCommunityTokens: jest.fn(async () => ({ accessToken: 'access', idToken: 'identity' })),
-  refreshCommunityServices: jest.fn(async () => {}),
   getState: () => mockAccountState,
   subscribe: (listener: () => void) => {
     mockAccountListeners.add(listener);
@@ -883,10 +886,10 @@ describe('createAppBootstrapRuntime', () => {
         isRestoring: expect.any(Function),
         getGuestCatalogOrigin: expect.any(Function),
         getTokens: mockEnterpriseAccount.getCommunityTokens,
-        refreshServices: mockEnterpriseAccount.refreshCommunityServices,
         subscribe: mockEnterpriseAccount.subscribe,
       },
       expect.any(String),
+      { distributionChannel: Platform.OS === 'ios' ? 'production-ios' : null },
     );
     expect(runtime.backend).toBe(mockBackend);
     expect(runtime.dataApi).toBe(mockDataApi);

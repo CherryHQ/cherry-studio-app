@@ -18,11 +18,13 @@ const STACKED_AVATAR_COUNT = 3;
  * avatars with a count and a clear button that returns to the conversation's model.
  */
 export function ChatInputModelPill({
+  disabled,
   model,
   onClearReplyModels,
   onPress,
   replyModels,
 }: {
+  disabled: boolean;
   model?: ModelPickerModelItem;
   onClearReplyModels: () => void;
   onPress: () => void;
@@ -31,6 +33,7 @@ export function ChatInputModelPill({
   if (!replyModels)
     return (
       <ComposerModelPill
+        disabled={disabled}
         icon={
           model ? (
             <ModelPickerIcon model={model.model} provider={model.provider} size={20} />
@@ -42,6 +45,7 @@ export function ChatInputModelPill({
     );
   return (
     <StackedReplyModelPill
+      disabled={disabled}
       onClearReplyModels={onClearReplyModels}
       onPress={onPress}
       replyModels={replyModels}
@@ -50,10 +54,12 @@ export function ChatInputModelPill({
 }
 
 function StackedReplyModelPill({
+  disabled,
   onClearReplyModels,
   onPress,
   replyModels,
 }: {
+  disabled: boolean;
   onClearReplyModels: () => void;
   onPress: () => void;
   replyModels: readonly UniqueModelId[];
@@ -65,6 +71,7 @@ function StackedReplyModelPill({
     .flatMap((modelId) => modelPickerData.getModelItem(modelId) ?? []);
   return (
     <ComposerModelPill
+      disabled={disabled}
       icon={
         <View className="flex-row">
           {stacked.map((item, index) => (
@@ -83,6 +90,8 @@ function StackedReplyModelPill({
       <Pressable
         accessibilityLabel={t('chat.multiModel.clear')}
         accessibilityRole="button"
+        accessibilityState={{ disabled }}
+        disabled={disabled}
         hitSlop={8}
         onPress={onClearReplyModels}
         testID="composer-reply-models-clear"

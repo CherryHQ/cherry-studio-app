@@ -90,6 +90,7 @@ export async function projectCloudModels(
       modelId: model.id,
       name: model.display_name,
       capabilities,
+      capabilitiesExplicit: true,
       contextWindow: model.context_window,
       maxOutputTokens: model.max_output_tokens,
       endpointTypes: [model.endpoint_type],

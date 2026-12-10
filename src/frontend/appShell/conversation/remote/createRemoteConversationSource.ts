@@ -266,6 +266,10 @@ export function createRemoteConversationSource(
         let cachedPendingStart:
           | { id: string; value: ReturnType<typeof pendingSubmission> }
           | undefined;
+        const assertDraft = () => {
+          assertSource();
+          if (retired) throw new ConversationReadError({ code: 'retired', retry: 'none' });
+        };
         const submit = async (
           target: {
             agentId: string;
@@ -276,8 +280,7 @@ export function createRemoteConversationSource(
           replaceStartId?: string,
         ): Promise<OperationOutcome<Submission>> => {
           try {
-            assertSource();
-            if (retired) throw new ConversationReadError({ code: 'retired', retry: 'none' });
+            assertDraft();
             if (!target.workspace)
               throw new ConversationReadError({ code: 'invalid-input', retry: 'revise-input' });
             const preparedInput = remoteInput(value);
@@ -330,15 +333,17 @@ export function createRemoteConversationSource(
                 : availability;
           const start: ConversationAction<ConversationInput, Submission> = {
             availability:
-              ready.state === 'enabled' && !target.workspace
-                ? { state: 'disabled', reason: 'workspace-required' }
-                : ready.state === 'enabled' && unsupportedModel
-                  ? {
-                      state: 'disabled',
-                      reason:
-                        staged && !staged.canReviseModel ? 'synchronizing' : 'model-unavailable',
-                    }
-                  : ready,
+              ready.state === 'disabled'
+                ? ready
+                : !target.workspace
+                  ? { state: 'disabled', reason: 'workspace-required' }
+                  : unsupportedModel
+                    ? {
+                        state: 'disabled',
+                        reason:
+                          staged && !staged.canReviseModel ? 'synchronizing' : 'model-unavailable',
+                      }
+                    : ready,
             execute: (value) => submit(target, value),
           };
           // A start that failed after its route left surfaces on the next draft instead of vanishing.
@@ -394,12 +399,14 @@ export function createRemoteConversationSource(
             cachedPendingStart = undefined;
           }
           const pendingStart = cachedPendingStart?.value;
-          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) =>
+          const stage = (files: RemoteAttachment[], model?: RemoteModelSelection) => {
+            assertDraft();
             remote.stageAttachments!(
               attachmentKey,
               { agentId, workspace: target.workspace!, ...modelParam(model) },
               files,
             );
+          };
           const upload = sourceState.upload;
           return {
             inputPolicy: {

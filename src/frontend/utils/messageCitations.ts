@@ -77,17 +77,78 @@ export function stripInternalCitationTokens(text: string): string {
   return edits.length ? replaceInlineTextRanges(text, edits) : text;
 }
 
+type TextPart = Extract<CherryMessagePart, { type: 'text' }>;
+type CachedCitationText = {
+  signature: string;
+  assignedIds: string[];
+  sourceSignature: string;
+  value: ResolvedCitationText;
+};
+const resolvedCitationTextCache = new WeakMap<TextPart, Map<boolean, CachedCitationText>>();
+function incompleteCitationStart(text: string): number {
+  const start = Math.max(text.lastIndexOf('['), text.lastIndexOf('\uE200'));
+  if (start < 0) return -1;
+  const tail = text.slice(start);
+  if (/[\r\n]/.test(tail)) return -1;
+  if (/^\[(?:\d{0,3}|c|ci|cit|cite)$/.test(tail)) return start;
+  if (tail.startsWith('[cite:')) {
+    const ids = tail.slice(6).split(/[\t\p{Zs},;]+/u);
+    const last = ids.pop() ?? '';
+    return ids.every((id) => !id || /^(?:cite:)?[\w-]+$/.test(id)) &&
+      /^(?:[\w-]*|cite:[\w-]*)$/.test(last)
+      ? start
+      : -1;
+  }
+  return /^\uE200(?:c|ci|cit|cite|cite\uE202(?:[\w-]+\uE202)*[\w-]*)?$/.test(tail) ? start : -1;
+}
+
+function replaceCitationMarkers(
+  content: string,
+  sourceById: ReadonlyMap<string, CitationSource>,
+  nativeByNumber: ReadonlyMap<number, string>,
+  replace: (marker: string, id: string) => string,
+  isStreaming: boolean,
+) {
+  return mapMarkdownOutsideCode(
+    content,
+    (text) =>
+      text
+        .replace(
+          /\[(\d{1,3})\](?![(:]|\[(?!\d{1,3}\](?![(:])|cite:))/g,
+          (marker, number: string) => {
+            const id = nativeByNumber.get(Number(number));
+            return id ? `[cite:${id}]` : marker;
+          },
+        )
+        .replace(/cite([^]+)/g, (marker, value: string) => {
+          const ids = value.split('');
+          return ids.every((id) => sourceById.has(id))
+            ? ids.map((id) => `[cite:${id}]`).join('')
+            : marker;
+        })
+        .replace(/\[cite:([^\]\n]+)\]/g, (marker, value: string) => {
+          const ids = splitNamedCitationIds(value);
+          return ids.length > 0 && ids.every((id) => /^[\w-]+$/.test(id))
+            ? ids.map((id) => `[cite:${id}]`).join('')
+            : marker;
+        })
+        .replace(/\[cite:([\w-]+)\]/g, replace),
+    isStreaming,
+  );
+}
+
 /** Resolve only confirmed sources; native numbering is local to this message. */
 export function resolveMessageCitations(
   parts: readonly CherryMessagePart[],
   additionalSources: readonly CitationSource[] = [],
   format: 'display' | 'export' = 'display',
   preferredNumbers?: ReadonlyMap<string, number>,
+  isStreaming = false,
 ): ResolvedMessageCitations {
   const sourceById = collectCitationSources(parts, additionalSources);
-  if (sourceById.size === 0) {
-    return { sourceNumberById: new Map(), textByPartIndex: new Map() };
-  }
+  const textByPartIndex = new Map<number, ResolvedCitationText>();
+  const sourceNumberById = new Map<string, number>();
+  if (!sourceById.size && !isStreaming) return { sourceNumberById, textByPartIndex };
 
   const numberBySource = new Map<CitationSource, number>();
   preferredNumbers?.forEach((number, id) => {
@@ -95,73 +156,110 @@ export function resolveMessageCitations(
     if (source && !numberBySource.has(source)) numberBySource.set(source, number);
   });
   const nativeByNumber = collectNativeCitationNumbers(parts);
-  const textByPartIndex = new Map<number, ResolvedCitationText>();
+  const sourceIndices = new Map(
+    [...new Set(sourceById.values())].map((source, index) => [source, index]),
+  );
+  const sourceSignature = JSON.stringify([
+    format,
+    [...sourceById].map(([id, source]) => [id, sourceIndices.get(source), source.url]),
+    [...nativeByNumber],
+  ]);
   let nextNumber = Math.max(0, ...numberBySource.values()) + 1;
+  let numberingSignature: string | undefined;
+  const activeTextIndex = isStreaming ? parts.findLastIndex((part) => part.type === 'text') : -1;
 
   parts.forEach((part, index) => {
     if (part.type !== 'text') return;
-
-    const replace = (content: string, markdown: boolean) =>
-      mapMarkdownOutsideCode(content, (text) =>
-        text
-          .replace(
-            /\[(\d{1,3})\](?![(:]|\[(?!\d{1,3}\](?![(:])|cite:))/g,
-            (marker, number: string) => {
-              const id = nativeByNumber.get(Number(number));
-              return id ? `[cite:${id}]` : marker;
-            },
-          )
-          .replace(/cite([^]+)/g, (marker, value: string) => {
-            const ids = value.split('');
-            return ids.every((id) => sourceById.has(id))
-              ? ids.map((id) => `[cite:${id}]`).join('')
-              : marker;
-          })
-          .replace(/\[cite:([^\]\n]+)\]/g, (marker, value: string) => {
-            const ids = splitNamedCitationIds(value);
-            return ids.length > 0 && ids.every((id) => /^[\w-]+$/.test(id))
-              ? ids.map((id) => `[cite:${id}]`).join('')
-              : marker;
-          })
-          .replace(/\[cite:([\w-]+)\]/g, (rawMarker, id: string) => {
-            const source = sourceById.get(id);
-            if (!source) return rawMarker;
-
-            let number = numberBySource.get(source);
-            if (!number) {
-              number = nextNumber++;
-              numberBySource.set(source, number);
-            }
-
-            const marker = CIRCLED_CITATION_MARKERS[number - 1] ?? String(number);
-            if (markdown && source.url) {
-              if (format === 'export') return `[${number}](<${new URL(source.url).href}>)`;
-              // encodeURIComponent leaves parentheses unescaped; Markdown treats them as delimiters.
-              const target = encodeURIComponent(source.url).replace(/[()]/g, (character) =>
-                character === '(' ? '%28' : '%29',
-              );
-              return `[${marker}](cite:${target})`;
-            }
-            return markdown ? marker : `[${number}]`;
-          }),
-      );
-
-    const text = part.text;
-    if (nativeByNumber.size === 0 && !hasCitationMarker(text)) {
-      textByPartIndex.set(index, { markdown: text, plainText: text });
+    const isActive = index === activeTextIndex && part.state !== 'done';
+    if (!sourceById.size && !isActive) return;
+    const signature = (numberingSignature ??= JSON.stringify(
+      [...numberBySource].map(([source, number]) => [sourceIndices.get(source), number]),
+    ));
+    let byMode = resolvedCitationTextCache.get(part);
+    const cached = byMode?.get(isActive);
+    const assignedIds: string[] = [];
+    const assign = (id: string, source: CitationSource) => {
+      let number = numberBySource.get(source);
+      if (!number) {
+        number = nextNumber++;
+        numberBySource.set(source, number);
+        assignedIds.push(id);
+        numberingSignature = undefined;
+      }
+      return number;
+    };
+    if (cached?.signature === signature && cached.sourceSignature === sourceSignature) {
+      for (const id of cached.assignedIds) assign(id, sourceById.get(id)!);
+      textByPartIndex.set(index, cached.value);
       return;
     }
-    const markdown = replace(text, true);
+
+    const rawText = part.text;
+    const incompleteStart = isActive ? incompleteCitationStart(rawText) : -1;
+    // Only the final prose segment can grow into an unfinished marker.
+    const content =
+      incompleteStart < 0
+        ? rawText
+        : mapMarkdownOutsideCode(
+            rawText,
+            (prose, offset) =>
+              offset + prose.length === rawText.length && offset <= incompleteStart
+                ? prose.slice(0, incompleteStart - offset)
+                : prose,
+            true,
+          );
+    if (!sourceById.size && content === rawText) return;
+    if (!sourceById.size || (nativeByNumber.size === 0 && !hasCitationMarker(content))) {
+      const value = { markdown: content, plainText: content };
+      if (!byMode) resolvedCitationTextCache.set(part, (byMode = new Map()));
+      byMode.set(isActive, { signature, sourceSignature, assignedIds, value });
+      textByPartIndex.set(index, value);
+      return;
+    }
+
+    const numbersById = new Map<string, number>();
+    const markdown = replaceCitationMarkers(
+      content,
+      sourceById,
+      nativeByNumber,
+      (rawMarker, id) => {
+        const source = sourceById.get(id);
+        if (!source) return rawMarker;
+
+        const number = assign(id, source);
+        numbersById.set(id, number);
+        const marker = CIRCLED_CITATION_MARKERS[number - 1] ?? String(number);
+        if (!source.url) return marker;
+        if (format === 'export') return `[${number}](<${new URL(source.url).href}>)`;
+        // encodeURIComponent leaves parentheses unescaped; Markdown treats them as delimiters.
+        const target = encodeURIComponent(source.url).replace(/[()]/g, (character) =>
+          character === '(' ? '%28' : '%29',
+        );
+        return `[${marker}](cite:${target})`;
+      },
+      isActive,
+    );
     let cachedPlainText: string | undefined;
-    textByPartIndex.set(index, {
+    const value = {
       markdown,
       get plainText() {
-        return (cachedPlainText ??= replace(text, false));
+        return (cachedPlainText ??= replaceCitationMarkers(
+          content,
+          sourceById,
+          nativeByNumber,
+          (rawMarker, id) => {
+            const number = numbersById.get(id);
+            return number ? `[${number}]` : rawMarker;
+          },
+          isActive,
+        ));
       },
-    });
+    };
+    if (!byMode) resolvedCitationTextCache.set(part, (byMode = new Map()));
+    byMode.set(isActive, { signature, sourceSignature, assignedIds, value });
+    textByPartIndex.set(index, value);
   });
 
-  const sourceNumberById = new Map<string, number>();
   sourceById.forEach((source, id) => {
     const number = numberBySource.get(source);
     if (number !== undefined) sourceNumberById.set(id, number);
@@ -411,7 +509,18 @@ export function collectCitationSources(
   return sourceById;
 }
 
+const citationsByToolPart = new WeakMap<CherryMessagePart, CitationSource[] | null>();
+
 function toolCitationSourcesForPart(part: CherryMessagePart): CitationSource[] | undefined {
+  if (part.type !== 'dynamic-tool' && !part.type.startsWith('tool-')) return;
+  const cached = citationsByToolPart.get(part);
+  if (cached !== undefined) return cached ?? undefined;
+  const sources = readToolCitationSourcesForPart(part);
+  citationsByToolPart.set(part, sources ?? null);
+  return sources;
+}
+
+function readToolCitationSourcesForPart(part: CherryMessagePart): CitationSource[] | undefined {
   if (!('state' in part) || part.state !== 'output-available' || !('output' in part)) return;
   const toolName =
     part.type === 'dynamic-tool'
@@ -439,6 +548,7 @@ export function collectToolCitationSources(parts: readonly CherryMessagePart[]):
 const toolCitationSourcesCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
 const scopedSourceUrlCitationsCache = new WeakMap<readonly CherryMessagePart[], CitationSource[]>();
 const citationIdsCache = new WeakMap<readonly CherryMessagePart[], readonly string[]>();
+const citationIdsByTextPart = new WeakMap<TextPart, readonly string[]>();
 
 function getCachedToolCitationSources(parts: readonly CherryMessagePart[]) {
   let sources = toolCitationSourcesCache.get(parts);
@@ -470,14 +580,12 @@ function splitNamedCitationIds(value: string): string[] {
     .filter(Boolean);
 }
 
-export function citationIds(parts: readonly CherryMessagePart[]): readonly string[] {
-  const cached = citationIdsCache.get(parts);
+function citationIdsForTextPart(part: TextPart): readonly string[] {
+  const cached = citationIdsByTextPart.get(part);
   if (cached) return cached;
   const ids = new Set<string>();
-  for (const part of parts) {
-    if (part.type !== 'text') continue;
-    const { text } = part;
-    if (!hasCitationMarker(text)) continue;
+  const text = part.text;
+  if (hasCitationMarker(text)) {
     mapMarkdownOutsideCode(text, (text) => {
       for (const match of text.matchAll(/\[cite:([^\]\n]+)\]/g))
         for (const id of splitNamedCitationIds(match[1])) if (/^[\w-]+$/.test(id)) ids.add(id);
@@ -485,6 +593,20 @@ export function citationIds(parts: readonly CherryMessagePart[]): readonly strin
         for (const id of match[1].split('')) if (/^[\w-]+$/.test(id)) ids.add(id);
       return text;
     });
+  }
+  const extracted = [...ids];
+  citationIdsByTextPart.set(part, extracted);
+  return extracted;
+}
+
+export function citationIds(parts: readonly CherryMessagePart[]): readonly string[] {
+  const cached = citationIdsCache.get(parts);
+  if (cached) return cached;
+  const ids = new Set<string>();
+  for (const part of parts) {
+    if (part.type === 'text') {
+      for (const id of citationIdsForTextPart(part)) ids.add(id);
+    }
   }
   const extracted = [...ids];
   citationIdsCache.set(parts, extracted);
@@ -641,6 +763,7 @@ function toCitationSource(value: unknown): CitationSource | null {
 function mapMarkdownOutsideCode(
   source: string,
   transform: (text: string, offset: number) => string,
+  protectOpenInlineCode = false,
 ): string {
   let fence: { character: string; count: number } | undefined;
   let offset = 0;
@@ -700,6 +823,14 @@ function mapMarkdownOutsideCode(
             position = end;
             plainStart = position;
             continue;
+          }
+          if (protectOpenInlineCode) {
+            inlineEnd = source.length;
+            return (
+              result +
+              transform(line.slice(plainStart, position), start + plainStart) +
+              line.slice(position)
+            );
           }
           position += run.length;
           continue;

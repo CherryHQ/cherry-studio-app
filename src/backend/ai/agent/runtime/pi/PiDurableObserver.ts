@@ -62,6 +62,11 @@ export class PiDurableObserver {
   private readonly pendingSubmissions = new Map<SubmissionId, SubmissionRecord>();
   private readonly inputs = new Map<SubmissionId, InputView>();
   private readonly entries = new Map<EntryId, EntryRecord>();
+  private entriesVersion = 0;
+  private readonly entrySlices = new WeakMap<
+    InputView,
+    { version: number; start: EntryId | undefined; next: number; entries: EntryRecord[] }
+  >();
   /** Terminal IDs for this mount; a delayed view may still name an already settled input. */
   private readonly settled = new Set<SubmissionId>();
   private newest: EntryId | undefined;
@@ -77,10 +82,8 @@ export class PiDurableObserver {
   private live: Readonly<LiveState> = {};
   private retrying = false;
   private readonly toolStates = new Map<string, 'running' | 'input-available' | 'interrupted'>();
-  private readonly nestedTools = new Map<
-    string,
-    { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
-  >();
+  private readonly nestedToolsByParent = new Map<string, RuntimeToolProgress['calls']>();
+  private readonly nestedToolArguments = new WeakMap<object, string>();
 
   constructor(
     private readonly runtime: PiDurableRuntime,
@@ -155,6 +158,7 @@ export class PiDurableObserver {
     this.pendingSubmissions.clear();
     this.inputs.clear();
     this.entries.clear();
+    this.entriesVersion++;
     this.settled.clear();
     this.toolStates.clear();
     this.approvalIds.clear();
@@ -164,7 +168,7 @@ export class PiDurableObserver {
     this.questions = [];
     this.pendingApprovals = [];
     this.pendingQuestion = null;
-    this.nestedTools.clear();
+    this.nestedToolsByParent.clear();
     this.newest = undefined;
     this.contextInput = undefined;
     this.usageEstimate = undefined;
@@ -284,7 +288,7 @@ export class PiDurableObserver {
       }
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
-      for (const entry of view.entries) {
+      for (const entry of view.entries === this.view?.entries ? [] : view.entries) {
         if (
           !initial &&
           (this.newest === undefined || entry.id > this.newest) &&
@@ -298,7 +302,7 @@ export class PiDurableObserver {
             reasonCode: entry.data?.reason,
             outcome: 'committed',
           });
-        this.entries.set(entry.id, entry);
+        this.rememberEntry(entry);
       }
       for (const input of this.inputs.values()) {
         const { record } = input;
@@ -314,7 +318,7 @@ export class PiDurableObserver {
           terminal ? undefined : through,
         );
         if (terminal) input.terminalEntries = entries;
-        for (const entry of entries) this.entries.set(entry.id, entry);
+        for (const entry of entries) this.rememberEntry(entry);
       }
       if (this.interactionsDirty) await this.readInteractions(view.conversation.id);
       if (this.stopped) return;
@@ -354,12 +358,17 @@ export class PiDurableObserver {
           );
         else if (tool.entry === undefined) this.toolStates.set(tool.callId, 'interrupted');
       }
-      this.nestedTools.clear();
+      this.nestedToolsByParent.clear();
       for (const tool of live.nestedTools ?? []) {
-        this.nestedTools.set(tool.callId, {
-          parentCallId: tool.parentCallId,
+        let children = this.nestedToolsByParent.get(tool.parentCallId);
+        if (!children) {
+          children = [];
+          this.nestedToolsByParent.set(tool.parentCallId, children);
+        }
+        children.push({
+          id: tool.callId,
           name: tool.name,
-          args: JSON.stringify(tool.arguments).slice(0, 1000),
+          args: this.nestedToolArgumentPreview(tool.arguments),
           status: tool.summary
             ? tool.summary.isError
               ? 'error'
@@ -438,13 +447,33 @@ export class PiDurableObserver {
           record.entry === undefined ? [] : [record.entry],
         ),
       );
-      for (const id of this.entries.keys()) if (id < earliest) this.entries.delete(id);
+      for (const id of this.entries.keys())
+        if (id < earliest && this.entries.delete(id)) this.entriesVersion++;
     } catch (error) {
       if (refreshMetadata) this.metadataDirty = true;
       for (const record of changes)
         if (!this.pendingSubmissions.has(record.id)) this.pendingSubmissions.set(record.id, record);
       throw error;
     }
+  }
+
+  private rememberEntry(entry: EntryRecord) {
+    if (this.entries.get(entry.id) === entry) return;
+    this.entries.set(entry.id, entry);
+    this.entriesVersion++;
+  }
+
+  private nestedToolArgumentPreview(
+    args: NonNullable<LiveState['nestedTools']>[number]['arguments'],
+  ) {
+    if (args === null || typeof args !== 'object') return JSON.stringify(args).slice(0, 1000);
+    // Pi publishes immutable LiveDoc revisions, reusing unchanged argument objects.
+    let preview = this.nestedToolArguments.get(args);
+    if (preview === undefined) {
+      preview = JSON.stringify(args).slice(0, 1000);
+      this.nestedToolArguments.set(args, preview);
+    }
+    return preview;
   }
 
   private async readContextUsage(
@@ -512,14 +541,28 @@ export class PiDurableObserver {
     }
   }
 
-  private queueKey() {
+  private queuedInputs() {
+    const inbox = (this.view?.docs['pi.inbox'] as Readonly<InboxState> | undefined)?.items ?? [];
+    const order = new Map(inbox.map((item, index) => [item.id, index]));
     return [...this.inputs.values()]
       .filter((input) => input.record.status === 'queued')
+      .sort(
+        (a, b) =>
+          (order.get(a.record.id) ?? inbox.length) - (order.get(b.record.id) ?? inbox.length) ||
+          a.record.id - b.record.id,
+      );
+  }
+
+  private isPendingSteer(input: InputView) {
+    return this.live.run !== undefined && this.storedSubmission(input).metadata.steer === true;
+  }
+
+  private queueKey() {
+    return this.queuedInputs()
       .map((input) => {
         const stored = this.storedSubmission(input);
-        const steer = stored.metadata.steer === true ? 1 : 0;
         const parent = stored.metadata.parentMessageId;
-        return `${input.record.id}:${stored.requestId}:${steer}:${typeof parent === 'string' ? parent : ''}`;
+        return `${input.record.id}:${stored.requestId}:${Number(this.isPendingSteer(input))}:${typeof parent === 'string' ? parent : ''}`;
       })
       .join(',');
   }
@@ -533,14 +576,11 @@ export class PiDurableObserver {
       contextUsage: this.contextUsage,
       pendingApprovals: this.pendingApprovals,
       pendingQuestion: this.pendingQuestion,
-      queue: [...this.inputs.values()]
-        .filter((input) => input.record.status === 'queued')
-        .sort(
-          (a, b) =>
-            Number(this.storedSubmission(b).metadata.steer === true) -
-              Number(this.storedSubmission(a).metadata.steer === true) || a.record.id - b.record.id,
-        )
-        .map((input) => this.project(input)),
+      queue: this.queuedInputs().map((input) => {
+        const turn = this.project(input);
+        if (turn.metadata.steer !== true || this.isPendingSteer(input)) return turn;
+        return { ...turn, metadata: { ...turn.metadata, steer: false } };
+      }),
     };
   }
 
@@ -597,11 +637,22 @@ export class PiDurableObserver {
           : [],
       ),
     );
-    const entries =
-      input.terminalEntries ??
-      [...this.entries.values()]
-        .filter((entry) => start !== undefined && entry.id >= start && entry.id < next)
-        .sort((a, b) => a.id - b.id);
+    let entries = input.terminalEntries;
+    if (entries === undefined) {
+      let slice = this.entrySlices.get(input);
+      if (slice?.version !== this.entriesVersion || slice.start !== start || slice.next !== next) {
+        slice = {
+          version: this.entriesVersion,
+          start,
+          next,
+          entries: [...this.entries.values()]
+            .filter((entry) => start !== undefined && entry.id >= start && entry.id < next)
+            .sort((a, b) => a.id - b.id),
+        };
+        this.entrySlices.set(input, slice);
+      }
+      entries = slice.entries;
+    }
     const active = running && next === Infinity;
     const partial = this.live.generation?.message as AssistantMessage | undefined;
     const turn = projectPiTurn({
@@ -624,7 +675,7 @@ export class PiDurableObserver {
       fullReasoning,
       toolStates: this.toolStates,
       approvalIds: this.approvalIds,
-      nestedTools: this.nestedTools,
+      nestedToolsByParent: this.nestedToolsByParent,
       ...(active && partial
         ? {
             partial,

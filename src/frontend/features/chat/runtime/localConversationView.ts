@@ -24,6 +24,7 @@ import {
   type AgentSessionChatClient,
   type AgentSessionChatState,
   isAgentSessionBusy,
+  isAgentSessionExecuting,
 } from './AgentSessionChatClient';
 import { localImageResult } from './localImageResult';
 
@@ -78,12 +79,11 @@ export function createLocalConversationProjector(input: {
   const cache = createAgentMessageListProjectionCache();
   const messages = new WeakMap<
     AgentMessageView,
-    { busy: boolean; retrying: boolean; message: ConversationMessage }
+    { hasLostObservation: boolean; retrying: boolean; message: ConversationMessage }
   >();
   let history:
     | {
         source: readonly AgentMessageView[];
-        busy: boolean;
         pendingRetryMessageId?: string;
         messages: ConversationMessage[];
       }
@@ -104,8 +104,6 @@ export function createLocalConversationProjector(input: {
         value: readonly ConversationInteraction[];
       }
     | undefined;
-  const isBusy = (state: AgentSessionChatState) =>
-    isAgentSessionBusy(state) || state.status === 'error';
   const outcome = async <T>(run: () => Promise<T>): Promise<OperationOutcome<T>> => {
     try {
       return { state: 'applied', value: await run() };
@@ -120,12 +118,14 @@ export function createLocalConversationProjector(input: {
         ? { state: 'disabled', reason: 'synchronizing' }
         : { state: 'enabled' };
   function action<Input, Output>(
-    state: AgentSessionChatState,
+    state: AgentSessionChatState | undefined,
     requiresIdle: boolean,
     run: (value: Input) => Promise<Output>,
   ): ConversationAction<Input, Output> {
     return {
-      availability: availability(state, requiresIdle),
+      get availability() {
+        return availability(state ?? client.getState(sessionId), requiresIdle);
+      },
       execute: (value) => {
         const current = client.getState(sessionId);
         if (requiresIdle && isAgentSessionBusy(current))
@@ -139,68 +139,84 @@ export function createLocalConversationProjector(input: {
   }
   return {
     message(message: AgentMessageView, state: AgentSessionChatState): ConversationMessage {
-      const busy = isBusy(state);
       const isSettled = message.status !== 'pending' && message.status !== 'streaming';
       const retrying =
         isSettled && message.status !== 'success' && state.pendingRetryMessageId === message.id;
+      const hasLostObservation = !isSettled && state.status === 'error';
       const cached = messages.get(message);
-      if (cached && cached.busy === busy && cached.retrying === retrying) return cached.message;
+      if (cached?.retrying === retrying && cached.hasLostObservation === hasLostObservation)
+        return cached.message;
       const canModify = isSettled && !retrying && message.role !== 'system';
       const { turnId } = message;
+      const transcript = projectLocalTranscriptMessage(
+        retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
+        cache,
+      );
       const projected: ConversationMessage = {
-        ...projectLocalTranscriptMessage(
-          retrying ? { ...message, status: 'pending', parts: [], stats: null } : message,
-          cache,
-        ),
+        ...transcript,
+        // Stop withholding a partial citation without inventing a terminal runtime message.
+        display: hasLostObservation
+          ? { ...transcript.display, status: 'error' }
+          : transcript.display,
         actions: {
           ...(message.role === 'assistant' &&
           message.status === 'success' &&
           editableReplyParts(message.parts).length > 0
-            ? { editAnswer: { availability: availability(state, true) } }
+            ? {
+                editAnswer: {
+                  get availability() {
+                    return availability(client.getState(sessionId), true);
+                  },
+                },
+              }
             : {}),
           // Answers switch in place; switching only changes what is shown, so it never waits.
           ...(message.siblings
             ? {
-                select: action<{ messageId: string }, void>(state, false, async ({ messageId }) => {
-                  await client.selectMessage(sessionId, messageId);
-                }),
+                select: action<{ messageId: string }, void>(
+                  undefined,
+                  false,
+                  async ({ messageId }) => {
+                    await client.selectMessage(sessionId, messageId);
+                  },
+                ),
               }
             : {}),
           ...(canModify && message.role === 'assistant' && turnId
             ? {
-                remove: action<void, void>(state, true, () =>
+                remove: action<void, void>(undefined, true, () =>
                   client.deleteTurn(sessionId, turnId, message.id),
                 ),
               }
             : {}),
           ...(canModify && message.role === 'user'
             ? {
-                editQuestion: action<{ text: string }, void>(state, true, ({ text }) =>
+                editQuestion: action<{ text: string }, void>(undefined, true, ({ text }) =>
                   client.editUserMessage({ sessionId, messageId: message.id, text }),
                 ),
               }
             : {}),
           ...(canModify && message.role === 'assistant'
             ? {
-                retry: {
-                  ...action<void, ConversationRef | void>(state, true, async () => {
+                retry: Object.assign(
+                  action<void, ConversationRef | void>(undefined, true, async () => {
                     const next = await client.retryMessage({ sessionId, messageId: message.id });
                     if (next) {
                       input.onSessionChanged?.(next.id);
                       return { source: LOCAL_CONVERSATION_SOURCE, sessionId: next.id };
                     }
                   }),
-                  modelId: message.modelId,
-                },
+                  { modelId: message.modelId },
+                ),
                 answerWith: action<{ modelId: UniqueModelId }, void>(
-                  state,
+                  undefined,
                   true,
                   async ({ modelId }) => {
                     await client.retryMessage({ sessionId, messageId: message.id, modelId });
                   },
                 ),
                 fork: action<{ title?: string }, ConversationRef>(
-                  state,
+                  undefined,
                   true,
                   async ({ title }) => {
                     const fork = await client.forkSession(sessionId, message.id, title);
@@ -212,7 +228,7 @@ export function createLocalConversationProjector(input: {
             : {}),
         },
       };
-      messages.set(message, { busy, retrying, message: projected });
+      messages.set(message, { hasLostObservation, retrying, message: projected });
       return projected;
     },
     /** Rows keep their array while only live state streams, so history consumers stay put. */
@@ -220,15 +236,12 @@ export function createLocalConversationProjector(input: {
       source: readonly AgentMessageView[],
       state: AgentSessionChatState,
     ): readonly ConversationMessage[] {
-      const busy = isBusy(state);
       if (
         history?.source !== source ||
-        history.busy !== busy ||
         history.pendingRetryMessageId !== state.pendingRetryMessageId
       )
         history = {
           source,
-          busy,
           pendingRetryMessageId: state.pendingRetryMessageId,
           messages: source.map((message) => this.message(message, state)),
         };
@@ -369,6 +382,7 @@ export function createLocalConversationProjector(input: {
       }
       return {
         isSubmitting: state.isSubmitting,
+        isMessageActionBusy: isAgentSessionBusy(state),
         agentId: state.snapshot?.agent.id,
         title: state.snapshot?.session.name ?? title ?? '',
         freshness,
@@ -379,7 +393,7 @@ export function createLocalConversationProjector(input: {
               {
                 id: turn.id,
                 state: turn.status === 'cancelling' ? 'finalizing' : turn.status,
-                ...(isAgentSessionBusy(state)
+                ...(isAgentSessionExecuting(state) || state.isSubmitting
                   ? {
                       cancel: action<void, void>(state, false, async () => {
                         if (client.getState(sessionId).activeTurn?.id !== turn.id)

@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Text } from 'react-native';
+import { useSharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputPrimaryAction } from '../ChatInputPrimaryAction';
@@ -8,6 +9,7 @@ let mockDraft = '';
 let mockAttachments: unknown[] = [];
 let mockDictationState: 'idle' | 'starting' | 'listening' | 'finishing' = 'idle';
 let mockCanDictate = true;
+let mockIsSubmitting = false;
 
 jest.mock('@cherrystudio/ui/motion', () => ({ duration: { fast: 200 }, easing: {} }));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ color: '#fff' }) }));
@@ -20,7 +22,7 @@ jest.mock('react-native-reanimated', () => {
     LayoutAnimationConfig: Fragment,
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => true,
-    useSharedValue: (value: unknown) => ({ get: () => value, set: jest.fn() }),
+    useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),
     withTiming: (value: unknown) => value,
   };
 });
@@ -41,26 +43,31 @@ jest.mock('@cherrystudio/ui/components', () => {
 });
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
+  useComposerIsSubmitting: () => mockIsSubmitting,
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 
 function render(streaming = false) {
   let renderer!: ReactTestRenderer;
-  act(() => {
-    renderer = create(
+  function Probe() {
+    const level = useSharedValue(0);
+    return (
       <ChatInputPrimaryAction
         canDictate={mockCanDictate}
         dictation={{
           state: mockDictationState,
-          level: 0,
+          level,
           start: jest.fn(),
           stop: jest.fn(),
           cancel: jest.fn(),
         }}
         send={<Text testID="send">send</Text>}
         streaming={streaming}
-      />,
+      />
     );
+  }
+  act(() => {
+    renderer = create(<Probe />);
   });
   const shows = (testID: string) => renderer.root.findAll((node) => node.props.testID === testID);
   return {
@@ -75,6 +82,7 @@ beforeEach(() => {
   mockAttachments = [];
   mockDictationState = 'idle';
   mockCanDictate = true;
+  mockIsSubmitting = false;
 });
 
 test('an empty draft offers voice input in the send slot', () => {
@@ -105,7 +113,20 @@ test('a streaming reply keeps send, which stops it', () => {
   expect(render(true)).toMatchObject({ dictation: false, send: true });
 });
 
+test('keeps send in the slot after submission clears the draft and before streaming starts', () => {
+  mockDraft = 'hello';
+  expect(render()).toMatchObject({ dictation: false, send: true });
+
+  mockIsSubmitting = true;
+  mockDraft = '';
+  expect(render()).toMatchObject({ dictation: false, send: true });
+
+  mockIsSubmitting = false;
+  expect(render(true)).toMatchObject({ dictation: false, send: true });
+});
+
 test('transcription keeps the slot and shows progress instead of the finish action', () => {
+  mockIsSubmitting = true;
   mockDictationState = 'finishing';
   expect(render()).toEqual({ dictation: true, send: false, transcribing: true });
 });

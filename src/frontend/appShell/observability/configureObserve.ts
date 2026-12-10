@@ -21,7 +21,16 @@ export function configureObserve() {
     integrations: {
       'expo-router': {
         // Router records focus before callback screens can remove their query parameters.
-        filteredParams: ['anonymous_device_id', 'nonce', 'request_id'],
+        filteredParams: [
+          'anonymous_device_id',
+          'code',
+          'error',
+          'hash',
+          'iss',
+          'nonce',
+          'request_id',
+          'state',
+        ],
       },
     },
   });

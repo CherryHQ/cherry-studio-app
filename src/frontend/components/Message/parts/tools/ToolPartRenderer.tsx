@@ -1,4 +1,5 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
+import { use } from 'react';
 import { View } from 'react-native';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -11,6 +12,7 @@ import { EditFileToolPart, isEditFileToolPart } from './EditFileToolPart';
 import { FileToolContent } from './FileToolContent';
 import { GenericToolPart } from './GenericToolPart';
 import { isMcpToolPart, McpToolPart } from './McpToolPart';
+import { MessageWebSearchContext } from './MessageWebSearchContext';
 import { isMetaToolPart, MetaToolPartRenderer } from './metaTool/MetaToolPartRenderer';
 import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
 import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
@@ -33,17 +35,13 @@ import { UserQuestionPart } from './UserQuestionPart';
 import { WebSearchToolPart } from './WebSearchToolPart';
 import { isWriteFileToolPart, WriteFileToolPart } from './WriteFileToolPart';
 
-type ToolPartRendererProps = ToolPartDetailProps & {
-  messageParts?: readonly CherryMessagePart[];
-};
-
 export function ToolPartRenderer({
   messageId,
   messageParts,
   part,
   partId,
   sessionId,
-}: ToolPartRendererProps) {
+}: ToolPartDetailProps & { messageParts?: readonly CherryMessagePart[] }) {
   const renderTool = useToolRenderer();
   if (renderTool) return renderTool(part);
   const detailProps = { part, sessionId, messageId, partId };
@@ -59,7 +57,9 @@ export function ToolPartRenderer({
   }
 
   if (isWebSearchToolPart(part)) {
-    return <WebSearchToolPart messageParts={messageParts} part={part} />;
+    // The sheet mounts under the root PortalHost. Capture the stable handle in the row.
+    const store = use(MessageWebSearchContext);
+    return <WebSearchToolPart messageParts={messageParts} part={part} store={store} />;
   }
 
   if (isMetaToolPart(part)) {

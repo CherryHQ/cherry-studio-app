@@ -4,11 +4,10 @@ import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
 import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
-import { useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { isComposerImageMediaType } from '@/frontend/components/Composer/utils/composerAttachments';
 import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
 import { type ResolvedFileEntry, useFileEntryPages } from '@/frontend/hooks/file';
@@ -22,6 +21,21 @@ const NAME_INSET = PREVIEW_SIZE + 16;
 const LEVEL_INDENT = 24;
 // Preserve room for filenames and selection controls in deeply nested folders.
 const MAX_VISUAL_DEPTH = 3;
+const EMPTY_FOLDERS: readonly FileFolder[] = [];
+const dateFormatters = new Map<string, Intl.DateTimeFormat>();
+
+function getDateFormatter(language: string): Intl.DateTimeFormat {
+  let formatter = dateFormatters.get(language);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat(language, {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    });
+    dateFormatters.set(language, formatter);
+  }
+  return formatter;
+}
 
 type FilePickerDirectoryItem =
   | { kind: 'folder'; folder: FileFolder }
@@ -42,39 +56,56 @@ type FilePickerListData = FilePickerSelection & {
 };
 
 /** Keep expansion above recycled rows; each open directory reuses the shared file pages. */
-export function FilePickerList(selection: FilePickerSelection) {
+export function FilePickerList({
+  attachedIds,
+  isSelectionLimitReached,
+  selectedIds,
+  onToggle,
+}: FilePickerSelection) {
   const { t, i18n } = useTranslation();
   const folders = useQuery('/files/folders');
+  const folderData = folders.data ?? EMPTY_FOLDERS;
   const [expandedIds, setExpandedIds] = useState<ReadonlySet<string>>(() => new Set());
-  const directory = useFilePickerDirectory(null, folders.data ?? []);
+  const directory = useFilePickerDirectory(null, folderData);
   const error = folders.error ?? directory.error;
   const isLoading = folders.isLoading || directory.isLoading;
-  const dateFormatter = new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
+  const dateFormatter = getDateFormatter(i18n.resolvedLanguage ?? i18n.language);
 
-  function toggleFolder(id: string) {
+  const toggleFolder = useCallback((id: string) => {
     setExpandedIds((current) => {
       const next = new Set(current);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
     });
-  }
+  }, []);
 
   async function refresh() {
     await Promise.all([folders.refetch(), directory.refresh()]);
   }
 
-  const listData: FilePickerListData = {
-    ...selection,
-    dateFormatter,
-    expandedIds,
-    folders: folders.data ?? [],
-    onToggleFolder: toggleFolder,
-  };
+  const listData = useMemo<FilePickerListData>(
+    () => ({
+      attachedIds,
+      isSelectionLimitReached,
+      selectedIds,
+      onToggle,
+      dateFormatter,
+      expandedIds,
+      folders: folderData,
+      onToggleFolder: toggleFolder,
+    }),
+    [
+      attachedIds,
+      isSelectionLimitReached,
+      selectedIds,
+      onToggle,
+      dateFormatter,
+      expandedIds,
+      folderData,
+      toggleFolder,
+    ],
+  );
 
   if (directory.items.length === 0) {
     return (
@@ -126,12 +157,16 @@ export function FilePickerList(selection: FilePickerSelection) {
 /** Like the library, a level lists its folders first, then its files newest first. */
 function useFilePickerDirectory(folderId: string | null, folders: readonly FileFolder[]) {
   const query = useFileEntryPages({ enabled: true, folderId });
-  const items: FilePickerDirectoryItem[] = [
-    ...folders
-      .filter((folder) => folder.parentId === folderId)
-      .map((folder) => ({ kind: 'folder' as const, folder })),
-    ...query.entries.map((file) => ({ kind: 'file' as const, file })),
-  ];
+  const { entries } = query;
+  const items = useMemo<FilePickerDirectoryItem[]>(
+    () => [
+      ...folders
+        .filter((folder) => folder.parentId === folderId)
+        .map((folder) => ({ kind: 'folder' as const, folder })),
+      ...entries.map((file) => ({ kind: 'file' as const, file })),
+    ],
+    [entries, folderId, folders],
+  );
   return { ...query, items };
 }
 
@@ -317,7 +352,7 @@ function FilePickerFileRow({
         importantForAccessibility="no-hide-descendants"
         pointerEvents="none"
       >
-        {item.uri && isComposerImageMediaType(item.entry.mediaType) && !item.previewUri ? (
+        {item.isPreviewLoading ? (
           <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
         ) : (
           <LoadedFileEntryPreview

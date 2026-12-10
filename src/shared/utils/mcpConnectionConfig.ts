@@ -4,7 +4,7 @@ type McpConnectionConfigLike = {
   builtinId?: string;
   authorizationId?: string;
   headers?: Readonly<Record<string, string>>;
-  oauth?: { authorizationId: string; clientId: string };
+  oauth?: { authorizationId: string };
 };
 
 export function normalizeMcpHeaders(

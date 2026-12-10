@@ -24,6 +24,7 @@ import {
   type McpProtocolInfo,
 } from '@/shared/contracts/mcp';
 import { normalizeMcpHeaders } from '@/shared/utils/mcpConnectionConfig';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { McpRuntimeToolError } from './mcpRuntimeAdapter';
 
@@ -315,7 +316,15 @@ async function connectRemoteMcpClient(
           throw new McpRedirectError(target.href);
         }
       }
-      const method = typeof init?.body === 'string' ? JSON.parse(init.body).method : undefined;
+      const json = typeof init?.body === 'string' ? safeParseJson(init.body) : undefined;
+      const method =
+        json?.ok &&
+        json.value !== null &&
+        typeof json.value === 'object' &&
+        !Array.isArray(json.value) &&
+        'method' in json.value
+          ? json.value.method
+          : undefined;
       // Subscriptions are long-lived streams; ordinary RPC responses have a total byte budget.
       if (!response.body || init?.method === 'GET' || method === 'subscriptions/listen')
         return response;
@@ -454,15 +463,21 @@ async function connectRemoteMcpClient(
     },
     async listTools(options): Promise<ListToolsResult> {
       const result = capabilities?.tools
-        ? await client.listTools(undefined, { ...options?.options, cacheMode: 'refresh' })
+        ? await client.listTools(options?.params, { ...options?.options, cacheMode: 'refresh' })
         : { tools: [] };
-      tools.clear();
+      const isInitialPage = options?.params?.cursor === undefined;
+      if (isInitialPage) {
+        tools.clear();
+        const hintedTtl =
+          'ttlMs' in result && typeof result.ttlMs === 'number' ? result.ttlMs : undefined;
+        catalogExpiresAt =
+          Date.now() +
+          Math.max(
+            MIN_CATALOG_TTL_MS,
+            Math.min(hintedTtl ?? MIN_CATALOG_TTL_MS, MAX_CATALOG_TTL_MS),
+          );
+      }
       for (const tool of result.tools) tools.set(tool.name, tool);
-      const hintedTtl =
-        'ttlMs' in result && typeof result.ttlMs === 'number' ? result.ttlMs : undefined;
-      catalogExpiresAt =
-        Date.now() +
-        Math.max(MIN_CATALOG_TTL_MS, Math.min(hintedTtl ?? MIN_CATALOG_TTL_MS, MAX_CATALOG_TTL_MS));
       return result;
     },
     async callTool({ name, args, options }) {

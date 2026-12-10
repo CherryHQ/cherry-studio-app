@@ -44,7 +44,6 @@ type ComposerExpansionContextValue = {
     editorMorphing: SharedValue<boolean>;
     /** Space reserved for the compact dock, held steady during manual expansion. */
     contentInset: SharedValue<number>;
-    dockDrop: SharedValue<number>;
     keyboardTrackingEnabled: SharedValue<boolean>;
   };
 };
@@ -60,7 +59,6 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
   const compactDockHeight = useSharedValue(0);
   const contentInset = useSharedValue(0);
   const dockLift = useSharedValue(0);
-  const dockDrop = useSharedValue(0);
   const editorMorphing = useSharedValue(false);
   const keyboardTrackingEnabled = useSharedValue(false);
   const progress = useSharedValue(0);
@@ -130,7 +128,6 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
         compactDockHeight,
         contentInset,
         dockLift,
-        dockDrop,
         editorMorphing,
         keyboardTrackingEnabled,
       },
@@ -146,7 +143,6 @@ export function ComposerExpansion({ children }: PropsWithChildren) {
       compactDockHeight,
       contentInset,
       dockLift,
-      dockDrop,
       editorMorphing,
       keyboardTrackingEnabled,
     ],

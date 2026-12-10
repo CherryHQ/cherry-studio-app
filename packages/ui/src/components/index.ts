@@ -28,6 +28,13 @@ export type {
   BottomSheetSize,
   BottomSheetSizes,
 } from './bottom-sheet';
+export {
+  BOTTOM_TAB_BAR_PILL_HEIGHT,
+  BOTTOM_TAB_BAR_PILL_WIDTH,
+  BOTTOM_TAB_BAR_ROW_HEIGHT,
+  BottomTabBar,
+} from './bottom-tab-bar';
+export type { BottomTabBarItem, BottomTabBarProps } from './bottom-tab-bar';
 export { Breadcrumbs } from './breadcrumbs';
 export type { BreadcrumbItem, BreadcrumbsProps } from './breadcrumbs';
 export { Button } from './button';
@@ -56,7 +63,6 @@ export {
 export type {
   ComposerActionProps,
   ComposerCollapsibleProps,
-  ComposerDockInlineLayout,
   ComposerDockProps,
   ComposerInputHandle,
   ComposerInputProps,
@@ -152,13 +158,15 @@ export {
 export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type { CodeBlockProps, MarkdownSelectionAction, MarkdownTextProps } from './markdown-text';
-export { ActionMenu, ContextMenu, ContextMenuExclusion } from './menu';
+export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
 export type {
   ActionMenuProps,
   ContextMenuProps,
   ContextMenuTriggerProps,
   MenuIcon,
   MenuItem,
+  PopoverMenuItem,
+  PopoverMenuProps,
 } from './menu';
 export { MessagePart, formatMessagePartValue, hasMessagePartValue } from './message-part';
 export type {

@@ -6,7 +6,7 @@ export type ChatRestoreState =
   | { status: 'empty' }
   | { error: Error; status: 'error' }
   | { status: 'loading' }
-  | { status: 'ready'; target: Extract<ChatTarget, { kind: 'draft' }> };
+  | { status: 'ready'; target: ChatTarget };
 
 type AgentReadState = {
   error?: Error;
@@ -19,6 +19,14 @@ export function isMissingChatAgent(error: unknown): boolean {
     isDataApiError(error) &&
     error.code === ErrorCode.NOT_FOUND &&
     error.details?.resource === 'Agent'
+  );
+}
+
+export function isMissingChatSession(error: unknown): boolean {
+  return (
+    isDataApiError(error) &&
+    error.code === ErrorCode.NOT_FOUND &&
+    error.details?.resource === 'AgentSession'
   );
 }
 

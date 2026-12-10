@@ -1,6 +1,14 @@
 import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
-import { useEffect, useState } from 'react';
-import { PlatformColor, Pressable, Text, useWindowDimensions, View } from 'react-native';
+import { type ReactNode, useEffect, useState } from 'react';
+import {
+  type LayoutChangeEvent,
+  PlatformColor,
+  Pressable,
+  Text,
+  useWindowDimensions,
+  View,
+  type ViewStyle,
+} from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
@@ -33,7 +41,6 @@ function PlatformTabs<TValue extends string>({
 }: TabsProps<TValue>) {
   const { fontScale } = useWindowDimensions();
   const tabHeight = variant === 'floating' ? Math.max(42, 20 * fontScale + 22) : 34;
-  const roundStyle = useResolveClassNames('rounded-full');
   const [measuredWidth, setMeasuredWidth] = useState(0);
   // Only `hug` needs per-tab geometry: `fill` segments are the container split
   // evenly, which one measurement already gives.
@@ -60,7 +67,6 @@ function PlatformTabs<TValue extends string>({
     width: indicatorWidth,
   }));
   const frameStyle = {
-    ...(variant === 'floating' ? roundStyle : { borderRadius: 17 }),
     height: tabHeight,
     overflow: 'hidden',
     ...(layout === 'hug' ? {} : { width: '100%' as const }),
@@ -161,28 +167,51 @@ function PlatformTabs<TValue extends string>({
       style={[{ height: tabHeight }, style]}
       testID={testID}
     >
-      {supportsGlass ? (
-        <GlassView
-          glassEffectStyle="regular"
-          isInteractive
-          onLayout={handleLayout}
-          style={frameStyle}
-        >
+      {variant === 'floating' ? (
+        <FloatingTabsFrame onLayout={handleLayout} style={frameStyle}>
           {content}
-        </GlassView>
+        </FloatingTabsFrame>
       ) : (
-        <View
-          className={
-            variant === 'floating'
-              ? 'overflow-hidden rounded-full bg-[var(--gray-200)]/82 dark:bg-[var(--gray-200)]/88'
-              : 'overflow-hidden rounded-[17px] bg-secondary'
-          }
-          onLayout={handleLayout}
-          style={frameStyle}
-        >
+        <TabsFrame onLayout={handleLayout} style={{ borderRadius: 17, ...frameStyle }}>
           {content}
-        </View>
+        </TabsFrame>
       )}
+    </View>
+  );
+}
+
+type TabsFrameProps = {
+  children: ReactNode;
+  onLayout: (event: LayoutChangeEvent) => void;
+  style: ViewStyle;
+};
+
+function FloatingTabsFrame({ style, ...props }: TabsFrameProps) {
+  const roundStyle = useResolveClassNames('rounded-full');
+  return <TabsFrame {...props} floating style={{ ...roundStyle, ...style }} />;
+}
+
+function TabsFrame({
+  children,
+  floating,
+  onLayout,
+  style,
+}: TabsFrameProps & { floating?: boolean }) {
+  return supportsGlass ? (
+    <GlassView glassEffectStyle="regular" isInteractive onLayout={onLayout} style={style}>
+      {children}
+    </GlassView>
+  ) : (
+    <View
+      className={
+        floating
+          ? 'overflow-hidden rounded-full bg-[var(--gray-200)]/82 dark:bg-[var(--gray-200)]/88'
+          : 'overflow-hidden rounded-[17px] bg-secondary'
+      }
+      onLayout={onLayout}
+      style={style}
+    >
+      {children}
     </View>
   );
 }

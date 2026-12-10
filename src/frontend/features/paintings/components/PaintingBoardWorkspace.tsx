@@ -1,16 +1,31 @@
+/* oxlint-disable react/style-prop-object -- Expo StatusBar style is a string union. */
+import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
+import XIcon from '@cherrystudio/app-icons/icons/x';
 import {
+  Button,
   Composer,
   ContentState,
   getComposerKeyboardStickyOffset,
   ImageGenerationLoader,
+  Surface,
   useAlert,
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
+import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useIsFocused } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
+import {
+  Keyboard,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
+} from 'react-native';
 import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
 import Animated, {
   useAnimatedStyle,
@@ -18,6 +33,7 @@ import Animated, {
   useSharedValue,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ScopedTheme, useResolveClassNames, useUniwind } from 'uniwind';
 
 import {
   feedbackFailureContext,
@@ -26,31 +42,51 @@ import {
   useFeedbackSource,
   type FeedbackContextInput,
 } from '@/frontend/appShell/feedback';
+import { usePaneChrome } from '@/frontend/appShell/layout';
 import { useShareFiles } from '@/frontend/appShell/sharing';
 import {
   ComposerDock,
   ComposerSessionProvider,
   useComposerActions,
+  useComposerMediaActions,
+  useComposerMeta,
   useComposerPresentationActions,
   useComposerSendError,
 } from '@/frontend/components/Composer';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useModelPickerData } from '@/frontend/components/ModelPicker';
 import {
+  createPaintingOutputAttachmentDraft,
+  paintingInputIssueLabel,
   PaintingInputProvider,
   type PaintingInputSubmission,
   PaintingWorkspaceInput,
   usePaintingFocusReference,
+  usePaintingInputSession,
 } from '@/frontend/components/PaintingInput';
-import { useMutation } from '@/frontend/data';
+import { useBackendModule, useMutation } from '@/frontend/data';
+import { usePreference } from '@/frontend/data/hooks';
 import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
-import { paintingJobParamValues } from '@/frontend/data/paintings/usePaintingJobs';
+import {
+  paintingJobParamValues,
+  readPaintingJobFailure,
+} from '@/frontend/data/paintings/usePaintingJobs';
 import { useDeletePaintings } from '@/frontend/data/paintings/usePaintings';
 import { useSharePaintingBoards } from '@/frontend/hooks/painting';
-import { AiFailureSnapshotSchema, type AiFailureSnapshot } from '@/shared/contracts/aiFailure';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
+import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
-import { type ImageParamDraft, imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
+import {
+  hydrateImageParamDraft,
+  type ImageParamDraft,
+  imageParamsAspectRatio,
+} from '@/shared/utils/imageGenerationParams';
+import {
+  createPaintingGenerationStrategy,
+  PaintingGenerationError,
+} from '@/shared/utils/paintingGenerationStrategy';
 
 import { usePaintingAnnotationDraft } from '../hooks/usePaintingAnnotationDraft';
 import {
@@ -58,7 +94,10 @@ import {
   type PaintingBoardNode,
   usePaintingBoard,
 } from '../hooks/usePaintingBoard';
-import { retryableJobInput, usePaintingBoardGeneration } from '../hooks/usePaintingBoardGeneration';
+import {
+  retryablePaintingInput,
+  usePaintingBoardGeneration,
+} from '../hooks/usePaintingBoardGeneration';
 import {
   paintingNodeChildren,
   paintingNodeId,
@@ -121,11 +160,16 @@ function PaintingBoardContent({
   onReceipt: (paintingId: string | undefined) => void;
 }) {
   const { t } = useTranslation();
+  const { theme: appTheme } = useUniwind();
+  const isInPane = usePaneChrome() !== null;
   const { openFeedback } = useFeedbackActions();
   const isScreenFocused = useIsFocused();
   const { alert } = useAlert();
   const { toast } = useToast();
   const insets = useSafeAreaInsets();
+  const { backgroundColor: topScrimColor } = useResolveClassNames('bg-constant-black/55');
+  const { backgroundColor: bottomScrimColor } = useResolveClassNames('bg-constant-black/65');
+  const { backgroundColor: clearScrimColor } = useResolveClassNames('bg-constant-black/0');
   const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const generation = usePaintingBoardGeneration(initialBoardId);
   const { boardId } = generation;
@@ -139,11 +183,28 @@ function PaintingBoardContent({
     setIsSelectingImages(true);
   }, []);
   const deletePaintings = useDeletePaintings();
-  const reportError = useComposerSendError({ sendFailedLabel: t('painting.input.generateFailed') });
-  const { setDraft } = useComposerActions();
+  const paintingsBackend = useBackendModule('paintings');
+  const reportError = useComposerSendError({
+    getSendErrorLabel: (error) =>
+      error instanceof PaintingGenerationError
+        ? paintingInputIssueLabel(t, error.issue)
+        : undefined,
+    sendFailedLabel: t('painting.input.generateFailed'),
+  });
+  const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
+  const { openPhotoLibrary } = useComposerMediaActions();
+  const { inputRef } = useComposerMeta();
+  const {
+    applyParameterDraft,
+    localModelId,
+    selectLocalModel,
+    setExplicitMode,
+    setIsSettingsOpen,
+  } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
   const models = useModelPickerData({ modelType: 'image' });
+  const [defaultPaintingModelId] = usePreference('feature.paintings.default_model_id');
   // A board opened as a whole lands on its canvas; a specific image opens on that image.
   const [mode, setMode] = useState<'focus' | 'overview'>(() =>
     initialBoardId && !initialFocus ? 'overview' : 'focus',
@@ -152,6 +213,9 @@ function PaintingBoardContent({
   const [focus, setFocus] = useState<Focus | null>(null);
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
   const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [editingRetryTarget, setEditingRetryTarget] = useState<Painting | null>(null);
+  const pendingAnnotationSnapshotRef = useRef<CreationAnnotationSnapshot | undefined>(undefined);
+  const { cancel: cancelRecipeLoad, run: runRecipeLoad } = useAsyncAction({ mode: 'replace' });
   const [pending, setPending] = useState<{
     paintingId: string;
     paramValues: ImageParamDraft;
@@ -170,6 +234,27 @@ function PaintingBoardContent({
   const previewNode = previewNodeId ? board.nodes.get(previewNodeId) : undefined;
   const shownImage = previewNode?.images[0] ?? focusedImage;
   const focusedPainting = focusedNode?.painting;
+  const activeModelId =
+    localModelId ??
+    (focusedPainting?.modelId && isUniqueModelId(focusedPainting.modelId)
+      ? focusedPainting.modelId
+      : isUniqueModelId(defaultPaintingModelId)
+        ? defaultPaintingModelId
+        : null);
+  const canUpscaleFocused = Boolean(
+    focusedNode?.status.kind === 'ready' &&
+    focusedImage &&
+    !isSvgMediaType(focusedImage.mediaType) &&
+    createPaintingGenerationStrategy(models.getModelItem(activeModelId)?.model).canUpscale,
+  );
+  const handleUpscaleFocused = useCallback(() => {
+    Keyboard.dismiss();
+    setExplicitMode('upscale');
+    setIsSettingsOpen(true);
+  }, [setExplicitMode, setIsSettingsOpen]);
+  if (editingRetryTarget && focusedPainting?.id !== editingRetryTarget.id) {
+    setEditingRetryTarget(null);
+  }
   useFeedbackSource(() => paintingFeedbackContext(mode === 'focus' ? focusedNode : undefined));
   const isGenerating = isAwaitingNode || focusedNode?.status.kind === 'generating';
   // On the canvas the selection is what the composer edits; clearing it starts a new branch.
@@ -186,19 +271,33 @@ function PaintingBoardContent({
   const annotation = usePaintingAnnotationDraft(annotationKey);
   const hasAnnotations = annotation.annotations.length > 0;
   const showBoardChrome = !isEditorPresented;
+  const isImmersiveFocus =
+    mode === 'focus' &&
+    !isSelectingImages &&
+    !(boardId && board.loadError && !board.board) &&
+    (Boolean(shownImage) || isGenerating || Boolean(focusedNode));
+  const workspaceTheme = isImmersiveFocus ? 'dark' : appTheme;
 
   const focusedPaintingId = focusedNode?.kind === 'painting' ? focusedNode.paintingId : undefined;
-  const updateBoard = usePaintingBoardUpdate(boardId, focusedPaintingId);
+  const updateBoard = usePaintingBoardUpdate(boardId, board.board ? focusedPaintingId : undefined);
 
-  const focusNode = useCallback((nodeId: string, nextImageIndex = 0) => {
-    setFocus({ imageIndex: nextImageIndex, nodeId });
-    setPreviewNodeId(null);
-    setMode('focus');
-  }, []);
-  const selectNode = useCallback((nodeId: string) => {
-    setFocus({ imageIndex: 0, nodeId });
-    setIsSelectionCleared(false);
-  }, []);
+  const focusNode = useCallback(
+    (nodeId: string, nextImageIndex = 0) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: nextImageIndex, nodeId });
+      setPreviewNodeId(null);
+      setMode('focus');
+    },
+    [cancelRecipeLoad],
+  );
+  const selectNode = useCallback(
+    (nodeId: string) => {
+      cancelRecipeLoad();
+      setFocus({ imageIndex: 0, nodeId });
+      setIsSelectionCleared(false);
+    },
+    [cancelRecipeLoad],
+  );
   const openCanvas = useCallback(() => {
     setIsSelectionCleared(false);
     setMode('overview');
@@ -206,7 +305,15 @@ function PaintingBoardContent({
 
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
-      const started = await generation.generate(input);
+      cancelRecipeLoad();
+      const activeRetryId = editingRetryTarget?.id;
+      const annotationSnapshot = pendingAnnotationSnapshotRef.current;
+      pendingAnnotationSnapshotRef.current = undefined;
+      const started = await generation.generate(input, {
+        ...(annotationSnapshot ? { annotations: annotationSnapshot } : {}),
+        ...(activeRetryId ? { paintingId: activeRetryId } : {}),
+      });
+      setEditingRetryTarget(null);
       if (annotationKey && input.attachments.some((item) => item.fileEntryId === annotationKey)) {
         annotation.clearSubmitted(annotationKey);
       }
@@ -217,11 +324,22 @@ function PaintingBoardContent({
       onReceipt(started.paintingId);
       return started;
     },
-    [annotation, annotationKey, focusNode, generation, mode, onReceipt, selectNode],
+    [
+      annotation,
+      annotationKey,
+      cancelRecipeLoad,
+      editingRetryTarget,
+      focusNode,
+      generation,
+      mode,
+      onReceipt,
+      selectNode,
+    ],
   );
 
   const handlePaintingRemoved = useCallback(
     (paintingId: string) => {
+      cancelRecipeLoad();
       const parents = paintingNodeParents(board.graph, paintingNodeId(paintingId));
       const nextPainting =
         board.paintings.find(({ id }) => parents.includes(paintingNodeId(id))) ??
@@ -230,16 +348,123 @@ function PaintingBoardContent({
       setFocus(nextPainting ? { imageIndex: 0, nodeId: paintingNodeId(nextPainting.id) } : null);
       onReceipt(nextPainting?.id);
     },
-    [board.graph, board.paintings, onReceipt],
+    [board.graph, board.paintings, cancelRecipeLoad, onReceipt],
+  );
+
+  const applyRecipeModelAndParams = useCallback(
+    (source: Painting, inputCount: number) => {
+      if (!source.modelId || !isUniqueModelId(source.modelId)) return;
+      selectLocalModel(source.modelId);
+      const strategy = createPaintingGenerationStrategy(models.getModelItem(source.modelId)?.model);
+      const explicitSourceMode =
+        source.mode === 'upscale' && strategy.canUpscale ? 'upscale' : undefined;
+      setExplicitMode(explicitSourceMode);
+      const resolvedParameters = strategy.resolveParameters(inputCount, explicitSourceMode);
+      const fallbackMode =
+        explicitSourceMode === 'upscale'
+          ? 'upscale'
+          : source.mode === 'edit' || source.mode === 'generate'
+            ? source.mode
+            : inputCount > 0
+              ? 'edit'
+              : 'generate';
+      const targetMode = resolvedParameters?.mode ?? fallbackMode;
+      applyParameterDraft(
+        source.modelId,
+        targetMode,
+        resolvedParameters
+          ? hydrateImageParamDraft(source.params, resolvedParameters)
+          : source.params,
+      );
+    },
+    [applyParameterDraft, models, selectLocalModel, setExplicitMode],
+  );
+
+  const loadRecipeIntoComposer = useCallback(
+    async (source: Painting, options: { mode: 'retry' | 'remix' }) => {
+      const outcome = await runRecipeLoad(() => paintingsBackend.resolveFiles(source));
+      if (outcome.status === 'cancelled' || outcome.status === 'ignored') return;
+      if (outcome.status === 'failed') {
+        toast.show({ label: t('painting.input.generateFailed'), variant: 'danger' });
+        return;
+      }
+      const inputDrafts = outcome.value.inputs.map((file) =>
+        createPaintingOutputAttachmentDraft({
+          fileEntryId: file.entry.id,
+          uri: file.uri,
+        }),
+      );
+      applyRecipeModelAndParams(source, inputDrafts.length);
+      setAttachments(inputDrafts);
+      setEditingRetryTarget(options.mode === 'retry' ? source : null);
+      setDraft(source.brief ?? source.prompt);
+      inputRef.current?.focus();
+    },
+    [
+      applyRecipeModelAndParams,
+      inputRef,
+      paintingsBackend,
+      runRecipeLoad,
+      setAttachments,
+      setDraft,
+      t,
+      toast,
+    ],
   );
 
   const handleCancel = useCallback(() => {
     if (!focusedPainting) return;
-    void generation
-      .cancel(focusedPainting.id, board.paintings.length === 1)
-      .then(() => handlePaintingRemoved(focusedPainting.id))
-      .catch(reportError);
-  }, [board.paintings.length, focusedPainting, generation, handlePaintingRemoved, reportError]);
+    cancelRecipeLoad();
+    const cancelled = focusedPainting;
+    const resolvedPromise = paintingsBackend.resolveFiles(cancelled).catch(() => null);
+    void resolvedPromise.then((resolved) =>
+      generation
+        .cancel(cancelled.id, board.paintings.length === 1)
+        .then(() => {
+          handlePaintingRemoved(cancelled.id);
+          applyRecipeModelAndParams(cancelled, cancelled.files.input.length);
+          if (cancelled.annotations && cancelled.files.input[0]) {
+            annotation.restoreSnapshot(cancelled.files.input[0], cancelled.annotations);
+          } else {
+            const restoredPrompt =
+              cancelled.annotations?.generalDraft ?? cancelled.brief ?? cancelled.prompt;
+            setDraft((current) => (current.trim() ? current : restoredPrompt));
+          }
+          if (resolved && resolved.inputs.length > 0) {
+            const parents = paintingNodeParents(board.graph, paintingNodeId(cancelled.id));
+            const nextPainting =
+              board.paintings.find(({ id }) => parents.includes(paintingNodeId(id))) ??
+              board.paintings.findLast(({ id }) => id !== cancelled.id);
+            const returnedImageIds = new Set(nextPainting?.files.output ?? []);
+            const extraInputs = resolved.inputs
+              .filter((file) => !returnedImageIds.has(file.entry.id))
+              .map((file) =>
+                createPaintingOutputAttachmentDraft({
+                  fileEntryId: file.entry.id,
+                  uri: file.uri,
+                }),
+              );
+            if (extraInputs.length > 0) {
+              restoreAttachments(extraInputs);
+            }
+          }
+        })
+        .catch(reportError),
+    );
+  }, [
+    annotation,
+    applyRecipeModelAndParams,
+    board.graph,
+    board.paintings,
+    cancelRecipeLoad,
+    focusedPainting,
+    generation,
+    handlePaintingRemoved,
+    paintingsBackend,
+    reportError,
+    restoreAttachments,
+    setDraft,
+  ]);
 
   const confirmDeleteNode = useCallback(() => {
     if (!focusedPainting) return;
@@ -285,9 +510,9 @@ function PaintingBoardContent({
       onConfirm: (title) => {
         const trimmed = title.trim();
         if (!trimmed || trimmed === board.board?.title) return;
-        void updateBoard({ body: { title: trimmed }, params: { id: boardId } })
-          .then(() => board.refetch())
-          .catch(() => toast.show({ label: t('painting.board.renameFailed'), variant: 'danger' }));
+        void updateBoard({ body: { title: trimmed }, params: { id: boardId } }).catch(() =>
+          toast.show({ label: t('painting.board.renameFailed'), variant: 'danger' }),
+        );
       },
       title: t('painting.board.rename'),
     });
@@ -330,8 +555,8 @@ function PaintingBoardContent({
 
   const retryFocused = useCallback(async () => {
     if (!focusedPainting || focusedNode?.status.kind !== 'stopped') return;
-    await generation.retry(focusedPainting, focusedNode.status.job).catch(reportError);
-  }, [focusedNode, focusedPainting, generation, reportError]);
+    await generation.retry(focusedPainting, focusedNode.status.job, modelName).catch(reportError);
+  }, [focusedNode, focusedPainting, generation, modelName, reportError]);
 
   const parents = activeFocus
     ? paintingNodeParents(board.graph, activeFocus.nodeId).flatMap(
@@ -367,7 +592,7 @@ function PaintingBoardContent({
   const boardTitle = board.board?.title ?? t('painting.board.newBoard');
   const generationParams =
     (focusedNode?.status.kind === 'generating' || focusedNode?.status.kind === 'stopped'
-      ? paintingJobParamValues(focusedNode.status.job)
+      ? (paintingJobParamValues(focusedNode.status.job) ?? focusedPainting?.params)
       : undefined) ?? (isAwaitingNode ? pending?.paramValues : undefined);
   const loaderRatio = imageParamsAspectRatio(generationParams);
   const loaderWidth = Math.min(
@@ -397,7 +622,10 @@ function PaintingBoardContent({
         active={isScreenFocused && !isEditorPresented}
         board={board}
         modelName={(node) => paintingModelName(node.painting?.modelId, models.getModelItem)}
-        onClearSelection={() => setIsSelectionCleared(true)}
+        onClearSelection={() => {
+          setIsSelectionCleared(true);
+          setEditingRetryTarget(null);
+        }}
         onOpen={focusNode}
         onSelect={selectNode}
         selectedNodeId={selectedNodeId}
@@ -405,31 +633,47 @@ function PaintingBoardContent({
     );
   } else if (shownImage && (focusedNode?.status.kind === 'ready' || previewNode)) {
     canvas = (
-      <Animated.View className="flex-1" style={canvasStyle}>
-        <PaintingFocusCanvas
-          accessibilityLabel={
-            focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
-          }
-          annotations={previewNode ? [] : annotation.annotations}
-          canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
-          imageCount={focusedNode?.images.length ?? 1}
-          key={shownImage.uri}
-          mediaType={shownImage.mediaType}
-          onAddAnnotation={annotation.addAnnotation}
-          onRemoveAnnotation={annotation.removeAnnotation}
-          onSelectAnnotation={annotation.selectAnnotation}
-          onSwipe={(direction) => {
-            if (!focusedNode || !activeFocus) return;
-            const count = focusedNode.images.length;
-            setFocus({
-              imageIndex: (imageIndex + direction + count) % count,
-              nodeId: activeFocus.nodeId,
-            });
-          }}
-          selectedAnnotationId={annotation.selectedId}
-          uri={shownImage.uri}
-        />
-      </Animated.View>
+      <View className="flex-1 bg-constant-black" testID="painting-focus-stage">
+        <Animated.View className="flex-1" style={canvasStyle}>
+          <PaintingFocusCanvas
+            accessibilityLabel={
+              focusedPainting?.brief ?? focusedPainting?.prompt ?? t('painting.board.importedImage')
+            }
+            annotations={previewNode ? [] : annotation.annotations}
+            canAnnotate={!previewNode && referenceImage !== null && !annotation.isSubmitting}
+            imageCount={focusedNode?.images.length ?? 1}
+            key={shownImage.uri}
+            mediaType={shownImage.mediaType}
+            onAddAnnotation={annotation.addAnnotation}
+            onRemoveAnnotation={annotation.removeAnnotation}
+            onSelectAnnotation={annotation.selectAnnotation}
+            onSwipe={(direction) => {
+              if (!focusedNode || !activeFocus) return;
+              const count = focusedNode.images.length;
+              setFocus({
+                imageIndex: (imageIndex + direction + count) % count,
+                nodeId: activeFocus.nodeId,
+              });
+            }}
+            selectedAnnotationId={annotation.selectedId}
+            uri={shownImage.uri}
+          />
+        </Animated.View>
+        {showBoardChrome ? (
+          <>
+            <LinearGradient
+              colors={[topScrimColor ?? 'transparent', clearScrimColor ?? 'transparent']}
+              pointerEvents="none"
+              style={[styles.topEdgeScrim, { height: (isInPane ? 0 : insets.top) + 72 }]}
+            />
+            <LinearGradient
+              colors={[clearScrimColor ?? 'transparent', bottomScrimColor ?? 'transparent']}
+              pointerEvents="none"
+              style={[styles.bottomEdgeScrim, { height: Math.max(insets.bottom, 16) + 168 }]}
+            />
+          </>
+        ) : null}
+      </View>
     );
   } else if (isGenerating) {
     canvas = (
@@ -450,7 +694,8 @@ function PaintingBoardContent({
       </Animated.View>
     );
   } else if (focusedNode?.status.kind === 'stopped') {
-    const canRetry = retryableJobInput(focusedNode.status.job) !== undefined;
+    const canRetry =
+      retryablePaintingInput(focusedPainting, focusedNode.status.job, modelName) !== undefined;
     canvas = (
       <Animated.View className="flex-1" style={generationStateStyle}>
         <ScrollView
@@ -458,10 +703,15 @@ function PaintingBoardContent({
           keyboardShouldPersistTaps="handled"
         >
           <PaintingGenerationFailure
-            failure={stoppedFailure(focusedNode)}
+            failure={readPaintingJobFailure(focusedNode.status.job)}
             height={loaderWidth / loaderRatio}
             key={focusedNode.id}
             message={focusedNode.status.job?.error?.message}
+            onEditRetry={
+              focusedPainting
+                ? () => void loadRecipeIntoComposer(focusedPainting, { mode: 'retry' })
+                : undefined
+            }
             onRetry={canRetry ? retryFocused : undefined}
             onReport={(destination) =>
               void openFeedback(paintingFeedbackContext(focusedNode), { destination })
@@ -494,142 +744,222 @@ function PaintingBoardContent({
   }
 
   return (
-    <View className="flex-1">
-      {showBoardChrome && !isSelectingImages ? (
-        mode === 'overview' ? (
-          <PaintingOverviewChrome
-            nodeCount={board.graph.nodes.length}
-            onBack={onClose}
-            onDelete={confirmDeleteBoard}
-            onRename={renameBoard}
-            title={boardTitle}
-            onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
-            isSharing={boardSharing.isSharing}
-            onShare={
-              boardId && board.paintings.some((painting) => painting.files.output.length > 0)
-                ? () => void boardSharing.share([boardId])
-                : undefined
-            }
-          />
-        ) : (
-          <PaintingFocusChrome
-            boardTitle={boardTitle}
-            groupFileEntryIds={focusedNode?.painting?.files.output}
-            onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
-            image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
-            onBack={onClose}
-            onDelete={focusedPainting ? confirmDeleteNode : undefined}
-            onOpenOverview={boardId ? openCanvas : undefined}
-            onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
-          />
-        )
-      ) : null}
-      {/* iOS toolbar composition forces the native header visible while mounted. */}
-      <Stack.Screen options={{ headerShown: isSelectingImages || showBoardChrome }} />
-      {isSelectingImages ? (
-        <PaintingImageSelection
-          fileIds={imageIds}
-          initialId={mode === 'focus' ? focusedImage?.fileEntryId : undefined}
-          onClose={() => setIsSelectingImages(false)}
-          onShare={(ids) => {
-            setIsSelectingImages(false);
-            void imageSharing.share(ids);
-          }}
-        />
-      ) : null}
-      <View
-        accessibilityElementsHidden={isEditorPresented || isSelectingImages}
-        className="absolute inset-0"
-        importantForAccessibility={
-          isEditorPresented || isSelectingImages ? 'no-hide-descendants' : 'auto'
-        }
-        pointerEvents={isEditorPresented || isSelectingImages ? 'none' : 'auto'}
-      >
-        {canvas}
-      </View>
-      {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
-        <Animated.View
-          className="absolute right-0 left-0 gap-2 px-4"
-          pointerEvents="box-none"
-          style={overlayStyle}
-        >
-          {(focusedNode?.images.length ?? 0) > 1 && !hasAnnotations ? (
-            <View className="items-end" pointerEvents="none">
-              <View className="rounded-full bg-constant-black/55 px-3 py-1">
-                <Text className="text-constant-white text-xs">
-                  {imageIndex + 1} / {focusedNode?.images.length}
-                </Text>
-              </View>
-            </View>
-          ) : null}
-          {hasAnnotations ? (
-            <View className="flex-row flex-wrap justify-center gap-1.5">
-              <AnnotationChip
-                label={t('painting.focus.wholeImage')}
-                onPress={() => annotation.selectAnnotation(null)}
-                selected={annotation.selectedId === null}
-              />
-              {annotation.annotations.map((item) => (
-                <AnnotationChip
-                  key={item.id}
-                  label={t('painting.editor.annotation', { number: item.id })}
-                  onPress={() => annotation.selectAnnotation(item.id)}
-                  selected={annotation.selectedId === item.id}
-                />
-              ))}
-            </View>
-          ) : (
-            <PaintingLineageStrip
-              childNodes={childNodes}
-              current={focusedNode}
-              onFocus={(nodeId) => focusNode(nodeId)}
-              onPreview={setPreviewNodeId}
-              parents={parents}
-            />
-          )}
-        </Animated.View>
-      ) : null}
-      <View
-        accessibilityElementsHidden={isSelectingImages}
-        importantForAccessibility={isSelectingImages ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isSelectingImages ? 'none' : 'box-none'}
-        className="absolute inset-0"
-        style={{ opacity: isSelectingImages ? 0 : 1 }}
-      >
-        <ComposerDock layoutMode="expandable" onHeightChange={(height) => dockHeight.set(height)}>
-          <PaintingWorkspaceInput
-            onCancel={handleCancel}
-            onGenerate={handleGenerate}
-            onRatioChange={prepareRatioChange}
-            painting={focusedPainting}
-            placeholder={
-              mode === 'overview'
-                ? referenceImage
-                  ? t('painting.focus.editPlaceholder')
-                  : t('painting.board.newRootPlaceholder')
-                : annotation.selectedId !== null
-                  ? t('painting.editor.annotationPlaceholder', { number: annotation.selectedId })
-                  : referenceImage
-                    ? t('painting.focus.editPlaceholder')
+    <>
+      <ScopedTheme theme={workspaceTheme}>
+        <View className={isImmersiveFocus ? 'flex-1 bg-constant-black' : 'flex-1'}>
+          {isImmersiveFocus ? <StatusBar style="light" /> : null}
+          {showBoardChrome && !isSelectingImages && !isImmersiveFocus ? (
+            mode === 'overview' ? (
+              <PaintingOverviewChrome
+                nodeCount={board.graph.nodes.length}
+                onBack={onClose}
+                onDelete={confirmDeleteBoard}
+                onImportPhoto={() => {
+                  setIsSelectionCleared(true);
+                  setEditingRetryTarget(null);
+                  void openPhotoLibrary();
+                }}
+                onNewImage={() => {
+                  setIsSelectionCleared(true);
+                  setEditingRetryTarget(null);
+                  setExplicitMode(undefined);
+                  inputRef.current?.focus();
+                }}
+                onRename={renameBoard}
+                title={boardTitle}
+                onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
+                isSharing={boardSharing.isSharing}
+                onShare={
+                  boardId && board.paintings.some((painting) => painting.files.output.length > 0)
+                    ? () => void boardSharing.share([boardId])
                     : undefined
-            }
-            preparePrompt={(text, images) =>
-              annotationKey && images.some((image) => image.fileEntryId === annotationKey)
-                ? annotation.preparePrompt(text)
-                : text
-            }
-            status={mode === 'focus' && isGenerating && !isAwaitingNode ? 'generating' : 'idle'}
+                }
+              />
+            ) : (
+              <PaintingFocusChrome
+                boardTitle={boardTitle}
+                groupFileEntryIds={focusedNode?.painting?.files.output}
+                onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
+                image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
+                onBack={onClose}
+                onDelete={focusedPainting ? confirmDeleteNode : undefined}
+                onOpenOverview={boardId ? openCanvas : undefined}
+                onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+                onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
+              />
+            )
+          ) : null}
+          {/* iOS toolbar composition forces the native header visible while mounted. */}
+          <Stack.Screen
+            options={{ headerShown: isSelectingImages || (showBoardChrome && !isImmersiveFocus) }}
           />
-        </ComposerDock>
-      </View>
+          {isSelectingImages ? (
+            <PaintingImageSelection
+              fileIds={imageIds}
+              initialId={mode === 'focus' ? focusedImage?.fileEntryId : undefined}
+              onClose={() => setIsSelectingImages(false)}
+              onShare={(ids) => {
+                setIsSelectingImages(false);
+                void imageSharing.share(ids);
+              }}
+            />
+          ) : null}
+          <View
+            accessibilityElementsHidden={isEditorPresented || isSelectingImages}
+            className="absolute inset-0"
+            importantForAccessibility={
+              isEditorPresented || isSelectingImages ? 'no-hide-descendants' : 'auto'
+            }
+            pointerEvents={isEditorPresented || isSelectingImages ? 'none' : 'auto'}
+          >
+            {canvas}
+          </View>
+          {showBoardChrome && !isSelectingImages && isImmersiveFocus ? (
+            <PaintingFocusChrome
+              boardTitle={boardTitle}
+              groupFileEntryIds={focusedNode?.painting?.files.output}
+              image={focusedNode?.status.kind === 'ready' ? focusedImage : undefined}
+              immersive
+              onBack={onClose}
+              onDelete={focusedPainting ? confirmDeleteNode : undefined}
+              onOpenOverview={boardId ? openCanvas : undefined}
+              onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
+              onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+              onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
+            />
+          ) : null}
+          {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
+            <Animated.View
+              className="absolute right-0 left-0 gap-2 px-4"
+              pointerEvents="box-none"
+              style={overlayStyle}
+            >
+              {(focusedNode?.images.length ?? 0) > 1 && !hasAnnotations ? (
+                <View className="items-end" pointerEvents="none">
+                  <View className="rounded-full bg-constant-black/55 px-3 py-1">
+                    <Text className="text-constant-white text-xs">
+                      {imageIndex + 1} / {focusedNode?.images.length}
+                    </Text>
+                  </View>
+                </View>
+              ) : null}
+              {hasAnnotations ? (
+                <View className="flex-row flex-wrap justify-center gap-1.5">
+                  <AnnotationChip
+                    label={t('painting.focus.wholeImage')}
+                    onPress={() => annotation.selectAnnotation(null)}
+                    selected={annotation.selectedId === null}
+                  />
+                  {annotation.annotations.map((item) => (
+                    <AnnotationChip
+                      hasText={item.text.trim().length > 0}
+                      key={item.id}
+                      label={t('painting.editor.annotation', { number: item.id })}
+                      onPress={() => annotation.selectAnnotation(item.id)}
+                      selected={annotation.selectedId === item.id}
+                    />
+                  ))}
+                </View>
+              ) : (
+                <PaintingLineageStrip
+                  childNodes={childNodes}
+                  current={focusedNode}
+                  onFocus={(nodeId) => focusNode(nodeId)}
+                  onPreview={setPreviewNodeId}
+                  parents={parents}
+                />
+              )}
+            </Animated.View>
+          ) : null}
+          <View
+            accessibilityElementsHidden={isSelectingImages}
+            importantForAccessibility={isSelectingImages ? 'no-hide-descendants' : 'auto'}
+            pointerEvents={isSelectingImages ? 'none' : 'box-none'}
+            className="absolute inset-0"
+            style={{ opacity: isSelectingImages ? 0 : 1 }}
+          >
+            <ComposerDock
+              layoutMode="expandable"
+              onHeightChange={(height) => dockHeight.set(height)}
+            >
+              <PaintingWorkspaceInput
+                headerBanner={
+                  editingRetryTarget ? (
+                    <View className="rounded-full shadow-sm">
+                      <Surface shape="pill" testID="painting-retry-banner">
+                        <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
+                          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                            <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
+                            <Text
+                              className="min-w-0 shrink font-medium text-foreground text-xs"
+                              numberOfLines={1}
+                            >
+                              {t('painting.status.editingFailed')}
+                            </Text>
+                          </View>
+                          <Button
+                            accessibilityLabel={t('common.close')}
+                            icon={<XIcon className="size-4 text-muted-foreground" />}
+                            onPress={() => setEditingRetryTarget(null)}
+                            shape="pill"
+                            size="xs"
+                            testID="painting-retry-banner-dismiss"
+                            variant="ghost"
+                          />
+                        </View>
+                      </Surface>
+                    </View>
+                  ) : undefined
+                }
+                onCancel={handleCancel}
+                onGenerate={handleGenerate}
+                onRatioChange={prepareRatioChange}
+                onSubmissionSettled={() => {
+                  pendingAnnotationSnapshotRef.current = undefined;
+                }}
+                painting={focusedPainting}
+                placeholder={
+                  mode === 'overview'
+                    ? referenceImage
+                      ? t('painting.focus.editPlaceholder')
+                      : t('painting.board.newRootPlaceholder')
+                    : annotation.selectedId !== null
+                      ? t('painting.editor.annotationPlaceholder', {
+                          number: annotation.selectedId,
+                        })
+                      : referenceImage
+                        ? t('painting.focus.editPlaceholder')
+                        : undefined
+                }
+                preparePrompt={(text, images) => {
+                  if (
+                    annotationKey &&
+                    images.some((image) => image.fileEntryId === annotationKey)
+                  ) {
+                    pendingAnnotationSnapshotRef.current = annotation.getSnapshot(text);
+                    return annotation.preparePrompt(text);
+                  }
+                  pendingAnnotationSnapshotRef.current = undefined;
+                  return text;
+                }}
+                status={mode === 'focus' && isGenerating && !isAwaitingNode ? 'generating' : 'idle'}
+              />
+            </ComposerDock>
+          </View>
+        </View>
+      </ScopedTheme>
       {isInfoOpen && focusedPainting ? (
         <PaintingGenerationInfoSheet
           modelName={modelName}
           onDismiss={() => setIsInfoOpen(false)}
+          onRemix={() => {
+            setIsInfoOpen(false);
+            void loadRecipeIntoComposer(focusedPainting, { mode: 'remix' });
+          }}
           painting={focusedPainting}
         />
       ) : null}
-    </View>
+    </>
   );
 }
 
@@ -663,10 +993,12 @@ function defaultBoardFocus(
 }
 
 function AnnotationChip({
+  hasText = false,
   label,
   onPress,
   selected,
 }: {
+  hasText?: boolean;
   label: string;
   onPress: () => void;
   selected: boolean;
@@ -677,11 +1009,18 @@ function AnnotationChip({
       accessibilityState={{ selected }}
       className={
         selected
-          ? 'h-8 justify-center rounded-full bg-foreground px-3.5'
-          : 'h-8 justify-center rounded-full bg-card/95 px-3.5 active:opacity-70'
+          ? 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-foreground px-3.5'
+          : 'h-8 flex-row items-center justify-center gap-1.5 rounded-full bg-card/95 px-3.5 active:opacity-70'
       }
       onPress={onPress}
     >
+      {hasText ? (
+        <View
+          className={
+            selected ? 'size-1.5 rounded-full bg-background' : 'size-1.5 rounded-full bg-primary'
+          }
+        />
+      ) : null}
       <Text
         className={
           selected
@@ -695,16 +1034,9 @@ function AnnotationChip({
   );
 }
 
-/** Provider diagnostics recorded on the stopped job, for the detail sheet the user opens. */
-function stoppedFailure(node: PaintingBoardNode): AiFailureSnapshot | undefined {
-  if (node.status.kind !== 'stopped') return undefined;
-  const parsed = AiFailureSnapshotSchema.safeParse(node.status.job?.error?.params?.failure);
-  return parsed.success ? parsed.data : undefined;
-}
-
 function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackContextInput {
   const job = node && node.status.kind !== 'ready' ? node.status.job : undefined;
-  const failure = node ? stoppedFailure(node) : undefined;
+  const failure = readPaintingJobFailure(job);
   const modelId = node?.painting?.modelId;
   return {
     feature: 'paintings',
@@ -723,3 +1055,18 @@ function paintingFeedbackContext(node: PaintingBoardNode | undefined): FeedbackC
       ),
   };
 }
+
+const styles = StyleSheet.create({
+  bottomEdgeScrim: {
+    bottom: 0,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+  },
+  topEdgeScrim: {
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+});

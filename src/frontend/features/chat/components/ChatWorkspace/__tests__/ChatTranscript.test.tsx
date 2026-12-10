@@ -58,6 +58,10 @@ jest.mock('@/frontend/appShell/speechPlayback', () => ({
   useSpeechPlaybackInset: () => mockSpeechPlaybackInset,
 }));
 
+jest.mock('@/frontend/components/Composer', () => ({
+  useOptionalComposerPresentationSignals: () => null,
+}));
+
 jest.mock('@/frontend/components/Message', () => ({
   MessageList: (props: { contentTopInset: number }) => mockList(props),
 }));

@@ -1,4 +1,4 @@
-import { useEffect, useEffectEvent } from 'react';
+import { useEffect, useEffectEvent, useLayoutEffect, useRef } from 'react';
 import { AppState } from 'react-native';
 
 import { observeDiagnosticMotion } from '../../../../modules/diagnostics';
@@ -30,6 +30,13 @@ export function useShakeFeedback({
   const captured = useEffectEvent(onCaptured);
   const prepare = useEffectEvent(prepareForNavigation);
   const captureStarted = useEffectEvent(() => onCaptureStarted?.());
+  const shouldCaptureScreenshot = useEffectEvent(() => captureScreenshot);
+  const isEnabled = useEffectEvent(() => enabled);
+  const resetRoute = useRef<() => void>(undefined);
+  useLayoutEffect(() => {
+    resetRoute.current?.();
+  }, [route]);
+
   useEffect(() => {
     if (!enabled) return;
     let disposed = false;
@@ -39,23 +46,35 @@ export function useShakeFeedback({
     let subscription: ReturnType<typeof observeDiagnosticMotion>;
     let detect = createShakeDetector();
 
+    resetRoute.current = () => {
+      detect = createShakeDetector();
+      if (!pending) return;
+      generation++;
+      pending = false;
+      handoff?.abort();
+      handoff = undefined;
+    };
+
     async function capture() {
-      if (pending || disposed || AppState.currentState !== 'active' || !canBegin()) return;
+      if (pending || disposed || !isEnabled() || AppState.currentState !== 'active' || !canBegin())
+        return;
       pending = true;
-      const finishCapture = captureStarted();
       const started = generation;
       const controller = new AbortController();
       handoff = controller;
+      const finishCapture = captureStarted();
+      const isCurrent = () =>
+        !disposed && generation === started && isEnabled() && AppState.currentState === 'active';
       let screenshot: FeedbackScreenshot | undefined;
       try {
         try {
-          if (captureScreenshot) screenshot = await captureFeedbackScreenshot();
+          if (shouldCaptureScreenshot()) screenshot = await captureFeedbackScreenshot();
         } catch {
           // A failed capture still allows text feedback; the form explains the missing image.
         }
-        if (disposed || generation !== started || AppState.currentState !== 'active') {
+        if (!isCurrent()) {
           if (screenshot) removeFeedbackScreenshot(screenshot);
-          pending = false;
+          if (handoff === controller) pending = false;
           return;
         }
         let ready = false;
@@ -64,9 +83,9 @@ export function useShakeFeedback({
         } catch {
           // Preserve the current surface if it cannot safely yield to navigation.
         }
-        if (!ready || disposed || generation !== started || AppState.currentState !== 'active') {
+        if (!ready || !isCurrent()) {
           if (screenshot) removeFeedbackScreenshot(screenshot);
-          pending = false;
+          if (handoff === controller) pending = false;
           return;
         }
         // Keep admission closed until the route changes, even if navigation takes a frame.
@@ -92,9 +111,10 @@ export function useShakeFeedback({
     const appState = AppState.addEventListener('change', updateSubscription);
     return () => {
       disposed = true;
+      resetRoute.current = undefined;
       handoff?.abort();
       subscription?.remove();
       appState.remove();
     };
-  }, [enabled, route, captureScreenshot]);
+  }, [enabled]);
 }

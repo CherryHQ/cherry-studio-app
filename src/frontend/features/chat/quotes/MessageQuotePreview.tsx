@@ -1,12 +1,8 @@
-import {
-  BackgroundPressExclusion,
-  ContextMenuExclusion,
-  useToast,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, useToast } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
 import type { QuoteFields } from '@/shared/contracts/agent';
@@ -40,7 +36,7 @@ function LegacyMessageQuotePreview({ fields }: { fields: QuoteFields }) {
   if (!line) return null;
   return (
     <BackgroundPressExclusion>
-      <ContextMenuExclusion className="min-w-0 shrink">
+      <View className="min-w-0 shrink">
         <Pressable
           {...line.pressProps}
           className="min-w-0 rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
@@ -49,7 +45,7 @@ function LegacyMessageQuotePreview({ fields }: { fields: QuoteFields }) {
             {line.text}
           </Text>
         </Pressable>
-      </ContextMenuExclusion>
+      </View>
     </BackgroundPressExclusion>
   );
 }

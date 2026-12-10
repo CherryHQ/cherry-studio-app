@@ -47,7 +47,12 @@ export const ChatShareComposerGuard = memo(function ChatShareComposerGuard({
   );
 });
 
-export function ChatShareSelectionControls() {
+export const ChatShareSelectionControls = memo(function ChatShareSelectionControls() {
+  const isSelecting = useIsChatShareSelecting();
+  return isSelecting ? <ActiveChatShareSelectionControls /> : null;
+});
+
+function ActiveChatShareSelectionControls() {
   const { t } = useTranslation();
   const { bottom } = useSafeAreaInsets();
   const background = useThemeColor('chat-background');
@@ -133,10 +138,11 @@ function ActiveMessageSelection({
     row.messageState === 'streaming' ||
     message.status === 'pending';
   const disabled = isSharing || isSelectingAll || (unavailable && !selected);
-  const ref = useChatShareDragRow(message.id, !disabled);
+  const { ref, onLayout } = useChatShareDragRow(message.id, !disabled, row.showsTimestamp);
   return (
     <View
       ref={ref}
+      onLayout={onLayout}
       collapsable={false}
       className={
         message.role === 'user' && row.previousMessageId && !(selected && previousSelected)

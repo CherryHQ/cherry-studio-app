@@ -46,7 +46,10 @@ export const UserMessage = memo(function UserMessage({
         {attachments || fileParts.length > 0 ? (
           <View className="w-full items-end gap-1">
             <UserMessageAttachments>
-              {attachments ?? fileParts.map(({ part }) => <FilePart key={part.url} part={part} />)}
+              {attachments ??
+                fileParts.map(({ part }) => (
+                  <FilePart excludeBackgroundPress={false} key={part.url} part={part} />
+                ))}
             </UserMessageAttachments>
             {notices.length > 0 ? (
               <View className="w-full items-end gap-1">

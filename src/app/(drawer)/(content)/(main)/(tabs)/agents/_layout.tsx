@@ -36,7 +36,7 @@ export default function AgentsStackLayout() {
           headerTransparent: isLiquidGlassAvailable && !isFormContentConstrained,
           headerTintColor: foregroundColor,
           scrollEdgeEffects: isLiquidGlassAvailable
-            ? ({ top: isFormContentConstrained ? 'automatic' : 'soft', bottom: 'soft' } as const)
+            ? ({ top: isFormContentConstrained ? 'automatic' : 'soft' } as const)
             : undefined,
         })}
         UNSTABLE_router={mainModuleStackRouterOverride}

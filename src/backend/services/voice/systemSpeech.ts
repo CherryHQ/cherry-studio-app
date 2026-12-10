@@ -149,18 +149,21 @@ export function createSystemSpeechEngine({
     // Every supported iOS and Android device ships a speech engine.
     status: async () => 'ready',
     listVoices,
-    async speak({ text, language, signal, backgroundPlayback, playback }) {
-      const [voiceId, voices] = await Promise.all([voice(), listVoices(language, signal)]);
+    async speak({ text, language, voiceId, signal, backgroundPlayback, playback }) {
+      const [selectedId, voices] = await Promise.all([
+        voiceId ?? voice(),
+        listVoices(language, signal),
+      ]);
       signal.throwIfAborted();
       // Resolve an installed ID even for the default. expo-speech 58's Android adapter parses
       // a full BCP 47 tag as a language code and otherwise falls back to the device language.
-      const selected = voiceId
-        ? voices.find((item) => item.id === voiceId)
+      const selected = selectedId
+        ? voices.find((item) => item.id === selectedId)
         : (voices.find((item) => languageTag(item.language) === languageTag(language)) ??
           voices[0]);
       if (!selected) {
         throw new VoiceError(
-          voiceId ? 'invalid-voice' : 'unsupported',
+          selectedId ? 'invalid-voice' : 'unsupported',
           'No installed speaking voice matches the selection and app language.',
         );
       }
@@ -211,7 +214,7 @@ export function createSystemSpeechEngine({
           const expectedIndex = index;
           const outcome = await utter(
             chunks[index]!,
-            language,
+            voiceId ? selected.language.replaceAll('_', '-') : language,
             selected.id,
             signal,
             (fn) => {

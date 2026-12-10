@@ -1,11 +1,12 @@
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { EndpointType } from '@/shared/data/types/model';
-import type { EndpointConfigs } from '@/shared/data/types/provider';
+import type { AuthConfig, EndpointConfigs } from '@/shared/data/types/provider';
 import {
   CHAT_ENDPOINT_TYPES,
   type ChatEndpointType,
   isChatEndpointType,
 } from '@/shared/utils/providerEndpoints';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 export function hasConfiguredChatEndpoint(
   endpointConfigs: EndpointConfigs | null | undefined,
@@ -28,12 +29,15 @@ export function getRemovedConfiguredChatEndpoints(
 }
 
 export function assertCustomProviderEndpointConfiguration({
+  authType,
   defaultChatEndpoint,
   endpointConfigs,
 }: {
+  authType?: AuthConfig['type'];
   defaultChatEndpoint: EndpointType | null | undefined;
   endpointConfigs: EndpointConfigs | null | undefined;
 }): void {
+  if (isVertexProjectEndpoint(authType, defaultChatEndpoint)) return;
   if (!hasConfiguredChatEndpoint(endpointConfigs, defaultChatEndpoint)) {
     throw DataApiErrorFactory.validation(
       {
@@ -47,10 +51,12 @@ export function assertCustomProviderEndpointConfiguration({
 }
 
 export function assertCustomProviderModelEndpointTypes({
+  authType,
   defaultChatEndpoint,
   endpointConfigs,
   endpointTypes,
 }: {
+  authType?: AuthConfig['type'];
   defaultChatEndpoint: EndpointType | null | undefined;
   endpointConfigs: EndpointConfigs | null | undefined;
   endpointTypes: readonly EndpointType[];
@@ -58,9 +64,10 @@ export function assertCustomProviderModelEndpointTypes({
   const endpointType = endpointTypes[0];
 
   if (endpointType === undefined) {
-    assertCustomProviderEndpointConfiguration({ defaultChatEndpoint, endpointConfigs });
+    assertCustomProviderEndpointConfiguration({ authType, defaultChatEndpoint, endpointConfigs });
     return;
   }
+  if (isVertexProjectEndpoint(authType, endpointType)) return;
 
   // Endpoints outside Mobile's configuration vocabulary remain opaque desktop-compatible data.
   // Validate chat routing references independently of the bound Runtime.

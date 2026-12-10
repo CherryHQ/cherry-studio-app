@@ -45,7 +45,7 @@ export function useModelPickerData({
   } = useModels(
     {
       enabled: true,
-      isSystemSupported: true,
+      ...(modelType === 'image' ? { forPainting: true } : { isSystemSupported: true }),
       providerId,
     },
     { enabled },
@@ -74,6 +74,7 @@ export function useModelPickerData({
   const hasProjectedCloudModels = models.some((model) => model.providerId === CLOUD_PROVIDER_ID);
   // Cloud publishes its catalog before the invalidated /models query refetches.
   const isCloudCatalogPending =
+    modelType !== 'image' &&
     isCloudIncluded &&
     !cloudSettledError &&
     (cloud.phase === 'loading' ||
@@ -117,7 +118,10 @@ export function useModelPickerData({
     [enabled, modelType, selectableModels, providers, searchText, cloud.models],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
-    () => (enabled ? groups.flatMap((group) => group.items) : EMPTY_ITEMS),
+    () =>
+      enabled
+        ? groups.flatMap((group) => group.items.filter((item) => !item.paintingIssue))
+        : EMPTY_ITEMS,
     [enabled, groups],
   );
   const getModelItem = useCallback(

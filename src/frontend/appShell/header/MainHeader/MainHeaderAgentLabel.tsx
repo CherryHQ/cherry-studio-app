@@ -7,8 +7,8 @@ import { Keyboard, Pressable, Text, View } from 'react-native';
 
 import {
   type ChatRouteParamsInput,
-  chatRouteParams,
   createChatComposerHandoff,
+  createNewConversationHref,
   parseChatRoute,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
@@ -39,13 +39,14 @@ export function useMainHeaderAgent() {
   const openNewSession = useCallback(() => {
     Keyboard.dismiss();
     if (agent) {
-      router.setParams(
-        chatRouteParams({
-          agentId: agent.id,
-          kind: 'draft',
-          composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
-        }),
-      );
+      const { params } = createNewConversationHref({
+        agentId: agent.id,
+        source: { kind: 'local' },
+      });
+      router.setParams({
+        ...params,
+        composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
+      });
       return;
     }
 

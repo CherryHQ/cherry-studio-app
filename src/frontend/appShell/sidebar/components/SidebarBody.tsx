@@ -25,8 +25,8 @@ type RegisterEndReachedHandler = (handler?: () => void) => void;
 /**
  * The sidebar's only scroller: nav rows and the recent sessions scroll together
  * under the floating header and footer, which is why the content padding clears
- * both. `ScrollShadow` dissolves rows into the sidebar surface at the top, and
- * the header's blur lives in its `SidebarFade` layer.
+ * both. `ScrollShadow` and the header gradient dissolve rows into the sidebar
+ * surface at the top.
  */
 export function SidebarBody({ dockHeight }: { dockHeight: number }) {
   const insets = useSafeAreaInsets();
@@ -41,7 +41,10 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
     endReachedHandlerRef.current = handler;
   }, []);
   const handleEndReached = useCallback(() => endReachedHandlerRef.current?.(), []);
-  const footerHiddenInWide = layout?.shellMode === 'wide-rail' && !isSelecting;
+  const { source, remoteTarget } = useChatSource();
+  const isWideRail = layout?.shellMode === 'wide-rail';
+  const hasFooterInWide = source !== 'remote' || Boolean(remoteTarget.connectionId);
+  const footerHiddenInWide = isWideRail && !isSelecting && !hasFooterInWide;
   const bodyBottomPadding = footerHiddenInWide
     ? insets.bottom + 12
     : dockBottomPadding + dockHeight + appSidebar.headerGapY;

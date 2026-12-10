@@ -29,6 +29,7 @@ export function useManagedComposerAttachments(
   buffer: ComposerDraft,
   workspaceSessionId?: string,
   workspaceFolderId?: string | null,
+  resolveWorkspaceFolderId?: () => Promise<string | null | undefined>,
 ): ComposerAttachmentStore {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -63,24 +64,42 @@ export function useManagedComposerAttachments(
       source: ComposerAttachmentSource | ComposerAttachmentReady,
       token: symbol,
     ): Promise<ImportResult> => {
+      let targetFolderId = workspaceFolderId;
+      if (!workspaceSessionId && !targetFolderId && resolveWorkspaceFolderId) {
+        try {
+          targetFolderId = (await resolveWorkspaceFolderId()) ?? null;
+        } catch {
+          targetFolderId = null;
+        }
+      }
       try {
-        const resolved =
-          isComposerAttachmentReady(source) && (workspaceSessionId || workspaceFolderId)
-            ? await file.prepareWorkspaceAttachment({
-                fileEntryId: source.fileEntryId,
-                ...(workspaceSessionId
-                  ? { sessionId: workspaceSessionId }
-                  : { folderId: workspaceFolderId! }),
-              })
-            : await file.createInternalEntry({
-                ...(workspaceSessionId ? { workspaceSessionId } : {}),
-                ...(!workspaceSessionId && workspaceFolderId
-                  ? { folderId: workspaceFolderId }
-                  : {}),
-                mediaType: source.mediaType,
-                name: source.name,
-                uri: source.uri,
-              });
+        let readyAttachment: ComposerAttachmentReady;
+        if (isComposerAttachmentReady(source)) {
+          const destination = workspaceSessionId
+            ? { sessionId: workspaceSessionId }
+            : targetFolderId
+              ? { folderId: targetFolderId }
+              : undefined;
+          if (destination) {
+            const resolved = await file.prepareWorkspaceAttachment({
+              fileEntryId: source.fileEntryId,
+              ...destination,
+            });
+            readyAttachment = createReadyAttachmentDraft(resolved, source.id);
+          } else {
+            readyAttachment = source;
+          }
+        } else {
+          const resolved = await file.createInternalEntry({
+            ...(workspaceSessionId ? { workspaceSessionId } : {}),
+            ...(!workspaceSessionId && targetFolderId ? { folderId: targetFolderId } : {}),
+            ...(source.crop ? { crop: source.crop } : {}),
+            mediaType: source.mediaType,
+            name: source.name,
+            uri: source.uri,
+          });
+          readyAttachment = createReadyAttachmentDraft(resolved, source.id);
+        }
         // The managed entry owns the bytes now; a drop's staged cache copy
         // would otherwise linger until the OS evicts Caches.
         if (isDropStagedFile(source.uri)) void cleanupDropStagedFile(source.uri);
@@ -90,11 +109,7 @@ export function useManagedComposerAttachments(
         commitAttachments(
           buffer.attachments
             .get()
-            .map((attachment) =>
-              attachment.id === source.id
-                ? createReadyAttachmentDraft(resolved, source.id)
-                : attachment,
-            ),
+            .map((attachment) => (attachment.id === source.id ? readyAttachment : attachment)),
         );
         return 'ready';
       } catch {
@@ -111,7 +126,14 @@ export function useManagedComposerAttachments(
         return 'failed';
       }
     },
-    [buffer, commitAttachments, file, workspaceSessionId, workspaceFolderId],
+    [
+      buffer,
+      commitAttachments,
+      file,
+      resolveWorkspaceFolderId,
+      workspaceSessionId,
+      workspaceFolderId,
+    ],
   );
 
   const importAttachments = useCallback(
@@ -147,6 +169,9 @@ export function useManagedComposerAttachments(
         }
       }
       if (accepted.length === 0) return;
+      const shouldImportReadyAttachments = Boolean(
+        workspaceSessionId || workspaceFolderId || resolveWorkspaceFolderId,
+      );
       const sources = accepted.flatMap(
         (attachment): (ComposerAttachmentSource | ComposerAttachmentReady)[] => {
           // A restored tile still marked importing lost its import when the
@@ -156,8 +181,7 @@ export function useManagedComposerAttachments(
             return [source];
           }
           return attachment.status === undefined ||
-            (Boolean(workspaceSessionId || workspaceFolderId) &&
-              isComposerAttachmentReady(attachment))
+            (shouldImportReadyAttachments && isComposerAttachmentReady(attachment))
             ? [attachment]
             : [];
         },
@@ -165,7 +189,7 @@ export function useManagedComposerAttachments(
       commitAttachments([
         ...current,
         ...accepted.map((attachment) => {
-          if (isComposerAttachmentReady(attachment) && !workspaceSessionId && !workspaceFolderId)
+          if (isComposerAttachmentReady(attachment) && !shouldImportReadyAttachments)
             return attachment;
           const { fileEntryId: _fileEntryId, status: _status, ...source } = attachment;
           return { ...source, status: 'importing' as const };
@@ -173,7 +197,14 @@ export function useManagedComposerAttachments(
       ]);
       if (sources.length > 0) void importAttachments(sources);
     },
-    [buffer, commitAttachments, importAttachments, workspaceSessionId, workspaceFolderId],
+    [
+      buffer,
+      commitAttachments,
+      importAttachments,
+      resolveWorkspaceFolderId,
+      workspaceSessionId,
+      workspaceFolderId,
+    ],
   );
 
   const restoreAttachments = useCallback(

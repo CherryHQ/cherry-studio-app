@@ -8,24 +8,25 @@ clearance hooks.
 
 - `@/frontend/appShell/navigationShell` exports the navigation shell provider, UI surfaces
   (`MainTabsNavigator`, `FloatingNavDock`, `FloatingDragOverlay`, `VerticalNavRail`, `WideNavRail`,
-  `NavPinPopover`, `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`), navigator registration
+  `NavPinPopover`, `NavIcon`, `NavCardBadge`, `NavRouteHeaderScope`, `BackgroundKeyboardDismissBridge`), navigator registration
   helpers, and the public state hooks and layout constants. Raw React context objects stay omitted from the barrel.
 - [`mainTabsRouter.ts`](./mainTabsRouter.ts) owns tab history and cross-tab return behavior for
   both navigator variants.
 - `@/frontend/appShell/navigationShell/state` is the pure/hook sub-entry for features, shared
   components, sibling App Shell modules, and tests that read shell mode, route specs
-  (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, or context providers
-  without loading the dock and rail UI components.
+  (`NAV_ROUTE_MANIFEST`, `SidebarNavDestination`), dock clearance hooks, focused local edge-back
+  hooks (`useLocalEdgeBack`, `useHasLocalEdgeBack`), or context providers without loading the dock
+  and rail UI components.
 - Internal helpers (`dockTabs`, `navRouteManifest`, `shellMode`, `NavTabStrip`) remain private to
   the module; external callers must not import internal leaves directly.
 
-## Platform Navigators
+## Platform Navigator
 
-- [iOS](./MainTabsNavigator/MainTabsNavigator.ios.tsx) uses React Native Screens' UIKit
-  `UITabBarController`. Compact windows show the icon-only Liquid Glass bar on iOS 26 and later.
-  The bar contains Chat, the pinned destinations, and More. Long-pressing a pinned bottom tab uses
-  `modules/tab-bar-menu`'s native `UIContextMenuInteraction` to reorder or unpin in place with
-  UIKit's animated tab updates. Visited unpinned destinations share More's screen container. Wide
-  and foldable postures hide the bar and use their respective rails.
-- [Android and Web](./MainTabsNavigator/MainTabsNavigator.tsx) use Expo Router's JS tabs with a
-  hidden tab bar and render `FloatingNavDock` in compact windows.
+- [MainTabsNavigator](./MainTabsNavigator/MainTabsNavigator.tsx) uses Expo Router's JS tabs with a
+  hidden tab bar across iOS, Android, and Web so visited module stacks stay mounted inside
+  `RNSScreenContainer` while `FloatingNavDock`, `VerticalNavRail`, and `WideNavRail` drive
+  navigation.
+- Compact iOS windows render CherryUI's borderless `BottomTabBar` inside `FloatingNavDock` (flat
+  `76×44pt` capsule pill with `24pt` icons at rest and a GPU SkSL Liquid Glass loupe with
+  Snell refraction and chromatic dispersion during switching and scrubbing). Android and Web render
+  `NavTabStrip`. Wide and foldable postures hide the bottom dock and use their respective rails.

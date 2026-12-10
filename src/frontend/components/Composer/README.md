@@ -50,8 +50,7 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
     keyboard with its native transition when submitting. The dock follows that transition, just
     as it follows keyboard opening, then detaches when closing finishes. If the keyboard is
     already hidden, it detaches immediately. A keyboard opening for this field reconnects it. Local
-    and remote chat pass `false` so the keyboard stays open across sends until dismissed through
-    `ComposerDismissArea`, while standalone surfaces such as painting retain the default.
+    chat, remote chat, and painting surfaces retain the default so sending dismisses the keyboard.
 - `useComposerSubmit` — returns a guarded entry to that same send protocol for field Return
   submission with the native Markdown snapshot. It respects sendability and pending submissions, and never invokes Stop. Chat admits
   drafted follow-ups through the ordinary queue path while the current answer streams.
@@ -86,7 +85,8 @@ plus `allowEmptySend` and `isSendEnabled` — see `canSend` below.
   input context. Field changes go through `editDraft`; `subscribeDraftEdits` announces user edits
   and accepted sends synchronously so operations such as dictation release ownership before the
   text changes. `setDraft` remains for owned updates such as live dictation and send recovery.
-- `useComposerPresentationState` exposes the native keyboard target for the registered field.
+- `useComposerPresentationState` exposes whether the composer is editing. Internal dock and editor
+  motion reads the registered field's native keyboard signals through `useComposerPresentationSignals`.
   `keyboardVisible` drives the chat frame on the UI thread and `isEditing` mirrors it for controls
   and accessibility. `keyboardTracking` lasts through the closing animation.
 - `useComposerPresentationActions` registers the field and its blur handle. The send button and

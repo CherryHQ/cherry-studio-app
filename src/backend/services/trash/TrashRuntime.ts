@@ -1,3 +1,5 @@
+import { AppState } from 'react-native';
+
 import {
   AppStatePolicy,
   BaseService,
@@ -10,15 +12,20 @@ import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate'
 import type { DbService } from '@/backend/data/db/DbService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { TrashService } from '@/backend/data/services/TrashService';
-import { deleteInternalEntryFiles } from '@/backend/services/file/fileStorage';
+import {
+  deleteInternalEntryFiles,
+  deleteInternalEntryTextCaches,
+} from '@/backend/services/file/fileStorage';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   TRASH_RETENTION_MS,
   type TrashItem,
   type TrashKind,
 } from '@/shared/data/api/schemas/trash';
-import type { FileEntryId } from '@/shared/data/types/file';
+import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
+export const FOREGROUND_SWEEP_DELAY_MS = 1_500;
+export const FOREGROUND_SWEEP_BATCH_SIZE = 20;
 const logger = loggerService.withContext('TrashRuntime');
 
 @Injectable('TrashRuntime')
@@ -30,6 +37,10 @@ export class TrashRuntime extends BaseService {
   private readonly files: FileLibraryService;
   private pending = 0;
   private stopped = false;
+  private isForeground = AppState.currentState === 'active';
+  private foregroundEpoch = 0;
+  private deferredSweepTimer: ReturnType<typeof setTimeout> | null = null;
+  private cancelPendingYield: (() => void) | null = null;
   private tail: Promise<unknown> = Promise.resolve();
   private readonly trashWrites = new Set<Promise<unknown>>();
 
@@ -40,13 +51,22 @@ export class TrashRuntime extends BaseService {
   }
 
   protected override onInit() {
+    this.isForeground = AppState.currentState === 'active';
     this.registerAppStateListener((state) => {
-      if (state === 'active') this.requestSweep();
+      if (state === 'active') {
+        this.isForeground = true;
+        this.scheduleForegroundSweep();
+      } else {
+        this.isForeground = false;
+        this.foregroundEpoch += 1;
+        this.cancelDeferredSweep();
+        this.cancelPendingYield?.();
+      }
     });
   }
 
   protected override onReady() {
-    this.requestSweep();
+    if (this.isForeground) this.scheduleForegroundSweep();
   }
 
   hasPendingStorageWork() {
@@ -76,49 +96,142 @@ export class TrashRuntime extends BaseService {
 
   delete(kind: TrashKind, id: string) {
     return this.mutate(async () => {
-      await this.purge(await this.entries.get(kind, id));
+      const purgedEntries = await this.purgeItem(await this.entries.get(kind, id));
+      if (purgedEntries !== null) deleteInternalEntryTextCaches(purgedEntries);
     });
   }
 
   empty() {
     return this.mutate(async () => {
       const failures: unknown[] = [];
-      for (const item of await this.entries.candidates()) {
-        try {
-          await this.purge(item);
-        } catch (error) {
-          failures.push(error);
+      const purgedEntries: FileEntry[] = [];
+      try {
+        for (const item of await this.entries.candidates()) {
+          try {
+            const entries = await this.purgeItem(item);
+            if (entries !== null) {
+              for (const entry of entries) purgedEntries.push(entry);
+            }
+          } catch (error) {
+            failures.push(error);
+          }
         }
+        if (failures.length)
+          throw new AggregateError(failures, 'Some trash items could not be removed');
+      } finally {
+        deleteInternalEntryTextCaches(purgedEntries);
       }
-      if (failures.length)
-        throw new AggregateError(failures, 'Some trash items could not be removed');
     });
   }
 
-  sweep() {
+  sweep(): Promise<void> {
+    return this.sweepExpired().then(() => undefined);
+  }
+
+  private sweepExpired({
+    foregroundOnly = false,
+    maxItems,
+    yieldBetweenItems = false,
+  }: {
+    foregroundOnly?: boolean;
+    maxItems?: number;
+    yieldBetweenItems?: boolean;
+  } = {}): Promise<boolean> {
+    const epoch = this.foregroundEpoch;
+    const shouldStop = () =>
+      this.stopped ||
+      storageMutationGate.isFrozen ||
+      (foregroundOnly && (!this.isForeground || this.foregroundEpoch !== epoch));
+
     return this.mutate(async () => {
-      for (const item of await this.entries.candidates(Date.now() - TRASH_RETENTION_MS)) {
-        if (this.stopped) break;
-        try {
-          await this.purge(item);
-        } catch (error) {
-          logger.warn('Failed to remove an expired trash item', error as Error);
+      if (shouldStop()) return false;
+      const items = await this.entries.candidates(Date.now() - TRASH_RETENTION_MS, maxItems);
+      const purgedEntries: FileEntry[] = [];
+      let processed = 0;
+      let madeProgress = false;
+      try {
+        for (const item of items) {
+          if (shouldStop()) break;
+          if (yieldBetweenItems && processed > 0) {
+            await this.yieldToEventLoop();
+            if (shouldStop()) break;
+          }
+          processed += 1;
+          try {
+            const entries = await this.purgeItem(item);
+            if (entries !== null) {
+              madeProgress = true;
+              for (const entry of entries) purgedEntries.push(entry);
+            }
+          } catch (error) {
+            logger.warn('Failed to remove an expired trash item', error as Error);
+          }
         }
+      } finally {
+        deleteInternalEntryTextCaches(purgedEntries);
       }
+      return (
+        foregroundOnly &&
+        maxItems !== undefined &&
+        items.length === maxItems &&
+        madeProgress &&
+        !shouldStop()
+      );
     });
   }
 
-  private requestSweep() {
-    if (this.stopped || storageMutationGate.isFrozen || this.hasPendingStorageWork()) return;
-    void this.sweep().catch((error: unknown) =>
-      logger.warn('Trash sweep deferred', error as Error),
-    );
+  private scheduleForegroundSweep() {
+    if (this.stopped || !this.isForeground || this.deferredSweepTimer !== null) return;
+    this.deferredSweepTimer = setTimeout(() => {
+      this.deferredSweepTimer = null;
+      if (
+        this.stopped ||
+        !this.isForeground ||
+        storageMutationGate.isFrozen ||
+        this.hasPendingStorageWork()
+      )
+        return;
+      try {
+        const epoch = this.foregroundEpoch;
+        void this.sweepExpired({
+          foregroundOnly: true,
+          maxItems: FOREGROUND_SWEEP_BATCH_SIZE,
+          yieldBetweenItems: true,
+        })
+          .then((hasMore) => {
+            if (hasMore && this.foregroundEpoch === epoch) this.scheduleForegroundSweep();
+          })
+          .catch((error: unknown) => logger.warn('Trash sweep deferred', error as Error));
+      } catch (error) {
+        logger.warn('Trash sweep deferred', error as Error);
+      }
+    }, FOREGROUND_SWEEP_DELAY_MS);
   }
 
-  private async purge(item: TrashItem) {
+  private cancelDeferredSweep() {
+    if (this.deferredSweepTimer === null) return;
+    clearTimeout(this.deferredSweepTimer);
+    this.deferredSweepTimer = null;
+  }
+
+  private yieldToEventLoop(): Promise<void> {
+    return new Promise((resolve) => {
+      const finish = () => {
+        clearTimeout(timer);
+        this.cancelPendingYield = null;
+        resolve();
+      };
+      const timer = setTimeout(finish, 0);
+      this.cancelPendingYield = finish;
+    });
+  }
+
+  private async purgeItem(item: TrashItem): Promise<FileEntry[] | null> {
     storageMutationGate.assertWritable();
     const entries = await this.files.purge(item);
-    for (const entry of entries ?? []) deleteInternalEntryFiles(entry);
+    if (!entries) return null;
+    for (const entry of entries) deleteInternalEntryFiles(entry, { includeTextCache: false });
+    return entries;
   }
 
   private trackTrashWrite<T>(operation: () => Promise<T>): Promise<T> {
@@ -149,6 +262,16 @@ export class TrashRuntime extends BaseService {
 
   protected override async onStop() {
     this.stopped = true;
+    this.foregroundEpoch += 1;
+    this.cancelDeferredSweep();
+    this.cancelPendingYield?.();
     await Promise.allSettled([this.tail, ...this.trashWrites]);
+  }
+
+  protected override onDestroy() {
+    this.stopped = true;
+    this.foregroundEpoch += 1;
+    this.cancelDeferredSweep();
+    this.cancelPendingYield?.();
   }
 }

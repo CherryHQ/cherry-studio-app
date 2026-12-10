@@ -1,4 +1,40 @@
+import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
+
+const AI_FAILURE_TITLE_KEYS = {
+  auth: 'chat.errorPart.reason.auth',
+  permission: 'chat.errorPart.reason.permission',
+  region: 'chat.errorPart.reason.region',
+  model_not_found: 'chat.errorPart.reason.modelNotFound',
+  quota: 'chat.errorPart.reason.quota',
+  rate_limit: 'chat.errorPart.reason.rateLimit',
+  context_length: 'chat.errorPart.reason.contextLength',
+  payload_too_large: 'chat.errorPart.reason.payloadTooLarge',
+  network: 'chat.errorPart.reason.network',
+  proxy_tls: 'chat.errorPart.reason.proxyTls',
+  stream_interrupted: 'chat.errorPart.reason.streamInterrupted',
+  content_filter: 'chat.errorPart.reason.contentFilter',
+  provider_unavailable: 'chat.errorPart.reason.providerUnavailable',
+  timeout: 'chat.errorPart.reason.timeout',
+  invalid_input: 'chat.errorPart.reason.invalidInput',
+  tool_limit: 'chat.errorPart.reason.toolLimit',
+  tool_failed: 'chat.errorPart.reason.toolFailed',
+  mcp: 'chat.errorPart.reason.mcp',
+  parse: 'chat.errorPart.reason.parse',
+  internal: 'chat.errorPart.reason.internal',
+  unknown: 'chat.errorPart.reason.unknown',
+} as const satisfies Record<AiFailureReason, string>;
+
+export function isAiFailureReason(value: unknown): value is AiFailureReason {
+  return (
+    typeof value === 'string' && Object.prototype.hasOwnProperty.call(AI_FAILURE_TITLE_KEYS, value)
+  );
+}
+
+/** Translation key naming a classified failure reason; undefined for anything else. */
+export function aiFailureReasonTitleKey(reasonCode: unknown): string | undefined {
+  return isAiFailureReason(reasonCode) ? AI_FAILURE_TITLE_KEYS[reasonCode] : undefined;
+}
 
 const PLACEHOLDER_SOURCE_CODES = new Set(['provider_error', 'runtime_error']);
 
@@ -58,9 +94,13 @@ export function readAiFailureDetail(data: AiFailureData): AiFailureDetail {
     addFact('chat.errorPart.detail.providerCode', providerCode);
   }
   addFact('chat.errorPart.detail.name', readText(source?.name) ?? readText(data.name));
+  addFact('chat.errorPart.detail.stage', readText(context?.stage));
   addFact('chat.errorPart.detail.status', readInteger(context?.statusCode));
   addFact('chat.errorPart.detail.provider', readText(context?.providerId));
   addFact('chat.errorPart.detail.model', readText(context?.modelId));
+  addFact('chat.errorPart.detail.protocol', readText(context?.protocol));
+  addFact('chat.errorPart.detail.requestUrl', readText(context?.requestUrl));
+  addFact('chat.errorPart.detail.taskId', readText(context?.taskId));
   addFact('chat.errorPart.detail.finishReason', readText(context?.finishReason));
 
   return {

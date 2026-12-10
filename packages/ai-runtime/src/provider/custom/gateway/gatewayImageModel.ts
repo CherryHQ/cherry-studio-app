@@ -26,15 +26,67 @@ import { convertToBase64 } from '@ai-sdk/provider-utils';
 
 const GATEWAY_GOOGLE_IMAGE_PROVIDER = 'gateway.google.image' as const;
 
+type ImageReferenceType = 'BASE_IMAGE' | 'MASK';
+type UserContentPart =
+  | { type: 'text'; text: string }
+  | {
+      type: 'file';
+      data: string | Uint8Array | URL;
+      mediaType: string;
+      providerOptions?: { google: { imageMetadata: { referenceType: ImageReferenceType } } };
+    };
+
+/** Nano Banana 3 is the only Gemini image model that accepts a hard mask. */
+function isNanoBanana3Model(modelId: string): boolean {
+  return /^(?:google\/)?(?:gemini-)?nano-banana-3(?:$|-)/i.test(modelId);
+}
+
+function normalizeImageBackground(value: unknown): 'TRANSPARENT' | 'OPAQUE' | undefined {
+  if (typeof value !== 'string') return undefined;
+  const normalized = value.toUpperCase();
+  return normalized === 'TRANSPARENT' || normalized === 'OPAQUE' ? normalized : undefined;
+}
+
+function normalizeImageTask(
+  task: unknown,
+  outputFormat: unknown,
+): 'UPSCALE' | 'SVG_LAYERING' | undefined {
+  const normalized = typeof task === 'string' ? task.toUpperCase() : undefined;
+  if (normalized === 'UPSCALE' || normalized === 'SVG_LAYERING') return normalized;
+  return typeof outputFormat === 'string' && outputFormat.toLowerCase() === 'svg'
+    ? 'SVG_LAYERING'
+    : undefined;
+}
+
+function toFilePart(
+  file: NonNullable<ImageModelV3CallOptions['mask']>,
+  referenceType?: ImageReferenceType,
+): UserContentPart {
+  const providerOptions = referenceType
+    ? { providerOptions: { google: { imageMetadata: { referenceType } } } }
+    : {};
+  return file.type === 'url'
+    ? { type: 'file', data: new URL(file.url), mediaType: 'image/*', ...providerOptions }
+    : {
+        type: 'file',
+        data: typeof file.data === 'string' ? file.data : new Uint8Array(file.data),
+        mediaType: file.mediaType,
+        ...providerOptions,
+      };
+}
+
 /**
  * Gemini chat-image model under the gateway. Strips the optional `google/`
- * routing prefix, then matches gemini ids that carry an `image` segment.
- * Mirrors `isGoogleImageModel` in aihubmixImageModel.ts, narrowed to gemini
- * only — `imagen-*` is a real image model the gateway exposes natively.
+ * routing prefix, then matches gemini ids that carry an `image` segment or
+ * Nano Banana aliases. Mirrors `isGoogleImageModel` in aihubmixImageModel.ts,
+ * narrowed to gemini only — `imagen-*` is a real image model the gateway exposes natively.
  */
 export function isGatewayGeminiImageModel(modelId: string): boolean {
   const normalized = modelId.replace(/^google\//i, '').toLowerCase();
-  return normalized.startsWith('gemini-') && normalized.includes('image');
+  return (
+    (normalized.startsWith('gemini-') && normalized.includes('image')) ||
+    /^(?:gemini-)?nano-banana(?:-|$)/.test(normalized)
+  );
 }
 
 /**
@@ -66,10 +118,13 @@ export function createGatewayGeminiImageModel(
       } = options;
       const warnings: Awaited<ReturnType<ImageModelV3['doGenerate']>>['warnings'] = [];
 
-      if (mask != null) {
+      if (mask != null && !isNanoBanana3Model(modelId)) {
         // Gemini edits via full-image prompts, not masks. Match @ai-sdk/google,
         // which rejects mask-based editing outright rather than ignoring it.
         throw new Error('Gemini image models do not support mask-based image editing.');
+      }
+      if (mask != null && (files == null || files.length === 0)) {
+        throw new Error('Nano Banana 3 mask-based image editing requires a base image file.');
       }
       if (n != null && n > 1) {
         warnings.push({
@@ -87,47 +142,47 @@ export function createGatewayGeminiImageModel(
         });
       }
 
-      // Build the user turn: prompt text + any input images (editing support).
-      const userContent: Array<
-        | { type: 'text'; text: string }
-        | { type: 'file'; data: string | Uint8Array | URL; mediaType: string }
-      > = [];
-      if (prompt != null) {
-        userContent.push({ type: 'text', text: prompt });
-      }
-      if (files != null) {
-        for (const file of files) {
-          if (file.type === 'url') {
-            userContent.push({ type: 'file', data: new URL(file.url), mediaType: 'image/*' });
-          } else {
-            userContent.push({
-              type: 'file',
-              data: typeof file.data === 'string' ? file.data : new Uint8Array(file.data),
-              mediaType: file.mediaType,
-            });
-          }
-        }
-      }
-
       // Augment only the `google` namespace; keep every other caller option
       // (e.g. `gateway` routing: order/only/BYOK) intact, and deep-merge
       // imageConfig so an existing imageSize survives an added aspectRatio.
       const { gateway: rawGateway, ...otherProviderOptions } = providerOptions ?? {};
-      const { imageResolution, ...gateway } = (rawGateway ?? {}) as Record<string, JSONValue>;
+      const { imageResolution, background, outputFormat, output_format, ...gateway } =
+        (rawGateway ?? {}) as Record<string, JSONValue>;
       const existingGoogle = (providerOptions?.google ?? {}) as Record<string, JSONValue>;
-      const existingImageConfig = (existingGoogle.imageConfig ?? {}) as Record<string, JSONValue>;
+      const rawImageConfig = (existingGoogle.imageConfig ?? {}) as Record<string, JSONValue>;
+      const task = normalizeImageTask(rawImageConfig.task, outputFormat ?? output_format);
+      // UPSCALE works from the source image alone: no text prompt, no aspectRatio.
+      const isUpscale = task === 'UPSCALE';
+      const existingImageConfig = { ...rawImageConfig };
+      if (isUpscale) delete existingImageConfig.aspectRatio;
+      const imageBackground = normalizeImageBackground(rawImageConfig.background ?? background);
       const imageConfig: Record<string, JSONValue> = {
         ...(typeof imageResolution === 'string' && imageResolution !== 'auto'
           ? { imageSize: imageResolution }
           : {}),
         ...existingImageConfig,
-        ...(aspectRatio ? { aspectRatio } : {}),
+        ...(aspectRatio && !isUpscale ? { aspectRatio } : {}),
+        ...(imageBackground ? { background: imageBackground } : {}),
+        ...(task ? { task } : {}),
       };
       const google: Record<string, JSONValue> = {
         ...existingGoogle,
-        responseModalities: ['IMAGE'],
+        responseModalities: task === 'SVG_LAYERING' ? ['TEXT', 'IMAGE'] : ['IMAGE'],
         ...(Object.keys(imageConfig).length > 0 ? { imageConfig } : {}),
       };
+
+      // Build the user turn: prompt text + any input images (editing support).
+      // A Nano Banana 3 hard mask tags the first image as BASE_IMAGE and appends the MASK.
+      const userContent: UserContentPart[] = [];
+      if (prompt != null && !isUpscale) {
+        userContent.push({ type: 'text', text: prompt });
+      }
+      files?.forEach((file, index) => {
+        userContent.push(toFilePart(file, mask != null && index === 0 ? 'BASE_IMAGE' : undefined));
+      });
+      if (mask != null) {
+        userContent.push(toFilePart(mask, 'MASK'));
+      }
 
       const result = await languageModel.doGenerate({
         prompt: [{ role: 'user', content: userContent }],

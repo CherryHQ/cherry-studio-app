@@ -37,7 +37,7 @@ export function ModelAvatar({
     artwork,
   );
   const providerAvatarUri = useProviderAvatar(
-    builtinOnly ? undefined : (provider?.id ?? model.providerId),
+    isProviderFallback && !builtinOnly ? (provider?.id ?? model.providerId) : undefined,
   );
   const frameProps = { label: model.name, ...(size !== undefined && { size }) };
 

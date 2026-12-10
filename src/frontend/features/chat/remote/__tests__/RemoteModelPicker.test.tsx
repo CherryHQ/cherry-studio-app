@@ -7,16 +7,23 @@ import {
   useRemoteDraftPersistence,
   useRemoteModels,
 } from '@/frontend/appShell/conversation/remote';
-import { ComposerModelPillButton, ComposerSurface } from '@/frontend/components/Composer';
+import {
+  ComposerModelPillButton,
+  ComposerSurface,
+  type useComposerAttachments,
+  useComposerEvents,
+} from '@/frontend/components/Composer';
 import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { ModelPickerList, ModelPickerSearch } from '@/frontend/components/ModelPicker';
+import { FileEntryIdSchema } from '@/shared/data/types/file';
 
+import { conversationFailureKey } from '../../runtime/conversationFailure';
 import { RemoteComposer } from '../RemoteComposer';
 import { RemoteModelPicker } from '../RemoteModelPicker';
 import { UndeliveredMessageRow } from '../UndeliveredMessageRow';
 
 const mockText = createComposerValue('');
-const mockAttachments: readonly never[] = [];
+let mockAttachments: ReturnType<typeof useComposerAttachments> = [];
 jest.mock('@/frontend/components/Composer', () => ({
   ComposerSurface: jest.fn(({ children }: { children: ReactNode }) => children),
   ComposerModelPillButton: jest.fn(() => null),
@@ -31,12 +38,16 @@ jest.mock('@/frontend/components/Composer', () => ({
     return React.useSyncExternalStore(mockText.subscribe, () => Boolean(mockText.get().trim()));
   },
   useComposerActions: () => ({}),
-  useComposerEvents: () => undefined,
+  useComposerEvents: jest.fn(),
   useComposerPresentationActions: () => ({ runInputReplacement: (fn: () => void) => fn() }),
 }));
+const mockChatInputSurface = jest.fn(
+  ({ secondaryAction }: { secondaryAction: ReactNode; onStop?: () => void }) => secondaryAction,
+);
 jest.mock('../../components/ChatInput', () => ({
   ChatInputAccessories: () => null,
-  ChatInputSurface: ({ secondaryAction }: { secondaryAction: ReactNode }) => secondaryAction,
+  ChatInputSurface: (props: { secondaryAction: ReactNode; onStop?: () => void }) =>
+    mockChatInputSurface(props),
 }));
 jest.mock('../RemoteComposerMenu', () => ({ RemoteComposerMenu: () => null }));
 jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({}) }));
@@ -85,7 +96,12 @@ jest.mock('@cherrystudio/ui/components', () => ({
   ContentState: { Empty: () => null, Loading: () => null, Error: () => null },
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    t: (key: string, params?: Record<string, string>) =>
+      params?.reason ? `${key}:${params.reason}` : key,
+  }),
+}));
 
 const first = { providerId: 'a', providerName: 'First', modelId: 'chat', name: 'Chat' };
 const second = { ...first, providerId: 'b', providerName: 'Second' };
@@ -106,6 +122,7 @@ function list() {
 }
 beforeEach(() => {
   mockText.set('');
+  mockAttachments = [];
   jest.clearAllMocks();
   jest.mocked(useRemoteModels).mockReturnValue({
     data: { pages: [{ items: [first] }, { items: [first, second] }] },
@@ -175,17 +192,20 @@ test('remote draft persistence receives each edit while sendability updates only
   const ready = {
     sessionModelSelection: true,
     start: { availability: { state: 'enabled' } },
-  } as NonNullable<Props['draft']['state']>;
+  } as NonNullable<Props['draftState']>;
   act(() => {
     screen = create(
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        hasSession={false}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
-        modelSelection={{ model: undefined, setModel: jest.fn() }}
-        draft={{ draft: undefined, state: ready, error: undefined }}
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={ready}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />,
@@ -210,18 +230,21 @@ test('remote composer retains the full-height picker through closing while its n
     sessionModelSelection: true,
     inputPolicy: { attachments: false },
     start: { availability: { state: 'enabled' } },
-  } as NonNullable<Props['draft']['state']>;
+  } as NonNullable<Props['draftState']>;
   function DraftComposer() {
     const [model, setModel] = useState<typeof second>();
     return (
       <RemoteComposer
         agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
-        snapshot={{ executions: [] } as unknown as Props['snapshot']}
+        hasSession={false}
         draftId={'d' as Props['draftId']}
         draftKey="draft:d"
-        modelSelection={{ model, setModel }}
-        draft={{ draft: undefined, state: model ? undefined : ready, error: undefined }}
+        selectedModel={model}
+        setModel={setModel}
+        draftState={model ? undefined : ready}
+        draftError={false}
         workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
         supportsAttachments={false}
         onSelectWorkspace={jest.fn()}
       />
@@ -277,4 +300,312 @@ test('an older desktop asks for confirmation before resending with the default, 
   expect(execute).toHaveBeenCalledWith(undefined);
   expect(ordinaryResend).not.toHaveBeenCalled();
   expect(useRemoteModels).not.toHaveBeenCalled();
+});
+
+test('RemoteComposer stages attachments and sends for an Agent with configuration unavailable', async () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  type DraftState = NonNullable<Props['draftState']>;
+  const text = 'Hello PC';
+  mockText.set(text);
+  const stage = jest.fn();
+  const execute = jest.fn().mockResolvedValue({ state: 'pending', operationId: 'op-1' });
+  const enabled = { state: 'enabled' } as const;
+  const ready: DraftState = {
+    sessionModelSelection: true,
+    inputPolicy: { attachments: true, pluginReferences: false, modelSelection: true },
+    start: { availability: enabled, execute },
+    attachmentPreparation: { stage },
+  };
+  const file = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  const attachment = {
+    ...file,
+    id: 'local-file',
+    kind: 'image',
+    status: 'ready',
+    uri: 'file:///image.png',
+  } as const;
+  const composer = (state: DraftState) => (
+    <RemoteComposer
+      agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
+      hasSession={false}
+      draftId={'d' as Props['draftId']}
+      draftKey="draft:d"
+      selectedModel={undefined}
+      setModel={jest.fn()}
+      draftState={state}
+      draftError={false}
+      preparation={state?.attachmentPreparation}
+      undelivered={state?.undelivered}
+      upload={state?.upload}
+      workspaces={{ items: [] } as unknown as Props['workspaces']}
+      workspaceProgress={undefined}
+      supportsAttachments
+      onSelectWorkspace={jest.fn()}
+    />
+  );
+  act(() => {
+    screen = create(composer(ready));
+  });
+
+  act(() => {
+    mockAttachments = [attachment];
+    jest.mocked(useComposerEvents).mock.lastCall![0].onAttachmentsChange!(mockAttachments);
+    screen.update(composer(ready));
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledWith([file]);
+  expect(screen.root.findByType(ComposerModelPillButton).props.disabled).toBe(true);
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+
+  act(() =>
+    screen.update(
+      composer({
+        ...ready,
+        attachmentPreparation: {
+          stage,
+          draft: {
+            id: 'selection',
+            key: 'draft:d',
+            sessionId: 'created',
+            items: [{ ...file, attachmentId: 'uploaded', sent: 1, total: 1, state: 'ready' }],
+          },
+        },
+      }),
+    ),
+  );
+  expect(useRemoteDraftPersistence).toHaveBeenLastCalledWith('draft:d', text);
+  const { canSend, onSend } = screen.root.findByType(ComposerSurface).props as ComponentProps<
+    typeof ComposerSurface
+  >;
+  expect(canSend).toBe(true);
+  await act(async () => {
+    await onSend({ text, attachments: [attachment] });
+  });
+  expect(execute).toHaveBeenCalledWith({
+    parts: [
+      { type: 'text', text },
+      {
+        type: 'file',
+        fileEntryId: file.fileEntryId,
+        filename: file.name,
+        mediaType: file.mediaType,
+      },
+    ],
+  });
+});
+
+test('RemoteComposer stages locally ready draft attachments once attachmentPreparation becomes available', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  type DraftState = NonNullable<Props['draftState']>;
+  const text = 'Hello PC';
+  mockText.set(text);
+  const stage = jest.fn();
+  const baseState: DraftState = {
+    sessionModelSelection: true,
+    inputPolicy: { attachments: true, pluginReferences: false, modelSelection: true },
+    start: { availability: { state: 'enabled' }, execute: jest.fn() },
+  };
+  const readyFile = {
+    fileEntryId: FileEntryIdSchema.parse('12345678-1234-4234-8234-123456789abc'),
+    name: 'image.png',
+    mediaType: 'image/png',
+  };
+  const readyAttachment = {
+    ...readyFile,
+    id: 'local-file',
+    kind: 'image',
+    status: 'ready',
+    uri: 'file:///image.png',
+  } as const;
+  const importingAttachment = {
+    id: 'importing-file',
+    kind: 'image',
+    status: 'importing',
+    uri: 'file:///importing.png',
+    name: 'importing.png',
+    mediaType: 'image/png',
+  } as const;
+  const composer = (state: DraftState) => (
+    <RemoteComposer
+      agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'unavailable' }}
+      hasSession={false}
+      draftId={'d' as Props['draftId']}
+      draftKey="draft:d"
+      selectedModel={undefined}
+      setModel={jest.fn()}
+      draftState={state}
+      draftError={false}
+      preparation={state?.attachmentPreparation}
+      undelivered={state?.undelivered}
+      upload={state?.upload}
+      workspaces={{ items: [] } as unknown as Props['workspaces']}
+      workspaceProgress={undefined}
+      supportsAttachments={Boolean(state.attachmentPreparation)}
+      onSelectWorkspace={jest.fn()}
+    />
+  );
+
+  act(() => {
+    screen = create(composer(baseState));
+  });
+
+  act(() => {
+    mockAttachments = [readyAttachment, importingAttachment];
+    jest.mocked(useComposerEvents).mock.lastCall![0].onAttachmentsChange!(mockAttachments);
+    screen.update(composer(baseState));
+  });
+  expect(stage).not.toHaveBeenCalled();
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(false);
+
+  act(() => {
+    screen.update(composer({ ...baseState, attachmentPreparation: { stage } }));
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(stage).toHaveBeenCalledWith([readyFile]);
+
+  act(() => {
+    mockAttachments = [readyAttachment];
+    screen.update(
+      composer({
+        ...baseState,
+        attachmentPreparation: {
+          stage,
+          draft: {
+            id: 'selection',
+            key: 'draft:d',
+            sessionId: 'created',
+            items: [
+              {
+                ...readyFile,
+                attachmentId: 'uploaded',
+                sent: 1,
+                total: 1,
+                state: 'ready',
+              },
+            ],
+          },
+        },
+      }),
+    );
+  });
+  expect(stage).toHaveBeenCalledTimes(1);
+  expect(screen.root.findByType(ComposerSurface).props.canSend).toBe(true);
+});
+
+test('UndeliveredMessageRow and conversationFailureKey distinguish missing Agent model from other target-unavailable errors', () => {
+  type Message = NonNullable<ComponentProps<typeof UndeliveredMessageRow>['message']>;
+  const noModelFailure = {
+    code: 'agent-model-required' as const,
+    retry: 'revise-input' as const,
+  };
+  const genericUnavailableFailure = {
+    code: 'target-unavailable' as const,
+    retry: 'revise-input' as const,
+    detail: { code: 'TARGET_UNAVAILABLE', message: 'Workspace is currently locked' },
+  };
+
+  expect(conversationFailureKey(noModelFailure)).toBe('remoteAgent.agentNoModel');
+  expect(conversationFailureKey(genericUnavailableFailure)).toBe('remoteAgent.targetUnavailable');
+
+  const noModelMessage: Message = {
+    id: 'm1' as Message['id'],
+    input: { parts: [{ type: 'text', text: 'hello' }] },
+    state: 'rejected',
+    failure: noModelFailure,
+    resend: { availability: { state: 'enabled' }, execute: jest.fn() },
+    discard: jest.fn(),
+  };
+  act(() => {
+    screen = create(<UndeliveredMessageRow message={noModelMessage} onEdit={jest.fn()} />);
+  });
+  const noModelTexts = screen.root
+    .findAllByType('Text' as never)
+    .map((node) => node.props.children);
+  expect(noModelTexts).toContain('remoteAgent.undelivered.summary:remoteAgent.agentNoModel');
+  expect(
+    screen.root.findAllByProps({ testID: 'undelivered-message-resend' }).length,
+  ).toBeGreaterThan(0);
+
+  const genericMessage: Message = {
+    ...noModelMessage,
+    id: 'm2' as Message['id'],
+    failure: genericUnavailableFailure,
+  };
+  act(() => {
+    screen.update(<UndeliveredMessageRow message={genericMessage} onEdit={jest.fn()} />);
+  });
+  const genericTexts = screen.root
+    .findAllByType('Text' as never)
+    .map((node) => node.props.children);
+  expect(genericTexts).toContain(
+    'remoteAgent.undelivered.summary:remoteAgent.undelivered.reason.agentUnavailable',
+  );
+});
+
+test('RemoteComposer allows sending while an execution is cancellable when desktop provides a send target', () => {
+  type Props = ComponentProps<typeof RemoteComposer>;
+  mockText.set('Next question');
+  const enabledSend: Props['send'] = { availability: { state: 'enabled' }, execute: jest.fn() };
+  const cancelAction: Props['cancel'] = { availability: { state: 'enabled' }, execute: jest.fn() };
+
+  act(() => {
+    screen = create(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        hasSession
+        send={enabledSend}
+        cancel={cancelAction}
+        draftKey="session:s1"
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={undefined}
+        draftError={false}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+
+  const surfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(surfaceProps.streaming).toBe(true);
+  expect(surfaceProps.canSend).toBe(true);
+  expect(surfaceProps.allowFollowUp).toBe(true);
+  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBe(surfaceProps.onStop);
+
+  // When desktop has not granted an idle send target, stay strictly stop-only.
+  const busySend: Props['send'] = {
+    availability: { state: 'disabled', reason: 'busy' },
+    execute: jest.fn(),
+  };
+  act(() => {
+    screen.update(
+      <RemoteComposer
+        agent={{ ref: agent, id: 'a', name: 'Agent', configuration: 'available' }}
+        hasSession
+        send={busySend}
+        cancel={cancelAction}
+        draftKey="session:s1"
+        selectedModel={undefined}
+        setModel={jest.fn()}
+        draftState={undefined}
+        draftError={false}
+        workspaces={{ items: [] } as unknown as Props['workspaces']}
+        workspaceProgress={undefined}
+        supportsAttachments={false}
+        onSelectWorkspace={jest.fn()}
+      />,
+    );
+  });
+
+  const busySurfaceProps = screen.root.findByType(ComposerSurface).props;
+  expect(busySurfaceProps.streaming).toBe(true);
+  expect(busySurfaceProps.canSend).toBe(false);
+  expect(busySurfaceProps.allowFollowUp).toBe(false);
+  expect(mockChatInputSurface.mock.lastCall?.[0].onStop).toBeUndefined();
 });

@@ -9,6 +9,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { v7 as uuidv7 } from 'uuid';
 
 import { subscribeDataApiChanges } from '@/backend/data/dataApiChanges';
+import { DbService } from '@/backend/data/db/DbService';
 import { createTestDb, replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import { readAgentSessionToolOutputAsync } from '@/backend/data/services/utils/agentSessionMessageParts';
 import type {
@@ -445,6 +446,7 @@ describe('SqliteAgentSessionStore conformance', () => {
       parts: [{ id: 'text-1', expectedText: 're: Earlier', text: 'Corrected' }],
       contextCheckpoints: [
         { assistantMessageId: later.assistantMessage.id, checkpoint: refreshed },
+        { assistantMessageId: later.userMessage.id, checkpoint: refreshed },
       ],
     });
     expect(result.status).toBe('edited');
@@ -458,6 +460,11 @@ describe('SqliteAgentSessionStore conformance', () => {
       assistantMessageId: later.assistantMessage.id,
       checkpoint: refreshed,
     });
+    expect(
+      harness.raw
+        .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+        .get(later.userMessage.id),
+    ).toEqual({ context_checkpoint: null });
     // Regenerating the latest answer rebuilds through the middle one: only the earlier context remains.
     expect(
       await store.getLatestContextCheckpoint(session.id, undefined, middle.assistantMessage.id),
@@ -839,6 +846,27 @@ describe('SqliteAgentSessionStore conformance', () => {
       expect(reserved.assistantMessage.sessionId).toBe(reserved.session.id);
     },
   );
+
+  test('rejects first-message reservation in a trashed workspace without creating a Session', async () => {
+    const folderId = uuidv7();
+    harness.raw
+      .prepare(
+        'INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 1, 2, 2)',
+      )
+      .run(folderId, 'Trashed', 'trashed');
+    const ids = { sessionId: uuidv7(), ...messageIds() };
+    await expect(
+      store.reserveInitialSubmission({
+        ...ids,
+        ...RESERVATION_FACTS,
+        agentId,
+        workspaceFolderId: folderId,
+        userParts: [{ id: 'input-0', type: 'text', text: 'Hello.', state: 'done' }],
+      }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(store.getSession(ids.sessionId)).resolves.toBeNull();
+    await expect(store.listMessages(ids.sessionId)).resolves.toEqual([]);
+  });
 
   test('reserveInitialSubmission validates sessionModelId pool membership and drops unregistered models', async () => {
     const unmanagedAgentId = agentId;
@@ -2000,6 +2028,51 @@ describe('SqliteAgentSessionStore conformance', () => {
     expect(await store.getLatestContextCheckpoint('missing')).toBeNull();
   });
 
+  test.each(['cancelled', 'error', 'interrupted'] as const)(
+    'saves and reads a checkpoint only on the settled %s assistant row',
+    async (status) => {
+      const session = await harness.createEmptySession({ agentId });
+      const { turnId, userMessage, assistantMessage } = await store.reserveSubmission({
+        ...messageIds(),
+        ...RESERVATION_FACTS,
+        sessionId: session.id,
+        userParts: [{ id: 'input-0', type: 'text', text: 'Question', state: 'done' }],
+      });
+      const checkpoint = {
+        version: 1 as const,
+        anchorTurnId: turnId,
+        payload: { summary: 'Saved' },
+      };
+      const readCheckpoint = (id: string) =>
+        harness.raw
+          .prepare('SELECT context_checkpoint FROM agent_session_message WHERE id = ?')
+          .get(id);
+
+      await store.saveContextCheckpoint(assistantMessage.id, turnId, checkpoint);
+      expect(readCheckpoint(assistantMessage.id)).toEqual({ context_checkpoint: null });
+      await store.finalizeAssistantMessage({
+        assistantMessageId: assistantMessage.id,
+        turnId,
+        status,
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: terminalTiming() },
+      });
+      await store.saveContextCheckpoint(userMessage.id, turnId, checkpoint);
+      expect(readCheckpoint(userMessage.id)).toEqual({ context_checkpoint: null });
+      await store.saveContextCheckpoint(assistantMessage.id, turnId, checkpoint);
+      await expect(store.getLatestContextCheckpoint(session.id)).resolves.toEqual({
+        assistantMessageId: assistantMessage.id,
+        checkpoint,
+      });
+      await expect(
+        store.getLatestContextCheckpoint(session.id, assistantMessage.id),
+      ).resolves.toBeNull();
+    },
+  );
+
   test('a retry reissues the turn, bumps only its own revision and rejects the replaced execution', async () => {
     const session = await harness.createEmptySession({ agentId });
     const reserved = await store.reserveSubmission({
@@ -2285,9 +2358,68 @@ describe('SqliteAgentSessionStore database guarantees', () => {
       await store.loadWorkflowLoads('session');
       await store.loadDispatchedDesktopSessions('session');
       await store.getLatestContextCheckpoint('session');
+      await expect(store.getSession('session')).resolves.toMatchObject({
+        id: 'session',
+        isNameManuallyEdited: false,
+      });
+      await expect(store.getRuntimeRevision('session')).resolves.toBe(0);
 
-      expect(withRead).toHaveBeenCalledTimes(8);
-      expect(getSqlite).toHaveBeenCalledTimes(8);
+      expect(withRead).toHaveBeenCalledTimes(10);
+      expect(getSqlite).toHaveBeenCalledTimes(10);
+    } finally {
+      sqlite.close();
+    }
+  });
+
+  test('waits for active and queued writes before reading committed session state and revision', async () => {
+    const sqlite = new DatabaseSync(':memory:');
+    try {
+      const { database, dbService: testDbService } = createTestDb(sqlite);
+      // Exercise the production reader-writer gate over a real in-memory SQLite connection.
+      const dbService = new DbService();
+      dbService['connection'] = {
+        db: database,
+        sqlite: Object.assign(testDbService.getSqlite(), {
+          execAsync: async (sql: string) => sqlite.exec(sql),
+        }),
+      };
+      const store = new SqliteAgentSessionStore(dbService);
+      sqlite.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at)
+        VALUES ('agent-1', 'Agent', 'a0', 1, 1);
+        INSERT INTO agent_session (id, agent_id, name, last_activity_at, created_at, updated_at)
+        VALUES ('session', 'agent-1', 'Before', 1, 1, 1);
+      `);
+
+      const writing = Promise.withResolvers<void>();
+      const finishWrite = Promise.withResolvers<void>();
+      const firstWrite = dbService.withWriteTx(async () => {
+        sqlite.exec("UPDATE agent_session SET name = 'Uncommitted', runtime_revision = 1");
+        writing.resolve();
+        await finishWrite.promise;
+      });
+      await writing.promise;
+
+      const prepare = jest.spyOn(sqlite, 'prepare');
+      const reads = Promise.all([store.getSession('session'), store.getRuntimeRevision('session')]);
+      const secondWrite = dbService.withWriteTx(async () => {
+        sqlite.exec(`
+          UPDATE agent_session
+          SET name = 'Committed', runtime_revision = 2, is_name_manually_edited = 1
+          WHERE id = 'session'
+        `);
+      });
+      const completed = Promise.all([reads, firstWrite, secondWrite]);
+      try {
+        await new Promise(setImmediate);
+        expect(prepare).not.toHaveBeenCalled();
+      } finally {
+        finishWrite.resolve();
+        await completed;
+      }
+      const [[session, revision]] = await completed;
+      expect(session).toMatchObject({ name: 'Committed', isNameManuallyEdited: true });
+      expect(revision).toBe(2);
     } finally {
       sqlite.close();
     }

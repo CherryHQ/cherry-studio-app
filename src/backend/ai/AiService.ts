@@ -33,6 +33,7 @@ import {
 } from '@/backend/data/services/ProviderRegistryService';
 import { providerService, type ProviderService } from '@/backend/data/services/ProviderService';
 import { isStaticDownloadedSvg, SVG_MEDIA_TYPE } from '@/backend/services/file/svgDownloadFormat';
+import { decodeManagedUtf8 } from '@/backend/services/file/utf8Text';
 import type { VertexAuthClient } from '@/backend/services/providers/vertex';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
 import type { ServingCredentialReceipt } from '@/shared/data/types/aiUsageRecord';
@@ -48,6 +49,7 @@ import {
 
 import {
   downloadGeneratedImage,
+  type GeneratedImageDownloadFailure,
   type GeneratedImageDownloadSettings,
 } from './generation/downloadGeneratedImage';
 import { listModels as listProviderModels } from './generation/listModels';
@@ -65,6 +67,7 @@ export interface AiImageRequest extends Pick<AiBaseRequest, 'apiKeyOverride' | '
   requestTimeoutMs?: number;
   usageAttribution?: AiUsageAttribution;
   inputImages?: string[];
+  mask?: string;
   mode: ImageGenerationMode;
   paramValues: ParamValues;
   prompt: string;
@@ -269,6 +272,8 @@ export class AiService extends BaseService {
       providerService: this.services.provider,
       apiKeyOverride: request.apiKeyOverride,
       modality: 'image',
+      vertexAuth: this.services.vertexAuth,
+      signal,
     });
     const { structured, vendorBag } = splitImageParamValues(paramValues);
     const size = resolveImageRequestSize(structured.size);
@@ -294,7 +299,9 @@ export class AiService extends BaseService {
       sdkConfig.providerId === 'newapi' &&
       connection.endpointType === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
     const wireProviderId = usesNewApiGemini ? 'google' : sdkConfig.providerId;
-    const imageProviderOptions = buildImageProviderOptions({
+    const isNanoBanana3Upscale =
+      request.mode === 'upscale' && isNanoBanana3ModelId(sdkConfig.modelId);
+    const rawImageProviderOptions = buildImageProviderOptions({
       aiSdkProviderId: wireProviderId,
       modelId: sdkConfig.modelId,
       paramValues: { ...paramValues, size },
@@ -302,21 +309,71 @@ export class AiService extends BaseService {
       vendorBag: transportVendorBag,
       requestTimeoutMs: request.requestTimeoutMs,
     });
+    const imageProviderOptions = isNanoBanana3Upscale
+      ? withNanoBanana3UpscaleTask(rawImageProviderOptions, wireProviderId)
+      : rawImageProviderOptions;
     const inputImages = request.inputImages ?? [];
     const hasInputImages = inputImages.length > 0;
-    const providerSettings = hasInputImages
-      ? { ...sdkConfig.providerSettings, fetch: expoFetch }
-      : sdkConfig.providerSettings;
     const apiKey =
       'apiKey' in sdkConfig.providerSettings ? sdkConfig.providerSettings.apiKey : undefined;
     const headers = request.requestOptions?.headers
       ? stripUndefinedHeaders(request.requestOptions.headers)
       : undefined;
+    const aihubmixResults = new Map<string, GeneratedImageDownloadSettings & { taskId?: string }>();
+    const providerSettings = {
+      ...sdkConfig.providerSettings,
+      ...(hasInputImages ? { fetch: expoFetch } : {}),
+      ...(sdkConfig.providerId === 'aihubmix' && {
+        onImageTaskResult: (({ apiRoot, authorization, images, taskId }) => {
+          const baseURL = new URL(apiRoot);
+          const serving = {
+            baseURL: baseURL.toString(),
+            authPathPrefix: `${baseURL.pathname.replace(/\/$/, '')}/ai/v1/images/`,
+            headers: authorization ? { authorization } : undefined,
+            taskId,
+          };
+          for (const image of images) {
+            if (typeof image === 'string' && /^https?:\/\//i.test(image)) {
+              try {
+                aihubmixResults.set(new URL(image).href, serving);
+              } catch {
+                // The SDK discards malformed result URLs.
+              }
+            }
+          }
+        }) satisfies NonNullable<AppProviderSettingsMap['aihubmix']['onImageTaskResult']>,
+      }),
+    };
     const imageDownloadSettings = resolveImageDownloadSettings(
       sdkConfig,
       usesNewApiGemini,
       headers,
     );
+    let downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined;
+    const requestProtocol = resolveImageRequestProtocol(
+      sdkConfig.providerId,
+      connection.endpointType,
+      modelDescriptor?.endpoint,
+    );
+    const configuredHeaders =
+      'headers' in sdkConfig.providerSettings ? sdkConfig.providerSettings.headers : {};
+    const failureSecrets = [
+      apiKey,
+      'accessToken' in sdkConfig.providerSettings
+        ? sdkConfig.providerSettings.accessToken
+        : undefined,
+      ...Object.values(configuredHeaders ?? {}),
+      ...Object.values(headers ?? {}),
+    ].flatMap((value) =>
+      typeof value === 'string' && value ? [value, value.replace(/^Bearer\s+/i, '')] : [],
+    );
+
+    const failureModel = {
+      providerId: provider.id,
+      modelId: model.apiModelId ?? model.modelId,
+      protocol: requestProtocol,
+      stage: 'submit' as const,
+    };
     const { generateImage: aiCoreGenerateImage } =
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- lazy heavy AI SDK load
       require('@cherrystudio/ai-core') as typeof import('@cherrystudio/ai-core');
@@ -325,10 +382,18 @@ export class AiService extends BaseService {
       providerSettings as never,
       {
         model: sdkConfig.modelId,
-        prompt: hasInputImages ? { images: inputImages, text: request.prompt } : request.prompt,
+        prompt: hasInputImages
+          ? {
+              images: inputImages,
+              ...(request.mask !== undefined ? { mask: request.mask } : {}),
+              ...(isNanoBanana3Upscale ? {} : { text: request.prompt }),
+            }
+          : request.prompt,
         n: structured.n ?? 1,
         size: size as `${number}x${number}` | undefined,
-        aspectRatio: structured.aspectRatio as `${number}:${number}` | undefined,
+        aspectRatio: isNanoBanana3Upscale
+          ? undefined
+          : (structured.aspectRatio as `${number}:${number}` | undefined),
         seed: structured.seed,
         maxRetries:
           sdkConfig.providerId === 'minimax' && isMinimaxH3ImageModel(sdkConfig.modelId)
@@ -338,7 +403,17 @@ export class AiService extends BaseService {
         ...(imageDownloadSettings && {
           experimental_download: (files) =>
             Promise.all(
-              files.map(({ url }) => downloadGeneratedImage(url, imageDownloadSettings, signal)),
+              files.map(({ url }) => {
+                const serving = aihubmixResults.get(url.href);
+                return downloadGeneratedImage(
+                  url,
+                  serving ?? imageDownloadSettings,
+                  signal,
+                  (failure) => {
+                    downloadFailure ??= { ...failure, taskId: serving?.taskId };
+                  },
+                );
+              }),
             ),
         }),
         ...(Object.keys(imageProviderOptions).length > 0 && {
@@ -359,30 +434,58 @@ export class AiService extends BaseService {
       },
     ).catch((error: unknown) => {
       signal?.throwIfAborted();
+      const cause =
+        error instanceof Error && error.name === 'ImageGenerationError'
+          ? (error.cause ?? error)
+          : error;
+      if (isNoImageGeneratedError(cause)) {
+        throw createEmptyImageRequestError(downloadFailure, false, failureSecrets, failureModel);
+      }
       throw new AiRequestError(
-        createAiFailure(
-          normalizeAiError(error, typeof apiKey === 'string' ? [apiKey] : [], {
-            providerId: provider.id,
-            modelId: model.apiModelId ?? model.modelId,
-          }),
-        ),
+        createAiFailure(normalizeAiError(cause, failureSecrets, failureModel)),
       );
     });
 
     signal?.throwIfAborted();
-    return {
-      images: result.images.flatMap((image) => {
-        const isSvg = image.mediaType.trim().toLowerCase() === SVG_MEDIA_TYPE;
-        if (isSvg) {
-          try {
-            if (!isStaticDownloadedSvg(image.uint8Array)) return [];
-          } catch {
-            // The SDK decodes inline base64 on first access to the bytes.
+    let rejectedSvg = false;
+    const images = result.images.flatMap((image) => {
+      let mediaType = image.mediaType.trim().toLowerCase();
+      let decodedBytes: Uint8Array | undefined;
+      if (mediaType === '' || mediaType === 'image/png') {
+        try {
+          if (looksLikeSvgBytes(image.uint8Array)) {
+            mediaType = SVG_MEDIA_TYPE;
+            decodedBytes = image.uint8Array;
+          }
+        } catch {
+          // Defer to the SVG validator below if bytes cannot be decoded.
+        }
+      }
+      const isSvg = mediaType === SVG_MEDIA_TYPE;
+      if (isSvg) {
+        try {
+          if (!isStaticDownloadedSvg(decodedBytes ?? image.uint8Array)) {
+            rejectedSvg = true;
             return [];
           }
+        } catch {
+          // The SDK decodes inline base64 on first access to the bytes.
+          rejectedSvg = true;
+          return [];
         }
-        return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
-      }),
+      }
+      return [{ base64: image.base64, mediaType: isSvg ? SVG_MEDIA_TYPE : image.mediaType }];
+    });
+    if (images.length === 0) {
+      throw createEmptyImageRequestError(
+        downloadFailure,
+        rejectedSvg,
+        failureSecrets,
+        failureModel,
+      );
+    }
+    return {
+      images,
       usage: result.usage,
     };
   }
@@ -409,6 +512,96 @@ export class AiService extends BaseService {
 
     return { provider, model };
   }
+}
+
+function isNanoBanana3ModelId(modelId: string): boolean {
+  return /^(?:google\/|models\/)?(?:gemini-)?nano-banana-3(?:$|-)/i.test(modelId);
+}
+
+function withNanoBanana3UpscaleTask(
+  providerOptions: ReturnType<typeof buildImageProviderOptions>,
+  wireProviderId: string,
+): ReturnType<typeof buildImageProviderOptions> {
+  const targetKey = wireProviderId === 'google-vertex' ? 'vertex' : 'google';
+  const targetOptions = providerOptions[targetKey] ?? {};
+  const rawImageConfig = targetOptions.imageConfig;
+  const existingImageConfig =
+    typeof rawImageConfig === 'object' && rawImageConfig !== null && !Array.isArray(rawImageConfig)
+      ? rawImageConfig
+      : {};
+  const { aspectRatio: _strippedAspectRatio, ...upscaleImageConfig } = existingImageConfig;
+  return {
+    ...providerOptions,
+    [targetKey]: {
+      ...targetOptions,
+      imageConfig: {
+        ...upscaleImageConfig,
+        task: 'UPSCALE',
+      },
+    },
+  };
+}
+
+const SVG_SNIFF_BYTES = 2048;
+
+function looksLikeSvgBytes(bytes: Uint8Array): boolean {
+  if (bytes.length === 0) return false;
+  let start =
+    bytes.length >= 3 && bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 3 : 0;
+  while (
+    start < bytes.length &&
+    (bytes[start] === 0x20 ||
+      bytes[start] === 0x09 ||
+      bytes[start] === 0x0a ||
+      bytes[start] === 0x0d)
+  ) {
+    start += 1;
+  }
+  if (start >= bytes.length || bytes[start] !== 0x3c) return false;
+  try {
+    const { text } = decodeManagedUtf8(bytes.subarray(0, SVG_SNIFF_BYTES), SVG_SNIFF_BYTES);
+    return /^<(?:svg[\s/>]|\?xml\b[\s\S]*?<svg[\s/>])/i.test(text.trimStart());
+  } catch {
+    return false;
+  }
+}
+
+function isNoImageGeneratedError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'name' in error &&
+    (error as { name?: unknown }).name === 'AI_NoImageGeneratedError'
+  );
+}
+
+function createEmptyImageRequestError(
+  downloadFailure: (GeneratedImageDownloadFailure & { taskId?: string }) | undefined,
+  rejectedSvg: boolean,
+  secrets: readonly string[],
+  model: { providerId: string; modelId: string; protocol?: string },
+): AiRequestError {
+  const error = downloadFailure
+    ? { ...downloadFailure, stage: 'download' }
+    : {
+        message: rejectedSvg
+          ? 'Image validation failed: returned SVG image was rejected as unsafe or invalid'
+          : 'Image response contained no usable image data (missing data[].url, b64_json, base64_json, or output[])',
+        code: 'invalid_response',
+        stage: 'submit',
+      };
+  return new AiRequestError(
+    createAiFailure(normalizeAiError({ ...error, isRetryable: false }, secrets, model)),
+  );
+}
+
+function resolveImageRequestProtocol(
+  providerId: string,
+  endpointType: string | undefined,
+  vendorEndpoint?: string,
+): string | undefined {
+  if (vendorEndpoint) return `${providerId}:${vendorEndpoint}`;
+  return endpointType;
 }
 
 function resolveImageDownloadSettings(

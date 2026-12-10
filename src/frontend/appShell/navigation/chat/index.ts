@@ -4,6 +4,8 @@ export {
   chatRouteParams,
   type ChatRouteParamsInput,
   type ChatTarget,
+  getLocalDraftNavigationEpoch,
+  invalidateLocalDraftHandoffs,
   parseChatRoute,
   parseChatPreviewSource,
 } from './chatRoute';
@@ -17,11 +19,15 @@ export {
 } from './chatComposerHandoff';
 export {
   ChatSourceProvider,
+  type FocusSource,
   useChatSource,
+  useIsChatFocused,
   useLocalChat,
   useOptionalChatSource,
 } from './ChatSourceProvider';
 export {
+  getRemoteDraftNavigationEpoch,
+  invalidateRemoteDraftHandoffs,
   remoteChatHref,
   parseRemoteChatRoute,
   type RemoteChatTarget,
@@ -29,7 +35,12 @@ export {
 } from './remoteChatRoute';
 export { OpenRemoteSessionSheetContext, type RemoteSessionSheetTarget } from './remoteSessionSheet';
 
-export { conversationHref, useConversationTarget } from './conversationRoute';
+export {
+  conversationHref,
+  createNewConversationHref,
+  type NewConversationTarget,
+  useConversationTarget,
+} from './conversationRoute';
 export {
   teamChatHref,
   parseTeamChatRoute,

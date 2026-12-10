@@ -3,7 +3,7 @@ import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCanDockSidebar, useWindowFoldRegion } from '@/frontend/appShell/layout';
-import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { useIsChatFocused } from '@/frontend/appShell/navigation/chat';
 import {
   useOptionalNavigationShellLayout,
   useReportMiddleColumnWidth,
@@ -15,20 +15,27 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   resolveSidebarColumn,
   resolveSidebarToggleAction,
+  type SidebarColumn,
   type SidebarColumnContent,
 } from './resolveSidebarColumn';
 import { SidebarToggleContext } from './toggle';
 
 type SidebarColumnState = {
-  content: SidebarColumnContent;
+  column: SidebarColumn;
   setContent: (content: SidebarColumnContent) => void;
-  isCollapsed: boolean;
   setCollapsed: (isCollapsed: boolean) => void;
 };
 
 const logger = loggerService.withContext('SidebarColumn');
 
 const SidebarColumnContext = createContext<SidebarColumnState | null>(null);
+
+function sameSidebarColumn(a: SidebarColumn, b: SidebarColumn) {
+  if (a.kind === 'permanent' && b.kind === 'permanent') {
+    return a.content === b.content && a.width === b.width && a.foldGap === b.foldGap;
+  }
+  return a.kind === b.kind;
+}
 
 /** Owns what the left column shows, for both the drawer that sizes it and the sidebar inside it. */
 export function SidebarColumnProvider({ children }: PropsWithChildren) {
@@ -47,20 +54,7 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   );
   // Search sits in the column only while there is one; a compact window searches on its own page.
   if (!canDock && content === 'search') setContent('sidebar');
-  const value = useMemo(
-    () => ({ content, isCollapsed, setCollapsed, setContent }),
-    [content, isCollapsed, setCollapsed],
-  );
-
-  return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
-}
-
-/** The left column for the current window, chat focus, file pane and fold. */
-export function useSidebarColumn() {
-  const state = use(SidebarColumnContext);
-  if (!state) throw new Error('useSidebarColumn requires SidebarColumnProvider');
-  const canDock = useCanDockSidebar();
-  const { isChatFocused } = useChatSource();
+  const isChatFocused = useIsChatFocused();
   const layout = useOptionalNavigationShellLayout();
   const fold = useWindowFoldRegion();
   const { width } = useWindowDimensions();
@@ -70,20 +64,30 @@ export function useSidebarColumn() {
   const canOpenCompactDrawer = layout ? layout.isDrawerOverlayEligible : isChatFocused;
   const adjustedFold =
     fold && railOffset > 0 ? { ...fold, x: Math.max(0, fold.x - railOffset) } : fold;
-  const column = resolveSidebarColumn({
+  const resolvedColumn = resolveSidebarColumn({
     canOpenCompactDrawer,
-    content: state.content,
+    content,
     fold: adjustedFold,
     insetLeft: insets.left,
     insetRight: insets.right,
     isChatFocused: isChatFocused || isOnSettings,
-    isCollapsed: state.isCollapsed,
+    isCollapsed,
     isPaneInColumn: false,
     isWide: canDock,
     windowWidth: Math.max(0, width - railOffset),
   });
+  const [column, setColumn] = useState(resolvedColumn);
+  if (!sameSidebarColumn(column, resolvedColumn)) setColumn(resolvedColumn);
+  const value = useMemo(() => ({ column, setCollapsed, setContent }), [column, setCollapsed]);
 
-  return { column, setCollapsed: state.setCollapsed, setContent: state.setContent };
+  return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
+}
+
+/** The left column for the current window, chat focus, file pane and fold. */
+export function useSidebarColumn() {
+  const state = use(SidebarColumnContext);
+  if (!state) throw new Error('useSidebarColumn requires SidebarColumnProvider');
+  return state;
 }
 
 /**

@@ -66,6 +66,7 @@ import { useSidebarActions } from '../context';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { mergeCatalogAgents, mergeCatalogSessions } from '../utils/mergeCatalogItems';
+import { SidebarAgentNewChatRow } from './SidebarAgentNewChatRow';
 import {
   type RenderSidebarViewport,
   useSidebarBranchLayoutRefresh,
@@ -375,16 +376,41 @@ function SidebarAgentGroup({
       <SidebarDisclosureExpanded value={expanded}>
         <DisclosureContent onAnimatingChange={setBranchTransition}>
           {expanded ? (
-            <SidebarSessions
-              agentRef={agent.ref}
-              agentId={agent.id}
-              onSelect={onSelect}
-              showLoading={showLoading}
-            />
+            <>
+              {!onSelect ? (
+                <View className="px-2">
+                  <SidebarAgentNewChatItem agent={agent} />
+                </View>
+              ) : null}
+              <SidebarSessions
+                agentRef={agent.ref}
+                agentId={agent.id}
+                onSelect={onSelect}
+                showLoading={showLoading}
+              />
+            </>
           ) : null}
         </DisclosureContent>
       </SidebarDisclosureExpanded>
     </View>
+  );
+}
+
+function SidebarAgentNewChatItem({ agent }: { agent: AgentSummary }) {
+  const { t } = useTranslation();
+  const source = useConversationSource();
+  const { startNewConversation } = useSidebarActions('Sidebar agent new chat');
+  const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
+
+  return (
+    <SidebarAgentNewChatRow
+      accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
+      disabled={disabled}
+      label={t('session.list.newSession')}
+      leading={<SidebarAgentIconSlot />}
+      onPress={() => startNewConversation({ source: source.ref, agentId: agent.id })}
+      testID={`sidebar-agent-new-chat-${agent.id}`}
+    />
   );
 }
 
@@ -460,7 +486,7 @@ function SidebarCurrentSessionList(props: SidebarSessionsProps) {
     <SidebarSessionList
       key={isSessionTreeEnabled ? 'tree' : 'flat'}
       {...props}
-      activePath={path.items}
+      activePath={isSessionTreeEnabled ? path.items : noSessionPath}
       selectedSessionId={selectedSessionId}
       visible={visible}
       isSessionTreeEnabled={isSessionTreeEnabled}
@@ -550,6 +576,7 @@ function SidebarSessionList({
     return { keys: [...keys] };
   }, [includedRoot, retainedRoots]);
   const canShowBranches = isSessionTreeEnabled && Boolean(source.catalog.listSessionChildren);
+  const treeVisible = canShowBranches && visible;
   const renderSession = useCallback(
     (session: ConversationSummary) => {
       const id = session.ref.sessionId;
@@ -563,7 +590,7 @@ function SidebarSessionList({
             onSelect={onSelect}
             activePath={activePath}
             selectedSessionId={selectedSessionId}
-            visible={visible}
+            visible={treeVisible}
             retainRoot={retainRoot}
           />
         );
@@ -613,7 +640,7 @@ function SidebarSessionList({
       selectedSessionId,
       source.ref.kind,
       source.scope,
-      visible,
+      treeVisible,
     ],
   );
   const renderItem = useCallback(
@@ -629,7 +656,7 @@ function SidebarSessionList({
       overlaySelectedSessionId,
       overlaySource,
       selectedSessionId,
-      visible,
+      treeVisible,
     }),
     [
       activePath,
@@ -637,7 +664,7 @@ function SidebarSessionList({
       overlaySelectedSessionId,
       overlaySource,
       selectedSessionId,
-      visible,
+      treeVisible,
     ],
   );
   const selectableSessions = useMemo(
@@ -691,11 +718,13 @@ function SidebarSessionList({
       </View>,
     );
   if (query.isSuccess && !shownSessions.length)
-    return renderState(
-      <View className="px-5 py-4">
-        <ContentState.Empty description={t('session.list.empty')} />
-      </View>,
-    );
+    return agentRef && !onSelect
+      ? null
+      : renderState(
+          <View className="px-5 py-4">
+            <ContentState.Empty description={t('session.list.empty')} />
+          </View>,
+        );
 
   const listHeader = (
     <>

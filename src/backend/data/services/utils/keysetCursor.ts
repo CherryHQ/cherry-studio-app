@@ -33,8 +33,8 @@ const logger = loggerService.withContext('keysetCursor');
  * empty/absent `raw`, no separator, empty key, empty id, or a `parseKey` that
  * rejects the key segment.
  *
- * The empty-key guard must run BEFORE `parseKey`: `Number('') === 0` is finite,
- * so `asNumericKey('')` would otherwise resolve a blank key to `0`.
+ * The empty-key guard applies to every cursor, even when its key parser accepts
+ * empty strings.
  */
 export function parseCursor<K extends string | number>(
   raw: string | undefined,
@@ -61,12 +61,12 @@ export const encodeCursor = (key: string | number, id: string): string =>
   `${encodeURIComponent(String(key))}:${id}`;
 
 /**
- * `parseKey` for numeric sort columns (e.g. `createdAt`). Rejects an empty
- * string (`Number('') === 0` is finite, so without this guard a blank key
+ * `parseKey` for numeric sort columns (e.g. `createdAt`). Rejects an empty or
+ * whitespace-only string (`Number(' ') === 0`, so without this guard a blank key
  * would resolve to `0`) and any non-finite value.
  */
 export const asNumericKey = (s: string): number | null => {
-  if (s === '') return null;
+  if (s.trim() === '') return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
 };

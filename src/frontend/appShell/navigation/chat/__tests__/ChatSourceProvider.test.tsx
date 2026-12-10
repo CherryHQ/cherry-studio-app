@@ -1,7 +1,12 @@
 import { memo, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ChatSourceProvider, useChatSource, useLocalChat } from '../ChatSourceProvider';
+import {
+  ChatSourceProvider,
+  useChatSource,
+  useIsChatFocused,
+  useLocalChat,
+} from '../ChatSourceProvider';
 
 let mockPathname = '/';
 let mockParams: Record<string, string | undefined> = {};
@@ -19,6 +24,7 @@ const mockSetLocalViewMode = jest.fn(async (mode: 'sessions' | 'agents') => {
 const mockRouter = { replace: mockReplace, setParams: mockSetParams };
 const localTargets: ReturnType<typeof useLocalChat>[] = [];
 const sourceRenders = jest.fn();
+const focusRenders = jest.fn();
 let snapshot: ReturnType<typeof useChatSource>;
 
 jest.mock('expo-router', () => ({
@@ -51,6 +57,11 @@ const LocalChatProbe = memo(function LocalChatProbe() {
   return null;
 });
 
+const ChatFocusProbe = memo(function ChatFocusProbe() {
+  focusRenders(useIsChatFocused());
+  return null;
+});
+
 function navigate(pathname: string, params: Record<string, string>) {
   mockPathname = pathname;
   mockParams = params;
@@ -69,6 +80,7 @@ describe('ChatSourceProvider', () => {
     mockConnectionsError = undefined;
     localTargets.length = 0;
     sourceRenders.mockClear();
+    focusRenders.mockClear();
     mockReplace.mockClear();
     mockSetParams.mockClear();
   });
@@ -81,6 +93,7 @@ describe('ChatSourceProvider', () => {
         <ChatSourceProvider>
           <Probe />
           <LocalChatProbe />
+          <ChatFocusProbe />
         </ChatSourceProvider>,
       );
     });
@@ -92,6 +105,7 @@ describe('ChatSourceProvider', () => {
         <ChatSourceProvider>
           <Probe />
           <LocalChatProbe />
+          <ChatFocusProbe />
         </ChatSourceProvider>,
       ),
     );
@@ -100,21 +114,31 @@ describe('ChatSourceProvider', () => {
   test('keeps the covered local chat while a page fills the content region', () => {
     navigate('/', { sessionId: 's1' });
     render();
-    expect(snapshot).toMatchObject({
-      isChatFocused: true,
-      source: 'local',
-    });
+    expect(snapshot.source).toBe('local');
 
     expect(localTargets.at(-1)).toEqual({ kind: 'session', sessionId: 's1' });
 
     // Plugins carries the same parameter names; they must not replace the chat identity.
     navigate('/plugins', { sessionId: 'other' });
     rerender();
-    expect(snapshot).toMatchObject({
-      isChatFocused: false,
-      source: 'local',
-    });
-    expect(localTargets.at(-1)).toEqual({ kind: 'session', sessionId: 's1' });
+    navigate('/', { sessionId: 's1' });
+    rerender();
+    expect(focusRenders.mock.calls).toEqual([[true], [false], [true]]);
+    expect(sourceRenders).toHaveBeenCalledTimes(1);
+    expect(localTargets).toEqual([{ kind: 'session', sessionId: 's1' }]);
+  });
+
+  test('preserves the local target for equal params and updates it for a different message', () => {
+    navigate('/', { sessionId: 's1', messageId: 'm1' });
+    render();
+    navigate('/', { sessionId: 's1', messageId: 'm1' });
+    rerender();
+    expect(localTargets).toHaveLength(1);
+
+    navigate('/', { sessionId: 's1', messageId: 'm2' });
+    rerender();
+    expect(localTargets.at(-1)).toMatchObject({ sessionId: 's1', messageId: 'm2' });
+    expect(localTargets).toHaveLength(2);
   });
 
   test('updates only local chat consumers when switching local sessions', () => {

@@ -2,10 +2,103 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 type MigrationJournal = {
-  entries: { idx: number; tag: string }[];
+  entries: { idx: number; tag: string; when: number }[];
 };
 
 describe('bundled SQLite migrations', () => {
+  test('upgrades existing Agents with no workspace and clears the reference on folder deletion', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const { entries } = readMigrationJournal();
+      const index = entries.findIndex(({ tag }) => tag === '0025_agent_default_workspace_folder');
+      expect(entries[index]).toMatchObject({ idx: 25 });
+      expect(entries[index]!.when).toBeGreaterThan(entries[index - 1]!.when);
+      const files = readMigrationSqlFiles();
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at, default_ssh_profile_id)
+        VALUES ('agent', 'Existing', 'a0', 1, 2, 'ssh');
+        INSERT INTO file_folder (id, name, name_key, created_at, updated_at)
+        VALUES ('folder', 'Reports', 'reports', 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      const settings = database.prepare(
+        'SELECT default_workspace_folder_id, default_ssh_profile_id FROM agent',
+      );
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("UPDATE agent SET default_workspace_folder_id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: 'folder',
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("DELETE FROM file_folder WHERE id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('defaults existing custom model capabilities to implicit without rewriting the array', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0024_user_model_capabilities_explicit',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('provider', 'Provider', 'a0', 1, 1);
+        INSERT INTO user_model (id, provider_id, model_id, name, capabilities, supports_streaming,
+          order_key, created_at, updated_at)
+        VALUES ('provider::model', 'provider', 'model', 'Model', '[]', 1, 'a0', 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(columnNames(database, 'user_model')).toContain('capabilities_explicit');
+      expect(
+        database.prepare('SELECT capabilities, capabilities_explicit FROM user_model').get(),
+      ).toEqual({ capabilities: '[]', capabilities_explicit: 0 });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('upgrades existing Agents with an empty SSH default and preserves their settings', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0023_agent_default_ssh_profile',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`INSERT INTO agent (id, name, instructions, mode, order_key, created_at, updated_at)
+        VALUES ('agent', 'Chat', 'Existing instructions', 'minimal', 'a0', 1, 2)`);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(
+        database
+          .prepare('SELECT name, instructions, mode, updated_at, default_ssh_profile_id FROM agent')
+          .get(),
+      ).toEqual({
+        name: 'Chat',
+        instructions: 'Existing instructions',
+        mode: 'minimal',
+        updated_at: 2,
+        default_ssh_profile_id: null,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   test('adds optional session model overrides without changing existing sessions and resets on model delete', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -272,7 +365,7 @@ describe('bundled SQLite migrations', () => {
           ('first', 'cherryin', 'cherryin::gpt-image-2', '  A cat wearing sunglasses at golden hour on the beach  ', 'a0', 10, 20, '${paintingFiles}'),
           ('second', 'cherryin', NULL, 'Snow', 'a1', 30, 40, '{"input":[],"output":[]}');
       `);
-      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      for (const sql of files.slice(index, index + 1)) applyMigrationSql(database, sql);
 
       expect(
         database
@@ -327,6 +420,120 @@ describe('bundled SQLite migrations', () => {
           VALUES ('orphan', 'missing', 'cherryin', 'Orphan', 'a2', 1, 1)
         `),
       ).toThrow();
+    } finally {
+      database.close();
+    }
+  });
+
+  test('migrates painting_board and painting to creation_board and creation preserving existing rows', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      database.exec('PRAGMA foreign_keys = ON');
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(({ tag }) => tag === '0022_creations');
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO painting_board (id, title, focus_painting_id, created_at, updated_at)
+        VALUES ('board-1', 'Sunset Board', 'p-done', 100, 200);
+        INSERT INTO painting (id, board_id, provider_id, model_id, prompt, brief, order_key, created_at, updated_at, files)
+        VALUES
+          ('p-corrupt', 'board-1', 'openai', NULL, 'Corrupt prompt', NULL, 'a2', 103, 203, 'not-valid-json'),
+          ('p-done', 'board-1', 'openai', 'openai::gpt-image-1', 'Full prompt', 'Brief', 'a0', 101, 201, '{"input":["in-1"],"output":["out-1"]}'),
+          ('p-empty', 'board-1', 'openai', NULL, 'Retry prompt', NULL, 'a1', 102, 202, '{"input":[],"output":[]}');
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+
+      expect(database.prepare('SELECT * FROM creation_board ORDER BY id').all()).toEqual([
+        {
+          created_at: 100,
+          focus_creation_id: 'p-done',
+          id: 'board-1',
+          title: 'Sunset Board',
+          updated_at: 200,
+        },
+      ]);
+      expect(
+        database
+          .prepare(
+            'SELECT id, board_id, kind, provider_id, model_id, mode, prompt, brief, params, annotations, files, canvas_x, canvas_y, canvas_w, status, group_id, order_key, created_at, updated_at FROM creation ORDER BY id',
+          )
+          .all(),
+      ).toEqual([
+        {
+          annotations: null,
+          board_id: 'board-1',
+          brief: null,
+          canvas_w: null,
+          canvas_x: null,
+          canvas_y: null,
+          created_at: 103,
+          files: 'not-valid-json',
+          group_id: null,
+          id: 'p-corrupt',
+          kind: 'image',
+          mode: null,
+          model_id: null,
+          order_key: 'a2',
+          params: '{}',
+          prompt: 'Corrupt prompt',
+          provider_id: 'openai',
+          status: null,
+          updated_at: 203,
+        },
+        {
+          annotations: null,
+          board_id: 'board-1',
+          brief: 'Brief',
+          canvas_w: null,
+          canvas_x: null,
+          canvas_y: null,
+          created_at: 101,
+          files: '{"input":["in-1"],"output":["out-1"]}',
+          group_id: null,
+          id: 'p-done',
+          kind: 'image',
+          mode: null,
+          model_id: 'openai::gpt-image-1',
+          order_key: 'a0',
+          params: '{}',
+          prompt: 'Full prompt',
+          provider_id: 'openai',
+          status: 'succeeded',
+          updated_at: 201,
+        },
+        {
+          annotations: null,
+          board_id: 'board-1',
+          brief: null,
+          canvas_w: null,
+          canvas_x: null,
+          canvas_y: null,
+          created_at: 102,
+          files: '{"input":[],"output":[]}',
+          group_id: null,
+          id: 'p-empty',
+          kind: 'image',
+          mode: null,
+          model_id: null,
+          order_key: 'a1',
+          params: '{}',
+          prompt: 'Retry prompt',
+          provider_id: 'openai',
+          status: null,
+          updated_at: 202,
+        },
+      ]);
+      const legacyTables = database
+        .prepare(
+          "SELECT name FROM sqlite_master WHERE type = 'table' AND name IN ('painting', 'painting_board')",
+        )
+        .all();
+      expect(legacyTables).toEqual([]);
+
+      database.exec(`DELETE FROM creation_board WHERE id = 'board-1'`);
+      expect(database.prepare('SELECT id FROM creation').all()).toEqual([]);
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     } finally {
       database.close();
     }
@@ -865,14 +1072,14 @@ describe('bundled SQLite migrations', () => {
         'agent_tool_binding',
         'ai_usage_record',
         'app_state',
+        'creation',
+        'creation_board',
         'desktop_connection',
         'file_entry',
         'file_folder',
         'job',
         'library_file',
         'mcp_server',
-        'painting',
-        'painting_board',
         'plugin_authorization',
         'preference',
         'user_model',
@@ -937,22 +1144,31 @@ describe('bundled SQLite migrations', () => {
         'library_file_id',
         'trashed_with',
       ]);
-      expect(columnNames(database, 'painting')).toEqual([
+      expect(columnNames(database, 'creation')).toEqual([
         'id',
         'board_id',
+        'kind',
         'provider_id',
         'model_id',
+        'mode',
         'prompt',
         'brief',
+        'params',
+        'annotations',
+        'files',
+        'canvas_x',
+        'canvas_y',
+        'canvas_w',
+        'status',
+        'group_id',
         'order_key',
         'created_at',
         'updated_at',
-        'files',
       ]);
-      expect(columnNames(database, 'painting_board')).toEqual([
+      expect(columnNames(database, 'creation_board')).toEqual([
         'id',
         'title',
-        'focus_painting_id',
+        'focus_creation_id',
         'created_at',
         'updated_at',
       ]);
@@ -982,6 +1198,8 @@ describe('bundled SQLite migrations', () => {
         'managed_remote_id',
         'default_model_id',
         'allowed_model_ids',
+        'default_ssh_profile_id',
+        'default_workspace_folder_id',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',
@@ -1055,7 +1273,13 @@ describe('bundled SQLite migrations', () => {
         'fe_deleted_at_idx',
         'fe_library_file_deleted_at_idx',
       ]);
-      expect(indexNames(database, 'painting')).toContain('painting_order_key_idx');
+      expect(indexNames(database, 'creation')).toEqual(
+        expect.arrayContaining([
+          'creation_order_key_idx',
+          'creation_board_id_idx',
+          'creation_board_kind_idx',
+        ]),
+      );
       expect(indexNames(database, 'agent_tool_binding')).toEqual(
         expect.arrayContaining([
           'agent_tool_binding_agent_id_idx',
@@ -1074,13 +1298,13 @@ describe('bundled SQLite migrations', () => {
       // so deleting a file cannot rewrite the receipt that points at it. Its only
       // reference is the board that owns it, and deleting the board removes it.
       expect(
-        getForeignKeys(database, 'painting').map(({ from, on_delete, table, to }) => ({
+        getForeignKeys(database, 'creation').map(({ from, on_delete, table, to }) => ({
           from,
           on_delete,
           table,
           to,
         })),
-      ).toEqual([{ from: 'board_id', on_delete: 'CASCADE', table: 'painting_board', to: 'id' }]);
+      ).toEqual([{ from: 'board_id', on_delete: 'CASCADE', table: 'creation_board', to: 'id' }]);
 
       // Agent delete semantics: agents soft-delete first (RESTRICT guards hard
       // cleanup); sessions hard-delete and cascade their messages. Fork lineage
@@ -1267,26 +1491,26 @@ describe('bundled SQLite migrations', () => {
       });
 
       database.exec(`
-        INSERT INTO painting_board (id, title, created_at, updated_at)
+        INSERT INTO creation_board (id, title, created_at, updated_at)
         VALUES ('board-1', 'Board', 1, 1);
-        INSERT INTO painting (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at)
+        INSERT INTO creation (id, board_id, provider_id, model_id, prompt, order_key, created_at, updated_at)
         VALUES ('painting-1', 'board-1', 'provider', 'provider::model', 'prompt', 'a0', 1, 1);
         INSERT INTO file_entry (id, filename, media_type, size, created_at, updated_at, deleted_at)
         VALUES ('file-1', 'input.png', 'image/png', 4, 1, 1, NULL);
       `);
       // The receipt keeps its own file list, and deleting the file leaves that
       // list untouched — the surface renders a placeholder instead.
-      expect(database.prepare(`SELECT files FROM painting WHERE id = 'painting-1'`).get()).toEqual({
+      expect(database.prepare(`SELECT files FROM creation WHERE id = 'painting-1'`).get()).toEqual({
         files: '{"input":[],"output":[]}',
       });
       database.exec(`
-        UPDATE painting SET files = '{"input":["file-1"],"output":[]}' WHERE id = 'painting-1';
+        UPDATE creation SET files = '{"input":["file-1"],"output":[]}' WHERE id = 'painting-1';
         DELETE FROM file_entry WHERE id = 'file-1';
       `);
-      expect(database.prepare(`SELECT files FROM painting WHERE id = 'painting-1'`).get()).toEqual({
+      expect(database.prepare(`SELECT files FROM creation WHERE id = 'painting-1'`).get()).toEqual({
         files: '{"input":["file-1"],"output":[]}',
       });
-      database.exec("DELETE FROM painting WHERE id = 'painting-1'");
+      database.exec("DELETE FROM creation WHERE id = 'painting-1'");
 
       expect(() =>
         database.exec(`

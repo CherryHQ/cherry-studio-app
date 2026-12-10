@@ -54,6 +54,10 @@ const finishAtOnce = (to: unknown, _config: unknown, done?: (finished: boolean) 
 const mockWithTiming = jest.fn(finishAtOnce);
 const mockWithSpring = jest.fn(finishAtOnce);
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const { useEffect, useRef, useState } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -63,7 +67,6 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     Extrapolation: { CLAMP: 'clamp' },
     interpolate: () => 0,
-    runOnJS: (fn: unknown) => fn,
     useAnimatedReaction: (
       prepare: () => unknown,
       react: (next: unknown, previous: unknown) => void,

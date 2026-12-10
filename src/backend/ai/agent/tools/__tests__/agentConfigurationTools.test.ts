@@ -12,6 +12,7 @@ const serverId = '00000000-0000-4000-8000-000000000002';
 const fileId = '00000000-0000-4000-8000-000000000003';
 const version = '2026-01-01T00:00:00.000Z';
 const agent: Agent = {
+  defaultWorkspaceFolderId: null,
   id: agentId,
   name: 'Writer',
   instructions: 'x'.repeat(64_000),

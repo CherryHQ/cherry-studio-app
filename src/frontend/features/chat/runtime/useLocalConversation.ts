@@ -8,14 +8,17 @@ import {
 } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useApiClient } from '@/frontend/data';
-import type { AgentContextUsage, AgentMessagePart } from '@/shared/contracts/agent';
+import type {
+  AgentContextUsage,
+  AgentMessagePart,
+  AgentMessageView,
+} from '@/shared/contracts/agent';
 
 import { mergeAgentMessageViews } from './agentMessageProjection';
 import { useAgentChatClient, useAgentSessionState } from './ChatProvider';
 import { createLocalCitationReader } from './localCitationReader';
 import { createLocalConversationProjector } from './localConversationView';
 import {
-  type LiveSiblingViews,
   readQuestionAnswers,
   selectedBranchMessages,
   selectedLiveMessages,
@@ -81,7 +84,17 @@ export function useLocalConversation(input: {
     setOwned({ sessionId, client, projector });
   }
   const { messages: history } = window;
-  usePersistedConversationReconciliation(client, sessionId, history, state.liveMessages);
+  const reconciliationSignal = useMemo(
+    () =>
+      JSON.stringify([
+        state.transcriptRevision,
+        state.liveMessages
+          .filter(({ status }) => status !== 'pending' && status !== 'streaming')
+          .map(({ id, turnId, status, updatedAt }) => [id, turnId, status, updatedAt]),
+      ]),
+    [state.liveMessages, state.transcriptRevision],
+  );
+  usePersistedConversationReconciliation(client, sessionId, history, reconciliationSignal);
   const snapshot = useMemo<ConversationSnapshot>(
     () =>
       projector
@@ -102,22 +115,29 @@ export function useLocalConversation(input: {
   const activeNodeId = state.snapshot?.session.activeNodeId;
   // Each question's answers as last read, kept while a new answer to it runs and its turn is
   // missing from settled history.
-  const [readAnswers, setReadAnswers] = useState(() => ({
+  const [answers, setAnswers] = useState(() => ({
+    client,
+    sessionId,
     history,
     byQuestion: readQuestionAnswers(history),
+    siblingViews: new WeakMap<AgentMessageView, AgentMessageView>(),
   }));
-  if (readAnswers.history !== history)
-    setReadAnswers({ history, byQuestion: readQuestionAnswers(history, readAnswers.byQuestion) });
-  const [siblingViews] = useState<LiveSiblingViews>(() => new WeakMap());
+  const sameOwner = answers.client === client && answers.sessionId === sessionId;
+  let { byQuestion, siblingViews } = answers;
+  if (!sameOwner || answers.history !== history) {
+    byQuestion = readQuestionAnswers(history, sameOwner ? byQuestion : undefined);
+    if (!sameOwner) siblingViews = new WeakMap();
+    setAnswers({ client, sessionId, history, byQuestion, siblingViews });
+  }
   const branchMessages = useMemo(() => {
     const live = selectedLiveMessages(state.liveMessages, history, activeNodeId);
     return withLiveSiblings(
-      selectedBranchMessages(mergeAgentMessageViews(history, live), activeNodeId),
+      selectedBranchMessages(mergeAgentMessageViews(history, live), activeNodeId, history, live),
       state.liveMessages,
-      readAnswers.byQuestion,
+      byQuestion,
       siblingViews,
     );
-  }, [activeNodeId, history, readAnswers.byQuestion, siblingViews, state.liveMessages]);
+  }, [activeNodeId, byQuestion, history, siblingViews, state.liveMessages]);
   const messages = useMemo(() => {
     if (!projector) return [];
     if (window.hasNewerMessages) return historyMessages;
@@ -142,15 +162,31 @@ export function useLocalConversation(input: {
   const readCitations = useCallback<NonNullable<ConversationHistoryView['readCitations']>>(
     (messageId, ids, signal) => {
       if (!sessionId || !citationReader) return Promise.resolve([]);
-      const { liveMessages, transcriptRevision } = client.getState(sessionId);
-      return citationReader(messageId, ids, signal, liveMessages, transcriptRevision);
+      const { citationHistoryRevision, transcriptRevision, liveMessages } =
+        client.getState(sessionId);
+      const anchor = liveMessages.find(({ id }) => id === messageId);
+      return citationReader(
+        messageId,
+        ids,
+        signal,
+        citationHistoryRevision,
+        transcriptRevision,
+        anchor?.status === 'pending' || anchor?.status === 'streaming',
+      );
     },
     [citationReader, client, sessionId],
   );
-  const citationRevision = state.transcriptRevision?.toString();
+  const citationRevision = state.citationHistoryRevision?.toString();
+  const citationRetryRevision = state.transcriptRevision;
   const messageWindow = useMemo<ConversationHistoryView>(
-    () => ({ ...window, revision: citationRevision, messages: historyMessages, readCitations }),
-    [window, citationRevision, historyMessages, readCitations],
+    () => ({
+      ...window,
+      revision: citationRevision,
+      citationRetryRevision,
+      messages: historyMessages,
+      readCitations,
+    }),
+    [window, citationRevision, citationRetryRevision, historyMessages, readCitations],
   );
   return {
     snapshot,

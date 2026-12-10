@@ -11,7 +11,7 @@ diff --git a/android/consumer-rules.pro b/android/consumer-rules.pro
  
  # Reflection: Video container loaded via Class.forName when enableVideo=true.
 diff --git a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/Props.h b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/Props.h
-index 06fa054e9..65a7504ec 100644
+index 06fa054e92f77befdb84baf13dde03f32643b3d7..a74cfd80c42359ce830336d3e26f12ec2bc8e6f3 100644
 --- a/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/Props.h
 +++ b/android/generated/jni/react/renderer/components/EnrichedMarkdownTextSpec/Props.h
 @@ -1151,6 +1151,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownMarkdownStyleCodeBl
@@ -41,7 +41,40 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_fontSize = map.find("fontSize");
    if (tmp_fontSize != map.end()) {
      fromRawValue(context, tmp_fontSize->second, result.fontSize);
-@@ -3321,6 +3327,8 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextInputMarkdownSt
+@@ -2787,6 +2793,8 @@ struct EnrichedMarkdownSelectionMenuConfigStruct {
+   bool copyImageUrl{false};
+   std::string copyLabel{};
+   std::string copyAsMarkdownLabel{};
++  std::string copyCellLabel{};
++  std::string copyRowLabel{};
+   std::string copyImageUrlLabel{};
+   std::string copyImageUrlsLabel{};
+   std::vector<std::string> copyImageUrlPluralTemplates{};
+@@ -2801,6 +2809,8 @@ struct EnrichedMarkdownSelectionMenuConfigStruct {
+     result["copyImageUrl"] = copyImageUrl;
+     result["copyLabel"] = copyLabel;
+     result["copyAsMarkdownLabel"] = copyAsMarkdownLabel;
++    result["copyCellLabel"] = copyCellLabel;
++    result["copyRowLabel"] = copyRowLabel;
+     result["copyImageUrlLabel"] = copyImageUrlLabel;
+     result["copyImageUrlsLabel"] = copyImageUrlsLabel;
+     result["copyImageUrlPluralTemplates"] = ::facebook::react::toDynamic(copyImageUrlPluralTemplates);
+@@ -2828,6 +2838,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+   if (tmp_copyAsMarkdownLabel != map.end()) {
+     fromRawValue(context, tmp_copyAsMarkdownLabel->second, result.copyAsMarkdownLabel);
+   }
++  auto tmp_copyCellLabel = map.find("copyCellLabel");
++  if (tmp_copyCellLabel != map.end()) {
++    fromRawValue(context, tmp_copyCellLabel->second, result.copyCellLabel);
++  }
++  auto tmp_copyRowLabel = map.find("copyRowLabel");
++  if (tmp_copyRowLabel != map.end()) {
++    fromRawValue(context, tmp_copyRowLabel->second, result.copyRowLabel);
++  }
+   auto tmp_copyImageUrlLabel = map.find("copyImageUrlLabel");
+   if (tmp_copyImageUrlLabel != map.end()) {
+     fromRawValue(context, tmp_copyImageUrlLabel->second, result.copyImageUrlLabel);
+@@ -3321,6 +3339,8 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextInputMarkdownSt
  
  struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
    std::string pattern{};
@@ -50,7 +83,7 @@ index 06fa054e9..65a7504ec 100644
    SharedColor color{};
    bool underline{false};
    SharedColor backgroundColor{};
-@@ -3332,6 +3340,8 @@ struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
+@@ -3332,6 +3352,8 @@ struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
    folly::dynamic toDynamic() const {
      folly::dynamic result = folly::dynamic::object();
      result["pattern"] = pattern;
@@ -59,7 +92,7 @@ index 06fa054e9..65a7504ec 100644
      result["color"] = ::facebook::react::toDynamic(color);
      result["underline"] = underline;
      result["backgroundColor"] = ::facebook::react::toDynamic(backgroundColor);
-@@ -3347,6 +3357,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+@@ -3347,6 +3369,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
    if (tmp_pattern != map.end()) {
      fromRawValue(context, tmp_pattern->second, result.pattern);
    }
@@ -74,7 +107,7 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_color = map.find("color");
    if (tmp_color != map.end()) {
      fromRawValue(context, tmp_color->second, result.color);
-@@ -4106,6 +4124,7 @@ class EnrichedMarkdownTextInputProps final : public ViewProps {
+@@ -4106,6 +4136,7 @@ class EnrichedMarkdownTextInputProps final : public ViewProps {
    EnrichedMarkdownTextInputMarkdownShortcutsStruct markdownShortcuts{};
    std::string autoCapitalize{};
    bool multiline{false};
@@ -82,7 +115,7 @@ index 06fa054e9..65a7504ec 100644
    SharedColor cursorColor{};
    SharedColor selectionColor{};
    EnrichedMarkdownTextInputMarkdownStyleStruct markdownStyle{};
-@@ -5264,6 +5283,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleCo
+@@ -5264,6 +5295,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleCo
  #endif
  
  struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
@@ -90,7 +123,7 @@ index 06fa054e9..65a7504ec 100644
    Float fontSize{0.0};
    std::string fontFamily{};
    std::string fontWeight{};
-@@ -5284,6 +5304,7 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
+@@ -5284,6 +5316,7 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
  
    folly::dynamic toDynamic() const {
      folly::dynamic result = folly::dynamic::object();
@@ -98,7 +131,7 @@ index 06fa054e9..65a7504ec 100644
      result["fontSize"] = fontSize;
      result["fontFamily"] = fontFamily;
      result["fontWeight"] = fontWeight;
-@@ -5305,6 +5326,10 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
+@@ -5305,6 +5338,10 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
  static inline void fromRawValue(const PropsParserContext& context, const RawValue &value, EnrichedMarkdownTextMarkdownStyleCodeBlockStruct &result) {
    auto map = (std::unordered_map<std::string, RawValue>)value;
  
@@ -109,10 +142,44 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_fontSize = map.find("fontSize");
    if (tmp_fontSize != map.end()) {
      fromRawValue(context, tmp_fontSize->second, result.fontSize);
+@@ -6900,6 +6937,8 @@ struct EnrichedMarkdownTextSelectionMenuConfigStruct {
+   bool copyImageUrl{false};
+   std::string copyLabel{};
+   std::string copyAsMarkdownLabel{};
++  std::string copyCellLabel{};
++  std::string copyRowLabel{};
+   std::string copyImageUrlLabel{};
+   std::string copyImageUrlsLabel{};
+   std::vector<std::string> copyImageUrlPluralTemplates{};
+@@ -6914,6 +6953,8 @@ struct EnrichedMarkdownTextSelectionMenuConfigStruct {
+     result["copyImageUrl"] = copyImageUrl;
+     result["copyLabel"] = copyLabel;
+     result["copyAsMarkdownLabel"] = copyAsMarkdownLabel;
++    result["copyCellLabel"] = copyCellLabel;
++    result["copyRowLabel"] = copyRowLabel;
+     result["copyImageUrlLabel"] = copyImageUrlLabel;
+     result["copyImageUrlsLabel"] = copyImageUrlsLabel;
+     result["copyImageUrlPluralTemplates"] = ::facebook::react::toDynamic(copyImageUrlPluralTemplates);
+@@ -6941,6 +6982,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+   if (tmp_copyAsMarkdownLabel != map.end()) {
+     fromRawValue(context, tmp_copyAsMarkdownLabel->second, result.copyAsMarkdownLabel);
+   }
++  auto tmp_copyCellLabel = map.find("copyCellLabel");
++  if (tmp_copyCellLabel != map.end()) {
++    fromRawValue(context, tmp_copyCellLabel->second, result.copyCellLabel);
++  }
++  auto tmp_copyRowLabel = map.find("copyRowLabel");
++  if (tmp_copyRowLabel != map.end()) {
++    fromRawValue(context, tmp_copyRowLabel->second, result.copyRowLabel);
++  }
+   auto tmp_copyImageUrlLabel = map.find("copyImageUrlLabel");
+   if (tmp_copyImageUrlLabel != map.end()) {
+     fromRawValue(context, tmp_copyImageUrlLabel->second, result.copyImageUrlLabel);
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
+index 21bec3bd9834e57360c57c2bde8484984a006489..65dbb8c0b7eb4c452cc0c81503ae4d3b094a670e 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/SelectionActionMode.kt
-@@ -3,12 +3,15 @@
+@@ -3,12 +3,15 @@ package com.swmansion.enriched.markdown.utils.text.view
  import android.content.ClipData
  import android.content.ClipboardManager
  import android.content.Context
@@ -128,7 +195,16 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
  import com.swmansion.enriched.markdown.EnrichedMarkdown
  import com.swmansion.enriched.markdown.EnrichedMarkdownText
  import com.swmansion.enriched.markdown.spans.ImageSpan
-@@ -129,8 +132,19 @@
+@@ -27,6 +30,8 @@ data class SelectionMenuConfig(
+   val copyImageUrl: Boolean = true,
+   val copyLabel: String = "",
+   val copyAsMarkdownLabel: String = "",
++  val copyCellLabel: String? = null,
++  val copyRowLabel: String? = null,
+   val copyImageUrlLabel: String = "",
+   val copyImageUrlsLabel: String = "",
+   // Plural templates indexed by image count (0..100). Empty when no pluralLabels
+@@ -129,8 +134,19 @@ fun createSelectionActionModeCallback(
  
        when (itemId) {
          android.R.id.copy -> {
@@ -150,7 +226,7 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
            return true
          }
  
-@@ -165,12 +179,12 @@
+@@ -165,12 +181,12 @@ fun createSelectionActionModeCallback(
    }
  
  /** Copies selection as both plain text and HTML with inline styles. */
@@ -159,15 +235,14 @@ diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/vi
    val start = selectionStart
    val end = selectionEnd
 -  if (start < 0 || end < 0 || start >= end) return
--
--  val spannable = text as? Spannable ?: return
 +  if (start < 0 || end < 0 || start >= end) return true
-+
+ 
+-  val spannable = text as? Spannable ?: return
 +  val spannable = text as? Spannable ?: return true
    val selectedText = spannable.subSequence(start, end)
    val plainText = selectedText.toString()
  
-@@ -179,22 +193,34 @@
+@@ -179,22 +195,34 @@ private fun TextView.copyWithHTML() {
        ?: findParentMarkdownStyle()
    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
  
@@ -846,7 +921,7 @@ index f3c451c413904575a25a8302f2f361782d0690f5..d85480e08f4fdabc42250580070eb6cd
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
-index 1100ee40de4f7ba9d9e8fe48c4d468a4d875d3d9..44b986d49b083fcc6a4ef50d0319cee92bb07b5a 100644
+index 1100ee40de4f7ba9d9e8fe48c4d468a4d875d3d9..0c21cdd446c40df2cc31636835fe5fa3ff4b9157 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/TableContainerView.kt
 @@ -70,6 +70,7 @@ class TableContainerView(
@@ -857,6 +932,35 @@ index 1100ee40de4f7ba9d9e8fe48c4d468a4d875d3d9..44b986d49b083fcc6a4ef50d0319cee9
        overScrollMode = View.OVER_SCROLL_NEVER
        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
        addView(
+@@ -196,8 +197,8 @@ class TableContainerView(
+         }
+ 
+       var xOffset = if (isRtl) totalTableWidth - tableStyle.borderWidth else 0f
+-      for (col in 0 until columnCount) {
+-        val columnWidth = columnWidths[col]
++      for (colIndex in 0 until columnCount) {
++        val columnWidth = columnWidths[colIndex]
+ 
+         val cellX =
+           if (isRtl) {
+@@ -210,7 +211,7 @@ class TableContainerView(
+         val cellBg =
+           CellBackgroundView(context).apply {
+             configure(rowBg, tableStyle.borderColor, tableStyle.borderWidth)
+-            setOnLongClickListener { view -> showContextMenu(view) }
++            setOnLongClickListener { view -> showContextMenu(view, rowIndex, colIndex) }
+             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+           }
+ 
+@@ -222,7 +223,7 @@ class TableContainerView(
+           },
+         )
+ 
+-        if (col < row.size) addTextToCell(cellBg, row[col], columnWidth, rowHeight)
++        if (colIndex < row.size) addTextToCell(cellBg, row[colIndex], columnWidth, rowHeight, rowIndex, colIndex)
+         if (!isRtl) xOffset += columnWidth
+       }
+ 
 @@ -252,7 +253,7 @@ class TableContainerView(
          isClickable = false
          isLongClickable = false
@@ -866,7 +970,55 @@ index 1100ee40de4f7ba9d9e8fe48c4d468a4d875d3d9..44b986d49b083fcc6a4ef50d0319cee9
          importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
          contentDescription = description
          if (isHeaderRow) ViewCompat.setAccessibilityHeading(this, true)
-@@ -566,6 +567,16 @@ class TableContainerView(
+@@ -275,6 +276,8 @@ class TableContainerView(
+     data: TableCellData,
+     width: Float,
+     height: Float,
++    rowIndex: Int,
++    colIndex: Int,
+   ) {
+     val cellTextView =
+       CellTextView(context).apply {
+@@ -288,7 +291,7 @@ class TableContainerView(
+             Layout.Alignment.ALIGN_OPPOSITE -> Gravity.END
+             else -> Gravity.START
+           }
+-        setOnLongClickListener { view -> showContextMenu(view) }
++        setOnLongClickListener { view -> showContextMenu(view, rowIndex, colIndex) }
+       }
+     val horizontalPadding = tableStyle.cellPaddingHorizontal
+     val verticalPadding = tableStyle.cellPaddingVertical
+@@ -389,10 +392,28 @@ class TableContainerView(
+     }
+   }
+ 
+-  private fun showContextMenu(anchor: View): Boolean {
++  private fun showContextMenu(
++    anchor: View,
++    rowIndex: Int? = null,
++    colIndex: Int? = null,
++  ): Boolean {
+     if (!dynamicProps.enableBlockContextMenu) return false
++    val row = rowIndex?.let { rows.getOrNull(it) }
++    val cellText = colIndex?.let { row?.getOrNull(it)?.plainText }
++    val rowText = row?.joinToString("\t") { it.plainText }
+     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
++    anchor.parent?.requestDisallowInterceptTouchEvent(true)
+     ContextMenuPopup.show(anchor, this) {
++      if (!cellText.isNullOrEmpty()) {
++        item(ContextMenuPopup.Icon.COPY, dynamicProps.copyCellLabel?.takeIf { it.isNotEmpty() } ?: "Copy Cell") {
++          clipboard.setPrimaryClip(ClipData.newPlainText("Table", cellText))
++        }
++      }
++      if (!rowText.isNullOrEmpty()) {
++        item(ContextMenuPopup.Icon.COPY, dynamicProps.copyRowLabel?.takeIf { it.isNotEmpty() } ?: "Copy Row") {
++          clipboard.setPrimaryClip(ClipData.newPlainText("Table", rowText))
++        }
++      }
+       item(ContextMenuPopup.Icon.COPY, dynamicProps.copyLabel) {
+         val plainText = rows.joinToString("\n") { row -> row.joinToString("\t") { it.plainText } }
+         if (plainText.isNotEmpty()) {
+@@ -566,6 +587,16 @@ class TableContainerView(
        paint.strokeWidth = style.borderWidth
      }
  
@@ -884,7 +1036,7 @@ index 1100ee40de4f7ba9d9e8fe48c4d468a4d875d3d9..44b986d49b083fcc6a4ef50d0319cee9
        rect.set(0f, 0f, width.toFloat(), height.toFloat())
        if (radius > 0f) {
 diff --git a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/Props.h b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/Props.h
-index 06fa054e9..65a7504ec 100644
+index 06fa054e92f77befdb84baf13dde03f32643b3d7..a74cfd80c42359ce830336d3e26f12ec2bc8e6f3 100644
 --- a/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/Props.h
 +++ b/ios/generated/ReactCodegen/EnrichedMarkdownTextSpec/Props.h
 @@ -1151,6 +1151,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownMarkdownStyleCodeBl
@@ -914,7 +1066,40 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_fontSize = map.find("fontSize");
    if (tmp_fontSize != map.end()) {
      fromRawValue(context, tmp_fontSize->second, result.fontSize);
-@@ -3321,6 +3327,8 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextInputMarkdownSt
+@@ -2787,6 +2793,8 @@ struct EnrichedMarkdownSelectionMenuConfigStruct {
+   bool copyImageUrl{false};
+   std::string copyLabel{};
+   std::string copyAsMarkdownLabel{};
++  std::string copyCellLabel{};
++  std::string copyRowLabel{};
+   std::string copyImageUrlLabel{};
+   std::string copyImageUrlsLabel{};
+   std::vector<std::string> copyImageUrlPluralTemplates{};
+@@ -2801,6 +2809,8 @@ struct EnrichedMarkdownSelectionMenuConfigStruct {
+     result["copyImageUrl"] = copyImageUrl;
+     result["copyLabel"] = copyLabel;
+     result["copyAsMarkdownLabel"] = copyAsMarkdownLabel;
++    result["copyCellLabel"] = copyCellLabel;
++    result["copyRowLabel"] = copyRowLabel;
+     result["copyImageUrlLabel"] = copyImageUrlLabel;
+     result["copyImageUrlsLabel"] = copyImageUrlsLabel;
+     result["copyImageUrlPluralTemplates"] = ::facebook::react::toDynamic(copyImageUrlPluralTemplates);
+@@ -2828,6 +2838,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+   if (tmp_copyAsMarkdownLabel != map.end()) {
+     fromRawValue(context, tmp_copyAsMarkdownLabel->second, result.copyAsMarkdownLabel);
+   }
++  auto tmp_copyCellLabel = map.find("copyCellLabel");
++  if (tmp_copyCellLabel != map.end()) {
++    fromRawValue(context, tmp_copyCellLabel->second, result.copyCellLabel);
++  }
++  auto tmp_copyRowLabel = map.find("copyRowLabel");
++  if (tmp_copyRowLabel != map.end()) {
++    fromRawValue(context, tmp_copyRowLabel->second, result.copyRowLabel);
++  }
+   auto tmp_copyImageUrlLabel = map.find("copyImageUrlLabel");
+   if (tmp_copyImageUrlLabel != map.end()) {
+     fromRawValue(context, tmp_copyImageUrlLabel->second, result.copyImageUrlLabel);
+@@ -3321,6 +3339,8 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextInputMarkdownSt
  
  struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
    std::string pattern{};
@@ -923,7 +1108,7 @@ index 06fa054e9..65a7504ec 100644
    SharedColor color{};
    bool underline{false};
    SharedColor backgroundColor{};
-@@ -3332,6 +3340,8 @@ struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
+@@ -3332,6 +3352,8 @@ struct EnrichedMarkdownTextInputMarkdownStyleLinkVariantsStruct {
    folly::dynamic toDynamic() const {
      folly::dynamic result = folly::dynamic::object();
      result["pattern"] = pattern;
@@ -932,7 +1117,7 @@ index 06fa054e9..65a7504ec 100644
      result["color"] = ::facebook::react::toDynamic(color);
      result["underline"] = underline;
      result["backgroundColor"] = ::facebook::react::toDynamic(backgroundColor);
-@@ -3347,6 +3357,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+@@ -3347,6 +3369,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
    if (tmp_pattern != map.end()) {
      fromRawValue(context, tmp_pattern->second, result.pattern);
    }
@@ -947,7 +1132,7 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_color = map.find("color");
    if (tmp_color != map.end()) {
      fromRawValue(context, tmp_color->second, result.color);
-@@ -4106,6 +4124,7 @@ class EnrichedMarkdownTextInputProps final : public ViewProps {
+@@ -4106,6 +4136,7 @@ class EnrichedMarkdownTextInputProps final : public ViewProps {
    EnrichedMarkdownTextInputMarkdownShortcutsStruct markdownShortcuts{};
    std::string autoCapitalize{};
    bool multiline{false};
@@ -955,7 +1140,7 @@ index 06fa054e9..65a7504ec 100644
    SharedColor cursorColor{};
    SharedColor selectionColor{};
    EnrichedMarkdownTextInputMarkdownStyleStruct markdownStyle{};
-@@ -5264,6 +5283,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleCo
+@@ -5264,6 +5295,7 @@ static inline folly::dynamic toDynamic(const EnrichedMarkdownTextMarkdownStyleCo
  #endif
  
  struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
@@ -963,7 +1148,7 @@ index 06fa054e9..65a7504ec 100644
    Float fontSize{0.0};
    std::string fontFamily{};
    std::string fontWeight{};
-@@ -5284,6 +5304,7 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
+@@ -5284,6 +5316,7 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
  
    folly::dynamic toDynamic() const {
      folly::dynamic result = folly::dynamic::object();
@@ -971,7 +1156,7 @@ index 06fa054e9..65a7504ec 100644
      result["fontSize"] = fontSize;
      result["fontFamily"] = fontFamily;
      result["fontWeight"] = fontWeight;
-@@ -5305,6 +5326,10 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
+@@ -5305,6 +5338,10 @@ struct EnrichedMarkdownTextMarkdownStyleCodeBlockStruct {
  static inline void fromRawValue(const PropsParserContext& context, const RawValue &value, EnrichedMarkdownTextMarkdownStyleCodeBlockStruct &result) {
    auto map = (std::unordered_map<std::string, RawValue>)value;
  
@@ -982,6 +1167,39 @@ index 06fa054e9..65a7504ec 100644
    auto tmp_fontSize = map.find("fontSize");
    if (tmp_fontSize != map.end()) {
      fromRawValue(context, tmp_fontSize->second, result.fontSize);
+@@ -6900,6 +6937,8 @@ struct EnrichedMarkdownTextSelectionMenuConfigStruct {
+   bool copyImageUrl{false};
+   std::string copyLabel{};
+   std::string copyAsMarkdownLabel{};
++  std::string copyCellLabel{};
++  std::string copyRowLabel{};
+   std::string copyImageUrlLabel{};
+   std::string copyImageUrlsLabel{};
+   std::vector<std::string> copyImageUrlPluralTemplates{};
+@@ -6914,6 +6953,8 @@ struct EnrichedMarkdownTextSelectionMenuConfigStruct {
+     result["copyImageUrl"] = copyImageUrl;
+     result["copyLabel"] = copyLabel;
+     result["copyAsMarkdownLabel"] = copyAsMarkdownLabel;
++    result["copyCellLabel"] = copyCellLabel;
++    result["copyRowLabel"] = copyRowLabel;
+     result["copyImageUrlLabel"] = copyImageUrlLabel;
+     result["copyImageUrlsLabel"] = copyImageUrlsLabel;
+     result["copyImageUrlPluralTemplates"] = ::facebook::react::toDynamic(copyImageUrlPluralTemplates);
+@@ -6941,6 +6982,14 @@ static inline void fromRawValue(const PropsParserContext& context, const RawValu
+   if (tmp_copyAsMarkdownLabel != map.end()) {
+     fromRawValue(context, tmp_copyAsMarkdownLabel->second, result.copyAsMarkdownLabel);
+   }
++  auto tmp_copyCellLabel = map.find("copyCellLabel");
++  if (tmp_copyCellLabel != map.end()) {
++    fromRawValue(context, tmp_copyCellLabel->second, result.copyCellLabel);
++  }
++  auto tmp_copyRowLabel = map.find("copyRowLabel");
++  if (tmp_copyRowLabel != map.end()) {
++    fromRawValue(context, tmp_copyRowLabel->second, result.copyRowLabel);
++  }
+   auto tmp_copyImageUrlLabel = map.find("copyImageUrlLabel");
+   if (tmp_copyImageUrlLabel != map.end()) {
+     fromRawValue(context, tmp_copyImageUrlLabel->second, result.copyImageUrlLabel);
 diff --git a/ios/input/ENRMInputFormatter.mm b/ios/input/ENRMInputFormatter.mm
 index 828077550fab215bec1bb94639279da768367b67..dc4e4ffef0d67e18795d19c47d87b2cd875a99a6 100644
 --- a/ios/input/ENRMInputFormatter.mm
@@ -1105,36 +1323,42 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  #else
    _textView.selectable = YES;
  
-@@ -272,6 +278,40 @@ - (void)setupTextView
+@@ -272,6 +278,46 @@ - (void)setupTextView
    [self resetBaseTypingAttributes];
  }
  
 +#if !TARGET_OS_OSX
-+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch
++- (nullable ENRMFormattingRange *)linkRangeAtPoint:(CGPoint)point
 +{
-+  return !_textView.isDragging && !_textView.isDecelerating;
++  if (_textView.textStorage.length == 0) return nil;
++  point.x -= _textView.textContainerInset.left;
++  point.y -= _textView.textContainerInset.top;
++  NSUInteger glyph = [_layoutManager glyphIndexForPoint:point inTextContainer:_textView.textContainer fractionOfDistanceThroughGlyph:NULL];
++  if (glyph >= _layoutManager.numberOfGlyphs) return nil;
++  CGRect glyphRect = [_layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1) inTextContainer:_textView.textContainer];
++  if (!CGRectContainsPoint(glyphRect, point)) return nil;
++  NSUInteger character = [_layoutManager characterIndexForGlyphAtIndex:glyph];
++  ENRMFormattingRange *link = [_formattingStore rangeOfType:ENRMInputStyleTypeLink containingPosition:character];
++  return link.url.length > 0 ? link : nil;
 +}
 +
-+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer
-+    shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldReceiveTouch:(UITouch *)touch
++{
++  return !_textView.isDragging && !_textView.isDecelerating &&
++      [self linkRangeAtPoint:[touch locationInView:_textView]] != nil;
++}
++
++- (BOOL)gestureRecognizer:(UIGestureRecognizer *)recognizer shouldRecognizeSimultaneouslyWithGestureRecognizer:(UIGestureRecognizer *)other
 +{
 +  return [other isKindOfClass:[UITapGestureRecognizer class]];
 +}
 +
 +- (void)handleLinkTap:(UITapGestureRecognizer *)recognizer
 +{
-+  if (recognizer.state != UIGestureRecognizerStateEnded || _textView.textStorage.length == 0) return;
++  if (recognizer.state != UIGestureRecognizerStateEnded) return;
 +  CGPoint point = [recognizer locationInView:_textView];
-+  point.x -= _textView.textContainerInset.left;
-+  point.y -= _textView.textContainerInset.top;
-+  CGFloat fraction = 0;
-+  NSUInteger glyph = [_layoutManager glyphIndexForPoint:point inTextContainer:_textView.textContainer fractionOfDistanceThroughGlyph:&fraction];
-+  if (glyph >= _layoutManager.numberOfGlyphs) return;
-+  CGRect glyphRect = [_layoutManager boundingRectForGlyphRange:NSMakeRange(glyph, 1) inTextContainer:_textView.textContainer];
-+  if (!CGRectContainsPoint(glyphRect, point)) return;
-+  NSUInteger character = [_layoutManager characterIndexForGlyphAtIndex:glyph];
-+  ENRMFormattingRange *link = [_formattingStore rangeOfType:ENRMInputStyleTypeLink containingPosition:character];
-+  if (link.url.length == 0) return;
++  ENRMFormattingRange *link = [self linkRangeAtPoint:point];
++  if (link == nil) return;
 +  NSRange glyphRange = [_layoutManager glyphRangeForCharacterRange:link.range actualCharacterRange:NULL];
 +  CGRect rect = [_layoutManager boundingRectForGlyphRange:glyphRange inTextContainer:_textView.textContainer];
 +  rect.origin.x += _textView.textContainerInset.left;
@@ -1146,7 +1370,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  #if !TARGET_OS_OSX
  #pragma mark - Accessibility
  
-@@ -316,7 +356,11 @@ - (void)updateState:(const facebook::react::State::Shared &)state
+@@ -316,7 +362,11 @@ - (void)updateState:(const facebook::react::State::Shared &)state
  
  - (void)requestHeightUpdate
  {
@@ -1159,7 +1383,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  }
  
  /// Yoga-resolved direction inherited from any ancestor `direction` style.
-@@ -338,6 +382,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+@@ -338,6 +388,7 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
      _resolvedLayoutDirection = resolved;
      if (_writingDirectionMode == ENRMWritingDirectionModeFirstStrong && _textView.textStorage.length > 0) {
        [self applyFormatting];
@@ -1167,7 +1391,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      }
    }
  }
-@@ -346,32 +391,8 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
+@@ -346,32 +397,8 @@ - (void)updateLayoutMetrics:(const LayoutMetrics &)layoutMetrics
  
  - (CGSize)measureSize:(CGFloat)maxWidth
  {
@@ -1202,7 +1426,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
  }
  
  #pragma mark - Props
-@@ -434,6 +455,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -434,6 +461,13 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      ENRMApplySelectionColor(_textView, newViewProps.selectionColor);
    }
  
@@ -1216,7 +1440,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
    _inputEventEmitter.emitMarkdown = newViewProps.isOnChangeMarkdownSet;
  
    {
-@@ -515,10 +543,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -515,10 +549,12 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      writingDirectionChanged = YES;
    }
  
@@ -1229,7 +1453,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      }
    }
  
-@@ -530,12 +560,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -530,12 +566,14 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
      if (_formattingStore.allRanges.count > 0) {
        [self applyFormatting];
      }
@@ -1246,13 +1470,15 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
    [super updateProps:props oldProps:oldProps];
  }
  
-@@ -733,4 +765,5 @@ - (void)replaceTextInRange:(NSRange)selection
+@@ -731,6 +769,7 @@ - (void)replaceTextInRange:(NSRange)selection
+   [_detectorPipeline processTextChange:plainText modificationRange:NSMakeRange(editLocation, text.length)];
+ 
    [self updatePlaceholderVisibility];
 +  [self updateEmptyBulletMarker];
    [_inputEventEmitter emitOnChangeText];
    [_inputEventEmitter emitOnChangeSelection];
    [_inputEventEmitter emitFormattingChanged];
-@@ -1682,6 +1715,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
+@@ -1682,6 +1721,7 @@ - (BOOL)applyMarkdownShortcutForEditAtLocation:(NSUInteger)editLocation
  - (void)handleTextChanged
  {
    if (_editSession.isComposing) {
@@ -1260,7 +1486,7 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
      return;
    }
  
-@@ -1833,6 +1867,21 @@ - (void)manageSelectionBasedChanges
+@@ -1833,8 +1873,23 @@ - (void)manageSelectionBasedChanges
    }
  }
  
@@ -1282,6 +1508,8 @@ diff --git a/ios/input/EnrichedMarkdownTextInput.mm b/ios/input/EnrichedMarkdown
 +  // Programmatic replacements own the edit and publish their final formatted measurement.
 +  if (_editSession.shouldSuppressFormatting) return YES;
    [_inputEventEmitter emitOnKeyPress:text];
+   if ([self deleteLinkForReplacementRange:range replacementText:text]) {
+     return NO;
 diff --git a/ios/input/InputStylePropsUtils.h b/ios/input/InputStylePropsUtils.h
 index 1d28946d1ec4e46fc0d502d35adec208645674ed..740f65a1046fb98308442b7bd1673d89d46fb5d2 100644
 --- a/ios/input/InputStylePropsUtils.h
@@ -1879,10 +2107,160 @@ index 138435033005771ce0bb194f273316a5328e3057..1f4dc09df07134d34ce259ca59d3b158
  {
    CGPoint point = [recognizer locationInView:self];
 diff --git a/ios/segments/TableContainerView.m b/ios/segments/TableContainerView.m
-index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..28d4e9420158ba750d3a39371aa3867716479dec 100644
+index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..713e79ff092e6bee9f0e38e75886065c7c2a8c27 100644
 --- a/ios/segments/TableContainerView.m
 +++ b/ios/segments/TableContainerView.m
-@@ -705,11 +705,17 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
+@@ -29,6 +29,15 @@ @interface TableCellData : NSObject
+ @implementation TableCellData
+ @end
+ 
++static NSString *ENRMTablePlainTextForRow(NSArray<TableCellData *> *row)
++{
++  NSMutableArray<NSString *> *cellTexts = [NSMutableArray arrayWithCapacity:row.count];
++  for (TableCellData *cell in row) {
++    [cellTexts addObject:cell.plainText ?: @""];
++  }
++  return [cellTexts componentsJoinedByString:@"\t"];
++}
++
+ // Cell rendering and layout are view-free statics so the instance path
+ // (applyTableNode:/computeLayout) and the shadow-measurement class method
+ // (+measureHeightForTableNode:...) share one implementation and cannot drift
+@@ -244,6 +253,11 @@ @implementation TableContainerView {
+   NSMutableArray<NSNumber *> *_rowHeights;
+   CGFloat _totalTableWidth;
+   CGFloat _totalTableHeight;
++#if !TARGET_OS_OSX
++  BOOL _gridColumnsAreRTL;
++  BOOL _hasInitializedOverflowOffset;
++  BOOL _lastOverflowOffsetWasRTL;
++#endif
+ 
+   NSString *_cachedMarkdown;
+ 
+@@ -453,6 +467,11 @@ - (void)renderGridMacOS
+ 
+ - (void)renderGridIOS
+ {
++  BOOL previousGridColumnsAreRTL = _gridColumnsAreRTL;
++  _gridColumnsAreRTL = _resolvedLayoutDirection == NSWritingDirectionRightToLeft;
++  if (_gridColumnsAreRTL != previousGridColumnsAreRTL) {
++    [self setNeedsLayout];
++  }
+   _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
+   _gridContainer.layer.cornerRadius = self.config.tableBorderRadius;
+   _gridContainer.layer.masksToBounds = YES;
+@@ -465,7 +484,8 @@ - (void)renderGridIOS
+ 
+     ENRMTableIOSRowData *rowData = [[ENRMTableIOSRowData alloc] init];
+     rowData.backgroundColor = [self backgroundColorForRowIsHeader:isHeaderRow bodyRowIndex:bodyRowIndex];
+-    rowData.cellTexts = [self attributedTextsForRow:rowCells];
++    NSArray<NSAttributedString *> *cellTexts = [self attributedTextsForRow:rowCells];
++    rowData.cellTexts = _gridColumnsAreRTL ? cellTexts.reverseObjectEnumerator.allObjects : cellTexts;
+     [rowDataArray addObject:rowData];
+ 
+     if (!isHeaderRow) {
+@@ -474,8 +494,9 @@ - (void)renderGridIOS
+   }
+ 
+   ENRMTableIOSGridView *gridView = (ENRMTableIOSGridView *)_gridContainer;
++  NSArray<NSNumber *> *visualColumnWidths = _gridColumnsAreRTL ? _colWidths.reverseObjectEnumerator.allObjects : _colWidths;
+   [gridView updateWithRows:[rowDataArray copy]
+-               columnWidths:_colWidths
++               columnWidths:visualColumnWidths
+                  rowHeights:_rowHeights
+                 borderColor:self.config.tableBorderColor
+                 borderWidth:self.config.tableBorderWidth
+@@ -537,12 +558,44 @@ - (void)remeasureForCellImage
+ }
+ 
+ #if !TARGET_OS_OSX
++- (NSUInteger)rowIndexAtGridY:(CGFloat)y
++{
++  CGFloat offset = 0;
++  for (NSUInteger rowIndex = 0; rowIndex < _rowHeights.count; rowIndex++) {
++    CGFloat height = _rowHeights[rowIndex].doubleValue;
++    if (y >= offset && y < offset + height) {
++      return rowIndex;
++    }
++    offset += height;
++  }
++  return NSNotFound;
++}
++
++- (NSUInteger)columnIndexAtGridX:(CGFloat)x
++{
++  CGFloat offset = 0;
++  for (NSUInteger visualIndex = 0; visualIndex < _colWidths.count; visualIndex++) {
++    NSUInteger columnIndex = _gridColumnsAreRTL ? _colWidths.count - 1 - visualIndex : visualIndex;
++    CGFloat width = _colWidths[columnIndex].doubleValue;
++    if (x >= offset && x < offset + width) {
++      return columnIndex;
++    }
++    offset += width;
++  }
++  return NSNotFound;
++}
++
+ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction *)interaction
+                         configurationForMenuAtLocation:(CGPoint)location
+ {
+   if (!self.dynamicProps.enableBlockContextMenu) {
+     return nil;
+   }
++  NSUInteger rowIndex = [self rowIndexAtGridY:location.y];
++  NSUInteger columnIndex = [self columnIndexAtGridX:location.x];
++  NSArray<TableCellData *> *row = rowIndex < _rows.count ? _rows[rowIndex] : nil;
++  NSString *cellText = columnIndex < row.count ? row[columnIndex].plainText : nil;
++  NSString *rowText = ENRMTablePlainTextForRow(row);
+   return [UIContextMenuConfiguration
+       configurationWithIdentifier:nil
+                   previewProvider:nil
+@@ -559,7 +612,27 @@ - (UIContextMenuConfiguration *)contextMenuInteraction:(UIContextMenuInteraction
+                                         identifier:nil
+                                            handler:^(__kindof UIAction *action) { [self copyTableToPasteboard]; }];
+ 
+-                     return [UIMenu menuWithTitle:@"" children:@[ copyPlainText, copyMarkdown ]];
++                     NSMutableArray<UIAction *> *actions = [NSMutableArray array];
++                     if (cellText.length > 0) {
++                       NSString *label = self.dynamicProps.menuCopyCellLabel;
++                       [actions addObject:[UIAction actionWithTitle:label.length > 0 ? label : @"Copy Cell"
++                                                             image:[RCTUIImage systemImageNamed:@"doc.on.doc"]
++                                                        identifier:nil
++                                                           handler:^(__kindof UIAction *action) {
++                                                             copyStringToPasteboard(cellText);
++                                                           }]];
++                     }
++                     if (rowText.length > 0) {
++                       NSString *label = self.dynamicProps.menuCopyRowLabel;
++                       [actions addObject:[UIAction actionWithTitle:label.length > 0 ? label : @"Copy Row"
++                                                             image:[RCTUIImage systemImageNamed:@"doc.on.doc"]
++                                                        identifier:nil
++                                                           handler:^(__kindof UIAction *action) {
++                                                             copyStringToPasteboard(rowText);
++                                                           }]];
++                     }
++                     [actions addObjectsFromArray:@[ copyPlainText, copyMarkdown ]];
++                     return [UIMenu menuWithTitle:@"" children:actions];
+                    }];
+ }
+ #endif // !TARGET_OS_OSX
+@@ -647,13 +720,7 @@ - (NSString *)buildPlainTextFromRows
+   NSMutableString *result = [NSMutableString string];
+ 
+   for (NSArray<TableCellData *> *row in _rows) {
+-    NSMutableArray<NSString *> *rowContent = [NSMutableArray arrayWithCapacity:row.count];
+-
+-    for (TableCellData *cell in row) {
+-      [rowContent addObject:cell.plainText ?: @""];
+-    }
+-
+-    [result appendFormat:@"%@\n", [rowContent componentsJoinedByString:@"\t"]];
++    [result appendFormat:@"%@\n", ENRMTablePlainTextForRow(row)];
+   }
+ 
+   return [result copy];
+@@ -705,22 +772,35 @@ - (CGFloat)alignOffsetForFreeSpace:(CGFloat)freeSpace
  - (void)layoutSubviews
  {
    [super layoutSubviews];
@@ -1901,7 +2279,27 @@ index 7a39908bd40067a817051d4f0a1c9e7f23e9b4eb..28d4e9420158ba750d3a39371aa38677
  
    if (tableOverflows) {
      UIEdgeInsets inset = UIEdgeInsetsMake(0, overhang, 0, overhang);
-@@ -728,6 +734,10 @@ - (void)layoutSubviews
+-    if (!UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset)) {
++    BOOL insetChanged = !UIEdgeInsetsEqualToEdgeInsets(_scrollView.contentInset, inset);
++    if (insetChanged) {
+       _scrollView.contentInset = inset;
+-      _scrollView.contentOffset = CGPointMake(-overhang, 0);
+     }
+     _scrollView.contentSize = CGSizeMake(_totalTableWidth, _totalTableHeight);
+     _scrollView.scrollEnabled = YES;
+     _gridContainer.frame = CGRectMake(0, 0, _totalTableWidth, _totalTableHeight);
++    if (containerWidth > 0 &&
++        (!_hasInitializedOverflowOffset || _lastOverflowOffsetWasRTL != _gridColumnsAreRTL || insetChanged)) {
++      _scrollView.contentOffset = CGPointMake(_gridColumnsAreRTL ? (_totalTableWidth - containerWidth + overhang) : -overhang, 0);
++      _hasInitializedOverflowOffset = YES;
++      _lastOverflowOffsetWasRTL = _gridColumnsAreRTL;
++    }
+   } else {
++    _hasInitializedOverflowOffset = NO;
+     CGFloat alignOffset = [self alignOffsetForFreeSpace:containerWidth - overhang * 2 - _totalTableWidth];
+     _scrollView.contentInset = UIEdgeInsetsZero;
+     _scrollView.contentOffset = CGPointZero;
+@@ -728,6 +808,10 @@ - (void)layoutSubviews
      _scrollView.scrollEnabled = (_totalTableWidth > containerWidth);
      _gridContainer.frame = CGRectMake(overhang + alignOffset, 0, _totalTableWidth, _totalTableHeight);
    }
@@ -2269,7 +2667,7 @@ index 240cd3e5d736d370160dc1907c0760f18d5ed478..b5b6edcceb083c4345e3a717f1173541
          underline: override.underline ?? linkBase.underline,
          backgroundColor:
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index b6b38b4cc1..e5c0298be8 100644
+index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b87affba3 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 @@ -40,6 +40,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitImagePressEvent
@@ -2386,7 +2784,16 @@ index b6b38b4cc1..e5c0298be8 100644
      MeasurementStore.updateBreakStrategy(id, strategy)
      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
        val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
-@@ -362,19 +392,32 @@ class EnrichedMarkdown(
+@@ -318,6 +348,8 @@ class EnrichedMarkdown(
+     selectionMenuConfig = config
+     dynamicProps.copyLabel = config.copyLabel
+     dynamicProps.copyAsMarkdownLabel = config.copyAsMarkdownLabel
++    dynamicProps.copyCellLabel = config.copyCellLabel
++    dynamicProps.copyRowLabel = config.copyRowLabel
+     segmentViews.filterIsInstance<EnrichedMarkdownInternalText>().forEach {
+       it.selectionMenuConfig = config
+     }
+@@ -362,19 +394,32 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -2423,7 +2830,7 @@ index b6b38b4cc1..e5c0298be8 100644
        try {
          val filtered =
            if (isStreaming) {
-@@ -383,34 +426,42 @@ class EnrichedMarkdown(
+@@ -383,34 +428,42 @@ class EnrichedMarkdown(
              null
            }
          val renderableMarkdown = filtered?.markdown ?: markdown
@@ -2491,7 +2898,7 @@ index b6b38b4cc1..e5c0298be8 100644
        }
      }
    }
-@@ -421,6 +472,7 @@ class EnrichedMarkdown(
+@@ -421,6 +474,7 @@ class EnrichedMarkdown(
    private fun applyRenderedSegments(
      renderedSegments: List<RenderedSegment>,
      hasPendingCodeBlock: Boolean,
@@ -2499,7 +2906,7 @@ index b6b38b4cc1..e5c0298be8 100644
    ) {
      pendingCodeBlockSegment =
        if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
-@@ -430,6 +482,7 @@ class EnrichedMarkdown(
+@@ -430,6 +484,7 @@ class EnrichedMarkdown(
      dirtyFlags.clear()
  
      val topologyChanged = applySegments(renderedSegments, reset)
@@ -2507,7 +2914,7 @@ index b6b38b4cc1..e5c0298be8 100644
  
      // A just-closed block has unchanged content, so the reconciler reuses it
      // without an update; sync pending here to trigger its deferred highlight.
-@@ -449,6 +502,17 @@ class EnrichedMarkdown(
+@@ -449,6 +504,17 @@ class EnrichedMarkdown(
          requestLayout()
        }
      }
@@ -2525,7 +2932,7 @@ index b6b38b4cc1..e5c0298be8 100644
    }
  
    private fun isMathContainerView(view: View): Boolean = mathContainerClass?.isInstance(view) == true
-@@ -546,7 +610,7 @@ class EnrichedMarkdown(
+@@ -546,7 +612,7 @@ class EnrichedMarkdown(
            val tableView = view as TableContainerView
            val previousRowCount = tableView.rowCount
            tableView.applyTableNode(segment.node)
@@ -2534,7 +2941,7 @@ index b6b38b4cc1..e5c0298be8 100644
              tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
            }
          }
-@@ -576,7 +640,7 @@ class EnrichedMarkdown(
+@@ -576,7 +642,7 @@ class EnrichedMarkdown(
        view: View,
        segment: RenderedSegment,
      ) {
@@ -2543,7 +2950,7 @@ index b6b38b4cc1..e5c0298be8 100644
        when (segment) {
          is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
  
-@@ -590,18 +654,23 @@ class EnrichedMarkdown(
+@@ -590,18 +656,23 @@ class EnrichedMarkdown(
      }
    }
  
@@ -2569,7 +2976,7 @@ index b6b38b4cc1..e5c0298be8 100644
      if (isReducedMotionEnabled(context)) return
      view.alpha = 0f
      view
-@@ -611,15 +680,6 @@ class EnrichedMarkdown(
+@@ -611,15 +682,6 @@ class EnrichedMarkdown(
        .start()
    }
  
@@ -2585,7 +2992,7 @@ index b6b38b4cc1..e5c0298be8 100644
    override fun onLayout(
      changed: Boolean,
      l: Int,
-@@ -628,26 +688,77 @@ class EnrichedMarkdown(
+@@ -628,26 +690,77 @@ class EnrichedMarkdown(
      b: Int,
    ) {
      layoutSegments()
@@ -4014,7 +4421,7 @@ index bfb600585b1d1488161e67d06395c7a49146ee1d..1b658c0c04b287082bb3b19866178b24
      [config setCodeBlockFontSize:newStyle.codeBlock.fontSize];
      changed = YES;
 diff --git a/lib/module/EnrichedMarkdownNativeComponent.ts b/lib/module/EnrichedMarkdownNativeComponent.ts
-index b4041e54f47e2fd73a4337f5cea73d3f25665c82..c220525668e5a24a790b4ed9bdc977b15efe5b92 100644
+index b4041e54f47e2fd73a4337f5cea73d3f25665c82..7e73f147cbcf7862fb416e5aa9dfaacabaeb06ae 100644
 --- a/lib/module/EnrichedMarkdownNativeComponent.ts
 +++ b/lib/module/EnrichedMarkdownNativeComponent.ts
 @@ -76,6 +76,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4025,8 +4432,17 @@ index b4041e54f47e2fd73a4337f5cea73d3f25665c82..c220525668e5a24a790b4ed9bdc977b1
    backgroundColor: ColorValue;
    borderColor: ColorValue;
    borderRadius: CodegenTypes.Float;
+@@ -308,6 +309,8 @@ export interface SelectionMenuConfig {
+   copyImageUrl: boolean;
+   copyLabel: string;
+   copyAsMarkdownLabel: string;
++  copyCellLabel: string;
++  copyRowLabel: string;
+   copyImageUrlLabel: string;
+   copyImageUrlsLabel: string;
+   // Precomputed plural templates indexed by image count (0..100). Empty when no
 diff --git a/lib/module/EnrichedMarkdownTextNativeComponent.ts b/lib/module/EnrichedMarkdownTextNativeComponent.ts
-index efdc3003117de9583e78d1076fcab4c833c2bcc5..56d61cef1f7e9a4928d64a09793e767156fad48f 100644
+index efdc3003117de9583e78d1076fcab4c833c2bcc5..9939441127304f42fd2479bd08d02190df5ae6b3 100644
 --- a/lib/module/EnrichedMarkdownTextNativeComponent.ts
 +++ b/lib/module/EnrichedMarkdownTextNativeComponent.ts
 @@ -76,6 +76,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4037,6 +4453,15 @@ index efdc3003117de9583e78d1076fcab4c833c2bcc5..56d61cef1f7e9a4928d64a09793e7671
    backgroundColor: ColorValue;
    borderColor: ColorValue;
    borderRadius: CodegenTypes.Float;
+@@ -309,6 +310,8 @@ export interface SelectionMenuConfig {
+   copyImageUrl: boolean;
+   copyLabel: string;
+   copyAsMarkdownLabel: string;
++  copyCellLabel: string;
++  copyRowLabel: string;
+   copyImageUrlLabel: string;
+   copyImageUrlsLabel: string;
+   // Precomputed plural templates indexed by image count (0..100). Empty when no
 diff --git a/lib/module/normalizeMarkdownStyle.js b/lib/module/normalizeMarkdownStyle.js
 index 5dbeb11a809fbcf674a6a0b5c168e832ae9e858b..428b00ba8ce5d111127c3bb805269b6680a2e57a 100644
 --- a/lib/module/normalizeMarkdownStyle.js
@@ -4062,7 +4487,7 @@ index 55869abd193a99737ac65f4b10b2ecc3866275ed..6abb468e39dec5528d9892729ecc6031
      fontFamily: MONOSPACE_FONT,
      fontWeight: '',
 diff --git a/lib/typescript/src/EnrichedMarkdownNativeComponent.d.ts b/lib/typescript/src/EnrichedMarkdownNativeComponent.d.ts
-index 56e42c8104cec1ee74ba94b9e9dfd2811cf216ff..a99878e684b34c03def5679d7b6b60503265487d 100644
+index 56e42c8104cec1ee74ba94b9e9dfd2811cf216ff..72005605d5e6484ce9a1dcedfffc4df11bf95064 100644
 --- a/lib/typescript/src/EnrichedMarkdownNativeComponent.d.ts
 +++ b/lib/typescript/src/EnrichedMarkdownNativeComponent.d.ts
 @@ -61,6 +61,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4073,8 +4498,17 @@ index 56e42c8104cec1ee74ba94b9e9dfd2811cf216ff..a99878e684b34c03def5679d7b6b6050
      backgroundColor: ColorValue;
      borderColor: ColorValue;
      borderRadius: CodegenTypes.Float;
+@@ -260,6 +261,8 @@ export interface SelectionMenuConfig {
+     copyImageUrl: boolean;
+     copyLabel: string;
+     copyAsMarkdownLabel: string;
++    copyCellLabel: string;
++    copyRowLabel: string;
+     copyImageUrlLabel: string;
+     copyImageUrlsLabel: string;
+     copyImageUrlPluralTemplates: ReadonlyArray<string>;
 diff --git a/lib/typescript/src/EnrichedMarkdownTextNativeComponent.d.ts b/lib/typescript/src/EnrichedMarkdownTextNativeComponent.d.ts
-index 5fa30a67159a2c290ba0b0f737bab4674caf1068..228038363ee546c9b812df398e99711d18d5f941 100644
+index 5fa30a67159a2c290ba0b0f737bab4674caf1068..21eb4e601bb9767dd8580ce1fb007a2dd394765f 100644
 --- a/lib/typescript/src/EnrichedMarkdownTextNativeComponent.d.ts
 +++ b/lib/typescript/src/EnrichedMarkdownTextNativeComponent.d.ts
 @@ -61,6 +61,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4085,6 +4519,15 @@ index 5fa30a67159a2c290ba0b0f737bab4674caf1068..228038363ee546c9b812df398e99711d
      backgroundColor: ColorValue;
      borderColor: ColorValue;
      borderRadius: CodegenTypes.Float;
+@@ -260,6 +261,8 @@ export interface SelectionMenuConfig {
+     copyImageUrl: boolean;
+     copyLabel: string;
+     copyAsMarkdownLabel: string;
++    copyCellLabel: string;
++    copyRowLabel: string;
+     copyImageUrlLabel: string;
+     copyImageUrlsLabel: string;
+     copyImageUrlPluralTemplates: ReadonlyArray<string>;
 diff --git a/lib/typescript/src/types/MarkdownStyle.d.ts b/lib/typescript/src/types/MarkdownStyle.d.ts
 index 614074bcdf98fad31a0d27184c393573bcec1822..2d149d75d3f43344f4ff7168359da08ef02ef82b 100644
 --- a/lib/typescript/src/types/MarkdownStyle.d.ts
@@ -4111,7 +4554,7 @@ index c97aa0fb833562a12653f2abd215b37c095ab926..1cfe6f843b48242ef5ac736939442a94
      borderColor: string;
      borderRadius: number;
 diff --git a/src/EnrichedMarkdownNativeComponent.ts b/src/EnrichedMarkdownNativeComponent.ts
-index b4041e54f47e2fd73a4337f5cea73d3f25665c82..c220525668e5a24a790b4ed9bdc977b15efe5b92 100644
+index b4041e54f47e2fd73a4337f5cea73d3f25665c82..7e73f147cbcf7862fb416e5aa9dfaacabaeb06ae 100644
 --- a/src/EnrichedMarkdownNativeComponent.ts
 +++ b/src/EnrichedMarkdownNativeComponent.ts
 @@ -76,6 +76,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4122,8 +4565,17 @@ index b4041e54f47e2fd73a4337f5cea73d3f25665c82..c220525668e5a24a790b4ed9bdc977b1
    backgroundColor: ColorValue;
    borderColor: ColorValue;
    borderRadius: CodegenTypes.Float;
+@@ -308,6 +309,8 @@ export interface SelectionMenuConfig {
+   copyImageUrl: boolean;
+   copyLabel: string;
+   copyAsMarkdownLabel: string;
++  copyCellLabel: string;
++  copyRowLabel: string;
+   copyImageUrlLabel: string;
+   copyImageUrlsLabel: string;
+   // Precomputed plural templates indexed by image count (0..100). Empty when no
 diff --git a/src/EnrichedMarkdownTextNativeComponent.ts b/src/EnrichedMarkdownTextNativeComponent.ts
-index efdc3003117de9583e78d1076fcab4c833c2bcc5..56d61cef1f7e9a4928d64a09793e767156fad48f 100644
+index efdc3003117de9583e78d1076fcab4c833c2bcc5..9939441127304f42fd2479bd08d02190df5ae6b3 100644
 --- a/src/EnrichedMarkdownTextNativeComponent.ts
 +++ b/src/EnrichedMarkdownTextNativeComponent.ts
 @@ -76,6 +76,7 @@ interface CodeBlockSyntaxColorsInternal {
@@ -4134,6 +4586,15 @@ index efdc3003117de9583e78d1076fcab4c833c2bcc5..56d61cef1f7e9a4928d64a09793e7671
    backgroundColor: ColorValue;
    borderColor: ColorValue;
    borderRadius: CodegenTypes.Float;
+@@ -309,6 +310,8 @@ export interface SelectionMenuConfig {
+   copyImageUrl: boolean;
+   copyLabel: string;
+   copyAsMarkdownLabel: string;
++  copyCellLabel: string;
++  copyRowLabel: string;
+   copyImageUrlLabel: string;
+   copyImageUrlsLabel: string;
+   // Precomputed plural templates indexed by image count (0..100). Empty when no
 diff --git a/src/normalizeMarkdownStyle.ts b/src/normalizeMarkdownStyle.ts
 index 5ff79f0fff04d6993abf294d7373ab684b8c54b8..a6e998907a86cc96652a52e6382f7b49a063724b 100644
 --- a/src/normalizeMarkdownStyle.ts
@@ -4184,9 +4645,235 @@ index b6d98e88b5d2c1ea76d622326e01bfb3118f96a6..671abdbeec78838bbf2ce3cff092dda8
    borderColor: string;
    borderRadius: number;
 diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
+index c19e3a30b2..46738b1ee6 100644
 --- a/vendor-grammars.mjs
 +++ b/vendor-grammars.mjs
-@@ -505,5 +505,20 @@
+@@ -51,6 +51,102 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
+ let manifestPath = path.join(here, 'grammar-versions.json');
+ 
+ const LOG_PREFIX = '[react-native-enriched-markdown]';
++
++function resolveGrammarsCacheDir() {
++  const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
++  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown', 'grammars');
++}
++
++function isGzipBuffer(buf) {
++  return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
++}
++
++function writeAtomicCacheFile(cachePath, buf) {
++  const cacheDir = path.dirname(cachePath);
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tgz`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachePath);
++  } finally {
++    fs.rmSync(staged, { force: true });
++  }
++}
++
++function readCachedTarball(cacheName, expectedSha256) {
++  const cachePath = path.join(resolveGrammarsCacheDir(), cacheName);
++  try {
++    if (!fs.existsSync(cachePath)) return null;
++    const buf = fs.readFileSync(cachePath);
++    if (expectedSha256) {
++      return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
++    }
++    return isGzipBuffer(buf) ? buf : null;
++  } catch (err) {
++    if (err.code === 'ENOENT') return null;
++    throw err;
++  }
++}
++
++function validateExtractedGrammarDir(tmp, specs, key) {
++  let root = path.join(tmp, 'package');
++  if (!fs.existsSync(root)) {
++    const fallback = fs.readdirSync(tmp, { withFileTypes: true }).find((e) => e.isDirectory());
++    if (fallback) root = path.join(tmp, fallback.name);
++    else throw new Error(`extracted npm tarball for ${key} has no package/ directory`);
++  }
++  const pkgJsonPath = path.join(root, 'package.json');
++  if (!fs.existsSync(pkgJsonPath)) {
++    throw new Error(`extracted npm tarball for ${key} is missing package.json`);
++  }
++  const pkgMeta = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
++  const expected = specs[0];
++  if (pkgMeta.name !== expected.package || pkgMeta.version !== expected.version) {
++    throw new Error(
++      `cached tarball identity mismatch for ${key}: found ${pkgMeta.name}@${pkgMeta.version}`
++    );
++  }
++  for (const spec of specs) {
++    const base = spec.subPath ? path.join(root, spec.subPath) : root;
++    const srcDir = path.join(base, 'src');
++    const parserPath = path.join(srcDir, 'parser.c');
++    if (!fs.existsSync(parserPath) || !fs.statSync(parserPath).isFile() || fs.statSync(parserPath).size === 0) {
++      throw new Error(`${key}: missing valid src/parser.c in extracted grammar archive`);
++    }
++    if (spec.scanner) {
++      const scannerPath = path.join(srcDir, 'scanner.c');
++      if (!fs.existsSync(scannerPath) || !fs.statSync(scannerPath).isFile() || fs.statSync(scannerPath).size === 0) {
++        throw new Error(`${key}: scanner:true but src/scanner.c missing in extracted grammar archive`);
++      }
++    }
++    for (const rel of spec.sharedSrc ?? []) {
++      const sharedPath = path.join(srcDir, rel);
++      if (!fs.existsSync(sharedPath) || !fs.statSync(sharedPath).isFile() || fs.statSync(sharedPath).size === 0) {
++        throw new Error(`${key}: missing sharedSrc '${rel}' at ${sharedPath}`);
++      }
++    }
++    const highlightsPath = grammarHighlights(spec, root);
++    if (!highlightsPath || !fs.existsSync(highlightsPath) || !fs.statSync(highlightsPath).isFile() || fs.statSync(highlightsPath).size === 0) {
++      throw new Error(`${key}: missing valid queries/highlights.scm in extracted grammar archive`);
++    }
++  }
++  return root;
++}
++
++async function fetchCachedTarball(cacheName, expectedSha256, downloadFn) {
++  const immediate = readCachedTarball(cacheName, expectedSha256);
++  if (immediate) return { buf: immediate, fromCache: true };
++
++  const buf = await downloadFn();
++  if (expectedSha256) {
++    const digest = crypto.createHash('sha256').update(buf).digest('hex');
++    if (digest !== expectedSha256) {
++      throw new Error(`sha256 mismatch: expected ${expectedSha256}, got ${digest}`);
++    }
++  }
++  writeAtomicCacheFile(path.join(resolveGrammarsCacheDir(), cacheName), buf);
++  return { buf, fromCache: false };
++}
+ const log = (message) => console.log(`${LOG_PREFIX} ${message}`);
+ const warn = (message) => console.warn(`${LOG_PREFIX} ${message}`);
+ 
+@@ -127,20 +223,20 @@ async function fetchRuntimeLib(runtime) {
+   if (!runtime.sha256) {
+     fail(`runtime.sha256 missing in grammar-versions.json; cannot verify ${url}`);
+   }
+-  log(`fetching runtime ${runtime.ref} from ${url}`);
+   let buf;
+   try {
+-    const res = await fetch(url);
+-    if (!res.ok) fail(`runtime download failed: ${res.status} ${res.statusText} for ${url}`);
+-    buf = Buffer.from(await res.arrayBuffer());
++    const cached = await fetchCachedTarball(`runtime-${runtime.sha256}.tar.gz`, runtime.sha256, async () => {
++      log(`fetching runtime ${runtime.ref} from ${url}`);
++      const res = await fetch(url);
++      if (!res.ok) throw new Error(`runtime download failed: ${res.status} ${res.statusText} for ${url}`);
++      return Buffer.from(await res.arrayBuffer());
++    });
++    buf = cached.buf;
++    if (cached.fromCache) log(`using cached runtime ${runtime.ref}`);
+   } catch (err) {
+-    fail(`runtime download failed for ${url}: ${err.message}. Pass --runtime-src to vendor from a local checkout offline.`);
+-  }
+-  const digest = crypto.createHash('sha256').update(buf).digest('hex');
+-  if (digest !== runtime.sha256) {
+     fail(
+-      `runtime tarball sha256 mismatch for ${url}\n  expected ${runtime.sha256}\n  got      ${digest}\n` +
+-        'If this is a deliberate re-pin, update runtime.sha256 in grammar-versions.json to the "got" value.'
++      `runtime download failed for ${url}: ${err.message}. ` +
++        'If this is a deliberate re-pin, update runtime.sha256 in grammar-versions.json.'
+     );
+   }
+   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-runtime-'));
+@@ -402,33 +498,68 @@ async function downloadNpmTarballs(grammars, ids) {
+   }
+ 
+   const extracted = new Map();
+-  await Promise.all(
+-    [...byPkg.entries()].map(async ([key, { spec }]) => {
++  const settled = await Promise.allSettled(
++    [...byPkg.entries()].map(async ([key, { spec, ids: pkgIds }]) => {
+       const url = npmTarballUrl(spec.package, spec.version);
+-      log(`downloading ${key} ...`);
+-      let buf;
+-      try {
++      const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 16);
++      const safeKey = key.replace(/[^A-Za-z0-9._-]+/g, '_');
++      const specs = pkgIds.map((id) => grammars[id]);
++      const cacheFileName = `${safeKey}-${urlHash}.tgz`;
++      const cachePath = path.join(resolveGrammarsCacheDir(), cacheFileName);
++      const downloadFresh = async () => {
++        log(`downloading ${key} ...`);
+         const res = await fetch(url);
+-        if (!res.ok) fail(`${key}: HTTP ${res.status} for ${url}`);
+-        buf = Buffer.from(await res.arrayBuffer());
+-      } catch (err) {
+-        fail(`${key}: download failed: ${err.message}`);
+-      }
+-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
+-      const tgz = path.join(tmp, 'pkg.tar.gz');
+-      fs.writeFileSync(tgz, buf);
+-      const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
+-      if (untar.status !== 0) fail(`tar extract failed for ${key}`);
+-      let root = path.join(tmp, 'package');
+-      if (!fs.existsSync(root)) {
+-        const fallback = fs.readdirSync(tmp, { withFileTypes: true })
+-          .find((e) => e.isDirectory());
+-        if (fallback) root = path.join(tmp, fallback.name);
+-        else fail(`extracted npm tarball for ${key} has no package/ directory`);
++        if (!res.ok) throw new Error(`${key}: HTTP ${res.status} for ${url}`);
++        return Buffer.from(await res.arrayBuffer());
++      };
++      const extractIntoFreshDir = (buf) => {
++        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
++        try {
++          const tgz = path.join(tmp, 'pkg.tar.gz');
++          fs.writeFileSync(tgz, buf);
++          const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
++          if (untar.status !== 0) {
++            throw new Error(`tar extract failed for ${key}`);
++          }
++          const root = validateExtractedGrammarDir(tmp, specs, key);
++          return { root, tmp };
++        } catch (err) {
++          fs.rmSync(tmp, { recursive: true, force: true });
++          throw err;
++        }
++      };
++
++      const cachedBuf = readCachedTarball(cacheFileName, null);
++      if (cachedBuf) {
++        try {
++          const hit = extractIntoFreshDir(cachedBuf);
++          log(`using cached ${key}`);
++          return [key, hit];
++        } catch {
++          // Cache entry corrupt or incomplete; fall through to fresh download + atomic replace.
++        }
+       }
+-      extracted.set(key, { root, tmp });
++      const freshBuf = await downloadFresh();
++      const result = extractIntoFreshDir(freshBuf);
++      writeAtomicCacheFile(cachePath, freshBuf);
++      return [key, result];
+     })
+   );
++  const firstRejected = settled.find((item) => item.status === 'rejected');
++  if (firstRejected) {
++    for (const item of settled) {
++      if (item.status === 'fulfilled') {
++        fs.rmSync(item.value[1].tmp, { recursive: true, force: true });
++      }
++    }
++    fail(firstRejected.reason?.message ?? String(firstRejected.reason));
++  }
++  for (const item of settled) {
++    if (item.status === 'fulfilled') {
++      const [key, value] = item.value;
++      extracted.set(key, value);
++    }
++  }
+   return extracted;
+ }
+ 
+@@ -505,6 +636,21 @@ async function main() {
      }
    }
  
@@ -4207,6 +4894,7 @@ diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
 +
    log('done.');
  }
+ 
 diff --git a/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java b/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java
 index 2f3cc4719..413d36508 100644
 --- a/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java
@@ -5492,3 +6180,471 @@ index 000000000..f10b5410f
 +    assertSame(node, segment.nodes.single())
 +  }
 +}
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentViewCreators.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentViewCreators.kt
+index c9644d15d11cb32bce9ac370d6283ab66aa6dd57..6fb506ea9de38cfb08f102f5c681b0dcb69dad99 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentViewCreators.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentViewCreators.kt
+@@ -37,6 +37,8 @@ class DynamicBlockProps {
+   var enableCodeBlockPress: Boolean = false
+   var copyLabel: String = ""
+   var copyAsMarkdownLabel: String = ""
++  var copyCellLabel: String? = null
++  var copyRowLabel: String? = null
+   var onCopyPress: ((code: String, language: String) -> Unit)? = null
+   var onCodeBlockPress: ((code: String, language: String) -> Unit)? = null
+ }
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt
+index 6f4610727327d6843e69f40a4fd8608d91d36754..a50353d2eb1a44ed85e50bb0aeffd439b8b8c7de 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/common/MarkdownViewManagerUtils.kt
+@@ -160,6 +160,8 @@ fun parseSelectionMenuConfig(value: ReadableMap?): SelectionMenuConfig {
+     copyImageUrl = value.getBoolean("copyImageUrl"),
+     copyLabel = value.getString("copyLabel") ?: "",
+     copyAsMarkdownLabel = value.getString("copyAsMarkdownLabel") ?: "",
++    copyCellLabel = if (value.hasKey("copyCellLabel")) value.getString("copyCellLabel") else null,
++    copyRowLabel = if (value.hasKey("copyRowLabel")) value.getString("copyRowLabel") else null,
+     copyImageUrlLabel = value.getString("copyImageUrlLabel") ?: "",
+     copyImageUrlsLabel = value.getString("copyImageUrlsLabel") ?: "",
+     copyImageUrlPluralTemplates = parseStringList(value.getArray("copyImageUrlPluralTemplates")),
+diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
+index b7edde7a019a91eac7c2e78eacab2654106d607b..02bf7a514387d657263c32d41b5ed3c7dbbe1a3a 100644
+--- a/ios/EnrichedMarkdown.mm
++++ b/ios/EnrichedMarkdown.mm
+@@ -1191,6 +1191,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+   // menu-open. (_selectionMenuLabels also feeds the text selection menu above.)
+   _dynamicBlockProps.copyLabel = _selectionMenuLabels.copyLabel;
+   _dynamicBlockProps.copyAsMarkdownLabel = _selectionMenuLabels.copyAsMarkdownLabel;
++  _dynamicBlockProps.copyCellLabel =
++      [[NSString alloc] initWithUTF8String:newViewProps.selectionMenuConfig.copyCellLabel.c_str()];
++  _dynamicBlockProps.copyRowLabel =
++      [[NSString alloc] initWithUTF8String:newViewProps.selectionMenuConfig.copyRowLabel.c_str()];
+ 
+   if (ENRMAccessibilityLabelsChanged(oldViewProps.accessibilityLabels, newViewProps.accessibilityLabels)) {
+     _accessibilityLabels = [[ENRMAccessibilityLabels alloc] init];
+diff --git a/ios/segments/ENRMDynamicBlockProps.h b/ios/segments/ENRMDynamicBlockProps.h
+index 0920a0109232fd92a3d7b36cef7fdc410420e7c1..80d3c1b06f801d1b3e26908023791444b78e30bc 100644
+--- a/ios/segments/ENRMDynamicBlockProps.h
++++ b/ios/segments/ENRMDynamicBlockProps.h
+@@ -27,6 +27,8 @@ NS_ASSUME_NONNULL_BEGIN
+ @property (nonatomic, assign) BOOL enableCodeBlockPress;
+ @property (nonatomic, copy, nullable, getter=menuCopyLabel) NSString *copyLabel;
+ @property (nonatomic, copy, nullable, getter=menuCopyAsMarkdownLabel) NSString *copyAsMarkdownLabel;
++@property (nonatomic, copy, nullable, getter=menuCopyCellLabel) NSString *copyCellLabel;
++@property (nonatomic, copy, nullable, getter=menuCopyRowLabel) NSString *copyRowLabel;
+ @end
+ 
+ NS_ASSUME_NONNULL_END
+diff --git a/lib/module/native/EnrichedMarkdownText.js b/lib/module/native/EnrichedMarkdownText.js
+index ab5f4a794bac16e8e8a6ca9fba753cadf17e0532..50b78e332d513579d10f9d34e51c4b176cad797f 100644
+--- a/lib/module/native/EnrichedMarkdownText.js
++++ b/lib/module/native/EnrichedMarkdownText.js
+@@ -245,6 +245,8 @@ export const EnrichedMarkdownText = ({
+       copyImageUrl: copyImageUrl.enabled,
+       copyLabel: copy.label,
+       copyAsMarkdownLabel: copyAsMarkdown.label,
++      copyCellLabel: selectionMenuConfig?.copyCell?.label ?? 'Copy Cell',
++      copyRowLabel: selectionMenuConfig?.copyRow?.label ?? 'Copy Row',
+       copyImageUrlLabel: copyImageUrl.label,
+       copyImageUrlsLabel: pluralLabels?.other ?? DEFAULT_COPY_IMAGE_URLS_LABEL,
+       copyImageUrlPluralTemplates: buildPluralTemplates(pluralLabels, copyImageUrl.label)
+diff --git a/lib/typescript/src/types/MarkdownTextProps.d.ts b/lib/typescript/src/types/MarkdownTextProps.d.ts
+index 379af3df3b1d0084efc20bef202889feaa7c0902..96678a9df3e2077ebde615f53ded7ff681f299f2 100644
+--- a/lib/typescript/src/types/MarkdownTextProps.d.ts
++++ b/lib/typescript/src/types/MarkdownTextProps.d.ts
+@@ -76,6 +76,14 @@ export interface SelectionMenuConfig {
+         enabled?: boolean;
+         label?: string;
+     };
++    /** Copy the pressed table cell. Defaults to "Copy Cell". */
++    copyCell?: {
++        label?: string;
++    };
++    /** Copy the pressed table row as tab-separated text. Defaults to "Copy Row". */
++    copyRow?: {
++        label?: string;
++    };
+     /**
+      * The built-in "Copy Image URL" action, shown when the selection contains
+      * images. `label` is used for a single image; `pluralLabels` provides the
+diff --git a/src/native/EnrichedMarkdownText.tsx b/src/native/EnrichedMarkdownText.tsx
+index 267a2463ec341b677b10943b531f2055cb34662d..f48696224dd1c0d270e8bf93b1caeac88eb8016a 100644
+--- a/src/native/EnrichedMarkdownText.tsx
++++ b/src/native/EnrichedMarkdownText.tsx
+@@ -325,6 +325,8 @@ export const EnrichedMarkdownText = ({
+       copyImageUrl: copyImageUrl.enabled,
+       copyLabel: copy.label,
+       copyAsMarkdownLabel: copyAsMarkdown.label,
++      copyCellLabel: selectionMenuConfig?.copyCell?.label ?? 'Copy Cell',
++      copyRowLabel: selectionMenuConfig?.copyRow?.label ?? 'Copy Row',
+       copyImageUrlLabel: copyImageUrl.label,
+       copyImageUrlsLabel: pluralLabels?.other ?? DEFAULT_COPY_IMAGE_URLS_LABEL,
+       copyImageUrlPluralTemplates: buildPluralTemplates(
+diff --git a/src/types/MarkdownTextProps.ts b/src/types/MarkdownTextProps.ts
+index c088b59d799cc4741f007a97517a1e4cacf95683..198bcf5b1fcb499e18b5e64cd77003c98ece405f 100644
+--- a/src/types/MarkdownTextProps.ts
++++ b/src/types/MarkdownTextProps.ts
+@@ -79,6 +79,10 @@ export interface SelectionMenuConfig {
+    * @default { enabled: true, label: "Copy as Markdown" }
+    */
+   copyAsMarkdown?: { enabled?: boolean; label?: string };
++  /** Copy the pressed table cell. Defaults to "Copy Cell". */
++  copyCell?: { label?: string };
++  /** Copy the pressed table row as tab-separated text. Defaults to "Copy Row". */
++  copyRow?: { label?: string };
+   /**
+    * The built-in "Copy Image URL" action, shown when the selection contains
+    * images. `label` is used for a single image; `pluralLabels` provides the
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+--- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalText.kt
+@@ -19,7 +19,6 @@
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForCheckboxTap
+ import com.swmansion.enriched.markdown.utils.text.view.cancelJSTouchForLinkTap
+ import com.swmansion.enriched.markdown.utils.text.view.createSelectionActionModeCallback
+-import com.swmansion.enriched.markdown.utils.text.view.reallowParentInterceptIfLinkReleased
+ import com.swmansion.enriched.markdown.utils.text.view.setupAsMarkdownTextView
+ 
+ class EnrichedMarkdownInternalText
+@@ -34,6 +33,7 @@
+     var lastElementMarginBottom: Float = 0f
+ 
+     private val checkboxTouchHelper = CheckboxTouchHelper(this)
++    private var parentInterceptDisallowed = false
+ 
+     var onTaskListItemPressCallback: ((taskIndex: Int, checked: Boolean, itemText: String) -> Unit)?
+       get() = checkboxTouchHelper.onCheckboxTap
+@@ -109,16 +109,36 @@
+     }
+ 
+     override fun onTouchEvent(event: MotionEvent): Boolean {
++      if (event.action == MotionEvent.ACTION_DOWN) {
++        parentInterceptDisallowed = false
++      }
+       if (checkboxTouchHelper.onTouchEvent(event)) {
+-        if (event.action == MotionEvent.ACTION_DOWN) {
+-          cancelJSTouchForCheckboxTap(event)
++        when (event.action) {
++          MotionEvent.ACTION_DOWN -> {
++            cancelJSTouchForCheckboxTap(event)
++            parentInterceptDisallowed = true
++          }
++          MotionEvent.ACTION_UP -> {
++            if (parentInterceptDisallowed) {
++              parent?.requestDisallowInterceptTouchEvent(false)
++              parentInterceptDisallowed = false
++            }
++          }
+         }
+         return true
+       }
+       val result = super.onTouchEvent(event)
+       when (event.action) {
+-        MotionEvent.ACTION_DOWN -> cancelJSTouchForLinkTap(event)
+-        else -> reallowParentInterceptIfLinkReleased()
++        MotionEvent.ACTION_DOWN -> {
++          cancelJSTouchForLinkTap(event)
++          parentInterceptDisallowed = (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive == true
++        }
++        else -> {
++          if (parentInterceptDisallowed && (movementMethod as? LinkLongPressMovementMethod)?.isLinkTouchActive != true) {
++            parent?.requestDisallowInterceptTouchEvent(false)
++            parentInterceptDisallowed = false
++          }
++        }
+       }
+       return result
+     }
+diff --git a/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+new file mode 100644
+--- /dev/null
++++ b/android/src/test/java/com/swmansion/enriched/markdown/EnrichedMarkdownInternalTextTouchTest.kt
+@@ -0,0 +1,208 @@
++package com.swmansion.enriched.markdown
++
++import android.content.Context
++import android.graphics.Color
++import android.os.SystemClock
++import android.text.SpannableString
++import android.text.Spanned
++import android.view.ContextThemeWrapper
++import android.view.MotionEvent
++import android.view.View
++import android.view.ViewConfiguration
++import android.widget.FrameLayout
++import com.facebook.react.bridge.JavaOnlyMap
++import com.facebook.react.uimanager.DisplayMetricsHolder
++import com.swmansion.enriched.markdown.renderer.BlockStyle
++import com.swmansion.enriched.markdown.renderer.SpanStyleCache
++import com.swmansion.enriched.markdown.spans.LinkSpan
++import com.swmansion.enriched.markdown.spans.TaskListSpan
++import com.swmansion.enriched.markdown.styles.StyleConfig
++import org.junit.Assert.assertEquals
++import org.junit.Assert.assertTrue
++import org.junit.Before
++import org.junit.Test
++import org.junit.runner.RunWith
++import org.robolectric.RobolectricTestRunner
++import org.robolectric.RuntimeEnvironment
++import org.robolectric.annotation.Config
++import org.robolectric.annotation.GraphicsMode
++
++@RunWith(RobolectricTestRunner::class)
++@Config(sdk = [35])
++@GraphicsMode(GraphicsMode.Mode.NATIVE)
++class EnrichedMarkdownInternalTextTouchTest {
++  private lateinit var parent: InterceptRecordingLayout
++  private lateinit var view: EnrichedMarkdownInternalText
++  private var downTime = 0L
++  private val touchSlop: Int get() = ViewConfiguration.get(view.context).scaledTouchSlop
++
++  @Before
++  fun setUp() {
++    val context = ContextThemeWrapper(RuntimeEnvironment.getApplication(), androidx.appcompat.R.style.Theme_AppCompat)
++    DisplayMetricsHolder.initDisplayMetricsIfNotInitialized(context)
++    parent = InterceptRecordingLayout(context)
++    view = EnrichedMarkdownInternalText(context)
++    parent.addView(view)
++  }
++
++  @Test
++  fun keepsTheEditorsParentInterceptLockDuringPlainTextDrag() {
++    layoutText("Selectable plain text")
++    val x = textX(2)
++    touch(MotionEvent.ACTION_DOWN, x)
++    // Model the platform Editor's interception request when long-press selection starts.
++    parent.requestDisallowInterceptTouchEvent(true)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++
++    assertEquals(listOf(true), parent.requests)
++    touch(MotionEvent.ACTION_CANCEL, x)
++  }
++
++  @Test
++  fun releasesALinkDragOnlyWhenItExceedsTouchSlop() {
++    layoutText(linkedText())
++    val x = textX(2)
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop)
++    assertEquals(listOf(true), parent.requests)
++
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++    touch(MotionEvent.ACTION_UP, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++  }
++
++  @Test
++  fun releasesACheckboxDragWithoutTappingAndReleasesACheckboxTap() {
++    val style = fixtureStyle()
++    val span = TaskListSpan(
++      taskStyle = style.taskListStyle,
++      listStyle = style.listStyle,
++      depth = 0,
++      context = view.context,
++      styleCache = SpanStyleCache(style),
++      taskIndex = 0,
++      isChecked = false,
++    )
++    layoutText(SpannableString("Task item").apply { setSpan(span, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE) })
++    val taps = mutableListOf<Triple<Int, Boolean, String>>()
++    view.onTaskListItemPressCallback = { index, checked, text -> taps.add(Triple(index, checked, text)) }
++    val x = view.totalPaddingLeft + 1f
++
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop)
++    assertEquals(listOf(true), parent.requests)
++    touch(MotionEvent.ACTION_MOVE, x + touchSlop + 1f)
++    assertEquals(listOf(true, false), parent.requests)
++    touch(MotionEvent.ACTION_UP, x + touchSlop + 1f)
++    assertTrue(taps.isEmpty())
++
++    parent.requests.clear()
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_UP, x)
++    assertEquals(listOf(true, false), parent.requests)
++    assertEquals(listOf(Triple(0, false, "Task item")), taps)
++
++    parent.requests.clear()
++    touch(MotionEvent.ACTION_DOWN, x)
++    touch(MotionEvent.ACTION_CANCEL, x)
++    assertEquals(listOf(true, false), parent.requests)
++    assertEquals(1, taps.size)
++  }
++
++  @Test
++  fun doesNotCarryTheLinkLockIntoTheNextPlainTextGesture() {
++    layoutText(linkedText())
++    val linkX = textX(2)
++    touch(MotionEvent.ACTION_DOWN, linkX)
++    touch(MotionEvent.ACTION_UP, linkX)
++    assertEquals(listOf(true, false), parent.requests)
++
++    parent.requests.clear()
++    val plainTextX = textX(15)
++    touch(MotionEvent.ACTION_DOWN, plainTextX)
++    touch(MotionEvent.ACTION_MOVE, plainTextX + touchSlop + 1f)
++    assertTrue(parent.requests.isEmpty())
++    touch(MotionEvent.ACTION_CANCEL, plainTextX)
++  }
++
++  private fun linkedText(): SpannableString {
++    val style = fixtureStyle()
++    val paragraph = style.paragraphStyle
++    val span = LinkSpan(
++      url = "https://example.com",
++      onLinkPress = null,
++      onLinkLongPress = null,
++      styleCache = SpanStyleCache(style),
++      blockStyle = BlockStyle(paragraph.fontSize, paragraph.fontFamily, paragraph.fontWeight, paragraph.color),
++      context = view.context,
++    )
++    return SpannableString("Linked text followed by plain text").apply {
++      setSpan(span, 0, "Linked text".length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
++    }
++  }
++
++  private fun layoutText(text: CharSequence) {
++    view.applyStyledText(text)
++    parent.measure(
++      View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY),
++      View.MeasureSpec.makeMeasureSpec(200, View.MeasureSpec.EXACTLY),
++    )
++    parent.layout(0, 0, parent.measuredWidth, parent.measuredHeight)
++  }
++
++  private fun textX(offset: Int): Float = view.totalPaddingLeft + view.layout.getPrimaryHorizontal(offset) - view.scrollX
++
++  private fun touch(action: Int, x: Float) {
++    val time = SystemClock.uptimeMillis()
++    if (action == MotionEvent.ACTION_DOWN) downTime = time
++    val layout = view.layout
++    val y = view.totalPaddingTop + (layout.getLineTop(0) + layout.getLineBottom(0)) / 2f - view.scrollY
++    val event = MotionEvent.obtain(downTime, time, action, x, y, 0)
++    try {
++      view.onTouchEvent(event)
++    } finally {
++      event.recycle()
++    }
++  }
++
++  private fun fixtureStyle(): StyleConfig {
++    val color = JavaOnlyMap.of("color", Color.BLACK)
++    val script = JavaOnlyMap.of("fontScale", 0.7, "baselineOffsetScale", 0.3)
++    val style = JavaOnlyMap.of(
++      "paragraph", JavaOnlyMap.of("fontSize", 16, "color", Color.BLACK, "marginTop", 0, "marginBottom", 0, "lineHeight", 20),
++      "strong", JavaOnlyMap(),
++      "em", JavaOnlyMap(),
++      "strikethrough", color,
++      "link", JavaOnlyMap.of("color", Color.BLUE, "underline", true, "backgroundColor", Color.TRANSPARENT),
++      "code", JavaOnlyMap.of("color", Color.BLACK, "backgroundColor", Color.TRANSPARENT, "borderColor", Color.TRANSPARENT),
++      "spoiler", JavaOnlyMap.of(
++        "color", Color.BLACK,
++        "particles", JavaOnlyMap.of("density", 1, "speed", 1),
++        "solid", JavaOnlyMap.of("borderRadius", 0),
++      ),
++      "superscript", script,
++      "subscript", script,
++      "highlight", JavaOnlyMap.of("color", Color.BLACK, "backgroundColor", Color.YELLOW),
++      "list", JavaOnlyMap.of(
++        "fontSize", 16, "color", Color.BLACK, "marginTop", 0, "marginBottom", 0, "lineHeight", 20,
++        "bulletColor", Color.BLACK, "bulletSize", 4, "markerMinWidth", 0, "markerColor", Color.BLACK,
++        "gapWidth", 8, "marginLeft", 24, "itemSpacing", 0,
++      ),
++      "taskList", JavaOnlyMap.of(
++        "checkedColor", Color.BLUE, "borderColor", Color.BLACK, "checkboxSize", 16, "checkboxBorderRadius", 2,
++        "checkmarkColor", Color.WHITE, "checkedTextColor", Color.BLACK, "checkedStrikethrough", false,
++      ),
++    )
++    return StyleConfig(style, view.context, allowFontScaling = false, maxFontSizeMultiplier = 0f)
++  }
++
++  private class InterceptRecordingLayout(context: Context) : FrameLayout(context) {
++    val requests = mutableListOf<Boolean>()
++
++    override fun requestDisallowInterceptTouchEvent(disallowIntercept: Boolean) {
++      requests.add(disallowIntercept)
++      super.requestDisallowInterceptTouchEvent(disallowIntercept)
++    }
++  }
++}
+diff --git a/vendor-ratex.mjs b/vendor-ratex.mjs
+index 82cab781db..59534b867b 100644
+--- a/vendor-ratex.mjs
++++ b/vendor-ratex.mjs
+@@ -79,9 +79,11 @@ async function download(url, label) {
+     const dest = path.join(tmp, 'asset');
+     const res = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', dest, url], { stdio: ['ignore', 'ignore', 'inherit'] });
+     if (res.error && res.error.code === 'ENOENT') {
+-      fail(`${label} download failed for ${url}: fetch failed and curl is not installed`);
++      throw new Error(`${label} download failed for ${url}: fetch failed and curl is not installed`);
++    }
++    if (res.status !== 0) {
++      throw new Error(`${label} download failed for ${url} (curl exit ${res.status})`);
+     }
+-    if (res.status !== 0) fail(`${label} download failed for ${url} (curl exit ${res.status})`);
+     return fs.readFileSync(dest);
+   } finally {
+     fs.rmSync(tmp, { recursive: true, force: true });
+@@ -91,15 +93,46 @@ async function download(url, label) {
+ // Reads a manifest asset from a local path when the url points at an existing file
+ // (offline), otherwise downloads it. The sha256 is verified either way; a mismatch is
+ // fatal and prints the computed digest to paste back into ratex-version.json on a re-pin.
++function resolveRatexCacheDir() {
++  const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
++  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown');
++}
++
+ async function fetchAndVerify(url, sha256, label) {
+   if (!sha256) fail(`${label}.sha256 missing in ratex-version.json; cannot verify ${url}`);
+   let buf;
+   if (path.isAbsolute(url) && fs.existsSync(url)) {
+     log(`reading ${label} from local ${url}`);
+     buf = fs.readFileSync(url);
+-  } else {
++    const digest = crypto.createHash('sha256').update(buf).digest('hex');
++    if (digest !== sha256) {
++      fail(
++        `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
++          'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
++      );
++    }
++    return buf;
++  }
++
++  const cacheDir = resolveRatexCacheDir();
++  const cachedPath = path.join(cacheDir, `${label}-${sha256}.bin`);
++  try {
++    if (fs.existsSync(cachedPath)) {
++      const bytes = fs.readFileSync(cachedPath);
++      if (crypto.createHash('sha256').update(bytes).digest('hex') === sha256) {
++        log(`using cached ${label} (${cachedPath})`);
++        return bytes;
++      }
++    }
++  } catch (err) {
++    if (err.code !== 'ENOENT') throw err;
++  }
++
++  try {
+     log(`fetching ${label} from ${url}`);
+     buf = await download(url, label);
++  } catch (err) {
++    fail(err.message);
+   }
+   const digest = crypto.createHash('sha256').update(buf).digest('hex');
+   if (digest !== sha256) {
+@@ -108,6 +141,14 @@ async function fetchAndVerify(url, sha256, label) {
+         'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
+     );
+   }
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.bin`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachedPath);
++  } finally {
++    fs.rmSync(staged, { force: true });
++  }
+   return buf;
+ }
+ 

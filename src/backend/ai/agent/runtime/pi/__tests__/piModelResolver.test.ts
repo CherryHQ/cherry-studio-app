@@ -14,15 +14,18 @@ import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.
 import { OPENAI_CODEX_MODELS } from '@earendil-works/pi-ai/providers/openai-codex.models';
 import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
+import { File } from 'expo-file-system';
 
 import { application } from '@/backend/core/application/Application';
 import { getMobileRegistryLoader } from '@/backend/data/services/MobileRegistryLoader';
 import { buildRuntimeEndpointConfigs } from '@/backend/data/services/providerRegistryProjection';
 import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { fileContent } from '@/backend/services/file/fileContent';
 import { createTranslationModule } from '@/backend/services/translation';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ProviderAccountError } from '@/shared/contracts/providerAccounts';
+import { FileEntrySchema } from '@/shared/data/types/file';
 import type { Model } from '@/shared/data/types/model';
 import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
@@ -124,6 +127,44 @@ describe('Pi model resolver', () => {
     });
     mockBindPiStream.mockResolvedValue(mockBoundStreamFn);
     resolver = createPiModelResolver();
+  });
+
+  test('reads a renamed Responses PDF only at the attached revision', async () => {
+    const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
+    mockGetProviderById.mockResolvedValue(
+      makeProvider(endpoint, 'https://responses.test', 'openai'),
+    );
+    mockGetModelById.mockResolvedValue(
+      makeModel(endpoint, { capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION] }),
+    );
+    const fileEntryId = '00000000-0000-7000-8000-000000000001';
+    const entry = FileEntrySchema.parse({
+      id: fileEntryId,
+      filename: 'renamed.pdf',
+      mediaType: 'application/pdf',
+      provenance: 'imported',
+      size: 4,
+      createdAt: 1,
+      updatedAt: 42,
+    });
+    const resolveFile = jest.spyOn(fileContent, 'resolve').mockResolvedValue({
+      entry,
+      uri: 'file:///managed/renamed.pdf',
+    });
+    jest.spyOn(File.prototype, 'exists', 'get').mockReturnValue(true);
+    jest.spyOn(File.prototype, 'size', 'get').mockReturnValue(4);
+    const base64 = jest.spyOn(File.prototype, 'base64').mockResolvedValue('JVBERg==');
+    await resolve(resolver);
+    const readPdf = mockBindPiStream.mock.lastCall![1].readResponsesPdf!;
+    const reference = { fileEntryId, revision: 42, name: 'original.pdf' };
+
+    await expect(readPdf(reference, 8)).resolves.toBe('JVBERg==');
+    expect(resolveFile).toHaveBeenCalledWith(fileEntryId);
+    await expect(readPdf({ ...reference, revision: 41 }, 8)).resolves.toBeUndefined();
+    expect(base64).toHaveBeenCalledTimes(1);
+
+    base64.mockRejectedValueOnce(new Error('Filesystem read failed'));
+    await expect(readPdf(reference, 8)).resolves.toBeUndefined();
   });
 
   async function captureAnthropicRequest(
@@ -681,6 +722,45 @@ describe('Pi model resolver', () => {
             : {}),
         }),
       );
+    },
+  );
+
+  test.each([{}, { baseUrl: '' }])(
+    'routes Vertex Gemini chat to the project URL with Google config %o and an Anthropic proxy',
+    async (config) => {
+      const google = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const anthropic = ENDPOINT_TYPE.ANTHROPIC_MESSAGES;
+      const provider: Provider = {
+        ...makeProvider(
+          anthropic,
+          'https://anthropic-proxy.example.com',
+          'google-vertex-anthropic',
+        ),
+        authType: 'iam-gcp',
+      };
+      provider.endpointConfigs = {
+        ...provider.endpointConfigs,
+        [google]: { adapterFamily: 'google-vertex', ...config },
+      };
+      mockGetProviderById.mockResolvedValue(provider);
+      mockGetModelById.mockResolvedValue(makeModel(google, { apiModelId: 'gemini-2.5-pro' }));
+      mockGetAuthConfig.mockResolvedValue({
+        type: 'iam-gcp',
+        project: 'project-id',
+        location: 'global',
+        credentials: {
+          client_email: 'svc@example.com',
+          private_key: '-----BEGIN PRIVATE KEY-----\nYWJjZA==\n-----END PRIVATE KEY-----',
+        },
+      });
+      const vertexResolver = createPiModelResolver(undefined, {
+        getAccessToken: jest.fn().mockResolvedValue('vertex-token'),
+      });
+
+      expect((await resolve(vertexResolver)).model).toMatchObject({
+        api: 'google-vertex',
+        baseUrl: 'https://aiplatform.googleapis.com/v1/projects/project-id/locations/global',
+      });
     },
   );
 
@@ -1737,6 +1817,29 @@ describe('Pi model resolver', () => {
     },
   );
 
+  test.each([
+    [CASES[0], true, true],
+    [CASES[0], false, false],
+    [CASES[1], true, false],
+  ] as const)(
+    'advertises and binds inline PDF input for %j with image input %s (supported: %s)',
+    async ({ endpointType, baseUrl, adapterFamily }, acceptsImages, supported) => {
+      mockGetProviderById.mockResolvedValue(makeProvider(endpointType, baseUrl, adapterFamily));
+      const model = makeModel(endpointType, {
+        capabilities: acceptsImages ? [MODEL_CAPABILITY.IMAGE_RECOGNITION] : [],
+      });
+      mockGetModelById.mockResolvedValue(model);
+
+      const preflight = await resolver.preflightModel({
+        providerId: model.providerId,
+        modelId: model.modelId,
+      });
+      await resolve(resolver);
+      expect(preflight.supportsInlinePdf ?? false).toBe(supported);
+      expect(Boolean(mockBindPiStream.mock.calls.at(-1)?.[1].readResponsesPdf)).toBe(supported);
+    },
+  );
+
   test('preserves input capacity and the output capability when both span the full context', async () => {
     const endpoint = ENDPOINT_TYPE.OPENAI_RESPONSES;
     const model = makeModel(endpoint, {
@@ -1864,6 +1967,76 @@ describe('Pi model resolver', () => {
         makeModel(endpoint, { apiModelId: 'gpt-4.1', modelId: 'gpt-4.1' }),
       );
       expect((await resolve(resolver)).nativeWebTools).toMatchObject({ search, fetch: false });
+    },
+  );
+
+  describe.each(['gpt-6-astra', 'gpt-6.2-astra', 'gpt-6.2-sol'] as const)(
+    '%s web tools',
+    (modelId) => {
+      test.each([
+        ['openai', ENDPOINT_TYPE.OPENAI_RESPONSES, 'openai', 'openai-responses', true],
+        ['openai', ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS, 'openai', 'openai-completions', false],
+        [
+          'generic',
+          ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+          'openai-compatible',
+          'openai-completions',
+          false,
+        ],
+        [
+          'openai-codex',
+          ENDPOINT_TYPE.OPENAI_RESPONSES,
+          'openai-codex',
+          'openai-codex-responses',
+          false,
+        ],
+        ['cherryin', ENDPOINT_TYPE.OPENAI_RESPONSES, 'cherryin', 'openai-responses', false],
+      ] as const)(
+        'supports function tools for %s over %s (%s) with %s, native search: %s',
+        async (providerId, endpoint, adapterFamily, api, search) => {
+          const isCodex = providerId === 'openai-codex';
+          const baseUrl = isCodex ? 'https://chatgpt.com/backend-api' : 'https://api.test';
+          const provider = makeProvider(endpoint, baseUrl, adapterFamily);
+          provider.id = providerId;
+          if (isCodex) {
+            provider.authMethods = ['oauth'];
+            resolver = createPiModelResolver({
+              resolveAuth: async () => ({
+                id: 'openai-codex',
+                auth: { apiKey: 'oauth-access' },
+                availableModelIds: [modelId],
+              }),
+            });
+            jest
+              .spyOn(piOAuthModels, 'resolveOAuthPiModel')
+              .mockResolvedValueOnce(OPENAI_CODEX_MODELS[modelId]);
+          }
+          mockGetProviderById.mockResolvedValue(provider);
+          mockGetModelById.mockResolvedValue(
+            makeModel(endpoint, {
+              apiModelId: modelId,
+              id: `${providerId}::${modelId}`,
+              modelId,
+              providerId,
+            }),
+          );
+          const reference = { modelId, providerId };
+          const nativeWebTools = {
+            search,
+            fetch: false,
+            functionToolMixing: search,
+            ...(search ? { dialect: 'openai-responses' } : {}),
+          };
+
+          await expect(resolver.nativeWebTools?.(reference, {})).resolves.toEqual(nativeWebTools);
+          const resolved = await resolver.resolveModel(reference, {}, 'session-1');
+          expect(resolved).toMatchObject({
+            model: { api },
+            supportsTools: true,
+          });
+          expect(resolved.nativeWebTools).toEqual(nativeWebTools);
+        },
+      );
     },
   );
 

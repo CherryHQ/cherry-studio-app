@@ -1,8 +1,4 @@
-import {
-  AnchoredInfoPopover,
-  ContextMenuExclusion,
-  type InfoPopoverAnchor,
-} from '@cherrystudio/ui/components';
+import { AnchoredInfoPopover, type InfoPopoverAnchor } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Image, Text, useWindowDimensions } from 'react-native';
@@ -159,24 +155,33 @@ export function TextPart({
   renderMode = 'markdown',
   resolvedText,
 }: TextPartProps) {
-  // Native selection, links and block menus own touches inside the text region.
-  // Keep the boundary mounted while streaming so completion preserves the native text.
+  if (renderMode === 'plainText') {
+    const text = resolvedText?.plainText ?? part.text;
+    const meta = readCherryMeta(part);
+    // Every legacy tool mention contains this delimiter, even when its label is empty.
+    if (!meta?.references?.length && !meta?.quotes?.length && !text.includes('](tool://')) {
+      return (
+        <Text className="text-base text-foreground" accessibilityLabel={text} selectable>
+          {text}
+        </Text>
+      );
+    }
+
+    return (
+      <PlainTextWithMentions
+        text={text}
+        references={meta?.references}
+        quotes={meta?.quotes}
+        quoteAuthorName={meta?.quoteAuthor?.name}
+      />
+    );
+  }
+
   return (
-    <ContextMenuExclusion>
-      {renderMode === 'plainText' ? (
-        <PlainTextWithMentions
-          text={resolvedText?.plainText ?? part.text}
-          references={readCherryMeta(part)?.references}
-          quotes={readCherryMeta(part)?.quotes}
-          quoteAuthorName={readCherryMeta(part)?.quoteAuthor?.name}
-        />
-      ) : (
-        <PartMarkdown
-          isStreaming={isStreaming}
-          markdown={resolvedText?.markdown ?? part.text}
-          messageId={messageId}
-        />
-      )}
-    </ContextMenuExclusion>
+    <PartMarkdown
+      isStreaming={isStreaming}
+      markdown={resolvedText?.markdown ?? part.text}
+      messageId={messageId}
+    />
   );
 }

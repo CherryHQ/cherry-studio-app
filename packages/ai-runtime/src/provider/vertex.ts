@@ -1,6 +1,38 @@
+import { type Model, MODALITY, MODEL_CAPABILITY } from '@cherrystudio/universal/data/types/model';
+import type { Provider } from '@cherrystudio/universal/data/types/provider';
+import { resolveVertexImageModel } from '@cherrystudio/universal/utils/model';
 import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
+export {
+  resolveVertexImageModel,
+  supportsVertexImageEndpoint,
+} from '@cherrystudio/universal/utils/model';
+
 const VERTEX_MAAS_MODEL_ID_PATTERN = /^[^/]+\/[^/]+-maas$/i;
+
+export function isVertexProvider(
+  provider: Pick<Provider, 'id'> & Partial<Pick<Provider, 'authType' | 'presetProviderId'>>,
+): boolean {
+  return (
+    provider.authType === 'iam-gcp' || (provider.presetProviderId ?? provider.id) === 'vertexai'
+  );
+}
+
+export function getVertexImageModelMetadata(id: string, model?: Partial<Model>) {
+  const image = resolveVertexImageModel(id);
+  if (!image) return undefined;
+  return {
+    capabilities: [...new Set([...(model?.capabilities ?? []), MODEL_CAPABILITY.IMAGE_GENERATION])],
+    inputModalities:
+      image.family === 'gemini'
+        ? (model?.inputModalities ?? [MODALITY.TEXT, MODALITY.IMAGE])
+        : [MODALITY.TEXT],
+    outputModalities:
+      image.family === 'gemini'
+        ? [...new Set([...(model?.outputModalities ?? []), MODALITY.IMAGE])]
+        : [MODALITY.IMAGE],
+  };
+}
 
 export function isVertexMaasModelId(modelId: string): boolean {
   return VERTEX_MAAS_MODEL_ID_PATTERN.test(modelId);
@@ -20,7 +52,9 @@ export function normalizeVertexCredentials(credentials: Record<string, unknown> 
   const privateKey = credentials.privateKey ?? credentials.private_key;
   const clientEmail = credentials.clientEmail ?? credentials.client_email;
   return {
-    ...(typeof privateKey === 'string' && { privateKey: privateKey.trim() }),
+    ...(typeof privateKey === 'string' && {
+      privateKey: privateKey.replaceAll('\\n', '\n').trim(),
+    }),
     ...(typeof clientEmail === 'string' && { clientEmail: clientEmail.trim() }),
   };
 }

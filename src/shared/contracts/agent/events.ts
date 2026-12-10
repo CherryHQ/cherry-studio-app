@@ -69,7 +69,11 @@ export const AgentEventSchema = z.discriminatedUnion('type', [
     type: z.literal('context.usage.updated'),
     usages: z.array(AgentContextUsageSchema),
   }),
-  z.strictObject({ type: z.literal('runtime.failed'), retryable: z.literal(false).optional() }),
+  z.strictObject({
+    type: z.literal('runtime.failed'),
+    /** A failure without a reason can retry opening the same Session. */
+    reason: z.enum(['session-isolated', 'storage-unavailable']).optional(),
+  }),
   z.strictObject({ type: z.literal('runtime.recovered') }),
   z.strictObject({
     type: z.literal('question.updated'),

@@ -1,4 +1,5 @@
 import type { ImageModelV3CallOptions } from '@ai-sdk/provider';
+import { generateImage } from 'ai';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 const innerDoGenerate = vi.fn();
@@ -127,6 +128,73 @@ describe('AihubmixImageModel', () => {
         sampleCount: 1,
       });
       expect(result.images).toEqual(['IMG']);
+    });
+
+    it('routes gemini-nano-banana-3 with 8K, background, and SVG_LAYERING', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          candidates: [
+            { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'NB3' } }] } },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      const result = await make('gemini-nano-banana-3').doGenerate(
+        callOptions({
+          providerOptions: {
+            aihubmix: {
+              imageResolution: '8k',
+              background: 'transparent',
+              outputFormat: 'svg',
+            },
+          } as any,
+        }),
+      );
+
+      const [url, init] = fetchMock.mock.calls[0]!;
+      expect(url).toBe(
+        'https://aihubmix.com/gemini/v1beta/models/gemini-nano-banana-3:generateContent',
+      );
+      const body = JSON.parse(init.body as string);
+      expect(body.generationConfig).toMatchObject({
+        responseModalities: ['TEXT', 'IMAGE'],
+        imageConfig: {
+          imageSize: '8K',
+          background: 'TRANSPARENT',
+          task: 'SVG_LAYERING',
+        },
+      });
+      expect(result.images).toEqual(['NB3']);
+    });
+
+    it('strips aspectRatio when Nano Banana 3 runs UPSCALE on aihubmix', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          candidates: [
+            { content: { parts: [{ inlineData: { mimeType: 'image/png', data: 'UP' } }] } },
+          ],
+        }),
+      );
+      vi.stubGlobal('fetch', fetchMock);
+
+      await make('gemini-nano-banana-3').doGenerate(
+        callOptions({
+          aspectRatio: '16:9',
+          files: [{ type: 'file', mediaType: 'image/png', data: 'BASE' }],
+          providerOptions: {
+            aihubmix: { aspectRatio: '16:9', imageResolution: '8K' },
+            google: { imageConfig: { task: 'UPSCALE', aspectRatio: '16:9' } },
+          } as any,
+        }),
+      );
+
+      const [, init] = fetchMock.mock.calls[0]!;
+      const body = JSON.parse(init.body as string);
+      expect(body.generationConfig.imageConfig).toEqual({
+        imageSize: '8K',
+        task: 'UPSCALE',
+      });
     });
   });
 
@@ -415,16 +483,20 @@ describe('AihubmixImageModel', () => {
 
         expect(InnerCtor).toHaveBeenCalledWith(
           id,
-          expect.objectContaining({ provider: 'aihubmix.image', headers }),
+          expect.objectContaining({ provider: 'aihubmix.image', headers: expect.any(Function) }),
         );
-        const ctorConfig = InnerCtor.mock.calls[0]![1] as { url: (a: { path: string }) => string };
+        const ctorConfig = InnerCtor.mock.calls[0]![1] as {
+          url: (a: { path: string }) => string;
+          headers: () => Record<string, string>;
+        };
+        expect(ctorConfig.headers().authorization).toBe(headers().Authorization);
         expect(ctorConfig.url({ path: '/images/generations' })).toBe(
           'https://aihubmix.com/v1/images/generations',
         );
         // The default branch snake-cases the aihubmix bag before delegating, so
         // the inner model receives an equivalent (not reference-identical)
         // options object; the bag here has no rename-able keys, so it deep-equals.
-        expect(innerDoGenerate).toHaveBeenCalledWith(options);
+        expect(innerDoGenerate).toHaveBeenCalledWith({ ...options, headers: {} });
         expect(result).toBe(innerResult);
       });
     }
@@ -433,6 +505,289 @@ describe('AihubmixImageModel', () => {
       vi.stubGlobal('fetch', vi.fn().mockResolvedValue(okJson({ data: [] })));
       await make('V_2').doGenerate(callOptions());
       expect(innerDoGenerate).not.toHaveBeenCalled();
+    });
+
+    it('surfaces a legacy protocol rejection without making a second submission', async () => {
+      const error = Object.assign(new Error('Use POST /ai/v1/images/generations'), {
+        statusCode: 400,
+      });
+      innerDoGenerate.mockRejectedValueOnce(error);
+      const fetch = vi.fn();
+      const model = createAihubmixImageModel('future-model-x', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toBe(error);
+      expect(fetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('unified /ai/v1/images/generations & async task protocol (#1624, #1619)', () => {
+    it.each(['gpt-image-2.6-sunburst', 'gpt-image-2.6-flare', 'doubao-seedream-5.0-pro'])(
+      'routes %s directly to POST /ai/v1/images/generations and extracts completed output',
+      async (modelId) => {
+        const fetchMock = vi.fn().mockResolvedValue(
+          okJson({
+            id: 'task_sync_1',
+            object: 'image',
+            model: modelId,
+            status: 'completed',
+            output: [
+              {
+                index: 0,
+                type: 'file',
+                content_url: 'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
+              },
+              { index: 1, type: 'file', base64_json: 'QUJD' },
+              { index: 2, type: 'file', base64_json: 'QUJD' },
+            ],
+          }),
+        );
+        const model = createAihubmixImageModel(modelId, {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const result = await model.doGenerate(
+          callOptions({
+            size: '1024x1024',
+            providerOptions: {
+              aihubmix: { quality: 'high', background: 'transparent', outputFormat: 'png' },
+            } as any,
+          }),
+        );
+
+        expect(innerDoGenerate).not.toHaveBeenCalled();
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        const [url, init] = fetchMock.mock.calls[0]!;
+        expect(url).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(init.method).toBe('POST');
+        const body = JSON.parse(init.body as string);
+        expect(body).not.toHaveProperty('extra.background');
+        expect(body).toMatchObject({
+          model: modelId,
+          prompt: 'a fox',
+          n: 1,
+          size: '1024x1024',
+          output_format: 'png',
+        });
+        expect(result.images).toEqual([
+          'https://aihubmix.com/ai/v1/images/task_sync_1/content/res_1',
+          'QUJD',
+          'QUJD',
+        ]);
+      },
+    );
+
+    it('polls GET /ai/v1/images/{id} when gpt-image-2.6-sunburst returns pending status', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'pending',
+              output: [],
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'in_progress',
+              output: [],
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              id: 'task_async_1',
+              object: 'image',
+              status: 'completed',
+              output: [
+                {
+                  index: 0,
+                  type: 'file',
+                  content_url: 'https://aihubmix.com/ai/v1/images/task_async_1/content/res_0',
+                },
+              ],
+            }),
+          );
+        const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const promise = model.doGenerate(callOptions());
+        await vi.advanceTimersByTimeAsync(5000);
+        const result = await promise;
+
+        expect(fetchMock).toHaveBeenCalledTimes(3);
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/ai/v1/images/generations');
+        expect(fetchMock.mock.calls[1]![0]).toBe('https://aihubmix.com/ai/v1/images/task_async_1');
+        expect(fetchMock.mock.calls[2]![0]).toBe('https://aihubmix.com/ai/v1/images/task_async_1');
+        expect(result.images).toEqual([
+          'https://aihubmix.com/ai/v1/images/task_async_1/content/res_0',
+        ]);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('polls GET /api/async/tasks/{task_id} when gpt-image-2.5-flare returns a legacy async task envelope', async () => {
+      vi.useFakeTimers();
+      try {
+        const fetchMock = vi
+          .fn()
+          .mockResolvedValueOnce(
+            okJson({
+              task_id: 'legacy_task_99',
+              status: 'pending',
+            }),
+          )
+          .mockResolvedValueOnce(
+            okJson({
+              task: {
+                task_id: 'legacy_task_99',
+                status: 'completed',
+                images: ['https://cdn.aihubmix.com/out/flare.png'],
+              },
+            }),
+          );
+        const model = createAihubmixImageModel('gpt-image-2.5-flare', {
+          baseURL,
+          resolveApiKey,
+          headers,
+          fetch: fetchMock,
+        });
+
+        const promise = model.doGenerate(callOptions());
+        await vi.advanceTimersByTimeAsync(3000);
+        const result = await promise;
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[0]![0]).toBe('https://aihubmix.com/v1/images/generations');
+        expect(fetchMock.mock.calls[1]![0]).toBe(
+          'https://aihubmix.com/api/async/tasks/legacy_task_99',
+        );
+        expect(result.images).toEqual(['https://cdn.aihubmix.com/out/flare.png']);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it.each([
+      ['invalid success JSON', () => okJson({ ok: true }), 1, 200, 'invalid_response'],
+      ['HTTP 409', () => new Response(null, { status: 409 }), 1, 409, undefined],
+      ['exhausted transient errors', () => new Response(null, { status: 503 }), 10, 503, undefined],
+    ])(
+      'stops after %s without allowing the SDK to resubmit',
+      async (_, pollResponse, polls, statusCode, code) => {
+        vi.useFakeTimers();
+        try {
+          const fetch = vi
+            .fn()
+            .mockImplementation(() => Promise.resolve(pollResponse()))
+            .mockResolvedValueOnce(okJson({ id: 'task_123', status: 'queued' }));
+          const model = createAihubmixImageModel('gpt-image-2.6-flare', {
+            baseURL,
+            resolveApiKey,
+            headers,
+            fetch,
+          });
+          const error = generateImage({ model, prompt: 'a fox', maxRetries: 2 }).catch(
+            (failure) => failure,
+          );
+          await vi.advanceTimersByTimeAsync(20_000);
+          expect(await error).toMatchObject({
+            url: 'https://aihubmix.com/ai/v1/images/task_123',
+            stage: 'poll',
+            taskId: 'task_123',
+            statusCode,
+            isRetryable: false,
+            ...(code ? { code } : {}),
+          });
+          expect(fetch).toHaveBeenCalledTimes(polls + 1);
+          expect(fetch.mock.calls.filter(([, request]) => request.method === 'POST')).toHaveLength(
+            1,
+          );
+        } finally {
+          vi.useRealTimers();
+        }
+      },
+    );
+
+    it('fails immediately with structured error metadata when an async image task fails', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(
+        okJson({
+          id: 'task_err_1',
+          object: 'image',
+          status: 'failed',
+          output: [],
+          error: {
+            code: 'output_blocked',
+            message: 'The model provider blocked the generated output.',
+          },
+        }),
+      );
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringContaining('output_blocked'),
+        stage: 'submit',
+        taskId: 'task_err_1',
+        isRetryable: false,
+      });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('reports a specific parse failure with url and protocol when HTTP 200 body is not JSON', async () => {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValue(new Response('<html>502 Gateway</html>', { status: 200 }));
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringMatching(/not valid json/i),
+      });
+    });
+
+    it('reports missing image fields when HTTP 200 JSON carries neither data[] nor output[]', async () => {
+      const fetchMock = vi.fn().mockResolvedValue(okJson({ ok: true }));
+      const model = createAihubmixImageModel('gpt-image-2.6-sunburst', {
+        baseURL,
+        resolveApiKey,
+        headers,
+        fetch: fetchMock,
+      });
+
+      await expect(model.doGenerate(callOptions())).rejects.toMatchObject({
+        url: 'https://aihubmix.com/ai/v1/images/generations',
+        protocol: 'aihubmix-async-images',
+        message: expect.stringMatching(/missing expected image fields/i),
+      });
     });
   });
 });

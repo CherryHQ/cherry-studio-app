@@ -12,7 +12,11 @@ import {
 import { View, type ViewInstance } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
-import type { MessageListHandle } from '@/frontend/components/Message';
+import type {
+  MessageListHandle,
+  MessageListVisibleRow,
+  MessageListVisibleRowSnapshot,
+} from '@/frontend/components/Message';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { createFrameLoop } from '@/frontend/utils/scheduling';
 
@@ -23,28 +27,50 @@ import {
   useIsChatShareSelecting,
 } from './chatShareSelection';
 
-type RowRefs = Map<string, ViewInstance>;
-const RowsContext = createContext<RowRefs | null>(null);
+type WindowRect = { top: number; height: number };
+type NativeMeasurement = { rect?: WindowRect; pending?: Promise<void> };
+type SelectionLayout = {
+  rows: Map<string, ViewInstance>;
+  directRows: Set<string>;
+  fallbackRows: Map<string, { measurement: NativeMeasurement; scrollOffset: number }>;
+  rowVersion: number;
+  viewportVersion: number;
+};
+const SelectionLayoutContext = createContext<SelectionLayout | null>(null);
 const EDGE_HEIGHT = 64;
 const SCROLL_SPEED = 600;
-type MeasuredRow = { id: string; top: number; bottom: number };
 type SelectionActions = Pick<
   ReturnType<typeof useChatShareSelectionActions>,
   'selectMessages' | 'toggleMessage'
 >;
 
-export function useChatShareDragRow(id: string, enabled: boolean) {
-  const rows = use(RowsContext);
-  return useCallback(
+export function useChatShareDragRow(id: string, enabled: boolean, measureDirectly = false) {
+  const layout = use(SelectionLayoutContext);
+  const ref = useCallback(
     (row: ViewInstance | null) => {
-      if (!rows || !enabled || !row) return;
-      rows.set(id, row);
+      if (!layout || !enabled || !row) return;
+      layout.rows.set(id, row);
+      if (measureDirectly) layout.directRows.add(id);
+      else layout.directRows.delete(id);
+      layout.fallbackRows.delete(id);
+      layout.rowVersion++;
       return () => {
-        if (rows.get(id) === row) rows.delete(id);
+        if (layout.rows.get(id) !== row) return;
+        layout.rows.delete(id);
+        layout.directRows.delete(id);
+        layout.fallbackRows.delete(id);
+        layout.rowVersion++;
       };
     },
-    [enabled, id, rows],
+    [enabled, id, layout, measureDirectly],
   );
+  const onLayout = useCallback(() => {
+    if (!layout) return;
+    // A height change can also move the rows below this one.
+    layout.fallbackRows.clear();
+    layout.rowVersion++;
+  }, [layout]);
+  return { ref, onLayout };
 }
 
 /** Only the checkbox column claims a pan. Body scrolling and stationary selection stay native. */
@@ -60,14 +86,28 @@ export function ChatShareDragSelection({
 }>) {
   const isSelecting = useIsChatShareSelecting();
   const viewport = useRef<ViewInstance>(null);
-  const [rows] = useState<RowRefs>(() => new Map());
+  const [layout] = useState<SelectionLayout>(() => ({
+    rows: new Map(),
+    directRows: new Set(),
+    fallbackRows: new Map(),
+    rowVersion: 0,
+    viewportVersion: 0,
+  }));
+  const handleViewportLayout = useCallback(() => {
+    layout.viewportVersion++;
+  }, [layout]);
   return (
-    <RowsContext value={rows}>
-      <View ref={viewport} className="min-h-0 flex-1" collapsable={false}>
+    <SelectionLayoutContext value={layout}>
+      <View
+        ref={viewport}
+        className="min-h-0 flex-1"
+        collapsable={false}
+        onLayout={handleViewportLayout}
+      >
         {children}
         {isSelecting ? (
           <SelectionColumn
-            rows={rows}
+            layout={layout}
             viewport={viewport}
             listRef={listRef}
             topInset={topInset}
@@ -75,18 +115,18 @@ export function ChatShareDragSelection({
           />
         ) : null}
       </View>
-    </RowsContext>
+    </SelectionLayoutContext>
   );
 }
 
 function SelectionColumn({
-  rows,
+  layout,
   viewport,
   listRef,
   topInset,
   bottomInset,
 }: {
-  rows: RowRefs;
+  layout: SelectionLayout;
   viewport: RefObject<ViewInstance | null>;
   listRef: RefObject<MessageListHandle | null>;
   topInset: number;
@@ -98,7 +138,7 @@ function SelectionColumn({
   const blocked = isSharing || isSelectingAll;
   const readControls = useCommittedCallback(() => ({ actions, topInset, bottomInset, blocked }));
   const [controller] = useState(() =>
-    createDragSelectionController(rows, viewport, listRef, store, readControls),
+    createDragSelectionController(layout, viewport, listRef, store, readControls),
   );
   const attach = useCallback(
     (view: ViewInstance | null) => {
@@ -116,7 +156,7 @@ function SelectionColumn({
           .onBegin(controller.begin)
           .onStart(controller.start)
           .onUpdate(controller.move)
-          .onFinalize(controller.stop),
+          .onFinalize(controller.finalize),
         Gesture.Tap().enabled(!blocked).runOnJS(true).onEnd(controller.tap),
       ),
     [blocked, controller],
@@ -134,9 +174,51 @@ function SelectionColumn({
   );
 }
 
+function measureWindow(view: ViewInstance): NativeMeasurement {
+  const measurement: NativeMeasurement = {};
+  let complete = false;
+  const pending = new Promise<void>((resolve) => {
+    view.measureInWindow((_x, top, _width, height) => {
+      if (Number.isFinite(top) && Number.isFinite(height) && height > 0) {
+        measurement.rect = { top, height };
+      }
+      complete = true;
+      measurement.pending = undefined;
+      resolve();
+    });
+  });
+  if (!complete) measurement.pending = pending;
+  return measurement;
+}
+
+type GeometryCache = {
+  list: MessageListHandle | null;
+  dataKey?: string;
+  topInset: number;
+  bottomInset: number;
+  viewportVersion: number;
+  rowVersion: number;
+  viewport?: NativeMeasurement;
+  lastSnapshot?: MessageListVisibleRowSnapshot;
+};
+
+type Drag = {
+  list: MessageListHandle | null;
+  y: number;
+  previousY: number;
+  startY: number;
+  selected?: boolean;
+  visited: Set<string>;
+  time?: number;
+};
+
+function hitRow(rows: readonly MessageListVisibleRow[], y: number) {
+  return rows.find((row) => y >= row.top && y <= row.bottom);
+}
+
 /** Event-owned state keeps native recognizers stable while individual checkboxes update. */
 function createDragSelectionController(
-  rows: RowRefs,
+  layout: SelectionLayout,
   viewport: RefObject<ViewInstance | null>,
   listRef: RefObject<MessageListHandle | null>,
   store: NonNullable<ContextType<typeof ChatShareSelectionStoreContext>>,
@@ -149,132 +231,205 @@ function createDragSelectionController(
 ) {
   let startX = 0;
   let startY = 0;
-  let drag:
-    | {
-        y: number;
-        previousY: number;
-        startY: number;
-        selected?: boolean;
-        visited: Set<string>;
-        time?: number;
-      }
-    | undefined;
+  let drag: Drag | undefined;
   let active = false;
-  const measureRows = () =>
-    Promise.all(
-      [...rows].map(
-        ([id, row]) =>
-          new Promise<MeasuredRow | undefined>((resolve) => {
-            row.measureInWindow((_x, top, _width, height) =>
-              resolve(
-                height > 0 && rows.get(id) === row ? { id, top, bottom: top + height } : undefined,
-              ),
-            );
-          }),
-      ),
-    ).then((values) => values.filter((row): row is MeasuredRow => Boolean(row)));
+  let gestureSequence = 0;
+  let cache: GeometryCache | undefined;
+
+  const getGeometryCache = (dataKey?: string) => {
+    const { topInset, bottomInset } = readControls();
+    const { rowVersion, viewportVersion } = layout;
+    const list = listRef.current;
+    if (
+      !cache ||
+      cache.list !== list ||
+      cache.dataKey !== dataKey ||
+      cache.topInset !== topInset ||
+      cache.bottomInset !== bottomInset ||
+      cache.viewportVersion !== viewportVersion
+    ) {
+      layout.fallbackRows.clear();
+      cache = { list, dataKey, topInset, bottomInset, viewportVersion, rowVersion };
+    } else if (cache.rowVersion !== rowVersion) {
+      cache.rowVersion = rowVersion;
+      cache.lastSnapshot = undefined;
+    }
+    return cache;
+  };
+
+  const readGeometry = (mode: 'measure' | 'cached' | 'release') => {
+    const snapshot = listRef.current?.getVisibleRowSnapshot?.();
+    const geometry = getGeometryCache(snapshot?.dataKey);
+    if (snapshot?.rows.length) geometry.lastSnapshot = snapshot;
+    const rowSnapshot =
+      mode === 'release' && !snapshot?.rows.length ? geometry.lastSnapshot : snapshot;
+    const scrollOffset =
+      snapshot?.scrollOffset ?? geometry.list?.getScrollOffset?.() ?? rowSnapshot?.scrollOffset;
+    const offset = scrollOffset ?? 0;
+
+    if (mode === 'measure' && !geometry.viewport && viewport.current) {
+      geometry.viewport = measureWindow(viewport.current);
+    }
+
+    const rect = geometry.viewport?.rect;
+    const pending: Promise<void>[] = [];
+    if (geometry.viewport?.pending) pending.push(geometry.viewport.pending);
+
+    const rows: MessageListVisibleRow[] = [];
+    const known = new Set<string>();
+    for (const row of rowSnapshot?.rows ?? []) {
+      if (!layout.rows.has(row.id) || layout.directRows.has(row.id)) continue;
+      known.add(row.id);
+      layout.fallbackRows.delete(row.id);
+      if (rect) {
+        const delta = rect.top - offset;
+        rows.push({ id: row.id, top: row.top + delta, bottom: row.bottom + delta });
+      }
+    }
+
+    for (const [id, view] of layout.rows) {
+      if (known.has(id)) continue;
+      let fallback = layout.fallbackRows.get(id);
+      if (!fallback && mode === 'measure') {
+        fallback = { measurement: measureWindow(view), scrollOffset: offset };
+        layout.fallbackRows.set(id, fallback);
+      }
+      if (fallback?.measurement.pending) pending.push(fallback.measurement.pending);
+      const measured = fallback?.measurement.rect;
+      if (fallback && measured) {
+        const top = measured.top + fallback.scrollOffset - offset;
+        rows.push({ id, top, bottom: top + measured.height });
+      }
+    }
+
+    return { geometry, offsetKnown: scrollOffset !== undefined, pending, rect, rows };
+  };
+
+  const selectCrossedRows = (current: Drag, rows: readonly MessageListVisibleRow[]) => {
+    if (current.selected === undefined) {
+      const start = hitRow(rows, current.startY);
+      if (!start) return false;
+      current.selected = !store.getSnapshot().has(start.id);
+    }
+
+    const low = Math.min(current.previousY, current.y);
+    const high = Math.max(current.previousY, current.y);
+    const crossed: string[] = [];
+    for (const row of rows) {
+      if (row.bottom >= low && row.top <= high && !current.visited.has(row.id)) {
+        current.visited.add(row.id);
+        crossed.push(row.id);
+      }
+    }
+    if (crossed.length) readControls().actions.selectMessages(crossed, current.selected);
+    return true;
+  };
+
   const loop = createFrameLoop((time) => {
     const current = drag;
     if (!current) return;
-    if (readControls().blocked) {
+    if (readControls().blocked || current.list !== listRef.current) {
       stop();
       return;
     }
-    return measureRows().then((measured) => {
-      if (drag !== current) return;
-      const { actions, blocked } = readControls();
-      if (blocked) {
-        stop();
-        return;
-      }
-      if (current.selected === undefined) {
-        const start = measured.find(
-          (row) => current.startY >= row.top && current.startY <= row.bottom,
-        );
-        if (!start) {
-          stop();
-          return;
-        }
-        current.selected = !store.getSnapshot().has(start.id);
-      }
-      const low = Math.min(current.previousY, current.y),
-        high = Math.max(current.previousY, current.y);
-      const crossed = measured.filter(
-        (row) => row.bottom >= low && row.top <= high && !current.visited.has(row.id),
-      );
-      crossed.forEach((row) => current.visited.add(row.id));
-      if (crossed.length)
-        actions.selectMessages(
-          crossed.map((row) => row.id),
-          current.selected,
-        );
-      current.previousY = current.y;
-      const elapsed =
-        current.time === undefined ? 0 : Math.min(32, Math.max(0, time - current.time)) / 1000;
-      current.time = time;
-      viewport.current?.measureInWindow((_x, top, _width, height) => {
-        if (drag !== current) return;
-        const { bottomInset, topInset, blocked } = readControls();
-        if (blocked) {
-          stop();
-          return;
-        }
-        const upper = top + topInset,
-          lower = top + height - bottomInset;
-        const direction =
-          current.y < upper + EDGE_HEIGHT
-            ? -Math.min(1, (upper + EDGE_HEIGHT - current.y) / EDGE_HEIGHT)
-            : current.y > lower - EDGE_HEIGHT
-              ? Math.min(1, (current.y - lower + EDGE_HEIGHT) / EDGE_HEIGHT)
-              : 0;
-        if (direction) listRef.current?.scrollBy(direction * SCROLL_SPEED * elapsed);
-      });
-    });
+
+    const { geometry, offsetKnown, pending, rect, rows } = readGeometry('measure');
+    if (!selectCrossedRows(current, rows)) {
+      if (!pending.length) stop();
+      return;
+    }
+    // A late fallback measurement still needs to see the untested portion of the sweep.
+    if (!pending.length) current.previousY = current.y;
+
+    const elapsed =
+      current.time === undefined ? 0 : Math.min(32, Math.max(0, time - current.time)) / 1000;
+    current.time = time;
+    if (!rect || !elapsed) return;
+
+    const upper = rect.top + geometry.topInset;
+    const lower = rect.top + rect.height - geometry.bottomInset;
+    const direction =
+      current.y < upper + EDGE_HEIGHT
+        ? -Math.min(1, (upper + EDGE_HEIGHT - current.y) / EDGE_HEIGHT)
+        : current.y > lower - EDGE_HEIGHT
+          ? Math.min(1, (current.y - lower + EDGE_HEIGHT) / EDGE_HEIGHT)
+          : 0;
+    if (direction) {
+      current.list?.scrollBy(direction * SCROLL_SPEED * elapsed);
+      if (!offsetKnown) layout.fallbackRows.clear();
+    }
   });
+
   const stop = () => {
-    const wasDragging = Boolean(drag);
+    const current = drag;
     drag = undefined;
     loop.stop();
-    if (wasDragging) listRef.current?.endInteraction();
+    current?.list?.endInteraction();
   };
+
   return {
     attach() {
       active = true;
       return () => {
         active = false;
+        gestureSequence++;
         stop();
+        cache = undefined;
+        layout.fallbackRows.clear();
       };
     },
     begin(event: { absoluteX: number; absoluteY: number }) {
+      gestureSequence++;
       startX = event.absoluteX;
       startY = event.absoluteY;
+      // Prime native measurements before the first frame or a quick release.
+      if (active && !readControls().blocked) readGeometry('measure');
     },
     start(event: { absoluteX: number; absoluteY: number }) {
       // Android resets translation on activation; absolute coordinates retain the native-slop movement.
       if (
         !active ||
         readControls().blocked ||
+        !Number.isFinite(startY) ||
+        !Number.isFinite(event.absoluteY) ||
         Math.abs(event.absoluteX - startX) >= Math.abs(event.absoluteY - startY)
       )
         return;
-      listRef.current?.beginInteraction();
-      drag = { y: startY, previousY: startY, startY, visited: new Set() };
+      const list = listRef.current;
+      list?.beginInteraction();
+      drag = { list, y: event.absoluteY, previousY: startY, startY, visited: new Set() };
       loop.start();
     },
     move(event: { absoluteY: number }) {
-      if (drag) drag.y = event.absoluteY;
+      if (drag && Number.isFinite(event.absoluteY)) drag.y = event.absoluteY;
     },
-    stop,
+    finalize(event: { absoluteY: number }, success: boolean) {
+      const current = drag;
+      if (success && current && !readControls().blocked && current.list === listRef.current) {
+        if (Number.isFinite(event.absoluteY)) current.y = event.absoluteY;
+        selectCrossedRows(current, readGeometry('release').rows);
+      }
+      stop();
+    },
     tap(event: { absoluteY: number }, success: boolean) {
       if (!success || !active || readControls().blocked) return;
-      void measureRows().then((measured) => {
-        const { actions, blocked } = readControls();
-        if (!active || blocked) return;
-        const hit = measured.find(
-          (row) => event.absoluteY >= row.top && event.absoluteY <= row.bottom,
-        );
-        if (hit) actions.toggleMessage(hit.id);
-      });
+      const sequence = ++gestureSequence;
+      const { geometry, pending, rows } = readGeometry('measure');
+      const hit = hitRow(rows, event.absoluteY);
+      if (hit) {
+        readControls().actions.toggleMessage(hit.id);
+      } else if (pending.length) {
+        void Promise.all(pending).then(() => {
+          const { actions, blocked } = readControls();
+          const nextGeometry = getGeometryCache(
+            listRef.current?.getVisibleRowSnapshot?.()?.dataKey,
+          );
+          if (!active || blocked || sequence !== gestureSequence || nextGeometry !== geometry)
+            return;
+          const measured = hitRow(readGeometry('cached').rows, event.absoluteY);
+          if (measured) actions.toggleMessage(measured.id);
+        });
+      }
     },
   };
 }

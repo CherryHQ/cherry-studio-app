@@ -17,6 +17,7 @@ const MIN_PARALLEL_MODELS = 2;
 export function useChatInputModelPicker({
   agentId,
   agentModelAnswersInParallel,
+  enabled = true,
   replyModels,
   selectedModelId,
   selectModel,
@@ -25,6 +26,7 @@ export function useChatInputModelPicker({
   agentId?: string;
   /** Whether the conversation's single model can answer alongside others. */
   agentModelAnswersInParallel: boolean;
+  enabled?: boolean;
   replyModels: readonly UniqueModelId[] | null;
   /** The conversation's single model. */
   selectedModelId: UniqueModelId | null;
@@ -35,13 +37,16 @@ export function useChatInputModelPicker({
   // Non-null while the sheet is in multi-select mode, in pick order. Fewer than two
   // models use the single selection, so the sheet keeps the partial choice itself.
   const [pickerModels, setPickerModels] = useState<readonly UniqueModelId[] | null>(null);
+  if (!enabled && isOpen) setIsOpen(false);
   const open = useCallback(() => {
+    if (!enabled) return;
     setPickerModels(replyModels);
     setIsOpen(true);
-  }, [replyModels]);
+  }, [enabled, replyModels]);
   const close = useCallback(() => setIsOpen(false), []);
   const select = useCallback(
     (item: ModelPickerModelItem) => {
+      if (!enabled) return;
       if (pickerModels) {
         const next = pickerModels.includes(item.modelId)
           ? pickerModels.filter((modelId) => modelId !== item.modelId)
@@ -56,25 +61,26 @@ export function useChatInputModelPicker({
       setReplyModels(null);
       if (agentId) selectModel(item.modelId);
     },
-    [agentId, pickerModels, selectModel, setReplyModels],
+    [agentId, enabled, pickerModels, selectModel, setReplyModels],
   );
   const multiSelect = useMemo<ModelPickerMultiSelect>(
     () => ({
       enabled: pickerModels !== null,
-      onEnabledChange: (enabled) => {
+      onEnabledChange: (multiSelectEnabled) => {
+        if (!enabled) return;
         setPickerModels(
-          enabled
+          multiSelectEnabled
             ? selectedModelId && agentModelAnswersInParallel
               ? [selectedModelId]
               : []
             : null,
         );
-        if (!enabled) setReplyModels(null);
+        if (!multiSelectEnabled) setReplyModels(null);
       },
       selectedModelIds: pickerModels ?? [],
       maxCount: MAX_PARALLEL_ANSWERS,
     }),
-    [agentModelAnswersInParallel, pickerModels, selectedModelId, setReplyModels],
+    [agentModelAnswersInParallel, enabled, pickerModels, selectedModelId, setReplyModels],
   );
-  return { close, isOpen, multiSelect, open, select };
+  return { close, isOpen: enabled && isOpen, multiSelect, open, select };
 }

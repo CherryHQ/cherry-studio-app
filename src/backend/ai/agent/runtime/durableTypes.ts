@@ -333,6 +333,16 @@ export type RuntimeDurableTurn = {
   isPaused?: boolean;
 };
 
+export function canAnchorCurrentContextCheckpoint(turn: RuntimeDurableTurn): boolean {
+  return (
+    turn.inputBoundary !== null &&
+    (turn.status === 'completed' ||
+      turn.status === 'cancelled' ||
+      turn.status === 'failed' ||
+      turn.status === 'interrupted')
+  );
+}
+
 /** Current retained model context, distinct from a turn's billed usage or measured input. */
 export type RuntimeContextUsage = Readonly<{
   messageId: string;
@@ -463,10 +473,15 @@ export interface DurableAgentRuntime {
       }
     | undefined
   >;
-  submit(lane: RuntimeLane, input: RuntimeDurableSubmission): Promise<RuntimeDurableTurn>;
+  submit(
+    lane: RuntimeLane,
+    input: RuntimeDurableSubmission,
+  ): Promise<RuntimeDurableTurn & { queueSelection?: RuntimeQueueSelection }>;
   steer(
     lane: RuntimeLane,
     requestId: string,
+    /** Runs before publication when admission places this request into a new idle run. */
+    onStarting?: (requestId: string) => void,
   ): Promise<{
     status: 'accepted' | 'already-started' | 'not-found';
     selection?: RuntimeQueueSelection;
@@ -517,6 +532,7 @@ export interface DurableAgentRuntime {
     lane: RuntimeLane,
     signal: AbortSignal,
   ): Promise<'compacted' | 'unchanged' | 'busy'>;
+  stop(lane: RuntimeLane, requestId: string): Promise<void>;
   abort(lane: RuntimeLane): Promise<void>;
   /** Abort and retire the application binding through public APIs. File reclamation is separate. */
   discardConversation(lane: RuntimeLane): Promise<void>;

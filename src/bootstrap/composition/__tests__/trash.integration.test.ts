@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 
-import { File } from 'expo-file-system';
+import { Directory, File } from 'expo-file-system';
 import { AppState, type AppStateStatus } from 'react-native';
 
 import { SqliteAgentSessionStore } from '@/backend/ai/agent/sessionStore/SqliteAgentSessionStore';
@@ -9,7 +9,12 @@ import { createTestDb } from '@/backend/data/services/__tests__/_testDb';
 import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { resolveFileEntry, rewriteInternalTextEntry } from '@/backend/services/file/fileStorage';
-import { TrashRuntime } from '@/backend/services/trash';
+import {
+  FOREGROUND_SWEEP_BATCH_SIZE,
+  FOREGROUND_SWEEP_DELAY_MS,
+  TrashRuntime,
+} from '@/backend/services/trash/TrashRuntime';
+import { loggerService } from '@/shared/core/logger/LoggerService';
 import { TRASH_RETENTION_MS } from '@/shared/data/api/schemas/trash';
 
 const mockFiles = new Set<string>();
@@ -26,6 +31,9 @@ jest.mock('expo-file-system', () => {
     }
     get exists() {
       return mockFiles.has(this.uri);
+    }
+    get name() {
+      return this.uri.split('/').at(-1)!;
     }
     delete() {
       if (mockUnlinkFailures.has(this.uri)) throw new Error('unlink failed');
@@ -46,7 +54,14 @@ jest.mock('expo-file-system', () => {
       return new TextEncoder().encode(mockContents.get(this.uri) ?? '').byteLength;
     }
   }
-  return { File: Entry, Directory: Entry, Paths: { cache: 'file:///cache' } };
+  class Directory extends Entry {
+    list() {
+      return [...mockFiles]
+        .filter((uri) => uri.startsWith(`${this.uri}/`))
+        .map((uri) => new Entry(uri));
+    }
+  }
+  return { File: Entry, Directory, Paths: { cache: 'file:///cache' } };
 });
 
 const fileId = '00000000-0000-7000-8000-000000000001';
@@ -54,6 +69,7 @@ const sourceId = '00000000-0000-7000-8000-000000000002';
 const forkId = '00000000-0000-7000-8000-000000000003';
 const bytes = `file:///storage/Data/Files/${fileId}.txt`;
 const preview = `file:///cache/FilePreviewImages/v1_${fileId}_1.webp`;
+const textCacheDirectory = 'file:///cache/PdfText';
 const now = 40 * 86_400_000;
 
 let sqlite: DatabaseSync;
@@ -62,6 +78,35 @@ let runtime: TrashRuntime;
 let files: FileEntryService;
 let library: FileLibraryService;
 let sessions: SqliteAgentSessionStore;
+
+function addTextCache(id: string): string {
+  const path = `${textCacheDirectory}/${id}.txt.v4.pdf.en.json`;
+  mockFiles.add(textCacheDirectory);
+  mockFiles.add(path);
+  return path;
+}
+
+function seedTrashItems(count: number, deletedAt = now - TRASH_RETENTION_MS - 1): string[] {
+  const insertFile = sqlite.prepare(`
+    INSERT INTO library_file (id, name, name_key, current_entry_id, created_at, updated_at, deleted_at)
+    VALUES (?, ?, ?, ?, 1, 1, ?)
+  `);
+  const insertEntry = sqlite.prepare(`
+    INSERT INTO file_entry (id, library_file_id, filename, media_type, size, created_at, updated_at, deleted_at)
+    VALUES (?, ?, ?, 'text/plain', 1, 1, 1, ?)
+  `);
+  const ids = Array.from(
+    { length: count },
+    (_, index) => `00000000-0000-7000-8000-${String(index + 100).padStart(12, '0')}`,
+  );
+  // Insert in reverse so selecting the oldest IDs on a tie requires explicit ordering.
+  for (const id of ids.toReversed()) {
+    const name = `${id}.txt`;
+    insertFile.run(id, name, name, id, deletedAt);
+    insertEntry.run(id, id, name, deletedAt);
+  }
+  return ids;
+}
 
 beforeEach(() => {
   jest.spyOn(Date, 'now').mockReturnValue(now);
@@ -93,7 +138,7 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  await runtime._doStop();
+  if (!runtime.isStopped && !runtime.isDestroyed) await runtime._doStop();
   sqlite.close();
   jest.restoreAllMocks();
 });
@@ -308,6 +353,8 @@ test('folder purge removes every version even when one blob cannot be unlinked',
   });
   const nextBytes = `file:///storage/Data/Files/${next.id}.txt`;
   mockFiles.add(nextBytes);
+  const textCaches = [addTextCache(fileId), addTextCache(next.id)];
+  const list = jest.spyOn(Directory.prototype, 'list');
   await library.trashFolder(folder.id);
   mockUnlinkFailures.add(bytes);
 
@@ -316,26 +363,192 @@ test('folder purge removes every version even when one blob cannot be unlinked',
   expect(await files.findById(next.id)).toBeNull();
   expect(mockFiles.has(nextBytes)).toBe(false);
   expect(mockFiles.has(bytes)).toBe(true);
+  expect(textCaches.map((cache) => mockFiles.has(cache))).toEqual([false, false]);
+  expect(list).toHaveBeenCalledTimes(1);
   expect((await runtime.entries.list()).items).toEqual([]);
   expect(await runtime.entries.summary()).toEqual({ files: 0, fileBytes: 0 });
 });
 
-test('sweeps at startup and on foreground entry, and releases its app-state subscription on stop', async () => {
+describe('deferred foreground sweeps', () => {
   let change!: (state: AppStateStatus) => void;
   const remove = jest.fn();
-  jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
-    change = listener;
-    return { remove };
+  const originalAppState = AppState.currentState;
+  // Nested zero-delay timers advance the fake clock by 1 ms per yield.
+  const fullBatchDuration = FOREGROUND_SWEEP_DELAY_MS + FOREGROUND_SWEEP_BATCH_SIZE - 1;
+
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['Date'] });
+    AppState.currentState = 'active';
+    remove.mockClear();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      change = listener;
+      return { remove };
+    });
   });
-  const sweep = jest.spyOn(runtime, 'sweep').mockResolvedValue(undefined);
-  await runtime._doInit();
-  expect(sweep).toHaveBeenCalledTimes(1);
-  change('background');
-  expect(sweep).toHaveBeenCalledTimes(1);
-  change('active');
-  expect(sweep).toHaveBeenCalledTimes(2);
-  await runtime._doStop();
-  expect(remove).toHaveBeenCalledTimes(1);
+
+  afterEach(() => {
+    AppState.currentState = originalAppState;
+    jest.useRealTimers();
+  });
+
+  test('defers startup and foreground reads until the delay and coalesces active events', async () => {
+    const candidates = jest.spyOn(runtime.entries, 'candidates');
+    await runtime._doInit();
+    expect(candidates).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS - 1);
+    expect(candidates).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(candidates).toHaveBeenCalledTimes(1);
+
+    change('background');
+    change('active');
+    expect(candidates).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS - 1);
+    change('active');
+    expect(candidates).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(candidates).toHaveBeenCalledTimes(2);
+    await runtime._doStop();
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  test.each(['inactive', 'background', '_doStop', '_doDestroy'] as const)(
+    '%s cancels the pending foreground timer',
+    async (event) => {
+      const candidates = jest.spyOn(runtime.entries, 'candidates');
+      await runtime._doInit();
+      expect(jest.getTimerCount()).toBe(1);
+      if (event === '_doStop' || event === '_doDestroy') await runtime[event]();
+      else change(event);
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+      expect(candidates).not.toHaveBeenCalled();
+    },
+  );
+
+  test('drains expired trash in deferred foreground batches with a yield per item and one cache scan per batch', async () => {
+    const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+    const caches = ids.map(addTextCache);
+    const list = jest.spyOn(Directory.prototype, 'list');
+    await runtime._doInit();
+
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+    expect((await runtime.entries.summary()).files).toBe(ids.length - 1);
+    expect(list).not.toHaveBeenCalled();
+    for (let purged = 2; purged <= FOREGROUND_SWEEP_BATCH_SIZE; purged += 1) {
+      await jest.advanceTimersByTimeAsync(1);
+      expect((await runtime.entries.summary()).files).toBe(ids.length - purged);
+    }
+
+    expect((await runtime.entries.list()).items.map((item) => item.id).sort()).toEqual(
+      ids.slice(FOREGROUND_SWEEP_BATCH_SIZE),
+    );
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(caches.filter((path) => mockFiles.has(path))).toEqual(
+      caches.slice(FOREGROUND_SWEEP_BATCH_SIZE),
+    );
+    expect(runtime.hasPendingStorageWork()).toBe(false);
+    expect(jest.getTimerCount()).toBe(1);
+
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS - 1);
+    expect((await runtime.entries.summary()).files).toBe(2);
+    expect(list).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(2);
+
+    expect((await runtime.entries.summary()).files).toBe(0);
+    expect(caches.some((path) => mockFiles.has(path))).toBe(false);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test.each(['inactive', 'background'] as const)(
+    '%s cancels a follow-up foreground batch',
+    async (state) => {
+      const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+      await runtime._doInit();
+
+      await jest.advanceTimersByTimeAsync(fullBatchDuration);
+      expect((await runtime.entries.summary()).files).toBe(2);
+      expect(jest.getTimerCount()).toBe(1);
+
+      change(state);
+      expect(jest.getTimerCount()).toBe(0);
+      await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+      expect((await runtime.entries.list()).items.map((item) => item.id).sort()).toEqual(
+        ids.slice(FOREGROUND_SWEEP_BATCH_SIZE),
+      );
+    },
+  );
+
+  test.each(['errors', 'stale candidates'] as const)(
+    'a full batch with only %s does not schedule another sweep',
+    async (outcome) => {
+      const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+      const warn = jest.spyOn(loggerService, 'warn').mockImplementation(() => {});
+      const purge = jest.spyOn(FileLibraryService.prototype, 'purge');
+      const error = new Error('purge failed');
+      if (outcome === 'errors') purge.mockRejectedValue(error);
+      else purge.mockResolvedValue(null);
+      await runtime._doInit();
+
+      await jest.advanceTimersByTimeAsync(fullBatchDuration);
+      expect(purge).toHaveBeenCalledTimes(FOREGROUND_SWEEP_BATCH_SIZE);
+      expect((await runtime.entries.summary()).files).toBe(ids.length);
+      if (outcome === 'errors') {
+        expect(warn).toHaveBeenCalledTimes(FOREGROUND_SWEEP_BATCH_SIZE);
+        expect(warn).toHaveBeenCalledWith('Failed to remove an expired trash item', error);
+      } else {
+        expect(warn).not.toHaveBeenCalled();
+      }
+      expect(jest.getTimerCount()).toBe(0);
+    },
+  );
+
+  test('removing empty folders counts as progress toward draining the trash', async () => {
+    const insertFolder = sqlite.prepare(`
+      INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at)
+      VALUES (?, ?, ?, 1, 1, ?)
+    `);
+    for (let index = 0; index <= FOREGROUND_SWEEP_BATCH_SIZE; index += 1) {
+      const id = `folder-${index}`;
+      insertFolder.run(id, id, id, now - TRASH_RETENTION_MS - 1);
+    }
+    await runtime._doInit();
+
+    await jest.advanceTimersByTimeAsync(fullBatchDuration);
+    expect((await runtime.entries.summary()).files).toBe(1);
+    expect(jest.getTimerCount()).toBe(1);
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+    expect((await runtime.entries.summary()).files).toBe(0);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  test('leaving foreground releases an in-flight yield and manual cleanup drains the trash', async () => {
+    const ids = seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 2);
+    const caches = ids.map(addTextCache);
+    await runtime.trashFile(fileId);
+    await runtime._doInit();
+
+    await jest.advanceTimersByTimeAsync(FOREGROUND_SWEEP_DELAY_MS);
+    expect((await runtime.entries.summary()).files).toBe(ids.length);
+    expect(runtime.hasPendingStorageWork()).toBe(true);
+    expect(jest.getTimerCount()).toBe(1);
+    change('inactive');
+    expect(jest.getTimerCount()).toBe(0);
+    change('active');
+    await jest.advanceTimersByTimeAsync(0);
+    expect(runtime.hasPendingStorageWork()).toBe(false);
+    expect((await runtime.entries.summary()).files).toBe(ids.length);
+    expect(caches.filter((path) => mockFiles.has(path))).toEqual(caches.slice(1));
+
+    change('background');
+    await runtime.sweep();
+    expect((await runtime.entries.list()).items.map((item) => item.id)).toEqual([fileId]);
+    expect(caches.some((path) => mockFiles.has(path))).toBe(false);
+    seedTrashItems(FOREGROUND_SWEEP_BATCH_SIZE + 1, now);
+    await runtime.empty();
+    expect((await runtime.entries.summary()).files).toBe(0);
+  });
 });
 
 test('routes TrashService reads through DbService.withRead', async () => {

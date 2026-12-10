@@ -1,5 +1,5 @@
-import { useQueries } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   readToolCitations,
@@ -19,6 +19,30 @@ const rowMemoCache = new WeakMap<
   ConversationMessage,
   { sources: readonly CitationSource[]; row: ConversationMessage }
 >();
+
+type CitationRequest = { messageId: string; ids: readonly string[] };
+
+function extendCitationRequests(
+  requests: readonly CitationRequest[],
+  missing: readonly CitationRequest[],
+): readonly CitationRequest[] {
+  const unrequested = new Map(missing.map(({ messageId, ids }) => [messageId, new Set(ids)]));
+  const retained = requests.filter(({ messageId, ids }) => {
+    const remaining = unrequested.get(messageId);
+    if (!remaining) return false;
+    let stillNeeded = false;
+    for (const id of ids) {
+      if (remaining.delete(id)) stillNeeded = true;
+    }
+    return stillNeeded;
+  });
+  const additions = Array.from(unrequested).flatMap(([messageId, ids]) =>
+    ids.size ? [{ messageId, ids: [...ids] }] : [],
+  );
+  return retained.length === requests.length && !additions.length
+    ? requests
+    : [...retained, ...additions];
+}
 
 function areSourcesEqual(
   left: readonly CitationSource[],
@@ -42,7 +66,9 @@ export function useMessageCitationSources(
   scope: string,
   readCitations?: ConversationCitationReader,
   revision?: string,
+  citationRetryRevision?: number,
 ) {
+  const queryClient = useQueryClient();
   const tasks = useMemo(() => {
     const lastCitation = messages.findLastIndex(
       (message) => citationIds(message.display.data.parts ?? EMPTY_PARTS).length > 0,
@@ -94,7 +120,7 @@ export function useMessageCitationSources(
       })),
     );
   }, [messages, tasks, results.sources]);
-  const missing = useMemo(
+  const missing = useMemo<readonly CitationRequest[]>(
     () =>
       messages.flatMap((message) => {
         const parts = message.display.data.parts ?? EMPTY_PARTS;
@@ -109,10 +135,69 @@ export function useMessageCitationSources(
       }),
     [loadedRegistry, messages],
   );
+  const [lookup, setLookup] = useState(() => ({ scope, revision, requests: missing }));
+  const sameLookup = lookup.scope === scope && lookup.revision === revision;
+  // Keep each requested batch observed while its markers remain in the answer. New markers
+  // start a separate lookup without replacing the data already resolved for earlier markers.
+  const requests = useMemo(
+    () => (sameLookup ? extendCitationRequests(lookup.requests, missing) : missing),
+    [lookup.requests, missing, sameLookup],
+  );
+  if (!sameLookup || requests !== lookup.requests) setLookup({ scope, revision, requests });
+  const liveAnchors = useMemo(() => {
+    const requested = new Set(requests.map(({ messageId }) => messageId));
+    return new Set(
+      messages
+        .filter(
+          ({ key, state }) => requested.has(key) && (state === 'pending' || state === 'streaming'),
+        )
+        .map(({ key }) => key),
+    );
+  }, [messages, requests]);
+  const latestLookup = useRef({ scope, revision, citationRetryRevision, liveAnchors });
+  useLayoutEffect(() => {
+    const previous = latestLookup.current;
+    latestLookup.current = { scope, revision, citationRetryRevision, liveAnchors };
+    if (previous.scope !== scope || previous.revision !== revision || !readCitations) return;
+    const appended = previous.citationRetryRevision !== citationRetryRevision;
+    const persisted = new Set([...previous.liveAnchors].filter((id) => !liveAnchors.has(id)));
+    if (!appended && !persisted.size) return;
+    void queryClient.invalidateQueries({
+      queryKey: ['conversation-resource', scope, revision],
+      predicate: ({ queryKey, state }) => {
+        const [, , , messageId, kind, ids] = queryKey;
+        if (kind !== 'earlier-citations' || typeof messageId !== 'string' || !Array.isArray(ids))
+          return false;
+        return (
+          persisted.has(messageId) ||
+          (appended && (!Array.isArray(state.data) || state.data.length < ids.length))
+        );
+      },
+    });
+  }, [citationRetryRevision, liveAnchors, queryClient, readCitations, revision, scope]);
   const history = useQueries({
-    queries: missing.map(({ messageId, ids }) => ({
+    queries: requests.map(({ messageId, ids }) => ({
       queryKey: ['conversation-resource', scope, revision, messageId, 'earlier-citations', ids],
-      queryFn: ({ signal }: { signal: AbortSignal }) => readCitations!(messageId, ids, signal),
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        while (true) {
+          const initial = latestLookup.current;
+          const sources = await readCitations!(messageId, ids, signal);
+          const next = latestLookup.current;
+          const anchorPersisted =
+            initial.liveAnchors.has(messageId) && !next.liveAnchors.has(messageId);
+          const unresolvedAfterAppend =
+            sources.length < ids.length &&
+            initial.citationRetryRevision !== next.citationRetryRevision;
+          if (
+            initial.scope !== next.scope ||
+            initial.revision !== next.revision ||
+            (!anchorPersisted && !unresolvedAfterAppend)
+          )
+            return sources;
+          // A first lookup already in flight can finish after the invalidation that raced it.
+          signal.throwIfAborted();
+        }
+      },
       enabled: Boolean(readCitations) && !results.pending,
       staleTime: Infinity,
       gcTime: 0,
@@ -122,12 +207,14 @@ export function useMessageCitationSources(
   });
   const registry = useMemo(() => {
     const next = new Map(loadedRegistry);
-    missing.forEach(({ messageId }, index) => {
-      const sources = history[index];
+    const unresolved = new Map(missing.map(({ messageId, ids }) => [messageId, new Set(ids)]));
+    requests.forEach(({ messageId }, index) => {
+      const ids = unresolved.get(messageId);
+      const sources = history[index]?.filter(({ id }) => ids?.delete(id));
       if (sources?.length) next.set(messageId, [...(next.get(messageId) ?? []), ...sources]);
     });
     return next;
-  }, [history, loadedRegistry, missing]);
+  }, [history, loadedRegistry, missing, requests]);
   return useMemo(() => {
     const next = messages.map((message) => {
       const sources = registry.get(message.key);

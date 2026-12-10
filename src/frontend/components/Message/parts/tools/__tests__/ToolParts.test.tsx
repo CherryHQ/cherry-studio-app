@@ -1,17 +1,49 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { ReactElement, ReactNode } from 'react';
+import { type ReactElement, type ReactNode, useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
+import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { MessagePartRenderer } from '../../MessagePartRenderer';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
+import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
 import { MetaToolPartRenderer } from '../metaTool/MetaToolPartRenderer';
 import { ReadOnlyToolContent } from '../ReadOnlyToolContent';
 import { SshToolPart } from '../SshToolPart';
 import type { ToolMessagePart } from '../toolPartState';
 import { WebSearchToolPart } from '../WebSearchToolPart';
+
+let mockPublishSheet: ((body: ReactNode) => void) | undefined;
+const mockRenderWebSearchSummary = jest.fn();
+
+function DetachedSheetHost() {
+  const [body, setBody] = useState<ReactNode>(null);
+  useLayoutEffect(() => {
+    mockPublishSheet = setBody;
+    return () => {
+      mockPublishSheet = undefined;
+    };
+  }, []);
+  return <View testID="detached-sheet-host">{body}</View>;
+}
+
+function MessageSearchRow({
+  part,
+  parts,
+}: {
+  part: ToolMessagePart;
+  parts: readonly CherryMessagePart[];
+}) {
+  const store = useMessageWebSearchStore(parts);
+  return (
+    <MessageWebSearchContext value={store}>
+      <MessagePartRenderer isStreaming part={part} />
+    </MessageWebSearchContext>
+  );
+}
 
 const mockMcpAppLauncher = jest.fn((_props: object) => null);
 const mockReadToolOutput = jest.fn();
@@ -30,6 +62,22 @@ jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationBridge: ({ children }: { children: ReactNode }) => children,
   useMcpAppConversation: () => null,
 }));
+
+jest.mock('../../CodePart', () => ({ CodePart: () => null }));
+jest.mock('../../CompactPart', () => ({ CompactPart: () => null }));
+jest.mock('../../CompactionAnchorPart', () => ({ CompactionAnchorPart: () => null }));
+jest.mock('../../ErrorPart', () => ({ ErrorPart: () => null }));
+jest.mock('../../FilePart', () => ({ FilePart: () => null }));
+jest.mock('../../PendingImagePart', () => ({ PendingImagePart: () => null }));
+jest.mock('../../ReasoningPart', () => ({ ReasoningPart: () => null }));
+jest.mock('../../SourceUrlPart', () => ({ SourceUrlPart: () => null }));
+jest.mock('../../TextPart', () => ({ TextPart: () => null }));
+jest.mock('../../TranslationPart', () => ({ TranslationPart: () => null }));
+jest.mock('../../UnknownPart', () => ({ UnknownPart: () => null }));
+
+jest.mock('../DesktopTaskPipPart', () => ({ DesktopTaskPipPart: () => null }));
+jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => null }));
+jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
@@ -68,6 +116,16 @@ jest.mock('@cherrystudio/ui/components', () => {
     (!isValueRecord(value) || Object.keys(value).length > 0);
   const formatValue = (value: unknown) =>
     typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  function BottomSheet({ children, detached }: { children: ReactNode; detached: boolean }) {
+    React.useLayoutEffect(() => {
+      const publish = mockPublishSheet;
+      if (!detached || !publish) return;
+      publish(children);
+      return () => publish(null);
+    }, [children, detached]);
+    return detached ? null : children;
+  }
+
   const Tool = ({
     children,
     detailTitle,
@@ -80,18 +138,22 @@ jest.mock('@cherrystudio/ui/components', () => {
     title: string;
   }) => {
     const [isOpen, setIsOpen] = React.useState(false);
+    const isWebSearch = testID === 'web-search-tool-part';
+    if (isWebSearch) mockRenderWebSearchSummary();
 
     return (
       <>
         <MockView {...props} onPress={() => setIsOpen(true)} testID={`${testID}-trigger`} />
         {isOpen ? (
-          <MockView
-            onClose={() => setIsOpen(false)}
-            testID={`${testID}-detail`}
-            title={detailTitle ?? props.title}
-          >
-            {children}
-          </MockView>
+          <BottomSheet detached={isWebSearch && Boolean(mockPublishSheet)}>
+            <MockView
+              onClose={() => setIsOpen(false)}
+              testID={`${testID}-detail`}
+              title={detailTitle ?? props.title}
+            >
+              {children}
+            </MockView>
+          </BottomSheet>
         ) : null}
       </>
     );
@@ -488,6 +550,90 @@ describe('tool message detail sheets', () => {
       'chat.webSearch.detailTitle',
     );
     expect(findText('Cherry Studio')).not.toHaveLength(0);
+  });
+
+  it('enriches an opened sheet outside the message row and refreshes it as the message streams', async () => {
+    const readContent = jest.fn(() => undefined);
+    const part = makeToolPart({
+      toolName: 'builtin_web_search',
+      output: {
+        results: [
+          {
+            id: 'result-1',
+            url: 'https://cherry-ai.com',
+            get content() {
+              return readContent();
+            },
+          },
+          { id: 'invalid', url: 'invalid' },
+        ],
+      },
+    });
+    const draw = (text: string, title: string) => (
+      <>
+        <MessageSearchRow
+          part={part}
+          parts={[
+            part,
+            makeToolPart({
+              toolName: 'web_fetch',
+              output: { url: 'https://cherry-ai.com', title },
+            }),
+            { type: 'text', text },
+          ]}
+        />
+        <DetachedSheetHost />
+      </>
+    );
+    await render(draw('First source context [cite:result-1]', 'Fetched page title'));
+    const closedSummaryRenders = mockRenderWebSearchSummary.mock.calls.length;
+    await act(async () =>
+      renderer!.update(draw('Latest source context [cite:result-1]', 'Fetched page title')),
+    );
+    expect(readContent).not.toHaveBeenCalled();
+    expect(mockRenderWebSearchSummary).toHaveBeenCalledTimes(closedSummaryRenders);
+
+    await act(async () => findByTestID('web-search-tool-part-trigger').props.onPress());
+    expect(
+      findByTestID('detached-sheet-host').findByProps({ testID: 'web-search-tool-part-detail' }),
+    ).toBeDefined();
+    expect(findText('Latest source context')).toHaveLength(1);
+    expect(findText('Fetched page title')).toHaveLength(1);
+
+    await act(async () =>
+      renderer!.update(draw('Updated source context [cite:result-1]', 'Updated page title')),
+    );
+    expect(findText('Updated source context')).toHaveLength(1);
+    expect(findText('Updated page title')).toHaveLength(1);
+
+    await act(async () => findByTestID('web-search-tool-part-detail').props.onClose());
+    readContent.mockClear();
+    await act(async () => renderer!.update(draw('More streamed text', 'Another title')));
+    expect(findAllByTestID('web-search-tool-part-detail')).toHaveLength(0);
+    expect(readContent).not.toHaveBeenCalled();
+  });
+
+  it('enriches the reply editor detail from its standalone parts snapshot', async () => {
+    const part = makeToolPart({
+      toolName: 'builtin_web_search',
+      output: { results: [{ id: 'result-1', url: 'https://cherry-ai.com' }] },
+    });
+    const draw = (text: string) => (
+      <>
+        <MessagePartRenderer
+          isStreaming={false}
+          messageParts={[part, { type: 'text', text }]}
+          part={part}
+        />
+        <DetachedSheetHost />
+      </>
+    );
+    await render(draw('Restored excerpt [cite:result-1]'));
+    await act(async () => findByTestID('web-search-tool-part-trigger').props.onPress());
+    expect(findText('Restored excerpt')).toHaveLength(1);
+
+    await act(async () => renderer!.update(draw('Edited excerpt [cite:result-1]')));
+    expect(findText('Edited excerpt')).toHaveLength(1);
   });
 
   it('keeps the searching label while using the shared running state', async () => {

@@ -9,6 +9,9 @@ export const appStateTable = sqliteTable('app_state', {
   ...createUpdateTimestamps,
 });
 
+export type AppStateRow = typeof appStateTable.$inferSelect;
+export type InsertAppStateRow = typeof appStateTable.$inferInsert;
+
 /** Enterprise sync bookkeeping; cleared when local data is restored into an enterprise profile. */
 export const ENTERPRISE_SYNC_STATE_KEY = 'enterprise.sync';
 

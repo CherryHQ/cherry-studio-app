@@ -7,9 +7,9 @@ export function usePersistedConversationReconciliation<TMessage>(
   },
   sessionId: string | undefined,
   history: readonly TMessage[],
-  live: readonly unknown[],
+  reconciliationSignal: unknown,
 ) {
   useEffect(() => {
     if (sessionId) client.reconcilePersistedMessages(sessionId, history);
-  }, [client, history, live, sessionId]);
+  }, [client, history, reconciliationSignal, sessionId]);
 }

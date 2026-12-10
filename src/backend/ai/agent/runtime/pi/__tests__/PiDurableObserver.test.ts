@@ -608,6 +608,14 @@ test('projects nested tool progress and drops it when the parent result commits'
       ),
     );
     expect(fixture.latest().parts[0]).toMatchObject({ progress: { calls: [{ status: 'error' }] } });
+    const newArguments = { query: 'mail' };
+    await fixture.advance(
+      view({ run, tools: [tool], nestedTools: [{ ...child, arguments: newArguments }] }, [call]),
+    );
+    expect(fixture.latest().parts[0]).toHaveProperty(
+      'progress.calls.0.args',
+      JSON.stringify(newArguments),
+    );
     const result: EntryRecord = {
       id: 3 as EntryId,
       conversationId,
@@ -624,11 +632,15 @@ test('projects nested tool progress and drops it when the parent result commits'
         },
       ],
     };
+    const committedEntries = [call, result];
     await fixture.advance(
-      view({ run, tools: [{ ...tool, status: 'done', entry: result.id }] }, [call, result]),
+      view({ run, tools: [{ ...tool, status: 'done', entry: result.id }] }, committedEntries),
     );
     expect(fixture.latest().parts[0]).toMatchObject({ state: 'output-available' });
     expect(fixture.latest().parts[0]).not.toHaveProperty('progress');
+    const completedTool = fixture.latest().parts[0];
+    await fixture.advance(view({ run }, committedEntries));
+    expect(fixture.latest().parts[0]).toBe(completedTool);
     expect(initial.parts[0]).toMatchObject({ progress: { calls: [{ status: 'running' }] } });
   } finally {
     await fixture.observer.stop();

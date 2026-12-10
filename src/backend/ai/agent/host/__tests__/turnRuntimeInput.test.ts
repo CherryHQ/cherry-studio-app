@@ -408,6 +408,96 @@ describe('Turn Runtime input assembly', () => {
     ]);
   });
 
+  test('replays only top-level calls alongside explicit and legacy nested receipts', () => {
+    const output = { value: 'done', artifacts: [] };
+    const mcp = {
+      id: 'mcp',
+      type: 'dynamic-tool',
+      toolCallId: 'other/c1',
+      toolName: 'mcp_delete_file',
+      title: 'Delete file',
+      toolRef: TOOL_REF,
+      state: 'output-available',
+      input: {},
+      output,
+    } as const;
+    const parent = {
+      ...mcp,
+      id: 'parent',
+      toolCallId: 'script',
+      toolName: 'codemode',
+      title: 'Run JavaScript',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      input: { code: 'return 1' },
+    } as const;
+    const unrelatedCall = { ...mcp, id: 'mcp-with-suffix', toolCallId: 'child/c1' };
+    const message = {
+      ...answer('assistant', 'turn', undefined),
+      parts: [
+        // Legacy suffix inference is independent of the order of parts.
+        { ...mcp, id: 'legacy-child', toolCallId: 'script/c1' },
+        parent,
+        { ...mcp, id: 'explicit-child', toolCallId: 'child', parentToolCallId: 'script' },
+        { ...mcp, id: 'pi:42:mcp-result', toolCallId: 'legacy-receipt' },
+        unrelatedCall,
+        mcp,
+      ],
+    } satisfies AgentMessageView;
+
+    expect(toRuntimeHistory([message])[0]?.messages[0]?.parts).toEqual(
+      [parent, unrelatedCall, mcp].flatMap((part) => [
+        {
+          type: 'tool-call',
+          toolCallId: part.toolCallId,
+          providerName: part.toolName,
+          toolRef: part.toolRef,
+          input: part.input,
+        },
+        { type: 'tool-result', toolCallId: part.toolCallId, output, isError: false },
+      ]),
+    );
+  });
+
+  test.each([
+    { parentName: 'lookup', childId: 'second-tool', childRef: TOOL_REF },
+    { parentName: 'codemode', childId: 'pi:42:block:0', childRef: TOOL_REF },
+    {
+      parentName: 'codemode',
+      childId: 'second-tool',
+      childRef: { source: 'builtin', capabilityId: 'write_file' } as const,
+    },
+  ])(
+    'replays both batch calls for $parentName and $childId ($childRef.source)',
+    ({ parentName, childId, childRef }) => {
+      const message = answer('assistant', 'turn', undefined);
+      const topLevelTool = {
+        type: 'dynamic-tool' as const,
+        toolRef: TOOL_REF,
+        title: 'Tool',
+        state: 'output-available' as const,
+        input: {},
+        output: { value: 'done', artifacts: [] } as JsonValue,
+      };
+      message.parts = [
+        { ...topLevelTool, id: 'first-tool', toolCallId: 'batch', toolName: parentName },
+        {
+          ...topLevelTool,
+          id: childId,
+          toolCallId: 'batch/c1',
+          toolName: 'lookup_child',
+          toolRef: childRef,
+        },
+      ];
+
+      expect(toRuntimeHistory([message])[0]?.messages[0]?.parts).toMatchObject([
+        { type: 'tool-call', toolCallId: 'batch' },
+        { type: 'tool-result', toolCallId: 'batch' },
+        { type: 'tool-call', toolCallId: 'batch/c1' },
+        { type: 'tool-result', toolCallId: 'batch/c1' },
+      ]);
+    },
+  );
+
   test('replays persisted meta activity without turning it into a capability ref', () => {
     const metaRef = { source: 'meta', name: 'tool_search' } as const;
     const output: JsonValue = { value: { matchedNamespaces: [] }, artifacts: [] };
