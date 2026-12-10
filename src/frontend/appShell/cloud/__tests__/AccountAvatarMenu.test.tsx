@@ -1,0 +1,557 @@
+import {
+  PopoverMenu,
+  type PopoverMenuItem,
+  type PopoverMenuProps,
+} from '@cherrystudio/ui/components';
+import type { ReactNode } from 'react';
+import { AppState, type AppStateStatus, Platform, Text } from 'react-native';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import {
+  resetCurrentAccountRoute,
+  setCurrentAccountRoute,
+} from '@/frontend/appShell/account/accountNavigation';
+import { useCloud } from '@/frontend/hooks/useCloud';
+import type { AccountState } from '@/shared/contracts/account';
+import type { CloudAccount, CloudState } from '@/shared/contracts/cloud';
+
+import { getNativeStoreBilling } from '../../../../../modules/store-billing';
+import { AccountAvatarMenu } from '../AccountAvatarMenu';
+import { CloudAvatarRing } from '../CloudAvatarRing';
+import * as cloudSubscriptionSummary from '../cloudSubscriptionSummary';
+
+const mockPush = jest.fn();
+const mockReplace = jest.fn();
+const mockOpenSignIn = jest.fn();
+const mockSwitchOrganization = jest.fn();
+const mockRequestSignOut = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
+const mockOnBeforeNavigate = jest.fn();
+const mockUseCloudForegroundRefresh = jest.fn();
+
+const dailyWindow = {
+  window_type: 'calendar_day',
+  duration_seconds: 86_400,
+  limit_units: 100,
+  used_units: 32,
+  active_reserved_units: 0,
+  remaining_units: 68,
+} as const;
+const pool: CloudAccount['quota_pools'][number] = {
+  allocation_id: 'pool',
+  display_name: 'Messages',
+  measurement_kind: 'requests',
+  model_ids: [],
+  windows: [
+    dailyWindow,
+    {
+      ...dailyWindow,
+      window_type: 'subscription_month',
+      duration_seconds: 30 * 86_400,
+      used_units: 100,
+      remaining_units: 0,
+    },
+  ],
+};
+
+const subscribedState: CloudState = {
+  phase: 'ready',
+  isRefreshing: false,
+  account: {
+    measured_at: '2026-01-01T00:00:00Z',
+    account: { id: 'account', status: 'active' },
+    device: { id: 'device' },
+    entitlements: [{ plan_id: 'plan', is_free: false, status: 'active', model_ids: [] }],
+    quota_pools: [pool],
+  },
+  plans: {
+    measured_at: '2026-01-01T00:00:00Z',
+    available_plans: [],
+    entitlements: [
+      {
+        id: 'subscription',
+        state: 'active',
+        starts_at: '2026-01-01T00:00:00Z',
+        plan: { id: 'plan', display_name: 'Cherry Pro', is_free: false },
+        quota_pools: [pool],
+      },
+    ],
+  },
+  models: [],
+};
+
+const freeState: CloudState = {
+  ...subscribedState,
+  plans: null,
+  account: { ...subscribedState.account!, entitlements: [] },
+};
+
+const baseAccount: AccountState = {
+  hasPrompted: true,
+  isBusy: false,
+  isEnterprise: false,
+  isRestoringCommunitySession: false,
+  isRestoringSession: false,
+  isSignedIn: false,
+  needsSignIn: false,
+};
+
+let mockAccountState: AccountState;
+let mockCloudState: CloudState;
+let lastPopoverProps: PopoverMenuProps | undefined;
+
+jest.mock('expo-router', () => ({
+  useRouter: () => ({ push: mockPush, replace: mockReplace }),
+}));
+jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/circle-user-round', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/log-in', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
+jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
+
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  return {
+    Image: (props: object) => createElement('Image', props),
+    PopoverMenu: jest.fn((props: PopoverMenuProps) => {
+      lastPopoverProps = props;
+      return createElement('PopoverMenu', props, props.children, props.header);
+    }),
+    Surface: ({ children }: { children?: ReactNode }) => children,
+  };
+});
+
+jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => 1 }));
+jest.mock('@/frontend/components/Avatar', () => ({ ProfileAvatarImage: () => null }));
+jest.mock('@/frontend/data/CacheService', () => ({ cacheService: {} }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Lin'] }));
+jest.mock('../CloudAvatarRing', () => ({ CloudAvatarRing: () => null }));
+jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({
+    i18n: { language: 'en' },
+    t: (key: string, values?: { percent?: string }) =>
+      values?.percent ? `${key}:${values.percent}` : key,
+  }),
+}));
+jest.mock('@/frontend/appShell/account', () => ({
+  useAccountActions: () => ({
+    account: { signOut: jest.fn(), switchSpace: jest.fn() },
+    canSwitchOrganization: mockAccountState.isSignedIn && !mockAccountState.privateAddress,
+    isSignedIn: mockAccountState.isSignedIn || mockAccountState.isEnterprise,
+    openSignIn: mockOpenSignIn,
+    organization: mockAccountState.privateAddress
+      ? { kind: 'server', label: 'ai.acme.internal' }
+      : mockAccountState.organizationName
+        ? { kind: 'organization', label: mockAccountState.organizationName }
+        : undefined,
+    requestSignOut: mockRequestSignOut,
+    state: mockAccountState,
+    switchOrganization: mockSwitchOrganization,
+  }),
+}));
+jest.mock('../../../../../modules/store-billing', () => ({
+  getNativeStoreBilling: jest.fn(),
+}));
+jest.mock('../subscriptionSheetStore', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+}));
+jest.mock('@/frontend/hooks/useCloud', () => ({
+  useCloud: jest.fn(() => ({ cloud: { refresh: jest.fn() }, state: mockCloudState })),
+  useCloudForegroundRefresh: (...args: unknown[]) => mockUseCloudForegroundRefresh(...args),
+}));
+
+function renderMenu(active = true) {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <AccountAvatarMenu active={active} onBeforeNavigate={mockOnBeforeNavigate} />,
+    );
+  });
+  return {
+    items: lastPopoverProps?.items ?? [],
+    item: (id: string): PopoverMenuItem | undefined =>
+      lastPopoverProps?.items.find((entry) => entry.id === id),
+    renderer,
+  };
+}
+
+beforeEach(() => {
+  jest.restoreAllMocks();
+  jest.clearAllMocks();
+  lastPopoverProps = undefined;
+  resetCurrentAccountRoute();
+  jest.mocked(getNativeStoreBilling).mockReturnValue(null);
+  mockAccountState = { ...baseAccount };
+  mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
+});
+
+test('signed-out state shows only sign-in in the account section and opens profile from header', () => {
+  const { item, items, renderer } = renderMenu();
+  expect(items.map((entry) => entry.id)).toEqual(['sign-in']);
+  act(() => item('sign-in')!.onPress());
+  expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockOnBeforeNavigate).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+  act(() => renderer.unmount());
+});
+
+test('subscribed state merges plan and remaining quota into one subscription row opening usage', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const { item, items, renderer } = renderMenu();
+
+  expect(items.map((entry) => entry.id)).toEqual([
+    'subscription',
+    'switch-organization',
+    'switch-account',
+    'sign-out',
+  ]);
+  const sub = item('subscription')!;
+  expect(sub.accessibilityValue?.text).toContain('Cherry Pro');
+  expect(sub.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
+  expect(lastPopoverProps?.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
+  let trailingRenderer!: ReactTestRenderer;
+  act(() => {
+    trailingRenderer = create(<>{sub.trailing}</>);
+  });
+  const trailingText = trailingRenderer.root.findByType(Text).props.children;
+  expect(trailingText).toBe('Cherry Pro · cloud.remainingPercent:0%');
+  act(() => trailingRenderer.unmount());
+
+  act(() => sub.onPress());
+  expect(mockOnBeforeNavigate).toHaveBeenCalled();
+  expect(mockPush).toHaveBeenCalledWith('/settings/usage');
+  act(() => renderer.unmount());
+});
+
+test('cycles trigger ring ratios without re-rendering the account menu or recomputing its summary', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  mockCloudState = subscribedState;
+  const selectSummary = jest.spyOn(cloudSubscriptionSummary, 'selectCloudSubscriptionSummary');
+  jest.useFakeTimers();
+  const previousAppState = AppState.currentState;
+  AppState.currentState = 'active';
+  let renderer!: ReactTestRenderer;
+  try {
+    act(() => {
+      renderer = create(<AccountAvatarMenu active />);
+    });
+    const triggerRing = () =>
+      renderer.root.findAllByType(CloudAvatarRing).find((entry) => entry.props.size === undefined)!;
+    const menuRenders = jest.mocked(useCloud).mock.calls.length;
+    const popoverRenders = jest.mocked(PopoverMenu).mock.calls.length;
+    const summaryCalls = selectSummary.mock.calls.length;
+    expect(triggerRing().props.active).toBe(true);
+    expect(triggerRing().props.ratio).toBeUndefined();
+    act(() => jest.advanceTimersByTime(4000));
+    expect(triggerRing().props.ratio).toBe(0);
+    act(() => jest.advanceTimersByTime(3000));
+    expect(triggerRing().props.ratio).toBe(0.68);
+    expect(PopoverMenu).toHaveBeenCalledTimes(popoverRenders);
+    expect(useCloud).toHaveBeenCalledTimes(menuRenders);
+    expect(selectSummary).toHaveBeenCalledTimes(summaryCalls);
+    expect(selectSummary).toHaveBeenLastCalledWith(
+      subscribedState,
+      expect.objectContaining({ includeModels: false, isEnterprise: false }),
+    );
+  } finally {
+    AppState.currentState = previousAppState;
+    act(() => renderer?.unmount());
+    jest.useRealTimers();
+  }
+});
+
+test.each([0, 2000, 4000])(
+  'removes the expired ring after %i ms of suspended timers',
+  (sleepTime) => {
+    mockAccountState = { ...baseAccount, isSignedIn: true };
+    jest.useFakeTimers();
+    const listeners = new Set<(status: AppStateStatus) => void>();
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      listeners.add(listener);
+      return { remove: () => listeners.delete(listener) };
+    });
+    const now = Date.now();
+    const expiresAt = now + 4000;
+    const account = subscribedState.account!;
+    mockCloudState = {
+      ...subscribedState,
+      account: {
+        ...account,
+        entitlements: [
+          { ...account.entitlements[0], expires_at: new Date(expiresAt).toISOString() },
+        ],
+      },
+    };
+    let renderer: ReactTestRenderer | undefined;
+    try {
+      ({ renderer } = renderMenu(false));
+      expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(2);
+
+      if (sleepTime > 0) {
+        act(() => listeners.forEach((listener) => listener('background')));
+        jest.setSystemTime(now + sleepTime);
+        act(() => listeners.forEach((listener) => listener('active')));
+      }
+
+      const remaining = expiresAt - Date.now();
+      if (remaining > 0) {
+        act(() => jest.advanceTimersByTime(remaining - 1));
+        expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(2);
+        act(() => jest.advanceTimersByTime(1));
+      }
+
+      expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+      expect(lastPopoverProps?.accessibilityValue?.text).not.toContain('Cherry Pro');
+    } finally {
+      act(() => renderer?.unmount());
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('checks the earliest paid expiry even when the displayed plan expires later', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  const selectSummary = jest.spyOn(cloudSubscriptionSummary, 'selectCloudSubscriptionSummary');
+  jest.useFakeTimers();
+  const now = Date.now();
+  const account = subscribedState.account!;
+  const entitlement = account.entitlements[0];
+  mockCloudState = {
+    ...subscribedState,
+    account: {
+      ...account,
+      entitlements: [
+        { ...entitlement, expires_at: new Date(now + 8000).toISOString() },
+        { ...entitlement, plan_id: 'other-plan', expires_at: new Date(now + 4000).toISOString() },
+      ],
+    },
+  };
+  let renderer: ReactTestRenderer | undefined;
+  try {
+    const menu = renderMenu(false);
+    renderer = menu.renderer;
+    expect(menu.item('subscription')?.accessibilityValue?.text).toContain('Cherry Pro');
+
+    act(() => jest.advanceTimersByTime(4000));
+    expect(selectSummary).toHaveBeenLastCalledWith(
+      mockCloudState,
+      expect.objectContaining({ now: now + 4000 }),
+    );
+    expect(menu.item('subscription')?.accessibilityValue?.text).toContain('Cherry Pro');
+
+    act(() => jest.advanceTimersByTime(4000));
+    expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  } finally {
+    act(() => renderer?.unmount());
+    jest.useRealTimers();
+  }
+});
+
+test('free user sees upgrade badge in subscription row and opens SubscriptionSheet', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  mockCloudState = freeState;
+  const { item, renderer } = renderMenu();
+
+  const sub = item('subscription')!;
+  expect(sub.accessibilityValue?.text).toBe('cloud.upgrade');
+  let trailingRenderer!: ReactTestRenderer;
+  act(() => {
+    trailingRenderer = create(<>{sub.trailing}</>);
+  });
+  expect(trailingRenderer.root.findByType(Text).props.children).toBe('cloud.upgrade');
+  act(() => trailingRenderer.unmount());
+  act(() => sub.onPress());
+  expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({ source: 'sidebar' });
+  act(() => renderer.unmount());
+});
+
+test('hides upgrade row on unpurchasable Google Play builds and restores when billing is available', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockAccountState = { ...baseAccount, isSignedIn: true };
+  mockCloudState = {
+    ...freeState,
+    distributionChannel: 'production-google-play',
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  const { item, renderer } = renderMenu();
+  expect(item('subscription')).toBeUndefined();
+
+  jest.mocked(getNativeStoreBilling).mockReturnValue({
+    apiVersion: 1,
+    getProducts: jest.fn(),
+    purchase: jest.fn(),
+    finishTransaction: jest.fn(),
+    getCurrentEntitlements: jest.fn(),
+    syncAppStore: jest.fn(),
+    addListener: jest.fn(),
+  });
+  mockCloudState = {
+    ...freeState,
+    distributionChannel: 'production-google-play',
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          {
+            provider: 'google_play',
+            method: 'google_play',
+            available_for_session: true,
+            products: [{ plan_id: 'plan', product_id: 'prod', base_plan_id: 'base' }],
+          },
+        ],
+      },
+    },
+  };
+  act(() => renderer.update(<AccountAvatarMenu active />));
+  expect(lastPopoverProps?.items.find((entry) => entry.id === 'subscription')).toBeDefined();
+  act(() => renderer.unmount());
+});
+
+test('enterprise organization hides cloud subscription row and keeps organization switching', () => {
+  mockAccountState = {
+    ...baseAccount,
+    isEnterprise: true,
+    isSignedIn: true,
+    organizationName: 'Acme',
+  };
+  mockCloudState = subscribedState;
+  const { items, renderer } = renderMenu();
+  expect(items.map((entry) => entry.id)).toEqual([
+    'switch-organization',
+    'switch-account',
+    'sign-out',
+  ]);
+  act(() => items.find((entry) => entry.id === 'switch-organization')!.onPress());
+  expect(mockSwitchOrganization).toHaveBeenCalledTimes(1);
+  act(() => items.find((entry) => entry.id === 'sign-out')!.onPress());
+  expect(mockRequestSignOut).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});
+
+test('private deployment hides switch-organization and keeps switch-account and sign-out', () => {
+  mockAccountState = {
+    ...baseAccount,
+    isEnterprise: true,
+    isSignedIn: true,
+    privateAddress: 'https://ai.acme.internal/api',
+  };
+  const { items, renderer } = renderMenu();
+  expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
+  act(() => renderer.unmount());
+});
+
+test('skips duplicate push when already on target page and disables account actions while busy', () => {
+  mockAccountState = { ...baseAccount, isBusy: true, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const { items, renderer } = renderMenu();
+
+  setCurrentAccountRoute({ pathname: '/settings/profile', returnTo: '/settings/profile' });
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  for (const id of ['switch-organization', 'switch-account', 'sign-out']) {
+    expect(items.find((entry) => entry.id === id)?.disabled).toBe(true);
+  }
+  expect(items.find((entry) => entry.id === 'subscription')?.disabled).toBeUndefined();
+
+  act(() => renderer.unmount());
+});
+
+test('uses onOpenSettingsSubpage when provided so overlay drawer stays open for profile and usage', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const mockOpenSettingsSubpage = jest.fn();
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <AccountAvatarMenu
+        active
+        onBeforeNavigate={mockOnBeforeNavigate}
+        onOpenSettingsSubpage={mockOpenSettingsSubpage}
+      />,
+    );
+  });
+
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/profile');
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  const sub = lastPopoverProps!.items.find((entry) => entry.id === 'subscription')!;
+  act(() => sub.onPress());
+  expect(mockOpenSettingsSubpage).toHaveBeenCalledWith('/settings/usage');
+  expect(mockOnBeforeNavigate).not.toHaveBeenCalled();
+  expect(mockPush).not.toHaveBeenCalled();
+
+  act(() => renderer.unmount());
+});
+
+test('passes active foreground-refresh intent only for non-enterprise surfaces', () => {
+  const inactive = renderMenu(false);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(false);
+  act(() => inactive.renderer.unmount());
+
+  mockAccountState = { ...baseAccount, isEnterprise: true, isSignedIn: true };
+  const enterprise = renderMenu(true);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(false);
+  act(() => enterprise.renderer.unmount());
+
+  mockAccountState = { ...baseAccount, isEnterprise: false, isSignedIn: true };
+  const community = renderMenu(true);
+  expect(mockUseCloudForegroundRefresh).toHaveBeenLastCalledWith(true);
+  act(() => community.renderer.unmount());
+});
+
+test('uses replace instead of push when switching between settings subpages directly', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: true, name: 'Lin' };
+  mockCloudState = subscribedState;
+  const { item, renderer } = renderMenu();
+
+  setCurrentAccountRoute({ pathname: '/settings', returnTo: '/settings' });
+  act(() => lastPopoverProps!.onHeaderPress!());
+  expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+  expect(mockReplace).not.toHaveBeenCalled();
+
+  jest.clearAllMocks();
+  setCurrentAccountRoute({ pathname: '/settings/profile', returnTo: '/settings/profile' });
+  act(() => item('subscription')!.onPress());
+  expect(mockReplace).toHaveBeenCalledWith('/settings/usage');
+  expect(mockPush).not.toHaveBeenCalled();
+
+  act(() => renderer.unmount());
+});
+
+test('hides subscribed row and ring when signed out even if cached entitlements remain', () => {
+  mockAccountState = { ...baseAccount, isSignedIn: false };
+  mockCloudState = subscribedState;
+  const { item, renderer } = renderMenu();
+
+  expect(item('subscription')).toBeUndefined();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(mockReplace).not.toHaveBeenCalled();
+
+  act(() => renderer.unmount());
+});

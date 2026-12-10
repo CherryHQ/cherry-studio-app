@@ -1,3 +1,4 @@
+export { AccountAvatarMenu, type AccountAvatarMenuProps } from './AccountAvatarMenu';
 export { AlipayCheckoutPanel } from './AlipayCheckoutPanel';
 export {
   type AlipayLaunchResult,
