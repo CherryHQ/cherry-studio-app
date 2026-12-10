@@ -27,6 +27,7 @@ export type AgentSessionChatState = {
   isSubmitting?: boolean;
   /** Unfinished answer displayed as pending until its replacement is reserved. */
   pendingRetryMessageId?: string;
+  pendingDeletedMessageIds?: readonly string[];
   activeTurn: AgentTurnView | null;
   queuedInputs: readonly AgentQueuedInput[];
   enteringUserMessageId?: string;
@@ -62,6 +63,7 @@ type SessionEntry = {
   liveMessagesFlush: ScheduledFlush;
   observation?: AgentSessionObservation;
   observationPromise?: Promise<void>;
+  pendingDeletions: Map<string, { token: symbol; status: 'pending' | 'committed' }>;
   pendingTextDeltas: Map<string, { chunks: string[]; messageId: string; partId: string }>;
   state: AgentSessionChatState;
   /** The submission or retry awaiting admission; stopping it has no turn id to name. */
@@ -354,12 +356,28 @@ export class AgentSessionChatClient {
     return session;
   }
 
-  /**
-   * The removal reaches live state through the Session's own deletion
-   * event, so a caller that is already observing needs no separate reconcile.
-   */
+  /** Hide the requested answer until the deletion reaches the displayed transcript. */
   async deleteTurn(sessionId: string, turnId: string, messageId?: string): Promise<void> {
-    await this.protocol.deleteTurn({ sessionId, turnId, ...(messageId ? { messageId } : {}) });
+    const input = { sessionId, turnId, ...(messageId ? { messageId } : {}) };
+    const entry = this.sessions.get(sessionId);
+    if (!messageId || !entry?.listeners.size) return this.protocol.deleteTurn(input);
+
+    const token = Symbol();
+    entry.pendingDeletions.set(messageId, { token, status: 'pending' });
+    this.publishPendingDeletions(entry);
+    try {
+      await this.protocol.deleteTurn(input);
+      const deletion = entry.pendingDeletions.get(messageId);
+      if (deletion?.token === token && deletion.status === 'pending') {
+        deletion.status = 'committed';
+      }
+    } catch (error) {
+      if (entry.pendingDeletions.get(messageId)?.token === token) {
+        entry.pendingDeletions.delete(messageId);
+        this.publishPendingDeletions(entry);
+      }
+      throw error;
+    }
   }
 
   async submitMessage(input: AgentSubmitMessageInput) {
@@ -486,7 +504,23 @@ export class AgentSessionChatClient {
     persistedMessages: readonly AgentMessageView[],
   ): void {
     const entry = this.sessions.get(sessionId);
-    if (!entry || entry.liveMessages.size === 0 || persistedMessages.length === 0) {
+    if (!entry) return;
+    if (entry.pendingDeletions.size) {
+      const persistedIds = new Set(persistedMessages.map(({ id }) => id));
+      const previousCount = entry.pendingDeletions.size;
+      for (const [id, deletion] of entry.pendingDeletions) {
+        if (
+          deletion.status === 'committed' &&
+          !persistedIds.has(id) &&
+          !entry.liveMessages.has(id)
+        ) {
+          entry.pendingDeletions.delete(id);
+        }
+      }
+      if (entry.pendingDeletions.size !== previousCount) this.publishPendingDeletions(entry);
+    }
+
+    if (entry.liveMessages.size === 0 || persistedMessages.length === 0) {
       return;
     }
 
@@ -621,6 +655,7 @@ export class AgentSessionChatClient {
       listeners: new Set(),
       liveMessages: new Map(),
       liveMessagesFlush: createScheduledFlush(() => this.commitLiveMessages(entry)),
+      pendingDeletions: new Map(),
       pendingTextDeltas: new Map(),
       state: createSessionState(sessionId),
     };
@@ -666,6 +701,7 @@ export class AgentSessionChatClient {
         !isTerminalMessage(snapshot.streamingMessage)
           ? undefined
           : entry.state.pendingRetryMessageId,
+      pendingDeletedMessageIds: entry.state.pendingDeletedMessageIds,
       activeTurn: snapshot.activeTurn,
       queuedInputs: snapshot.queuedInputs,
       ...(snapshot.activeUserMessage
@@ -876,6 +912,8 @@ export class AgentSessionChatClient {
       case 'turn.deleted':
       case 'messages.deleted': {
         for (const messageId of event.messageIds) {
+          const deletion = entry.pendingDeletions.get(messageId);
+          if (deletion?.status === 'pending') deletion.status = 'committed';
           entry.liveMessages.delete(messageId);
           this.toolInputPreviews.clearMessage(messageId);
         }
@@ -1046,6 +1084,15 @@ export class AgentSessionChatClient {
       }
     }
     entry.pendingTextDeltas.clear();
+  }
+
+  private publishPendingDeletions(entry: SessionEntry): void {
+    this.updateState(entry, {
+      ...entry.state,
+      pendingDeletedMessageIds: entry.pendingDeletions.size
+        ? [...entry.pendingDeletions.keys()]
+        : undefined,
+    });
   }
 
   private updateState(entry: SessionEntry, state: AgentSessionChatState): void {

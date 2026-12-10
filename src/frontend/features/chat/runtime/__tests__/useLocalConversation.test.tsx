@@ -1,10 +1,10 @@
-import { useEffect } from 'react';
+import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
-import type { AgentMessageView } from '@/shared/contracts/agent';
+import type { AgentEvent, AgentMessageView, AgentProtocol } from '@/shared/contracts/agent';
 
-import type { AgentSessionChatState } from '../AgentSessionChatClient';
+import { AgentSessionChatClient, type AgentSessionChatState } from '../AgentSessionChatClient';
 import type { AgentMessageHistoryWindow } from '../useAgentMessageHistoryWindow';
 import { useLocalConversation } from '../useLocalConversation';
 
@@ -26,15 +26,29 @@ const mockClient = {
   deleteTurn: jest.fn(),
 };
 let mockState: AgentSessionChatState;
-let mockActiveClient = mockClient;
+let mockActiveClient: typeof mockClient | AgentSessionChatClient = mockClient;
 let mockWindow: AgentMessageHistoryWindow;
 jest.mock('../ChatProvider', () => ({
   useAgentChatClient: () => ({ client: mockActiveClient, onSessionChanged: jest.fn() }),
-  useAgentSessionState: () => mockState,
+  useAgentSessionState: (sessionId?: string) => mockUseAgentSessionState(sessionId),
 }));
 jest.mock('../useAgentMessageHistoryWindow', () => ({
   useAgentMessageHistoryWindow: () => mockWindow,
 }));
+
+const mockUseAgentSessionState = function useMockAgentSessionState(sessionId?: string) {
+  const client = mockActiveClient;
+  const subscribe = useCallback(
+    (listener: () => void) =>
+      sessionId && client instanceof AgentSessionChatClient
+        ? client.subscribe(sessionId, listener)
+        : () => undefined,
+    [client, sessionId],
+  );
+  const getState = () =>
+    sessionId && client instanceof AgentSessionChatClient ? client.getState(sessionId) : mockState;
+  return useSyncExternalStore(subscribe, getState);
+};
 
 const message = (id: string, status: AgentMessageView['status'] = 'success'): AgentMessageView => ({
   id,
@@ -99,6 +113,112 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer?.unmount());
 });
+
+it.each([
+  ['live edge', false],
+  ['older window', true],
+] as const)(
+  'hides only the requested answer through deletion and refresh at the %s',
+  async (_, hasNewerMessages) => {
+    const target = message('target');
+    const question = { ...message('question'), role: 'user' as const, turnId: target.turnId };
+    const neighbor = message('neighbor');
+    const other = message('other');
+    const firstDelete = Promise.withResolvers<void>();
+    const secondDelete = Promise.withResolvers<void>();
+    const deleteTurn = jest
+      .fn()
+      .mockReturnValueOnce(firstDelete.promise)
+      .mockReturnValueOnce(secondDelete.promise);
+    let emit!: (event: AgentEvent) => void;
+    const protocol: Partial<AgentProtocol> = {
+      deleteTurn,
+      observeSession: async (sessionId, listener) => {
+        emit = listener;
+        return {
+          unsubscribe() {},
+          snapshot: {
+            session: {
+              id: sessionId,
+              agentId: 'agent',
+              name: 'Session',
+              isNameManuallyEdited: false,
+              createdAt: target.createdAt,
+              updatedAt: target.updatedAt,
+              forkBoundaryMessageId: null,
+              forkedFromSessionId: null,
+            },
+            agent: { id: 'agent', name: 'Agent' },
+            activeTurn: null,
+            activeUserMessage: null,
+            queuedInputs: [],
+            streamingMessage: null,
+            pendingApprovals: [],
+            pendingQuestion: null,
+            hasHistoryBeforeActiveTurn: null,
+            capabilities: { approvals: true, attachments: false, reasoning: true, tools: true },
+          },
+        };
+      },
+    };
+    const onTranscriptChanged = jest.fn();
+    const client = new AgentSessionChatClient(protocol as AgentProtocol, { onTranscriptChanged });
+    mockActiveClient = client;
+    mockWindow = { ...mockWindow, hasNewerMessages, messages: [question, target, other, neighbor] };
+    const keys = () => result.messages.map(({ key }) => key);
+    const remove = (id: string) =>
+      result.messages.find(({ key }) => key === id)!.actions.remove!.execute(undefined);
+
+    await act(async () => {
+      renderer = create(<Probe sessionId="session" />);
+    });
+    expect(keys()).toEqual(['question', 'target', 'other', 'neighbor']);
+    let first!: ReturnType<typeof remove>;
+    act(() => {
+      first = remove(target.id);
+    });
+    expect(deleteTurn).toHaveBeenNthCalledWith(1, {
+      sessionId: 'session',
+      turnId: target.turnId,
+      messageId: target.id,
+    });
+    expect(keys()).toEqual(['question', 'other', 'neighbor']);
+
+    let second!: ReturnType<typeof remove>;
+    act(() => {
+      second = remove(other.id);
+    });
+    expect(keys()).toEqual(['question', 'neighbor']);
+
+    act(() => {
+      emit({ type: 'turn.deleted', turnId: target.turnId!, messageIds: [question.id, target.id] });
+    });
+    expect(onTranscriptChanged).toHaveBeenCalledWith('session');
+    expect(keys()).toEqual(['question', 'neighbor']);
+
+    // A failed history refresh still exposes the cached rows to the local projection.
+    mockWindow = { ...mockWindow, error: new Error('History refresh failed') };
+    act(() => renderer.update(<Probe sessionId="session" />));
+    expect(keys()).toEqual(['question', 'neighbor']);
+
+    await act(async () => {
+      secondDelete.reject(new Error('Delete rejected'));
+      await expect(second).resolves.toMatchObject({ state: 'rejected' });
+    });
+    expect(keys()).toEqual(['question', 'other', 'neighbor']);
+
+    mockWindow = { ...mockWindow, error: undefined, messages: [other, neighbor] };
+    act(() => renderer.update(<Probe sessionId="session" />));
+    expect(keys()).toEqual(['other', 'neighbor']);
+    expect(client.getState('session').pendingDeletedMessageIds).toBeUndefined();
+
+    await act(async () => {
+      firstDelete.resolve();
+      await expect(first).resolves.toMatchObject({ state: 'applied' });
+    });
+    expect(client.getState('session').pendingDeletedMessageIds).toBeUndefined();
+  },
+);
 
 it('merges live rows over history by id and hands persisted pages back to the client', () => {
   // Persistence may finish before the live observer delivers the terminal message.

@@ -140,8 +140,16 @@ export function useLocalConversation(input: {
   }, [activeNodeId, byQuestion, history, siblingViews, state.liveMessages]);
   const messages = useMemo(() => {
     if (!projector) return [];
-    if (window.hasNewerMessages) return historyMessages;
-    return branchMessages.map((message) => projector.message(message, state));
+    const hiddenIds = state.pendingDeletedMessageIds?.length
+      ? new Set(state.pendingDeletedMessageIds)
+      : undefined;
+    if (window.hasNewerMessages) {
+      return hiddenIds ? historyMessages.filter(({ key }) => !hiddenIds.has(key)) : historyMessages;
+    }
+    const visibleMessages = hiddenIds
+      ? branchMessages.filter(({ id }) => !hiddenIds.has(id))
+      : branchMessages;
+    return visibleMessages.map((message) => projector.message(message, state));
   }, [projector, branchMessages, historyMessages, state, window.hasNewerMessages]);
   // The drawer follows the selected live branch even while the transcript shows an older page.
   const liveResourceMessages = useMemo(() => {
