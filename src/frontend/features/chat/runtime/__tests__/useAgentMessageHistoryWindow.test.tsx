@@ -368,6 +368,68 @@ describe('useAgentMessageHistoryWindow', () => {
     expect(window.hasOlderMessages).toBe(false);
   });
 
+  test('keeps all surviving rows when the oldest turn is deleted from a complete head page', async () => {
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const sessionId = 'delete-oldest-turn';
+    const history = makeTestMessages(sessionId, 16).map((row, index) => ({
+      ...row,
+      id: `${row.role === 'user' ? 'U' : 'A'}${Math.floor(index / 2) + 1}`,
+    }));
+    let persisted = history.slice(0, 12);
+    mockGet.mockImplementation(async (_url, options) => {
+      const items = persisted.toReversed().slice(0, options?.query?.limit ?? 12);
+      return items.length < persisted.length ? { items, nextCursor: 'older' } : { items };
+    });
+    let window!: ReturnType<typeof useAgentMessageHistoryWindow>;
+    function Probe() {
+      const current = useAgentMessageHistoryWindow(sessionId);
+      useLayoutEffect(() => {
+        window = current;
+      });
+      return null;
+    }
+    const refresh = () =>
+      act(async () => {
+        await queryClient.invalidateQueries({
+          queryKey: queryKeys.agentSessions.messages(sessionId),
+        });
+        await settle();
+      });
+
+    await act(async () => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <Probe />
+        </QueryClientProvider>,
+      );
+    });
+    await act(settle);
+    await act(async () => window.loadOlder());
+    await act(async () => window.loadOlder());
+    persisted = history;
+    await refresh();
+    expect(window.messages).toHaveLength(16);
+    expect(window.hasOlderMessages).toBe(false);
+
+    mockGet.mockClear();
+    persisted = history.slice(2);
+    await refresh();
+    const ids = window.messages.map(({ id }) => id);
+    expect({
+      count: ids.length,
+      ids,
+      missingSurvivors: persisted.map(({ id }) => id).filter((id) => !ids.includes(id)),
+      hasOlderMessages: window.hasOlderMessages,
+      requestedLimits: mockGet.mock.calls.map(([, options]) => options?.query?.limit),
+    }).toEqual({
+      count: 14,
+      ids: persisted.map(({ id }) => id),
+      missingSurvivors: [],
+      hasOlderMessages: false,
+      requestedLimits: [28],
+    });
+  });
+
   test('falls back cleanly to an initial page when the previous head anchor is gone after branch change', async () => {
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const sessionId = 'missing-anchor';

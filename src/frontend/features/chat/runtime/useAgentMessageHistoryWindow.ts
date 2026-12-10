@@ -293,6 +293,14 @@ export function useAgentMessageHistoryWindow(
         if (previousPage0.nextCursor) {
           return { items: preservedItems, nextCursor: previousPage0.nextCursor };
         }
+      } else if (
+        !previousPage0.nextCursor &&
+        !firstPage.nextCursor &&
+        firstPage.items.length > 0 &&
+        firstPage.items.length < previousPage0.items.length &&
+        firstPage.items.every((item, index) => item.id === previousPage0.items[index]?.id)
+      ) {
+        return firstPage;
       }
 
       if (
