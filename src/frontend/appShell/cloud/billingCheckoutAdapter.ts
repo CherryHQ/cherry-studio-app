@@ -12,7 +12,11 @@ import {
   type StoreProductInfo,
 } from '../../../../modules/store-billing';
 import { type CloudBillingResolution, findStoreProductMapping } from './billingChannel';
-import { verifyAndFinishStoreTransaction } from './storeBillingClient';
+import {
+  type ActiveStorePurchaseOutcome,
+  beginActiveStorePurchase,
+  verifyAndFinishStoreTransaction,
+} from './storeBillingClient';
 
 export type CloudBillingActionResult = Readonly<{
   status:
@@ -235,28 +239,41 @@ export function createCloudBillingCheckoutAdapter({
       const { account_token } = await cloud.associateStoreAccount(provider);
       if (accountChanged()) return { status: 'cancelled' };
 
-      const purchase = await native.purchase({
-        productId: mapping.product_id,
-        basePlanId: mapping.base_plan_id,
-        offerToken: storeProduct?.offerToken,
-        accountToken: account_token,
-      });
-      if (accountChanged()) return { status: 'cancelled' };
-      if (purchase.status !== 'purchased') return { status: purchase.status };
-      purchaseReference = purchase.purchaseReference;
+      const endPurchase = beginActiveStorePurchase();
+      let purchaseOutcome: ActiveStorePurchaseOutcome | undefined;
+      try {
+        const purchase = await native.purchase({
+          productId: mapping.product_id,
+          basePlanId: mapping.base_plan_id,
+          offerToken: storeProduct?.offerToken,
+          accountToken: account_token,
+        });
+        if (accountChanged()) return { status: 'cancelled' };
+        if (purchase.status !== 'purchased') return { status: purchase.status };
+        purchaseReference = purchase.purchaseReference;
+        purchaseOutcome = { provider, purchaseReference, settled: false };
 
-      const result = await verifyAndFinishStoreTransaction({
-        cloud,
-        native,
-        provider,
-        purchaseReference,
-        intent: 'purchase',
-        expectedAccountId: accountId,
-      });
-      if (!result) return { status: 'cancelled' };
-      if (result.status === 'active') return { status: 'purchased_active' };
-      if (result.status === 'pending') return { status: 'pending' };
-      return { status: 'unverified' };
+        const result = await verifyAndFinishStoreTransaction({
+          cloud,
+          native,
+          provider,
+          purchaseReference,
+          intent: 'purchase',
+          expectedAccountId: accountId,
+        });
+        if (!result) {
+          purchaseOutcome = undefined;
+          return { status: 'cancelled' };
+        }
+        if (result.status !== 'pending') {
+          purchaseOutcome = { provider, purchaseReference, settled: true };
+        }
+        if (result.status === 'active') return { status: 'purchased_active' };
+        if (result.status === 'pending') return { status: 'pending' };
+        return { status: 'unverified' };
+      } finally {
+        endPurchase(purchaseOutcome);
+      }
     } catch (error) {
       if (accountChanged()) return { status: 'cancelled' };
       if (!purchaseReference && error && typeof error === 'object' && 'code' in error) {

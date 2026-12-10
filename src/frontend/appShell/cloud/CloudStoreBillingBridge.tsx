@@ -9,6 +9,8 @@ import {
   type StoreEntitlementRecord,
 } from '../../../../modules/store-billing';
 import {
+  isStorePurchaseActive,
+  onStorePurchaseEnd,
   resetStoreBillingForOtherAccounts,
   verifyAndFinishStoreTransaction,
 } from './storeBillingClient';
@@ -51,6 +53,12 @@ export function CloudStoreBillingBridge({
     let pendingReconcile = false;
     let lastReconcileAt = 0;
     let appState = AppState.currentState;
+    let deferredReconcile: 'none' | 'foreground' | 'startup' = 'none';
+    const deferredUpdates = new Map<string, StoreEntitlementRecord>();
+    const scheduleDeferredReconcile = (fromForeground: boolean) => {
+      if (!fromForeground) deferredReconcile = 'startup';
+      else if (deferredReconcile === 'none') deferredReconcile = 'foreground';
+    };
     const accountAttempts = attempted.current.get(activeAccountId) ?? {
       verifiedOrRejected: new Set<string>(),
       rejectedUnfinishedUntil: new Map<string, number>(),
@@ -62,6 +70,11 @@ export function CloudStoreBillingBridge({
     const verify = async (record: StoreEntitlementRecord, fromUpdate: boolean) => {
       if (!isCurrent()) return;
       if (record.provider !== storeChannel || record.state !== 'purchased') return;
+      if (isStorePurchaseActive()) {
+        if (fromUpdate) deferredUpdates.set(record.purchaseReference, record);
+        else scheduleDeferredReconcile(false);
+        return;
+      }
 
       if (
         !record.isUnfinished &&
@@ -111,13 +124,20 @@ export function CloudStoreBillingBridge({
       }
     };
 
-    const reconcileEntitlements = async (fromForeground = false) => {
+    const reconcileEntitlements = async (
+      fromForeground = false,
+      skipPurchaseReference?: string,
+    ) => {
+      if (!isCurrent()) return;
+      if (isStorePurchaseActive()) {
+        scheduleDeferredReconcile(fromForeground);
+        return;
+      }
       const now = Date.now();
       if (
-        !isCurrent() ||
-        (fromForeground &&
-          now - lastReconcileAt < RECONCILE_COOLDOWN_MS &&
-          getActiveCloudEntitlements(cloud.getState()).length > 0)
+        fromForeground &&
+        now - lastReconcileAt < RECONCILE_COOLDOWN_MS &&
+        getActiveCloudEntitlements(cloud.getState()).length > 0
       )
         return;
       if (isReconciling) {
@@ -125,15 +145,30 @@ export function CloudStoreBillingBridge({
         return;
       }
       isReconciling = true;
-      lastReconcileAt = now;
+      let interruptedByPurchase = false;
       try {
         const records = await native.getCurrentEntitlements();
+        if (!isCurrent()) return;
+        if (isStorePurchaseActive()) {
+          interruptedByPurchase = true;
+          scheduleDeferredReconcile(fromForeground);
+          return;
+        }
         const seen = new Set<string>();
         for (const record of records) {
+          if (isStorePurchaseActive()) {
+            interruptedByPurchase = true;
+            scheduleDeferredReconcile(fromForeground);
+            break;
+          }
           if (record.provider !== storeChannel || record.state !== 'purchased') continue;
+          if (skipPurchaseReference && record.purchaseReference === skipPurchaseReference) continue;
           if (seen.has(record.purchaseReference)) continue;
           seen.add(record.purchaseReference);
           await verify(record, false);
+        }
+        if (!interruptedByPurchase && isCurrent()) {
+          lastReconcileAt = Date.now();
         }
       } catch {
         // A later purchase update or foreground entry can retry.
@@ -141,10 +176,33 @@ export function CloudStoreBillingBridge({
         isReconciling = false;
         if (pendingReconcile && isCurrent()) {
           pendingReconcile = false;
-          void reconcileEntitlements(true);
+          if (isStorePurchaseActive()) scheduleDeferredReconcile(true);
+          else void reconcileEntitlements(true);
         }
       }
     };
+
+    const purchaseEnd = onStorePurchaseEnd((outcome) => {
+      if (!isCurrent() || isStorePurchaseActive()) return;
+      const handledRef =
+        outcome && outcome.provider === storeChannel ? outcome.purchaseReference : undefined;
+      if (handledRef) {
+        deferredUpdates.delete(handledRef);
+        if (outcome?.settled) {
+          verifiedOrRejected.add(JSON.stringify([storeChannel, handledRef]));
+        }
+      }
+      const updatesToReplay = [...deferredUpdates.values()];
+      deferredUpdates.clear();
+      for (const record of updatesToReplay) {
+        void verify(record, true);
+      }
+      const mode = deferredReconcile;
+      deferredReconcile = 'none';
+      if (mode !== 'none') {
+        void reconcileEntitlements(mode === 'foreground', handledRef);
+      }
+    });
 
     const updates = native.addListener('purchaseUpdate', (record) => void verify(record, true));
     const lifecycle = AppState.addEventListener('change', (nextState) => {
@@ -155,6 +213,7 @@ export function CloudStoreBillingBridge({
     void reconcileEntitlements();
     return () => {
       stopped = true;
+      purchaseEnd();
       updates.remove();
       lifecycle.remove();
     };
