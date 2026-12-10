@@ -1,3 +1,5 @@
+import { installLogWriter, type LogRecord } from '@logger';
+
 import {
   CloudAlipayPurchaseSchema,
   CloudAlipayQuoteSchema,
@@ -824,4 +826,136 @@ test.each([
   });
   expect(cloud.getAlipayQuote).not.toHaveBeenCalled();
   expect(sleep).not.toHaveBeenCalled();
+});
+
+test('emits privacy-safe diagnostic logs for Alipay launch and order failures without leaking URLs or purchase IDs', async () => {
+  const logs: LogRecord[] = [];
+  const uninstall = installLogWriter((record) => logs.push(record));
+  try {
+    const { cloud, controller, openAlipayUrl } = setup();
+    const secretPurchaseId = 'secret-purchase-123';
+
+    openAlipayUrl.mockRejectedValueOnce(new Error('Expected an alipays: URL'));
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+      alipay_launch_link: 'https://openapi.alipay.com/gateway.do?sign=secret123',
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+      status: 'failed',
+      code: 'ALIPAY_LAUNCH_FAILED',
+    });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'validate_link',
+      reasonCode: 'unexpected_protocol_https',
+      code: 'ALIPAY_LAUNCH_FAILED',
+    });
+    expect(JSON.stringify(logs.at(-1))).not.toMatch(
+      /openapi\.alipay\.com|secret123|secret-purchase-123/,
+    );
+
+    openAlipayUrl.mockRejectedValueOnce(new Error('No activity found'));
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+      alipay_launch_link: 'alipays://platformapi/startapp?sign=secret456',
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+      status: 'failed',
+      code: 'ALIPAY_LAUNCH_FAILED',
+    });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'open_url',
+      reasonCode: 'open_url_rejected',
+      code: 'ALIPAY_LAUNCH_FAILED',
+    });
+    expect(JSON.stringify(logs.at(-1))).not.toMatch(/secret456|secret-purchase-123/);
+
+    openAlipayUrl.mockResolvedValueOnce('unavailable');
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({
+      status: 'alipay_not_installed',
+    });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'open_url',
+      reasonCode: 'app_unavailable',
+    });
+
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+      status: 'create_rejected',
+      reason: 'rejected:INVALID_PARAMETER:parameter_price_id',
+      alipay_launch_link: undefined,
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({ status: 'failed' });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'launch_from_purchase',
+      reasonCode: 'status_not_launchable',
+      code: 'rejected:INVALID_PARAMETER:parameter_price_id',
+      outcome: 'create_rejected',
+    });
+    expect(JSON.stringify(logs.at(-1))).not.toContain(secretPurchaseId);
+
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+      status: 'awaiting_payment',
+      alipay_launch_link: undefined,
+      reason: undefined,
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({ status: 'failed' });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'launch_from_purchase',
+      reasonCode: 'missing_launch_link',
+      outcome: 'awaiting_payment',
+    });
+
+    cloud.createAlipayPurchase.mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: secretPurchaseId,
+      plan_id: 'other-plan',
+    });
+    await expect(controller.submitPurchase(submitParams)).resolves.toEqual({ status: 'failed' });
+    expect(logs.at(-1)).toMatchObject({
+      level: 'warn',
+      module: 'AlipayCheckout',
+      message: 'Alipay checkout failed',
+      serviceName: 'AlipayCheckout',
+      operation: 'alipay.launch',
+      phase: 'launch_from_purchase',
+      reasonCode: 'plan_mismatch',
+      outcome: 'awaiting_payment',
+    });
+  } finally {
+    uninstall();
+  }
 });

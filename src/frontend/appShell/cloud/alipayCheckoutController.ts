@@ -1,3 +1,4 @@
+import { loggerService } from '@logger';
 import { randomUUID } from 'expo-crypto';
 
 import { openAlipayAppUrl } from '@/frontend/utils/openExternalUrl';
@@ -7,9 +8,109 @@ import {
   type CloudModule,
   isAlipayActiveConflictReason,
 } from '@/shared/contracts/cloud';
+import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
+const logger = loggerService.withContext('AlipayCheckout');
+const ALIPAY_CHECKOUT_FAILED = 'Alipay checkout failed';
 const CREATE_POLL_DELAYS_MS = [1_000, 2_000, 3_000] as const;
 const UUID_V4 = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/;
+
+type AlipayLogOperation = 'alipay.quote' | 'alipay.purchase' | 'alipay.launch' | 'alipay.resume';
+type AlipayLogPhase =
+  | 'load_quote'
+  | 'submit_purchase'
+  | 'resume_purchase'
+  | 'launch_from_purchase'
+  | 'refresh_purchase'
+  | 'validate_link'
+  | 'open_url'
+  | 'settle_conflict'
+  | 'cancel_conflict';
+
+function classifyLaunchLinkProtocol(link: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(link.trim());
+  } catch {
+    return 'invalid_url' as const;
+  }
+  switch (parsed.protocol) {
+    case 'alipays:':
+      return 'alipays' as const;
+    case 'alipay:':
+      return 'unexpected_protocol_alipay' as const;
+    case 'https:':
+      return 'unexpected_protocol_https' as const;
+    case 'http:':
+      return 'unexpected_protocol_http' as const;
+    default:
+      return 'unexpected_protocol_other' as const;
+  }
+}
+
+function classifyNonLaunchablePurchase(purchase: CloudAlipayPurchase) {
+  if (purchase.status !== 'awaiting_payment') return 'status_not_launchable' as const;
+  if (!purchase.alipay_launch_link) return 'missing_launch_link' as const;
+  if (purchase.link_status === 'expired') return 'link_expired' as const;
+  if (purchase.link_status === 'unavailable') return 'link_unavailable' as const;
+  return 'not_launchable' as const;
+}
+
+function logAlipayFailure({
+  operation,
+  phase,
+  reasonCode,
+  code,
+  status,
+  requestId,
+  outcome,
+}: {
+  operation: AlipayLogOperation;
+  phase: AlipayLogPhase;
+  reasonCode: string;
+  code?: string;
+  status?: number;
+  requestId?: string;
+  outcome?: string;
+}): void {
+  const safeCode = diagnosticIdentifier(code);
+  const safeRequestId = diagnosticIdentifier(requestId);
+  const safeOutcome = diagnosticIdentifier(outcome);
+  logger.warn(ALIPAY_CHECKOUT_FAILED, {
+    serviceName: 'AlipayCheckout',
+    operation,
+    phase,
+    reasonCode,
+    ...(safeCode && { code: safeCode }),
+    ...(typeof status === 'number' && Number.isFinite(status) && { status }),
+    ...(safeRequestId && { requestId: safeRequestId }),
+    ...(safeOutcome && { outcome: safeOutcome }),
+  });
+}
+
+function logCaughtAlipayError({
+  error,
+  http,
+  fallbackCode,
+  operation,
+  phase,
+}: {
+  error: unknown;
+  http: ReturnType<typeof readAlipayHttpError>;
+  fallbackCode?: string;
+  operation: AlipayLogOperation;
+  phase: AlipayLogPhase;
+}): void {
+  if (error instanceof Error && error.name === 'ZodError') return;
+  logAlipayFailure({
+    operation,
+    phase,
+    reasonCode: http.status !== undefined ? 'http_error' : 'unexpected_error',
+    code: http.code ?? fallbackCode,
+    status: http.status,
+    requestId: http.requestId,
+  });
+}
 
 type AlipayCloud = Pick<
   CloudModule,
@@ -170,10 +271,31 @@ export function createAlipayCheckoutController({
       signal?.throwIfAborted();
       if (opened === 'opened') return { status: 'opened' };
       clearReturnPending?.();
+      logAlipayFailure({
+        operation: 'alipay.launch',
+        phase: 'open_url',
+        reasonCode: 'app_unavailable',
+      });
       return { status: 'alipay_not_installed' };
     } catch (error) {
       clearReturnPending?.();
       if (signal?.aborted) throw error;
+      const protocol = classifyLaunchLinkProtocol(link);
+      if (protocol !== 'alipays') {
+        logAlipayFailure({
+          operation: 'alipay.launch',
+          phase: 'validate_link',
+          reasonCode: protocol,
+          code: 'ALIPAY_LAUNCH_FAILED',
+        });
+      } else {
+        logAlipayFailure({
+          operation: 'alipay.launch',
+          phase: 'open_url',
+          reasonCode: 'open_url_rejected',
+          code: 'ALIPAY_LAUNCH_FAILED',
+        });
+      }
       return { status: 'failed', code: 'ALIPAY_LAUNCH_FAILED' };
     }
   }
@@ -192,18 +314,27 @@ export function createAlipayCheckoutController({
 
   async function mapCaughtAlipayError(
     error: unknown,
-    fallbackCode?: string,
+    {
+      fallbackCode,
+      operation,
+      phase,
+    }: { fallbackCode?: string; operation: AlipayLogOperation; phase: AlipayLogPhase },
   ): Promise<AlipayLaunchResult> {
     const http = readAlipayHttpError(error);
     if (isPurchaseConflict(http) && isAlipayActiveConflictReason(http.reason)) {
       return alreadyActiveResult(http.reason);
     }
+    logCaughtAlipayError({ error, http, fallbackCode, operation, phase });
     return failedResult(http.code ?? fallbackCode);
   }
 
   async function settleConflictedPurchase(
     initialPurchase: CloudAlipayPurchase,
-    { fallbackCode, signal }: { fallbackCode?: string; signal?: AbortSignal },
+    {
+      fallbackCode,
+      signal,
+      operation,
+    }: { fallbackCode?: string; signal?: AbortSignal; operation: AlipayLogOperation },
   ): Promise<
     | { kind: 'outcome'; result: AlipayLaunchResult }
     | { kind: 'retry' }
@@ -226,7 +357,14 @@ export function createAlipayCheckoutController({
           purchase = await cloud.getAlipayPurchase(replacement);
         } catch (error) {
           signal?.throwIfAborted();
-          return { kind: 'outcome', result: await mapCaughtAlipayError(error, fallbackCode) };
+          return {
+            kind: 'outcome',
+            result: await mapCaughtAlipayError(error, {
+              fallbackCode,
+              operation,
+              phase: 'settle_conflict',
+            }),
+          };
         }
         signal?.throwIfAborted();
         continue;
@@ -242,7 +380,14 @@ export function createAlipayCheckoutController({
           purchase = await cloud.checkAlipayPurchase(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          return { kind: 'outcome', result: await mapCaughtAlipayError(error, fallbackCode) };
+          return {
+            kind: 'outcome',
+            result: await mapCaughtAlipayError(error, {
+              fallbackCode,
+              operation,
+              phase: 'settle_conflict',
+            }),
+          };
         }
         signal?.throwIfAborted();
         continue;
@@ -276,7 +421,15 @@ export function createAlipayCheckoutController({
 
     while (true) {
       signal?.throwIfAborted();
-      if (purchase.plan_id && purchase.plan_id !== planId) return { status: 'failed' };
+      if (purchase.plan_id && purchase.plan_id !== planId) {
+        logAlipayFailure({
+          operation: 'alipay.launch',
+          phase: 'launch_from_purchase',
+          reasonCode: 'plan_mismatch',
+          outcome: purchase.status,
+        });
+        return { status: 'failed' };
+      }
       if (purchase.status === 'paid') return { status: 'paid' };
       if (purchase.recovery_pending || purchase.reason === 'payment_verification_pending') {
         return alreadyActiveResult('payment_verification_pending');
@@ -289,7 +442,10 @@ export function createAlipayCheckoutController({
           purchase = await cloud.getAlipayPurchase(replacement);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtAlipayError(error);
+          return mapCaughtAlipayError(error, {
+            operation: 'alipay.launch',
+            phase: 'launch_from_purchase',
+          });
         }
         signal?.throwIfAborted();
         continue;
@@ -332,10 +488,21 @@ export function createAlipayCheckoutController({
               latest = await latestReader(purchase.purchase_id);
             } catch (readError) {
               signal?.throwIfAborted();
-              return mapCaughtAlipayError(readError, http.code);
+              return mapCaughtAlipayError(readError, {
+                fallbackCode: http.code,
+                operation: 'alipay.launch',
+                phase: 'refresh_purchase',
+              });
             }
             signal?.throwIfAborted();
             if (latest.plan_id && latest.plan_id !== planId) {
+              logAlipayFailure({
+                operation: 'alipay.launch',
+                phase: 'refresh_purchase',
+                reasonCode: 'plan_mismatch',
+                code: http.code,
+                outcome: latest.status,
+              });
               return failedResult(http.code);
             }
             if (latest.status === 'paid') return { status: 'paid' };
@@ -356,6 +523,12 @@ export function createAlipayCheckoutController({
               continue;
             }
           }
+          logCaughtAlipayError({
+            error,
+            http,
+            operation: 'alipay.launch',
+            phase: 'refresh_purchase',
+          });
           return failedResult(http.code);
         }
         signal?.throwIfAborted();
@@ -377,7 +550,10 @@ export function createAlipayCheckoutController({
           purchase = await pollReader(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtAlipayError(error);
+          return mapCaughtAlipayError(error, {
+            operation: 'alipay.launch',
+            phase: 'launch_from_purchase',
+          });
         }
         signal?.throwIfAborted();
         attempts += 1;
@@ -388,20 +564,38 @@ export function createAlipayCheckoutController({
         return { status: 'quote_expired' };
       }
       if (purchase.status === 'create_unknown' || purchase.support_required) {
+        logAlipayFailure({
+          operation: 'alipay.launch',
+          phase: 'launch_from_purchase',
+          reasonCode: purchase.support_required ? 'support_required' : 'create_unknown',
+          code: 'ALIPAY_PURCHASE_CONFLICT',
+          outcome: purchase.status,
+        });
         return failedResult('ALIPAY_PURCHASE_CONFLICT');
       }
+      logAlipayFailure({
+        operation: 'alipay.launch',
+        phase: 'launch_from_purchase',
+        reasonCode: classifyNonLaunchablePurchase(purchase),
+        code: purchase.reason,
+        outcome: purchase.status,
+      });
       return { status: 'failed' };
     }
   }
 
   async function resolveError<T>({
     error,
+    operation,
+    phase,
     signal,
     handleExisting,
     retryAfterCancel: retryAfterClear,
     onOutcome,
   }: {
     error: unknown;
+    operation: AlipayLogOperation;
+    phase: AlipayLogPhase;
     signal?: AbortSignal;
     handleExisting?: (existing: CloudAlipayPurchase) => Promise<T | undefined>;
     retryAfterCancel?: () => Promise<T>;
@@ -420,17 +614,33 @@ export function createAlipayCheckoutController({
         existing = await cloud.getAlipayPurchase(http.purchaseId);
       } catch (fetchError) {
         signal?.throwIfAborted();
-        return onOutcome(await mapCaughtAlipayError(fetchError, http.code));
+        return onOutcome(
+          await mapCaughtAlipayError(fetchError, {
+            fallbackCode: http.code,
+            operation,
+            phase: 'settle_conflict',
+          }),
+        );
       }
       signal?.throwIfAborted();
 
       const settled = await settleConflictedPurchase(existing, {
         fallbackCode: http.code,
         signal,
+        operation,
       });
       if (settled.kind === 'outcome') return onOutcome(settled.result);
       if (settled.kind === 'retry') {
-        return retryAfterClear ? await retryAfterClear() : onOutcome({ status: 'failed' });
+        if (retryAfterClear) return await retryAfterClear();
+        logAlipayFailure({
+          operation,
+          phase: 'settle_conflict',
+          reasonCode: 'retry_unavailable',
+          code: http.code,
+          status: http.status,
+          requestId: http.requestId,
+        });
+        return onOutcome({ status: 'failed' });
       }
 
       const activePurchase = settled.purchase;
@@ -444,7 +654,13 @@ export function createAlipayCheckoutController({
           signal?.throwIfAborted();
         } catch (cancelError) {
           signal?.throwIfAborted();
-          return onOutcome(await mapCaughtAlipayError(cancelError, http.code));
+          return onOutcome(
+            await mapCaughtAlipayError(cancelError, {
+              fallbackCode: http.code,
+              operation,
+              phase: 'cancel_conflict',
+            }),
+          );
         }
         if (cancelled.status === 'paid') return onOutcome({ status: 'paid' });
         if (isAlipayClosedForRetry(cancelled.status)) return await retryAfterClear();
@@ -453,9 +669,29 @@ export function createAlipayCheckoutController({
         }
         const handledCancelled = await handleExisting?.(cancelled);
         if (handledCancelled !== undefined) return handledCancelled;
+        logAlipayFailure({
+          operation,
+          phase: 'cancel_conflict',
+          reasonCode: 'conflict_unresolved',
+          code: http.code,
+          status: http.status,
+          requestId: http.requestId,
+          outcome: cancelled.status,
+        });
+        return onOutcome(failedResult(http.code));
       }
+      logAlipayFailure({
+        operation,
+        phase: 'cancel_conflict',
+        reasonCode: 'conflict_unresolved',
+        code: http.code,
+        status: http.status,
+        requestId: http.requestId,
+        outcome: activePurchase.status,
+      });
       return onOutcome(failedResult(http.code));
     }
+    logCaughtAlipayError({ error, http, operation, phase });
     return onOutcome(failedResult(http.code));
   }
 
@@ -467,6 +703,11 @@ export function createAlipayCheckoutController({
   ): Promise<AlipayLoadQuoteResult> {
     signal?.throwIfAborted();
     if (!cloud.getAlipayQuote) {
+      logAlipayFailure({
+        operation: 'alipay.quote',
+        phase: 'load_quote',
+        reasonCode: 'method_unavailable',
+      });
       return { status: 'outcome', result: { status: 'failed' } };
     }
     try {
@@ -481,6 +722,8 @@ export function createAlipayCheckoutController({
       signal?.throwIfAborted();
       return resolveError({
         error,
+        operation: 'alipay.quote',
+        phase: 'load_quote',
         signal,
         handleExisting: async (existing) =>
           canResumePurchase(existing, planId)
@@ -514,7 +757,14 @@ export function createAlipayCheckoutController({
       return { status: 'agreements_required' };
     }
     signal?.throwIfAborted();
-    if (!cloud.createAlipayPurchase) return { status: 'failed' };
+    if (!cloud.createAlipayPurchase) {
+      logAlipayFailure({
+        operation: 'alipay.purchase',
+        phase: 'submit_purchase',
+        reasonCode: 'method_unavailable',
+      });
+      return { status: 'failed' };
+    }
 
     try {
       const purchase = await cloud.createAlipayPurchase({
@@ -529,6 +779,8 @@ export function createAlipayCheckoutController({
       signal?.throwIfAborted();
       return resolveError({
         error,
+        operation: 'alipay.purchase',
+        phase: 'submit_purchase',
         signal,
         handleExisting: async (existing) =>
           canResumePurchase(existing, planId)
@@ -572,7 +824,10 @@ export function createAlipayCheckoutController({
           latestPurchase = await cloud.getAlipayPurchase(purchase.purchase_id);
         } catch (error) {
           signal?.throwIfAborted();
-          return mapCaughtAlipayError(error);
+          return mapCaughtAlipayError(error, {
+            operation: 'alipay.resume',
+            phase: 'resume_purchase',
+          });
         }
       }
       return launchFromPurchase(latestPurchase, {
