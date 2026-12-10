@@ -142,6 +142,20 @@ export async function openSystemBrowserUrl(url: string): Promise<void> {
   await Linking.openURL(targetUrl);
 }
 
+export async function openAlipayAppUrl(url: string): Promise<'opened' | 'unavailable'> {
+  const targetUrl = url.trim();
+  let parsed: URL;
+  try {
+    parsed = new URL(targetUrl);
+  } catch {
+    throw new Error('Expected an alipays: URL');
+  }
+  if (parsed.protocol !== 'alipays:') throw new Error('Expected an alipays: URL');
+  if (!(await Linking.canOpenURL(targetUrl))) return 'unavailable';
+  await Linking.openURL(targetUrl);
+  return 'opened';
+}
+
 export async function openExternalUrl(url: string): Promise<void> {
   const targetUrl = url.trim();
 

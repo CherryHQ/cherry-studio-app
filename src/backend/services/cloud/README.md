@@ -102,8 +102,9 @@ server offers it. The selected plan's `purchase_available` flag applies to web c
 `POST /api/v1/account/billing/web-checkout` creates an expiring HTTPS session, which the app opens
 as returned in the system browser. Returning to the app refreshes the account, plans, methods,
 and model directory. The account entitlement is the confirmation of an active subscription.
-The signed store association and verification operations are available for subsequent native
-purchase integration. An active verification result triggers the same account and catalog refresh.
+Native App Store and Google Play purchases use signed store association to bind the checkout to
+the Cloud account. Purchase and restore flows send the store reference to Cloud for verification.
+An active verification result triggers the same account and catalog refresh.
 
 Billing POSTs send the exact JSON string that was signed, including during the one session or
 replay recovery attempt. Control-plane errors carry a safe code and request ID. Checkout URLs,
@@ -121,9 +122,9 @@ store account tokens and purchase references stay out of diagnostics and the pub
   enterprise accounts, and keeps a still-effective subscription visible after a temporary read
   failure. Plan metadata for a confirmed entitlement supplies its name. Remaining quotas come from
   matching allocation IDs in the account snapshot. When matching metadata is unavailable, the
-  badge uses its generic Cloud label and omits unconfirmed quota associations. The profile exposes
-  no purchase or management action. The managed provider opens a read-only model list, without connection
-  settings or model mutation actions.
+  badge uses its generic Cloud label and omits unconfirmed quota associations. Settings, profile
+  and sidebar expose consumer subscription and usage entries when eligible. The managed provider
+  opens a read-only model list, without connection settings or model mutation actions.
   Community provider settings show the published catalog, including locked models. The chat and
   default pickers show compatible offers while the provider is enabled.
 - Ordinary plan models require an effective free or paid entitlement and support for the selected
@@ -230,3 +231,9 @@ Test and production gateways advertise their own model catalogs.
 Live usage and both response modes require a deployed environment and an activated account.
 
 Mobile follows the [Cloud model and AMD client protocol](https://github.com/CherryInternal/cherry-studio-cloud-api/blob/4f5e6946af0015da475f63a94fe59b9b8f83dd56/docs/amd-mobile-integration.md).
+
+Android Alipay quote and purchase requests use the current Cloud session and its signed path,
+including the quote query. Check, refresh, and cancel sign an empty body and send no JSON header.
+Diagnostic paths omit quote queries and purchase identifiers. The runtime refreshes account,
+plans, models, and payment methods after Cloud reports a paid order, and foreground return refreshes
+account and entitlement state without persisting pending purchase IDs on the client.

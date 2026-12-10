@@ -13,6 +13,15 @@ import {
   verifyAndFinishStoreTransaction,
 } from './storeBillingClient';
 
+const RECONCILE_COOLDOWN_MS = 60_000;
+const REJECTED_UNFINISHED_COOLDOWN_MS = 5 * 60_000;
+const MAX_REJECTED_UNFINISHED = 128;
+
+type AccountAttempts = {
+  verifiedOrRejected: Set<string>;
+  rejectedUnfinishedUntil: Map<string, number>;
+};
+
 export function CloudStoreBillingBridge({
   isEnterprise,
   isSignedIn,
@@ -26,7 +35,7 @@ export function CloudStoreBillingBridge({
 }) {
   const { cloud } = useCloud({ enabled: false });
   const activeAccountId = isSignedIn && !isEnterprise ? accountId : undefined;
-  const attemptedFinished = useRef(new Map<string, Set<string>>());
+  const attempted = useRef(new Map<string, AccountAttempts>());
 
   useEffect(() => {
     resetStoreBillingForOtherAccounts(activeAccountId);
@@ -39,21 +48,31 @@ export function CloudStoreBillingBridge({
 
     let stopped = false;
     let isReconciling = false;
+    let pendingReconcile = false;
+    let lastReconcileAt = 0;
     let appState = AppState.currentState;
-    const finished = attemptedFinished.current.get(activeAccountId) ?? new Set<string>();
-    attemptedFinished.current.set(activeAccountId, finished);
+    const accountAttempts = attempted.current.get(activeAccountId) ?? {
+      verifiedOrRejected: new Set<string>(),
+      rejectedUnfinishedUntil: new Map<string, number>(),
+    };
+    attempted.current.set(activeAccountId, accountAttempts);
+    const { verifiedOrRejected, rejectedUnfinishedUntil } = accountAttempts;
     const isCurrent = () => !stopped && cloud.getState().account?.account.id === activeAccountId;
 
     const verify = async (record: StoreEntitlementRecord, fromUpdate: boolean) => {
       if (!isCurrent()) return;
       if (record.provider !== storeChannel || record.state !== 'purchased') return;
 
-      let key: string | undefined;
-      if (!record.isUnfinished) {
-        if (!fromUpdate && getActiveCloudEntitlements(cloud.getState()).length > 0) return;
-        key = JSON.stringify([storeChannel, record.purchaseReference]);
-        if (finished.has(key)) return;
-      }
+      if (
+        !record.isUnfinished &&
+        !fromUpdate &&
+        getActiveCloudEntitlements(cloud.getState()).length > 0
+      )
+        return;
+      const key = JSON.stringify([storeChannel, record.purchaseReference]);
+      if (record.isUnfinished) {
+        if (!fromUpdate && (rejectedUnfinishedUntil.get(key) ?? 0) > Date.now()) return;
+      } else if (verifiedOrRejected.has(key)) return;
 
       try {
         const result = await verifyAndFinishStoreTransaction({
@@ -64,26 +83,49 @@ export function CloudStoreBillingBridge({
           intent: 'restore',
           expectedAccountId: activeAccountId,
         });
-        if (key && isCurrent() && result && result.status !== 'pending') {
-          finished.add(key);
+        if (!isCurrent() || !result) return;
+        if (record.isUnfinished) {
+          rejectedUnfinishedUntil.delete(key);
+        } else if (result.status !== 'pending') {
+          verifiedOrRejected.add(key);
         }
       } catch (error) {
         if (
-          key &&
           isCurrent() &&
           error &&
           typeof error === 'object' &&
           'code' in error &&
           error.code === 'STORE_PURCHASE_NOT_VERIFIED'
         ) {
-          finished.add(key);
+          if (record.isUnfinished) {
+            rejectedUnfinishedUntil.delete(key);
+            rejectedUnfinishedUntil.set(key, Date.now() + REJECTED_UNFINISHED_COOLDOWN_MS);
+            if (rejectedUnfinishedUntil.size > MAX_REJECTED_UNFINISHED) {
+              const oldest = rejectedUnfinishedUntil.keys().next().value;
+              if (oldest !== undefined) rejectedUnfinishedUntil.delete(oldest);
+            }
+          } else {
+            verifiedOrRejected.add(key);
+          }
         }
       }
     };
 
-    const reconcileEntitlements = async () => {
-      if (isReconciling || !isCurrent()) return;
+    const reconcileEntitlements = async (fromForeground = false) => {
+      const now = Date.now();
+      if (
+        !isCurrent() ||
+        (fromForeground &&
+          now - lastReconcileAt < RECONCILE_COOLDOWN_MS &&
+          getActiveCloudEntitlements(cloud.getState()).length > 0)
+      )
+        return;
+      if (isReconciling) {
+        pendingReconcile = true;
+        return;
+      }
       isReconciling = true;
+      lastReconcileAt = now;
       try {
         const records = await native.getCurrentEntitlements();
         const seen = new Set<string>();
@@ -97,6 +139,10 @@ export function CloudStoreBillingBridge({
         // A later purchase update or foreground entry can retry.
       } finally {
         isReconciling = false;
+        if (pendingReconcile && isCurrent()) {
+          pendingReconcile = false;
+          void reconcileEntitlements(true);
+        }
       }
     };
 
@@ -104,7 +150,7 @@ export function CloudStoreBillingBridge({
     const lifecycle = AppState.addEventListener('change', (nextState) => {
       const enteringForeground = nextState === 'active' && appState !== 'active';
       appState = nextState;
-      if (enteringForeground) void reconcileEntitlements();
+      if (enteringForeground) void reconcileEntitlements(true);
     });
     void reconcileEntitlements();
     return () => {

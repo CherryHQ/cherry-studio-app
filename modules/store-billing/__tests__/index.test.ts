@@ -20,6 +20,15 @@ test('uses the complete versioned StoreBilling contract', () => {
   expect(requireOptionalNativeModule).toHaveBeenCalledWith('StoreBilling');
 });
 
+test('preserves optional native store subscription management on the v1 contract', () => {
+  const extended = {
+    ...native,
+    showManageSubscriptions: jest.fn(),
+  };
+  jest.mocked(requireOptionalNativeModule).mockReturnValue(extended);
+  expect(getNativeStoreBilling()).toBe(extended);
+});
+
 test.each([
   null,
   { ...native, apiVersion: 2 },

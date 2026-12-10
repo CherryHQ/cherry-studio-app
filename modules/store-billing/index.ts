@@ -9,6 +9,8 @@ export type StoreProductInfo = Readonly<{
   currencyCode?: string;
   offerToken?: string;
   displayName?: string;
+  description?: string;
+  billingPeriod?: string;
 }>;
 export type StorePurchaseInput = Readonly<{
   productId: string;
@@ -43,6 +45,7 @@ export type NativeStoreBilling = {
   finishTransaction(transactionId: string): Promise<boolean>;
   getCurrentEntitlements(): Promise<StoreEntitlementRecord[]>;
   syncAppStore(): Promise<void>;
+  showManageSubscriptions?: () => Promise<void>;
   addListener(
     event: 'purchaseUpdate',
     listener: (event: StoreEntitlementRecord) => void,

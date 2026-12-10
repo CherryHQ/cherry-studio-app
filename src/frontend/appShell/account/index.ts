@@ -1,6 +1,11 @@
 export { AccountSessionGate } from './AccountSessionGate';
 export { AccountCallbackRoute } from './AccountCallbackRoute';
-export { accountSignInHref, isAccountRoute } from './accountRoute';
+export {
+  accountSessionReturnTo,
+  accountSignInHref,
+  isAccountRoute,
+  readAccountReturnTo,
+} from './accountRoute';
 export {
   rememberAccountReturnTo,
   rememberCloudModelTap,

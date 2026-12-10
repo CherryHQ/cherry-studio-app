@@ -4,10 +4,11 @@ import { Button, ContentState, Image, Section } from '@cherrystudio/ui/component
 import { Redirect, router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import {
+  canShowCloudUpgradeEntries,
   formatQuotaPercent,
   openSubscriptionSheet,
   selectCloudSubscriptionSummary,
@@ -16,6 +17,7 @@ import {
   useReturnedCloudModel,
 } from '@/frontend/appShell/cloud';
 import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_ID, CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
@@ -38,14 +40,24 @@ export function CloudProviderDetail() {
     autoRefresh: false,
     source: 'provider_detail',
   });
+  const { cloud } = useCloud({ enabled: false });
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      if (isEnterprise || account.isEnterprise || account.isRestoringSession) return;
+      const refreshIfStale = () => {
+        void cloud.refresh('if-stale').catch(() => {});
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+        const amdPhase = cloud.getState().amd?.phase;
+        if (!amdPhase || amdPhase === 'error' || amdPhase === 'unsupported') {
+          void cloud.refreshAmd().catch(() => {});
+        }
+      };
+      refreshIfStale();
       const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refresh();
+        if (appState === 'active') refreshIfStale();
       });
       return () => subscription.remove();
-    }, [refresh]),
+    }, [account.isEnterprise, account.isRestoringSession, cloud, isEnterprise]),
   );
   useReturnedCloudModel({
     enabled: true,
@@ -57,6 +69,12 @@ export function CloudProviderDetail() {
   });
   const summary = selectCloudSubscriptionSummary(state, {
     isEnterprise: account.isEnterprise || isEnterprise,
+    includeModels: false,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
   });
   if (!summary.isEligible) return <Redirect href="/settings/provider" />;
   const primaryQuota = summary.primaryQuotaWindow;
@@ -145,10 +163,9 @@ export function CloudProviderDetail() {
                 testID="cloud-provider-view-usage"
               />
             </Section>
-          ) : (
+          ) : canShowUpgrade ? (
             <Section>
               <Section.Item
-                description={t('cloud.provider.unlockModelsHint')}
                 label={summary.featuredAvailablePlan?.display_name?.trim() || t('cloud.title')}
                 leading={
                   <View className="size-9 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
@@ -173,14 +190,18 @@ export function CloudProviderDetail() {
                 }
               />
             </Section>
-          )}
+          ) : null}
           <Section
             contentClassName="overflow-hidden rounded-2xl bg-card py-1"
             title={t('settings.provider.models.listTitle')}
             variant="plain"
           >
             {Array.from(offers.values(), (offer) => {
-              const lockLabelKey = getCloudModelLockLabelKey(offer);
+              const hideSubscriptionLock =
+                !canShowUpgrade && offer.reason === 'subscription_required';
+              const lockLabelKey = hideSubscriptionLock
+                ? undefined
+                : getCloudModelLockLabelKey(offer);
               const lockLabel = lockLabelKey ? t(lockLabelKey) : undefined;
               return (
                 <ProviderModelRow
@@ -200,12 +221,16 @@ export function CloudProviderDetail() {
                       </View>
                     ),
                   }}
-                  disabled={offer.reason === 'unavailable' || offer.reason === 'not_entitled'}
+                  disabled={
+                    offer.reason === 'unavailable' ||
+                    offer.reason === 'not_entitled' ||
+                    hideSubscriptionLock
+                  }
                   isCloudFree={offer.model.is_free}
                   key={offer.model.id}
                   model={toCloudModelPreview(offer.model)}
                   onPress={
-                    offer.reason || offer.canViewUsage
+                    !hideSubscriptionLock && (offer.reason || offer.canViewUsage)
                       ? () => press(offer.model.id, path)
                       : undefined
                   }

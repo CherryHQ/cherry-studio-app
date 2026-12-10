@@ -1,6 +1,7 @@
 import type {
   CloudAccount,
   CloudModel,
+  CloudPlanDisplay,
   CloudPlans,
   CloudQuotaWindow,
   CloudState,
@@ -20,6 +21,26 @@ export type CloudQuotaWindowEntry = Readonly<{
 
 export type CloudPlanSummary = CloudPlans['available_plans'][number];
 export type CloudPlanEntitlementSummary = CloudPlans['entitlements'][number];
+
+export function resolveCloudPlanDisplay(
+  display: CloudPlanDisplay | undefined,
+  language: string,
+): { badge?: string; subtitle?: string; highlights: readonly string[] } | undefined {
+  if (!display) return undefined;
+  const tag = language.toLowerCase();
+  const localized =
+    tag === 'zh-cn' || /^zh-hans(?:-|$)/.test(tag)
+      ? display.localizations?.['zh-CN']
+      : /^en(?:-|$)/.test(tag)
+        ? display.localizations?.en
+        : undefined;
+
+  const badge = localized?.badge ?? display.badge;
+  const subtitle = localized?.subtitle ?? display.subtitle;
+  const highlights = (localized?.highlights ?? display.highlights ?? []).slice(0, 6);
+  if (!badge && !subtitle && highlights.length === 0) return undefined;
+  return { badge, subtitle, highlights };
+}
 
 export type CloudSubscriptionSummary = Readonly<{
   isEligible: boolean;
@@ -43,7 +64,13 @@ const QUOTA_WINDOW_RANK: Record<CloudQuotaWindow['window_type'], number> = {
 
 export function selectCloudSubscriptionSummary(
   state: CloudState,
-  options: { isEnterprise: boolean; requestedModelId?: string; now?: number },
+  options: {
+    isEnterprise: boolean;
+    requestedModelId?: string;
+    selectedPlanId?: string;
+    includeModels?: boolean;
+    now?: number;
+  },
 ): CloudSubscriptionSummary {
   if (options.isEnterprise) {
     return {
@@ -72,7 +99,12 @@ export function selectCloudSubscriptionSummary(
   const activePlan =
     activePlanEntry?.plan ??
     state.plans?.available_plans.find((plan) => activePlanIds.has(plan.id));
-  const activeExpiresAt = activePlanEntry?.expires_at ?? activeEntitlements[0]?.expires_at;
+  const activeExpiresAt =
+    (activePlanEntry
+      ? activeEntitlements.find((entry) => entry.plan_id === activePlanEntry.plan.id)?.expires_at
+      : undefined) ??
+    activeEntitlements[0]?.expires_at ??
+    activePlanEntry?.expires_at;
 
   const availablePaidPlans = state.plans?.available_plans.filter((plan) => !plan.is_free) ?? [];
   const requestedPlan =
@@ -82,7 +114,6 @@ export function selectCloudSubscriptionSummary(
           plan.models?.some((model) => model.id === requestedModelId),
         );
   const featuredAvailablePlan = requestedPlan ?? availablePaidPlans[0];
-
   const accountPools = state.account?.quota_pools ?? [];
   const planPools = activePlanEntry?.quota_pools;
   const allocationIds = new Set(planPools?.map((pool) => pool.allocation_id));
@@ -105,17 +136,20 @@ export function selectCloudSubscriptionSummary(
       b.window.duration_seconds - a.window.duration_seconds,
   );
 
-  const modelIds = new Set(
-    isSubscribed
-      ? [
-          ...activeEntitlements.flatMap((entry) => entry.model_ids),
-          ...(activePlanEntry?.plan.models?.map((model) => model.id) ?? []),
-        ]
-      : featuredAvailablePlan?.models?.map((model) => model.id),
-  );
-  const includedModels = state.models.filter((model) =>
-    modelIds.size ? modelIds.has(model.id) : model.requires_plan && !model.is_free,
-  );
+  let includedModels: CloudModel[] = [];
+  let freeModels: CloudModel[] = [];
+  if (options.includeModels !== false) {
+    const selectedPlan =
+      availablePaidPlans.find((plan) => plan.id === options.selectedPlanId) ??
+      featuredAvailablePlan;
+    const modelIds = new Set(
+      isSubscribed
+        ? activeEntitlements.flatMap((entry) => entry.model_ids)
+        : selectedPlan?.models?.map((model) => model.id),
+    );
+    if (modelIds.size) includedModels = state.models.filter((model) => modelIds.has(model.id));
+    freeModels = state.models.filter((model) => model.is_free);
+  }
 
   return {
     isEligible: true,
@@ -128,7 +162,7 @@ export function selectCloudSubscriptionSummary(
     activeQuotaWindows,
     primaryQuotaWindow: activeQuotaWindows[0],
     includedModels,
-    freeModels: state.models.filter((model) => model.is_free),
+    freeModels,
   };
 }
 

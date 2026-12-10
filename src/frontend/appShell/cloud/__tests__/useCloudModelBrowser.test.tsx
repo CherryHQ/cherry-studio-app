@@ -1,4 +1,4 @@
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -134,6 +134,7 @@ describe('useCloudModelBrowser', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
   });
 
   it.each([
@@ -175,6 +176,33 @@ describe('useCloudModelBrowser', () => {
       );
     },
   );
+
+  it('shows a plan-required notice without closing the picker when Play becomes unpurchasable', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const paid = CloudModelSchema.parse({
+      id: 'paid',
+      display_name: 'Paid Chat Model',
+      available_features: ['chat'],
+    });
+    const close = jest.fn();
+    mockCloudState = { ...readyAccountState, models: [paid] };
+    act(() => {
+      renderer = create(<Probe close={close} enabled modelId={paid.id} />);
+    });
+    mockCloudState = {
+      ...mockCloudState,
+      distributionChannel: 'production-google-play',
+      billing: { phase: 'unsupported' },
+    };
+
+    act(() => renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress());
+    expect(close).not.toHaveBeenCalled();
+    expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+    expect(mockShowAlert).toHaveBeenCalledWith({
+      title: paid.display_name,
+      description: 'cloud.planRequired',
+    });
+  });
 
   it('refreshes AMD status when signed in and browsing locked AMD offers', () => {
     mockCloudState = readyAccountState;

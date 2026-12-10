@@ -1,13 +1,14 @@
-import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
-import { ContentState, Section } from '@cherrystudio/ui/components';
+import { Button, ContentState, Image, Section } from '@cherrystudio/ui/components';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, Platform, Text, View } from 'react-native';
 
 import { accountSignInHref, useAccount } from '@/frontend/appShell/account';
+import { getAppLogo } from '@/frontend/appShell/branding';
 import {
+  canShowCloudUpgradeEntries,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatQuotaWindow,
@@ -16,6 +17,7 @@ import {
   toCloudModelPreview,
   type CloudQuotaWindowEntry,
 } from '@/frontend/appShell/cloud';
+import { formatMediumDate } from '@/frontend/appShell/cloud/cloudQuotaFormatting';
 import { CloudModelLock } from '@/frontend/components/CloudModelLock';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { CLOUD_PROVIDER_NAME } from '@/shared/contracts/cloud';
@@ -27,7 +29,7 @@ import { ProviderModelRow } from '../provider/models/components/ProviderModelRow
 const USAGE_PATH = '/settings/usage';
 
 export function CloudUsageScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const { cloud, state } = useCloud();
   const { state: account } = useAccount();
@@ -38,31 +40,45 @@ export function CloudUsageScreen() {
   }, [cloud, isEnterprise, isRestoring]);
   useFocusEffect(
     useCallback(() => {
-      refresh();
+      if (isEnterprise || isRestoring) return;
+      const refreshIfStale = () => {
+        void cloud.refresh('if-stale').catch(() => {});
+        void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+      };
+      refreshIfStale();
       const subscription = AppState.addEventListener('change', (appState) => {
-        if (appState === 'active') refresh();
+        if (appState === 'active') refreshIfStale();
       });
       return () => subscription.remove();
-    }, [refresh]),
+    }, [cloud, isEnterprise, isRestoring]),
   );
 
-  if (isEnterprise) return <Redirect href="/settings" />;
-
   const summary = selectCloudSubscriptionSummary(state, { isEnterprise });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: state.distributionChannel,
+    billingState: state.billing,
+  });
   const hasActiveAccount = state.account?.account.status === 'active';
   const hasUsageData = summary.activeQuotaWindows.length > 0 || state.models.length > 0;
   const isLoading =
     isRestoring || (account.isSignedIn && state.phase === 'loading' && !hasUsageData);
   const failed = state.phase === 'error' || state.guestCatalog === 'error';
-  const displayModels = summary.includedModels.length > 0 ? summary.includedModels : state.models;
+  const displayModels = summary.includedModels;
   const targetPlanName = summary.featuredAvailablePlan?.display_name ?? CLOUD_PROVIDER_NAME;
   const requiresSignIn = state.accountIssue === 'reauth_required';
+  const expiry = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
+  const expiryDate = Number.isFinite(expiry)
+    ? formatMediumDate(expiry, i18n.resolvedLanguage ?? i18n.language)
+    : undefined;
+
+  if (isEnterprise) return <Redirect href="/settings" />;
 
   return (
     <SettingsScrollPage
       contentClassName="gap-6"
       headerProps={{
-        title: t('cloud.usage.title'),
+        title: t('cloud.subscription'),
         rightActions: [
           {
             accessibilityLabel: t('settings.provider.models.syncTitle'),
@@ -87,18 +103,25 @@ export function CloudUsageScreen() {
           }}
           title={t('cloud.usage.signInTitle')}
         />
-      ) : failed && !hasUsageData ? (
+      ) : Boolean(state.accountIssue) || (failed && !hasUsageData) ? (
         <ContentState.Error
-          primaryAction={{
-            children: t(requiresSignIn ? 'account.login.reSignIn' : 'common.retry'),
-            disabled: state.isRefreshing,
-            onPress: requiresSignIn
-              ? () =>
-                  router.push(
-                    accountSignInHref(USAGE_PATH, { purpose: 'sign-in', cancelTo: USAGE_PATH }),
-                  )
-              : refresh,
-          }}
+          primaryAction={
+            state.accountIssue === 'account_disabled'
+              ? undefined
+              : {
+                  children: t(requiresSignIn ? 'account.login.reSignIn' : 'common.retry'),
+                  disabled: state.isRefreshing,
+                  onPress: requiresSignIn
+                    ? () =>
+                        router.push(
+                          accountSignInHref(USAGE_PATH, {
+                            purpose: 'sign-in',
+                            cancelTo: USAGE_PATH,
+                          }),
+                        )
+                    : refresh,
+                }
+          }
           title={t(
             state.accountIssue === 'account_disabled'
               ? 'cloud.accountDisabled'
@@ -110,6 +133,43 @@ export function CloudUsageScreen() {
       ) : (
         <>
           <Section>
+            {summary.isSubscribed ? (
+              <View className="flex-row flex-wrap items-center justify-between gap-2.5 px-4 py-3">
+                <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+                  <View className="size-10 shrink-0 overflow-hidden rounded-xl border border-border bg-secondary">
+                    <Image
+                      accessibilityIgnoresInvertColors
+                      className="size-full"
+                      source={getAppLogo()}
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    {summary.activePlan ? (
+                      <Text className="text-base font-semibold text-foreground" numberOfLines={1}>
+                        {summary.activePlan.display_name}
+                      </Text>
+                    ) : null}
+                    <View className="flex-row items-center gap-1.5">
+                      <View className="size-2 shrink-0 rounded-full bg-success" />
+                      <Text className="shrink text-xs text-muted-foreground" numberOfLines={1}>
+                        {expiryDate
+                          ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                          : t('cloud.sheet.activeStatus')}
+                      </Text>
+                    </View>
+                  </View>
+                </View>
+                <Button
+                  onPress={() => openSubscriptionSheet({ source: 'usage' })}
+                  shape="pill"
+                  size="sm"
+                  testID="cloud-usage-manage-subscription"
+                  variant="tonal"
+                >
+                  {t('cloud.sheet.manageSubscription')}
+                </Button>
+              </View>
+            ) : null}
             {summary.activeQuotaWindows.map((entry) => (
               <CloudQuotaBlock
                 entry={entry}
@@ -119,67 +179,62 @@ export function CloudUsageScreen() {
             {summary.activeQuotaWindows.length === 0 ? (
               <Section.Item label={t('cloud.usage.noActiveQuota')} showChevron={false} />
             ) : null}
-            <Section.Item
-              label={
-                summary.isSubscribed
-                  ? t('cloud.sheet.manageSubscription')
-                  : t('cloud.usage.upgradeToPlan', { plan: targetPlanName })
-              }
-              onPress={() => openSubscriptionSheet({ source: 'usage' })}
-              testID="cloud-usage-manage-subscription"
-            />
+            {!summary.isSubscribed && canShowUpgrade ? (
+              <Section.Item
+                label={t('cloud.usage.upgradeToPlan', { plan: targetPlanName })}
+                onPress={() => openSubscriptionSheet({ source: 'usage' })}
+                testID="cloud-usage-manage-subscription"
+              />
+            ) : null}
           </Section>
 
-          <Section
-            contentClassName="overflow-hidden rounded-2xl bg-card py-1"
-            footer={t('cloud.usage.sharedPoolFootnote')}
-            title={t('cloud.usage.includedModels')}
-            variant="plain"
-          >
-            {displayModels.map((model) => {
-              const isLocked = !summary.isSubscribed && !model.is_free;
-              const label = isLocked ? t('cloud.subscription') : t('cloud.usage.sharedQuota');
-              return (
-                <ProviderModelRow
-                  endMark={{
-                    label,
-                    content: isLocked ? (
-                      <CloudModelLock label={label} />
-                    ) : (
-                      <Text className="shrink-0 text-xs text-muted-foreground">{label}</Text>
-                    ),
-                  }}
-                  isCloudFree={model.is_free}
-                  key={model.id}
-                  model={toCloudModelPreview(model)}
-                  onPress={
-                    isLocked
-                      ? () =>
-                          openSubscriptionSheet({
-                            source: 'usage',
-                            modelId: model.id,
-                            modelName: model.display_name,
-                          })
-                      : undefined
-                  }
-                  provider={undefined}
-                  variant="management"
-                />
-              );
-            })}
-          </Section>
+          {displayModels.length > 0 ? (
+            <Section
+              contentClassName="overflow-hidden rounded-2xl bg-card py-1"
+              title={t('cloud.usage.includedModels')}
+              variant="plain"
+            >
+              {displayModels.map((model) => {
+                const isLocked = !summary.isSubscribed && !model.is_free;
+                const canPromptUpgrade = isLocked && canShowUpgrade;
+                const label = isLocked
+                  ? canPromptUpgrade
+                    ? t('cloud.subscription')
+                    : undefined
+                  : t('cloud.usage.sharedQuota');
+                return (
+                  <ProviderModelRow
+                    disabled={isLocked && !canPromptUpgrade}
+                    endMark={{
+                      label,
+                      content: isLocked ? (
+                        <CloudModelLock label={label} />
+                      ) : (
+                        <Text className="shrink-0 text-xs text-muted-foreground">{label}</Text>
+                      ),
+                    }}
+                    isCloudFree={model.is_free}
+                    key={model.id}
+                    model={toCloudModelPreview(model)}
+                    onPress={
+                      canPromptUpgrade
+                        ? () =>
+                            openSubscriptionSheet({
+                              source: 'usage',
+                              modelId: model.id,
+                              modelName: model.display_name,
+                            })
+                        : undefined
+                    }
+                    provider={undefined}
+                    variant="management"
+                  />
+                );
+              })}
+            </Section>
+          ) : null}
         </>
       )}
-
-      <Section>
-        <Section.Item
-          description={t('cloud.usage.allProvidersDescription')}
-          label={t('aiUsage.title')}
-          leading={<ActivityIcon className="size-4 text-foreground" />}
-          onPress={() => router.push('/home/ai-usage')}
-          testID="cloud-usage-local-stats"
-        />
-      </Section>
     </SettingsScrollPage>
   );
 }

@@ -84,6 +84,7 @@ test('coalesces active transitions during a reconciliation and handles purchase 
   const receive = native.addListener.mock.calls[0][1];
   await act(async () => {
     foreground();
+    foreground();
     receive({ ...record, state: 'pending' });
     receive({ ...record, provider: 'google_play' });
     receive(record);
@@ -93,6 +94,7 @@ test('coalesces active transitions during a reconciliation and handles purchase 
   expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
   expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
   await act(async () => query.resolve([]));
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
 });
 
 test('attempts a finished transaction rejected by Cloud at most once per account', async () => {
@@ -120,6 +122,42 @@ test('attempts a finished transaction rejected by Cloud at most once per account
   expect(native.addListener.mock.results[0].value.remove).toHaveBeenCalledTimes(1);
 });
 
+test.each(['cooldown expiry', 'live update', 'account change'] as const)(
+  'retries a rejected unfinished transaction after %s',
+  async (trigger) => {
+    const { cloud, native, record } = mockStores;
+    const now = Date.now();
+    const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+    native.getCurrentEntitlements.mockResolvedValue([record]);
+    cloud.verifyStorePurchase.mockRejectedValueOnce(
+      Object.assign(new Error('Cloud could not verify purchase'), {
+        code: 'STORE_PURCHASE_NOT_VERIFIED',
+      }),
+    );
+
+    await mount();
+    clock.mockReturnValue(now + 5 * 60_000 - 1);
+    await act(async () => foreground());
+    expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
+    expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
+    expect(native.finishTransaction).not.toHaveBeenCalled();
+
+    if (trigger === 'live update') {
+      await act(async () => native.addListener.mock.calls[0][1](record));
+    } else if (trigger === 'cooldown expiry') {
+      clock.mockReturnValue(now + 5 * 60_000);
+      await act(async () => foreground());
+    } else {
+      cloud.getState.mockReturnValue(storeState('other'));
+      await act(async () => {
+        renderer.update(<CloudStoreBillingBridge {...defaults} accountId="other" />);
+      });
+    }
+    expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+    expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
+  },
+);
+
 test('retries a finished transaction on foreground after a transient verification error', async () => {
   const { cloud, native, record } = mockStores;
   const finished = { ...record, isUnfinished: false };
@@ -142,8 +180,10 @@ test('retries a finished transaction on foreground after a transient verificatio
   expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
 });
 
-test('skips finished records when Cloud already has a paid entitlement', async () => {
+test('throttles foreground queries with a paid entitlement while keeping startup and live updates', async () => {
   const { cloud, native, record } = mockStores;
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
   const state = storeState();
   cloud.getState.mockReturnValue({
     ...state,
@@ -154,7 +194,27 @@ test('skips finished records when Cloud already has a paid entitlement', async (
   });
   native.getCurrentEntitlements.mockResolvedValue([{ ...record, isUnfinished: false }]);
   await mount();
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(1);
   expect(cloud.verifyStorePurchase).not.toHaveBeenCalled();
+
+  clock.mockReturnValue(now + 59_999);
+  await act(async () => foreground());
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(1);
+  await act(async () => native.addListener.mock.calls[0][1](record));
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
+  expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
+
+  clock.mockReturnValue(now + 60_000);
+  native.getCurrentEntitlements.mockResolvedValueOnce([record]);
+  await act(async () => foreground());
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+  await act(async () => foreground());
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
+
+  cloud.getState.mockReturnValue(state);
+  await act(async () => foreground());
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(3);
 });
 
 test('ignores the old entitlement query after switching accounts', async () => {
@@ -162,6 +222,7 @@ test('ignores the old entitlement query after switching accounts', async () => {
   const query = Promise.withResolvers<StoreEntitlementRecord[]>();
   native.getCurrentEntitlements.mockReturnValueOnce(query.promise);
   await mount();
+  act(() => foreground());
   cloud.getState.mockReturnValue(storeState('other'));
   await act(async () => {
     renderer.update(<CloudStoreBillingBridge {...defaults} accountId="other" />);

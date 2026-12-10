@@ -14,7 +14,7 @@ import type {
   CloudState,
 } from '@/shared/contracts/cloud';
 
-import { CloudGatewayRequestError } from '../cloudGatewayError';
+import { CloudGatewayRequestError, decodeCloudControlPlaneError } from '../cloudGatewayError';
 import { CloudRuntime } from '../CloudRuntime';
 import type { CloudIdentity } from '../CloudSession';
 import { cloudSnapshot } from './_cloudFixtures';
@@ -75,11 +75,16 @@ jest.mock('../CloudSession', () => ({
       this.origin = origin;
       this.identity = identity;
     }
-    get(path: string) {
-      return mockGet(this.identity.profileId, path, this.origin);
+    get(path: string, options?: unknown) {
+      return mockGet(this.identity.profileId, path, this.origin, ...(options ? [options] : []));
     }
-    postEmpty(path: string) {
-      return mockPostEmpty(this.identity.profileId, path, this.origin);
+    postEmpty(path: string, options?: unknown) {
+      return mockPostEmpty(
+        this.identity.profileId,
+        path,
+        this.origin,
+        ...(options ? [options] : []),
+      );
     }
     postJson(path: string, body: unknown, options: unknown) {
       return mockPostJson(path, body, options);
@@ -891,6 +896,25 @@ test('withdraws persisted model availability on signed-out cold start', async ()
   try {
     await jest.advanceTimersByTimeAsync(0);
     expect(mockProject.mock.calls[0]?.[2]).toEqual([]);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('if-stale refresh can recover a signed-out catalog after a failed cold start', async () => {
+  mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+  mockPublicRequest
+    .mockRejectedValueOnce(new Error('Temporarily unavailable'))
+    .mockResolvedValue({ data: { data: [] } });
+  const { runtime } = await setup(null);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(runtime.getState().guestCatalog).toBe('error');
+
+    await runtime.refresh('if-stale');
+    expect(runtime.getState().guestCatalog).toBe('ready');
+    await runtime.refresh('if-stale');
+    expect(mockPublicRequest).toHaveBeenCalledTimes(2);
   } finally {
     await runtime._doStop();
   }
@@ -2030,10 +2054,82 @@ test('coalesces billing method reads and upgrades a legacy session once per iden
     expect(mockReenter).toHaveBeenCalledTimes(2);
     change(null);
     expect(runtime.getState().billing).toBeUndefined();
-    expect(runtime.getState().distributionChannel).toBeUndefined();
+    expect(runtime.getState().distributionChannel).toBe('production-apk');
   } finally {
     releaseRead(billingMethods);
     await runtime._doStop();
+  }
+});
+
+test('fetches billing methods without publishing another snapshot for unchanged data', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  const onChange = jest.fn();
+  const unsubscribe = runtime.subscribe(onChange);
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    await runtime.refreshBillingMethods();
+    const initial = runtime.getState();
+    expect(initial.billing).toEqual({ phase: 'ready', data: billingMethods });
+    onChange.mockClear();
+
+    await runtime.refreshBillingMethods('manual');
+    expect(mockGet.mock.calls.filter(([, path]) => path === billingPath)).toHaveLength(2);
+    expect(runtime.getState()).toBe(initial);
+    expect(onChange).not.toHaveBeenCalled();
+  } finally {
+    unsubscribe();
+    await runtime._doStop();
+  }
+});
+
+test('preserves distributionChannel while signed out and auto-refreshes Play billing on cold start', async () => {
+  mockClientSignatureHeaders.mockResolvedValue({ 'X-Signature': 'signed' });
+  mockPublicRequest.mockResolvedValue({ data: { data: [] } });
+  let billingReads = 0;
+  mockGet.mockImplementation(async (account: string, path: string) => {
+    if (path === billingPath) {
+      billingReads++;
+      return billingMethods;
+    }
+    return reply(account, path);
+  });
+
+  const playSetup = await setup(null, true, 'production-google-play');
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      distributionChannel: 'production-google-play',
+    });
+
+    await playSetup.runtime.refresh();
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      guestCatalog: 'ready',
+      distributionChannel: 'production-google-play',
+    });
+
+    playSetup.change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: false });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(billingReads).toBe(1);
+
+    playSetup.change(null);
+    expect(playSetup.runtime.getState().billing).toBeUndefined();
+    expect(playSetup.runtime.getState()).toMatchObject({
+      phase: 'signed_out',
+      distributionChannel: 'production-google-play',
+    });
+  } finally {
+    await playSetup.runtime._doStop();
+  }
+
+  billingReads = 0;
+  const apkSetup = await setup({ ...service, justSignedIn: false }, true, 'production-apk');
+  try {
+    await jest.advanceTimersByTimeAsync(0);
+    expect(billingReads).toBe(0);
+  } finally {
+    await apkSetup.runtime._doStop();
   }
 });
 
@@ -2119,7 +2215,7 @@ test('loading billing methods does not block account refresh and late methods ca
     await read;
     expect(runtime.getState()).toMatchObject({ phase: 'signed_out', account: null });
     expect(runtime.getState().billing).toBeUndefined();
-    expect(runtime.getState().distributionChannel).toBeUndefined();
+    expect(runtime.getState().distributionChannel).toBe('production-apk');
   } finally {
     complete(billingMethods);
     await runtime._doStop();
@@ -2266,6 +2362,231 @@ test('warms billing methods once on interactive sign-in without touching cold-st
 
     await runtime.refresh('manual');
     expect(mockGet.mock.calls.filter(([, path]) => path === billingPath)).toHaveLength(1);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+const alipayPath = '/api/v1/account/billing/alipay';
+const alipayPurchase = {
+  purchase_id: 'purchase/id',
+  status: 'awaiting_payment',
+  alipay_launch_link: 'alipays://pay?a=%2f',
+  link_status: 'available',
+  can_cancel: true,
+};
+const alipayQuote = {
+  first_cycle_amount_fen: 4990,
+  recurring_amount_fen: 6900,
+  quote_version: 'quote-1',
+  offer_type: 'introductory',
+  agreement_documents: { service_terms_url: 'http://localhost:8000/terms' },
+};
+const alipayInput = {
+  planId: 'plus',
+  quoteVersion: 'quote-1',
+  offerType: 'introductory',
+  flowId: 'C087CBBC-6D64-422B-9CF3-52089D3C1D0B',
+} as const;
+
+test('signs the quote using its encoded query and passes a query-free diagnostic path', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockGet.mockResolvedValueOnce(alipayQuote);
+    await expect(runtime.getAlipayQuote('plan a/+', alipayInput.flowId)).resolves.toMatchObject(
+      alipayQuote,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${alipayPath}/quote?plan_id=plan+a%2F%2B&flow_id=${alipayInput.flowId.toLowerCase()}`,
+      service.apiOrigin,
+      { logPath: `${alipayPath}/quote` },
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('submits exactly the quoted offer and follows signed purchase routes', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    mockPostJson.mockResolvedValueOnce({ purchase: alipayPurchase });
+    await expect(runtime.createAlipayPurchase(alipayInput)).resolves.toMatchObject(alipayPurchase);
+    expect(mockPostJson).toHaveBeenCalledWith(
+      `${alipayPath}/purchases`,
+      {
+        plan_id: 'plus',
+        offer_type: 'introductory',
+        quote_version: 'quote-1',
+        flow_id: alipayInput.flowId.toLowerCase(),
+      },
+      { logPath: `${alipayPath}/purchases` },
+    );
+    mockGet.mockResolvedValueOnce({ purchase: alipayPurchase });
+    await expect(runtime.getAlipayPurchase(alipayPurchase.purchase_id)).resolves.toMatchObject(
+      alipayPurchase,
+    );
+    expect(mockGet).toHaveBeenLastCalledWith(
+      'account-a',
+      `${alipayPath}/purchases/purchase%2Fid`,
+      service.apiOrigin,
+      {
+        logPath: `${alipayPath}/purchases/[purchase-id]`,
+      },
+    );
+    const checkedPurchase = {
+      ...alipayPurchase,
+      offer_type: 'regular',
+      first_cycle_amount_fen: 1990,
+      recurring_amount_fen: 1990,
+      support_required: true,
+    };
+    mockPostEmpty
+      .mockResolvedValueOnce({ purchase: checkedPurchase })
+      .mockResolvedValue({ purchase: alipayPurchase });
+    await expect(runtime.checkAlipayPurchase(alipayPurchase.purchase_id)).resolves.toMatchObject(
+      checkedPurchase,
+    );
+    await runtime.refreshAlipayPurchase(alipayPurchase.purchase_id);
+    await runtime.cancelAlipayPurchase(alipayPurchase.purchase_id);
+    expect(mockPostEmpty.mock.calls).toEqual(
+      ['check', 'refresh', 'cancel'].map((action) => [
+        'account-a',
+        `${alipayPath}/purchases/purchase%2Fid/${action}`,
+        service.apiOrigin,
+        { logPath: `${alipayPath}/purchases/[purchase-id]/${action}` },
+      ]),
+    );
+    mockGet.mockResolvedValueOnce({
+      purchase: {
+        ...alipayPurchase,
+        offer_type: '',
+        first_cycle_amount_fen: null,
+        recurring_amount_fen: -1,
+      },
+    });
+    const parsedGet = await runtime.getAlipayPurchase(alipayPurchase.purchase_id);
+    expect(parsedGet.offer_type).toBeUndefined();
+    expect(parsedGet.first_cycle_amount_fen).toBeUndefined();
+    expect(parsedGet.recurring_amount_fen).toBeUndefined();
+
+    mockPostEmpty.mockResolvedValueOnce({
+      purchase: {
+        ...alipayPurchase,
+        offer_type: 'unknown_offer',
+        first_cycle_amount_fen: null,
+        recurring_amount_fen: null,
+      },
+    });
+    const parsedCheck = await runtime.checkAlipayPurchase(alipayPurchase.purchase_id);
+    expect(parsedCheck.offer_type).toBeUndefined();
+    expect(parsedCheck.first_cycle_amount_fen).toBeUndefined();
+    expect(parsedCheck.recurring_amount_fen).toBeUndefined();
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('refreshes Cloud on paid purchase results and leaves successful quotes read-only', async () => {
+  const { runtime } = await setup(service, true, 'production-apk');
+  try {
+    await runtime.refresh();
+    const paid = { purchase: { ...alipayPurchase, status: 'paid' } };
+    const refresh = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+    mockPostJson.mockResolvedValueOnce(paid);
+    mockPostEmpty.mockResolvedValue(paid);
+    mockGet.mockResolvedValueOnce(paid).mockResolvedValueOnce(alipayQuote);
+    await runtime.createAlipayPurchase(alipayInput);
+    await runtime.checkAlipayPurchase('purchase');
+    await runtime.refreshAlipayPurchase('purchase');
+    await runtime.cancelAlipayPurchase('purchase');
+    await runtime.getAlipayPurchase('purchase');
+    await runtime.getAlipayQuote('plus');
+    expect(refresh).toHaveBeenCalledTimes(5);
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test.each([
+  ['quote', 401, 'REAUTH_REQUIRED', undefined, 'auth'],
+  ['quote', 404, 'ALIPAY_CHECKOUT_UNAVAILABLE', undefined, 'methods'],
+  ['purchase', 404, 'PAYMENT_METHOD_UNAVAILABLE', undefined, 'methods'],
+  ['quote', 404, 'ALIPAY_PLAN_NOT_PURCHASABLE', undefined, 'refresh'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_CONFLICT', 'entitlement_active', 'none'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'active_subscription', 'none'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', 'paid_period_active', 'none'],
+  ['quote', 409, 'ALIPAY_PURCHASE_CONFLICT', undefined, 'none'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_NOT_REFRESHABLE', undefined, 'none'],
+  ['purchase', 409, 'ALIPAY_PURCHASE_NOT_CANCELLABLE', undefined, 'none'],
+  ['purchase', 409, 'ALIPAY_CONTACT_REQUIRED', undefined, 'none'],
+] as const)(
+  'handles %s %d %s and preserves unrelated billing state',
+  async (route, status, code, reason, effect) => {
+    const { runtime } = await setup(service, true, 'production-apk');
+    try {
+      await runtime.refresh();
+      await runtime.refreshBillingMethods();
+      const originalBilling = runtime.getState().billing;
+      const refreshMethods = jest
+        .spyOn(runtime, 'refreshBillingMethods')
+        .mockResolvedValue(undefined);
+      const refresh = jest.spyOn(runtime, 'refresh').mockResolvedValue(undefined);
+      const refreshProvider = jest.spyOn(runtime, 'refreshProvider').mockResolvedValue(undefined);
+      const purchase_id = code === 'ALIPAY_PURCHASE_CONFLICT' ? 'existing-order' : undefined;
+      const decoded = decodeCloudControlPlaneError({
+        data: { error: { code, reason, purchase_id } },
+        headers: {},
+        status,
+      });
+      const error = new HttpError(decoded?.message ?? 'Cloud request failed', {
+        status,
+        ...decoded,
+        kind: 'http',
+      });
+      (route === 'quote' ? mockGet : mockPostJson).mockRejectedValueOnce(error);
+      await expect(
+        route === 'quote'
+          ? runtime.getAlipayQuote('plus')
+          : runtime.createAlipayPurchase(alipayInput),
+      ).rejects.toBe(error);
+      if (purchase_id) expect(error.details).toMatchObject({ purchase_id });
+      expect(refreshMethods).toHaveBeenCalledTimes(effect === 'methods' ? 1 : 0);
+      expect(refresh).toHaveBeenCalledTimes(effect === 'refresh' ? 1 : 0);
+      expect(refreshProvider).not.toHaveBeenCalled();
+      if (effect === 'auth') {
+        expect(runtime.getState()).toMatchObject({
+          accountIssue: 'reauth_required',
+          billing: { phase: 'error', code },
+        });
+      } else {
+        expect(runtime.getState().billing).toBe(originalBilling);
+      }
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
+test('publishes only the current signed-in identity’s validated origin', async () => {
+  const { runtime, change } = await setup(
+    { apiOrigin: 'https://CLOUD.EXAMPLE:443/' },
+    true,
+    'production-apk',
+  );
+  try {
+    expect(runtime.getState().apiOrigin).toBe(service.apiOrigin);
+    await runtime.refresh();
+    expect(runtime.getState()).toMatchObject({ phase: 'ready', apiOrigin: service.apiOrigin });
+    change({ key: 'a', profileId: 'account-a', ...replacementService });
+    expect(runtime.getState()).toMatchObject({
+      phase: 'loading',
+      apiOrigin: replacementService.apiOrigin,
+    });
+    change(null);
+    expect(runtime.getState()).not.toHaveProperty('apiOrigin');
   } finally {
     await runtime._doStop();
   }

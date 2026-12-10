@@ -44,7 +44,7 @@ export type CloudBillingResolution = Readonly<{
   storeChannel?: CloudStoreProvider;
 }>;
 
-const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_web', 'alipay_app', 'stripe_web'];
+const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_app', 'alipay_web', 'stripe_web'];
 const PACKAGE_METHODS: Record<CloudDistributionChannel, readonly CloudBillingMethod[]> = {
   'production-ios': ['app_store'],
   'production-google-play': ['google_play'],
@@ -55,18 +55,6 @@ const STORE_MANAGEMENT_URLS = {
   app_store: 'https://apps.apple.com/account/subscriptions',
   google_play: 'https://play.google.com/store/account/subscriptions',
 };
-const METHOD_LABEL_KEYS = {
-  app_store: 'cloud.billing.channelAppStore',
-  google_play: 'cloud.billing.channelGooglePlay',
-  alipay_web: 'cloud.billing.channelAlipay',
-  alipay_app: 'cloud.billing.channelAlipay',
-  stripe_web: 'cloud.billing.channelWeb',
-} as const satisfies Record<CloudBillingMethod, string>;
-
-export function cloudBillingMethodLabelKey(method: CloudBillingMethod) {
-  return METHOD_LABEL_KEYS[method];
-}
-
 export function cloudBillingMethodSurface(method: CloudBillingMethod): CloudBillingSurface {
   return method === 'alipay_web' || method === 'stripe_web' ? 'web' : 'native';
 }
@@ -120,17 +108,17 @@ export function resolveCloudBillingResolution({
   let reportedMethod: CloudBillingMethod | undefined;
   for (const payment of data?.payment_methods ?? []) {
     const method = allowedMethods.find((allowed) => allowed === payment.method);
-    if (!method) continue;
+    if (!method || (method === 'alipay_app' && data?.region !== 'cn')) continue;
     reportedMethod ??= method;
     if (payment.available_for_session) availableMethods.add(method);
   }
   const eligibleMethods = [...availableMethods].filter((method) =>
     implementedMethods.includes(method),
   );
-  const alipayWebIndex = eligibleMethods.indexOf('alipay_web');
-  if (alipayWebIndex > 0 && eligibleMethods.includes('alipay_app')) {
-    eligibleMethods.splice(alipayWebIndex, 1);
-    eligibleMethods.unshift('alipay_web');
+  const alipayAppIndex = eligibleMethods.indexOf('alipay_app');
+  if (alipayAppIndex > 0) {
+    eligibleMethods.splice(alipayAppIndex, 1);
+    eligibleMethods.unshift('alipay_app');
   }
 
   let unavailableReason: CloudBillingUnavailableReason | undefined;
@@ -167,4 +155,30 @@ export function resolveCloudBillingResolution({
     manageUrl: storeChannel && STORE_MANAGEMENT_URLS[storeChannel],
     storeChannel,
   };
+}
+
+export function canShowCloudUpgradeEntries({
+  platform,
+  distributionChannel,
+  billingState,
+  implementedMethods,
+}: {
+  platform: string;
+  distributionChannel?: CloudDistributionChannel | null;
+  billingState?: CloudBillingMethodsState;
+  implementedMethods?: readonly CloudBillingMethod[];
+}): boolean {
+  const channel = resolveCloudDistributionChannel({ platform, updateChannel: distributionChannel });
+  if (channel !== 'production-google-play') return true;
+  const resolution = resolveCloudBillingResolution({
+    platform,
+    distributionChannel,
+    billingState,
+    implementedMethods,
+  });
+  return (
+    resolution.canPurchase &&
+    resolution.primaryMethod === 'google_play' &&
+    getStoreProductMappings(billingState, 'google_play').length > 0
+  );
 }

@@ -1,10 +1,11 @@
 import { TextAnimation } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { AppState, Text } from 'react-native';
+import { AppState, Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { CloudAccount, CloudState } from '@/shared/contracts/cloud';
 
+import { getNativeStoreBilling } from '../../../../../../modules/store-billing';
 import { SidebarAvatarRing } from '../SidebarAvatarRing';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
@@ -60,6 +61,11 @@ const subscribedState: CloudState = {
   },
   models: [],
 };
+const freeState: CloudState = {
+  ...subscribedState,
+  plans: null,
+  account: { ...subscribedState.account!, entitlements: [] },
+};
 let mockCloudState: CloudState;
 let mockSidebarPresence: 'open' | 'closed';
 let mockAccountState: { isEnterprise: boolean; isSignedIn?: boolean };
@@ -89,7 +95,10 @@ jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 jest.mock('@/frontend/appShell/account', () => ({
   useAccount: () => ({ state: mockAccountState }),
 }));
+jest.mock('../../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
 jest.mock('@/frontend/appShell/cloud', () => ({
+  canShowCloudUpgradeEntries: jest.requireActual('@/frontend/appShell/cloud/billingChannel')
+    .canShowCloudUpgradeEntries,
   openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
 }));
 jest.mock('@/frontend/hooks/useCloud', () => ({
@@ -100,7 +109,9 @@ jest.mock('../../hooks/useSidebarPresence', () => ({
 }));
 
 beforeEach(() => {
+  jest.restoreAllMocks();
   jest.clearAllMocks();
+  jest.mocked(getNativeStoreBilling).mockReturnValue(null);
   mockAccountState = { isEnterprise: false };
   mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
   mockSidebarPresence = 'open';
@@ -157,6 +168,7 @@ test('the ring and caption cycle through the same quota windows, including an em
 
 test('a signed-in free user can upgrade without opening settings', () => {
   mockAccountState = { isEnterprise: false, isSignedIn: true };
+  mockCloudState = freeState;
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(<SidebarProfileButton {...props} />);
@@ -179,10 +191,103 @@ test.each([
   { isEnterprise: true, isSignedIn: true },
 ])('hides the upgrade button for %j', (account) => {
   mockAccountState = account;
+  mockCloudState = freeState;
   let renderer!: ReactTestRenderer;
   act(() => {
     renderer = create(<SidebarProfileButton {...props} />);
   });
   expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  act(() => renderer.unmount());
+});
+
+test('waits for a confirmed active Cloud account before showing the upgrade pill', () => {
+  mockAccountState = { isEnterprise: false, isSignedIn: true };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+  for (const state of [
+    { ...freeState, phase: 'loading' },
+    { ...freeState, phase: 'error' },
+    {
+      ...freeState,
+      account: { ...freeState.account!, account: { id: 'account', status: 'disabled' } },
+    },
+  ] satisfies CloudState[]) {
+    mockCloudState = state;
+    act(() => renderer.update(<SidebarProfileButton {...props} />));
+    expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  }
+  mockCloudState = freeState;
+  act(() => renderer.update(<SidebarProfileButton {...props} />));
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' }).length).toBeGreaterThan(
+    0,
+  );
+  act(() => renderer.unmount());
+});
+
+test('hides the sidebar upgrade pill on unpurchasable Google Play builds and restores it when enabled', () => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  mockAccountState = { isEnterprise: false, isSignedIn: true };
+  mockCloudState = {
+    ...freeState,
+    distributionChannel: 'production-google-play',
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SidebarProfileButton {...props} />);
+  });
+  expect(renderer.root.findAllByProps({ testID: 'sidebar-upgrade-button' })).toHaveLength(0);
+  expect(
+    renderer.root.findAllByType(Text).map(({ props: textProps }) => textProps.children),
+  ).not.toContain('cloud.freePlan');
+
+  jest.mocked(getNativeStoreBilling).mockReturnValue({
+    apiVersion: 1,
+    getProducts: jest.fn(),
+    purchase: jest.fn(),
+    finishTransaction: jest.fn(),
+    getCurrentEntitlements: jest.fn(),
+    syncAppStore: jest.fn(),
+    addListener: jest.fn(),
+  });
+  mockCloudState = {
+    ...mockCloudState,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-google-play',
+        region: 'global',
+        channel_status: 'recognized',
+        new_purchase_available: true,
+        payment_methods: [
+          {
+            provider: 'google_play',
+            method: 'google_play',
+            available_for_session: true,
+            products: [{ plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' }],
+          },
+        ],
+      },
+    },
+  };
+  act(() => renderer.update(<SidebarProfileButton {...props} />));
+  expect(
+    renderer.root
+      .findAllByType('Button' as never)
+      .filter((node) => node.props.testID === 'sidebar-upgrade-button'),
+  ).toHaveLength(1);
   act(() => renderer.unmount());
 });

@@ -4,6 +4,7 @@ import { CLOUD_PROVIDER_ID, CloudModelSchema } from '@/shared/contracts/cloud';
 import type { CloudPlanEntitlementSummary, CloudPlanSummary } from '../cloudSubscriptionSummary';
 import {
   classifyCloudFailureAction,
+  resolveCloudPlanDisplay,
   selectCloudSubscriptionSummary,
 } from '../cloudSubscriptionSummary';
 
@@ -147,13 +148,13 @@ test('returns an inert summary for enterprise even with a paid account', () => {
   });
 });
 
-test('signed-out users are eligible and get catalog models without account quota', () => {
+test('keeps free models visible without claiming paid coverage when signed out without plans', () => {
   expect(selectCloudSubscriptionSummary(signedOut, options)).toEqual({
     isEligible: true,
     isSubscribed: false,
     availablePaidPlans: [],
     activeQuotaWindows: [],
-    includedModels: [plusModel, proModel],
+    includedModels: [],
     freeModels: [freeModel],
   });
 });
@@ -182,7 +183,7 @@ test('shows free quota and features the first paid plan covering the requested m
   expect(summary.activePlan).toBeUndefined();
 });
 
-test('defaults to the first paid plan and uses paid catalog models when coverage is absent', () => {
+test('defaults to the first paid plan and leaves included models empty without plan coverage', () => {
   const noCoverage = { ...plusPlan, models: undefined };
   const state: CloudState = {
     ...freeState,
@@ -191,8 +192,19 @@ test('defaults to the first paid plan and uses paid catalog models when coverage
   for (const requestedModelId of [undefined, 'unlisted']) {
     const summary = selectCloudSubscriptionSummary(state, { ...options, requestedModelId });
     expect(summary.featuredAvailablePlan).toBe(noCoverage);
-    expect(summary.includedModels).toEqual([plusModel, proModel]);
+    expect(summary.includedModels).toEqual([]);
   }
+});
+
+test('can omit model lists without reading the catalog or changing subscription and quota data', () => {
+  const readModels = jest.fn(() => paidState.models);
+  const state = Object.defineProperty({ ...paidState }, 'models', { get: readModels });
+  expect(selectCloudSubscriptionSummary(state, { ...options, includeModels: false })).toEqual({
+    ...selectCloudSubscriptionSummary(paidState, options),
+    includedModels: [],
+    freeModels: [],
+  });
+  expect(readModels).not.toHaveBeenCalled();
 });
 
 test('uses account quota and entitlement IDs, with matching plan metadata for display', () => {
@@ -201,8 +213,8 @@ test('uses account quota and entitlement IDs, with matching plan metadata for di
   expect(summary.isSubscribed).toBe(true);
   expect(summary.activePlanEntry).toBe(plusEntry);
   expect(summary.activePlan).toBe(plusPlan);
-  expect(summary.activeExpiresAt).toBe(plusEntry.expires_at);
-  expect(summary.includedModels).toEqual([plusModel, proModel]);
+  expect(summary.activeExpiresAt).toBe(expiresAt);
+  expect(summary.includedModels).toEqual([proModel]);
   expect(summary.activeQuotaWindows.map((entry) => entry.window)).toEqual([
     subscriptionMonth,
     longRolling,
@@ -238,7 +250,7 @@ test('keeps confirmed subscriptions and falls back when entitlement plan metadat
   expect(summary.activeQuotaWindows.at(-1)?.allocationId).toBe(plusPool.allocation_id);
 });
 
-test('uses all account pools and paid catalog models when active coverage is empty', () => {
+test('uses all account pools and leaves included models empty when active coverage is empty', () => {
   const plan = { ...plusPlan, models: [] };
   const summary = selectCloudSubscriptionSummary(
     {
@@ -259,7 +271,31 @@ test('uses all account pools and paid catalog models when active coverage is emp
   expect(summary.isSubscribed).toBe(true);
   expect(summary.activeExpiresAt).toBe(expiresAt);
   expect(summary.activeQuotaWindows).toHaveLength(5);
-  expect(summary.includedModels).toEqual([plusModel, proModel]);
+  expect(summary.includedModels).toEqual([]);
+});
+
+test('takes the account expiry for the active plan even when another entitlement comes first', () => {
+  const summary = selectCloudSubscriptionSummary(
+    {
+      ...paidState,
+      account: {
+        ...paidAccount,
+        entitlements: [
+          {
+            plan_id: proPlan.id,
+            status: 'active',
+            is_free: false,
+            model_ids: [],
+            expires_at: '2027-02-02T00:00:00Z',
+          },
+          ...paidAccount.entitlements,
+        ],
+      },
+      plans: { ...paidState.plans!, entitlements: [plusEntry] },
+    },
+    options,
+  );
+  expect(summary.activeExpiresAt).toBe(expiresAt);
 });
 
 test('does not present active plan metadata after the account entitlement expires', () => {
@@ -291,4 +327,45 @@ test.each<
   [{}, undefined],
 ])('classifies %j as %s', (params, expected) => {
   expect(classifyCloudFailureAction(params)).toBe(expected);
+});
+
+test('resolves localized plan display with per-field and whole-array highlight fallbacks', () => {
+  const display = {
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+    sort_order: 10,
+    localizations: {
+      en: {
+        subtitle: 'For everyday use',
+        badge: 'Recommended',
+      },
+      'zh-CN': {
+        highlights: ['简体中文卖点一', '简体中文卖点二'],
+      },
+    },
+  };
+
+  expect(resolveCloudPlanDisplay(display, 'en-US')).toEqual({
+    subtitle: 'For everyday use',
+    badge: 'Recommended',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'zh-Hans-HK')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['简体中文卖点一', '简体中文卖点二'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'zh-TW')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay(display, 'ja-JP')).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['多端共用套餐', '按月提供额度'],
+  });
+  expect(resolveCloudPlanDisplay({ sort_order: 10 }, 'zh-CN')).toBeUndefined();
+  expect(resolveCloudPlanDisplay(undefined, 'en-US')).toBeUndefined();
 });

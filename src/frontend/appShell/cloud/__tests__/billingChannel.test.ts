@@ -3,12 +3,13 @@ import type { CloudBillingMethods, CloudBillingMethodsState } from '@/shared/con
 import { getNativeStoreBilling } from '../../../../../modules/store-billing';
 import { storeMocks } from '../__fixtures__/storeBillingFixtures';
 import {
-  cloudBillingMethodLabelKey,
+  canShowCloudUpgradeEntries,
   cloudBillingMethodSurface,
   findStoreProductMapping,
   getStoreProductMappings,
   resolveCloudBillingResolution,
 } from '../billingChannel';
+import { getImplementedBillingMethods } from '../storeBillingClient';
 
 jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
 
@@ -78,8 +79,8 @@ test.each(['production-apk', 'production-domestic-stores'] as const)(
   },
 );
 
-test('prioritizes Alipay Web over Alipay App when both are eligible and implemented', () => {
-  const billingState = ready({ payment_methods: [stripe, alipayApp, alipayWeb] });
+test('prioritizes Alipay App over Alipay Web when both are eligible and implemented', () => {
+  const billingState = ready({ payment_methods: [stripe, alipayWeb, alipayApp] });
   expect(
     resolveCloudBillingResolution({
       ...apk,
@@ -87,8 +88,9 @@ test('prioritizes Alipay Web over Alipay App when both are eligible and implemen
       implementedMethods: ['stripe_web', 'alipay_app', 'alipay_web'],
     }),
   ).toMatchObject({
-    primaryMethod: 'alipay_web',
-    secondaryMethods: ['stripe_web', 'alipay_app'],
+    primaryMethod: 'alipay_app',
+    primarySurface: 'native',
+    secondaryMethods: ['stripe_web', 'alipay_web'],
   });
   expect(
     resolveCloudBillingResolution({
@@ -96,9 +98,9 @@ test('prioritizes Alipay Web over Alipay App when both are eligible and implemen
       billingState: ready({ payment_methods: [alipayApp] }),
     }),
   ).toMatchObject({
-    canPurchase: false,
-    unavailableReason: 'method_not_implemented',
-    packageMethod: 'alipay_app',
+    canPurchase: true,
+    primaryMethod: 'alipay_app',
+    primarySurface: 'native',
   });
 });
 
@@ -227,8 +229,7 @@ test.each([
   });
 });
 
-test('distinguishes the web and native Alipay surfaces while keeping the same label', () => {
-  expect(cloudBillingMethodLabelKey('alipay_app')).toBe(cloudBillingMethodLabelKey('alipay_web'));
+test('distinguishes the web and native Alipay surfaces', () => {
   expect(cloudBillingMethodSurface('alipay_app')).toBe('native');
   expect(cloudBillingMethodSurface('alipay_web')).toBe('web');
 });
@@ -286,4 +287,114 @@ test('uses only explicit store product IDs and requires a Google Play base plan'
   });
   expect(findStoreProductMapping(billingState, 'google_play', 'web')).toBeUndefined();
   expect(getStoreProductMappings({ phase: 'loading' }, 'app_store')).toEqual([]);
+});
+
+test('makes Alipay App available on Android independently of the store SDK', () => {
+  expect(getImplementedBillingMethods('android')).toEqual([
+    'alipay_web',
+    'stripe_web',
+    'alipay_app',
+  ]);
+  expect(getImplementedBillingMethods('ios')).not.toContain('alipay_app');
+  jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
+  expect(getImplementedBillingMethods('android')).toContain('google_play');
+  expect(getImplementedBillingMethods('ios')).not.toContain('alipay_app');
+});
+
+test('does not start Alipay App checkout when the Cloud deployment is global', () => {
+  expect(
+    resolveCloudBillingResolution({
+      ...apk,
+      billingState: ready({ region: 'global', payment_methods: [alipayApp, stripe] }),
+    }),
+  ).toMatchObject({ primaryMethod: 'stripe_web', secondaryMethods: [] });
+});
+
+test('gates unsubscribed upgrade entries only on unpurchasable Google Play builds', () => {
+  jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks('google_play').native);
+  const googlePlay = {
+    platform: 'android',
+    distributionChannel: 'production-google-play',
+  } as const;
+  const playProducts = [{ plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' }];
+
+  expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: undefined })).toBe(false);
+  expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: { phase: 'idle' } })).toBe(
+    false,
+  );
+  expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: { phase: 'loading' } })).toBe(
+    false,
+  );
+  expect(canShowCloudUpgradeEntries({ ...googlePlay, billingState: { phase: 'error' } })).toBe(
+    false,
+  );
+  expect(
+    canShowCloudUpgradeEntries({ ...googlePlay, billingState: { phase: 'unsupported' } }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...googlePlay,
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        new_purchase_available: false,
+        payment_methods: [{ ...play, products: playProducts }],
+      }),
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...googlePlay,
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [{ ...play, products: [] }],
+      }),
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...googlePlay,
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [{ ...play, products: [{ plan_id: 'plus', product_id: 'play-plus' }] }],
+      }),
+    }),
+  ).toBe(false);
+  expect(
+    canShowCloudUpgradeEntries({
+      ...googlePlay,
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [{ ...play, products: playProducts }],
+      }),
+    }),
+  ).toBe(true);
+
+  expect(
+    canShowCloudUpgradeEntries({
+      platform: 'ios',
+      distributionChannel: 'production-ios',
+      billingState: undefined,
+    }),
+  ).toBe(true);
+  expect(
+    canShowCloudUpgradeEntries({
+      platform: 'android',
+      distributionChannel: 'production-apk',
+      billingState: undefined,
+    }),
+  ).toBe(true);
+  expect(
+    canShowCloudUpgradeEntries({
+      platform: 'android',
+      distributionChannel: 'production-domestic-stores',
+      billingState: undefined,
+    }),
+  ).toBe(true);
+  expect(
+    canShowCloudUpgradeEntries({
+      platform: 'android',
+      distributionChannel: undefined,
+      billingState: undefined,
+    }),
+  ).toBe(true);
 });

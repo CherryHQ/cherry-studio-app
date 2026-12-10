@@ -1,10 +1,12 @@
 import ExpoModulesCore
 import Foundation
 import StoreKit
+import UIKit
 
 public final class StoreBillingModule: Module {
   private let coordinator = StoreKitCoordinator()
   private let observation = AsyncStream<Bool>.makeStream(bufferingPolicy: .bufferingNewest(1))
+  @MainActor private var isPresentingManage = false
 
   public func definition() -> ModuleDefinition {
     Name("StoreBilling")
@@ -13,18 +15,24 @@ public final class StoreBillingModule: Module {
 
     AsyncFunction("getProducts") { (items: [[String: Any]], promise: Promise) -> Void in
       let productIds = items.compactMap { nonBlank($0["productId"]) }
-      Task {
+      Task { [coordinator] in
         do {
-          let products = try await Product.products(for: Set(productIds))
-          let byId = Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0) })
+          let byId = try await coordinator.getProducts(productIds)
           promise.resolve(productIds.compactMap { id -> [String: String]? in
             guard let product = byId[id] else { return nil }
-            return [
+            var item: [String: String] = [
               "productId": product.id,
               "displayPrice": product.displayPrice,
               "currencyCode": product.priceFormatStyle.currencyCode,
               "displayName": product.displayName,
             ]
+            if let description = nonBlank(product.description) {
+              item["description"] = description
+            }
+            if let billingPeriod = isoBillingPeriod(product.subscription?.subscriptionPeriod) {
+              item["billingPeriod"] = billingPeriod
+            }
+            return item
           })
         } catch {
           promise.reject("ERR_APP_STORE_UNAVAILABLE", "Could not load App Store products")
@@ -43,7 +51,7 @@ public final class StoreBillingModule: Module {
       }
       Task { [coordinator] in
         do {
-          guard let product = try await Product.products(for: [productId]).first else {
+          guard let product = try await coordinator.product(for: productId) else {
             promise.reject("ERR_PRODUCT_NOT_FOUND", "App Store product not found")
             return
           }
@@ -95,6 +103,27 @@ public final class StoreBillingModule: Module {
       }
     }
 
+    AsyncFunction("showManageSubscriptions") { (promise: Promise) -> Void in
+      Task { @MainActor in
+        guard !self.isPresentingManage else {
+          promise.reject("ERR_PURCHASE_IN_PROGRESS", "App Store subscription management is already open")
+          return
+        }
+        guard let scene = activeWindowScene() else {
+          promise.reject("ERR_APP_STORE_UNAVAILABLE", "No active window scene for App Store management")
+          return
+        }
+        self.isPresentingManage = true
+        defer { self.isPresentingManage = false }
+        do {
+          try await AppStore.showManageSubscriptions(in: scene)
+          promise.resolve()
+        } catch {
+          promise.reject("ERR_APP_STORE_UNAVAILABLE", "Could not open App Store subscription management")
+        }
+      }
+    }
+
     OnCreate {
       let (stream, _) = self.observation
       let emit: @MainActor @Sendable (StoreEntitlement) -> Void = { [weak self] record in
@@ -115,6 +144,23 @@ private func nonBlank(_ value: Any?) -> String? {
   guard let value = value as? String, !value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
   else { return nil }
   return value
+}
+
+private func isoBillingPeriod(_ period: Product.SubscriptionPeriod?) -> String? {
+  guard let period else { return nil }
+  switch period.unit {
+  case .day: return "P\(period.value)D"
+  case .week: return "P\(period.value)W"
+  case .month: return "P\(period.value)M"
+  case .year: return "P\(period.value)Y"
+  @unknown default: return nil
+  }
+}
+
+@MainActor
+private func activeWindowScene() -> UIWindowScene? {
+  let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+  return scenes.first(where: { $0.activationState == .foregroundActive })
 }
 
 private struct StoreEntitlement: Sendable {
@@ -138,9 +184,26 @@ private struct StoreEntitlement: Sendable {
 }
 
 private actor StoreKitCoordinator {
+  private var productsById: [String: Product] = [:]
   private var updatesTask: Task<Void, Never>?
   private var unfinishedTransactions: [String: Transaction] = [:]
   private var finishingTransactions: Set<String> = []
+
+  func getProducts(_ productIds: [String]) async throws -> [String: Product] {
+    let products = try await Product.products(for: Set(productIds))
+    let byId = Dictionary(uniqueKeysWithValues: products.map { ($0.id, $0) })
+    for id in productIds {
+      productsById[id] = byId[id]
+    }
+    return byId
+  }
+
+  func product(for productId: String) async throws -> Product? {
+    if let product = productsById[productId] {
+      return product
+    }
+    return try await Product.products(for: [productId]).first
+  }
 
   func remember(_ transaction: Transaction) {
     let id = String(transaction.id)

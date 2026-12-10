@@ -1,5 +1,13 @@
+export { AlipayCheckoutPanel } from './AlipayCheckoutPanel';
 export {
-  cloudBillingMethodLabelKey,
+  type AlipayLaunchResult,
+  createAlipayCheckoutController,
+  formatCnyFen,
+  hasValidAlipayAgreements,
+  readAlipayHttpError,
+} from './alipayCheckoutController';
+export {
+  canShowCloudUpgradeEntries,
   cloudBillingMethodSurface,
   type CloudBillingMethod,
   type CloudBillingResolution,
@@ -26,6 +34,7 @@ export {
   formatQuotaResetLabel,
   formatQuotaWindow,
   formatQuotaWindowShort,
+  formatStoreBillingPeriod,
   formatSubscriptionPrice,
   getQuotaRemainingRatio,
 } from './cloudQuotaFormatting';

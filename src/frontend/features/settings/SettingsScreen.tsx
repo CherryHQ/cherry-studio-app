@@ -3,7 +3,6 @@ import BellIcon from '@cherrystudio/app-icons/icons/bell';
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
 import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
-import GaugeIcon from '@cherrystudio/app-icons/icons/gauge';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
@@ -16,11 +15,12 @@ import { Button, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
 import {
+  canShowCloudUpgradeEntries,
   CloudAvatarRing,
   formatQuotaPercent,
   openSubscriptionSheet,
@@ -46,6 +46,12 @@ export default function SettingsScreen() {
   const { state: cloudState } = useCloud();
   const summary = selectCloudSubscriptionSummary(cloudState, {
     isEnterprise: account.isEnterprise,
+    includeModels: false,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel,
+    billingState: cloudState.billing,
   });
   const organization = organizationLabel(account);
   const DetailIcon =
@@ -55,6 +61,11 @@ export default function SettingsScreen() {
         ? ServerIcon
         : null;
   const displayName = userName.trim() || t('settings.profile.setPrompt');
+  const profileLabel = (
+    <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+      {displayName}
+    </Text>
+  );
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
   const accountDetail = organization ? (
     <View className="max-w-full flex-row items-center gap-1.5">
@@ -76,6 +87,18 @@ export default function SettingsScreen() {
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
   }, [router]);
+  const { isSubscribed } = summary;
+  const planName = summary.activePlan?.display_name;
+  const quotaRatio = summary.primaryQuotaWindow?.ratio;
+  const subscriptionTrailing = useMemo(() => {
+    if (!isSubscribed) return t('cloud.upgrade');
+    const planLabel = planName?.trim() || t('cloud.subscribed');
+    if (quotaRatio === undefined) return planLabel;
+    const remaining = t('cloud.remainingPercent', {
+      percent: formatQuotaPercent(quotaRatio, i18n.language),
+    });
+    return `${planLabel} · ${remaining}`;
+  }, [isSubscribed, planName, quotaRatio, i18n.language, t]);
   const contentContainerStyle = useMemo(
     () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
     [insets.bottom, speechInset],
@@ -92,76 +115,70 @@ export default function SettingsScreen() {
       >
         <View className="gap-6 px-4 pt-3">
           <Section>
-            <Section.Item
-              accessibilityHint={t('settings.profile.edit')}
-              description={accountDetail}
-              label={
-                <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
-                  {displayName}
-                </Text>
-              }
-              leading={
-                !account.isEnterprise && summary.isSubscribed ? (
-                  <CloudAvatarRing
-                    active={false}
-                    ratio={summary.primaryQuotaWindow?.ratio}
-                    size={48}
-                  >
-                    {avatar}
-                  </CloudAvatarRing>
-                ) : (
-                  avatar
-                )
-              }
-              onPress={openProfileSettings}
-              showChevron={account.isSignedIn || account.isEnterprise}
-              trailing={
-                !account.isSignedIn && !account.isEnterprise ? (
-                  <Button
-                    onPress={() => router.push(accountSignInHref('/settings'))}
-                    size="sm"
-                    variant="tonal"
-                  >
-                    {t('account.login.signIn')}
-                  </Button>
-                ) : undefined
-              }
-            />
-            {!account.isEnterprise && account.isSignedIn ? (
+            {!account.isSignedIn && !account.isEnterprise ? (
+              <View className="flex-row items-center gap-3 px-4 py-3">
+                <Pressable
+                  accessibilityHint={t('settings.profile.edit')}
+                  accessibilityRole="button"
+                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
+                  onPress={openProfileSettings}
+                >
+                  {avatar}
+                  <View className="min-w-0 flex-1">
+                    {profileLabel}
+                    {typeof accountDetail === 'string' ? (
+                      <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                        {accountDetail}
+                      </Text>
+                    ) : (
+                      accountDetail
+                    )}
+                  </View>
+                </Pressable>
+                <Button
+                  onPress={() => router.push(accountSignInHref('/settings'))}
+                  size="sm"
+                  variant="tonal"
+                >
+                  {t('account.login.signIn')}
+                </Button>
+              </View>
+            ) : (
               <Section.Item
-                label={t('cloud.usage.title')}
-                leading={<GaugeIcon className="size-4 text-foreground" />}
-                onPress={() => router.push('/settings/usage')}
+                accessibilityHint={t('settings.profile.edit')}
+                description={accountDetail}
+                label={profileLabel}
+                leading={
+                  !account.isEnterprise && summary.isSubscribed ? (
+                    <CloudAvatarRing
+                      active={false}
+                      ratio={summary.primaryQuotaWindow?.ratio}
+                      size={48}
+                    >
+                      {avatar}
+                    </CloudAvatarRing>
+                  ) : (
+                    avatar
+                  )
+                }
+                onPress={openProfileSettings}
                 showChevron
-                testID="settings-cloud-usage"
-                trailing={
-                  summary.primaryQuotaWindow ? (
-                    <Text className="text-sm text-muted-foreground tabular-nums">
-                      {t('cloud.remainingPercent', {
-                        percent: formatQuotaPercent(
-                          summary.primaryQuotaWindow.ratio,
-                          i18n.language,
-                        ),
-                      })}
-                    </Text>
-                  ) : undefined
-                }
               />
-            ) : null}
-            {!account.isEnterprise ? (
+            )}
+            {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
               <Section.Item
-                label={
-                  summary.activePlan?.display_name?.trim() ||
-                  summary.featuredAvailablePlan?.display_name?.trim() ||
-                  t('cloud.title')
-                }
+                label={t('cloud.subscription')}
                 leading={<SparklesIcon className="size-4 text-foreground" />}
-                onPress={() => openSubscriptionSheet({ source: 'settings' })}
+                onPress={() =>
+                  account.isSignedIn && summary.isSubscribed
+                    ? router.push('/settings/usage')
+                    : openSubscriptionSheet({ source: 'settings' })
+                }
                 showChevron
                 testID="settings-cloud-subscription"
                 trailing={
-                  <Text className="text-sm text-muted-foreground">
-                    {summary.isSubscribed ? t('cloud.subscribed') : t('cloud.upgrade')}
+                  <Text className="text-sm text-muted-foreground tabular-nums">
+                    {subscriptionTrailing}
                   </Text>
                 }
               />

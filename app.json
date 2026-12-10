@@ -274,6 +274,7 @@
       ],
       "expo-web-browser",
       "./scripts/withUuRemote.js",
+      "./scripts/withAlipayQueries.js",
       [
         "expo-build-properties",
         {

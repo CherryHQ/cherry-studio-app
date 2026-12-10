@@ -147,6 +147,89 @@ test('the plans contract keeps available paid plans when there is no current sub
   expect(plans.available_plans).toEqual([plan]);
 });
 
+test('parses plan display metadata leniently while keeping billing fields strict', () => {
+  const basePlan = {
+    id: 'plus',
+    display_name: 'Cherry Plus',
+    is_free: false,
+    subscription_price: {
+      product_name: 'Cherry Plus',
+      currency: 'CNY',
+      interval: 'month',
+      unit_amount: 1990,
+    },
+  };
+  const parsed = CloudPlansSchema.parse({
+    measured_at: '2026-12-08T06:00:00Z',
+    entitlements: [],
+    available_plans: [
+      {
+        ...basePlan,
+        display: {
+          subtitle: '  适合日常使用  ',
+          badge: '推荐',
+          highlights: ['1', '2', '3', '4', '5', '6', '7'],
+          sort_order: 10,
+          unknown_flag: true,
+          localizations: {
+            en: { subtitle: 'For everyday use', badge: 'Recommended', highlights: [] },
+            'zh-CN': { highlights: ['多端共用套餐', '   ', 'bad\u0000text', '按月提供额度'] },
+            fr: { badge: 'Populaire' },
+          },
+        },
+      },
+      { ...basePlan, id: 'null-display', display: null },
+      {
+        ...basePlan,
+        id: 'bad-display',
+        display: {
+          subtitle: 123,
+          badge: 'x'.repeat(33),
+          highlights: [null, 'x'.repeat(121), ''],
+          sort_order: -5,
+          localizations: 'invalid',
+        },
+      },
+    ],
+  });
+
+  expect(parsed.available_plans[0].display).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['1', '2', '3', '4', '5', '6'],
+    sort_order: 10,
+    localizations: {
+      en: { subtitle: 'For everyday use', badge: 'Recommended', highlights: undefined },
+      'zh-CN': {
+        subtitle: undefined,
+        badge: undefined,
+        highlights: ['多端共用套餐', '按月提供额度'],
+      },
+    },
+  });
+  expect(parsed.available_plans[1].display).toBeUndefined();
+  expect(parsed.available_plans[2].display).toEqual({
+    subtitle: undefined,
+    badge: undefined,
+    highlights: undefined,
+    sort_order: undefined,
+    localizations: undefined,
+  });
+
+  expect(() =>
+    CloudPlansSchema.parse({
+      measured_at: '2026-12-08T06:00:00Z',
+      entitlements: [],
+      available_plans: [
+        {
+          ...basePlan,
+          subscription_price: { ...basePlan.subscription_price, unit_amount: -1 },
+        },
+      ],
+    }),
+  ).toThrow();
+});
+
 test('preserves advertised rules for paid, free-plan, AMD and standalone models', () => {
   const base = cloudSnapshot().models[0];
   const data = [
