@@ -27,6 +27,7 @@ type InFlightVerification = Readonly<{
 
 let runtimeAccountId: string | undefined;
 const verifications = new Map<string, InFlightVerification>();
+const pendingPurchaseIntents = new Set<string>();
 const activePurchases = new Set<symbol>();
 const activePurchaseEndListeners = new Set<(outcome?: ActiveStorePurchaseOutcome) => void>();
 
@@ -78,6 +79,7 @@ export function beginActiveStorePurchase(): (outcome?: ActiveStorePurchaseOutcom
 export function resetStoreBillingRuntimeState(): void {
   runtimeAccountId = undefined;
   verifications.clear();
+  pendingPurchaseIntents.clear();
   activePurchases.clear();
   activePurchaseEndListeners.clear();
 }
@@ -86,6 +88,7 @@ export function resetStoreBillingForOtherAccounts(accountId?: string): void {
   if (runtimeAccountId === accountId) return;
   runtimeAccountId = accountId;
   verifications.clear();
+  pendingPurchaseIntents.clear();
 }
 
 export function verifyAndFinishStoreTransaction({
@@ -105,22 +108,34 @@ export function verifyAndFinishStoreTransaction({
 
   resetStoreBillingForOtherAccounts(expectedAccountId);
   const key = JSON.stringify([expectedAccountId, provider, purchaseReference]);
+  if (intent === 'purchase') {
+    pendingPurchaseIntents.add(key);
+  }
+  const effectiveIntent: CloudStorePurchaseInput['intent'] =
+    intent === 'restore' && pendingPurchaseIntents.has(key) ? 'purchase' : intent;
   const existing = verifications.get(key);
-  if (existing && (existing.intent === 'purchase' || intent === 'restore')) {
+  if (existing && (existing.intent === 'purchase' || effectiveIntent === 'restore')) {
     return existing.promise;
   }
 
   const verification = Promise.resolve()
     .then(async () => {
       if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
-      const result = await cloud.verifyStorePurchase?.({ provider, purchaseReference, intent });
+      const result = await cloud.verifyStorePurchase?.({
+        provider,
+        purchaseReference,
+        intent: effectiveIntent,
+      });
       if (!result || !isCurrentAccount() || verifications.get(key)?.promise !== verification) {
         return null;
       }
 
-      if (result.status !== 'pending' && provider === 'app_store') {
-        await native.finishTransaction(purchaseReference).catch(() => {});
-        if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
+      if (result.status !== 'pending') {
+        pendingPurchaseIntents.delete(key);
+        if (provider === 'app_store') {
+          await native.finishTransaction(purchaseReference).catch(() => {});
+          if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
+        }
       }
       return result;
     })
@@ -132,6 +147,6 @@ export function verifyAndFinishStoreTransaction({
       if (verifications.get(key)?.promise === verification) verifications.delete(key);
     });
 
-  verifications.set(key, { intent, promise: verification });
+  verifications.set(key, { intent: effectiveIntent, promise: verification });
   return verification;
 }

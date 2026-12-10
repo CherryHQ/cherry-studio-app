@@ -145,17 +145,19 @@ export function CloudStoreBillingBridge({
         return;
       }
       isReconciling = true;
-      lastReconcileAt = now;
+      let interruptedByPurchase = false;
       try {
         const records = await native.getCurrentEntitlements();
         if (!isCurrent()) return;
         if (isStorePurchaseActive()) {
+          interruptedByPurchase = true;
           scheduleDeferredReconcile(fromForeground);
           return;
         }
         const seen = new Set<string>();
         for (const record of records) {
           if (isStorePurchaseActive()) {
+            interruptedByPurchase = true;
             scheduleDeferredReconcile(fromForeground);
             break;
           }
@@ -164,6 +166,9 @@ export function CloudStoreBillingBridge({
           if (seen.has(record.purchaseReference)) continue;
           seen.add(record.purchaseReference);
           await verify(record, false);
+        }
+        if (!interruptedByPurchase && isCurrent()) {
+          lastReconcileAt = Date.now();
         }
       } catch {
         // A later purchase update or foreground entry can retry.

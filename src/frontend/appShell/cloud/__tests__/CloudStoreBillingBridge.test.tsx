@@ -419,6 +419,84 @@ test('does not immediately fire a duplicate restore after purchase verification 
   expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(2, {
     provider: 'app_store',
     purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+  });
+});
+
+test('does not consume the 60s cooldown when a foreground reconcile is interrupted by an active purchase', async () => {
+  const { cloud, native, record } = mockStores;
+  const now = Date.now();
+  const clock = jest.spyOn(Date, 'now').mockReturnValue(now);
+
+  const startupGate = Promise.withResolvers<StoreEntitlementRecord[]>();
+  const interruptedForegroundGate = Promise.withResolvers<StoreEntitlementRecord[]>();
+  const purchaseGate = Promise.withResolvers<StorePurchaseResult>();
+  const otherRecord: StoreEntitlementRecord = {
+    ...record,
+    purchaseReference: 'other-tx',
+  };
+
+  native.getCurrentEntitlements
+    .mockReturnValueOnce(startupGate.promise)
+    .mockReturnValueOnce(interruptedForegroundGate.promise)
+    .mockResolvedValueOnce([record, otherRecord]);
+  native.purchase.mockReturnValueOnce(purchaseGate.promise);
+
+  await mount();
+  await act(async () => {
+    startupGate.resolve([]);
+  });
+
+  // Trigger a foreground reconcile after the initial cooldown whose getCurrentEntitlements
+  // is still in flight when an active store purchase starts and grants an active entitlement.
+  clock.mockReturnValue(now + 60_000);
+  await act(async () => {
+    foreground();
+  });
+  const startBuy = createStoreAdapter(mockStores);
+  let purchasePromise!: ReturnType<typeof startBuy>;
+  await act(async () => {
+    purchasePromise = startBuy();
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    interruptedForegroundGate.resolve([otherRecord]);
+  });
+  expect(cloud.verifyStorePurchase).not.toHaveBeenCalled();
+
+  const activeState = {
+    ...storeState(),
+    account: {
+      ...storeState().account!,
+      entitlements: [{ plan_id: 'plus', is_free: false, status: 'active' as const, model_ids: [] }],
+    },
+  };
+  cloud.verifyStorePurchase.mockImplementationOnce(async () => {
+    cloud.getState.mockReturnValue(activeState);
+    return { plan_id: 'plus', status: 'active', expires_at: undefined };
+  });
+
+  await act(async () => {
+    purchaseGate.resolve({
+      status: 'purchased',
+      provider: 'app_store',
+      productId: record.productId,
+      purchaseReference: record.purchaseReference,
+    });
+    await expect(purchasePromise).resolves.toEqual({ status: 'purchased_active' });
+  });
+
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(3);
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+  expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(1, {
+    provider: 'app_store',
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+  });
+  expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(2, {
+    provider: 'app_store',
+    purchaseReference: otherRecord.purchaseReference,
     intent: 'restore',
   });
 });
