@@ -32,7 +32,7 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
-import { fileFolderAncestors } from '@/frontend/components/FileFolderBreadcrumbs';
+import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -67,6 +67,7 @@ import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent, AgentMode } from '@/shared/data/types/agent';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -81,6 +82,7 @@ import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const agentFormAvatarSize = 96;
 const agentFormContentPadding = 12;
+const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -322,29 +324,27 @@ function AgentEditForm({
   const workspaceFolders = useQuery('/files/folders', {
     enabled: form.mode === 'standard' && isWorkspacePickerOpen,
   });
+  const { refetch: refetchWorkspaceFolders } = workspaceFolders;
+  const liveDefaultFolder =
+    defaultFolder.data?.deletedAt === null && !defaultFolder.error ? defaultFolder.data : null;
+  const isDefaultFolderUnavailable = Boolean(
+    defaultFolderId &&
+    !liveDefaultFolder &&
+    ((defaultFolder.data && defaultFolder.data.deletedAt !== null) ||
+      (!defaultFolder.isLoading && !defaultFolder.error && !defaultFolder.data) ||
+      (workspaceFolders.data &&
+        !workspaceFolders.isRefreshing &&
+        !workspaceFolders.data.some((folder) => folder.id === defaultFolderId))),
+  );
   const selectedWorkspaceName =
-    defaultFolder.data?.deletedAt === null && !defaultFolder.error
-      ? defaultFolder.data.name
-      : t(
-          defaultFolderId
-            ? defaultFolder.isLoading
-              ? 'library.loading'
-              : 'workspace.unavailable'
-            : 'workspace.none',
-        );
-  const workspaceOptions = useMemo(() => {
-    const folders = workspaceFolders.data ?? [];
-    const byId = new Map(folders.map((folder) => [folder.id, folder]));
-    return [
-      { label: t('workspace.none'), value: '' },
-      ...folders.map((folder) => ({
-        label: fileFolderAncestors(folder.id, byId)
-          .map((ancestor) => ancestor.name)
-          .join(' / '),
-        value: folder.id,
-      })),
-    ];
-  }, [t, workspaceFolders.data]);
+    liveDefaultFolder?.name ??
+    t(
+      defaultFolderId
+        ? defaultFolder.isLoading
+          ? 'library.loading'
+          : 'workspace.unavailable'
+        : 'workspace.none',
+    );
   const sshProfiles = useSshProfiles(form.mode === 'standard');
   const selectedSshProfile = sshProfiles.data?.find(
     (profile) =>
@@ -396,6 +396,19 @@ function AgentEditForm({
     setIsModePickerOpen(true);
   }, []);
   const closeModePicker = useCallback(() => setIsModePickerOpen(false), []);
+  const closeWorkspacePicker = useCallback(() => setIsWorkspacePickerOpen(false), []);
+  const handleWorkspaceFolderSelect = useCallback(
+    (folderId: string | null) => {
+      if (folderId !== defaultFolderId) {
+        updateForm('defaultWorkspaceFolderId', folderId);
+      }
+      setIsWorkspacePickerOpen(false);
+    },
+    [defaultFolderId, updateForm],
+  );
+  const retryWorkspaceFolders = useCallback(() => {
+    void refetchWorkspaceFolders();
+  }, [refetchWorkspaceFolders]);
   const handleModeSelect = useCallback(
     (mode: AgentMode) => {
       updateForm('mode', mode);
@@ -937,20 +950,18 @@ function AgentEditForm({
         />
       ) : null}
       {form.mode === 'standard' ? (
-        <OptionPickerBottomSheet
-          helperText={
-            workspaceFolders.error
-              ? t('library.loadFailed')
-              : workspaceFolders.isLoading
-                ? t('library.loading')
-                : undefined
-          }
-          onClose={() => setIsWorkspacePickerOpen(false)}
-          onValueChange={(value) => updateForm('defaultWorkspaceFolderId', value || null)}
+        <FileWorkspaceFolderSheet
+          allowFilePreview={presentation.presentation !== 'sheet'}
+          error={workspaceFolders.error}
+          folders={workspaceFolders.data ?? EMPTY_FOLDERS}
+          isLoading={workspaceFolders.isLoading}
+          isUnavailable={isDefaultFolderUnavailable}
+          onClose={closeWorkspacePicker}
+          onOpenPreview={closeWorkspacePicker}
+          onRetry={retryWorkspaceFolders}
+          onSelect={handleWorkspaceFolderSelect}
           open={isWorkspacePickerOpen}
-          options={workspaceOptions}
-          selectedValue={defaultFolderId ?? ''}
-          size="large"
+          selectedFolderId={defaultFolderId}
           title={t('agent.form.defaultWorkspaceFolder')}
         />
       ) : null}
