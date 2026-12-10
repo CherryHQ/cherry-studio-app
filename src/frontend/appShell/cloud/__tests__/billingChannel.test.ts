@@ -1,10 +1,18 @@
 import type { CloudBillingMethods, CloudBillingMethodsState } from '@/shared/contracts/cloud';
 
+import { getNativeStoreBilling } from '../../../../../modules/store-billing';
+import { storeMocks } from '../__fixtures__/storeBillingFixtures';
 import {
   cloudBillingMethodLabelKey,
   cloudBillingMethodSurface,
+  findStoreProductMapping,
+  getStoreProductMappings,
   resolveCloudBillingResolution,
 } from '../billingChannel';
+
+jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+
+beforeEach(() => jest.mocked(getNativeStoreBilling).mockReturnValue(null));
 
 const alipayWeb = {
   provider: 'alipay',
@@ -223,4 +231,59 @@ test('distinguishes the web and native Alipay surfaces while keeping the same la
   expect(cloudBillingMethodLabelKey('alipay_app')).toBe(cloudBillingMethodLabelKey('alipay_web'));
   expect(cloudBillingMethodSurface('alipay_app')).toBe('native');
   expect(cloudBillingMethodSurface('alipay_web')).toBe('web');
+});
+
+test('uses the native store by default only on its matching distribution', () => {
+  jest.mocked(getNativeStoreBilling).mockReturnValue(storeMocks().native);
+  expect(
+    resolveCloudBillingResolution({
+      platform: 'android',
+      distributionChannel: 'production-google-play',
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [play, stripe],
+      }),
+    }),
+  ).toMatchObject({ primaryMethod: 'google_play', primarySurface: 'native' });
+  expect(
+    resolveCloudBillingResolution({
+      platform: 'android',
+      distributionChannel: 'production-google-play',
+      billingState: ready({
+        distribution_channel: 'production-google-play',
+        payment_methods: [stripe],
+      }),
+    }),
+  ).toMatchObject({ canPurchase: false, primaryMethod: undefined });
+});
+
+test('uses only explicit store product IDs and requires a Google Play base plan', () => {
+  const billingState = ready({
+    payment_methods: [
+      {
+        ...alipayWeb,
+        provider: 'google_play',
+        products: [{ plan_id: 'web', product_id: 'wrong' }],
+      },
+      { ...store, products: [{ plan_id: 'plus', product_id: 'app-store-plus' }] },
+      {
+        ...play,
+        products: [
+          { plan_id: 'missing', product_id: 'play-plus' },
+          { plan_id: 'blank', product_id: 'play-plus', base_plan_id: ' ' },
+          { plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' },
+        ],
+      },
+    ],
+  });
+
+  expect(getStoreProductMappings(billingState, 'google_play')).toEqual([
+    { plan_id: 'plus', product_id: 'play-plus', base_plan_id: 'monthly' },
+  ]);
+  expect(findStoreProductMapping(billingState, 'app_store', 'plus')).toEqual({
+    plan_id: 'plus',
+    product_id: 'app-store-plus',
+  });
+  expect(findStoreProductMapping(billingState, 'google_play', 'web')).toBeUndefined();
+  expect(getStoreProductMappings({ phase: 'loading' }, 'app_store')).toEqual([]);
 });

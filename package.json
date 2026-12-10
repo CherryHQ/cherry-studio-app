@@ -36,6 +36,7 @@
           "@cherrystudio/mcp-app-webview",
           "@cherrystudio/mermaid-webview",
           "@cherrystudio/pdf-text-extractor",
+          "@cherrystudio/store-billing",
           "@cherrystudio/system-integration",
           "@cherrystudio/ui",
           "@cherrystudio/universal",

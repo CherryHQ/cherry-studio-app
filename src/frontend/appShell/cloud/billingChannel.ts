@@ -6,6 +6,16 @@ import type {
 } from '@/shared/contracts/cloud';
 import { resolveCloudDistributionChannel } from '@/shared/contracts/cloudDistributionChannel';
 
+import { getImplementedBillingMethods } from './storeBillingClient';
+
+export { LAYER4_IMPLEMENTED_BILLING_METHODS } from './storeBillingClient';
+
+export type CloudStoreProductMapping = Readonly<{
+  plan_id: string;
+  product_id: string;
+  base_plan_id?: string;
+}>;
+
 export type CloudBillingSurface = 'native' | 'web';
 export type CloudBillingMethod = CloudStoreProvider | 'alipay_web' | 'alipay_app' | 'stripe_web';
 export type CloudBillingUnavailableReason =
@@ -34,11 +44,6 @@ export type CloudBillingResolution = Readonly<{
   storeChannel?: CloudStoreProvider;
 }>;
 
-export const LAYER4_IMPLEMENTED_BILLING_METHODS: readonly CloudBillingMethod[] = [
-  'alipay_web',
-  'stripe_web',
-];
-
 const APK_METHODS: readonly CloudBillingMethod[] = ['alipay_web', 'alipay_app', 'stripe_web'];
 const PACKAGE_METHODS: Record<CloudDistributionChannel, readonly CloudBillingMethod[]> = {
   'production-ios': ['app_store'],
@@ -66,11 +71,35 @@ export function cloudBillingMethodSurface(method: CloudBillingMethod): CloudBill
   return method === 'alipay_web' || method === 'stripe_web' ? 'web' : 'native';
 }
 
+export function getStoreProductMappings(
+  billingState: CloudBillingMethodsState | undefined,
+  provider: CloudStoreProvider,
+): readonly CloudStoreProductMapping[] {
+  if (billingState?.phase !== 'ready') return [];
+  return billingState.data.payment_methods
+    .filter(({ method }) => method === provider)
+    .flatMap(({ products }) => products ?? [])
+    .filter(
+      ({ plan_id, product_id, base_plan_id }) =>
+        plan_id.trim() && product_id.trim() && (provider !== 'google_play' || base_plan_id?.trim()),
+    );
+}
+
+export function findStoreProductMapping(
+  billingState: CloudBillingMethodsState | undefined,
+  provider: CloudStoreProvider,
+  planId: string,
+): CloudStoreProductMapping | undefined {
+  return getStoreProductMappings(billingState, provider).find(
+    (mapping) => mapping.plan_id === planId,
+  );
+}
+
 export function resolveCloudBillingResolution({
   platform,
   distributionChannel,
   billingState,
-  implementedMethods = LAYER4_IMPLEMENTED_BILLING_METHODS,
+  implementedMethods = getImplementedBillingMethods(platform),
 }: {
   platform: string;
   distributionChannel?: CloudDistributionChannel | null;

@@ -1,15 +1,33 @@
 import { createInstance } from 'i18next';
 import type { ComponentProps, ReactNode } from 'react';
 import { I18nextProvider } from 'react-i18next';
-import { Text } from 'react-native';
+import { Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import en from '@/frontend/i18n/locales/en-us.json';
-import { CloudModelSchema } from '@/shared/contracts/cloud';
+import {
+  CloudModelSchema,
+  type CloudState,
+  type CloudStoreProvider,
+} from '@/shared/contracts/cloud';
 
+import { getNativeStoreBilling, type StoreProductInfo } from '../../../../../modules/store-billing';
+import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
+import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
+import { resetStoreBillingRuntimeState } from '../storeBillingClient';
 import { SubscriptionSheet } from '../SubscriptionSheet';
+import { closeSubscriptionSheet, openSubscriptionSheet } from '../subscriptionSheetStore';
 
+jest.mock('../../../../../modules/store-billing', () => ({ getNativeStoreBilling: jest.fn() }));
+jest.mock('@/frontend/hooks/useCloud', () => ({
+  useCloud: () => ({ cloud: mockStore.cloud, state: mockSnapshot }),
+}));
+jest.mock('@/frontend/appShell/account', () => ({
+  useAccount: () => ({ state: signedIn }),
+}));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({ openSystemBrowserUrl: jest.fn() }));
+jest.mock('expo-router', () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/external-link', () => () => null);
 jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => undefined }));
@@ -33,6 +51,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       { Label: ({ children }: { children: ReactNode }) => children },
     ),
     Image: () => null,
+    useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
 
@@ -81,6 +100,9 @@ const defaults = {
 };
 
 let renderer: ReactTestRenderer;
+let mockStore: ReturnType<typeof storeMocks>;
+let mockSnapshot: CloudState;
+const mockShowToast = jest.fn();
 
 beforeAll(async () => {
   await i18n.init({
@@ -92,6 +114,8 @@ beforeAll(async () => {
 
 afterEach(() => {
   act(() => renderer.unmount());
+  closeSubscriptionSheet();
+  jest.restoreAllMocks();
 });
 
 function sheet(overrides: Partial<ComponentProps<typeof SubscriptionSheet>>) {
@@ -320,4 +344,139 @@ test('shows the subscribed plan without a management button when its link is una
   });
   expect(root.findAllByProps({ testID: 'subscription-sheet-primary-cta' })).toHaveLength(0);
   expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('Alipay');
+});
+
+const localPrice: StoreProductInfo = { productId: 'store-plus', displayPrice: '8,49 €' };
+
+function setupHost(provider: CloudStoreProvider = 'app_store') {
+  const apple = provider === 'app_store';
+  jest.replaceProperty(Platform, 'OS', apple ? 'ios' : 'android');
+  resetStoreBillingRuntimeState();
+  mockShowToast.mockClear();
+  mockStore = storeMocks(provider);
+  mockSnapshot = {
+    ...storeState(),
+    distributionChannel: apple ? 'production-ios' : 'production-google-play',
+    billing: storeMethods(provider),
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, purchase_available: false }],
+      entitlements: [],
+    },
+  };
+  mockStore.cloud.getState.mockImplementation(() => mockSnapshot);
+  jest.mocked(getNativeStoreBilling).mockReturnValue(mockStore.native);
+  openSubscriptionSheet({ source: 'settings' });
+}
+
+async function renderHost() {
+  await act(async () => {
+    renderer = create(
+      <I18nextProvider i18n={i18n}>
+        <CloudSubscriptionSheetHost />
+      </I18nextProvider>,
+    );
+  });
+  return renderer.root;
+}
+
+test('loads localized store pricing and allows a plan with web purchasing disabled', async () => {
+  setupHost();
+  const prices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(prices.promise);
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.disabled).toBe(true);
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(
+    en['cloud.billing.loadingStoreProducts'],
+  );
+  await act(async () => prices.resolve([localPrice]));
+  expect(mockStore.native.getProducts).toHaveBeenCalledWith([{ productId: 'store-plus' }]);
+  expect(primary.props).toMatchObject({ disabled: false, children: 'Upgrade to Cherry Plus' });
+  expect(primary.props.icon).toBeUndefined();
+  const labels = root.findAllByType(Text).map(({ props }) => props.children);
+  expect(labels).toContain('8,49 €');
+  expect(labels).not.toContain('$9.99/mo');
+
+  await act(async () => primary.props.onPress());
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+});
+
+test('disables purchasing when the store product is unavailable', async () => {
+  setupHost();
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.disabled).toBe(true);
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain(
+    en['cloud.billing.storeProductUnavailable'],
+  );
+  act(() => primary.props.onPress());
+  expect(mockStore.native.purchase).not.toHaveBeenCalled();
+});
+
+test('discards a store price that resolves after the sheet closes', async () => {
+  setupHost();
+  const previousPrices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(previousPrices.promise);
+  const root = await renderHost();
+  act(() => closeSubscriptionSheet());
+  await act(async () => previousPrices.resolve([localPrice]));
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(true);
+  expect(root.findAllByType(Text).map(({ props }) => props.children)).not.toContain(
+    localPrice.displayPrice,
+  );
+});
+
+test.each([
+  ['cancelled', undefined],
+  ['pending', { label: en['cloud.billing.purchasePending'] }],
+  ['unverified', { label: en['cloud.billing.errorPurchaseNotVerified'], variant: 'danger' }],
+] as const)(
+  'shows the expected feedback for a store purchase that is %s',
+  async (status, toast) => {
+    setupHost();
+    mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
+    mockStore.native.purchase.mockResolvedValueOnce({
+      status,
+      provider: 'app_store',
+      productId: 'store-plus',
+    });
+    const root = await renderHost();
+    const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+    await act(async () => primary.props.onPress());
+    if (toast) expect(mockShowToast).toHaveBeenCalledWith(toast);
+    else expect(mockShowToast).not.toHaveBeenCalled();
+  },
+);
+
+test('uses the mapped Play base plan when multiple offers share a product ID', async () => {
+  setupHost('google_play');
+  mockStore.native.getProducts.mockResolvedValueOnce([
+    { ...localPrice, basePlanId: 'yearly', offerToken: 'yearly-offer', displayPrice: '99,90 €' },
+    { ...localPrice, basePlanId: 'monthly', offerToken: 'monthly-offer' },
+  ]);
+  const root = await renderHost();
+  const labels = root.findAllByType(Text).map(({ props }) => props.children);
+  expect(labels).toContain(localPrice.displayPrice);
+  expect(labels).not.toContain('99,90 €');
+  expect(mockStore.native.getProducts).toHaveBeenCalledWith([
+    { productId: 'store-plus', basePlanId: 'monthly' },
+  ]);
+
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  expect(mockStore.native.purchase).toHaveBeenCalledWith(
+    expect.objectContaining({
+      productId: 'store-plus',
+      basePlanId: 'monthly',
+      offerToken: 'monthly-offer',
+    }),
+  );
+  expect(mockStore.native.finishTransaction).not.toHaveBeenCalled();
 });
