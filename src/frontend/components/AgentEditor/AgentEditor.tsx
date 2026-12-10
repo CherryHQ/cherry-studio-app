@@ -285,7 +285,7 @@ function AgentEditForm({
     : shouldStartChat
       ? '/agents/new?startChat=true'
       : undefined;
-  const openProviderSetup = useOpenProviderSetup(createReturnTo);
+  const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);

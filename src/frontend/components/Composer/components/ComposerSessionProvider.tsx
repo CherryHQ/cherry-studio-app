@@ -1,6 +1,8 @@
 import { useComposerExpansion } from '@cherrystudio/ui/components';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 
+import type { FocusSource } from '@/frontend/appShell/navigation/chat';
+
 import { ComposerDraft } from '../ComposerDraft';
 import { ComposerProvider } from '../context/ComposerProvider';
 import { useManagedComposerAttachments } from '../hooks/useManagedComposerAttachments';
@@ -11,6 +13,7 @@ type ComposerSessionProviderProps = PropsWithChildren<{
   /** Keep the painting workspace active until an explicit dismissal. */
   retainEditing?: boolean;
   isFocused?: boolean;
+  focusSource?: FocusSource;
   workspaceSessionId?: string;
   workspaceFolderId?: string | null;
   resolveWorkspaceFolderId?: () => Promise<string | null | undefined>;
@@ -25,6 +28,7 @@ export function ComposerSessionProvider({
   draftStore,
   retainEditing,
   isFocused = true,
+  focusSource,
   initialAttachments,
   initialDraft,
   resolveWorkspaceFolderId,
@@ -55,6 +59,7 @@ export function ComposerSessionProvider({
       draftStore={buffer}
       retainEditing={retainEditing}
       isFocused={isFocused}
+      focusSource={focusSource}
       failedSend={workspaceSessionId ? draftStore?.failedSend : undefined}
     >
       {children}

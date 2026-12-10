@@ -2,7 +2,7 @@ import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -21,6 +21,7 @@ import {
   useComposerActions,
   useComposerDraftModelHandoff,
   useComposerDraftSelector,
+  useOptionalComposerFocusSource,
 } from '@/frontend/components/Composer';
 import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
@@ -562,10 +563,11 @@ const TextChatInput = memo(function TextChatInput({
   const route = parseChatRoute(routeParams);
   const cloudReturnTo =
     route.status === 'ready' ? chatReturnToHref(route.target) : providerSetupReturnTo;
-  const focused = useIsFocused();
+  const focusSource = useOptionalComposerFocusSource();
   const { prepare: prepareSshTarget, prompt: restoreSshTarget } = useSshTargetRestore(
     sessionId,
-    isSshAvailable && focused && !isParallel,
+    isSshAvailable && !isParallel,
+    focusSource,
   );
   useFocusEffect(
     useCallback(() => {
@@ -626,7 +628,7 @@ const TextChatInput = memo(function TextChatInput({
         if (isParallel && sshMentions.references.length > 0)
           throw new ParallelSshSendError('SSH requires a single reply model.');
         const sshPreparation = prepareSshTarget(sshMentions.references);
-        if (sshPreparation) await sshPreparation;
+        if (sshPreparation?.ready) await sshPreparation.ready;
         const selectedSsh = ssh.getTarget(sshContextId ?? sshPickerContext ?? '');
         if (
           sshMentions.references.some(
@@ -668,6 +670,7 @@ const TextChatInput = memo(function TextChatInput({
         for (const context of appContexts)
           parts.push({ type: 'text', text: toMcpAppContextText(context) });
         const modelId = replyModels?.[0] ?? modelOverrideId;
+        sshPreparation?.signal.throwIfAborted();
         const result = await sendMessage({
           parts,
           ...(!sessionId && draftModelId ? { sessionModelId: draftModelId } : {}),

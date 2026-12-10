@@ -55,7 +55,7 @@ function ModelSettingsView() {
   const { toast } = useToast();
   const { saveSelections, selections } = useModelSettingSelections();
   const [isNamingEnabled, setIsNamingEnabled] = usePreference('agent.session_naming.enabled');
-  const openProviderSetup = useOpenProviderSetup();
+  const openProviderSetup = useOpenProviderSetup('/settings/model');
   const [isSaving, setIsSaving] = useState(false);
   const [isNamingSaving, setIsNamingSaving] = useState(false);
   const selectedModels = useModelSettingsSelectedModels(selections);

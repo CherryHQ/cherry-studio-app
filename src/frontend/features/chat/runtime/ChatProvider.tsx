@@ -19,6 +19,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   type AgentChatDraftHandoff,
+  type FocusSource,
   createAgentChatDraftHandoffState,
   getLocalDraftNavigationEpoch,
   useAgentChatDraftHandoffReceipt,
@@ -319,6 +320,7 @@ export function useAgentChatControls(
     sessionId?: string;
     composerKey: number;
     isFocused?: boolean;
+    focusSource?: FocusSource;
   } & ComposerSeed,
 ) {
   const { client, composers, sendMessage } = useAgentChatContext();
@@ -326,6 +328,7 @@ export function useAgentChatControls(
     agentId,
     composerKey,
     defaultWorkspaceFolderId,
+    focusSource,
     sessionId,
     workspaceFolderId,
     sshDraftId,
@@ -338,7 +341,7 @@ export function useAgentChatControls(
     client.isHostAccepting,
   );
   const ssh = useBackendModule('ssh');
-  const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, isFocused);
+  const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, focusSource ?? isFocused);
   const draftAdmissionWait = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     return () => {
@@ -365,11 +368,16 @@ export function useAgentChatControls(
   useLayoutEffect(() => composer.mount(), [composer]);
   useLayoutEffect(() => composers.attach(sessionId, composer), [composers, sessionId, composer]);
   useLayoutEffect(() => {
-    mountedComposer.current = isFocused ? composer : null;
+    const update = () => {
+      mountedComposer.current = (focusSource?.get() ?? isFocused) ? composer : null;
+    };
+    update();
+    const unsubscribe = focusSource?.subscribe(update);
     return () => {
+      unsubscribe?.();
       mountedComposer.current = null;
     };
-  }, [composer, isFocused]);
+  }, [composer, focusSource, isFocused]);
   const currentSubmission = useSyncExternalStore(
     composer.submission.subscribe,
     composer.submission.get,

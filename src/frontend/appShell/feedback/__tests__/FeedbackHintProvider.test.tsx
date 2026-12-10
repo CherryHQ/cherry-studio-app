@@ -21,11 +21,20 @@ const mockOverlays = {
 let mockPath = '/chat';
 let mockSupported = true;
 let mockConsentPending = false;
+const mockRouteListeners = new Set<() => void>();
+const mockSubscribeRoute = (listener: () => void) => {
+  mockRouteListeners.add(listener);
+  return () => mockRouteListeners.delete(listener);
+};
+const mockUseToast = jest.fn(() => ({ toast: mockToast }));
 jest.mock('@cherrystudio/ui/shell', () => ({
-  useToast: () => ({ toast: mockToast }),
+  useToast: () => mockUseToast(),
   useOverlayNavigation: () => mockOverlays,
 }));
-jest.mock('expo-router', () => ({ usePathname: () => mockPath }));
+jest.mock('expo-router', () => ({
+  usePathname: () =>
+    jest.requireActual('react').useSyncExternalStore(mockSubscribeRoute, () => mockPath),
+}));
 jest.mock('@/frontend/appShell/privacy', () => ({
   usePrivacyConsentPending: () => mockConsentPending,
 }));
@@ -79,8 +88,12 @@ test('shows once per app session without changing the sensor preference', () => 
   expect(mockToast.show).toHaveBeenCalledTimes(1);
   expect(options()).toMatchObject({ placement: 'bottom', bottomOffset: 120, duration: 12000 });
   expect(mockSet).not.toHaveBeenCalled();
-  mockPath = '/another-chat';
-  act(() => renderer.update(tree()));
+  const renders = mockUseToast.mock.calls.length;
+  act(() => {
+    mockPath = '/another-chat';
+    mockRouteListeners.forEach((listener) => listener());
+  });
+  expect(mockUseToast).toHaveBeenCalledTimes(renders);
   act(() => hint.show(120));
   expect(mockToast.show).toHaveBeenCalledTimes(1);
   expect(mockToast.hide).toHaveBeenCalledWith('hint');

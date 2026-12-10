@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react';
+import { type ReactNode, useLayoutEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ComposerSendPayload } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
@@ -67,6 +68,14 @@ const mockCapture = jest.fn(() => ({ fields: mockFields, finish: mockFinish }));
 const mockQuoteActions = { capture: mockCapture };
 const mockSend = jest.fn();
 const mockNoop = jest.fn();
+const mockFocusSource = createComposerValue(true);
+function FocusObserver({ focused, onLayout }: { focused: boolean; onLayout?: () => void }) {
+  useLayoutEffect(() => {
+    mockFocusSource.set(focused);
+    onLayout?.();
+  }, [focused, onLayout]);
+  return null;
+}
 let mockControls = {
   cancel: mockNoop,
   canSend: true as boolean | undefined,
@@ -118,7 +127,10 @@ jest.mock('expo-router', () => ({
   useFocusEffect: jest.fn(),
   useRouter: () => ({ setParams: mockNoop }),
   useLocalSearchParams: () => ({}),
-  useIsFocused: () => true,
+  useIsFocused: () =>
+    jest
+      .requireActual('react')
+      .useSyncExternalStore(mockFocusSource.subscribe, mockFocusSource.get),
 }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useOpenProviderSetup: () => mockNoop }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
@@ -167,6 +179,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerPickerSession: () => ({ close: mockNoop }),
   useComposerPresentationActions: () => ({ runInputReplacement: mockNoop }),
   useComposerState: () => ({ draft: mockDraft, attachments: [] }),
+  useOptionalComposerFocusSource: () => mockFocusSource,
 }));
 jest.mock('@/frontend/components/McpApp', () => ({
   useMcpAppConversation: () => undefined,
@@ -268,6 +281,7 @@ beforeEach(() => {
   mockSshTarget = null;
   mockSshClearedContextId = undefined;
   mockSshAvailable = false;
+  mockFocusSource.set(true);
   mockGetRememberedTarget.mockReset();
   mockDecideRememberedTarget.mockReset();
   mockDraft = '';
@@ -570,6 +584,89 @@ test('dismissing SSH restoration cancels admission so the composer can keep the 
     await expect(pending).rejects.toMatchObject({ name: 'AbortError' });
   });
   expect(mockDecideRememberedTarget).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+test('layout-phase blur cancels SSH restore and focus re-arms it without rendering the input', async () => {
+  mockSshAvailable = true;
+  const remembered = Promise.withResolvers<typeof mockSshProfile>();
+  mockGetRememberedTarget.mockReturnValueOnce(remembered.promise);
+  const input = <ChatInput agentId="a" sessionId="s" controls={mockControls as never} />;
+  const tree = (focused: boolean, onLayout?: () => void) => (
+    <>
+      <FocusObserver focused={focused} onLayout={onLayout} />
+      {input}
+    </>
+  );
+  act(() => {
+    renderer = create(tree(true));
+  });
+  const props = renderer.root.findByType('TextComposer' as never).props;
+  const payload = { text: 'Check status', attachments: [] };
+  const sending = props.onSend(payload) as Promise<void>;
+  const cancelled = expect(sending).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockGetRememberedTarget).toHaveBeenCalledTimes(1);
+
+  let blurredSend!: Promise<void>;
+  act(() => {
+    renderer.update(
+      tree(false, () => {
+        blurredSend = props.onSend(payload);
+      }),
+    );
+  });
+  await expect(blurredSend).rejects.toMatchObject({ name: 'AbortError' });
+  expect(mockGetRememberedTarget).toHaveBeenCalledTimes(1);
+  act(() => renderer.update(tree(true)));
+  expect(renderer.root.findByType('TextComposer' as never).props).toBe(props);
+  await act(async () => {
+    remembered.resolve(mockSshProfile);
+    await cancelled;
+  });
+  expect(mockSend).not.toHaveBeenCalled();
+  expect(renderer.root.findAllByType('Dialog' as never)).toHaveLength(0);
+
+  mockGetRememberedTarget.mockResolvedValueOnce(mockSshProfile);
+  let retry!: Promise<void>;
+  await act(async () => {
+    retry = props.onSend(payload);
+  });
+  const retryCancelled = expect(retry).rejects.toMatchObject({ name: 'AbortError' });
+  expect(renderer.root.findAllByType('Dialog' as never)).toHaveLength(1);
+  act(() => renderer.update(tree(false)));
+  await act(async () => retryCancelled);
+  expect(renderer.root.findAllByType('Dialog' as never)).toHaveLength(0);
+  expect(mockDecideRememberedTarget).not.toHaveBeenCalled();
+  expect(mockSend).not.toHaveBeenCalled();
+});
+
+test('an SSH confirmation that completes after the session changes cannot send', async () => {
+  mockSshAvailable = true;
+  mockGetRememberedTarget.mockResolvedValueOnce(mockSshProfile);
+  const decision = Promise.withResolvers<void>();
+  mockDecideRememberedTarget.mockReturnValueOnce(decision.promise);
+  await mount();
+
+  let sending!: Promise<void>;
+  await act(async () => {
+    sending = renderer.root.findByType('TextComposer' as never).props.onSend({
+      text: 'Check status',
+      attachments: [],
+    } satisfies ComposerSendPayload);
+  });
+  const cancelled = expect(sending).rejects.toMatchObject({ name: 'AbortError' });
+  await act(async () => {
+    renderer.root.findByProps({ children: 'ssh.restoreTarget.confirm' }).props.onPress();
+  });
+  expect(mockDecideRememberedTarget).toHaveBeenCalledWith('s', mockSshProfile, 'restore');
+
+  act(() => {
+    renderer.update(<ChatInput agentId="a" sessionId="next" controls={mockControls as never} />);
+  });
+  await act(async () => {
+    decision.resolve();
+    await cancelled;
+  });
   expect(mockSend).not.toHaveBeenCalled();
 });
 

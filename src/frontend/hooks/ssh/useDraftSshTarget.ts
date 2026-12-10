@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useCallback, useLayoutEffect, useRef } from 'react';
 
+import type { FocusSource } from '@/frontend/appShell/navigation/chat';
 import type { SshModule } from '@/shared/contracts/ssh';
 
 /** The opening draft and its first send share any in-flight verification. */
@@ -7,7 +8,7 @@ export function useDraftSshTarget(
   ssh: SshModule,
   draftId: string | undefined,
   agentId: string | undefined,
-  focused: boolean,
+  focus: boolean | FocusSource,
 ) {
   const lifetime = useRef<{
     agentId: string;
@@ -46,9 +47,14 @@ export function useDraftSshTarget(
     return scope.pending;
   }, [agentId, draftId, ssh]);
 
-  useEffect(() => {
-    if (focused) void prepare()?.catch(() => {});
-  }, [focused, prepare]);
+  useLayoutEffect(() => {
+    if (!draftId || !agentId) return;
+    const prepareIfFocused = () => {
+      if (typeof focus === 'boolean' ? focus : focus.get()) void prepare()?.catch(() => {});
+    };
+    prepareIfFocused();
+    if (typeof focus !== 'boolean') return focus.subscribe(prepareIfFocused);
+  }, [agentId, draftId, focus, prepare]);
 
   return prepare;
 }

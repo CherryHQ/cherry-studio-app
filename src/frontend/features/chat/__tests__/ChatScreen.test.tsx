@@ -68,6 +68,13 @@ let dockProps: Record<string, unknown> | undefined;
 let mockRouteResolverRendered: boolean;
 let mockComposerProviderInstance: number | undefined;
 let mockComposerProviderMountCount: number;
+const mockComposerProviderRenders = jest.fn();
+let mockFocused = true;
+const mockFocusListeners = new Set<() => void>();
+const mockSubscribeFocus = (listener: () => void) => {
+  mockFocusListeners.add(listener);
+  return () => mockFocusListeners.delete(listener);
+};
 let mockRouteParams: ChatRouteParamsInput;
 let mockWorkspaceFolder: FileFolder | undefined;
 let mockComposerWorkspaceFolderId: string | null | undefined;
@@ -183,6 +190,7 @@ jest.mock('@/frontend/components/Composer', () => ({
     children?: React.ReactNode;
     workspaceFolderId?: string | null;
   }) => {
+    mockComposerProviderRenders();
     mockComposerWorkspaceFolderId = workspaceFolderId;
     const { useState } = jest.requireActual<typeof import('react')>('react');
     const [instance] = useState(() => ++mockComposerProviderMountCount);
@@ -206,7 +214,8 @@ jest.mock('expo-router', () => ({
     useEffect(callback, [callback]);
   },
   useIsPreview: () => false,
-  useIsFocused: () => true,
+  useIsFocused: () =>
+    jest.requireActual('react').useSyncExternalStore(mockSubscribeFocus, () => mockFocused),
   useLocalSearchParams: () => {
     const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
     useSyncExternalStore(subscribeTestStore, getTestStoreVersion);
@@ -350,6 +359,7 @@ describe('ChatScreen composer dock wiring', () => {
     mockRouteResolverRendered = false;
     mockComposerProviderInstance = undefined;
     mockComposerProviderMountCount = 0;
+    mockFocused = true;
     mockRouteParams = { agentId: 'agent-1', sessionId: 'session-1' };
     cacheService.setPersist('chat.last_agent_id', null);
     cacheService.setPersist('chat.interrupted_session_id', null);
@@ -377,6 +387,35 @@ describe('ChatScreen composer dock wiring', () => {
     AppState.currentState = initialAppState;
     appStateListeners.clear();
     jest.restoreAllMocks();
+  });
+
+  it('publishes focus changes without re-rendering resolved chat content or its composer', () => {
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    const input = chatControlsInput;
+    const workspace = chatWorkspaceProps;
+    const composer = chatInputProps;
+    const renders = mockComposerProviderRenders.mock.calls.length;
+    const focus = input?.focusSource;
+    expect(focus?.get()).toBe(true);
+    const changed = jest.fn(() => focus?.get());
+    const unsubscribe = focus?.subscribe(changed);
+
+    act(() => {
+      mockFocused = false;
+      mockFocusListeners.forEach((listener) => listener());
+    });
+    act(() => {
+      mockFocused = true;
+      mockFocusListeners.forEach((listener) => listener());
+    });
+    expect(changed.mock.results.map(({ value }) => value)).toEqual([false, true]);
+    expect(chatControlsInput).toBe(input);
+    expect(chatWorkspaceProps).toBe(workspace);
+    expect(chatInputProps).toBe(composer);
+    expect(mockComposerProviderRenders).toHaveBeenCalledTimes(renders);
+    unsubscribe?.();
   });
 
   it('keeps composer measurements outside screen rendering and overlays the transcript', () => {
