@@ -69,7 +69,7 @@ test('resamples OpenAI PCM across native packet boundaries and passes other vend
   expect(createVoicePcmDecoder('gemini')(fromByteArray(pcm([12, -12])))).toEqual(pcm([12, -12]));
 });
 
-test('sends WebSocket headers via React Native and translates OpenAI transcription to GA', () => {
+test('passes WebSocket request headers via React Native constructor options', () => {
   const send = jest.fn();
   const socket = jest.fn(function () {
     return { send };
@@ -78,29 +78,14 @@ test('sends WebSocket headers via React Native and translates OpenAI transcripti
   globalThis.WebSocket = socket as unknown as typeof WebSocket;
   try {
     const ws = createVoiceSocket()('wss://api.openai.com/v1/realtime', {
-      headers: { Authorization: 'Bearer example', 'OpenAI-Beta': 'realtime=v1' },
+      headers: { Authorization: 'Bearer example' },
     });
-    ws.send(
-      JSON.stringify({
-        type: 'transcription_session.update',
-        session: { input_audio_transcription: { model: 'gpt-4o-mini-transcribe' } },
-      }),
-    );
+    const payload = JSON.stringify({ type: 'session.update', session: { type: 'transcription' } });
+    ws.send(payload);
     expect(socket).toHaveBeenCalledWith('wss://api.openai.com/v1/realtime', undefined, {
       headers: { Authorization: 'Bearer example' },
     });
-    expect(JSON.parse(send.mock.calls[0]![0])).toEqual({
-      type: 'session.update',
-      session: {
-        type: 'transcription',
-        audio: {
-          input: {
-            transcription: { model: 'gpt-4o-mini-transcribe' },
-            format: { type: 'audio/pcm', rate: 24000 },
-          },
-        },
-      },
-    });
+    expect(send).toHaveBeenCalledWith(payload);
   } finally {
     globalThis.WebSocket = original;
   }

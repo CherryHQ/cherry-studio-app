@@ -91,28 +91,6 @@ const IDLE: VoiceCallSnapshot = Object.freeze({
 });
 const logger = loggerService.withContext('VoiceCallRuntime');
 
-function encodeGeminiEvent(data: string) {
-  if (data.startsWith('{"clientContent":')) {
-    const { clientContent } = JSON.parse(data) as {
-      clientContent: { turns: [{ parts: [{ text: string }] }] };
-    };
-    return JSON.stringify({ realtimeInput: { text: clientContent.turns[0].parts[0].text } });
-  }
-  if (data.startsWith('{"setup":')) {
-    const event = JSON.parse(data) as {
-      setup: { model: string; tools?: { functionDeclarations: { behavior?: string }[] }[] };
-    };
-    // Gemini 2.5 needs an explicit opt-in. New Live models use async tools by default.
-    if (event.setup.model.startsWith('models/gemini-2.5-')) {
-      for (const tool of event.setup.tools ?? []) {
-        for (const declaration of tool.functionDeclarations) declaration.behavior = 'NON_BLOCKING';
-      }
-      return JSON.stringify(event);
-    }
-  }
-  return data;
-}
-
 export function createVoiceCallRuntime({
   permissions,
   resolveAgent,
@@ -454,11 +432,7 @@ export function createVoiceCallRuntime({
         instructions,
         tools: delegation ? [delegateToAgentTool] : undefined,
       };
-      const deps = {
-        createWebSocket: createVoiceSocket({
-          encode: vendorId === 'gemini' ? encodeGeminiEvent : undefined,
-        }),
-      };
+      const deps = { createWebSocket: createVoiceSocket() };
       switch (vendorId) {
         case 'openai': {
           const openSocket = () =>

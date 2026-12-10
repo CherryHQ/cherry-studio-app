@@ -16,52 +16,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { voiceFetch } from './voiceAccountResolver';
 
-const PCM_FORMAT = { type: 'audio/pcm', rate: 24000 };
 const logger = loggerService.withContext('OpenAIWebRtcSession');
-
-type SessionUpdate = {
-  type: string;
-  session?: {
-    voice?: string;
-    instructions?: string;
-    tools?: unknown[];
-    turn_detection?: { type: string };
-    input_audio_transcription?: { model: string };
-  };
-};
-
-function offerFetch(model: string): typeof fetch {
-  return (url, init) => {
-    const headers = new Headers(init?.headers);
-    headers.delete('content-type');
-    const body = new FormData();
-    body.append('sdp', init?.body as string);
-    body.append('session', JSON.stringify({ type: 'realtime', model }));
-    return voiceFetch(String(url).split('?')[0]!, { ...init, headers, body });
-  };
-}
-
-/** The package driver also serves beta endpoints. Cherry Mobile uses the GA session shape. */
-export function encodeOpenAiRealtimeEvent(event: SessionUpdate): string {
-  if (!event.session || !['session.update', 'transcription_session.update'].includes(event.type))
-    return JSON.stringify(event);
-
-  const isTranscription = event.type === 'transcription_session.update';
-  const { voice, instructions, tools, turn_detection, input_audio_transcription } = event.session;
-  const input = { format: PCM_FORMAT, transcription: input_audio_transcription, turn_detection };
-  return JSON.stringify({
-    type: 'session.update',
-    session: isTranscription
-      ? { type: 'transcription', audio: { input } }
-      : {
-          type: 'realtime',
-          output_modalities: ['audio'],
-          audio: { input, output: { format: PCM_FORMAT, voice } },
-          instructions,
-          tools,
-        },
-  });
-}
 
 type WebRtcModule = typeof import('react-native-webrtc');
 type WebRtcVoiceSession = RealtimeVoiceSession & {
@@ -89,14 +44,14 @@ export function createOpenAiWebRtcSession(
   }
 
   const driver = createOpenAiRealtimeProtocolDriver(options, (payload) => {
-    const event = payload as SessionUpdate;
+    const event = payload as { type?: string };
     // WebRTC owns the server-side playout clock and truncates when its output buffer is cleared.
     if (
       event.type === 'conversation.item.truncate' ||
       (event.type === 'response.cancel' && !responding)
     )
       return;
-    send(encodeOpenAiRealtimeEvent(event));
+    send(JSON.stringify(payload));
   });
   const unsubscribe = driver.subscribe((event) => {
     if (event.type === 'phase' && event.phase === 'listening' && playing) return;
@@ -227,7 +182,7 @@ export function createOpenAiWebRtcSession(
           options.credential,
           model,
           offer.sdp,
-          { fetch: offerFetch(model) },
+          { fetch: voiceFetch },
           active,
         );
         await raceAbort(connection.setRemoteDescription({ type: 'answer', sdp }), active);

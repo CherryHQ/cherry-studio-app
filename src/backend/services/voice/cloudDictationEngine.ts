@@ -30,7 +30,6 @@ import { getVoiceInput } from '../../../../modules/voice-input';
 import type { DictationEngine } from './engines';
 import { requireAccess, type SystemPromptQueue } from './microphoneAccess';
 import { createNativeDuplexAudioSession, isNativeDuplexAudioAvailable } from './nativeDuplexAudio';
-import { encodeOpenAiRealtimeEvent } from './openAiWebRtcSession';
 import { createRecordedDictationEngine } from './recordedDictation';
 import { transcribeAudioChunks } from './transcribeAudioChunks';
 import { toVoiceError, voiceAccountResolver, voiceFetch } from './voiceAccountResolver';
@@ -63,42 +62,19 @@ type NativeWebSocket = new (
 export function createVoiceSocket({
   onClose,
   onMessage,
-  encode,
 }: {
   onClose?: () => void;
   onMessage?: (data: string) => void;
-  encode?: (data: string) => string;
 } = {}): WebSocketFactory {
   return (url, options) => {
     // On React Native request headers are the third constructor argument.
     const Socket = WebSocket as unknown as NativeWebSocket;
-    const headers = { ...options?.headers };
-    const isOpenAiRealtime = 'OpenAI-Beta' in headers;
-    delete headers['OpenAI-Beta'];
-    const socket = new Socket(url, options?.protocols, { headers });
+    const socket = new Socket(url, options?.protocols, { headers: options?.headers });
     if (onClose) socket.addEventListener('close', onClose);
     if (onMessage)
       socket.addEventListener('message', (event) => {
         if (typeof event.data === 'string') onMessage(event.data);
       });
-    if (isOpenAiRealtime || encode) {
-      const send = socket.send.bind(socket);
-      socket.send = (data) => {
-        if (typeof data !== 'string') {
-          send(data);
-          return;
-        }
-        if (
-          isOpenAiRealtime &&
-          (data.startsWith('{"type":"session.update"') ||
-            data.startsWith('{"type":"transcription_session.update"'))
-        ) {
-          send(encodeOpenAiRealtimeEvent(JSON.parse(data)));
-        } else {
-          send(encode ? encode(data) : data);
-        }
-      };
-    }
     return socket;
   };
 }
@@ -206,20 +182,8 @@ export function createCloudSttSession(
       }
     },
     subscribe(listener) {
-      let previousResult = '';
       listeners.add(listener);
-      const unsubscribe = session.subscribe((event) => {
-        if (vendorId !== 'volcengine' || event.type === 'error') {
-          listener(event);
-          return;
-        }
-        // Doubao can send all earlier utterances again in each result.
-        const text = event.text.startsWith(previousResult)
-          ? event.text.slice(previousResult.length).trimStart()
-          : event.text;
-        if (event.type === 'final') previousResult = event.text;
-        if (text) listener({ ...event, text });
-      });
+      const unsubscribe = session.subscribe(listener);
       return () => {
         listeners.delete(listener);
         unsubscribe();
