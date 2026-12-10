@@ -1,5 +1,5 @@
 diff --git a/android/build.gradle b/android/build.gradle
-index 6c2b8d5a2ad8dea655036622a265e2c9c314bb50..de88cfaac3c1418ce2c1f163c5afb4e056afac37 100644
+index 6c2b8d5..29cbd22 100644
 --- a/android/build.gradle
 +++ b/android/build.gradle
 @@ -14,6 +14,10 @@ apply plugin: 'org.jetbrains.kotlin.android'
@@ -34,3 +34,227 @@ index 6c2b8d5a2ad8dea655036622a265e2c9c314bb50..de88cfaac3c1418ce2c1f163c5afb4e0
  }
  
  // Nitrogen's generated Kotlin sources + the "boosted by nitro" banner.
+@@ -82,19 +89,94 @@ def anydocLibsUrl = project.hasProperty("anydocLibsUrl")
+ 
+ tasks.register("downloadAnydocPrebuilt") {
+   def libsRoot = file("libs")
+-  def abis = ["arm64-v8a", "armeabi-v7a", "x86_64"]
+-  onlyIf { abis.any { !new File(libsRoot, "${it}/libanydoc_mobile.a").exists() } }
++  def supportedAbis = ["arm64-v8a", "armeabi-v7a", "x86_64"]
++  def requestedAbis = rootProject.hasProperty("reactNativeArchitectures")
++    ? rootProject.property("reactNativeArchitectures").toString().split(",").collect { it.trim() }.findAll { it }.intersect(supportedAbis)
++    : supportedAbis
++  if (requestedAbis.isEmpty()) requestedAbis = supportedAbis
++  onlyIf { requestedAbis.any { !new File(libsRoot, "${it}/libanydoc_mobile.a").exists() } }
+   doLast {
+-    def zip = new File(buildDir, "anydoc-android-libs.zip")
+-    zip.parentFile.mkdirs()
+-    logger.lifecycle("Downloading anydoc prebuilt libraries: ${anydocLibsUrl}")
+-    ant.get(src: anydocLibsUrl, dest: zip, verbose: false)
+-    // The zip's layout is libs/<abi>/libanydoc_mobile.a, rooted here.
++    def xdgEnv = System.getenv("XDG_CACHE_HOME")?.trim()
++    def cacheBase = xdgEnv ? xdgEnv : "${System.getProperty("user.home")}/.cache"
++    def cacheDir = new File(cacheBase, "cherry-studio-app/anydoc")
++    cacheDir.mkdirs()
++    def urlDigest = java.security.MessageDigest.getInstance("SHA-256")
++      .digest(anydocLibsUrl.getBytes("UTF-8"))
++      .collect { String.format("%02x", it) }
++      .join("")
++      .take(16)
++    def cachedZip = new File(cacheDir, "anydoc-android-libs-${anydocLibsVersion}-${urlDigest}.zip")
++    def lockDir = new File(cacheDir, "${cachedZip.name}.lock")
++    def isZipValid = { File candidate ->
++      if (!candidate.exists() || candidate.length() == 0L) return false
++      try {
++        def zf = new java.util.zip.ZipFile(candidate)
++        try {
++          return requestedAbis.every { abi -> zf.getEntry("libs/${abi}/libanydoc_mobile.a") != null }
++        } finally {
++          zf.close()
++        }
++      } catch (Exception ignored) {
++        return false
++      }
++    }
++    def deadline = System.currentTimeMillis() + 240_000L
++    while (true) {
++      try {
++        java.nio.file.Files.createDirectory(lockDir.toPath())
++        break
++      } catch (java.nio.file.FileAlreadyExistsException ignored) {
++        if (lockDir.exists() && (System.currentTimeMillis() - lockDir.lastModified() > 300_000L)) {
++          lockDir.deleteDir()
++          continue
++        }
++        if (System.currentTimeMillis() >= deadline) {
++          throw new GradleException("Timed out waiting for anydoc Android cache lock at ${lockDir}")
++        }
++        Thread.sleep(100L)
++      }
++    }
++    try {
++      if (!isZipValid(cachedZip)) {
++        cachedZip.delete()
++        def stagedZip = new File(cacheDir, ".download-${System.nanoTime()}.zip")
++        try {
++          logger.lifecycle("Downloading anydoc prebuilt libraries: ${anydocLibsUrl}")
++          ant.get(src: anydocLibsUrl, dest: stagedZip, verbose: false)
++          if (!isZipValid(stagedZip)) {
++            throw new GradleException("anydoc prebuilt archive is corrupt or missing requested ABIs: ${requestedAbis.join(', ')}")
++          }
++          try {
++            java.nio.file.Files.move(
++              stagedZip.toPath(),
++              cachedZip.toPath(),
++              java.nio.file.StandardCopyOption.REPLACE_EXISTING,
++              java.nio.file.StandardCopyOption.ATOMIC_MOVE
++            )
++          } catch (Exception ignored) {
++            java.nio.file.Files.move(
++              stagedZip.toPath(),
++              cachedZip.toPath(),
++              java.nio.file.StandardCopyOption.REPLACE_EXISTING
++            )
++          }
++        } finally {
++          stagedZip.delete()
++        }
++      } else {
++        logger.lifecycle("Using cached anydoc prebuilt libraries: ${cachedZip}")
++      }
++    } finally {
++      lockDir.deleteDir()
++    }
+     copy {
+-      from zipTree(zip)
++      from zipTree(cachedZip)
++      requestedAbis.each { abi ->
++        include "libs/${abi}/libanydoc_mobile.a"
++      }
+       into projectDir
+     }
+-    abis.each { abi ->
++    requestedAbis.each { abi ->
+       def lib = new File(libsRoot, "${abi}/libanydoc_mobile.a")
+       if (!lib.exists()) {
+         throw new GradleException("anydoc prebuilt download missing ${abi} - re-run, or build from source with scripts/build-rust.sh")
+diff --git a/scripts/install-anydoc-core.js b/scripts/install-anydoc-core.js
+index 3442d7b..1843d2b 100644
+--- a/scripts/install-anydoc-core.js
++++ b/scripts/install-anydoc-core.js
+@@ -20,6 +20,7 @@
+  * must run with zero node_modules of its own.
+  */
+ const { execFileSync } = require('child_process');
++const crypto = require('crypto');
+ const fs = require('fs');
+ const os = require('os');
+ const path = require('path');
+@@ -48,23 +49,97 @@ const url =
+   process.env.ANYDOC_IOS_CORE_URL ||
+   `https://github.com/tulaafrica/anydoc/releases/download/rn-v${version}/AnydocCore.xcframework-${version}.zip`;
+ 
+-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anydoc-core-'));
+-const zip = path.join(tmp, 'AnydocCore.xcframework.zip');
++const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
++const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
++const cacheDir = path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'anydoc');
++const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 16);
++const cachedZip = path.join(cacheDir, `AnydocCore.xcframework-${version}-${urlHash}.zip`);
++const lockDir = `${cachedZip}.lock`;
++
++function withLock(fn) {
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const deadline = Date.now() + 240_000;
++  for (;;) {
++    try {
++      fs.mkdirSync(lockDir);
++      break;
++    } catch (err) {
++      if (err.code !== 'EEXIST') throw err;
++      try {
++        if (Date.now() - fs.statSync(lockDir).mtimeMs > 300_000) {
++          fs.rmSync(lockDir, { recursive: true, force: true });
++          continue;
++        }
++      } catch {
++        continue;
++      }
++      if (Date.now() >= deadline) {
++        throw new Error(`timed out waiting for cache lock ${lockDir}`);
++      }
++      Atomics.wait(sleepBuffer, 0, 0, 100);
++    }
++  }
++  try {
++    return fn();
++  } finally {
++    fs.rmSync(lockDir, { recursive: true, force: true });
++  }
++}
+ 
+ try {
+-  log(`downloading iOS core (rn-v${version}) …`);
+-  execFileSync('curl', ['-fsSL', '--retry', '3', '-o', zip, url], { stdio: 'inherit' });
+   fs.mkdirSync(dest, { recursive: true });
+-  execFileSync('unzip', ['-oq', zip, '-d', dest], { stdio: 'inherit' });
+-  if (!fs.existsSync(marker)) {
+-    throw new Error('archive did not contain AnydocCore.xcframework');
++  let installedFromCache = false;
++  if (fs.existsSync(cachedZip)) {
++    try {
++      execFileSync('unzip', ['-oq', cachedZip, '-d', dest], { stdio: 'inherit' });
++      if (!fs.existsSync(marker)) {
++        throw new Error('cached archive did not contain AnydocCore.xcframework');
++      }
++      installedFromCache = true;
++      log(`iOS core installed from cache (${cachedZip}).`);
++    } catch {
++      fs.rmSync(cachedZip, { force: true });
++      fs.rmSync(path.join(dest, 'AnydocCore.xcframework'), { recursive: true, force: true });
++    }
++  }
++  if (!installedFromCache) {
++    withLock(() => {
++      let hitAfterLock = false;
++      if (fs.existsSync(cachedZip)) {
++        try {
++          execFileSync('unzip', ['-oq', cachedZip, '-d', dest], { stdio: 'inherit' });
++          if (!fs.existsSync(marker)) {
++            throw new Error('cached archive did not contain AnydocCore.xcframework');
++          }
++          hitAfterLock = true;
++          log(`iOS core installed from cache (${cachedZip}).`);
++        } catch {
++          fs.rmSync(cachedZip, { force: true });
++          fs.rmSync(path.join(dest, 'AnydocCore.xcframework'), { recursive: true, force: true });
++        }
++      }
++      if (!hitAfterLock) {
++        const stagedZip = path.join(cacheDir, `.download-${process.pid}-${Date.now()}.zip`);
++        try {
++          log(`downloading iOS core (rn-v${version}) …`);
++          execFileSync('curl', ['-fsSL', '--retry', '3', '-o', stagedZip, url], { stdio: 'inherit' });
++          execFileSync('unzip', ['-tq', stagedZip], { stdio: 'ignore' });
++          fs.renameSync(stagedZip, cachedZip);
++        } finally {
++          fs.rmSync(stagedZip, { force: true });
++        }
++        execFileSync('unzip', ['-oq', cachedZip, '-d', dest], { stdio: 'inherit' });
++        if (!fs.existsSync(marker)) {
++          fs.rmSync(cachedZip, { force: true });
++          throw new Error('archive did not contain AnydocCore.xcframework');
++        }
++        log('iOS core installed.');
++      }
++    });
+   }
+-  log('iOS core installed.');
+ } catch (err) {
+   log(`WARNING: could not install the iOS core automatically (${err.message}).`);
+   log(`Android builds are unaffected. For iOS, download ${url}`);
+   log(`and unzip it into ${dest} — or re-run this script on a network that can reach GitHub.`);
+-} finally {
+-  fs.rmSync(tmp, { recursive: true, force: true });
+ }
+ process.exit(0);

@@ -1,0 +1,70 @@
+diff --git a/QuickCrypto.podspec b/QuickCrypto.podspec
+index 72abe7e..9028d90 100644
+--- a/QuickCrypto.podspec
++++ b/QuickCrypto.podspec
+@@ -40,22 +40,54 @@ Pod::Spec.new do |s|
+       raise "[QuickCrypto] openssl_sha256 is unset — publish the openssl-apple-#{openssl_version} release and paste its checksum into QuickCrypto.podspec"
+     end
+ 
+-    archive = File.join(__dir__, "ios", "QuickCryptoOpenSSL.zip")
++    xdg_cache_home = ENV['XDG_CACHE_HOME'].to_s.strip
++    xdg_cache_home = File.join(Dir.home, ".cache") if xdg_cache_home.empty?
++    cache_dir = File.join(xdg_cache_home, "cherry-studio-app", "quick-crypto")
++    FileUtils.mkdir_p(cache_dir)
++    cached_archive = File.join(cache_dir, "QuickCryptoOpenSSL-#{openssl_version}-#{openssl_sha256}.zip")
++    lock_dir = "#{cached_archive}.lock"
+     url = "https://github.com/margelo/react-native-quick-crypto/releases/download/openssl-apple-#{openssl_version}/QuickCryptoOpenSSL-#{openssl_version}.zip"
+ 
+-    Pod::UI.puts "[QuickCrypto] ⬇️  Downloading static OpenSSL #{openssl_version}..."
+-    FileUtils.mkdir_p(File.join(__dir__, "ios"))
+-    FileUtils.rm_rf(openssl_dir)
+-    system("curl -sSfL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 -o #{archive.shellescape} #{url.shellescape}") || raise("[QuickCrypto] Failed to download static OpenSSL")
++    deadline = Time.now + 240
++    loop do
++      begin
++        Dir.mkdir(lock_dir)
++        break
++      rescue Errno::EEXIST
++        if File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > 300)
++          FileUtils.rm_rf(lock_dir)
++          next
++        end
++        raise "[QuickCrypto] Timed out waiting for OpenSSL cache lock" if Time.now >= deadline
++        sleep 0.1
++      end
++    end
+ 
+-    actual = Digest::SHA256.file(archive).hexdigest
+-    unless actual == openssl_sha256
+-      File.delete(archive)
+-      raise "[QuickCrypto] Static OpenSSL checksum mismatch: expected #{openssl_sha256}, got #{actual}"
++    begin
++      unless File.exist?(cached_archive) && Digest::SHA256.file(cached_archive).hexdigest == openssl_sha256
++        FileUtils.rm_f(cached_archive)
++        staged_archive = File.join(cache_dir, ".download-#{Process.pid}-#{Time.now.to_i}.zip")
++        begin
++          Pod::UI.puts "[QuickCrypto] ⬇️  Downloading static OpenSSL #{openssl_version}..."
++          system("curl -sSfL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 -o #{staged_archive.shellescape} #{url.shellescape}") || raise("[QuickCrypto] Failed to download static OpenSSL")
++          actual = Digest::SHA256.file(staged_archive).hexdigest
++          unless actual == openssl_sha256
++            raise "[QuickCrypto] Static OpenSSL checksum mismatch: expected #{openssl_sha256}, got #{actual}"
++          end
++          FileUtils.mv(staged_archive, cached_archive)
++        ensure
++          FileUtils.rm_f(staged_archive)
++        end
++      else
++        Pod::UI.puts "[QuickCrypto] ♻️  Using cached static OpenSSL #{openssl_version}"
++      end
++    ensure
++      FileUtils.rm_rf(lock_dir)
+     end
+ 
+-    system("unzip -q #{archive.shellescape} -d #{openssl_dir.shellescape}") || raise("[QuickCrypto] Failed to extract static OpenSSL")
+-    File.delete(archive)
++    FileUtils.mkdir_p(File.join(__dir__, "ios"))
++    FileUtils.rm_rf(openssl_dir)
++    system("unzip -q #{cached_archive.shellescape} -d #{openssl_dir.shellescape}") || raise("[QuickCrypto] Failed to extract static OpenSSL")
+     Pod::UI.puts "[QuickCrypto] ✅ Static OpenSSL ready"
+   end
+ 
