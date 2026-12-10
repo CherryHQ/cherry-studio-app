@@ -157,6 +157,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => {
   const { Pressable, Text } = jest.requireActual('react-native');
   return {
     FileWorkspaceFolderSheet: ({
+      allowFilePreview = true,
       folders,
       isUnavailable,
       onSelect,
@@ -164,6 +165,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => {
       selectedFolderId,
       title,
     }: {
+      allowFilePreview?: boolean;
       folders: { id: string; name: string }[];
       isUnavailable?: boolean;
       onSelect: (folderId: string | null) => void;
@@ -173,7 +175,7 @@ jest.mock('@/frontend/components/FileFolderPicker', () => {
     }) =>
       open ? (
         <>
-          <Text testID="workspace-sheet-meta">{`${title ?? ''}:${selectedFolderId ?? 'null'}`}</Text>
+          <Text testID="workspace-sheet-meta">{`${title ?? ''}:${selectedFolderId ?? 'null'}:${String(allowFilePreview)}`}</Text>
           {isUnavailable ? <Text>workspace.unavailableHint</Text> : null}
           <Pressable testID="file-workspace-unlink" onPress={() => onSelect(null)}>
             <Text>workspace.none</Text>
@@ -482,7 +484,7 @@ describe('default workspace folder', () => {
     expect(mockWorkspaceFolders).not.toHaveBeenCalled();
     act(() => row().props.onPress());
     expect(renderer.root.findByProps({ testID: 'workspace-sheet-meta' }).props.children).toBe(
-      `agent.form.defaultWorkspaceFolder:${child.id}`,
+      `agent.form.defaultWorkspaceFolder:${child.id}:true`,
     );
     expect(pressable(child.id).findByType(Text).props.children).toBe('Reports');
     await act(async () => pressable(root.id).props.onPress());
@@ -566,5 +568,22 @@ describe('default workspace folder', () => {
     await act(async () => save.resolve());
     expect(value()).toBe('workspace.none');
     expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
+  });
+
+  test('disables file preview in sheet presentation and trusts a live folder over stale folder list cache', () => {
+    act(() => {
+      renderer = create(<AgentEditor agentId="agent-1" onClose={jest.fn()} presentation="sheet" />);
+      mounted = true;
+    });
+    mockWorkspaceFolders.mockReturnValue({ data: [root], isRefreshing: false });
+    act(() => row().props.onPress());
+
+    expect(value()).toBe('Reports');
+    expect(renderer.root.findByProps({ testID: 'workspace-sheet-meta' }).props.children).toBe(
+      `agent.form.defaultWorkspaceFolder:${child.id}:false`,
+    );
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).not.toContain(
+      'workspace.unavailableHint',
+    );
   });
 });

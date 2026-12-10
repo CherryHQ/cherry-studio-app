@@ -27,6 +27,7 @@ type WorkspaceRow =
   | { kind: 'files'; folderId: string; depth: number; hasChildFolders: boolean };
 
 type WorkspaceListExtraData = {
+  allowFilePreview: boolean;
   expandedIds: ReadonlySet<string>;
   isActive: boolean;
   selectedId: string | null;
@@ -37,6 +38,7 @@ type WorkspaceListExtraData = {
 };
 
 export type FileWorkspaceFolderSheetProps = {
+  allowFilePreview?: boolean;
   error?: unknown;
   folders: readonly FileFolder[];
   isLoading?: boolean;
@@ -59,9 +61,15 @@ const styles = StyleSheet.create({ list: { flex: 1 }, content: { paddingBottom: 
 // Each level starts where its parent's name starts: page edge, icon and gap.
 const ROW_EDGE = 20;
 const LEVEL_INDENT = 36;
+const MAX_INDENT_DEPTH = 4;
+
+function folderIndent(depth: number) {
+  return ROW_EDGE + Math.min(depth, MAX_INDENT_DEPTH) * LEVEL_INDENT;
+}
 
 /** Directory selection, expansion and file preview have separate press targets. */
 export function FileWorkspaceFolderSheet({
+  allowFilePreview = true,
   error,
   folders,
   isLoading = false,
@@ -118,6 +126,7 @@ export function FileWorkspaceFolderSheet({
   }, []);
   const listExtraData = useMemo<WorkspaceListExtraData>(
     () => ({
+      allowFilePreview,
       expandedIds,
       isActive: isSheetOpen,
       selectedId: selectedFolderId,
@@ -126,7 +135,16 @@ export function FileWorkspaceFolderSheet({
       onSelect,
       onToggle: toggleFolder,
     }),
-    [expandedIds, isSheetOpen, selectedFolderId, isSaving, onOpenPreview, onSelect, toggleFolder],
+    [
+      allowFilePreview,
+      expandedIds,
+      isSheetOpen,
+      selectedFolderId,
+      isSaving,
+      onOpenPreview,
+      onSelect,
+      toggleFolder,
+    ],
   );
 
   return (
@@ -154,6 +172,17 @@ export function FileWorkspaceFolderSheet({
       {notice}
       {isUnavailable ? (
         <Text className="px-5 pb-2 text-sm text-warning">{t('workspace.unavailableHint')}</Text>
+      ) : null}
+      {(error || isLoading) && selectedFolderId !== null ? (
+        <WorkspaceOptionRow
+          depth={0}
+          expanded={false}
+          folder={null}
+          isSaving={isSaving}
+          onSelect={onSelect}
+          onToggle={toggleFolder}
+          selectedId={selectedFolderId}
+        />
       ) : null}
       {error ? (
         <ContentState.Error
@@ -189,6 +218,7 @@ function renderWorkspaceRow({ item, extraData }: LegendListRenderItemProps<Works
     return (
       <WorkspaceFolderFiles
         key={item.folderId}
+        allowFilePreview={data.allowFilePreview}
         depth={item.depth}
         enabled={data.isActive}
         folderId={item.folderId}
@@ -236,10 +266,7 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
   // The name selects the workspace; the chevron only reveals its contents.
   return (
     <View>
-      <View
-        className="flex-row items-center pr-2"
-        style={{ paddingLeft: ROW_EDGE + depth * LEVEL_INDENT }}
-      >
+      <View className="flex-row items-center pr-2" style={{ paddingLeft: folderIndent(depth) }}>
         <Pressable
           accessibilityLabel={name}
           accessibilityRole="radio"
@@ -304,12 +331,14 @@ function workspaceRowType(row: WorkspaceRow) {
 }
 
 function WorkspaceFolderFiles({
+  allowFilePreview,
   depth,
   enabled,
   folderId,
   hasChildFolders,
   onOpenPreview,
 }: {
+  allowFilePreview: boolean;
   depth: number;
   enabled: boolean;
   folderId: string;
@@ -323,30 +352,13 @@ function WorkspaceFolderFiles({
   return (
     <View
       className="pr-5"
-      style={{ paddingLeft: ROW_EDGE + depth * LEVEL_INDENT }}
+      style={{ paddingLeft: folderIndent(depth) }}
       testID={`file-workspace-files-${folderId}`}
     >
       {query.entries.map((item) => {
         const name = item.libraryFile?.name ?? item.entry.filename;
-        return (
-          <Pressable
-            accessibilityLabel={
-              item.uri
-                ? t('workspace.preview', { name })
-                : `${name}, ${t('filePreview.unavailable')}`
-            }
-            accessibilityRole="button"
-            className="min-h-14 flex-row items-center gap-3 py-2 active:opacity-60 disabled:opacity-40"
-            disabled={!item.uri}
-            key={item.entry.id}
-            onPress={() => {
-              // A file beside chat would sit under this sheet, so the sheet gives way to it.
-              if (item.uri && openFileEntry({ entry: item.entry, uri: item.uri }) === 'pane') {
-                onOpenPreview?.();
-              }
-            }}
-            testID={`file-workspace-preview-${item.entry.id}`}
-          >
+        const previewContent = (
+          <>
             <View
               accessibilityElementsHidden
               importantForAccessibility="no-hide-descendants"
@@ -371,7 +383,33 @@ function WorkspaceFolderFiles({
             >
               {name}
             </Text>
+          </>
+        );
+        return allowFilePreview ? (
+          <Pressable
+            accessibilityLabel={
+              item.uri
+                ? t('workspace.preview', { name })
+                : `${name}, ${t('filePreview.unavailable')}`
+            }
+            accessibilityRole="button"
+            className="min-h-14 flex-row items-center gap-3 py-2 active:opacity-60 disabled:opacity-40"
+            disabled={!item.uri}
+            key={item.entry.id}
+            onPress={() => {
+              // A file beside chat would sit under this sheet, so the sheet gives way to it.
+              if (item.uri && openFileEntry({ entry: item.entry, uri: item.uri }) === 'pane') {
+                onOpenPreview?.();
+              }
+            }}
+            testID={`file-workspace-preview-${item.entry.id}`}
+          >
+            {previewContent}
           </Pressable>
+        ) : (
+          <View className="min-h-14 flex-row items-center gap-3 py-2" key={item.entry.id}>
+            {previewContent}
+          </View>
         );
       })}
       {query.error ? (

@@ -325,23 +325,26 @@ function AgentEditForm({
     enabled: form.mode === 'standard' && isWorkspacePickerOpen,
   });
   const { refetch: refetchWorkspaceFolders } = workspaceFolders;
+  const liveDefaultFolder =
+    defaultFolder.data?.deletedAt === null && !defaultFolder.error ? defaultFolder.data : null;
   const isDefaultFolderUnavailable = Boolean(
     defaultFolderId &&
+    !liveDefaultFolder &&
     ((defaultFolder.data && defaultFolder.data.deletedAt !== null) ||
       (!defaultFolder.isLoading && !defaultFolder.error && !defaultFolder.data) ||
       (workspaceFolders.data &&
+        !workspaceFolders.isRefreshing &&
         !workspaceFolders.data.some((folder) => folder.id === defaultFolderId))),
   );
   const selectedWorkspaceName =
-    defaultFolder.data?.deletedAt === null && !defaultFolder.error
-      ? defaultFolder.data.name
-      : t(
-          defaultFolderId
-            ? defaultFolder.isLoading
-              ? 'library.loading'
-              : 'workspace.unavailable'
-            : 'workspace.none',
-        );
+    liveDefaultFolder?.name ??
+    t(
+      defaultFolderId
+        ? defaultFolder.isLoading
+          ? 'library.loading'
+          : 'workspace.unavailable'
+        : 'workspace.none',
+    );
   const sshProfiles = useSshProfiles(form.mode === 'standard');
   const selectedSshProfile = sshProfiles.data?.find(
     (profile) =>
@@ -948,6 +951,7 @@ function AgentEditForm({
       ) : null}
       {form.mode === 'standard' ? (
         <FileWorkspaceFolderSheet
+          allowFilePreview={presentation.presentation !== 'sheet'}
           error={workspaceFolders.error}
           folders={workspaceFolders.data ?? EMPTY_FOLDERS}
           isLoading={workspaceFolders.isLoading}

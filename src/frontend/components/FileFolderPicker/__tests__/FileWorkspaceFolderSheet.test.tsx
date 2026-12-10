@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ResolvedFileEntry } from '@/frontend/hooks/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
 
 import { FileWorkspaceFolderSheet } from '../FileWorkspaceFolderSheet';
@@ -11,6 +12,7 @@ const mockOpenFileEntry = jest.fn();
 const mockFileEntryPages = jest.fn();
 let mockFocused = true;
 let mockIsCreating = false;
+let mockFolderEntries: ResolvedFileEntry[] = [];
 
 jest.mock('expo-router', () => ({ useIsFocused: () => mockFocused }));
 jest.mock('react-i18next', () => ({
@@ -115,7 +117,7 @@ jest.mock('@/frontend/hooks/file', () => ({
   useFileEntryPages: (args: unknown) => {
     mockFileEntryPages(args);
     return {
-      entries: [],
+      entries: mockFolderEntries,
       error: null,
       hasNext: false,
       isLoading: false,
@@ -154,6 +156,7 @@ let renderer: ReactTestRenderer | undefined;
 beforeEach(() => {
   mockFocused = true;
   mockIsCreating = false;
+  mockFolderEntries = [];
   jest.clearAllMocks();
 });
 
@@ -252,4 +255,147 @@ it('renders unavailable hint, custom notice, error retry, and create folder foot
     );
   });
   expect(pressable('file-workspace-create-folder')!.props.disabled).toBe(true);
+});
+
+it('controls file preview interaction via allowFilePreview', () => {
+  const onOpenPreview = jest.fn();
+  mockOpenFileEntry.mockReturnValue('pane');
+  mockFolderEntries = [
+    {
+      entry: {
+        id: 'entry-1',
+        filename: 'report.txt',
+        mediaType: 'text/plain',
+      } as ResolvedFileEntry['entry'],
+      uri: 'file:///report.txt',
+      previewUri: undefined,
+      isPreviewLoading: false,
+      libraryFile: { name: 'Report.txt' } as ResolvedFileEntry['libraryFile'],
+    },
+  ];
+
+  act(() => {
+    renderer = create(
+      <FileWorkspaceFolderSheet
+        folders={[rootFolder]}
+        onClose={jest.fn()}
+        onOpenPreview={onOpenPreview}
+        onSelect={jest.fn()}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+
+  act(() => pressable(`file-workspace-expand-${rootFolder.id}`)!.props.onPress());
+  const previewButton = pressable('file-workspace-preview-entry-1');
+  expect(previewButton).toBeDefined();
+  act(() => previewButton!.props.onPress());
+  expect(mockOpenFileEntry).toHaveBeenCalledTimes(1);
+  expect(onOpenPreview).toHaveBeenCalledTimes(1);
+
+  act(() => {
+    renderer!.update(
+      <FileWorkspaceFolderSheet
+        allowFilePreview={false}
+        folders={[rootFolder]}
+        onClose={jest.fn()}
+        onOpenPreview={onOpenPreview}
+        onSelect={jest.fn()}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+
+  expect(pressable('file-workspace-preview-entry-1')).toBeUndefined();
+  expect(renderer!.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+    'Report.txt',
+  );
+});
+
+it('keeps unlink available during loading or error when a folder is selected', async () => {
+  const onSelect = jest.fn();
+
+  act(() => {
+    renderer = create(
+      <FileWorkspaceFolderSheet
+        error={new Error('Load failed')}
+        folders={[]}
+        onClose={jest.fn()}
+        onSelect={onSelect}
+        open
+        selectedFolderId={rootFolder.id}
+      />,
+    );
+  });
+
+  expect(pressable('file-workspace-unlink')).toBeDefined();
+  await act(async () => pressable('file-workspace-unlink')!.props.onPress());
+  expect(onSelect).toHaveBeenCalledWith(null);
+
+  act(() => {
+    renderer!.update(
+      <FileWorkspaceFolderSheet
+        folders={[]}
+        isLoading
+        onClose={jest.fn()}
+        onSelect={onSelect}
+        open
+        selectedFolderId={rootFolder.id}
+      />,
+    );
+  });
+  expect(pressable('file-workspace-unlink')).toBeDefined();
+
+  act(() => {
+    renderer!.update(
+      <FileWorkspaceFolderSheet
+        error={new Error('Load failed')}
+        folders={[]}
+        onClose={jest.fn()}
+        onSelect={onSelect}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+  expect(pressable('file-workspace-unlink')).toBeUndefined();
+});
+
+it('caps deep folder indentation so nested rows remain usable on narrow screens', () => {
+  const nestedFolders: FileFolder[] = Array.from({ length: 9 }, (_, depth) => ({
+    id: `folder-${depth}`,
+    name: `Level ${depth}`,
+    parentId: depth === 0 ? null : `folder-${depth - 1}`,
+    createdAt: depth + 1,
+    updatedAt: depth + 1,
+    deletedAt: null,
+  }));
+
+  act(() => {
+    renderer = create(
+      <FileWorkspaceFolderSheet
+        folders={nestedFolders}
+        onClose={jest.fn()}
+        onSelect={jest.fn()}
+        open
+        selectedFolderId={null}
+      />,
+    );
+  });
+
+  for (let depth = 0; depth < 8; depth += 1) {
+    act(() => pressable(`file-workspace-expand-folder-${depth}`)!.props.onPress());
+  }
+
+  const deepestOption = pressable('file-workspace-option-folder-8')!;
+  const rowContainer = renderer!.root
+    .findAllByType(View)
+    .find(
+      (view) =>
+        typeof view.props.style?.paddingLeft === 'number' &&
+        view.findAllByProps({ testID: 'file-workspace-option-folder-8' }).includes(deepestOption),
+    );
+  expect(rowContainer?.props.style.paddingLeft).toBe(20 + 4 * 36);
 });
