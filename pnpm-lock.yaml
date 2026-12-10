@@ -235,8 +235,8 @@ importers:
         specifier: ^7.29.2
         version: 7.29.7
       '@cherryinternal/accounts-portal':
-        specifier: 0.3.0
-        version: 0.3.0(expo-localization@58.0.5(expo@58.0.22)(react@19.3.0))
+        specifier: 0.3.1
+        version: 0.3.1(expo-localization@58.0.5(expo@58.0.22)(react@19.3.0))
       '@cherrystudio/ai-core':
         specifier: 2.6.4
         version: 2.6.4(@ai-sdk/google@3.0.132(patch_hash=1ed3687e2d89e23c532cd3c714fe51fc90cb69b3184f6452ebb937c581173f7e)(zod@4.6.6))(@ai-sdk/openai@3.0.137(patch_hash=7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c)(zod@4.6.6))(ai@6.0.185(patch_hash=c7f9221d92bfa51c87b1039d64de27cf624951c8ad1b1261d12f96a53a256fa8)(zod@4.6.6))
@@ -1858,8 +1858,8 @@ packages:
   '@chainsafe/netmask@2.0.0':
     resolution: {integrity: sha512-I3Z+6SWUoaljh3TBzCnCxjlUyN8tA+NAk5L6m9IxvCf1BENQTePzPMis97CoN/iMW1St3WN+AWCCRp+TTBRiDg==}
 
-  '@cherryinternal/accounts-portal@0.3.0':
-    resolution: {integrity: sha512-GdIuHzs38YzZjdoRKcV7/Zct95CDjj2EKCqSFBEBYkFjaa0caCbyDqeQVe981IkHEeXS+rtOSFGuOAG5Mf179w==}
+  '@cherryinternal/accounts-portal@0.3.1':
+    resolution: {integrity: sha512-GrJ5i/hNwIJMHHIGKrZFsSHUZpsHhAoXFIwT1TrGgtCyn9l3dfuu3mehAir67AH8xNIIMsy7TRT8LUQEfxZv1g==}
     peerDependencies:
       expo-localization: '*'
       react-native-localize: '*'
@@ -12857,7 +12857,7 @@ snapshots:
     dependencies:
       '@chainsafe/is-ip': 2.1.0
 
-  '@cherryinternal/accounts-portal@0.3.0(expo-localization@58.0.5(expo@58.0.22)(react@19.3.0))':
+  '@cherryinternal/accounts-portal@0.3.1(expo-localization@58.0.5(expo@58.0.22)(react@19.3.0))':
     optionalDependencies:
       expo-localization: 58.0.5(expo@58.0.22)(react@19.3.0)
 
