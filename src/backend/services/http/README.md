@@ -85,7 +85,9 @@ only `GET` and `POST`, serializes `URLSearchParams` bodies, creates one `statusP
 per origin, requests bounded text responses with rejected redirects, and returns every status to
 the SDK without replay. Credentials remain on individual requests and never become route defaults.
 Each domain supplies its destination validation, its unsupported-method error, its response cap,
-and an optional timeout.
+an optional timeout, and optionally `credentials: 'omit'` to send its requests without cookies.
+Config Service region lookups use it through `resolveConfigServiceRegion`, which accepts only the
+resolve URL, caps responses at 32 KiB and omits cookies.
 
 Provider account OAuth uses the bridge through `providerAccountFetch` with HTTPS-only destinations
 and a 1 MiB cap; Pi retains account protocol polling and refresh. Remote MCP OAuth metadata,

@@ -61,7 +61,6 @@ const mockEnterpriseAccount = {
   createEnterpriseSession: jest.fn(),
   getCommunityIdentity: jest.fn(() => null),
   getCommunityTokens: jest.fn(async () => ({ accessToken: 'access', idToken: 'identity' })),
-  refreshCommunityServices: jest.fn(async () => {}),
   getState: () => mockAccountState,
   subscribe: (listener: () => void) => {
     mockAccountListeners.add(listener);
@@ -884,7 +883,6 @@ describe('createAppBootstrapRuntime', () => {
         isRestoring: expect.any(Function),
         getGuestCatalogOrigin: expect.any(Function),
         getTokens: mockEnterpriseAccount.getCommunityTokens,
-        refreshServices: mockEnterpriseAccount.refreshCommunityServices,
         subscribe: mockEnterpriseAccount.subscribe,
       },
       expect.any(String),

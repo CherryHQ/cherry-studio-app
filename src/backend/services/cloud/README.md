@@ -18,21 +18,16 @@ origin or invalid supplied address makes Cloud unavailable without changing ordi
 or reusing the previous session's service. API origins must be HTTPS and cannot contain a path,
 query, fragment or credentials.
 
-The installation account adapter gets `endpoints.cloud_api_origin`
-from the selected region's Config Service `POST /v1/resolve` response and persists the registration
-in SecureStore. A community-only region can omit both enterprise endpoints. When product metadata is missing
-or a Cloud read failed, its backend-only metadata refresh resolves the saved login region and issuer
-before that read. It has no timer. Healthy configured reads go directly to Cloud without waiting
-for discovery. It retains the SDK, authentication binding and enterprise routing. Missing product
-metadata can recover when the server starts supplying it, without another login; a discovery
-outage keeps already configured product addresses usable. An address change enters the same
-identity-replacement boundary as an account change.
+The installation account takes `cloud_api_origin` from the Config Service registration of the
+region the Accounts Portal SDK signed in to. A community-only region can omit both enterprise
+endpoints. The address stays fixed until the next sign-in. An address change, such as a sign-in to
+the other region, enters the same identity-replacement boundary as an account change.
 
 Supply the Cloud product audience in the region's Config Service registration scopes.
 The service owns model access and subscription state. Plan details describe what the service
 offers, while confirmed account entitlements determine subscription status and model admission.
 
-Accounts Portal 0.2.1 provides `getIdentityTokens()` without a local patch. It returns a matched
+Accounts Portal 0.3.0 provides `getIdentityTokens()`. It returns a matched
 access/ID pair after refresh and checks the SDK's session, profile and sign-in generations.
 `AccountRuntime` also checks its community identity before and after the read. Its installed-SDK
 regressions for matched token refresh and sign-out isolation remain in

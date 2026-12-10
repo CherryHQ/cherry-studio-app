@@ -12,7 +12,7 @@ jest.mock('expo-constants', () => ({
   __esModule: true,
   default: {
     get expoConfig() {
-      return { extra: { configServiceOrigin: mockConfigOrigin } };
+      return { version: '0.8.0', extra: { configServiceOrigin: mockConfigOrigin } };
     },
   },
 }));
@@ -23,9 +23,30 @@ jest.mock('react-native', () => ({
     },
   },
 }));
-jest.mock('@/backend/services/http', () => ({
+// The Accounts Portal SDK reaches Config Service through the app's fetch bridge and HTTP client.
+jest.mock('@/backend/services/http/createHttpClient', () => ({
   createHttpClient: () => ({ request: (request: unknown) => mockRequest(request) }),
 }));
+
+/** A Config Service answer for the mobile client, as the HTTP client returns it. */
+function reply(data: unknown, status = 200) {
+  return { status, data: JSON.stringify(data), headers: {} };
+}
+
+function answer(region: string, status = 200) {
+  return reply(
+    {
+      schema_version: 1,
+      requires_region_selection: false,
+      region,
+      oidc_client_id: 'mobile',
+      redirect_uri: 'cherrystudio://auth/callback',
+      scopes: ['openid', 'profile', 'offline_access'],
+      endpoints: { issuer: 'https://auth.test', portal_url: 'https://portal.test' },
+    },
+    status,
+  );
+}
 
 let cache: CacheService;
 let region: RegionService;
@@ -66,7 +87,7 @@ afterEach(async () => {
 });
 
 test('shares one Config Service resolve lookup across consumers and caches only the region in memory', async () => {
-  mockRequest.mockResolvedValue({ status: 200, data: { region: 'CN' } });
+  mockRequest.mockResolvedValue(answer('CN'));
   await expect(Promise.all([region.getRegion(), region.getRegion()])).resolves.toEqual([
     'CN',
     'CN',
@@ -79,20 +100,24 @@ test('shares one Config Service resolve lookup across consumers and caches only 
     expect.objectContaining({
       method: 'POST',
       path: '/v1/resolve',
-      body: { client: 'mobile', platform: 'ios' },
       credentials: 'omit',
       redirect: 'error',
       maxResponseBytes: 32 * 1024,
+      timeoutMs: 5_000,
     }),
   );
+  expect(JSON.parse(mockRequest.mock.calls[0]![0].body)).toMatchObject({
+    client: 'mobile',
+    platform: 'ios',
+    app_version: '0.8.0',
+    signals: expect.any(Object),
+  });
 });
 
 test('refreshes the region after the ten-minute success cache expires', async () => {
   let now = 0;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
-  mockRequest
-    .mockResolvedValueOnce({ status: 200, data: { region: 'CN' } })
-    .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
+  mockRequest.mockResolvedValueOnce(answer('CN')).mockResolvedValueOnce(answer('GLOBAL'));
   await expect(region.getRegion()).resolves.toBe('CN');
   now = 10 * 60 * 1_000 - 1;
   await expect(region.getRegion()).resolves.toBe('CN');
@@ -103,16 +128,14 @@ test('refreshes the region after the ten-minute success cache expires', async ()
 });
 
 test('failed detection keeps the region unknown and remains retryable', async () => {
-  mockRequest
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
+  mockRequest.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(answer('GLOBAL'));
   await expect(region.getRegion()).resolves.toBeNull();
   expect(cache.get('region.egress_region')).toBeUndefined();
   await expect(region.getRegion()).resolves.toBe('GLOBAL');
 });
 
 test('non-200 Config Service responses keep the region unknown without caching it', async () => {
-  mockRequest.mockResolvedValueOnce({ status: 503, data: { region: 'CN' } });
+  mockRequest.mockResolvedValueOnce(answer('CN', 503));
   await expect(region.getRegion()).resolves.toBeNull();
   expect(cache.get('region.egress_region')).toBeUndefined();
 });
@@ -127,10 +150,10 @@ test('an expired global region is not replaced by an asserted region on failure'
   expect(cache.get('region.egress_region')).toBeUndefined();
 });
 
-test.each([{ region: 'EU' }, { country_code: 'US' }, null])(
+test.each([JSON.parse(answer('EU').data), { region: 'CN' }, { country_code: 'US' }, null])(
   'malformed Config Service response %j keeps the region unknown without caching it',
   async (data) => {
-    mockRequest.mockResolvedValue({ status: 200, data });
+    mockRequest.mockResolvedValue(reply(data));
     await expect(region.getRegion()).resolves.toBeNull();
     expect(cache.get('region.egress_region')).toBeUndefined();
   },
@@ -162,7 +185,7 @@ test.each([
   async ({ consentEnabled, policyVersion }) => {
     enabled = consentEnabled;
     version = policyVersion;
-    mockRequest.mockResolvedValue({ status: 200, data: { region: 'GLOBAL' } });
+    mockRequest.mockResolvedValue(answer('GLOBAL'));
     await expect(region.getRegion()).resolves.toBe('GLOBAL');
     await expect(region.getRegion()).resolves.toBe('GLOBAL');
     expect(mockRequest).toHaveBeenCalledTimes(1);
@@ -170,19 +193,28 @@ test.each([
   },
 );
 
+/** Holds the next Config Service request open until `finish` answers it. */
+function holdRequest() {
+  let answer!: (value: unknown) => void;
+  const started = new Promise<void>((resolve) => {
+    mockRequest.mockImplementation(() => {
+      resolve();
+      return new Promise((answered) => {
+        answer = answered;
+      });
+    });
+  });
+  return { started, finish: (value: unknown) => answer(value) };
+}
+
 test('changing consent neither aborts a lookup nor clears its cached region', async () => {
-  let finish!: (value: unknown) => void;
-  mockRequest.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const { started, finish } = holdRequest();
   const detected = region.getRegion();
+  await started;
   enabled = false;
   consentListeners.get('app.privacy.data_collection.enabled')?.forEach((listener) => listener());
   expect(mockRequest.mock.calls[0]![0].signal.aborted).toBe(false);
-  finish({ status: 200, data: { region: 'CN' } });
+  finish(answer('CN'));
   await expect(detected).resolves.toBe('CN');
   enabled = true;
   consentListeners.get('app.privacy.data_collection.enabled')?.forEach((listener) => listener());
@@ -194,17 +226,12 @@ test('changing consent neither aborts a lookup nor clears its cached region', as
 });
 
 test('disposal aborts a pending lookup and rejects its late region without caching it', async () => {
-  let finish!: (value: unknown) => void;
-  mockRequest.mockImplementation(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
+  const { started, finish } = holdRequest();
   const detected = region.getRegion();
+  await started;
   const rejected = expect(detected).rejects.toMatchObject({ name: 'AbortError' });
   const stopping = region._doStop();
-  finish({ status: 200, data: { region: 'CN' } });
+  finish(answer('CN'));
   await Promise.all([rejected, stopping]);
   expect(mockRequest.mock.calls[0]![0].signal.aborted).toBe(true);
   expect(cache.get('region.egress_region')).toBeUndefined();

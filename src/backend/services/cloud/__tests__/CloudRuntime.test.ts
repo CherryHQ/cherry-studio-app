@@ -30,7 +30,6 @@ const mockInference = jest.fn();
 const mockHeaders = jest.fn();
 const mockIdempotencyKey = jest.fn();
 const mockClientSignatureHeaders = jest.fn();
-const mockRefreshServices = jest.fn();
 const appStateListeners = new Set<(status: AppStateStatus) => void>();
 const mockAdoptDefaultModel = jest.fn(
   async (_dependencies: unknown, _modelId: string, assertCurrent: () => void) => {
@@ -192,7 +191,6 @@ async function setup(
     isRestoring: jest.fn(() => false),
     getGuestCatalogOrigin: async () => service.apiOrigin,
     getTokens: async () => ({ accessToken: '', idToken: '' }),
-    refreshServices: (key: string, signal: AbortSignal) => mockRefreshServices(key, signal),
     subscribe: (listener: () => void) => {
       changed = listener;
       return () => {};
@@ -245,7 +243,6 @@ beforeEach(() => {
     .mockImplementation(async (_method, _path, _body, key) => ({ 'Idempotency-Key': key }));
   mockIdempotencyKey.mockReset().mockReturnValue('AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8');
   mockClientSignatureHeaders.mockReset().mockResolvedValue({});
-  mockRefreshServices.mockReset().mockResolvedValue(undefined);
 });
 afterEach(() => {
   jest.restoreAllMocks();
@@ -945,26 +942,6 @@ test('background refresh publishes new quota silently and coalesces concurrent r
   await runtime._doStop();
 });
 
-test('cold-start discovery recovers missing metadata before one subscription check', async () => {
-  let finish!: () => void;
-  mockRefreshServices.mockImplementationOnce(
-    () =>
-      new Promise<void>((resolve) => {
-        finish = resolve;
-      }),
-  );
-  const { runtime, change } = await setup({});
-  expect(mockRefreshServices).toHaveBeenCalledTimes(1);
-  expect(mockGet).not.toHaveBeenCalled();
-  change({ key: 'a', profileId: 'account-a', ...service });
-  finish();
-  await jest.advanceTimersByTimeAsync(0);
-  expect(runtime.getState()).toMatchObject({ phase: 'ready' });
-  expect(mockGet).toHaveBeenCalledTimes(3);
-  expect(mockProject.mock.lastCall?.[2]).toHaveLength(1);
-  await runtime._doStop();
-});
-
 test('reuses recently verified model access across requests and revalidates it when stale', async () => {
   mockInference.mockImplementation(async () => new Response(null, { status: 200 }));
   const { runtime } = await setup();
@@ -1030,21 +1007,11 @@ test('an older background read cannot block sending or mark displayed quota fres
   }
 });
 
-test('healthy configured subscription reads do not wait for configuration rediscovery', async () => {
-  mockRefreshServices.mockImplementation(() => new Promise(() => {}));
-  const { runtime } = await setup();
-  await runtime.refresh();
-  expect(runtime.getState().phase).toBe('ready');
-  expect(mockRefreshServices).not.toHaveBeenCalled();
-  await runtime._doStop();
-});
-
-test('a failed read can recover through the configured service even if rediscovery is unavailable', async () => {
+test('a failed read recovers through the configured service', async () => {
   const { runtime } = await setup();
   await runtime.refresh();
   mockGet.mockRejectedValueOnce(new Error('temporary read failure'));
   await expect(runtime.refresh()).rejects.toThrow('temporary read failure');
-  mockRefreshServices.mockRejectedValue(new Error('config service offline'));
   await runtime.refresh();
   expect(runtime.getState().phase).toBe('ready');
   await runtime._doStop();
@@ -1961,28 +1928,21 @@ test('retries Relay admission before PostReady and while the account is restorin
   }
 });
 
-test('rediscovers a missing Cloud origin and retries with the new identity generation', async () => {
+test('keeps Relay admission retryable until the identity supplies a Cloud origin', async () => {
   const audience = 'https://cherry-studio-relay.cherryai.com';
   const { runtime, change } = await setup({});
   try {
-    // Let the initial directory refresh settle with the old registration first.
+    // Let the initial directory refresh settle first.
     await runtime.refresh().catch(() => {});
-    mockRefreshServices.mockClear().mockImplementationOnce(() => {
-      change({
-        key: 'discovered',
-        profileId: 'account-a',
-        apiOrigin: 'https://cloud.cherryai.com',
-      });
-    });
     await expect(runtime.getRelayGrant(audience)).rejects.toMatchObject({
       reason: 'relay-unavailable',
       retryable: true,
     });
-    expect(mockRefreshServices).toHaveBeenCalledWith('a', expect.any(AbortSignal));
     expect(mockGetRelayGrant).not.toHaveBeenCalled();
-    mockGetRelayGrant.mockResolvedValueOnce({ value: 'discovered.signature' });
+    change({ key: 'configured', profileId: 'account-a', apiOrigin: 'https://cloud.cherryai.com' });
+    mockGetRelayGrant.mockResolvedValueOnce({ value: 'configured.signature' });
     await expect(runtime.getRelayGrant(audience)).resolves.toMatchObject({
-      value: 'discovered.signature',
+      value: 'configured.signature',
     });
     expect(mockGetRelayGrant).toHaveBeenCalledWith(
       'https://cloud.cherryai.com',
