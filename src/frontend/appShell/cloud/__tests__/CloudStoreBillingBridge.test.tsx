@@ -5,8 +5,11 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import {
   getNativeStoreBilling,
   type StoreEntitlementRecord,
+  type StorePurchaseResult,
 } from '../../../../../modules/store-billing';
-import { storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
+import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
+import { resolveCloudBillingResolution } from '../billingChannel';
+import { createCloudBillingCheckoutAdapter } from '../billingCheckoutAdapter';
 import { CloudStoreBillingBridge } from '../CloudStoreBillingBridge';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
 
@@ -242,4 +245,180 @@ test.each([
   expect(getNativeStoreBilling).not.toHaveBeenCalled();
   expect(mockStores.native.getCurrentEntitlements).not.toHaveBeenCalled();
   expect(mockStores.native.addListener).not.toHaveBeenCalled();
+});
+
+function createStoreAdapter(mocks: ReturnType<typeof storeMocks>) {
+  const billingState = storeMethods('app_store');
+  mocks.cloud.getState.mockReturnValue({ ...storeState(), billing: billingState });
+  const resolution = resolveCloudBillingResolution({
+    platform: 'ios',
+    distributionChannel: 'production-ios',
+    billingState,
+    implementedMethods: ['app_store'],
+  });
+  const adapter = createCloudBillingCheckoutAdapter({
+    cloud: mocks.cloud,
+    nativeBilling: mocks.native,
+  });
+  return () => adapter.startPurchase({ planId: 'plus', resolution, billingState });
+}
+
+test('defers foreground reconciliation and purchaseUpdate during an active store purchase so verify sends intent purchase', async () => {
+  const { cloud, native, record } = mockStores;
+  const purchaseGate = Promise.withResolvers<StorePurchaseResult>();
+  native.purchase.mockReturnValueOnce(purchaseGate.promise);
+  const startBuy = createStoreAdapter(mockStores);
+  const unrelatedRecord: StoreEntitlementRecord = {
+    ...record,
+    purchaseReference: 'other-tx',
+  };
+
+  await mount();
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(1);
+  native.getCurrentEntitlements.mockResolvedValue([record, unrelatedRecord]);
+
+  let purchasePromise!: ReturnType<typeof startBuy>;
+  await act(async () => {
+    purchasePromise = startBuy();
+    await Promise.resolve();
+  });
+
+  // Simulate iOS StoreKit payment sheet dismiss (AppState active) and Transaction.updates
+  // firing before native.purchase resolves.
+  await act(async () => {
+    foreground();
+    native.addListener.mock.calls[0][1](record);
+    native.addListener.mock.calls[0][1](unrelatedRecord);
+  });
+  expect(cloud.verifyStorePurchase).not.toHaveBeenCalled();
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    purchaseGate.resolve({
+      status: 'purchased',
+      provider: 'app_store',
+      productId: record.productId,
+      purchaseReference: record.purchaseReference,
+    });
+    await expect(purchasePromise).resolves.toEqual({ status: 'purchased_active' });
+  });
+
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledWith({
+    provider: 'app_store',
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+  });
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledWith({
+    provider: 'app_store',
+    purchaseReference: unrelatedRecord.purchaseReference,
+    intent: 'restore',
+  });
+  expect(
+    cloud.verifyStorePurchase.mock.calls.filter(
+      ([arg]) => arg.purchaseReference === record.purchaseReference,
+    ),
+  ).toEqual([
+    [
+      {
+        provider: 'app_store',
+        purchaseReference: record.purchaseReference,
+        intent: 'purchase',
+      },
+    ],
+  ]);
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
+});
+
+test('runs deferred foreground reconciliation immediately when an active store purchase is cancelled', async () => {
+  const { cloud, native, record } = mockStores;
+  const purchaseGate = Promise.withResolvers<StorePurchaseResult>();
+  native.purchase.mockReturnValueOnce(purchaseGate.promise);
+  const startBuy = createStoreAdapter(mockStores);
+
+  await mount();
+  native.getCurrentEntitlements.mockResolvedValue([record]);
+
+  let purchasePromise!: ReturnType<typeof startBuy>;
+  await act(async () => {
+    purchasePromise = startBuy();
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    foreground();
+  });
+  expect(cloud.verifyStorePurchase).not.toHaveBeenCalled();
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
+    purchaseGate.resolve({ status: 'cancelled', provider: 'app_store' });
+    await expect(purchasePromise).resolves.toEqual({ status: 'cancelled' });
+  });
+
+  expect(native.getCurrentEntitlements).toHaveBeenCalledTimes(2);
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledWith({
+    provider: 'app_store',
+    purchaseReference: record.purchaseReference,
+    intent: 'restore',
+  });
+});
+
+test('does not immediately fire a duplicate restore after purchase verification fails, while allowing later foreground recovery', async () => {
+  const { cloud, native, record } = mockStores;
+  const purchaseGate = Promise.withResolvers<StorePurchaseResult>();
+  native.purchase.mockReturnValueOnce(purchaseGate.promise);
+  cloud.verifyStorePurchase
+    .mockRejectedValueOnce(
+      Object.assign(new Error('Service unavailable'), {
+        name: 'HttpError',
+        status: 503,
+        code: 'CLOUD_SERVICE_UNAVAILABLE',
+      }),
+    )
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined });
+  const startBuy = createStoreAdapter(mockStores);
+
+  await mount();
+  native.getCurrentEntitlements.mockResolvedValue([record]);
+
+  let purchasePromise!: ReturnType<typeof startBuy>;
+  await act(async () => {
+    purchasePromise = startBuy();
+    await Promise.resolve();
+  });
+
+  await act(async () => {
+    foreground();
+    native.addListener.mock.calls[0][1](record);
+  });
+
+  await act(async () => {
+    purchaseGate.resolve({
+      status: 'purchased',
+      provider: 'app_store',
+      productId: record.productId,
+      purchaseReference: record.purchaseReference,
+    });
+    await expect(purchasePromise).resolves.toMatchObject({
+      status: 'failed',
+      code: 'CLOUD_SERVICE_UNAVAILABLE',
+    });
+  });
+
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(1);
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledWith({
+    provider: 'app_store',
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+  });
+
+  await act(async () => {
+    foreground();
+  });
+  expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
+  expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(2, {
+    provider: 'app_store',
+    purchaseReference: record.purchaseReference,
+    intent: 'restore',
+  });
 });
