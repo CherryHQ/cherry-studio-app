@@ -360,7 +360,13 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        env:
+          ANYDOC_SKIP_IOS_CORE: ${{ inputs.mode == 'android-public' && '1' || '' }}
+        run: |
+          started_at=$(date +%s)
+          pnpm install --frozen-lockfile
+          elapsed=$(( $(date +%s) - started_at ))
+          echo "Outer \`pnpm install\` elapsed: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Run isolated dry-run native build
         id: build

@@ -354,6 +354,7 @@ describe('runLocalReleaseBuild', () => {
       DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
     );
     expect(capturedBuildEnv?.GRADLE_OPTS).toBe(DEFAULT_ANDROID_GRADLE_OPTS);
+    expect(capturedBuildEnv?.ANYDOC_SKIP_IOS_CORE).toBe('1');
     expect(capturedBuildEnv?.CHERRY_CLOUD_CLIENT_SECRET).toBe(baseEnv.CHERRY_CLOUD_CLIENT_SECRET);
 
     expect(result.nativeBuildVersion).toBe('128');
@@ -637,6 +638,7 @@ describe('runLocalReleaseBuild', () => {
     expect(capturedEnv?.CHERRY_LOCAL_BUILD_ID).toBe(localBuildId);
     expect(capturedEnv?.CHERRY_SOURCE_SHA).toBe(commitSha);
     expect(capturedEnv?.EAS_LOCAL_BUILD_SKIP_CLEANUP).toBe('1');
+    expect(capturedEnv?.ANYDOC_SKIP_IOS_CORE).toBeUndefined();
     expect(capturedEnv?.PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH).toBe(
       DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
     );

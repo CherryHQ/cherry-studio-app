@@ -26,6 +26,7 @@ import { parseArgs } from 'node:util';
 
 import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
 import { verifyAppStoreCredentials } from './release/appStoreDirect';
+import { parseEasStageTimings } from './release/easLogTimings';
 import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
   formatDuration,
@@ -1180,6 +1181,9 @@ export interface BuildTargetTimings {
   easBuildMs: number;
   inspectMs: number;
   totalMs: number;
+  isolateCloneMs?: number;
+  stageTimingsMs?: Record<string, number>;
+  ccacheEnabled?: boolean;
   startedAt: string;
   completedAt: string;
 }
@@ -1269,7 +1273,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
 
   try {
     let buildProjectDir = projectDir;
+    let isolateCloneMs = 0;
     if (options.isolateGitRepo && existsSync(join(projectDir, '.git'))) {
+      const isolateStartedAtMs = now().getTime();
       const isolatedDir = join(jobDir, 'src');
       await cloneIsolatedProjectDir({
         projectDir,
@@ -1279,6 +1285,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         secrets: secretValues,
       });
       buildProjectDir = isolatedDir;
+      isolateCloneMs = Math.max(0, now().getTime() - isolateStartedAtMs);
     }
 
     const binsProjectDir = existsSync(join(buildProjectDir, 'node_modules'))
@@ -1295,7 +1302,10 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH:
         baseEnv.PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH ?? DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
       ...(target.platform === 'android'
-        ? { GRADLE_OPTS: baseEnv.GRADLE_OPTS ?? DEFAULT_ANDROID_GRADLE_OPTS }
+        ? {
+            GRADLE_OPTS: baseEnv.GRADLE_OPTS ?? DEFAULT_ANDROID_GRADLE_OPTS,
+            ANYDOC_SKIP_IOS_CORE: baseEnv.ANYDOC_SKIP_IOS_CORE ?? '1',
+          }
         : {}),
       EAS_LOCAL_BUILD_PLUGIN_PATH:
         baseEnv.EAS_LOCAL_BUILD_PLUGIN_PATH ?? resolvedBins.localPluginPath,
@@ -1548,12 +1558,15 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
 
     const builtAtDate = now();
     const builtAt = builtAtDate.toISOString();
+    const stageTimingsMs = parseEasStageTimings(`${buildResult.stdout}\n${buildResult.stderr}`);
     const timings: BuildTargetTimings = {
       schemaVersion: 1,
       target: target.id,
       easBuildMs,
       inspectMs,
       totalMs: Math.max(0, builtAtDate.getTime() - startedAtMs),
+      ...(isolateCloneMs > 0 ? { isolateCloneMs } : {}),
+      ...(Object.keys(stageTimingsMs).length > 0 ? { stageTimingsMs } : {}),
       startedAt: startedAtDate.toISOString(),
       completedAt: builtAt,
     };
@@ -1593,6 +1606,8 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         easBuildMs: timings.easBuildMs,
         inspectMs: timings.inspectMs,
         totalMs: timings.totalMs,
+        ...(timings.isolateCloneMs !== undefined ? { isolateCloneMs: timings.isolateCloneMs } : {}),
+        ...(timings.stageTimingsMs !== undefined ? { stageTimingsMs: timings.stageTimingsMs } : {}),
       },
       githubRun: {
         runId: options.runId,
@@ -2775,6 +2790,20 @@ function formatBatchSummary(
       );
       if (outcome.gradleProfile) {
         gradleSections.push(formatGradleProfileMarkdown(targetId, outcome.gradleProfile));
+      }
+      if (outcome.timings?.isolateCloneMs || outcome.timings?.stageTimingsMs) {
+        const parts: string[] = [];
+        if (outcome.timings.isolateCloneMs) {
+          parts.push(`isolateClone=${formatDuration(outcome.timings.isolateCloneMs)}`);
+        }
+        if (outcome.timings.stageTimingsMs) {
+          for (const [key, ms] of Object.entries(outcome.timings.stageTimingsMs)) {
+            parts.push(`${key}=${formatDuration(ms)}`);
+          }
+        }
+        if (parts.length > 0) {
+          gradleSections.push(`- \`${targetId}\` stages: ${parts.join(', ')}\n`);
+        }
       }
     } else if (outcome.status === 'failed') {
       lines.push(

@@ -3,6 +3,8 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
+import { resolveBuildLocalPlatform } from './release/buildCacheEnv';
+
 const requireFromProject = createRequire(resolve('package.json'));
 const args = process.argv.slice(2);
 const { values } = parseArgs({
@@ -12,6 +14,30 @@ const { values } = parseArgs({
   strict: false,
   allowPositionals: true,
 });
+
+const targetPlatform = resolveBuildLocalPlatform(args);
+const childEnv: NodeJS.ProcessEnv = {
+  ...process.env,
+  // Avoid a nested npx invocation inheriting npm exec's package-selection settings.
+  EAS_LOCAL_BUILD_PLUGIN_PATH:
+    process.env.EAS_LOCAL_BUILD_PLUGIN_PATH ??
+    requireFromProject.resolve('eas-cli-local-build-plugin/bin/run'),
+};
+
+// `@expo/build-tools` treats any non-empty string (including `'0'`) as skipping eager bundling.
+if (
+  process.env.CHERRY_EAGER_BUNDLE === '1' ||
+  process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP === ''
+) {
+  delete childEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
+} else {
+  childEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP =
+    process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1';
+}
+
+if (targetPlatform === 'android' && childEnv.ANYDOC_SKIP_IOS_CORE === undefined) {
+  childEnv.ANYDOC_SKIP_IOS_CORE = '1';
+}
 
 const result = spawnSync(
   process.execPath,
@@ -25,13 +51,7 @@ const result = spawnSync(
   {
     stdio: 'inherit',
     // The package script loads local env files before EAS creates its build archive.
-    env: {
-      ...process.env,
-      // Avoid a nested npx invocation inheriting npm exec's package-selection settings.
-      EAS_LOCAL_BUILD_PLUGIN_PATH:
-        process.env.EAS_LOCAL_BUILD_PLUGIN_PATH ??
-        requireFromProject.resolve('eas-cli-local-build-plugin/bin/run'),
-    },
+    env: childEnv,
   },
 );
 

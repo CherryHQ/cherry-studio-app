@@ -43,13 +43,21 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+        env:
+          ANYDOC_SKIP_IOS_CORE: ${{ startsWith(inputs.target, 'android-') && '1' || '' }}
+        run: |
+          started_at=$(date +%s)
+          pnpm install --frozen-lockfile
+          elapsed=$(( $(date +%s) - started_at ))
+          echo "Outer \`pnpm install\` elapsed: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Build package
         id: build
         env:
           BUILD_TARGET: ${{ inputs.target }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
+          EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
+          EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '0'
           SENTRY_DISABLE_AUTO_UPLOAD: 'true'
           SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
         run: |
