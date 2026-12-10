@@ -560,7 +560,7 @@ const withEndpoints = (endpoints: Record<string, string | undefined>) => ({
 
 test.each([
   ['a malformed answer', { status: 200, body: { ...answer('CN'), region: 'UNKNOWN' } }, 'response'],
-  ['a refused request', { status: 503, body: {} }, 'response'],
+  ['an unavailable Config Service', { status: 503, body: {} }, 'unavailable'],
   ['an unreachable Config Service', undefined, 'connection'],
   [
     'no region for this app',

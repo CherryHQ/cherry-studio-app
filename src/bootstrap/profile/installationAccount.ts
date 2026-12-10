@@ -32,6 +32,7 @@ import { getActiveProfile } from '@/shared/data/activeProfile';
 import { sha256HexOfText } from '@/shared/utils/sha256';
 
 import { setDiagnosticAccountReader } from '../runtime/diagnosticContext';
+import { configServiceFailure } from './cloudLoginConfig';
 import { installationProfiles } from './installationProfiles';
 
 type MMKVStore = ReturnType<typeof createMMKV>;
@@ -250,10 +251,14 @@ function createCloudSignIn(options: {
       signOut: () => account.signOut(),
       async beginSignIn({ forceLogin, keepRegion }) {
         const region = keepRegion ? await regionToKeep() : undefined;
-        const started = await account.beginSignIn({
-          forceLogin,
-          ...(region && { resolved: { ...region, networkCountry: null, source: 'saved' } }),
-        });
+        const started = await account
+          .beginSignIn({
+            forceLogin,
+            ...(region && { resolved: { ...region, networkCountry: null, source: 'saved' } }),
+          })
+          .catch((error: unknown) => {
+            throw configServiceFailure(error);
+          });
         // Every region the browser may return from must call back into this build.
         if (started.redirectUris.some((uri) => uri !== redirectUri))
           throw new AccountError('response');
