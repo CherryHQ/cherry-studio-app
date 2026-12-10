@@ -11,15 +11,7 @@ import type {
 } from '@/shared/contracts/voice';
 
 export const VOICE_ENGINES_BY_CAPABILITY = {
-  dictation: [
-    'system',
-    'sensevoice',
-    'openai',
-    'volcengine',
-    'dashscope',
-    'deepseek',
-    'openai-compatible',
-  ],
+  dictation: ['system', 'sensevoice', 'openai', 'deepseek', 'openai-compatible'],
   transcription: ['sensevoice', 'system', 'openai', 'deepseek', 'openai-compatible'],
   speech: [
     'system',
@@ -39,7 +31,6 @@ export const VOICE_VENDOR_IDS = [
   'gemini',
   'volcengine',
   'minimax',
-  'dashscope',
   'elevenlabs',
   'deepseek',
   'openai-compatible',
@@ -85,12 +76,6 @@ export const VOICE_VENDOR_SETTINGS: Record<VoiceVendorId, VendorSettings> = {
     fields: API_KEY_AND_URL,
     regional: true,
   },
-  dashscope: {
-    labelKey: 'settings.voice.engine.dashscope',
-    chatProvider: { providerId: 'dashscope', providerName: 'DashScope' },
-    fields: API_KEY_AND_URL,
-    regional: true,
-  },
   elevenlabs: {
     labelKey: 'settings.voice.engine.elevenlabs',
     fields: [API_KEY],
@@ -107,7 +92,7 @@ export const VOICE_VENDOR_SETTINGS: Record<VoiceVendorId, VendorSettings> = {
 };
 
 const MODEL_CAPABILITIES: Record<VoiceCapability | 'call', readonly VoiceVendorCapability[]> = {
-  dictation: ['stt-stream'],
+  dictation: ['stt-batch'],
   transcription: ['stt-batch'],
   speech: ['tts-stream', 'tts-batch'],
   call: ['realtime-s2s'],
@@ -118,10 +103,7 @@ export function filterVoiceModels(
   vendorId: VoiceVendorId,
   capability: VoiceCapability | 'call',
 ): VoiceModelInfo[] {
-  const capabilities =
-    capability === 'dictation' && vendorId === 'openai-compatible'
-      ? MODEL_CAPABILITIES.transcription
-      : MODEL_CAPABILITIES[capability];
+  const capabilities = MODEL_CAPABILITIES[capability];
   return models.filter(
     (model) =>
       model.vendorId === vendorId && capabilities.some((kind) => model.capabilities.includes(kind)),

@@ -3,13 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
-import type {
-  VoiceCallMode,
-  VoiceCallRoute,
-  VoiceCallVendorId,
-  VoiceStreamingSttVendor,
-  VoiceStreamingTtsVendor,
-} from '@/shared/contracts/voice';
+import type { VoiceCallRoute, VoiceCallVendorId } from '@/shared/contracts/voice';
 
 import { useVoiceAccounts } from '../hooks/useVoiceAccounts';
 import { useVoiceSettingSave } from '../hooks/useVoiceSettingSave';
@@ -22,22 +16,6 @@ const CALL_VENDORS = [
   'gemini',
   'volcengine',
 ] as const satisfies readonly VoiceCallVendorId[];
-const CASCADE_STT = [
-  'openai',
-  'volcengine',
-  'dashscope',
-] as const satisfies readonly VoiceStreamingSttVendor[];
-const CASCADE_TTS = [
-  'openai',
-  'minimax',
-  'volcengine',
-  'elevenlabs',
-  'openai-compatible',
-] as const satisfies readonly VoiceStreamingTtsVendor[];
-const CALL_MODES = [
-  { value: 's2s', labelKey: 'settings.voice.call.mode.s2s' },
-  { value: 'cascade', labelKey: 'settings.voice.call.mode.cascade' },
-] as const satisfies readonly { value: VoiceCallMode; labelKey: string }[];
 const CALL_ROUTES = [
   { value: 'speaker', labelKey: 'settings.voice.call.route.speaker' },
   { value: 'earpiece', labelKey: 'settings.voice.call.route.earpiece' },
@@ -118,17 +96,10 @@ export function VoiceCallSettingsSection() {
   const { t } = useTranslation();
   const accounts = useVoiceAccounts();
   const save = useVoiceSettingSave();
-  const [mode, setMode] = usePreference('feature.voice.call_mode');
   const [vendor, setVendor] = usePreference('feature.voice.call_vendor');
   const [route, setRoute] = usePreference('feature.voice.call_route');
   const [delegation, setDelegation] = usePreference('feature.voice.call_delegation');
-  const [stt, setStt] = usePreference('feature.voice.call_cascade_stt');
-  const [tts, setTts] = usePreference('feature.voice.call_cascade_tts');
-  const vendorOption = <
-    T extends VoiceCallVendorId | VoiceStreamingSttVendor | VoiceStreamingTtsVendor,
-  >(
-    value: T,
-  ) => ({
+  const vendorOption = (value: VoiceCallVendorId) => ({
     value,
     label: t(VOICE_VENDOR_SETTINGS[value].labelKey),
     description: describeVoiceAccount(t, accounts.data, value, accounts.isError),
@@ -137,50 +108,21 @@ export function VoiceCallSettingsSection() {
   return (
     <Section title={t('settings.voice.call.title')}>
       <VoiceOptionSetting
-        label={t('settings.voice.call.mode')}
-        onValueChange={(value) => save(setMode(value))}
-        options={CALL_MODES.map(({ value, labelKey }) => ({ value, label: t(labelKey) }))}
-        value={mode}
+        description={describeVoiceAccount(t, accounts.data, vendor, accounts.isError)}
+        label={t('settings.voice.call.vendor')}
+        onValueChange={(value) => save(setVendor(value))}
+        options={CALL_VENDORS.map(vendorOption)}
+        value={vendor}
       />
-      {mode === 's2s'
-        ? [
-            <VoiceOptionSetting
-              description={describeVoiceAccount(t, accounts.data, vendor, accounts.isError)}
-              key="vendor"
-              label={t('settings.voice.call.vendor')}
-              onValueChange={(value) => save(setVendor(value))}
-              options={CALL_VENDORS.map(vendorOption)}
-              value={vendor}
-            />,
-            <CallModelSetting key="model" vendor={vendor} />,
-            <CallVoiceSetting key="voice" vendor={vendor} />,
-            vendor !== 'volcengine' ? (
-              <Section.SwitchItem
-                key="delegation"
-                label={t('settings.voice.call.delegation')}
-                onValueChange={(value) => save(setDelegation(value))}
-                value={delegation}
-              />
-            ) : null,
-          ]
-        : [
-            <VoiceOptionSetting
-              description={describeVoiceAccount(t, accounts.data, stt, accounts.isError)}
-              key="stt"
-              label={t('settings.voice.call.cascadeStt')}
-              onValueChange={(value) => save(setStt(value))}
-              options={CASCADE_STT.map(vendorOption)}
-              value={stt}
-            />,
-            <VoiceOptionSetting
-              description={describeVoiceAccount(t, accounts.data, tts, accounts.isError)}
-              key="tts"
-              label={t('settings.voice.call.cascadeTts')}
-              onValueChange={(value) => save(setTts(value))}
-              options={CASCADE_TTS.map(vendorOption)}
-              value={tts}
-            />,
-          ]}
+      <CallModelSetting vendor={vendor} />
+      <CallVoiceSetting vendor={vendor} />
+      {vendor !== 'volcengine' ? (
+        <Section.SwitchItem
+          label={t('settings.voice.call.delegation')}
+          onValueChange={(value) => save(setDelegation(value))}
+          value={delegation}
+        />
+      ) : null}
       <VoiceOptionSetting
         label={t('settings.voice.call.route')}
         onValueChange={(value) => save(setRoute(value))}

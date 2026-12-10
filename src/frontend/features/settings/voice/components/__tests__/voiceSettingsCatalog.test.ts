@@ -10,15 +10,7 @@ import {
 
 test('curates supported engines per capability and includes every voice vendor once', () => {
   expect(VOICE_ENGINES_BY_CAPABILITY).toEqual({
-    dictation: [
-      'system',
-      'sensevoice',
-      'openai',
-      'volcengine',
-      'dashscope',
-      'deepseek',
-      'openai-compatible',
-    ],
+    dictation: ['system', 'sensevoice', 'openai', 'deepseek', 'openai-compatible'],
     transcription: ['sensevoice', 'system', 'openai', 'deepseek', 'openai-compatible'],
     speech: [
       'system',
@@ -35,7 +27,6 @@ test('curates supported engines per capability and includes every voice vendor o
     'gemini',
     'volcengine',
     'minimax',
-    'dashscope',
     'elevenlabs',
     'deepseek',
     'openai-compatible',
@@ -44,7 +35,6 @@ test('curates supported engines per capability and includes every voice vendor o
     'openai',
     'gemini',
     'minimax',
-    'dashscope',
     'deepseek',
   ]);
 });
@@ -60,15 +50,14 @@ const model = (
   source: 'builtin',
 });
 
-test('filters by vendor and capability, including batch recognition for OpenAI-compatible dictation', () => {
+test('filters by vendor and capability for dictation, transcription, speech, and realtime call', () => {
   const batch = model('openai', 'stt-batch');
-  const streaming = model('openai', 'stt-stream');
   const compatibleBatch = model('openai-compatible', 'stt-batch');
   const streamSpeech = model('openai', 'tts-stream');
   const batchSpeech = model('openai', 'tts-batch');
   const call = model('openai', 'realtime-s2s');
-  const models = [batch, streaming, compatibleBatch, streamSpeech, batchSpeech, call];
-  expect(filterVoiceModels(models, 'openai', 'dictation')).toEqual([streaming]);
+  const models = [batch, compatibleBatch, streamSpeech, batchSpeech, call];
+  expect(filterVoiceModels(models, 'openai', 'dictation')).toEqual([batch]);
   expect(filterVoiceModels(models, 'openai-compatible', 'dictation')).toEqual([compatibleBatch]);
   expect(filterVoiceModels(models, 'openai', 'transcription')).toEqual([batch]);
   expect(filterVoiceModels(models, 'openai', 'speech')).toEqual([streamSpeech, batchSpeech]);

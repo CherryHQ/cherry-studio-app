@@ -102,14 +102,11 @@ test('dictation is opt-in and voice engine choices stay on the device', () => {
 });
 
 test.each([
-  ['feature.voice.call_mode', 's2s'],
   ['feature.voice.call_vendor', 'openai'],
   ['feature.voice.call_model', {}],
   ['feature.voice.call_voice', {}],
   ['feature.voice.call_route', 'speaker'],
   ['feature.voice.call_delegation', true],
-  ['feature.voice.call_cascade_stt', 'openai'],
-  ['feature.voice.call_cascade_tts', 'openai'],
 ] as const)('%s has a device-local default', (key, value) => {
   expect(getDefaultValue(key)).toEqual(value);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).toContain(key);
