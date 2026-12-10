@@ -1,4 +1,4 @@
-import { Fragment, type ReactElement, type ReactNode, useRef } from 'react';
+import { type ReactElement, type ReactNode, useRef } from 'react';
 import {
   type AccessibilityState,
   type AccessibilityValue,
@@ -106,6 +106,19 @@ export function PopoverMenu({
   );
 }
 
+function groupPopoverItems(items: readonly PopoverMenuItem[]): PopoverMenuItem[][] {
+  const groups: PopoverMenuItem[][] = [];
+  for (const item of items) {
+    const current = groups[groups.length - 1];
+    if (!current || current[0].group !== item.group) {
+      groups.push([item]);
+    } else {
+      current.push(item);
+    }
+  }
+  return groups;
+}
+
 function PopoverMenuContent({
   anchor,
   header,
@@ -135,6 +148,8 @@ function PopoverMenuContent({
   preferredPlacement: 'above' | 'below';
   preferredWidth: number;
 }) {
+  const itemGroups = groupPopoverItems(items);
+
   return (
     <AnchoredMenuSurface
       anchor={anchor}
@@ -146,8 +161,8 @@ function PopoverMenuContent({
       preferredPlacement={preferredPlacement}
       preferredWidth={preferredWidth}
     >
-      {header ? (
-        <>
+      <View className="gap-1.5">
+        {header ? (
           <PopoverMenuHeader
             accessibilityLabel={headerAccessibilityLabel}
             onPress={onHeaderPress}
@@ -155,27 +170,26 @@ function PopoverMenuContent({
           >
             {header}
           </PopoverMenuHeader>
-          {items.length > 0 ? <View className="mx-3 my-1 h-px bg-border" /> : null}
-        </>
-      ) : null}
-      {items.map((item, index) => (
-        <Fragment key={item.id}>
-          {index > 0 && item.group !== items[index - 1]?.group ? (
-            <View className="mx-3 my-1 h-px bg-border" />
-          ) : null}
-          <MenuRow
-            accessibilityValue={item.accessibilityValue}
-            destructive={item.destructive}
-            disabled={item.disabled}
-            icon={item.icon}
-            label={item.label}
-            onPress={item.onPress}
-            testID={item.testID}
-            trailing={item.trailing}
-            variant="compact"
-          />
-        </Fragment>
-      ))}
+        ) : null}
+        {itemGroups.map((group) => (
+          <View className="gap-0.5" key={group[0].id}>
+            {group.map((item) => (
+              <MenuRow
+                accessibilityValue={item.accessibilityValue}
+                destructive={item.destructive}
+                disabled={item.disabled}
+                icon={item.icon}
+                key={item.id}
+                label={item.label}
+                onPress={item.onPress}
+                testID={item.testID}
+                trailing={item.trailing}
+                variant="compact"
+              />
+            ))}
+          </View>
+        ))}
+      </View>
     </AnchoredMenuSurface>
   );
 }
@@ -193,7 +207,7 @@ function PopoverMenuHeader({
 }) {
   const { close, isOpen, shouldUseNativePresses } = useMenuInteraction();
   if (!onPress) {
-    return <View className="rounded-xl px-2.5 py-2">{children}</View>;
+    return <View className="rounded-xl px-3 py-2">{children}</View>;
   }
 
   const handlePress = () => {
@@ -209,7 +223,7 @@ function PopoverMenuHeader({
         testID={testID}
       >
         {({ pressed }) => (
-          <View className={cn('rounded-xl px-2.5 py-2', pressed && 'bg-secondary-active')}>
+          <View className={cn('rounded-xl px-3 py-2', pressed && 'bg-secondary-active')}>
             {children}
           </View>
         )}
@@ -221,7 +235,7 @@ function PopoverMenuHeader({
     <Pressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
-      className="rounded-xl px-2.5 py-2 active:bg-secondary-active"
+      className="rounded-xl px-3 py-2 active:bg-secondary-active"
       onPress={handlePress}
       testID={testID}
     >
