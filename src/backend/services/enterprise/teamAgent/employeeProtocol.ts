@@ -262,6 +262,12 @@ const toolText = (value: unknown) => {
   return text.length > 8192 ? `${text.slice(0, 8192)}…` : text;
 };
 
+type EmployeeMessage = EmployeeView['messages'][number];
+const projectedMessageCache = new WeakMap<
+  EmployeeMessage,
+  Partial<Record<TeamMessage['status'], TeamMessage>>
+>();
+
 export function employeeView(
   view: EmployeeView,
   employee: Employee,
@@ -306,8 +312,12 @@ export function employeeView(
           : current && view.run?.state === 'failed'
             ? 'error'
             : 'success';
-    const messageParts =
-      live?.messageId === message.id ? [...message.parts, ...live.parts] : message.parts;
+    const isLiveMessage = live?.messageId === message.id;
+    if (!isLiveMessage) {
+      const cached = projectedMessageCache.get(message)?.[state];
+      if (cached) return cached;
+    }
+    const messageParts = isLiveMessage ? [...message.parts, ...live.parts] : message.parts;
     const tools: TeamMessage['tools'][number][] = [];
     const parts: TeamMessage['parts'][number][] = [];
     for (const [index, part] of messageParts.entries()) {
@@ -362,7 +372,7 @@ export function employeeView(
       }
     }
     const timing = message.timing;
-    return {
+    const projected: TeamMessage = {
       id: message.id,
       role: message.role,
       status: state,
@@ -386,6 +396,15 @@ export function employeeView(
           }
         : {}),
     };
+    if (!isLiveMessage) {
+      let byState = projectedMessageCache.get(message);
+      if (!byState) {
+        byState = {};
+        projectedMessageCache.set(message, byState);
+      }
+      byState[state] = projected;
+    }
+    return projected;
   });
   const ready = isReady(employee, agentId);
   const canSend =

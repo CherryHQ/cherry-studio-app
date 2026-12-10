@@ -1178,3 +1178,70 @@ it('fetches the next local page when Team sessions fill the merged list', () => 
   press('sidebar-sessions-view-all');
   expect(fetchNextPage).toHaveBeenCalledTimes(1);
 });
+
+it('disables expanded team agent session queries when the sidebar drawer is closed', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  const teamSource = {
+    scope: 'team-scope' as ConversationSource['scope'],
+    ref: { kind: 'team', bindingId: 'binding-1' } as const,
+    catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
+    state: {
+      getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+      subscribe: () => () => {},
+    },
+    dispose() {},
+  };
+  const teamAgent: AgentSummary = {
+    id: 'team-agent-1',
+    ref: 'team:team-agent-1' as AgentSummary['ref'],
+    source: { kind: 'team', bindingId: 'binding-1' },
+    name: 'Cloud Researcher',
+    configuration: 'unknown',
+  };
+  mockTeamOverlay = {
+    source: teamSource,
+    agents: [teamAgent],
+    sessions: [],
+  };
+
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  press('sidebar-agent-team-agent-1');
+  expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, true, { includeBranches: false });
+
+  mockSidebarPresence = 'closed';
+  act(() => {
+    renderer.update(
+      <SidebarConversationList mode="agents" showLoading registerEndReachedHandler={jest.fn()} />,
+    );
+  });
+  expect(mockSessions).toHaveBeenLastCalledWith(teamAgent.ref, false, { includeBranches: false });
+});
+
+it('does not recreate flat viewport extraData when chat source target changes without changing source or selection', () => {
+  mockDrawerSelection.mockReturnValue({ registerList: () => () => {} });
+  mockIsSessionTreeEnabled = false;
+  let viewport: { extraData?: unknown } = {};
+  const renderViewport: RenderSidebarViewport = (header, list) => {
+    viewport = { extraData: list?.extraData };
+    return header;
+  };
+  const tree = () => (
+    <SidebarConversationList
+      mode="sessions"
+      showLoading
+      registerEndReachedHandler={jest.fn()}
+      renderViewport={renderViewport}
+    />
+  );
+
+  act(() => renderer.update(tree()));
+  const firstExtraData = viewport.extraData;
+
+  mockChatSource = { ...mockChatSource };
+  act(() => renderer.update(tree()));
+  expect(viewport.extraData).toBe(firstExtraData);
+});

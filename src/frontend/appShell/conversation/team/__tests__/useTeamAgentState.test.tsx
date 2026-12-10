@@ -55,7 +55,9 @@ function setTeam(next: Partial<TeamDirectoryState>) {
   for (const listener of teamListeners) listener();
 }
 
+let probeRenders = 0;
 function Probe() {
+  probeRenders++;
   const { state } = useTeamAgentState();
   return <View testID="probe" accessibilityLabel={JSON.stringify(state)} />;
 }
@@ -69,6 +71,7 @@ describe('useTeamAgentState', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
+    probeRenders = 0;
     accountListeners.clear();
     teamListeners.clear();
     accessedTeamKeys = [];
@@ -118,5 +121,22 @@ describe('useTeamAgentState', () => {
     await act(async () => setAccount({ isEnterprise: false, isSignedIn: false }));
     expect(mockTeamActiveListeners).toBe(0);
     expect(readState(renderer!)).toEqual({ context: null, phase: 'disabled', agents: [] });
+  });
+
+  it('ignores non-isEnterprise account state updates without re-rendering consumers', async () => {
+    await act(async () => {
+      renderer = create(<Probe />);
+    });
+    const baselineRenders = probeRenders;
+
+    await act(async () => setAccount({ isSignedIn: true, name: 'Community', isBusy: true }));
+    expect(probeRenders).toBe(baselineRenders);
+
+    await act(async () => setAccount({ isEnterprise: true, organizationName: 'Acme' }));
+    const enterpriseRenders = probeRenders;
+    expect(enterpriseRenders).toBeGreaterThan(baselineRenders);
+
+    await act(async () => setAccount({ organizationName: 'Acme Corp', isBusy: false }));
+    expect(probeRenders).toBe(enterpriseRenders);
   });
 });

@@ -1,4 +1,9 @@
-import type { TeamAgentModule, TeamSession, TeamSessionRef } from '@/shared/contracts/teamAgent';
+import type {
+  TeamAgent,
+  TeamAgentModule,
+  TeamSession,
+  TeamSessionRef,
+} from '@/shared/contracts/teamAgent';
 
 import type {
   AgentRef,
@@ -14,6 +19,31 @@ import {
 } from '../conversationState';
 import { teamSessionId, teamSessionRef } from './teamReferences';
 
+const SCOPED_SESSION_REFETCH_WINDOW_MS = 2_000;
+
+function sameAgentWithoutAvatar(left: TeamAgent, right: TeamAgent): boolean {
+  return (
+    left === right ||
+    (left.id === right.id &&
+      left.name === right.name &&
+      left.description === right.description &&
+      left.groupName === right.groupName &&
+      left.canCreateSession === right.canCreateSession &&
+      left.status === right.status &&
+      left.portraitKey === right.portraitKey &&
+      left.maxInputLength === right.maxInputLength)
+  );
+}
+
+function sameDirectoryContent(left: readonly TeamAgent[], right: readonly TeamAgent[]): boolean {
+  if (left === right) return true;
+  if (left.length !== right.length) return false;
+  for (let index = 0; index < left.length; index++) {
+    if (!sameAgentWithoutAvatar(left[index], right[index])) return false;
+  }
+  return true;
+}
+
 export function createTeamConversationSource(
   bindingId: string,
   module: TeamAgentModule,
@@ -25,13 +55,22 @@ export function createTeamConversationSource(
   const refs = createConversationReferences(scope);
   const ref = { kind: 'team', bindingId } as const;
   const sessions = new Map<string, TeamSession>();
+  const agentSessions = new Map<string, readonly TeamSession[]>();
+  const catalogListeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+  let scopedSessionRefetchUntil = 0;
+  let previousAgents = module.getState().agents;
   let disposed = false;
+  const clearCaches = () => {
+    sessions.clear();
+    agentSessions.clear();
+    scopedSessionRefetchUntil = 0;
+  };
   const current = () => !disposed && module.getState().context?.key === context.key;
   const availability = (): Availability => {
     if (!current()) return { state: 'disabled', reason: 'retired' };
     const directory = module.getState();
     if (directory.phase === 'error' && directory.failure === 'not-visible') {
-      sessions.clear();
+      clearCaches();
       return { state: 'disabled', reason: 'not-authorized' };
     }
     return { state: 'enabled' };
@@ -47,6 +86,30 @@ export function createTeamConversationSource(
         next.reason !== previous.reason)
     )
       state.set({ availability: next });
+    // The overlay observes portraits directly. Image completions must not refetch the catalog.
+    const nextAgents = module.getState().agents;
+    if (!sameDirectoryContent(previousAgents, nextAgents)) {
+      previousAgents = nextAgents;
+      agentSessions.clear();
+      scopedSessionRefetchUntil = 0;
+      for (const listener of catalogListeners) {
+        listener('agents');
+        listener('sessions');
+      }
+    }
+  });
+  const unsessions = module.subscribeSessions((agentId) => {
+    if (agentId) {
+      agentSessions.delete(agentId);
+      scopedSessionRefetchUntil = Date.now() + SCOPED_SESSION_REFETCH_WINDOW_MS;
+      const agentRef = refs.issue<AgentRef>('agent', agentId);
+      for (const listener of catalogListeners) listener('sessions', agentRef);
+      return;
+    }
+    agentSessions.clear();
+    scopedSessionRefetchUntil = 0;
+    // Pass a single argument when unscoped to keep existing listener contracts intact.
+    for (const listener of catalogListeners) listener('sessions');
   });
   const read = async <T>(signal: AbortSignal, work: () => Promise<T>) => {
     if (!current()) throw new ConversationReadError({ code: 'retired', retry: 'none' });
@@ -76,25 +139,9 @@ export function createTeamConversationSource(
     catalog: {
       cacheScope: scope,
       subscribe: (listener) => {
-        // The overlay observes portraits directly. Image completions must not refetch the catalog.
-        const directoryContent = () =>
-          JSON.stringify(module.getState().agents, (key, value) =>
-            key === 'avatarUri' ? undefined : value,
-          );
-        let previous = directoryContent();
-        const unsubscribeDirectory = module.subscribe(() => {
-          const next = directoryContent();
-          const changed = next !== previous;
-          previous = next;
-          if (changed) {
-            listener('agents');
-            listener('sessions');
-          }
-        });
-        const unsubscribeSessions = module.subscribeSessions(() => listener('sessions'));
+        catalogListeners.add(listener);
         return () => {
-          unsubscribeDirectory();
-          unsubscribeSessions();
+          catalogListeners.delete(listener);
         };
       },
       listAgents: (_cursor, signal) =>
@@ -117,17 +164,29 @@ export function createTeamConversationSource(
       listSessions: ({ agent }, _cursor, signal) =>
         read(signal, async () => {
           if (module.getState().phase !== 'ready') await module.refresh();
-          const agents = agent
-            ? [refs.resolve(agent, 'agent').id]
-            : module.getState().agents.map((item) => item.id);
+          if (agent) {
+            const id = refs.resolve(agent, 'agent').id;
+            const rows = await module.listSessions(id, signal);
+            if (state.getSnapshot().availability.state === 'enabled') agentSessions.set(id, rows);
+            return { items: rows.map(summary) };
+          }
+          const useCached = Date.now() <= scopedSessionRefetchUntil;
+          scopedSessionRefetchUntil = 0;
+          const agentIds = module.getState().agents.map((item) => item.id);
           const rows = await Promise.allSettled(
-            agents.map((id) => module.listSessions(id, signal)),
+            agentIds.map(async (id) => {
+              if (useCached) {
+                const cached = agentSessions.get(id);
+                if (cached) return cached;
+              }
+              const loaded = await module.listSessions(id, signal);
+              if (state.getSnapshot().availability.state === 'enabled')
+                agentSessions.set(id, loaded);
+              return loaded;
+            }),
           );
           const first = rows[0];
-          if (
-            first?.status === 'rejected' &&
-            (agent || rows.every((row) => row.status === 'rejected'))
-          )
+          if (first?.status === 'rejected' && rows.every((row) => row.status === 'rejected'))
             throw first.reason;
           return {
             items: rows.flatMap((row) =>
@@ -174,7 +233,9 @@ export function createTeamConversationSource(
     dispose() {
       disposed = true;
       unstate();
-      sessions.clear();
+      unsessions();
+      catalogListeners.clear();
+      clearCaches();
       state.set({ availability: { state: 'disabled', reason: 'retired' } });
     },
   };

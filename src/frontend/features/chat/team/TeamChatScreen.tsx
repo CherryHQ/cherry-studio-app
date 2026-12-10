@@ -99,6 +99,17 @@ function TeamLoading() {
 function renderTeamLoading() {
   return <TeamLoading />;
 }
+function renderTeamUsage(item: MessageListItem) {
+  if (!item.modelName && !item.usage) return null;
+  return (
+    <View className="gap-1">
+      {item.modelName ? (
+        <Text className="text-xs text-muted-foreground">{item.modelName}</Text>
+      ) : null}
+      {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
+    </View>
+  );
+}
 function TeamHeader({
   blurTarget,
   hidden,
@@ -275,22 +286,6 @@ function TeamChatContent({
     }),
     [agent, avatarUri, context.bindingId, openTeam],
   );
-  const renderUsage = useCallback(
-    (item: MessageListItem) => {
-      const original = state.view?.messages.find(
-        (message) => JSON.stringify([key, message.id]) === item.id,
-      );
-      return (
-        <View className="gap-1">
-          {original?.modelName ? (
-            <Text className="text-xs text-muted-foreground">{original.modelName}</Text>
-          ) : null}
-          {item.usage ? <RemoteAssistantMessageUsage message={item} /> : null}
-        </View>
-      );
-    },
-    [state.view, key],
-  );
   const unavailable =
     invalid ||
     state.phase === 'error' ||
@@ -349,7 +344,7 @@ function TeamChatContent({
                   keyboardOffset={getComposerKeyboardStickyOffset(bottom) + extraBottomOffset}
                   feedbackHintBottomOffset={composerHeight}
                   onPendingSendDisplayed={ignore}
-                  renderUsage={renderUsage}
+                  renderUsage={renderTeamUsage}
                 />
               ) : (
                 <ChatComposerClearance

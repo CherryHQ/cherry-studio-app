@@ -291,7 +291,7 @@ export type ConversationPreview = {
 export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
-  subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
+  subscribe?(listener: (kind: 'agents' | 'sessions', agent?: AgentRef) => void): () => void;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

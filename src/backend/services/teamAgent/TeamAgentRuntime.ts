@@ -16,6 +16,7 @@ import {
   type TeamSessionStatus,
   type TeamChatView,
 } from '@/shared/contracts/teamAgent';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 import type { TeamAgentAdapter, TeamAgentConnection } from './teamAgentAdapter';
 
@@ -52,7 +53,7 @@ function sessionStatus(view?: TeamChatView | null): TeamSessionStatus | undefine
 export class TeamAgentRuntime implements TeamAgentModule {
   private state: TeamDirectoryState = EMPTY;
   private readonly changes = new Emitter<void>();
-  private readonly sessionChanges = new Emitter<void>();
+  private readonly sessionChanges = new Emitter<string | undefined>();
   private readonly entries = new Map<string, Entry>();
   private readonly sessionStatusListeners = new Map<string, Set<() => void>>();
   private readonly drafts = new Map<string, string>();
@@ -61,7 +62,8 @@ export class TeamAgentRuntime implements TeamAgentModule {
     string,
     { key: string; promise: Promise<string | undefined> }
   >();
-  private readonly slots = createConcurrencySlots(4);
+  private readonly sessionSlots = createConcurrencySlots(4);
+  private readonly portraitSlots = createConcurrencySlots(2);
   private connection: TeamAgentConnection | null = null;
   private lifetime = new AbortController();
   private loading?: Promise<void>;
@@ -77,7 +79,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const subscription = this.changes.event(listener);
     return () => subscription.dispose();
   };
-  readonly subscribeSessions = (listener: () => void) => {
+  readonly subscribeSessions = (listener: (agentId?: string) => void) => {
     const subscription = this.sessionChanges.event(listener);
     return () => subscription.dispose();
   };
@@ -187,7 +189,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const linked = linkAbortSignals([signal, this.lifetime.signal]);
     let release: (() => void) | undefined;
     try {
-      release = await this.slots.acquire(linked.signal);
+      release = await this.sessionSlots.acquire(linked.signal);
       const sessions = await connection.listSessions(agentId, linked.signal);
       this.current(connection);
       linked.signal.throwIfAborted();
@@ -203,7 +205,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
       throw new TeamAgentError('unavailable');
     const session = await connection.createSession(agentId, this.lifetime.signal);
     this.current(connection);
-    this.sessionChanges.fire();
+    this.sessionChanges.fire(agentId);
     return session;
   };
   readonly deleteSession = async (target: TeamSessionRef) => {
@@ -216,7 +218,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
     this.drafts.delete(teamDraftKey(connection.context.key, target));
     const entry = this.entries.get(sessionKey(target));
     if (entry) this.retireEntry(entry);
-    this.sessionChanges.fire();
+    this.sessionChanges.fire(target.agentId);
   };
   readonly readDetail = async (agentId: string, signal: AbortSignal) => {
     const connection = this.current();
@@ -259,7 +261,7 @@ export class TeamAgentRuntime implements TeamAgentModule {
   ): Promise<string | undefined> {
     const pending = this.portraitInFlight.get(id);
     if (pending?.key === key) return pending.promise;
-    const promise: Promise<string | undefined> = this.slots
+    const promise: Promise<string | undefined> = this.portraitSlots
       .acquire(signal)
       .then(async (release) => {
         try {
@@ -333,7 +335,8 @@ export class TeamAgentRuntime implements TeamAgentModule {
     const previous = new Map(entry.state.view?.messages.map((message) => [message.id, message]));
     const messages = view.messages.map((message) => {
       const old = previous.get(message.id);
-      return old && JSON.stringify(old) === JSON.stringify(message) ? old : message;
+      if (!old) return message;
+      return old === message || deepEqual(old, message) ? old : message;
     });
     const unknown = entry.state.unknown;
     const accepted =
@@ -578,7 +581,8 @@ export class TeamAgentRuntime implements TeamAgentModule {
           } else if (result === 'unknown') {
             this.publish(own, { unknown: submission });
           }
-          if (result === 'accepted' || result === 'unknown') this.sessionChanges.fire();
+          if (result === 'accepted' || result === 'unknown')
+            this.sessionChanges.fire(target.agentId);
           return result;
         } finally {
           if (!own.lifetime.signal.aborted) {

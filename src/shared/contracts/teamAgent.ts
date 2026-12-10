@@ -127,7 +127,7 @@ export interface TeamConversation {
 export interface TeamAgentModule {
   getState(): TeamDirectoryState;
   subscribe(listener: () => void): () => void;
-  subscribeSessions(listener: () => void): () => void;
+  subscribeSessions(listener: (agentId?: string) => void): () => void;
   getSessionStatus(target: TeamSessionRef): TeamSessionStatus | undefined;
   subscribeSessionStatus(target: TeamSessionRef, listener: () => void): () => void;
   refresh(): Promise<void>;

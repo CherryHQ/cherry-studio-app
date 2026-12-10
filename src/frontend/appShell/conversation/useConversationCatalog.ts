@@ -27,6 +27,7 @@ export function useCatalog<T>(
     ? ['conversation-catalog', source.ref, source.catalog.cacheScope ?? source.scope, ...key]
     : ['conversation', source.scope, 'catalog', ...key, consumer];
   const serializedKey = JSON.stringify(queryKey);
+  const agentKey = key[0] === 'sessions' ? key[1] : undefined;
   const retired =
     availability.state === 'disabled' &&
     ['retired', 'needs-repair', 'not-authorized'].includes(availability.reason);
@@ -66,8 +67,9 @@ export function useCatalog<T>(
   }, [queryClient, serializedKey, retired, shared]);
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const unsubscribe = source.catalog.subscribe?.((changed) => {
+    const unsubscribe = source.catalog.subscribe?.((changed, changedAgent) => {
       if (changed !== kind) return;
+      if (kind === 'sessions' && changedAgent && agentKey && agentKey !== changedAgent) return;
       timer ??= setTimeout(() => {
         timer = undefined;
         void queryClient.invalidateQueries(
@@ -80,7 +82,7 @@ export function useCatalog<T>(
       unsubscribe?.();
       clearTimeout(timer);
     };
-  }, [source, kind, queryClient, serializedKey]);
+  }, [agentKey, source, kind, queryClient, serializedKey]);
   const items = useMemo(
     () => (retired ? [] : (query.data?.pages.flatMap((page) => page.items) ?? [])),
     [query.data, retired],

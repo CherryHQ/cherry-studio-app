@@ -290,8 +290,19 @@ export function createEnterpriseTeamAdapter(
               signal,
               maxResponseBytes: MAX_RESPONSE_BYTES,
             });
-            sessions.delete(id);
-            return sessionValue(id, sessionSchema.parse(response.data));
+            const created = sessionSchema.parse(response.data);
+            if (created.channel !== undefined || employee.runtimeKind === 'hermes') {
+              const existing = sessions.get(id);
+              sessions.set(
+                id,
+                existing
+                  ? [created, ...existing.filter((row) => row.id !== created.id)]
+                  : [created],
+              );
+            } else {
+              sessions.delete(id);
+            }
+            return sessionValue(id, created);
           }),
         deleteSession: (target, signal) =>
           read(async () => {
@@ -560,10 +571,21 @@ export function createEnterpriseTeamAdapter(
           };
           assertSubmitting();
           if (!inputSchema.safeParse(submission.input).success) return 'rejected';
-          const { view, meta } = await loadView(target, signal).catch((error: unknown) => {
-            assertSubmitting();
-            throw error;
-          });
+          const key = sessionMapKey(target);
+          const cachedTranscript = transcripts.get(key);
+          const cachedSession = sessions
+            .get(target.agentId)
+            ?.find((row) => row.id === target.sessionId);
+          const { view, meta } =
+            cachedTranscript && cachedSession
+              ? {
+                  view: cachedTranscript,
+                  meta: { ...employeeFor(target.agentId), session: cachedSession },
+                }
+              : await loadView(target, signal).catch((error: unknown) => {
+                  assertSubmitting();
+                  throw error;
+                });
           assertSubmitting();
           if (!employeeView(view, meta.employee, meta.agentId, meta.session).canSend)
             return 'rejected';

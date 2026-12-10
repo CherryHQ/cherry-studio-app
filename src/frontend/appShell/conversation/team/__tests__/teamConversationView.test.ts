@@ -219,3 +219,68 @@ it('projects inputRef and outputRef as deferred reads isolated per conversation 
   expect(readA).toHaveBeenCalledWith(inputRef, controller.signal);
   expect(readB).toHaveBeenCalledWith(inputRef, controller.signal);
 });
+
+it('projects modelName onto display and reuses projected ConversationMessage for unchanged TeamMessage', () => {
+  const history: TeamMessage = {
+    id: 'm-history',
+    role: 'assistant',
+    status: 'success',
+    modelName: 'claude-sonnet',
+    parts: [{ id: 'p0', type: 'text', text: 'Done', state: 'done' }],
+    tools: [],
+  };
+  const streaming: TeamMessage = {
+    id: 'm-live',
+    role: 'assistant',
+    status: 'streaming',
+    parts: [{ id: 'p1', type: 'text', text: 'Hel', state: 'streaming' }],
+    tools: [],
+  };
+  const conversation = {} as TeamConversation;
+  const project = createTeamConversationProjector('session');
+
+  const first = project(
+    {
+      phase: 'current',
+      submitting: false,
+      view: {
+        messages: [history, streaming],
+        run: { id: 'run', state: 'running' },
+        pending: [],
+        canSend: false,
+        canStop: true,
+        canRespond: false,
+      },
+    },
+    conversation,
+    'agent',
+    '',
+  );
+  const second = project(
+    {
+      phase: 'current',
+      submitting: false,
+      view: {
+        messages: [
+          history,
+          {
+            ...streaming,
+            parts: [{ id: 'p1', type: 'text', text: 'Hello', state: 'streaming' }],
+          },
+        ],
+        run: { id: 'run', state: 'running' },
+        pending: [],
+        canSend: false,
+        canStop: true,
+        canRespond: false,
+      },
+    },
+    conversation,
+    'agent',
+    '',
+  );
+
+  expect(first.liveMessages[0].display.modelName).toBe('claude-sonnet');
+  expect(second.liveMessages[0]).toBe(first.liveMessages[0]);
+  expect(second.liveMessages[1]).not.toBe(first.liveMessages[1]);
+});

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { type ReactElement, type ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { ConversationSource } from '@/frontend/appShell/conversation';
@@ -130,9 +130,13 @@ jest.mock('../../components/ChatScreenFrame', () => ({
   ChatScreenFrame: ({ children }: { children?: ReactNode }) => children,
 }));
 
+let capturedRenderUsage: ((message: unknown) => ReactNode) | undefined;
 jest.mock('../../components/ChatWorkspace', () => ({
   ChatComposerClearance: ({ children }: { children?: ReactNode }) => children,
-  ChatWorkspace: () => null,
+  ChatWorkspace: ({ renderUsage }: { renderUsage?: (message: unknown) => ReactNode }) => {
+    capturedRenderUsage = renderUsage;
+    return null;
+  },
   RemoteAssistantMessageUsage: () => null,
 }));
 
@@ -153,6 +157,7 @@ describe('TeamChatScreen', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    capturedRenderUsage = undefined;
     mockDirectoryState = {
       context: { bindingId: 'enterprise', key: 'ctx-1' },
       phase: 'ready',
@@ -212,4 +217,62 @@ describe('TeamChatScreen', () => {
       ).toBe(background);
     },
   );
+
+  it('passes a static renderUsage callback that reads modelName from the message item', async () => {
+    mockLiquidGlassAvailable = false;
+    const routerMock = jest.requireMock('expo-router') as {
+      useLocalSearchParams: () => { bindingId?: string; agentId?: string; sessionId?: string };
+    };
+    const originalParams = routerMock.useLocalSearchParams;
+    routerMock.useLocalSearchParams = () => ({
+      bindingId: 'enterprise',
+      agentId: 'agent-1',
+      sessionId: 'encoded-session',
+    });
+    const teamMock = jest.requireMock('@/frontend/appShell/conversation/team') as {
+      teamSessionRef: jest.Mock;
+    };
+    teamMock.teamSessionRef.mockReturnValue({ agentId: 'agent-1', sessionId: 's-1' });
+    mockSources.peek.mockReturnValue({
+      scope: 'team:enterprise' as ConversationSource['scope'],
+      ref: { kind: 'team', bindingId: 'enterprise' },
+      catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
+      state: {
+        getSnapshot: () => ({ availability: { state: 'enabled' as const } }),
+        subscribe: () => () => {},
+      },
+      dispose: jest.fn(),
+    });
+
+    try {
+      await act(async () => {
+        renderer = create(<TeamChatScreen />);
+      });
+      const firstRenderer = capturedRenderUsage;
+      expect(typeof firstRenderer).toBe('function');
+
+      await act(async () => {
+        renderer!.update(<TeamChatScreen />);
+      });
+      expect(capturedRenderUsage).toBe(firstRenderer);
+
+      let usageTree: ReactTestRenderer | undefined;
+      await act(async () => {
+        usageTree = create(
+          firstRenderer!({
+            id: 'm1',
+            role: 'assistant',
+            status: 'success',
+            data: {},
+            modelName: 'claude-sonnet',
+            usage: { totalTokens: 42 },
+          }) as ReactElement,
+        );
+      });
+      expect(usageTree!.root.findByProps({ children: 'claude-sonnet' })).toBeDefined();
+      await act(async () => usageTree?.unmount());
+    } finally {
+      routerMock.useLocalSearchParams = originalParams;
+    }
+  });
 });

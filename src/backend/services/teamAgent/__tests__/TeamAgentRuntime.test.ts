@@ -385,15 +385,19 @@ it('notifies session subscribers only for create, delete and accepted or unknown
 
   await runtime.createSession(target.agentId);
   expect(sessionsChanged).toHaveBeenCalledTimes(1);
+  expect(sessionsChanged).toHaveBeenLastCalledWith(target.agentId);
   await runtime.deleteSession(target);
   expect(sessionsChanged).toHaveBeenCalledTimes(2);
+  expect(sessionsChanged).toHaveBeenLastCalledWith(target.agentId);
   const conversation = runtime.observe(target);
   await conversation.refresh();
   await conversation.send('accepted');
   expect(sessionsChanged).toHaveBeenCalledTimes(3);
+  expect(sessionsChanged).toHaveBeenLastCalledWith(target.agentId);
   submit.mockResolvedValueOnce('unknown');
   await conversation.send('unknown');
   expect(sessionsChanged).toHaveBeenCalledTimes(4);
+  expect(sessionsChanged).toHaveBeenLastCalledWith(target.agentId);
   submit.mockResolvedValueOnce('rejected');
   await conversation.send('rejected', true);
   submit.mockRejectedValueOnce(new TeamAgentError('offline'));
@@ -685,4 +689,62 @@ it('releases a session cache when its last observer leaves unless a submission i
   runtime.dispose();
   expect(connection.releaseSession).toHaveBeenCalledTimes(2);
   expect(connection.releaseSession).toHaveBeenLastCalledWith(target);
+});
+
+it('does not block listSessions behind pending portrait downloads', async () => {
+  const { runtime, connection } = fixture();
+  const agents = Array.from({ length: 6 }, (_, index) => ({
+    id: `agent-${index}`,
+    name: `Agent ${index}`,
+    canCreateSession: true,
+    portraitKey: `${index + 1}`,
+  }));
+  const pendingPortraits: PromiseWithResolvers<string | undefined>[] = [];
+  connection.listAgents.mockResolvedValue(agents);
+  connection.readPortrait.mockImplementation(() => {
+    const deferred = Promise.withResolvers<string | undefined>();
+    pendingPortraits.push(deferred);
+    return deferred.promise;
+  });
+
+  await runtime.refresh();
+  expect(connection.readPortrait).toHaveBeenCalled();
+
+  const sessions = await runtime.listSessions('agent-0', new AbortController().signal);
+  expect(sessions).toEqual([{ ...target, canDelete: true }]);
+
+  for (const deferred of pendingPortraits) deferred.resolve(undefined);
+  runtime.dispose();
+});
+
+it('preserves unchanged message object references across installView snapshots', async () => {
+  const firstMessage = {
+    id: 'm1',
+    role: 'user' as const,
+    status: 'success' as const,
+    parts: [{ id: 'm1:0', type: 'text' as const, text: 'Hello', state: 'done' as const }],
+    tools: [],
+  };
+  const { runtime, connection } = fixture({
+    ...idle,
+    messages: [firstMessage],
+  });
+  const conversation = runtime.observe(target);
+  await conversation.refresh();
+  const initialRef = conversation.getState().view?.messages[0];
+
+  connection.readView.mockResolvedValueOnce({
+    ...idle,
+    messages: [structuredClone(firstMessage)],
+  });
+  await conversation.refresh();
+  expect(conversation.getState().view?.messages[0]).toBe(initialRef);
+
+  connection.readView.mockResolvedValueOnce({
+    ...idle,
+    messages: [firstMessage],
+  });
+  await conversation.refresh();
+  expect(conversation.getState().view?.messages[0]).toBe(initialRef);
+  runtime.dispose();
 });

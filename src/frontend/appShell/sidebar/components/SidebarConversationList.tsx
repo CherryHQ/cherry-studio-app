@@ -16,6 +16,7 @@ import { useRouter } from 'expo-router';
 import {
   type ReactNode,
   createContext,
+  memo,
   use,
   useCallback,
   useEffect,
@@ -50,6 +51,7 @@ import {
 import { ContextMenuLink, type ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 import {
   conversationHref,
+  type TeamChatTarget,
   useConversationTarget,
   useOptionalChatSource,
 } from '@/frontend/appShell/navigation/chat';
@@ -475,6 +477,7 @@ function SidebarSessions(props: SidebarSessionsProps) {
 /** Drawer visibility and automatic path expansion stay out of the destination picker. */
 function SidebarCurrentSessionList(props: SidebarSessionsProps) {
   const source = useConversationSource();
+  const chatSource = useOptionalChatSource();
   const { sessionId: selectedSessionId } = useConversationTarget(source.ref);
   const [isSessionTreeEnabled] = usePreference('ui.sidebar.session_tree_enabled');
   const visible = useSidebarPresence() !== 'closed';
@@ -486,7 +489,9 @@ function SidebarCurrentSessionList(props: SidebarSessionsProps) {
     <SidebarSessionList
       key={isSessionTreeEnabled ? 'tree' : 'flat'}
       {...props}
+      activeChatSource={chatSource?.source}
       activePath={isSessionTreeEnabled ? path.items : noSessionPath}
+      openTeam={chatSource?.openTeam}
       selectedSessionId={selectedSessionId}
       visible={visible}
       isSessionTreeEnabled={isSessionTreeEnabled}
@@ -506,7 +511,9 @@ function includePathSession(
 function SidebarSessionList({
   agentRef,
   agentId,
+  activeChatSource,
   activePath = noSessionPath,
+  openTeam,
   selectedSessionId,
   visible = true,
   isSessionTreeEnabled = true,
@@ -516,7 +523,9 @@ function SidebarSessionList({
   header,
   renderViewport,
 }: {
+  activeChatSource?: 'local' | 'remote' | 'team';
   activePath?: readonly ConversationSummary[];
+  openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   visible?: boolean;
   isSessionTreeEnabled?: boolean;
@@ -527,11 +536,12 @@ function SidebarSessionList({
   const teamOverlay = useOptionalTeamCatalogOverlay();
   const overlay = !agentRef && !onSelect ? teamOverlay : null;
   const overlaySource = overlay?.source;
+  const overlaySessions = overlay?.sessions;
   const overlaySelectedSessionId = overlay?.selectedSessionId;
   const groupExpanded = use(SidebarDisclosureExpanded);
   const query = useConversationSessions(
     agentRef,
-    groupExpanded && (source.ref.kind !== 'desktop' || visible),
+    groupExpanded && (source.ref.kind === 'local' || visible),
     {
       includeBranches: !isSessionTreeEnabled,
     },
@@ -544,8 +554,8 @@ function SidebarSessionList({
   const leading = useMemo(() => (agentRef ? <SidebarAgentIconSlot /> : undefined), [agentRef]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage, isError } = query;
   const sessions = useMemo(
-    () => (overlay ? mergeCatalogSessions(query.items, overlay.sessions) : query.items),
-    [overlay, query.items],
+    () => (overlaySessions ? mergeCatalogSessions(query.items, overlaySessions) : query.items),
+    [overlaySessions, query.items],
   );
   const root = activePath[0];
   const includedRoot =
@@ -588,7 +598,9 @@ function SidebarSessionList({
             session={session}
             leading={leading}
             onSelect={onSelect}
+            activeChatSource={activeChatSource}
             activePath={activePath}
+            openTeam={openTeam}
             selectedSessionId={selectedSessionId}
             visible={treeVisible}
             retainRoot={retainRoot}
@@ -612,6 +624,8 @@ function SidebarSessionList({
               selectionKey={JSON.stringify([overlaySource.scope, id])}
               leading={leading}
               selected={id === overlaySelectedSessionId}
+              activeChatSource={activeChatSource}
+              openTeam={openTeam}
               retainRoot={retainRoot}
             />
           </ConversationSourceScope>
@@ -624,16 +638,20 @@ function SidebarSessionList({
           selectionKey={JSON.stringify([source.scope, id])}
           leading={leading}
           selected={id === selectedSessionId}
+          activeChatSource={activeChatSource}
+          openTeam={openTeam}
           retainRoot={retainRoot}
         />
       );
     },
     [
+      activeChatSource,
       activePath,
       canShowBranches,
       isSessionTreeEnabled,
       leading,
       onSelect,
+      openTeam,
       overlaySelectedSessionId,
       overlaySource,
       retainRoot,
@@ -651,16 +669,20 @@ function SidebarSessionList({
   );
   const extraData = useMemo(
     () => ({
+      activeChatSource,
       activePath,
       canShowBranches,
+      openTeam,
       overlaySelectedSessionId,
       overlaySource,
       selectedSessionId,
       treeVisible,
     }),
     [
+      activeChatSource,
       activePath,
       canShowBranches,
+      openTeam,
       overlaySelectedSessionId,
       overlaySource,
       selectedSessionId,
@@ -804,7 +826,9 @@ type SidebarSessionTreeNodeProps = {
   depth?: number;
   ancestorContinuations?: readonly SidebarSessionBranchAncestor[];
   hasFollowingSibling?: boolean;
+  activeChatSource?: 'local' | 'remote' | 'team';
   activePath: readonly ConversationSummary[];
+  openTeam?: (target: TeamChatTarget) => void;
   selectedSessionId?: string;
   visible: boolean;
   retainRoot?: RetainSessionRoot;
@@ -817,7 +841,9 @@ function SidebarSessionTreeNode({
   depth = 0,
   ancestorContinuations = noAncestorContinuations,
   hasFollowingSibling = false,
+  activeChatSource,
   activePath,
+  openTeam,
   selectedSessionId,
   visible,
   retainRoot,
@@ -888,7 +914,9 @@ function SidebarSessionTreeNode({
                     { sessionId: session.ref.sessionId, continues: hasFollowingSibling },
                   ]
             }
+            activeChatSource={activeChatSource}
             activePath={activePath}
+            openTeam={openTeam}
             selectedSessionId={selectedSessionId}
             visible={visible}
           />
@@ -912,6 +940,8 @@ function SidebarSessionTreeNode({
       leading={leading}
       selectionKey={JSON.stringify([source.scope, session.ref.sessionId])}
       selected={id === selectedSessionId}
+      activeChatSource={activeChatSource}
+      openTeam={openTeam}
       retainRoot={retainRoot}
       position={position}
       branch={branch}
@@ -927,7 +957,9 @@ function SidebarSessionChildren({
   onSelect,
   depth,
   ancestorContinuations,
+  activeChatSource,
   activePath,
+  openTeam,
   selectedSessionId,
   visible,
 }: Omit<SidebarSessionTreeNodeProps, 'session' | 'hasFollowingSibling' | 'retainRoot'> & {
@@ -976,7 +1008,9 @@ function SidebarSessionChildren({
           depth={depth}
           ancestorContinuations={ancestorContinuations}
           hasFollowingSibling={index < sessions.length - 1 || Boolean(footer)}
+          activeChatSource={activeChatSource}
           activePath={activePath}
+          openTeam={openTeam}
           selectedSessionId={selectedSessionId}
           visible={visible}
         />
@@ -1100,12 +1134,14 @@ function DestinationSessionRow({
   );
 }
 
-function SidebarSessionRow({
+const SidebarSessionRow = memo(function SidebarSessionRow({
   animateLayout = false,
   session,
   selectionKey,
   leading,
   selected,
+  activeChatSource,
+  openTeam,
   position,
   branch,
   children,
@@ -1116,6 +1152,8 @@ function SidebarSessionRow({
   selectionKey: string;
   leading?: ReactNode;
   selected: boolean;
+  activeChatSource?: 'local' | 'remote' | 'team';
+  openTeam?: (target: TeamChatTarget) => void;
   position?: SidebarSessionBranchPosition;
   branch?: SidebarSessionBranchAction;
   children?: ReactNode;
@@ -1125,7 +1163,6 @@ function SidebarSessionRow({
   const { alert } = useAlert();
   const { toast } = useToast();
   const source = useConversationSource();
-  const chatSource = useOptionalChatSource();
   const isDisclosureExpanded = use(SidebarDisclosureExpanded);
   // A collapsed disclosure already runs the exit for its retained rows.
   const exiting = isDisclosureExpanded ? rowExit : undefined;
@@ -1147,8 +1184,8 @@ function SidebarSessionRow({
   const deleted = useSidebarSelectionSnapshot((state) => state.deletedIds.has(selectionKey));
   if (deleted) return null;
   const isCloud = session.ref.source.kind === 'team';
-  const replace = chatSource
-    ? (source.ref.kind === 'team') !== (chatSource.source === 'team')
+  const replace = activeChatSource
+    ? (source.ref.kind === 'team') !== (activeChatSource === 'team')
     : false;
   const baseLabel = session.title || t('session.list.untitled');
   const accessibilityLabel = isCloud ? `${baseLabel}, ${t('teamAgent.cloudExecution')}` : baseLabel;
@@ -1218,10 +1255,10 @@ function SidebarSessionRow({
                 } else if (
                   session.ref.source.kind === 'team' &&
                   selected &&
-                  chatSource &&
+                  openTeam &&
                   session.agentId
                 ) {
-                  chatSource.openTeam({
+                  openTeam({
                     bindingId: session.ref.source.bindingId,
                     agentId: session.agentId,
                   });
@@ -1328,7 +1365,7 @@ function SidebarSessionRow({
       {children}
     </>
   );
-}
+});
 
 function SidebarSessionContent({
   title,

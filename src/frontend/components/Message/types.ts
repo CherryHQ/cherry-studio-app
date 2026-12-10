@@ -57,6 +57,8 @@ export type MessageListItem = Readonly<{
   /** Message-owned runtime timing and materialized provider statistics. */
   stats?: MessageStats;
   usage?: MessageUsageSummary;
+  /** Display name of the model when the source provides a label without local model identity. */
+  modelName?: string;
   status: MessageStatus;
   /**
    * Correlation id shared by a submission's rows. Row actions that operate on

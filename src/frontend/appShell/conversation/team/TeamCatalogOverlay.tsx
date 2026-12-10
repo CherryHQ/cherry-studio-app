@@ -1,4 +1,13 @@
-import { createContext, type PropsWithChildren, type ReactNode, use, useMemo } from 'react';
+import {
+  createContext,
+  type Dispatch,
+  type PropsWithChildren,
+  type SetStateAction,
+  use,
+  useLayoutEffect,
+  useMemo,
+  useState,
+} from 'react';
 
 import { useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import type { TeamAgent } from '@/shared/contracts/teamAgent';
@@ -6,15 +15,19 @@ import type { TeamAgent } from '@/shared/contracts/teamAgent';
 import type { AgentSummary, ConversationSource, ConversationSummary } from '../contracts';
 import {
   ConversationSourceBoundary,
-  ConversationSourceScope,
   useConversationSource,
   useConversationSourceState,
 } from '../ConversationSourceBoundary';
 import { useConversationAgents, useConversationSessions } from '../useConversationCatalog';
 import { useTeamAgentState } from './useTeamAgentState';
 
-function renderPrimaryScopeFallback(primarySource: ConversationSource, children: ReactNode) {
-  return <ConversationSourceScope value={primarySource}>{children}</ConversationSourceScope>;
+type ScopedTeamCatalogOverlay = {
+  contextKey: string;
+  value: TeamCatalogOverlay;
+};
+
+function renderNothing() {
+  return null;
 }
 
 export type TeamCatalogOverlay = {
@@ -46,43 +59,46 @@ export function TeamCatalogOverlayProvider({
   enabled?: boolean;
   loadSessions?: boolean;
 }>) {
-  const primarySource = useConversationSource();
   const { state } = useTeamAgentState();
-
-  if (!state.context) {
-    return children;
-  }
+  const [overlay, setOverlay] = useState<ScopedTeamCatalogOverlay | null>(null);
+  const contextKey = state.context?.key;
+  const activeOverlay = contextKey && overlay?.contextKey === contextKey ? overlay.value : null;
 
   return (
-    <ConversationSourceBoundary
-      key={state.context.key}
-      source={{ kind: 'team', bindingId: state.context.bindingId }}
-      fallback={() => renderPrimaryScopeFallback(primarySource, children)}
-    >
-      <TeamCatalogOverlayReader
-        directory={state.agents}
-        enabled={enabled}
-        loadSessions={loadSessions}
-        primarySource={primarySource}
-      >
-        {children}
-      </TeamCatalogOverlayReader>
-    </ConversationSourceBoundary>
+    <>
+      {state.context ? (
+        <ConversationSourceBoundary
+          key={state.context.key}
+          source={{ kind: 'team', bindingId: state.context.bindingId }}
+          fallback={renderNothing}
+        >
+          <TeamCatalogOverlayBridge
+            contextKey={state.context.key}
+            directory={state.agents}
+            enabled={enabled}
+            loadSessions={loadSessions}
+            onChange={setOverlay}
+          />
+        </ConversationSourceBoundary>
+      ) : null}
+      <TeamCatalogOverlayContext value={activeOverlay}>{children}</TeamCatalogOverlayContext>
+    </>
   );
 }
 
-function TeamCatalogOverlayReader({
-  children,
+function TeamCatalogOverlayBridge({
+  contextKey,
   directory,
   enabled,
   loadSessions,
-  primarySource,
-}: PropsWithChildren<{
+  onChange,
+}: {
+  contextKey: string;
   enabled: boolean;
   directory: readonly TeamAgent[];
   loadSessions: boolean;
-  primarySource: ConversationSource;
-}>) {
+  onChange: Dispatch<SetStateAction<ScopedTeamCatalogOverlay | null>>;
+}) {
   const source = useConversationSource();
   const { availability } = useConversationSourceState();
   const agentsQuery = useConversationAgents(enabled);
@@ -110,9 +126,20 @@ function TeamCatalogOverlayReader({
     [source, agents, isLoading, isAgentsError, refetch, sessionsQuery.items, target.sessionId],
   );
 
-  return (
-    <TeamCatalogOverlayContext value={value}>
-      <ConversationSourceScope value={primarySource}>{children}</ConversationSourceScope>
-    </TeamCatalogOverlayContext>
+  useLayoutEffect(() => {
+    onChange((current) =>
+      current?.contextKey === contextKey && current.value === value
+        ? current
+        : { contextKey, value },
+    );
+  }, [contextKey, onChange, value]);
+
+  useLayoutEffect(
+    () => () => {
+      onChange((current) => (current?.contextKey === contextKey ? null : current));
+    },
+    [contextKey, onChange],
   );
+
+  return null;
 }

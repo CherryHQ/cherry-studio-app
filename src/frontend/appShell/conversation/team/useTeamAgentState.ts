@@ -9,12 +9,13 @@ const disabledState = () => DISABLED;
 
 export function useTeamAgentState() {
   const account = useBackendModule('account');
-  const accountState = useSyncExternalStore(account.subscribe, account.getState, account.getState);
+  const getIsEnterprise = () => account.getState().isEnterprise;
+  const isEnterprise = useSyncExternalStore(account.subscribe, getIsEnterprise, getIsEnterprise);
   const module = useBackendModule('teamAgent');
   const state = useSyncExternalStore(
-    accountState.isEnterprise ? module.subscribe : noopSubscribe,
-    accountState.isEnterprise ? module.getState : disabledState,
-    accountState.isEnterprise ? module.getState : disabledState,
+    isEnterprise ? module.subscribe : noopSubscribe,
+    isEnterprise ? module.getState : disabledState,
+    isEnterprise ? module.getState : disabledState,
   );
   return { module, state };
 }

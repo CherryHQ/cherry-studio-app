@@ -107,6 +107,7 @@ export function createTeamConversationProjector(
         role: value.role,
         createdAt: value.createdAt,
         usage: value.usage,
+        ...(value.modelName ? { modelName: value.modelName } : {}),
         status:
           value.status === 'streaming'
             ? 'pending'

@@ -1,6 +1,7 @@
 import type {
   TeamAgentModule,
   TeamDirectoryState,
+  TeamSession,
   TeamSessionStatus,
 } from '@/shared/contracts/teamAgent';
 
@@ -22,8 +23,10 @@ const session = { agentId: 'agent', sessionId: 'session', canDelete: true };
 function fixture(initial = ready) {
   let directory = initial;
   const directoryListeners = new Set<() => void>();
-  const sessionListeners = new Set<() => void>();
-  const listSessions = jest.fn(async () => [session]);
+  const sessionListeners = new Set<(agentId?: string) => void>();
+  const listSessions = jest.fn<Promise<TeamSession[]>, [string, AbortSignal]>(async () => [
+    session,
+  ]);
   const refresh = jest.fn(async () => {});
   const getSessionStatus = jest.fn((): TeamSessionStatus | undefined => undefined);
   const unsubscribeStatus = jest.fn();
@@ -63,8 +66,8 @@ function fixture(initial = ready) {
       directory = next;
       for (const listener of directoryListeners) listener();
     },
-    publishSessions() {
-      for (const listener of sessionListeners) listener();
+    publishSessions(agentId?: string) {
+      for (const listener of sessionListeners) listener(agentId);
     },
   };
 }
@@ -188,5 +191,49 @@ it('reads status from the decoded session reference even without cached delete m
   expect(source.catalog.previewSession!({ ...address, sessionId: 'invalid' }, {})).toEqual({});
   publishDirectory({ ...ready, context: null });
   expect(preview.status?.getSnapshot()).toBeUndefined();
+  source.dispose();
+});
+
+it('scopes session notifications by agentId and reuses cached peer sessions on flat reload', async () => {
+  const twoAgents: TeamDirectoryState = {
+    ...ready,
+    agents: [
+      { id: 'a1', name: 'Agent 1', canCreateSession: true },
+      { id: 'a2', name: 'Agent 2', canCreateSession: true },
+    ],
+  };
+  const { source, listSessions, publishSessions } = fixture(twoAgents);
+  listSessions.mockImplementation(async (agentId: string) => [
+    { agentId, sessionId: `s-${agentId}`, canDelete: true },
+  ]);
+  const { signal } = new AbortController();
+
+  await source.catalog.listSessions({}, undefined, signal);
+  expect(listSessions.mock.calls.map(([id]) => id)).toEqual(['a1', 'a2']);
+
+  const listener = jest.fn();
+  const unsubscribe = source.catalog.subscribe!(listener);
+  publishSessions('a1');
+  expect(listener).toHaveBeenCalledTimes(1);
+  expect(listener.mock.calls[0][0]).toBe('sessions');
+  expect(listener.mock.calls[0][1]).toBeDefined();
+
+  listSessions.mockClear();
+  const reloaded = await source.catalog.listSessions({}, undefined, signal);
+  expect(listSessions.mock.calls.map(([id]) => id)).toEqual(['a1']);
+  expect(reloaded.items.map((item) => item.agentId)).toEqual(['a1', 'a2']);
+  expect(reloaded.items.map((item) => item.ref.sessionId)).toEqual([
+    JSON.stringify(['a1', 's-a1']),
+    JSON.stringify(['a2', 's-a2']),
+  ]);
+
+  listener.mockClear();
+  publishSessions();
+  expect(listener).toHaveBeenCalledWith('sessions');
+  listSessions.mockClear();
+  await source.catalog.listSessions({}, undefined, signal);
+  expect(listSessions.mock.calls.map(([id]) => id)).toEqual(['a1', 'a2']);
+
+  unsubscribe();
   source.dispose();
 });
