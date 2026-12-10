@@ -694,6 +694,91 @@ describe('runLocalReleaseBuild', () => {
       findCompleteBuild({ target: 'ios-production', tag: 'v0.6.2', commitSha, releaseRoot }),
     ).resolves.toEqual({ found: false });
   });
+
+  it('enables adaptive ccache with CCACHE_BASEDIR for iOS when ccache is available on PATH', async () => {
+    const root = makeTempDir();
+    const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
+    const releaseRoot = join(root, 'releases');
+    const ccacheBin = join(root, 'bin');
+    mkdirSync(ccacheBin, { recursive: true });
+    writeFileSync(join(ccacheBin, 'ccache'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    const localBuildId = '550e8400-e29b-41d4-a716-446655440001';
+    let capturedEnv: NodeJS.ProcessEnv | undefined;
+
+    const run: RunLocalCommand = jest.fn(async (cmd, args, opts) => {
+      if (args[0] === easCliPath) {
+        capturedEnv = opts?.env;
+        const artifactsDir = opts!.env!.EAS_LOCAL_BUILD_ARTIFACTS_DIR!;
+        const workdir = opts!.env!.EAS_LOCAL_BUILD_WORKINGDIR!;
+        writeFileSync(join(artifactsDir, 'build-102.ipa'), Buffer.from('ipa'));
+        const symbolsDir = join(workdir, 'build/ios/build/ios-symbols');
+        mkdirSync(join(symbolsDir, 'package-abc'), { recursive: true });
+        writeFileSync(join(symbolsDir, 'package.complete'), '{"directory":"package-abc"}');
+        writeFileSync(join(symbolsDir, 'package-abc/dsyms.zip'), 'dsyms');
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }
+      if (cmd === 'unzip' && args[0] === '-tq') return { stdout: '', stderr: '', exitCode: 0 };
+      if (cmd === 'unzip' && args[0] === '-Z1') {
+        return { stdout: 'Payload/CherryStudio.app/Info.plist\n', stderr: '', exitCode: 0 };
+      }
+      if (cmd === 'unzip' && args.includes('-j')) {
+        const destDir = args[args.indexOf('-d') + 1]!;
+        writeFileSync(join(destDir, 'Info.plist'), 'bplist00');
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }
+      if (cmd === 'plutil') {
+        return {
+          stdout: JSON.stringify({
+            CFBundleIdentifier: 'com.cherryai.cherrystudio-app',
+            CFBundleVersion: '65',
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      throw new Error(`Unexpected command ${cmd} ${args.join(' ')}`);
+    });
+
+    const verifySymbols = jest.fn(async ({ archivePath, buildId }) => ({
+      status: 'download-verified' as const,
+      buildId,
+      manifestSha256: 'abc',
+      symbolPackage: { size: 5, sha256: 'def' },
+      slices: 3,
+      thirdPartySymbols: [],
+      verifiedAt: '2026-11-23T06:00:00.000Z',
+      expiry: 'unknown' as const,
+      archivePath,
+    }));
+
+    const result = await runLocalReleaseBuild({
+      target: 'ios-production',
+      tag: 'v0.6.2',
+      commitSha,
+      runId: '9007',
+      attempt: '1',
+      projectDir,
+      releaseRoot,
+      easCliPath,
+      localPluginPath,
+      localBuildId,
+      env: {
+        ...makeReleaseEnv(),
+        PATH: `${ccacheBin}:${process.env.PATH ?? ''}`,
+        XDG_CACHE_HOME: join(root, 'xdg'),
+      },
+      statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
+      run,
+      verifySymbols,
+    });
+
+    expect(capturedEnv?.USE_CCACHE).toBe('1');
+    expect(capturedEnv?.CCACHE_DIR).toBe(join(root, 'xdg/cherry-studio-app/ccache'));
+    expect(capturedEnv?.CCACHE_BASEDIR).toBe(capturedEnv?.EAS_LOCAL_BUILD_WORKINGDIR);
+    expect(result.timings.ccacheEnabled).toBe(true);
+    expect(DEFAULT_ANDROID_GRADLE_OPTS).toContain('-Dorg.gradle.caching=true');
+  });
 });
 
 describe('runLocalReleaseBatch', () => {

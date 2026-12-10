@@ -129,12 +129,18 @@ test('respects CHERRY_EAGER_BUNDLE=1 opt-out and platform variants for ANYDOC_SK
 writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
   eagerDisable: process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? null,
   anydocSkipIos: process.env.ANYDOC_SKIP_IOS_CORE ?? null,
+  gradleOpts: process.env.GRADLE_OPTS ?? null,
+  useCcache: process.env.USE_CCACHE ?? null,
+  ccacheDir: process.env.CCACHE_DIR ?? null,
 }));
 `,
       );
       writeFileSync(join(directory, 'node_modules/eas-cli-local-build-plugin/bin/run'), '', {
         mode: 0o755,
       });
+      const fakeCcacheBin = join(directory, 'ccache-bin');
+      mkdirSync(fakeCcacheBin, { recursive: true });
+      writeFileSync(join(fakeCcacheBin, 'ccache'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
       const wrapper = join(directory, 'buildLocal.ts');
       copyFileSync(resolve('scripts/buildLocal.ts'), wrapper);
       mkdirSync(join(directory, 'release'), { recursive: true });
@@ -150,6 +156,10 @@ writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
       delete env.EAS_LOCAL_BUILD_PLUGIN_PATH;
       delete env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
       delete env.ANYDOC_SKIP_IOS_CORE;
+      delete env.GRADLE_OPTS;
+      delete env.USE_CCACHE;
+      delete env.CCACHE_DIR;
+      delete env.CHERRY_DISABLE_CCACHE;
       if (!('CHERRY_EAGER_BUNDLE' in item.extraEnv)) delete env.CHERRY_EAGER_BUNDLE;
 
       const result = spawnSync(
@@ -158,10 +168,55 @@ writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
         { cwd: directory, env, encoding: 'utf8', timeout: 10_000 },
       );
       expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
-      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({
+      const parsed = JSON.parse(readFileSync(resultFile, 'utf8'));
+      expect({
+        eagerDisable: parsed.eagerDisable,
+        anydocSkipIos: parsed.anydocSkipIos,
+      }).toEqual({
         eagerDisable: item.expectedEager,
         anydocSkipIos: item.expectedAnydoc,
       });
+      if (item.expectedAnydoc === '1') {
+        expect(parsed.gradleOpts).toBe('-Dorg.gradle.caching=true');
+      }
+
+      // Also verify adaptive ccache for iOS when ccache is on PATH and opt-out works
+      const iosWithCcache = spawnSync(
+        process.execPath,
+        ['--import', require.resolve('tsx'), wrapper, '--platform', 'ios'],
+        {
+          cwd: directory,
+          env: {
+            ...env,
+            PATH: `${fakeCcacheBin}${delimiter}${env.PATH ?? ''}`,
+            XDG_CACHE_HOME: join(directory, 'xdg'),
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+      expect(iosWithCcache.status).toBe(0);
+      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toMatchObject({
+        useCcache: '1',
+        ccacheDir: join(directory, 'xdg/cherry-studio-app/ccache'),
+      });
+
+      const iosDisabled = spawnSync(
+        process.execPath,
+        ['--import', require.resolve('tsx'), wrapper, '--platform', 'ios'],
+        {
+          cwd: directory,
+          env: {
+            ...env,
+            PATH: `${fakeCcacheBin}${delimiter}${env.PATH ?? ''}`,
+            CHERRY_DISABLE_CCACHE: '1',
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+      expect(iosDisabled.status).toBe(0);
+      expect(JSON.parse(readFileSync(resultFile, 'utf8')).useCcache).toBeNull();
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

@@ -3,7 +3,12 @@ import { createRequire } from 'node:module';
 import { resolve } from 'node:path';
 import { parseArgs } from 'node:util';
 
-import { resolveBuildLocalPlatform } from './release/buildCacheEnv';
+import {
+  appendGradleBuildCacheOpt,
+  detectCcacheBinary,
+  resolveAdaptiveCcacheEnv,
+  resolveBuildLocalPlatform,
+} from './release/buildCacheEnv';
 
 const requireFromProject = createRequire(resolve('package.json'));
 const args = process.argv.slice(2);
@@ -35,9 +40,19 @@ if (
     process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1';
 }
 
-if (targetPlatform === 'android' && childEnv.ANYDOC_SKIP_IOS_CORE === undefined) {
-  childEnv.ANYDOC_SKIP_IOS_CORE = '1';
+if (targetPlatform === 'android') {
+  if (childEnv.ANYDOC_SKIP_IOS_CORE === undefined) {
+    childEnv.ANYDOC_SKIP_IOS_CORE = '1';
+  }
+  childEnv.GRADLE_OPTS = appendGradleBuildCacheOpt(childEnv.GRADLE_OPTS);
 }
+
+const adaptiveCcache = resolveAdaptiveCcacheEnv({
+  platform: targetPlatform,
+  env: childEnv,
+  ccachePath: detectCcacheBinary(childEnv),
+});
+Object.assign(childEnv, adaptiveCcache.env);
 
 const result = spawnSync(
   process.execPath,

@@ -26,6 +26,7 @@ import { parseArgs } from 'node:util';
 
 import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
 import { verifyAppStoreCredentials } from './release/appStoreDirect';
+import { detectCcacheBinary, resolveAdaptiveCcacheEnv } from './release/buildCacheEnv';
 import { parseEasStageTimings } from './release/easLogTimings';
 import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
@@ -141,7 +142,7 @@ export const REQUIRED_RELEASE_ENV_VARS = [
 ] as const;
 
 export const DEFAULT_ANDROID_GRADLE_OPTS =
-  '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2';
+  '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.caching=true';
 export const DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH = '40';
 
 const INSTALL_PERMISSION = 'android.permission.REQUEST_INSTALL_PACKAGES';
@@ -1296,9 +1297,17 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         ? { easCliPath: options.easCliPath, localPluginPath: options.localPluginPath }
         : resolveProjectBinaries(binsProjectDir);
 
+    const adaptiveCcache = resolveAdaptiveCcacheEnv({
+      platform: target.platform,
+      workdir,
+      env: baseEnv,
+      ccachePath: detectCcacheBinary(baseEnv),
+    });
+
     const buildEnv: NodeJS.ProcessEnv = {
       ...baseEnv,
       ...releaseSecrets,
+      ...adaptiveCcache.env,
       PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH:
         baseEnv.PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH ?? DEFAULT_PNPM_VIRTUAL_STORE_MAX_LENGTH,
       ...(target.platform === 'android'
@@ -1567,6 +1576,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       totalMs: Math.max(0, builtAtDate.getTime() - startedAtMs),
       ...(isolateCloneMs > 0 ? { isolateCloneMs } : {}),
       ...(Object.keys(stageTimingsMs).length > 0 ? { stageTimingsMs } : {}),
+      ccacheEnabled: adaptiveCcache.enabled,
       startedAt: startedAtDate.toISOString(),
       completedAt: builtAt,
     };
@@ -1608,6 +1618,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         totalMs: timings.totalMs,
         ...(timings.isolateCloneMs !== undefined ? { isolateCloneMs: timings.isolateCloneMs } : {}),
         ...(timings.stageTimingsMs !== undefined ? { stageTimingsMs: timings.stageTimingsMs } : {}),
+        ...(timings.ccacheEnabled !== undefined ? { ccacheEnabled: timings.ccacheEnabled } : {}),
       },
       githubRun: {
         runId: options.runId,
@@ -2791,8 +2802,15 @@ function formatBatchSummary(
       if (outcome.gradleProfile) {
         gradleSections.push(formatGradleProfileMarkdown(targetId, outcome.gradleProfile));
       }
-      if (outcome.timings?.isolateCloneMs || outcome.timings?.stageTimingsMs) {
+      if (
+        outcome.timings?.isolateCloneMs ||
+        outcome.timings?.stageTimingsMs ||
+        outcome.timings?.ccacheEnabled
+      ) {
         const parts: string[] = [];
+        if (outcome.timings.ccacheEnabled) {
+          parts.push('ccache=enabled');
+        }
         if (outcome.timings.isolateCloneMs) {
           parts.push(`isolateClone=${formatDuration(outcome.timings.isolateCloneMs)}`);
         }

@@ -253,7 +253,7 @@ jobs:
           SENTRY_DISABLE_XCODE_DEBUG_UPLOAD: 'true'
           EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
           EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '0'
-          GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2'
+          GRADLE_OPTS: '-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.caching=true'
           PNPM_CONFIG_VIRTUAL_STORE_DIR_MAX_LENGTH: '40'
         run: |
           commit="$(git rev-parse --short HEAD)"
