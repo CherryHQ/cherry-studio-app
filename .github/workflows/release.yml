@@ -119,11 +119,7 @@ jobs:
           df -h "$release_root"
 
       - name: Install dependencies
-        run: |
-          started_at=$(date +%s)
-          pnpm install --frozen-lockfile
-          elapsed=$(( $(date +%s) - started_at ))
-          echo "Outer \`pnpm install\` elapsed: ${elapsed}s" >> "$GITHUB_STEP_SUMMARY"
+        run: pnpm install --frozen-lockfile
 
       - name: Build and verify native targets
         id: build

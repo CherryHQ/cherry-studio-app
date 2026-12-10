@@ -166,14 +166,14 @@ describe('webviewBuildCache', () => {
     );
     expect(readFileSync(counterFile, 'utf8')).toBe('mermaid-webview\nmermaid-webview\n');
     expect(
-      readdirSync(join(cacheHome, 'cherry-studio-app/webview-dist')).some((e) =>
-        e.endsWith('.lock'),
+      readdirSync(join(cacheHome, 'cherry-studio-app/webview-dist')).some(
+        (e) => e.includes('.tmp-') || e.includes('.evict-'),
       ),
     ).toBe(false);
     expect(existsSync(join(recovered.cacheDir, '.complete'))).toBe(true);
   });
 
-  it('includes NODE_ENV, resolves unexported @cherrystudio/file-preview assets, and reclaims dead-PID locks', () => {
+  it('includes NODE_ENV, resolves unexported @cherrystudio/file-preview assets, and bypasses cache on local .env overrides', () => {
     const fpRoot = join(root, 'node_modules/@cherrystudio/file-preview');
     mkdirSync(join(fpRoot, 'dist/assets'), { recursive: true });
     writeFileSync(
@@ -198,18 +198,15 @@ describe('webviewBuildCache', () => {
     expect(updatedDep.cacheHit).toBe(false);
     expect(updatedDep.cacheDir).not.toBe(prod.cacheDir);
 
-    // Reclaim stale dead-PID lock without waiting for mtime timeout
-    writeFileSync(join(fpRoot, 'dist/react.js'), 'export const Preview = () => "v3";');
-    rmSync(join(root, 'packages/file-preview-webview/dist'), { recursive: true, force: true });
-    const probeEnv: NodeJS.ProcessEnv = { ...env, NODE_ENV: 'production' };
-    const nextCache = runEnsure(root, 'file-preview-webview', probeEnv);
-    rmSync(nextCache.cacheDir, { recursive: true, force: true });
-    const lockDir = `${nextCache.cacheDir}.lock`;
-    mkdirSync(lockDir, { recursive: true });
-    writeFileSync(join(lockDir, 'owner'), '999999-deadtoken\n');
-
-    const reclaimed = runEnsure(root, 'file-preview-webview', probeEnv);
-    expect(reclaimed.cacheHit).toBe(false);
-    expect(existsSync(lockDir)).toBe(false);
+    // Local .env files in pkgDir override build-time env vars and bypass shared cache
+    const fpPkgDir = join(root, 'packages/file-preview-webview');
+    writeFileSync(join(fpPkgDir, '.env.production.local'), 'VITE_TEST_OVERRIDE=1\n');
+    writeFileSync(join(fpPkgDir, 'src/main.ts'), 'v3');
+    rmSync(join(fpPkgDir, 'dist'), { recursive: true, force: true });
+    const bypassed = runEnsure(root, 'file-preview-webview', { ...env, NODE_ENV: 'production' });
+    expect(bypassed.bypassed).toBe(true);
+    expect(bypassed.cacheHit).toBe(false);
+    expect(bypassed.cacheDir).toBeNull();
+    expect(readFileSync(join(fpPkgDir, 'dist/file-preview.html'), 'utf8')).toBe('<html>v3</html>');
   });
 });

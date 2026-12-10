@@ -74,7 +74,11 @@ export function resolveAdaptiveCcacheEnv({
       env: platform !== 'android' ? { USE_CCACHE: '0' } : {},
     };
   }
-  if (platform === 'android' || !ccachePath) {
+  if (
+    platform === 'android' ||
+    !ccachePath ||
+    (env.USE_CCACHE !== undefined && env.USE_CCACHE !== '1')
+  ) {
     return { enabled: false, env: {} };
   }
 

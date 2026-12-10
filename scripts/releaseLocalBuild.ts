@@ -31,7 +31,7 @@ import {
   resolveAdaptiveCcacheEnv,
   resolveEagerBundleDisableValue,
 } from './release/buildCacheEnv';
-import { createEasStageTimingTracker, parseEasStageTimings } from './release/easLogTimings';
+import { createEasStageTimingTracker } from './release/easLogTimings';
 import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
   formatDuration,
@@ -1592,9 +1592,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
 
     const builtAtDate = now();
     const builtAt = builtAtDate.toISOString();
-    const streamedTimings = stageTracker.finish(easBuildEndedAtMs);
-    const parsedTailTimings = parseEasStageTimings(`${buildResult.stdout}\n${buildResult.stderr}`);
-    const stageTimingsMs = { ...parsedTailTimings, ...streamedTimings };
+    const stageTimingsMs = stageTracker.finish(easBuildEndedAtMs);
     const timings: BuildTargetTimings = {
       schemaVersion: 1,
       target: target.id,

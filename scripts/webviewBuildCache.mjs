@@ -8,7 +8,6 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   writeFileSync,
 } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -17,7 +16,6 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const CACHE_SCHEMA_VERSION = '1';
-const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
 
 export const WEBVIEW_TARGETS = {
   'file-preview-webview': {
@@ -33,10 +31,6 @@ export const WEBVIEW_TARGETS = {
     resolveEntries: {},
   },
 };
-
-function sleepSync(ms) {
-  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
-}
 
 function sha256Buffer(buffer) {
   return createHash('sha256').update(buffer).digest('hex');
@@ -141,76 +135,6 @@ export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot, env = proces
   return hash.digest('hex').slice(0, 32);
 }
 
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code !== 'ESRCH';
-  }
-}
-
-function isLockStale(lockDir, staleMs) {
-  const ownerPath = join(lockDir, 'owner');
-  if (existsSync(ownerPath)) {
-    const ownerToken = readFileSync(ownerPath, 'utf8').trim();
-    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
-    if (Number.isInteger(ownerPid) && ownerPid > 0) {
-      return !isPidAlive(ownerPid);
-    }
-  }
-  return Date.now() - statSync(lockDir).mtimeMs > staleMs;
-}
-
-function reclaimStaleLock(lockDir) {
-  const trashDir = `${lockDir}.reclaim-${process.pid}-${randomBytes(6).toString('hex')}`;
-  try {
-    renameSync(lockDir, trashDir);
-    rmSync(trashDir, { recursive: true, force: true });
-  } catch {
-    rmSync(trashDir, { recursive: true, force: true });
-  }
-}
-
-function withDirectoryLock(lockDir, fn, { timeoutMs = 360_000, staleMs = 300_000 } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  const ownerToken = `${process.pid}-${randomBytes(6).toString('hex')}`;
-  const ownerPath = join(lockDir, 'owner');
-  for (;;) {
-    try {
-      mkdirSync(lockDir);
-      writeFileSync(ownerPath, `${ownerToken}\n`);
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      try {
-        if (isLockStale(lockDir, staleMs)) {
-          reclaimStaleLock(lockDir);
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for webview cache lock at ${lockDir}`, { cause: error });
-      }
-      sleepSync(100);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      if (existsSync(ownerPath) && readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
-        rmSync(lockDir, { recursive: true, force: true });
-      }
-    } catch {
-      // Ignore lock cleanup errors if already reclaimed.
-    }
-  }
-}
-
 function isCacheEntryValid(cacheDir, outputs) {
   const completePath = join(cacheDir, '.complete');
   if (!existsSync(completePath)) return false;
@@ -264,6 +188,11 @@ function defaultRunViteBuild(pkgDir, env) {
   });
 }
 
+function hasPkgEnvOverride(pkgDir) {
+  if (!existsSync(pkgDir)) return false;
+  return readdirSync(pkgDir).some((name) => name === '.env' || name.startsWith('.env.'));
+}
+
 export function ensureWebviewBuild({
   pkgName,
   pkgDir,
@@ -277,7 +206,7 @@ export function ensureWebviewBuild({
   }
   const distDir = join(pkgDir, 'dist');
 
-  if (env.CHERRY_DISABLE_WEBVIEW_CACHE === '1') {
+  if (env.CHERRY_DISABLE_WEBVIEW_CACHE === '1' || hasPkgEnvOverride(pkgDir)) {
     runViteBuild(pkgDir, env);
     return { cacheHit: false, bypassed: true, cacheDir: null };
   }
@@ -287,54 +216,60 @@ export function ensureWebviewBuild({
   mkdirSync(cacheBaseDir, { recursive: true });
   const cacheDir = join(cacheBaseDir, `${pkgName}-${cacheKey}`);
 
-  if (isCacheEntryValid(cacheDir, target.outputs)) {
-    copyOutputsToDist(cacheDir, distDir, target.outputs);
-    return { cacheHit: true, bypassed: false, cacheDir };
-  }
-
-  return withDirectoryLock(`${cacheDir}.lock`, () => {
+  try {
     if (isCacheEntryValid(cacheDir, target.outputs)) {
       copyOutputsToDist(cacheDir, distDir, target.outputs);
       return { cacheHit: true, bypassed: false, cacheDir };
     }
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
 
-    rmSync(cacheDir, { recursive: true, force: true });
-    runViteBuild(pkgDir, env);
+  runViteBuild(pkgDir, env);
 
-    const files = {};
-    const stagingCache = `${cacheDir}.tmp-${process.pid}-${Date.now()}`;
-    rmSync(stagingCache, { recursive: true, force: true });
-    mkdirSync(stagingCache, { recursive: true });
-    try {
-      for (const name of target.outputs) {
-        const builtPath = join(distDir, name);
-        if (!existsSync(builtPath)) {
-          throw new Error(`WebView build for ${pkgName} did not produce ${name}`);
-        }
-        const bytes = readFileSync(builtPath);
-        files[name] = { size: bytes.length, sha256: sha256Buffer(bytes) };
-        copyFileSync(builtPath, join(stagingCache, name));
+  const files = {};
+  const stagingCache = `${cacheDir}.tmp-${process.pid}-${randomBytes(6).toString('hex')}`;
+  mkdirSync(stagingCache, { recursive: true });
+  try {
+    for (const name of target.outputs) {
+      const builtPath = join(distDir, name);
+      if (!existsSync(builtPath)) {
+        throw new Error(`WebView build for ${pkgName} did not produce ${name}`);
       }
-      writeFileSync(
-        join(stagingCache, '.complete'),
-        `${JSON.stringify({ schemaVersion: 1, pkgName, cacheKey, files }, null, 2)}\n`,
-      );
-      try {
-        renameSync(stagingCache, cacheDir);
-      } catch (error) {
-        if (
-          !['EEXIST', 'ENOTEMPTY'].includes(error.code) ||
-          !isCacheEntryValid(cacheDir, target.outputs)
-        ) {
-          throw error;
-        }
-      }
-    } finally {
-      rmSync(stagingCache, { recursive: true, force: true });
+      const bytes = readFileSync(builtPath);
+      files[name] = { size: bytes.length, sha256: sha256Buffer(bytes) };
+      copyFileSync(builtPath, join(stagingCache, name));
     }
+    writeFileSync(join(stagingCache, '.complete'), `${JSON.stringify({ files }, null, 2)}\n`);
+    try {
+      renameSync(stagingCache, cacheDir);
+    } catch (error) {
+      if (!['EEXIST', 'ENOTEMPTY'].includes(error.code)) throw error;
+      if (!isCacheEntryValid(cacheDir, target.outputs)) {
+        const trashDir = `${cacheDir}.evict-${process.pid}-${randomBytes(6).toString('hex')}`;
+        try {
+          renameSync(cacheDir, trashDir);
+          rmSync(trashDir, { recursive: true, force: true });
+        } catch {
+          rmSync(trashDir, { recursive: true, force: true });
+        }
+        try {
+          renameSync(stagingCache, cacheDir);
+        } catch (retryError) {
+          if (
+            !['EEXIST', 'ENOTEMPTY'].includes(retryError.code) ||
+            !isCacheEntryValid(cacheDir, target.outputs)
+          ) {
+            throw retryError;
+          }
+        }
+      }
+    }
+  } finally {
+    rmSync(stagingCache, { recursive: true, force: true });
+  }
 
-    return { cacheHit: false, bypassed: false, cacheDir };
-  });
+  return { cacheHit: false, bypassed: false, cacheDir };
 }
 
 function main() {

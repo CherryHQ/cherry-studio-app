@@ -1,5 +1,5 @@
 diff --git a/android/build.gradle b/android/build.gradle
-index 6c2b8d5a2a..7cfea5ff31 100644
+index 6c2b8d5a2a..bf323460a6 100644
 --- a/android/build.gradle
 +++ b/android/build.gradle
 @@ -11,9 +11,19 @@ buildscript {
@@ -54,7 +54,7 @@ index 6c2b8d5a2a..7cfea5ff31 100644
  }
  
  // Nitrogen's generated Kotlin sources + the "boosted by nitro" banner.
-@@ -82,21 +90,210 @@ def anydocLibsUrl = project.hasProperty("anydocLibsUrl")
+@@ -82,21 +90,145 @@ def anydocLibsUrl = project.hasProperty("anydocLibsUrl")
  
  tasks.register("downloadAnydocPrebuilt") {
    def libsRoot = file("libs")
@@ -85,8 +85,6 @@ index 6c2b8d5a2a..7cfea5ff31 100644
 +      .join("")
 +      .take(16)
 +    def cachedZip = new File(cacheDir, "anydoc-android-libs-${anydocLibsVersion}-${urlDigest}.zip")
-+    def lockDir = new File(cacheDir, "${cachedZip.name}.lock")
-+    def ownerToken = "${ProcessHandle.current().pid()}-${java.util.UUID.randomUUID()}"
 +    def isZipValid = { File candidate ->
 +      if (!candidate.exists() || candidate.length() == 0L) return false
 +      try {
@@ -117,60 +115,6 @@ index 6c2b8d5a2a..7cfea5ff31 100644
 +        }
 +      } catch (Exception ignored) {
 +        return false
-+      }
-+    }
-+    def isLockStale = {
-+      def ownerFile = new File(lockDir, "owner")
-+      if (ownerFile.exists()) {
-+        try {
-+          def token = ownerFile.getText("UTF-8").trim()
-+          def dashIdx = token.indexOf("-")
-+          def pidStr = dashIdx > 0 ? token.substring(0, dashIdx) : token
-+          def ownerPid = Long.parseLong(pidStr)
-+          def alive = ProcessHandle.of(ownerPid).map { it.isAlive() }.orElse(false)
-+          return !alive
-+        } catch (Exception ignored) {
-+          return false
-+        }
-+      }
-+      return lockDir.exists() && (System.currentTimeMillis() - lockDir.lastModified() > 300_000L)
-+    }
-+    def reclaimStaleLock = {
-+      def trashDir = new File(cacheDir, "${lockDir.name}.reclaim-${System.nanoTime()}")
-+      try {
-+        java.nio.file.Files.move(lockDir.toPath(), trashDir.toPath())
-+        trashDir.deleteDir()
-+      } catch (Exception ignored) {
-+        trashDir.deleteDir()
-+      }
-+    }
-+    def withAnydocLock = { Closure fn ->
-+      def ownerFile = new File(lockDir, "owner")
-+      def deadline = System.currentTimeMillis() + 360_000L
-+      while (true) {
-+        try {
-+          java.nio.file.Files.createDirectory(lockDir.toPath())
-+          ownerFile.setText("${ownerToken}\n", "UTF-8")
-+          break
-+        } catch (java.nio.file.FileAlreadyExistsException ignored) {
-+          if (isLockStale()) {
-+            reclaimStaleLock()
-+            continue
-+          }
-+          if (System.currentTimeMillis() >= deadline) {
-+            throw new GradleException("Timed out waiting for anydoc Android cache lock at ${lockDir}")
-+          }
-+          Thread.sleep(100L)
-+        }
-+      }
-+      try {
-+        return fn()
-+      } finally {
-+        try {
-+          if (ownerFile.exists() && ownerFile.getText("UTF-8").trim() == ownerToken) {
-+            lockDir.deleteDir()
-+          }
-+        } catch (Exception ignored) {}
 +      }
 +    }
 +    def extractVerifiedZip = { File zipSource ->
@@ -222,7 +166,6 @@ index 6c2b8d5a2a..7cfea5ff31 100644
 +      }
 +    }
 +    def downloadAndCache = {
-+      cachedZip.delete()
 +      def stagedZip = new File(cacheDir, ".download-${ProcessHandle.current().pid()}-${System.nanoTime()}.zip")
 +      try {
 +        logger.lifecycle("Downloading anydoc prebuilt libraries: ${anydocLibsUrl}")
@@ -250,24 +193,16 @@ index 6c2b8d5a2a..7cfea5ff31 100644
 +    }
 +    def usedCache = isZipValid(cachedZip)
 +    if (!usedCache) {
-+      withAnydocLock {
-+        if (!isZipValid(cachedZip)) {
-+          downloadAndCache()
-+        } else {
-+          logger.lifecycle("Using cached anydoc prebuilt libraries: ${cachedZip}")
-+        }
-+        extractVerifiedZip(cachedZip)
-+      }
++      downloadAndCache()
 +    } else {
 +      logger.lifecycle("Using cached anydoc prebuilt libraries: ${cachedZip}")
-+      try {
-+        extractVerifiedZip(cachedZip)
-+      } catch (Exception ignored) {
-+        withAnydocLock {
-+          downloadAndCache()
-+          extractVerifiedZip(cachedZip)
-+        }
-+      }
++    }
++    try {
++      extractVerifiedZip(cachedZip)
++    } catch (Exception ignored) {
++      if (!usedCache) throw ignored
++      downloadAndCache()
++      extractVerifiedZip(cachedZip)
      }
 -    abis.each { abi ->
 +    anydocRequestedAbis.each { abi ->
@@ -278,7 +213,7 @@ index 6c2b8d5a2a..7cfea5ff31 100644
        }
      }
 diff --git a/scripts/install-anydoc-core.js b/scripts/install-anydoc-core.js
-index 3442d7bee2..83b668c8a2 100644
+index 3442d7bee2..c010f4e668 100644
 --- a/scripts/install-anydoc-core.js
 +++ b/scripts/install-anydoc-core.js
 @@ -20,6 +20,7 @@
@@ -289,147 +224,55 @@ index 3442d7bee2..83b668c8a2 100644
  const fs = require('fs');
  const os = require('os');
  const path = require('path');
-@@ -37,7 +38,12 @@ if (process.env.ANYDOC_SKIP_IOS_CORE === '1') {
+@@ -36,35 +37,107 @@ if (process.env.ANYDOC_SKIP_IOS_CORE === '1') {
+   log('ANYDOC_SKIP_IOS_CORE=1 — skipping iOS core download.');
    process.exit(0);
  }
- if (fs.existsSync(marker)) {
+-if (fs.existsSync(marker)) {
 -  process.exit(0); // already installed
+-}
+ if (process.platform !== 'darwin') {
+   process.exit(0); // iOS builds only happen on macOS; Android is gradle's job
+ }
++if (fs.existsSync(marker)) {
 +  try {
 +    validateXcframeworkTree(path.join(dest, 'AnydocCore.xcframework'));
 +    process.exit(0); // already installed and valid
 +  } catch {
 +    // Re-install or repair incomplete existing XCFramework below.
 +  }
- }
- if (process.platform !== 'darwin') {
-   process.exit(0); // iOS builds only happen on macOS; Android is gradle's job
-@@ -48,23 +54,205 @@ const url =
++}
+ 
+ const { version } = require(path.join(root, 'package.json'));
+ const url =
    process.env.ANYDOC_IOS_CORE_URL ||
    `https://github.com/tulaafrica/anydoc/releases/download/rn-v${version}/AnydocCore.xcframework-${version}.zip`;
  
 -const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'anydoc-core-'));
 -const zip = path.join(tmp, 'AnydocCore.xcframework.zip');
-+const sleepBuffer = new Int32Array(new SharedArrayBuffer(4));
 +const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
 +const cacheDir = path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'anydoc');
 +const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 16);
 +const cachedZip = path.join(cacheDir, `AnydocCore.xcframework-${version}-${urlHash}.zip`);
-+const lockDir = `${cachedZip}.lock`;
-+
-+function isPidAlive(pid) {
-+  if (!Number.isInteger(pid) || pid <= 0) return false;
-+  try {
-+    process.kill(pid, 0);
-+    return true;
-+  } catch (err) {
-+    return err.code !== 'ESRCH';
-+  }
-+}
-+
-+function isLockStale(staleMs) {
-+  const ownerPath = path.join(lockDir, 'owner');
-+  if (fs.existsSync(ownerPath)) {
-+    const ownerToken = fs.readFileSync(ownerPath, 'utf8').trim();
-+    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
-+    if (Number.isInteger(ownerPid) && ownerPid > 0) {
-+      return !isPidAlive(ownerPid);
-+    }
-+  }
-+  return Date.now() - fs.statSync(lockDir).mtimeMs > staleMs;
-+}
-+
-+function reclaimStaleLock() {
-+  const trashDir = `${lockDir}.reclaim-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  try {
-+    fs.renameSync(lockDir, trashDir);
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  } catch {
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  }
-+}
-+
-+function withLock(fn) {
-+  fs.mkdirSync(cacheDir, { recursive: true });
-+  const deadline = Date.now() + 360_000;
-+  const staleMs = 300_000;
-+  const ownerToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  const ownerPath = path.join(lockDir, 'owner');
-+  for (;;) {
-+    try {
-+      fs.mkdirSync(lockDir);
-+      fs.writeFileSync(ownerPath, `${ownerToken}\n`);
-+      break;
-+    } catch (err) {
-+      if (err.code !== 'EEXIST') throw err;
-+      try {
-+        if (isLockStale(staleMs)) {
-+          reclaimStaleLock();
-+          continue;
-+        }
-+      } catch {
-+        continue;
-+      }
-+      if (Date.now() >= deadline) {
-+        throw new Error(`timed out waiting for cache lock ${lockDir}`);
-+      }
-+      Atomics.wait(sleepBuffer, 0, 0, 100);
-+    }
-+  }
-+  try {
-+    return fn();
-+  } finally {
-+    try {
-+      if (fs.existsSync(ownerPath) && fs.readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
-+        fs.rmSync(lockDir, { recursive: true, force: true });
-+      }
-+    } catch {
-+      // Ignore lock cleanup errors if already reclaimed.
-+    }
-+  }
-+}
 +
 +function parseSlicePathsFromPlist(plistPath) {
-+  const xml = fs.readFileSync(plistPath, 'utf8');
-+  try {
-+    const jsonText = execFileSync('plutil', ['-convert', 'json', '-o', '-', plistPath], {
-+      encoding: 'utf8',
-+      stdio: ['ignore', 'pipe', 'ignore'],
-+    });
-+    const parsed = JSON.parse(jsonText);
-+    const libs = parsed && parsed.AvailableLibraries;
-+    if (!Array.isArray(libs) || libs.length === 0) {
-+      throw new Error('AnydocCore.xcframework Info.plist declared no slices');
-+    }
-+    return libs.map((item, idx) => {
-+      const id = item && typeof item.LibraryIdentifier === 'string' ? item.LibraryIdentifier.trim() : '';
-+      const relPath = item && typeof item.LibraryPath === 'string' ? item.LibraryPath.trim() : '';
-+      if (!id || !relPath) {
-+        throw new Error(`AnydocCore.xcframework Info.plist slice #${idx} is incomplete`);
-+      }
-+      return { id, relPath };
-+    });
-+  } catch (err) {
-+    if (err.message && err.message.startsWith('AnydocCore.xcframework Info.plist')) {
-+      throw err;
-+    }
-+    const availMatch = /<key>\s*AvailableLibraries\s*<\/key>\s*<array>([\s\S]*?)<\/array>/.exec(xml);
-+    const searchScope = availMatch ? availMatch[1] : xml;
-+    const slices = [];
-+    const dictRe = /<dict>([\s\S]*?)<\/dict>/g;
-+    let match;
-+    while ((match = dictRe.exec(searchScope)) !== null) {
-+      const block = match[1];
-+      const idMatch = /<key>\s*LibraryIdentifier\s*<\/key>\s*<string>([^<]*)<\/string>/.exec(block);
-+      const pathMatch = /<key>\s*LibraryPath\s*<\/key>\s*<string>([^<]*)<\/string>/.exec(block);
-+      const id = idMatch ? idMatch[1].trim() : '';
-+      const relPath = pathMatch ? pathMatch[1].trim() : '';
-+      if (!id || !relPath) {
-+        throw new Error('AnydocCore.xcframework Info.plist contains an incomplete slice entry');
-+      }
-+      slices.push({ id, relPath });
-+    }
-+    return slices;
++  const jsonText = execFileSync('plutil', ['-convert', 'json', '-o', '-', plistPath], {
++    encoding: 'utf8',
++    stdio: ['ignore', 'pipe', 'ignore'],
++  });
++  const parsed = JSON.parse(jsonText);
++  const libs = parsed && parsed.AvailableLibraries;
++  if (!Array.isArray(libs) || libs.length === 0) {
++    throw new Error('AnydocCore.xcframework Info.plist declared no slices');
 +  }
++  return libs.map((item, idx) => {
++    const id = item && typeof item.LibraryIdentifier === 'string' ? item.LibraryIdentifier.trim() : '';
++    const relPath = item && typeof item.LibraryPath === 'string' ? item.LibraryPath.trim() : '';
++    if (!id || !relPath) {
++      throw new Error(`AnydocCore.xcframework Info.plist slice #${idx} is incomplete`);
++    }
++    return { id, relPath };
++  });
 +}
 +
 +function validateXcframeworkTree(xcframeworkDir) {
@@ -438,9 +281,6 @@ index 3442d7bee2..83b668c8a2 100644
 +    throw new Error('archive did not contain AnydocCore.xcframework/Info.plist');
 +  }
 +  const slices = parseSlicePathsFromPlist(infoPlist);
-+  if (slices.length === 0) {
-+    throw new Error('AnydocCore.xcframework Info.plist declared no slices');
-+  }
 +  for (const slice of slices) {
 +    const sliceRoot = path.join(xcframeworkDir, slice.id, slice.relPath);
 +    const binaryPath = slice.relPath.endsWith('.framework')
@@ -453,7 +293,6 @@ index 3442d7bee2..83b668c8a2 100644
 +}
 +
 +function installValidatedArchive(zipPath) {
-+  execFileSync('unzip', ['-tq', zipPath], { stdio: 'ignore' });
 +  const stagingDir = fs.mkdtempSync(path.join(dest, '.staging-anydoc-'));
 +  try {
 +    execFileSync('unzip', ['-oq', zipPath, '-d', stagingDir], { stdio: 'ignore' });
@@ -481,34 +320,21 @@ index 3442d7bee2..83b668c8a2 100644
 +      installedFromCache = true;
 +      log(`iOS core installed from cache (${cachedZip}).`);
 +    } catch {
-+      // Do not delete shared cachedZip outside withLock.
++      // Cache miss or corrupt entry; fall through to download + atomic replace.
 +    }
 +  }
 +  if (!installedFromCache) {
-+    withLock(() => {
-+      let hitAfterLock = false;
-+      if (fs.existsSync(cachedZip)) {
-+        try {
-+          installValidatedArchive(cachedZip);
-+          hitAfterLock = true;
-+          log(`iOS core installed from cache (${cachedZip}).`);
-+        } catch {
-+          fs.rmSync(cachedZip, { force: true });
-+        }
-+      }
-+      if (!hitAfterLock) {
-+        const stagedZip = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.zip`);
-+        try {
-+          log(`downloading iOS core (rn-v${version}) …`);
-+          execFileSync('curl', ['-fsSL', '--retry', '3', '-o', stagedZip, url], { stdio: 'inherit' });
-+          installValidatedArchive(stagedZip);
-+          fs.renameSync(stagedZip, cachedZip);
-+        } finally {
-+          fs.rmSync(stagedZip, { force: true });
-+        }
-+        log('iOS core installed.');
-+      }
-+    });
++    fs.mkdirSync(cacheDir, { recursive: true });
++    const stagedZip = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.zip`);
++    try {
++      log(`downloading iOS core (rn-v${version}) …`);
++      execFileSync('curl', ['-fsSL', '--retry', '3', '-o', stagedZip, url], { stdio: 'inherit' });
++      installValidatedArchive(stagedZip);
++      fs.renameSync(stagedZip, cachedZip);
++    } finally {
++      fs.rmSync(stagedZip, { force: true });
++    }
++    log('iOS core installed.');
    }
 -  log('iOS core installed.');
  } catch (err) {

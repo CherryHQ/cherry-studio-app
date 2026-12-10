@@ -93,7 +93,7 @@ const args = process.argv.slice(2);
 const zipPath = args[1];
 const content = fs.readFileSync(zipPath, 'utf8');
 if (args[0] === '-tq') {
-  if (!['VALID_ANYDOC_ZIP', 'MISSING_SLICE_ZIP', 'HEADERS_ONLY_ZIP'].includes(content)) {
+  if (!['VALID_ANYDOC_ZIP', 'MISSING_SLICE_ZIP', 'HEADERS_ONLY_ZIP', 'BAD_PLIST_ZIP'].includes(content)) {
     process.exit(2);
   }
   process.exit(0);
@@ -103,9 +103,11 @@ const info = path.join(dest, 'AnydocCore.xcframework', 'Info.plist');
 fs.mkdirSync(path.dirname(info), { recursive: true });
 fs.writeFileSync(
   info,
-  '<plist><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>ios-arm64</string><key>LibraryPath</key><string>AnydocCore.framework</string></dict></array></dict></plist>',
+  content === 'BAD_PLIST_ZIP'
+    ? '<plist><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>ios-arm64</string><key>LibraryPath</key><string>AnydocCore.framework</string>'
+    : '<plist><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>ios-arm64</string><key>LibraryPath</key><string>AnydocCore.framework</string></dict></array></dict></plist>',
 );
-if (content === 'VALID_ANYDOC_ZIP') {
+if (content === 'VALID_ANYDOC_ZIP' || content === 'BAD_PLIST_ZIP') {
   const bin = path.join(dest, 'AnydocCore.xcframework', 'ios-arm64', 'AnydocCore.framework', 'AnydocCore');
   fs.mkdirSync(path.dirname(bin), { recursive: true });
   fs.writeFileSync(bin, 'macho-slice');
@@ -180,8 +182,12 @@ if (content === 'VALID_ANYDOC_ZIP') {
       expect(third.status).toBe(0);
       expect(existsSync(join(pkg3, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(true);
       expect(readFileSync(curlLog, 'utf8')).toBe('fetch\nfetch\n');
-      // Archive missing slice binary or containing only headers must NOT be cached or installed
-      for (const badPayload of ['MISSING_SLICE_ZIP', 'HEADERS_ONLY_ZIP'] as const) {
+      // Archive missing slice binary, headers-only, or invalid Info.plist must NOT be cached or installed
+      for (const badPayload of [
+        'MISSING_SLICE_ZIP',
+        'HEADERS_ONLY_ZIP',
+        'BAD_PLIST_ZIP',
+      ] as const) {
         const pkgBadSlice = setupPkg(`pkg-bad-${badPayload}`);
         const badSliceResult = spawnSync(
           process.execPath,
@@ -197,11 +203,13 @@ if (content === 'VALID_ANYDOC_ZIP') {
         );
         expect(badSliceResult.status).toBe(0);
         expect(badSliceResult.stderr + badSliceResult.stdout).toContain(
-          'missing valid slice binary',
+          badPayload === 'BAD_PLIST_ZIP'
+            ? 'could not install the iOS core automatically'
+            : 'missing valid slice binary',
         );
         expect(existsSync(join(pkgBadSlice, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(false);
         expect(readdirSync(anydocCacheDir).filter((f) => f.endsWith('.zip'))).toHaveLength(1);
-        expect(readdirSync(anydocCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+        expect(readdirSync(anydocCacheDir).some((f) => f.includes('.download-'))).toBe(false);
       }
     } finally {
       rmSync(temp, { recursive: true, force: true });
@@ -373,14 +381,14 @@ fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT');
         },
       );
       expect(failed.status).not.toBe(0);
-      expect(readdirSync(ratexCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+      expect(readdirSync(ratexCacheDir).some((f) => f.includes('.download-'))).toBe(false);
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       rmSync(temp, { recursive: true, force: true });
     }
   });
 
-  test('vendor-grammars.mjs releases shared lock cleanly on runtime download failure and validates npm parser.c', async () => {
+  test('vendor-grammars.mjs leaves no staging files on runtime download failure and validates sharedSrc/scanner', async () => {
     const emDir = dirname(require.resolve('react-native-enriched-markdown/package.json'));
     const temp = mkdtempSync(join(tmpdir(), 'cherry-grammar-lock-'));
     const server = createServer((_req, res) => {
@@ -434,10 +442,15 @@ fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT');
 
       expect(failed.status).not.toBe(0);
       const grammarCacheDir = join(cacheHome, 'cherry-studio-app/enriched-markdown/grammars');
-      expect(readdirSync(grammarCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+      expect(
+        existsSync(grammarCacheDir)
+          ? readdirSync(grammarCacheDir).some((f) => f.includes('.download-'))
+          : false,
+      ).toBe(false);
 
       const script = readFileSync(join(emDir, 'vendor-grammars.mjs'), 'utf8');
-      expect(script).toContain('validateGrammarTarballBuffer');
+      expect(script).toContain('validateExtractedGrammarDir');
+      expect(script).toContain('sharedSrc');
       expect(script).toContain('src/parser.c');
       expect(script).toContain('src/scanner.c');
       expect(script).toContain('Promise.allSettled');

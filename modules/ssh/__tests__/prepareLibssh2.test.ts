@@ -112,13 +112,3 @@ test('discards a corrupt XDG archive cache file and downloads fresh', () => {
   expect(existsSync(join(directory, source, 'include/libssh2.h'))).toBe(true);
   expect(jest.mocked(execFileSync).mock.calls.map(([command]) => command)).toEqual(['curl', 'tar']);
 });
-
-test('reclaims an abandoned XDG cache lock owned by a dead PID', () => {
-  const lockDir = join(xdgCacheHome, 'cherry-studio-app/libssh2', `libssh2-${digest}.tar.gz.lock`);
-  mkdirSync(lockDir, { recursive: true });
-  writeFileSync(join(lockDir, 'owner'), '999999-deadtoken\n');
-
-  const source = prepareLibssh2(directory);
-  expect(existsSync(join(directory, source, 'include/libssh2.h'))).toBe(true);
-  expect(existsSync(lockDir)).toBe(false);
-});

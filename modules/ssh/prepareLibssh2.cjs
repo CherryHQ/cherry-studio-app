@@ -1,24 +1,9 @@
 /* global __dirname */
 const { execFileSync } = require('node:child_process');
 const { createHash, randomBytes } = require('node:crypto');
-const {
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} = require('node:fs');
+const { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } = require('node:fs');
 const os = require('node:os');
 const { join } = require('node:path');
-
-const SLEEP_BUFFER = new Int32Array(new SharedArrayBuffer(4));
-
-function sleepSync(ms) {
-  Atomics.wait(SLEEP_BUFFER, 0, 0, ms);
-}
 
 function resolveXdgCacheDir(env = process.env) {
   const base = (env.XDG_CACHE_HOME && env.XDG_CACHE_HOME.trim()) || join(os.homedir(), '.cache');
@@ -27,76 +12,6 @@ function resolveXdgCacheDir(env = process.env) {
 
 function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
-}
-
-function isPidAlive(pid) {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch (error) {
-    return error.code !== 'ESRCH';
-  }
-}
-
-function isLockStale(lockDir, staleMs) {
-  const ownerPath = join(lockDir, 'owner');
-  if (existsSync(ownerPath)) {
-    const ownerToken = readFileSync(ownerPath, 'utf8').trim();
-    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
-    if (Number.isInteger(ownerPid) && ownerPid > 0) {
-      return !isPidAlive(ownerPid);
-    }
-  }
-  return Date.now() - statSync(lockDir).mtimeMs > staleMs;
-}
-
-function reclaimStaleLock(lockDir) {
-  const trashDir = `${lockDir}.reclaim-${process.pid}-${randomBytes(6).toString('hex')}`;
-  try {
-    renameSync(lockDir, trashDir);
-    rmSync(trashDir, { recursive: true, force: true });
-  } catch {
-    rmSync(trashDir, { recursive: true, force: true });
-  }
-}
-
-function withArchiveLock(lockDir, fn, { timeoutMs = 210_000, staleMs = 180_000 } = {}) {
-  const deadline = Date.now() + timeoutMs;
-  const ownerToken = `${process.pid}-${randomBytes(6).toString('hex')}`;
-  const ownerPath = join(lockDir, 'owner');
-  for (;;) {
-    try {
-      mkdirSync(lockDir);
-      writeFileSync(ownerPath, `${ownerToken}\n`);
-      break;
-    } catch (error) {
-      if (error.code !== 'EEXIST') throw error;
-      try {
-        if (isLockStale(lockDir, staleMs)) {
-          reclaimStaleLock(lockDir);
-          continue;
-        }
-      } catch {
-        continue;
-      }
-      if (Date.now() >= deadline) {
-        throw new Error(`Timed out waiting for libssh2 cache lock at ${lockDir}`, { cause: error });
-      }
-      sleepSync(100);
-    }
-  }
-  try {
-    return fn();
-  } finally {
-    try {
-      if (existsSync(ownerPath) && readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
-        rmSync(lockDir, { recursive: true, force: true });
-      }
-    } catch {
-      // Ignore lock cleanup errors if already reclaimed.
-    }
-  }
 }
 
 function downloadArchive(archiveUrl, expectedSha256, targetPath) {
@@ -134,7 +49,6 @@ function ensureVerifiedCachedArchive(pin) {
   const cacheDir = resolveXdgCacheDir();
   mkdirSync(cacheDir, { recursive: true });
   const cachedArchive = join(cacheDir, `libssh2-${pin.archiveSha256}.tar.gz`);
-  const lockDir = `${cachedArchive}.lock`;
 
   try {
     if (existsSync(cachedArchive) && sha256File(cachedArchive) === pin.archiveSha256) {
@@ -144,32 +58,17 @@ function ensureVerifiedCachedArchive(pin) {
     if (error.code !== 'ENOENT') throw error;
   }
 
-  return withArchiveLock(lockDir, () => {
-    if (existsSync(cachedArchive)) {
-      if (sha256File(cachedArchive) === pin.archiveSha256) {
-        return cachedArchive;
-      }
-      rmSync(cachedArchive, { force: true });
-    }
-    const stagedArchive = join(cacheDir, `.download-${process.pid}-${Date.now()}.tar.gz`);
-    try {
-      downloadArchive(pin.archiveUrl, pin.archiveSha256, stagedArchive);
-      try {
-        renameSync(stagedArchive, cachedArchive);
-      } catch (error) {
-        if (
-          !['EEXIST', 'ENOTEMPTY'].includes(error.code) ||
-          !existsSync(cachedArchive) ||
-          sha256File(cachedArchive) !== pin.archiveSha256
-        ) {
-          throw error;
-        }
-      }
-      return cachedArchive;
-    } finally {
-      rmSync(stagedArchive, { force: true });
-    }
-  });
+  const stagedArchive = join(
+    cacheDir,
+    `.download-${process.pid}-${randomBytes(6).toString('hex')}.tar.gz`,
+  );
+  try {
+    downloadArchive(pin.archiveUrl, pin.archiveSha256, stagedArchive);
+    renameSync(stagedArchive, cachedArchive);
+    return cachedArchive;
+  } finally {
+    rmSync(stagedArchive, { force: true });
+  }
 }
 
 /** Fetch once per archive digest; only publish a fully verified, extracted tree. */

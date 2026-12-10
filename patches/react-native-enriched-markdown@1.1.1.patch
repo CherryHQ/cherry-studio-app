@@ -4645,10 +4645,10 @@ index b6d98e88b5d2c1ea76d622326e01bfb3118f96a6..671abdbeec78838bbf2ce3cff092dda8
    borderColor: string;
    borderRadius: number;
 diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
-index c19e3a30b2..f445d32197 100644
+index c19e3a30b2..46738b1ee6 100644
 --- a/vendor-grammars.mjs
 +++ b/vendor-grammars.mjs
-@@ -51,6 +51,195 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
+@@ -51,6 +51,102 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
  let manifestPath = path.join(here, 'grammar-versions.json');
  
  const LOG_PREFIX = '[react-native-enriched-markdown]';
@@ -4658,82 +4658,35 @@ index c19e3a30b2..f445d32197 100644
 +  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown', 'grammars');
 +}
 +
-+const cacheSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-+
-+function isPidAlive(pid) {
-+  if (!Number.isInteger(pid) || pid <= 0) return false;
-+  try {
-+    process.kill(pid, 0);
-+    return true;
-+  } catch (err) {
-+    return err.code !== 'ESRCH';
-+  }
-+}
-+
-+function isGrammarLockStale(lockDir, staleMs) {
-+  const ownerPath = path.join(lockDir, 'owner');
-+  if (fs.existsSync(ownerPath)) {
-+    const ownerToken = fs.readFileSync(ownerPath, 'utf8').trim();
-+    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
-+    if (Number.isInteger(ownerPid) && ownerPid > 0) {
-+      return !isPidAlive(ownerPid);
-+    }
-+  }
-+  return Date.now() - fs.statSync(lockDir).mtimeMs > staleMs;
-+}
-+
-+function reclaimGrammarLock(lockDir) {
-+  const trashDir = `${lockDir}.reclaim-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  try {
-+    fs.renameSync(lockDir, trashDir);
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  } catch {
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  }
-+}
-+
-+async function withGrammarCacheLock(lockDir, fn) {
-+  fs.mkdirSync(path.dirname(lockDir), { recursive: true });
-+  const staleMs = 300_000;
-+  const deadline = Date.now() + 360_000;
-+  const ownerToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  const ownerPath = path.join(lockDir, 'owner');
-+  for (;;) {
-+    try {
-+      fs.mkdirSync(lockDir);
-+      fs.writeFileSync(ownerPath, `${ownerToken}\n`);
-+      break;
-+    } catch (err) {
-+      if (err.code !== 'EEXIST') throw err;
-+      try {
-+        if (isGrammarLockStale(lockDir, staleMs)) {
-+          reclaimGrammarLock(lockDir);
-+          continue;
-+        }
-+      } catch {
-+        continue;
-+      }
-+      if (Date.now() >= deadline) {
-+        throw new Error(`timed out waiting for grammar cache lock at ${lockDir}`);
-+      }
-+      await cacheSleep(100);
-+    }
-+  }
-+  try {
-+    return await fn();
-+  } finally {
-+    try {
-+      if (fs.existsSync(ownerPath) && fs.readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
-+        fs.rmSync(lockDir, { recursive: true, force: true });
-+      }
-+    } catch {
-+      // Ignore lock cleanup errors if already reclaimed.
-+    }
-+  }
-+}
-+
 +function isGzipBuffer(buf) {
 +  return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
++}
++
++function writeAtomicCacheFile(cachePath, buf) {
++  const cacheDir = path.dirname(cachePath);
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tgz`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachePath);
++  } finally {
++    fs.rmSync(staged, { force: true });
++  }
++}
++
++function readCachedTarball(cacheName, expectedSha256) {
++  const cachePath = path.join(resolveGrammarsCacheDir(), cacheName);
++  try {
++    if (!fs.existsSync(cachePath)) return null;
++    const buf = fs.readFileSync(cachePath);
++    if (expectedSha256) {
++      return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
++    }
++    return isGzipBuffer(buf) ? buf : null;
++  } catch (err) {
++    if (err.code === 'ENOENT') return null;
++    throw err;
++  }
 +}
 +
 +function validateExtractedGrammarDir(tmp, specs, key) {
@@ -4756,14 +4709,21 @@ index c19e3a30b2..f445d32197 100644
 +  }
 +  for (const spec of specs) {
 +    const base = spec.subPath ? path.join(root, spec.subPath) : root;
-+    const parserPath = path.join(base, 'src/parser.c');
++    const srcDir = path.join(base, 'src');
++    const parserPath = path.join(srcDir, 'parser.c');
 +    if (!fs.existsSync(parserPath) || !fs.statSync(parserPath).isFile() || fs.statSync(parserPath).size === 0) {
 +      throw new Error(`${key}: missing valid src/parser.c in extracted grammar archive`);
 +    }
 +    if (spec.scanner) {
-+      const scannerPath = path.join(base, 'src/scanner.c');
++      const scannerPath = path.join(srcDir, 'scanner.c');
 +      if (!fs.existsSync(scannerPath) || !fs.statSync(scannerPath).isFile() || fs.statSync(scannerPath).size === 0) {
 +        throw new Error(`${key}: scanner:true but src/scanner.c missing in extracted grammar archive`);
++      }
++    }
++    for (const rel of spec.sharedSrc ?? []) {
++      const sharedPath = path.join(srcDir, rel);
++      if (!fs.existsSync(sharedPath) || !fs.statSync(sharedPath).isFile() || fs.statSync(sharedPath).size === 0) {
++        throw new Error(`${key}: missing sharedSrc '${rel}' at ${sharedPath}`);
 +      }
 +    }
 +    const highlightsPath = grammarHighlights(spec, root);
@@ -4774,77 +4734,24 @@ index c19e3a30b2..f445d32197 100644
 +  return root;
 +}
 +
-+function validateGrammarTarballBuffer(buf, specs, key) {
-+  const verifyTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-verify-'));
-+  try {
-+    const tgz = path.join(verifyTmp, 'pkg.tar.gz');
-+    fs.writeFileSync(tgz, buf);
-+    const untar = spawnSync('tar', ['-xzf', tgz, '-C', verifyTmp], { stdio: 'pipe' });
-+    if (untar.status !== 0) {
-+      throw new Error(`tar extract failed for ${key}`);
-+    }
-+    validateExtractedGrammarDir(verifyTmp, specs, key);
-+  } finally {
-+    fs.rmSync(verifyTmp, { recursive: true, force: true });
-+  }
-+}
++async function fetchCachedTarball(cacheName, expectedSha256, downloadFn) {
++  const immediate = readCachedTarball(cacheName, expectedSha256);
++  if (immediate) return { buf: immediate, fromCache: true };
 +
-+async function fetchCachedTarball(
-+  cacheName,
-+  expectedSha256,
-+  downloadFn,
-+  { validateFn = null, forceRefresh = false } = {}
-+) {
-+  const cacheDir = resolveGrammarsCacheDir();
-+  const cachePath = path.join(cacheDir, cacheName);
-+  const readValid = () => {
-+    try {
-+      if (!fs.existsSync(cachePath)) return null;
-+      const buf = fs.readFileSync(cachePath);
-+      if (expectedSha256) {
-+        return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
-+      }
-+      return isGzipBuffer(buf) ? buf : null;
-+    } catch (err) {
-+      if (err.code === 'ENOENT') return null;
-+      throw err;
++  const buf = await downloadFn();
++  if (expectedSha256) {
++    const digest = crypto.createHash('sha256').update(buf).digest('hex');
++    if (digest !== expectedSha256) {
++      throw new Error(`sha256 mismatch: expected ${expectedSha256}, got ${digest}`);
 +    }
-+  };
-+  if (!forceRefresh) {
-+    const immediate = readValid();
-+    if (immediate) return { buf: immediate, cachePath, fromCache: true };
 +  }
-+
-+  return withGrammarCacheLock(`${cachePath}.lock`, async () => {
-+    if (!forceRefresh) {
-+      const afterLock = readValid();
-+      if (afterLock) return { buf: afterLock, cachePath, fromCache: true };
-+    }
-+    fs.rmSync(cachePath, { force: true });
-+    const buf = await downloadFn();
-+    if (expectedSha256) {
-+      const digest = crypto.createHash('sha256').update(buf).digest('hex');
-+      if (digest !== expectedSha256) {
-+        throw new Error(`sha256 mismatch: expected ${expectedSha256}, got ${digest}`);
-+      }
-+    }
-+    if (validateFn) {
-+      validateFn(buf);
-+    }
-+    const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tgz`);
-+    try {
-+      fs.writeFileSync(staged, buf);
-+      fs.renameSync(staged, cachePath);
-+    } finally {
-+      fs.rmSync(staged, { force: true });
-+    }
-+    return { buf, cachePath, fromCache: false };
-+  });
++  writeAtomicCacheFile(path.join(resolveGrammarsCacheDir(), cacheName), buf);
++  return { buf, fromCache: false };
 +}
  const log = (message) => console.log(`${LOG_PREFIX} ${message}`);
  const warn = (message) => console.warn(`${LOG_PREFIX} ${message}`);
  
-@@ -127,20 +316,20 @@ async function fetchRuntimeLib(runtime) {
+@@ -127,20 +223,20 @@ async function fetchRuntimeLib(runtime) {
    if (!runtime.sha256) {
      fail(`runtime.sha256 missing in grammar-versions.json; cannot verify ${url}`);
    }
@@ -4875,7 +4782,7 @@ index c19e3a30b2..f445d32197 100644
      );
    }
    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-runtime-'));
-@@ -402,33 +591,70 @@ async function downloadNpmTarballs(grammars, ids) {
+@@ -402,33 +498,68 @@ async function downloadNpmTarballs(grammars, ids) {
    }
  
    const extracted = new Map();
@@ -4891,7 +4798,7 @@ index c19e3a30b2..f445d32197 100644
 +      const safeKey = key.replace(/[^A-Za-z0-9._-]+/g, '_');
 +      const specs = pkgIds.map((id) => grammars[id]);
 +      const cacheFileName = `${safeKey}-${urlHash}.tgz`;
-+      const validateBuffer = (buf) => validateGrammarTarballBuffer(buf, specs, key);
++      const cachePath = path.join(resolveGrammarsCacheDir(), cacheFileName);
 +      const downloadFresh = async () => {
 +        log(`downloading ${key} ...`);
          const res = await fetch(url);
@@ -4931,22 +4838,20 @@ index c19e3a30b2..f445d32197 100644
 +        }
 +      };
 +
-+      const cached = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
-+        validateFn: validateBuffer,
-+      });
-+      if (cached.fromCache) log(`using cached ${key}`);
-+      let result;
-+      try {
-+        result = extractIntoFreshDir(cached.buf);
-+      } catch (extractErr) {
-+        if (!cached.fromCache) throw extractErr;
-+        const refreshed = await fetchCachedTarball(cacheFileName, null, downloadFresh, {
-+          validateFn: validateBuffer,
-+          forceRefresh: true,
-+        });
-+        result = extractIntoFreshDir(refreshed.buf);
++      const cachedBuf = readCachedTarball(cacheFileName, null);
++      if (cachedBuf) {
++        try {
++          const hit = extractIntoFreshDir(cachedBuf);
++          log(`using cached ${key}`);
++          return [key, hit];
++        } catch {
++          // Cache entry corrupt or incomplete; fall through to fresh download + atomic replace.
++        }
        }
 -      extracted.set(key, { root, tmp });
++      const freshBuf = await downloadFresh();
++      const result = extractIntoFreshDir(freshBuf);
++      writeAtomicCacheFile(cachePath, freshBuf);
 +      return [key, result];
      })
    );
@@ -4968,7 +4873,7 @@ index c19e3a30b2..f445d32197 100644
    return extracted;
  }
  
-@@ -505,6 +731,21 @@ async function main() {
+@@ -505,6 +636,21 @@ async function main() {
      }
    }
  
@@ -6663,7 +6568,7 @@ new file mode 100644
 +  }
 +}
 diff --git a/vendor-ratex.mjs b/vendor-ratex.mjs
-index 82cab781db..7e1cddbddd 100644
+index 82cab781db..59534b867b 100644
 --- a/vendor-ratex.mjs
 +++ b/vendor-ratex.mjs
 @@ -79,9 +79,11 @@ async function download(url, label) {
@@ -6680,85 +6585,13 @@ index 82cab781db..7e1cddbddd 100644
      return fs.readFileSync(dest);
    } finally {
      fs.rmSync(tmp, { recursive: true, force: true });
-@@ -91,24 +93,146 @@ async function download(url, label) {
+@@ -91,15 +93,46 @@ async function download(url, label) {
  // Reads a manifest asset from a local path when the url points at an existing file
  // (offline), otherwise downloads it. The sha256 is verified either way; a mismatch is
  // fatal and prints the computed digest to paste back into ratex-version.json on a re-pin.
 +function resolveRatexCacheDir() {
 +  const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
 +  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown');
-+}
-+
-+function isPidAlive(pid) {
-+  if (!Number.isInteger(pid) || pid <= 0) return false;
-+  try {
-+    process.kill(pid, 0);
-+    return true;
-+  } catch (err) {
-+    return err.code !== 'ESRCH';
-+  }
-+}
-+
-+function isRatexLockStale(lockDir, staleMs) {
-+  const ownerPath = path.join(lockDir, 'owner');
-+  if (fs.existsSync(ownerPath)) {
-+    const ownerToken = fs.readFileSync(ownerPath, 'utf8').trim();
-+    const ownerPid = Number.parseInt(ownerToken.split('-')[0], 10);
-+    if (Number.isInteger(ownerPid) && ownerPid > 0) {
-+      return !isPidAlive(ownerPid);
-+    }
-+  }
-+  return Date.now() - fs.statSync(lockDir).mtimeMs > staleMs;
-+}
-+
-+function reclaimRatexLock(lockDir) {
-+  const trashDir = `${lockDir}.reclaim-${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  try {
-+    fs.renameSync(lockDir, trashDir);
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  } catch {
-+    fs.rmSync(trashDir, { recursive: true, force: true });
-+  }
-+}
-+
-+async function withRatexCacheLock(lockDir, fn) {
-+  fs.mkdirSync(path.dirname(lockDir), { recursive: true });
-+  const staleMs = 600_000;
-+  const deadline = Date.now() + 660_000;
-+  const ownerToken = `${process.pid}-${crypto.randomBytes(6).toString('hex')}`;
-+  const ownerPath = path.join(lockDir, 'owner');
-+  for (;;) {
-+    try {
-+      fs.mkdirSync(lockDir);
-+      fs.writeFileSync(ownerPath, `${ownerToken}\n`);
-+      break;
-+    } catch (err) {
-+      if (err.code !== 'EEXIST') throw err;
-+      try {
-+        if (isRatexLockStale(lockDir, staleMs)) {
-+          reclaimRatexLock(lockDir);
-+          continue;
-+        }
-+      } catch {
-+        continue;
-+      }
-+      if (Date.now() >= deadline) {
-+        throw new Error(`timed out waiting for RaTeX cache lock at ${lockDir}`);
-+      }
-+      await sleep(100);
-+    }
-+  }
-+  try {
-+    return await fn();
-+  } finally {
-+    try {
-+      if (fs.existsSync(ownerPath) && fs.readFileSync(ownerPath, 'utf8').trim() === ownerToken) {
-+        fs.rmSync(lockDir, { recursive: true, force: true });
-+      }
-+    } catch {
-+      // Ignore lock cleanup errors if already reclaimed.
-+    }
-+  }
 +}
 +
  async function fetchAndVerify(url, sha256, label) {
@@ -6768,17 +6601,6 @@ index 82cab781db..7e1cddbddd 100644
      log(`reading ${label} from local ${url}`);
      buf = fs.readFileSync(url);
 -  } else {
--    log(`fetching ${label} from ${url}`);
--    buf = await download(url, label);
--  }
--  const digest = crypto.createHash('sha256').update(buf).digest('hex');
--  if (digest !== sha256) {
--    fail(
--      `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
--        'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
--    );
--  }
--  return buf;
 +    const digest = crypto.createHash('sha256').update(buf).digest('hex');
 +    if (digest !== sha256) {
 +      fail(
@@ -6791,51 +6613,38 @@ index 82cab781db..7e1cddbddd 100644
 +
 +  const cacheDir = resolveRatexCacheDir();
 +  const cachedPath = path.join(cacheDir, `${label}-${sha256}.bin`);
-+  const readVerified = () => {
-+    try {
-+      if (!fs.existsSync(cachedPath)) return null;
++  try {
++    if (fs.existsSync(cachedPath)) {
 +      const bytes = fs.readFileSync(cachedPath);
-+      return crypto.createHash('sha256').update(bytes).digest('hex') === sha256 ? bytes : null;
-+    } catch (err) {
-+      if (err.code === 'ENOENT') return null;
-+      throw err;
++      if (crypto.createHash('sha256').update(bytes).digest('hex') === sha256) {
++        log(`using cached ${label} (${cachedPath})`);
++        return bytes;
++      }
 +    }
-+  };
-+  const hit = readVerified();
-+  if (hit) {
-+    log(`using cached ${label} (${cachedPath})`);
-+    return hit;
++  } catch (err) {
++    if (err.code !== 'ENOENT') throw err;
 +  }
 +
 +  try {
-+    return await withRatexCacheLock(`${cachedPath}.lock`, async () => {
-+      const hitAfterLock = readVerified();
-+      if (hitAfterLock) {
-+        log(`using cached ${label} (${cachedPath})`);
-+        return hitAfterLock;
-+      }
-+      fs.rmSync(cachedPath, { force: true });
-+      log(`fetching ${label} from ${url}`);
-+      buf = await download(url, label);
-+      const digest = crypto.createHash('sha256').update(buf).digest('hex');
-+      if (digest !== sha256) {
-+        throw new Error(
-+          `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
-+            'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
-+        );
-+      }
-+      const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.bin`);
-+      try {
-+        fs.writeFileSync(staged, buf);
-+        fs.renameSync(staged, cachedPath);
-+      } finally {
-+        fs.rmSync(staged, { force: true });
-+      }
-+      return buf;
-+    });
+     log(`fetching ${label} from ${url}`);
+     buf = await download(url, label);
 +  } catch (err) {
 +    fail(err.message);
+   }
+   const digest = crypto.createHash('sha256').update(buf).digest('hex');
+   if (digest !== sha256) {
+@@ -108,6 +141,14 @@ async function fetchAndVerify(url, sha256, label) {
+         'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
+     );
+   }
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.bin`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachedPath);
++  } finally {
++    fs.rmSync(staged, { force: true });
 +  }
+   return buf;
  }
  
- function extractTo(buf, ext, args, tmp) {

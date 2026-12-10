@@ -99,6 +99,15 @@ describe('buildCacheEnv', () => {
       resolveAdaptiveCcacheEnv({
         platform: 'ios',
         workdir: '/tmp/eas-workdir',
+        env: makeEnv({ USE_CCACHE: 'false' }),
+        ccachePath: '/opt/homebrew/bin/ccache',
+      }),
+    ).toEqual({ enabled: false, env: {} });
+
+    expect(
+      resolveAdaptiveCcacheEnv({
+        platform: 'ios',
+        workdir: '/tmp/eas-workdir',
         env: makeEnv({ XDG_CACHE_HOME: '/tmp/xdg' }),
         ccachePath: '/opt/homebrew/bin/ccache',
       }),
