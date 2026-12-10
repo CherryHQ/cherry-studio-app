@@ -25,7 +25,6 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
   const { t } = useTranslation();
   const { toast } = useToast();
   const overlays = useOverlayNavigation();
-  const pathname = usePathname();
   const consentPending = usePrivacyConsentPending();
   const { enabled, decision, setEnabled, ignoreHint } = useShakeFeedbackPreference();
   const hasShown = useRef(false);
@@ -36,7 +35,6 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
     toastId.current = undefined;
   }, [toast]);
 
-  useEffect(() => hide, [hide, pathname]);
   useEffect(() => {
     if (enabled || decision !== 'unseen' || consentPending) hide();
   }, [enabled, decision, consentPending, hide]);
@@ -108,7 +106,18 @@ export function FeedbackHintProvider({ children }: PropsWithChildren) {
     [enabled, decision, consentPending, overlays, setEnabled, ignoreHint, t, toast],
   );
   const value = useMemo(() => ({ show, hide }), [show, hide]);
-  return <FeedbackHintContext value={value}>{children}</FeedbackHintContext>;
+  return (
+    <FeedbackHintContext value={value}>
+      <FeedbackHintRouteObserver hide={hide} />
+      {children}
+    </FeedbackHintContext>
+  );
+}
+
+function FeedbackHintRouteObserver({ hide }: { hide: FeedbackHint['hide'] }) {
+  const pathname = usePathname();
+  useEffect(() => hide, [hide, pathname]);
+  return null;
 }
 
 export function useFeedbackHint() {

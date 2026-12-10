@@ -1,4 +1,4 @@
-import { useLayoutEffect } from 'react';
+import { startTransition, useLayoutEffect } from 'react';
 import { AppState } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -9,7 +9,7 @@ import {
   useFeedbackActions,
   useFeedbackCapture,
 } from '../FeedbackCaptureProvider';
-import { removeFeedbackScreenshot } from '../feedbackScreenshot';
+import { type FeedbackScreenshot, removeFeedbackScreenshot } from '../feedbackScreenshot';
 import { useShakeFeedback } from '../useShakeFeedback';
 
 const mockPrepare = jest.fn();
@@ -23,15 +23,22 @@ jest.mock('@cherrystudio/ui/shell', () => ({
 let mockPath = '/home';
 let mockConsentPending = false;
 let mockShakeEnabled = true;
+const mockRouteListeners = new Set<() => void>();
+const mockSubscribeRoute = (listener: () => void) => {
+  mockRouteListeners.add(listener);
+  return () => mockRouteListeners.delete(listener);
+};
+const mockUsePreference = jest.fn(() => [mockShakeEnabled, jest.fn()]);
 const mockPush = jest.fn();
 jest.mock('expo-router', () => ({
-  usePathname: () => mockPath,
+  usePathname: () =>
+    jest.requireActual('react').useSyncExternalStore(mockSubscribeRoute, () => mockPath),
   useRouter: () => ({ push: mockPush }),
 }));
 jest.mock('@/frontend/appShell/privacy', () => ({
   usePrivacyConsentPending: () => mockConsentPending,
 }));
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockShakeEnabled, jest.fn()] }));
+jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => mockUsePreference() }));
 jest.mock('../useShakeFeedback', () => ({ useShakeFeedback: jest.fn() }));
 jest.mock('../feedbackScreenshot', () => ({ removeFeedbackScreenshot: jest.fn() }));
 jest.mock('@/frontend/appShell/diagnosis', () => ({ DiagnosisSheet: jest.fn(() => null) }));
@@ -39,24 +46,31 @@ jest.mock('@/frontend/appShell/diagnosis', () => ({ DiagnosisSheet: jest.fn(() =
 let value: ReturnType<typeof useFeedbackCapture>;
 let actions: ReturnType<typeof useFeedbackActions>;
 let renderer: ReactTestRenderer;
-function Probe() {
+function Probe({ onLayout }: { onLayout?: () => void }) {
   const current = useFeedbackCapture();
   const currentActions = useFeedbackActions();
   useLayoutEffect(() => {
     value = current;
     actions = currentActions;
   });
+  useLayoutEffect(() => onLayout?.(), [onLayout]);
   return null;
 }
-function tree() {
+function tree(onLayout?: () => void) {
   return (
     <FeedbackCaptureProvider>
-      <Probe />
+      <Probe onLayout={onLayout} />
     </FeedbackCaptureProvider>
   );
 }
 function options() {
   return jest.mocked(useShakeFeedback).mock.calls.at(-1)![0];
+}
+function completeShake(image?: FeedbackScreenshot) {
+  const capture = options();
+  const finish = capture.onCaptureStarted?.();
+  capture.onCaptured(image);
+  finish?.();
 }
 
 beforeEach(() => {
@@ -74,7 +88,7 @@ afterEach(() => act(() => renderer.unmount()));
 
 test('hands off a captured image and deletes it on leaving the form', () => {
   const image = { id: 'capture', uri: 'file:///capture.png' };
-  act(() => options().onCaptured(image));
+  act(() => completeShake(image));
   expect(value.screenshot).toEqual(image);
   expect(mockPush).toHaveBeenCalledWith('/settings/about/feedback/new');
   mockPath = '/settings/about/feedback/new';
@@ -90,6 +104,25 @@ test('hands off a captured image and deletes it on leaving the form', () => {
 test('manual entry has no image', () => {
   expect(value.screenshot).toBeUndefined();
   expect(value.captureFailed).toBe(false);
+});
+
+test('releases a captured image once if the provider unmounts before the form opens', () => {
+  const image = { id: 'capture', uri: 'file:///capture.png' };
+  act(() => completeShake(image));
+  act(() => renderer.unmount());
+  expect(jest.mocked(removeFeedbackScreenshot).mock.calls).toEqual([[image]]);
+});
+
+test('updates the route policy without re-rendering the capture provider', () => {
+  const initial = value;
+  const renders = mockUsePreference.mock.calls.length;
+  act(() => {
+    mockPath = '/plugins/mcp/server';
+    mockRouteListeners.forEach((listener) => listener());
+  });
+  expect(options()).toMatchObject({ route: mockPath, captureScreenshot: false });
+  expect(mockUsePreference).toHaveBeenCalledTimes(renders);
+  expect(value).toBe(initial);
 });
 
 test('retains the selected incident and check summary across diagnosis and feedback, then clears both on exit', async () => {
@@ -155,7 +188,7 @@ test('sensitive routes retain text feedback without claiming that capture failed
   act(() => renderer.update(tree()));
   expect(options().enabled).toBe(true);
   expect(options().captureScreenshot).toBe(false);
-  act(() => options().onCaptured(undefined));
+  act(() => completeShake());
   expect(mockPush).toHaveBeenCalledWith('/settings/about/feedback/new');
   expect(value.screenshot).toBeUndefined();
   expect(value.captureFailed).toBe(false);
@@ -222,4 +255,37 @@ test('route changes cancel a pending error handoff and do not leave a stale draf
   await act(async () => actions.openFeedback({ feature: 'other' }));
   expect(mockPush).toHaveBeenCalledTimes(1);
   expect(value.context).not.toHaveProperty('sessionId');
+});
+
+test('a route change clears screenshot state queued by a lower-priority feedback navigation', async () => {
+  const image = { id: 'capture', uri: 'file:///capture.png' };
+  await act(async () => {
+    startTransition(() => completeShake(image));
+    mockPath = '/settings';
+    mockRouteListeners.forEach((listener) => listener());
+  });
+  expect(removeFeedbackScreenshot).toHaveBeenCalledWith(image);
+  expect(value.screenshot).toBeUndefined();
+  expect(value.context).toBeUndefined();
+});
+
+test('the new route can start a handoff in layout after the previous handoff is cancelled', async () => {
+  const previous = Promise.withResolvers<boolean>();
+  mockPrepare.mockReturnValueOnce(previous.promise);
+  const pending = actions.openFeedback({ feature: 'chat', sessionId: 'previous' });
+  const signal = mockPrepare.mock.calls[0]![0] as AbortSignal;
+
+  mockPath = '/settings';
+  await act(async () => {
+    renderer.update(
+      tree(() => {
+        expect(signal.aborted).toBe(true);
+        void actions.openFeedback({ feature: 'other' });
+      }),
+    );
+  });
+  previous.resolve(true);
+  await pending;
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(value.context?.feature).toBe('other');
 });

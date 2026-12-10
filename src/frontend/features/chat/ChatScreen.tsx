@@ -4,7 +4,7 @@ import {
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
@@ -28,6 +28,7 @@ import {
   getComposerExtraBottomOffset,
   useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
@@ -110,6 +111,20 @@ function ChatComposerDropArea({
   return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
 }
 
+function ChatScreenFocusObserver({
+  isPreview,
+  onFocusChange,
+}: {
+  isPreview: boolean;
+  onFocusChange: (focused: boolean) => void;
+}) {
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    onFocusChange(focused && !isPreview);
+  }, [focused, isPreview, onFocusChange]);
+  return null;
+}
+
 function ResolvedChatContent({
   target,
   session,
@@ -123,7 +138,7 @@ function ResolvedChatContent({
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
-  const isFocused = useIsFocused() && !isPreview;
+  const [focusSource] = useState(() => createComposerValue(false));
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
   const draftHandoff = useAgentChatDraftHandoff(sessionId);
@@ -171,7 +186,7 @@ function ResolvedChatContent({
     agentId: resolvedAgentId,
     sessionId,
     composerKey: composerSession.key,
-    isFocused,
+    focusSource,
     initialDraft,
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
@@ -420,13 +435,14 @@ function ResolvedChatContent({
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+      <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
         workspaceFolderId={!sessionId ? workspace.activeFolderId : undefined}
         resolveWorkspaceFolderId={resolveDraftWorkspaceFolderId}
         key={composerSession.key}
         draftStore={controls.composer.draft}
-        isFocused={isFocused}
+        focusSource={focusSource}
       >
         <ChatEditingProvider>
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (

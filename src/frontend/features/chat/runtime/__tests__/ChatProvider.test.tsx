@@ -1,7 +1,11 @@
 import { Component, type ReactNode, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { invalidateLocalDraftHandoffs } from '@/frontend/appShell/navigation/chat';
+import {
+  type FocusSource,
+  invalidateLocalDraftHandoffs,
+} from '@/frontend/appShell/navigation/chat';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { cacheService } from '@/frontend/data/CacheService';
 import { AgentProtocolError, type AgentMessageView } from '@/shared/contracts/agent';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
@@ -117,6 +121,7 @@ type HarnessProps = {
   composerKey?: number;
   initialDraft?: string;
   isFocused?: boolean;
+  focusSource?: FocusSource;
   sshDraftId?: string;
   persistedImage?: AgentMessageView;
   routeKey?: string;
@@ -140,6 +145,7 @@ function ThrowOnRender(): null {
 function Probe({
   sessionId,
   composerKey = 0,
+  focusSource,
   initialDraft,
   isFocused,
   persistedImage,
@@ -153,6 +159,7 @@ function Probe({
     workspaceFolderId,
     sessionId,
     composerKey,
+    focusSource,
     initialDraft,
     isFocused,
     sshDraftId,
@@ -179,6 +186,7 @@ function Probe({
 function Harness({
   sessionId,
   composerKey,
+  focusSource,
   initialDraft,
   isFocused,
   sshDraftId,
@@ -197,6 +205,7 @@ function Harness({
           workspaceFolderId={workspaceFolderId}
           sessionId={sessionId}
           composerKey={composerKey}
+          focusSource={focusSource}
           initialDraft={initialDraft}
           isFocused={isFocused}
           sshDraftId={sshDraftId}
@@ -447,6 +456,41 @@ describe('ChatProvider Draft handoff', () => {
     expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledTimes(1);
     expect(mockSsh.attachDraftTarget).toHaveBeenCalledWith('draft-ssh', expect.any(String));
     expect(mockStartSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('prepares draft SSH on focus and prevents navigation after blur', async () => {
+    const focusSource = createComposerValue(false);
+    const admission = deferred<void>();
+    mockStartSession.mockImplementationOnce(async (input) => {
+      await admission.promise;
+      return { id: input.sessionId };
+    });
+    await act(async () => {
+      renderer = create(<Harness focusSource={focusSource} sshDraftId="draft-ssh" />);
+    });
+    expect(mockSsh.prepareDefaultDraftTarget).not.toHaveBeenCalled();
+    const controls = currentControls();
+
+    await act(async () => focusSource.set(true));
+    expect(mockSsh.prepareDefaultDraftTarget).toHaveBeenCalledWith(
+      'draft-ssh',
+      'agent-1',
+      expect.any(AbortSignal),
+    );
+    expect(currentControls()).toBe(controls);
+
+    let sending!: Promise<void>;
+    await act(async () => {
+      sending = controls.sendMessage({ parts: [{ type: 'text', text: 'Status?' }] });
+    });
+    expect(mockStartSession).toHaveBeenCalledTimes(1);
+    act(() => focusSource.set(false));
+    await act(async () => {
+      admission.resolve();
+      await sending;
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockReplace).not.toHaveBeenCalled();
   });
 
   it.each(['preparation', 'attachment'] as const)(

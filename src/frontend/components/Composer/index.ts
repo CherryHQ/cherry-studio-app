@@ -34,6 +34,7 @@ export {
   useComposerPresentationSignals,
   useComposerPresentationState,
   useComposerState,
+  useOptionalComposerFocusSource,
   useOptionalComposerPresentationSignals,
   useOptionalComposerPresentationState,
 } from './context/ComposerProvider';

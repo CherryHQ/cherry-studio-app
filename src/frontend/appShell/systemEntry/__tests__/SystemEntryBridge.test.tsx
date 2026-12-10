@@ -11,6 +11,12 @@ import { useSystemEntryClaims } from '../useSystemEntryClaims';
 let mockPathname = '/';
 let mockNavigation: { key: string } | undefined;
 let mockNeedsSignIn = false;
+const mockRouteListeners = new Set<() => void>();
+const mockSubscribeRoute = (listener: () => void) => {
+  mockRouteListeners.add(listener);
+  return () => mockRouteListeners.delete(listener);
+};
+const mockUseRouter = jest.fn(() => mockRouter);
 const mockRouter = {
   back: jest.fn(),
   canGoBack: jest.fn(() => true),
@@ -21,9 +27,11 @@ const mockRouter = {
 let destination: ReturnType<typeof useSystemShareDestination>;
 
 jest.mock('expo-router', () => ({
-  usePathname: () => mockPathname,
-  useRootNavigationState: () => mockNavigation,
-  useRouter: () => mockRouter,
+  usePathname: () =>
+    jest.requireActual('react').useSyncExternalStore(mockSubscribeRoute, () => mockPathname),
+  useRootNavigationState: () =>
+    jest.requireActual('react').useSyncExternalStore(mockSubscribeRoute, () => mockNavigation),
+  useRouter: () => mockUseRouter(),
 }));
 
 const mockToastShow = jest.fn();
@@ -123,6 +131,7 @@ function deliver(share: PendingSystemShare) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(useSystemEntryClaims).mockReturnValue('clear');
   mockPendingListeners.clear();
   appStateListeners.clear();
   jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
@@ -134,6 +143,27 @@ beforeEach(() => {
   mockPathname = '/';
   mockNavigation = { key: 'root' };
   mockNeedsSignIn = false;
+});
+
+it('updates claim readiness on navigation without re-rendering the bridge', () => {
+  render();
+  expect(destination.startupShareCheck).toBe('clear');
+  const current = destination;
+  const renders = mockUseRouter.mock.calls.length;
+  act(() => {
+    mockPathname = '/more';
+    mockNavigation = { key: 'root' };
+    mockRouteListeners.forEach((listener) => listener());
+  });
+  expect(claimsProps().isReady).toBe(true);
+  act(() => {
+    mockPathname = '/share-destination';
+    mockRouteListeners.forEach((listener) => listener());
+  });
+  expect(claimsProps().isReady).toBe(false);
+  expect(deliver(pendingShare('share-1'))).toBe(false);
+  expect(mockUseRouter).toHaveBeenCalledTimes(renders);
+  expect(destination).toBe(current);
 });
 
 afterEach(() => {

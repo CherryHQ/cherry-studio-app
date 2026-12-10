@@ -17,7 +17,13 @@ export {
   takeChatSelectionHandoff,
   type ChatComposerHandoff,
 } from './chatComposerHandoff';
-export { ChatSourceProvider, useChatSource, useLocalChat } from './ChatSourceProvider';
+export {
+  ChatSourceProvider,
+  type FocusSource,
+  useChatSource,
+  useIsChatFocused,
+  useLocalChat,
+} from './ChatSourceProvider';
 export {
   getRemoteDraftNavigationEpoch,
   invalidateRemoteDraftHandoffs,

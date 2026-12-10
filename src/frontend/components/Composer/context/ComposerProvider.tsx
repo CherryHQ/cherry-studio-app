@@ -9,12 +9,14 @@ import {
   useLayoutEffect,
   useMemo,
   useRef,
+  useState,
   useSyncExternalStore,
 } from 'react';
 
+import type { FocusSource } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryId } from '@/shared/data/types/file';
 
-import type { ComposerDraft } from '../ComposerDraft';
+import { type ComposerDraft, createComposerValue } from '../ComposerDraft';
 import { useComposerPresentation } from '../hooks/useComposerPresentation';
 import type {
   ComposerAttachmentDraft,
@@ -82,7 +84,6 @@ export type ComposerAttachmentStore = Pick<
 
 type ComposerMetaContextValue = {
   failedSend?: ComposerDraft['failedSend'];
-  isFocused?: boolean;
   /**
    * The field itself, for the two things no prop can express: taking focus
    * away, and inserting an entity — a tool mention is a link, and no string
@@ -104,6 +105,7 @@ const ComposerAttachmentsContext = createContext<readonly ComposerAttachmentDraf
 const ComposerDraftStoreContext = createContext<ComposerDraft | null>(null);
 const ComposerActionsContext = createContext<ComposerActionsContextValue | null>(null);
 const ComposerMetaContext = createContext<ComposerMetaContextValue | null>(null);
+const ComposerFocusSourceContext = createContext<FocusSource | undefined>(undefined);
 const ComposerPresentationStateContext =
   createContext<ComposerPresentationStateContextValue | null>(null);
 const ComposerPresentationSignalsContext =
@@ -138,6 +140,7 @@ type ComposerProviderProps = PropsWithChildren<{
   retainEditing?: boolean;
   failedSend?: ComposerDraft['failedSend'];
   isFocused?: boolean;
+  focusSource?: FocusSource;
 }>;
 
 /**
@@ -153,7 +156,12 @@ export function ComposerProvider({
   retainEditing,
   failedSend,
   isFocused = true,
+  focusSource,
 }: ComposerProviderProps) {
+  const [localFocusSource] = useState(() => createComposerValue(isFocused));
+  useLayoutEffect(() => {
+    if (!focusSource) localFocusSource.set(isFocused);
+  }, [focusSource, isFocused, localFocusSource]);
   const inputRef = useRef<ComposerInputHandle | null>(null);
   const setDraft = buffer.setText;
   const draftEditListeners = useRef(new Set<() => void>());
@@ -234,7 +242,7 @@ export function ComposerProvider({
     ],
   );
 
-  const metaValue = useMemo(() => ({ inputRef, failedSend, isFocused }), [failedSend, isFocused]);
+  const metaValue = useMemo(() => ({ inputRef, failedSend }), [failedSend]);
 
   return (
     <ComposerDraftStoreContext value={buffer}>
@@ -245,7 +253,9 @@ export function ComposerProvider({
               <ComposerPresentationSignalsContext value={presentation.signals}>
                 <ComposerPresentationActionsContext value={presentation.actions}>
                   <ComposerStateProvider attachments={attachments} buffer={buffer}>
-                    {children}
+                    <ComposerFocusSourceContext value={focusSource ?? localFocusSource}>
+                      {children}
+                    </ComposerFocusSourceContext>
                   </ComposerStateProvider>
                 </ComposerPresentationActionsContext>
               </ComposerPresentationSignalsContext>
@@ -358,6 +368,10 @@ export function useComposerPresentationSignals() {
 
 export function useOptionalComposerPresentationSignals() {
   return use(ComposerPresentationSignalsContext);
+}
+
+export function useOptionalComposerFocusSource() {
+  return use(ComposerFocusSourceContext);
 }
 
 export function useOptionalComposerPresentationState() {

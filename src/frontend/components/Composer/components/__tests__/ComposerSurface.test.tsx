@@ -5,9 +5,10 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { FileAttachmentError } from '@/shared/contracts/fileAttachment';
 
-import { ComposerDraft } from '../../ComposerDraft';
+import { ComposerDraft, createComposerValue } from '../../ComposerDraft';
 import {
   useComposerActions,
+  useComposerMeta,
   useComposerPresentationActions,
   useComposerState,
 } from '../../context/ComposerProvider';
@@ -346,6 +347,39 @@ describe('ComposerSurface', () => {
     expect(mockToastShow).toHaveBeenCalledTimes(1);
     expect(mockComposerProps!.canSend).toBe(true);
     expect(onSend).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a deferred failure on focus without re-rendering the composer or field', () => {
+    const buffer = new ComposerDraft('Unsent message');
+    const focusSource = createComposerValue(true);
+    const readMeta = jest.fn();
+    function FieldProbe() {
+      readMeta(useComposerMeta());
+      return null;
+    }
+    act(() => {
+      renderer = create(
+        <ComposerSessionProvider
+          workspaceSessionId="session"
+          draftStore={buffer}
+          focusSource={focusSource}
+        >
+          <ComposerSurface onSend={jest.fn()} onStop={jest.fn()} streaming={false}>
+            <FieldProbe />
+          </ComposerSurface>
+        </ComposerSessionProvider>,
+      );
+    });
+    const initial = mockComposerProps;
+    act(() => focusSource.set(false));
+    act(() => buffer.failedSend.set({ attemptId: 1, error: new Error('Send failed') }));
+    expect(mockToastShow).not.toHaveBeenCalled();
+
+    act(() => focusSource.set(true));
+    expect(mockToastShow).toHaveBeenCalledTimes(1);
+    expect(buffer.failedSend.get()).toBeUndefined();
+    expect(mockComposerProps).toBe(initial);
+    expect(readMeta).toHaveBeenCalledTimes(1);
   });
 
   it('restores the exact draft and attachments once when sending fails', async () => {
