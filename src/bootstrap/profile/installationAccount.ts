@@ -179,9 +179,11 @@ function createCloudSignIn(options: {
     delete: async (key) => SecureStore.deleteItemAsync(await secureKey(key), STORAGE_OPTIONS),
   };
   const resolveUrl = `${options.configOrigin}/v1/resolve`;
+  // The SDK authenticates with tokens, and Config Service lookups stay anonymous.
   const bridge = createFetchBridge({
     maxResponseBytes: 1024 * 1024,
     timeoutMs: 20_000,
+    credentials: 'omit',
     unsupportedMethodError: () => new AccountError('failed'),
     assertUrl(value) {
       const url = new URL(value);
