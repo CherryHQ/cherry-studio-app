@@ -8,6 +8,7 @@ import {
   detectCcacheBinary,
   resolveAdaptiveCcacheEnv,
   resolveBuildLocalPlatform,
+  resolveEagerBundleDisableValue,
 } from './release/buildCacheEnv';
 
 const requireFromProject = createRequire(resolve('package.json'));
@@ -30,14 +31,11 @@ const childEnv: NodeJS.ProcessEnv = {
 };
 
 // `@expo/build-tools` treats any non-empty string (including `'0'`) as skipping eager bundling.
-if (
-  process.env.CHERRY_EAGER_BUNDLE === '1' ||
-  process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP === ''
-) {
+const eagerDisableValue = resolveEagerBundleDisableValue(process.env);
+if (eagerDisableValue === undefined) {
   delete childEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
 } else {
-  childEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP =
-    process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1';
+  childEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP = eagerDisableValue;
 }
 
 if (targetPlatform === 'android') {

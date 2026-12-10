@@ -1,6 +1,6 @@
-import { accessSync, constants } from 'node:fs';
+import { accessSync, constants, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { delimiter, join } from 'node:path';
+import { delimiter, join, resolve } from 'node:path';
 
 export type BuildTargetPlatform = 'android' | 'ios' | 'all';
 
@@ -19,6 +19,7 @@ export function resolveXdgCacheRoot(env: NodeJS.ProcessEnv = process.env): strin
 
 function defaultIsExecutable(candidate: string): boolean {
   try {
+    if (!statSync(candidate).isFile()) return false;
     accessSync(candidate, constants.X_OK);
     return true;
   } catch {
@@ -28,6 +29,8 @@ function defaultIsExecutable(candidate: string): boolean {
 
 /**
  * Finds the first executable `ccache` binary on `PATH` without spawning a shell.
+ * Resolves relative `PATH` entries and rejects paths with whitespace because React Native's
+ * Xcode wrapper (`ccache-clang.sh`) invokes `$CCACHE_BINARY` unquoted.
  */
 export function detectCcacheBinary(
   env: NodeJS.ProcessEnv = process.env,
@@ -38,14 +41,15 @@ export function detectCcacheBinary(
   for (const entry of pathValue.split(delimiter)) {
     const dir = entry.trim();
     if (!dir) continue;
-    const candidate = join(dir, 'ccache');
+    const candidate = resolve(dir, 'ccache');
+    if (/\s/.test(candidate)) continue;
     if (isExecutable(candidate)) return candidate;
   }
   return null;
 }
 
 /**
- * Computes non-invasive ccache environment overrides for native builds.
+ * Computes non-invasive ccache environment overrides for iOS native builds.
  * Does not modify `app.json` or force `CCACHE_NOHASHDIR=1`, preserving DWARF/Sentry fidelity.
  */
 export function resolveAdaptiveCcacheEnv({
@@ -59,7 +63,13 @@ export function resolveAdaptiveCcacheEnv({
   env?: NodeJS.ProcessEnv;
   ccachePath: string | null;
 }): AdaptiveCcacheResult {
-  if (env.CHERRY_DISABLE_CCACHE === '1' || env.USE_CCACHE === '0' || !ccachePath) {
+  if (env.CHERRY_DISABLE_CCACHE === '1' || env.USE_CCACHE === '0') {
+    return {
+      enabled: false,
+      env: platform === 'ios' || platform === 'all' ? { USE_CCACHE: '0' } : {},
+    };
+  }
+  if (platform === 'android' || !ccachePath) {
     return { enabled: false, env: {} };
   }
 
@@ -73,10 +83,23 @@ export function resolveAdaptiveCcacheEnv({
   if (workdir && !env.CCACHE_BASEDIR) {
     nextEnv.CCACHE_BASEDIR = workdir;
   }
-  if (platform === 'ios' && env.USE_CCACHE === undefined) {
+  if ((platform === 'ios' || platform === 'all') && env.USE_CCACHE === undefined) {
     nextEnv.USE_CCACHE = '1';
   }
   return { enabled: true, env: nextEnv };
+}
+
+/**
+ * Resolves `EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP` consistently for build wrappers.
+ * Returns `undefined` when the caller opted back into eager JS bundling.
+ */
+export function resolveEagerBundleDisableValue(
+  env: NodeJS.ProcessEnv = process.env,
+): string | undefined {
+  if (env.CHERRY_EAGER_BUNDLE === '1' || env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP === '') {
+    return undefined;
+  }
+  return env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1';
 }
 
 /**

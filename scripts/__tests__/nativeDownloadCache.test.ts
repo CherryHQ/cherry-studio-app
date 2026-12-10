@@ -44,7 +44,9 @@ describe('native download XDG cache patches', () => {
     const anydocDir = dirname(require.resolve('react-native-anydoc/package.json'));
     const anydocGradle = readFileSync(join(anydocDir, 'android/build.gradle'), 'utf8');
     expect(anydocGradle).toContain('XDG_CACHE_HOME');
-    expect(anydocGradle).toContain('requestedAbis');
+    expect(anydocGradle).toContain('anydocRequestedAbis');
+    expect(anydocGradle).toContain('abiFilters(*anydocRequestedAbis)');
+    expect(anydocGradle).toContain('getInputStream(entry)');
     expect(anydocGradle).toContain('include "libs/${abi}/libanydoc_mobile.a"');
 
     const quickCryptoDir = dirname(require.resolve('react-native-quick-crypto/package.json'));
@@ -85,12 +87,24 @@ const path = require('node:path');
 const args = process.argv.slice(2);
 const zipPath = args[1];
 const content = fs.readFileSync(zipPath, 'utf8');
-if (content !== 'VALID_ANYDOC_ZIP') process.exit(2);
-if (args[0] === '-tq') process.exit(0);
+if (args[0] === '-tq') {
+  if (content !== 'VALID_ANYDOC_ZIP' && content !== 'MISSING_SLICE_ZIP') process.exit(2);
+  process.exit(0);
+}
 const dest = args[args.indexOf('-d') + 1];
 const info = path.join(dest, 'AnydocCore.xcframework', 'Info.plist');
 fs.mkdirSync(path.dirname(info), { recursive: true });
-fs.writeFileSync(info, '<plist/>');
+fs.writeFileSync(
+  info,
+  '<plist><dict><key>AvailableLibraries</key><array><dict><key>LibraryIdentifier</key><string>ios-arm64</string><key>LibraryPath</key><string>AnydocCore.framework</string></dict></array></dict></plist>',
+);
+if (content === 'VALID_ANYDOC_ZIP') {
+  const bin = path.join(dest, 'AnydocCore.xcframework', 'ios-arm64', 'AnydocCore.framework', 'AnydocCore');
+  fs.mkdirSync(path.dirname(bin), { recursive: true });
+  fs.writeFileSync(bin, 'macho-slice');
+} else if (content !== 'MISSING_SLICE_ZIP') {
+  process.exit(2);
+}
 `,
         { mode: 0o755 },
       );
@@ -155,6 +169,25 @@ fs.writeFileSync(info, '<plist/>');
       expect(third.status).toBe(0);
       expect(existsSync(join(pkg3, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(true);
       expect(readFileSync(curlLog, 'utf8')).toBe('fetch\nfetch\n');
+      // Archive missing slice binary must NOT be cached or replace existing libs
+      const pkgBadSlice = setupPkg('pkg-bad-slice');
+      const badSliceResult = spawnSync(
+        process.execPath,
+        [join(pkgBadSlice, 'scripts/install-anydoc-core.js')],
+        {
+          env: {
+            ...baseEnv,
+            ANYDOC_IOS_CORE_URL: 'https://example.test/incomplete-slice.zip',
+            ZIP_PAYLOAD: 'MISSING_SLICE_ZIP',
+          },
+          encoding: 'utf8',
+        },
+      );
+      expect(badSliceResult.status).toBe(0);
+      expect(badSliceResult.stderr + badSliceResult.stdout).toContain('missing valid slice binary');
+      expect(existsSync(join(pkgBadSlice, 'ios/AnydocCore.xcframework/Info.plist'))).toBe(false);
+      expect(readdirSync(anydocCacheDir).filter((f) => f.endsWith('.zip'))).toHaveLength(1);
+      expect(readdirSync(anydocCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
     } finally {
       rmSync(temp, { recursive: true, force: true });
     }
@@ -283,6 +316,114 @@ fs.writeFileSync(path.join(root, 'LICENSE'), 'MIT');
       expect({ status: third.status, stderr: third.stderr }).toEqual({ status: 0, stderr: '' });
       expect(hitCount).toBe(3);
       expect(existsSync(join(out3, '.stamp'))).toBe(true);
+
+      // Failed download releases its lock cleanly without leaving stale .lock behind
+      const missingManifest = join(temp, 'ratex-missing.json');
+      writeFileSync(
+        missingManifest,
+        JSON.stringify({
+          tag: 'v1.0.1',
+          xcframework: { url: `${baseUrl}/does-not-exist.zip`, sha256: 'a'.repeat(64) },
+          source: {
+            url: `${baseUrl}/src.tgz`,
+            sha256: srcSha,
+            prefix: 'ratex-src',
+            swiftSources: ['RaTeXRenderer.swift'],
+            fontsDir: 'fonts',
+            license: 'LICENSE',
+          },
+        }),
+      );
+      const outFail = join(temp, 'out-fail');
+      const failed = await new Promise<{ status: number | null; stderr: string }>(
+        (resRun, rejRun) => {
+          const child = spawn(
+            process.execPath,
+            [join(emDir, 'vendor-ratex.mjs'), '--manifest', missingManifest, '--output', outFail],
+            {
+              env: {
+                ...process.env,
+                PATH: `${binDir}${delimiter}${process.env.PATH ?? ''}`,
+                XDG_CACHE_HOME: cacheHome,
+              },
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+          let stderr = '';
+          child.stderr.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString('utf8');
+          });
+          child.once('error', rejRun);
+          child.once('close', (status) => resRun({ status, stderr }));
+        },
+      );
+      expect(failed.status).not.toBe(0);
+      expect(readdirSync(ratexCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+    } finally {
+      await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
+      rmSync(temp, { recursive: true, force: true });
+    }
+  });
+
+  test('vendor-grammars.mjs releases shared lock cleanly on runtime download failure and validates npm parser.c', async () => {
+    const emDir = dirname(require.resolve('react-native-enriched-markdown/package.json'));
+    const temp = mkdtempSync(join(tmpdir(), 'cherry-grammar-lock-'));
+    const server = createServer((_req, res) => {
+      res.statusCode = 500;
+      res.end('server error');
+    });
+    await new Promise<void>((resolveListen) => server.listen(0, '127.0.0.1', resolveListen));
+
+    try {
+      const addr = server.address();
+      if (!addr || typeof addr === 'string') throw new Error('Expected TCP port');
+      const cacheHome = join(temp, 'xdg-cache');
+      const manifestPath = join(temp, 'grammar-versions.json');
+      writeFileSync(
+        manifestPath,
+        JSON.stringify({
+          runtime: {
+            ref: 'v0.26.7',
+            tarball: `http://127.0.0.1:${addr.port}/runtime.tar.gz`,
+            sha256: 'b'.repeat(64),
+          },
+          grammars: {},
+        }),
+      );
+
+      const failed = await new Promise<{ status: number | null; stderr: string }>(
+        (resRun, rejRun) => {
+          const child = spawn(
+            process.execPath,
+            [
+              join(emDir, 'vendor-grammars.mjs'),
+              '--from-npm',
+              '--manifest',
+              manifestPath,
+              '--vendor-dir',
+              join(temp, 'vendor'),
+            ],
+            {
+              env: { ...process.env, XDG_CACHE_HOME: cacheHome },
+              stdio: ['ignore', 'pipe', 'pipe'],
+            },
+          );
+          let stderr = '';
+          child.stderr.on('data', (chunk: Buffer) => {
+            stderr += chunk.toString('utf8');
+          });
+          child.once('error', rejRun);
+          child.once('close', (status) => resRun({ status, stderr }));
+        },
+      );
+
+      expect(failed.status).not.toBe(0);
+      const grammarCacheDir = join(cacheHome, 'cherry-studio-app/enriched-markdown/grammars');
+      expect(readdirSync(grammarCacheDir).some((f) => f.endsWith('.lock'))).toBe(false);
+
+      const script = readFileSync(join(emDir, 'vendor-grammars.mjs'), 'utf8');
+      expect(script).toContain('validateGrammarTarballBuffer');
+      expect(script).toContain('src/parser.c');
     } finally {
       await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
       rmSync(temp, { recursive: true, force: true });

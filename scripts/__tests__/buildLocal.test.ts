@@ -209,6 +209,7 @@ writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
           env: {
             ...env,
             PATH: `${fakeCcacheBin}${delimiter}${env.PATH ?? ''}`,
+            USE_CCACHE: '1',
             CHERRY_DISABLE_CCACHE: '1',
           },
           encoding: 'utf8',
@@ -216,7 +217,7 @@ writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
         },
       );
       expect(iosDisabled.status).toBe(0);
-      expect(JSON.parse(readFileSync(resultFile, 'utf8')).useCcache).toBeNull();
+      expect(JSON.parse(readFileSync(resultFile, 'utf8')).useCcache).toBe('0');
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }

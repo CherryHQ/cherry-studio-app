@@ -26,8 +26,12 @@ import { parseArgs } from 'node:util';
 
 import { requireCliPath, requireSafeId, validateCliPath } from './cliInput';
 import { verifyAppStoreCredentials } from './release/appStoreDirect';
-import { detectCcacheBinary, resolveAdaptiveCcacheEnv } from './release/buildCacheEnv';
-import { parseEasStageTimings } from './release/easLogTimings';
+import {
+  detectCcacheBinary,
+  resolveAdaptiveCcacheEnv,
+  resolveEagerBundleDisableValue,
+} from './release/buildCacheEnv';
+import { createEasStageTimingTracker, parseEasStageTimings } from './release/easLogTimings';
 import { verifyGooglePlayCredentials } from './release/googlePlayDirect';
 import {
   formatDuration,
@@ -166,6 +170,7 @@ export type RunLocalCommand = (
     streamOutput?: boolean;
     logPrefix?: string;
     secrets?: Iterable<string>;
+    onLine?: (line: string) => void;
   },
 ) => Promise<LocalCommandResult>;
 
@@ -178,7 +183,11 @@ function appendRollingTail(current: string, chunk: string): string {
 
 function createStreamLineWriter(
   target: NodeJS.WriteStream,
-  { prefix, redact }: { prefix?: string; redact: (line: string) => string },
+  {
+    prefix,
+    redact,
+    onLine,
+  }: { prefix?: string; redact: (line: string) => string; onLine?: (line: string) => void },
 ) {
   const decoder = new StringDecoder('utf8');
   let remainder = '';
@@ -192,6 +201,7 @@ function createStreamLineWriter(
         const clean = line.endsWith('\r') ? line.slice(0, -1) : line;
         const safeLine = redact(clean);
         target.write(prefix ? `[${prefix}] ${safeLine}\n` : `${safeLine}\n`);
+        onLine?.(safeLine);
         emitted += `${safeLine}\n`;
       }
       return emitted;
@@ -203,6 +213,7 @@ function createStreamLineWriter(
         const clean = finalText.endsWith('\r') ? finalText.slice(0, -1) : finalText;
         const safeLine = redact(clean);
         target.write(prefix ? `[${prefix}] ${safeLine}\n` : `${safeLine}\n`);
+        onLine?.(safeLine);
         return safeLine;
       }
       return '';
@@ -243,8 +254,16 @@ export const defaultRunLocalCommand: RunLocalCommand = async (command, args, opt
     let totalBytes = 0;
 
     if (streamOutput) {
-      const stdoutWriter = createStreamLineWriter(process.stdout, { prefix: logPrefix, redact });
-      const stderrWriter = createStreamLineWriter(process.stderr, { prefix: logPrefix, redact });
+      const stdoutWriter = createStreamLineWriter(process.stdout, {
+        prefix: logPrefix,
+        redact,
+        onLine: options?.onLine,
+      });
+      const stderrWriter = createStreamLineWriter(process.stderr, {
+        prefix: logPrefix,
+        redact,
+        onLine: options?.onLine,
+      });
 
       child.stdout?.on('data', (chunk: Buffer) => {
         const text = stdoutWriter.push(chunk);
@@ -1323,9 +1342,6 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
       // Retain workdir until this script inspects/archives outputs (raw Gradle profile, iOS symbols,
       // or Android post-packaging Sentry recovery). The finally block always cleans jobDir on exit.
       EAS_LOCAL_BUILD_SKIP_CLEANUP: '1',
-      // Skip EAS eager JS pre-bundling; Gradle/Xcode produces the canonical release bundle and source maps.
-      EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP:
-        baseEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? '1',
       // Move embedded OTA bsdiff uploads out of the build-native critical path (handled by upload-embedded).
       // In dry-run mode, force disabled unconditionally so caller env cannot register production updates.
       EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: dryRun
@@ -1349,7 +1365,15 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         : {}),
     };
     delete buildEnv.EAS_LOCAL_BUILD_ARTIFACT_PATH;
+    const eagerDisableValue = resolveEagerBundleDisableValue(baseEnv);
+    if (eagerDisableValue === undefined) {
+      delete buildEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
+    } else {
+      // Skip EAS eager JS pre-bundling; Gradle/Xcode produces the canonical release bundle and source maps.
+      buildEnv.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP = eagerDisableValue;
+    }
 
+    const stageTracker = createEasStageTimingTracker();
     const easBuildStartedAtMs = now().getTime();
     const buildResult = await run(
       process.execPath,
@@ -1369,6 +1393,7 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
         streamOutput: true,
         logPrefix: options.logPrefix,
         secrets: secretValues,
+        onLine: (line) => stageTracker.observeLine(line, now().getTime()),
       },
     );
     const easBuildEndedAtMs = now().getTime();
@@ -1567,7 +1592,9 @@ export async function runLocalReleaseBuild(options: RunLocalReleaseBuildOptions)
 
     const builtAtDate = now();
     const builtAt = builtAtDate.toISOString();
-    const stageTimingsMs = parseEasStageTimings(`${buildResult.stdout}\n${buildResult.stderr}`);
+    const streamedTimings = stageTracker.finish(easBuildEndedAtMs);
+    const parsedTailTimings = parseEasStageTimings(`${buildResult.stdout}\n${buildResult.stderr}`);
+    const stageTimingsMs = { ...parsedTailTimings, ...streamedTimings };
     const timings: BuildTargetTimings = {
       schemaVersion: 1,
       target: target.id,

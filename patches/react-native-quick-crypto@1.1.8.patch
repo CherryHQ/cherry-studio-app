@@ -1,8 +1,8 @@
 diff --git a/QuickCrypto.podspec b/QuickCrypto.podspec
-index 72abe7e..9028d90 100644
+index 72abe7ee49..b7d4936a49 100644
 --- a/QuickCrypto.podspec
 +++ b/QuickCrypto.podspec
-@@ -40,22 +40,54 @@ Pod::Spec.new do |s|
+@@ -40,22 +40,76 @@ Pod::Spec.new do |s|
        raise "[QuickCrypto] openssl_sha256 is unset — publish the openssl-apple-#{openssl_version} release and paste its checksum into QuickCrypto.podspec"
      end
  
@@ -19,13 +19,33 @@ index 72abe7e..9028d90 100644
 -    FileUtils.mkdir_p(File.join(__dir__, "ios"))
 -    FileUtils.rm_rf(openssl_dir)
 -    system("curl -sSfL --retry 3 --retry-all-errors --connect-timeout 30 --max-time 600 -o #{archive.shellescape} #{url.shellescape}") || raise("[QuickCrypto] Failed to download static OpenSSL")
-+    deadline = Time.now + 240
++    deadline = Time.now + 780
++    stale_seconds = 720
++    pid_file = File.join(lock_dir, "pid")
 +    loop do
 +      begin
 +        Dir.mkdir(lock_dir)
++        File.write(pid_file, "#{Process.pid}\n")
 +        break
 +      rescue Errno::EEXIST
-+        if File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > 300)
++        pid_dead = false
++        if File.exist?(pid_file)
++          begin
++            owner_pid = Integer(File.read(pid_file).strip)
++            if owner_pid > 0
++              begin
++                Process.kill(0, owner_pid)
++              rescue Errno::ESRCH
++                pid_dead = true
++              rescue Errno::EPERM
++                pid_dead = false
++              end
++            end
++          rescue ArgumentError, SystemCallError
++            pid_dead = false
++          end
++        end
++        if pid_dead || (File.exist?(lock_dir) && (Time.now - File.mtime(lock_dir) > stale_seconds))
 +          FileUtils.rm_rf(lock_dir)
 +          next
 +        end
@@ -57,7 +77,9 @@ index 72abe7e..9028d90 100644
 +        Pod::UI.puts "[QuickCrypto] ♻️  Using cached static OpenSSL #{openssl_version}"
 +      end
 +    ensure
-+      FileUtils.rm_rf(lock_dir)
++      if !File.exist?(pid_file) || File.read(pid_file).strip == Process.pid.to_s
++        FileUtils.rm_rf(lock_dir)
++      end
      end
  
 -    system("unzip -q #{archive.shellescape} -d #{openssl_dir.shellescape}") || raise("[QuickCrypto] Failed to extract static OpenSSL")

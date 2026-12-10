@@ -779,6 +779,71 @@ describe('runLocalReleaseBuild', () => {
     expect(result.timings.ccacheEnabled).toBe(true);
     expect(DEFAULT_ANDROID_GRADLE_OPTS).toContain('-Dorg.gradle.caching=true');
   });
+
+  it('honors CHERRY_EAGER_BUNDLE=1, captures streamed plain-phase timings beyond tail cap, and marks ccache disabled on Android', async () => {
+    const root = makeTempDir();
+    const { projectDir, easCliPath, localPluginPath } = makeProjectFixture(root);
+    const releaseRoot = join(root, 'releases');
+    const ccacheBin = join(root, 'bin');
+    mkdirSync(ccacheBin, { recursive: true });
+    writeFileSync(join(ccacheBin, 'ccache'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+
+    let capturedEnv: NodeJS.ProcessEnv | undefined;
+    let tick = 1000;
+
+    const run: RunLocalCommand = jest.fn(async (_cmd, args, opts) => {
+      if (args[0] === easCliPath) {
+        capturedEnv = opts?.env;
+        opts?.onLine?.('[INSTALL_DEPENDENCIES] pnpm install');
+        tick += 5_000;
+        opts?.onLine?.('[RUN_GRADLEW] assembleRelease');
+        const artifactsDir = opts!.env!.EAS_LOCAL_BUILD_ARTIFACTS_DIR!;
+        writeFileSync(join(artifactsDir, 'build-103.aab'), Buffer.from('aab'));
+        return { stdout: '', stderr: '', exitCode: 0 };
+      }
+      if (args[0] === '-tq') return { stdout: '', stderr: '', exitCode: 0 };
+      if (args[0] === '-Z1') {
+        return { stdout: 'base/manifest/AndroidManifest.xml\n', stderr: '', exitCode: 0 };
+      }
+      if (args.includes('-verify')) {
+        return { stdout: 'jar verified.\n', stderr: '', exitCode: 0 };
+      }
+      if (args[0] === 'dump' && args[1] === 'manifest') {
+        return {
+          stdout:
+            '<manifest package="com.cherryai.cherrystudio_app" android:versionCode="129"></manifest>',
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      throw new Error(`Unexpected command ${_cmd} ${args.join(' ')}`);
+    });
+
+    const result = await runLocalReleaseBuild({
+      target: 'android-google-play',
+      tag: 'v0.6.2',
+      commitSha,
+      runId: '9008',
+      attempt: '1',
+      projectDir,
+      releaseRoot,
+      easCliPath,
+      localPluginPath,
+      env: {
+        ...makeReleaseEnv(),
+        CHERRY_EAGER_BUNDLE: '1',
+        PATH: `${ccacheBin}:${process.env.PATH ?? ''}`,
+        XDG_CACHE_HOME: join(root, 'xdg'),
+      },
+      now: () => new Date(tick),
+      statfs: () => ({ bavail: 100 * 1024 ** 2, bsize: 1024 }),
+      run,
+    });
+
+    expect(capturedEnv?.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP).toBeUndefined();
+    expect(result.timings.ccacheEnabled).toBe(false);
+    expect(result.timings.stageTimingsMs?.['eas.INSTALL_DEPENDENCIES']).toBe(5_000);
+  });
 });
 
 describe('runLocalReleaseBatch', () => {

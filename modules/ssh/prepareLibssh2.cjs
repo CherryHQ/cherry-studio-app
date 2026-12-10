@@ -9,6 +9,7 @@ const {
   renameSync,
   rmSync,
   statSync,
+  writeFileSync,
 } = require('node:fs');
 const os = require('node:os');
 const { join } = require('node:path');
@@ -28,16 +29,36 @@ function sha256File(filePath) {
   return createHash('sha256').update(readFileSync(filePath)).digest('hex');
 }
 
-function withArchiveLock(lockDir, fn, { timeoutMs = 240_000, staleMs = 300_000 } = {}) {
+function isPidDead(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+function isLockStale(lockDir, staleMs) {
+  const pidPath = join(lockDir, 'pid');
+  if (existsSync(pidPath)) {
+    const ownerPid = Number.parseInt(readFileSync(pidPath, 'utf8').trim(), 10);
+    if (isPidDead(ownerPid)) return true;
+  }
+  return Date.now() - statSync(lockDir).mtimeMs > staleMs;
+}
+
+function withArchiveLock(lockDir, fn, { timeoutMs = 360_000, staleMs = 300_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       mkdirSync(lockDir);
+      writeFileSync(join(lockDir, 'pid'), `${process.pid}\n`);
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - statSync(lockDir).mtimeMs > staleMs) {
+        if (isLockStale(lockDir, staleMs)) {
           rmSync(lockDir, { recursive: true, force: true });
           continue;
         }
@@ -53,7 +74,14 @@ function withArchiveLock(lockDir, fn, { timeoutMs = 240_000, staleMs = 300_000 }
   try {
     return fn();
   } finally {
-    rmSync(lockDir, { recursive: true, force: true });
+    try {
+      const pidPath = join(lockDir, 'pid');
+      if (!existsSync(pidPath) || readFileSync(pidPath, 'utf8').trim() === String(process.pid)) {
+        rmSync(lockDir, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignore lock cleanup errors if already reclaimed.
+    }
   }
 }
 

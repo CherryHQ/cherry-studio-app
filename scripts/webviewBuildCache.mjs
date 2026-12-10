@@ -23,10 +23,14 @@ export const WEBVIEW_TARGETS = {
   'file-preview-webview': {
     outputs: ['file-preview.html', 'pdf-resources.bin', 'pdf-resources.json'],
     trackedDeps: ['@cherrystudio/file-preview', 'vite', 'react', 'react-dom'],
+    resolveEntries: {
+      '@cherrystudio/file-preview': '@cherrystudio/file-preview/assets/pdf.worker.js',
+    },
   },
   'mermaid-webview': {
     outputs: ['mermaid.html'],
     trackedDeps: ['mermaid', 'vite'],
+    resolveEntries: {},
   },
 };
 
@@ -63,7 +67,31 @@ export function resolveWebviewCacheBaseDir(env = process.env) {
   return join(base, 'cherry-studio-app', 'webview-dist');
 }
 
-export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot }) {
+function resolvePackageRoot(pkgRequire, dep, resolveEntry) {
+  try {
+    return dirname(pkgRequire.resolve(`${dep}/package.json`));
+  } catch (error) {
+    if (!resolveEntry) throw error;
+    let dir = dirname(pkgRequire.resolve(resolveEntry));
+    for (let i = 0; i < 6; i++) {
+      const candidatePkg = join(dir, 'package.json');
+      if (existsSync(candidatePkg)) {
+        try {
+          const parsed = JSON.parse(readFileSync(candidatePkg, 'utf8'));
+          if (parsed?.name === dep) return dir;
+        } catch {
+          // Continue walking upward if package.json is unreadable.
+        }
+      }
+      const parent = dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+    throw error;
+  }
+}
+
+export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot, env = process.env }) {
   const target = WEBVIEW_TARGETS[pkgName];
   if (!target) {
     throw new Error(`Unknown webview cache target: ${pkgName}`);
@@ -72,6 +100,7 @@ export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot }) {
   hash.update(`schema:${CACHE_SCHEMA_VERSION}\n`);
   hash.update(`pkg:${pkgName}\n`);
   hash.update(`node:${process.versions.node.split('.')[0]}\n`);
+  hash.update(`nodeEnv:${env.NODE_ENV ?? ''}\n`);
 
   for (const file of ['package.json', 'index.html', 'vite.config.ts', 'tsconfig.json']) {
     const filePath = join(pkgDir, file);
@@ -95,8 +124,8 @@ export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot }) {
   const pkgRequire = createRequire(join(pkgDir, 'package.json'));
   for (const dep of target.trackedDeps) {
     try {
-      const depPkgJsonPath = pkgRequire.resolve(`${dep}/package.json`);
-      const depDir = dirname(depPkgJsonPath);
+      const depDir = resolvePackageRoot(pkgRequire, dep, target.resolveEntries?.[dep]);
+      const depPkgJsonPath = join(depDir, 'package.json');
       hash.update(`dep:${dep}\0`);
       hash.update(readFileSync(depPkgJsonPath));
       hash.update('\0');
@@ -112,16 +141,36 @@ export function computeWebviewCacheKey({ pkgName, pkgDir, repoRoot }) {
   return hash.digest('hex').slice(0, 32);
 }
 
-function withDirectoryLock(lockDir, fn, { timeoutMs = 240_000, staleMs = 300_000 } = {}) {
+function isPidDead(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return false;
+  } catch (error) {
+    return error.code === 'ESRCH';
+  }
+}
+
+function isLockStale(lockDir, staleMs) {
+  const pidPath = join(lockDir, 'pid');
+  if (existsSync(pidPath)) {
+    const ownerPid = Number.parseInt(readFileSync(pidPath, 'utf8').trim(), 10);
+    if (isPidDead(ownerPid)) return true;
+  }
+  return Date.now() - statSync(lockDir).mtimeMs > staleMs;
+}
+
+function withDirectoryLock(lockDir, fn, { timeoutMs = 360_000, staleMs = 300_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
   for (;;) {
     try {
       mkdirSync(lockDir);
+      writeFileSync(join(lockDir, 'pid'), `${process.pid}\n`);
       break;
     } catch (error) {
       if (error.code !== 'EEXIST') throw error;
       try {
-        if (Date.now() - statSync(lockDir).mtimeMs > staleMs) {
+        if (isLockStale(lockDir, staleMs)) {
           rmSync(lockDir, { recursive: true, force: true });
           continue;
         }
@@ -137,7 +186,14 @@ function withDirectoryLock(lockDir, fn, { timeoutMs = 240_000, staleMs = 300_000
   try {
     return fn();
   } finally {
-    rmSync(lockDir, { recursive: true, force: true });
+    try {
+      const pidPath = join(lockDir, 'pid');
+      if (!existsSync(pidPath) || readFileSync(pidPath, 'utf8').trim() === String(process.pid)) {
+        rmSync(lockDir, { recursive: true, force: true });
+      }
+    } catch {
+      // Ignore lock cleanup errors if already reclaimed.
+    }
   }
 }
 
@@ -212,7 +268,7 @@ export function ensureWebviewBuild({
     return { cacheHit: false, bypassed: true, cacheDir: null };
   }
 
-  const cacheKey = computeWebviewCacheKey({ pkgName, pkgDir, repoRoot });
+  const cacheKey = computeWebviewCacheKey({ pkgName, pkgDir, repoRoot, env });
   const cacheBaseDir = resolveWebviewCacheBaseDir(env);
   mkdirSync(cacheBaseDir, { recursive: true });
   const cacheDir = join(cacheBaseDir, `${pkgName}-${cacheKey}`);

@@ -57,7 +57,7 @@ jobs:
           BUILD_TARGET: ${{ inputs.target }}
           EXPO_TOKEN: ${{ secrets.EXPO_TOKEN }}
           EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP: '1'
-          EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: '0'
+          EAS_UPDATE_UPLOAD_EMBEDDED_BUNDLE: ${{ inputs.target == 'android-production' && '' || '0' }}
           SENTRY_DISABLE_AUTO_UPLOAD: 'true'
           SENTRY_DISABLE_NATIVE_DEBUG_UPLOAD: 'true'
         run: |

@@ -1,4 +1,4 @@
-import { parseEasStageTimings } from '../release/easLogTimings';
+import { createEasStageTimingTracker, parseEasStageTimings } from '../release/easLogTimings';
 
 describe('parseEasStageTimings', () => {
   it('returns an empty object for empty or marker-free logs', () => {
@@ -29,6 +29,31 @@ describe('parseEasStageTimings', () => {
       'iosSymbols.inspect': 320,
       'iosSymbols.upload': 4_200,
       'iosSymbols.total': 6_680,
+    });
+  });
+
+  it('tracks real plain [PHASE] streaming lines and prefixed [ON_BUILD_SUCCESS_HOOK] symbol timings', () => {
+    const tracker = createEasStageTimingTracker();
+    tracker.observeLine('[INSTALL_DEPENDENCIES] Installing pnpm dependencies', 1_000);
+    tracker.observeLine('[INSTALL_PODS] Installing CocoaPods', 15_000);
+    tracker.observeLine('[RUN_FASTLANE] Building archive', 25_000);
+    tracker.observeLine('[ON_BUILD_SUCCESS_HOOK] Uploading symbols...', 60_000);
+    tracker.observeLine(
+      '[ON_BUILD_SUCCESS_HOOK] [uploadIosSymbols] timings: copy=100ms zip=200ms verifyZip=50ms inspect=150ms upload=3000ms total=3500ms',
+      61_000,
+    );
+
+    expect(tracker.finish(65_000)).toEqual({
+      'eas.INSTALL_DEPENDENCIES': 14_000,
+      'eas.INSTALL_PODS': 10_000,
+      'eas.RUN_FASTLANE': 35_000,
+      'eas.ON_BUILD_SUCCESS_HOOK': 5_000,
+      'iosSymbols.copy': 100,
+      'iosSymbols.zip': 200,
+      'iosSymbols.verifyZip': 50,
+      'iosSymbols.inspect': 150,
+      'iosSymbols.upload': 3_000,
+      'iosSymbols.total': 3_500,
     });
   });
 });

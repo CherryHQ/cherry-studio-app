@@ -172,4 +172,44 @@ describe('webviewBuildCache', () => {
     ).toBe(false);
     expect(existsSync(join(recovered.cacheDir, '.complete'))).toBe(true);
   });
+
+  it('includes NODE_ENV, resolves unexported @cherrystudio/file-preview assets, and reclaims dead-PID locks', () => {
+    const fpRoot = join(root, 'node_modules/@cherrystudio/file-preview');
+    mkdirSync(join(fpRoot, 'dist/assets'), { recursive: true });
+    writeFileSync(
+      join(fpRoot, 'package.json'),
+      JSON.stringify({
+        name: '@cherrystudio/file-preview',
+        version: '0.5.8',
+        exports: { './assets/*': './dist/assets/*' },
+      }),
+    );
+    writeFileSync(join(fpRoot, 'dist/assets/pdf.worker.js'), 'worker-v1');
+
+    const prod = runEnsure(root, 'file-preview-webview', { ...env, NODE_ENV: 'production' });
+    const dev = runEnsure(root, 'file-preview-webview', { ...env, NODE_ENV: 'development' });
+    expect(dev.cacheHit).toBe(false);
+    expect(dev.cacheDir).not.toBe(prod.cacheDir);
+
+    // Mutate dist file inside @cherrystudio/file-preview (same lockfile & version)
+    writeFileSync(join(fpRoot, 'dist/react.js'), 'export const Preview = () => "v2";');
+    rmSync(join(root, 'packages/file-preview-webview/dist'), { recursive: true, force: true });
+    const updatedDep = runEnsure(root, 'file-preview-webview', { ...env, NODE_ENV: 'production' });
+    expect(updatedDep.cacheHit).toBe(false);
+    expect(updatedDep.cacheDir).not.toBe(prod.cacheDir);
+
+    // Reclaim stale dead-PID lock without waiting for mtime timeout
+    writeFileSync(join(fpRoot, 'dist/react.js'), 'export const Preview = () => "v3";');
+    rmSync(join(root, 'packages/file-preview-webview/dist'), { recursive: true, force: true });
+    const probeEnv: NodeJS.ProcessEnv = { ...env, NODE_ENV: 'production' };
+    const nextCache = runEnsure(root, 'file-preview-webview', probeEnv);
+    rmSync(nextCache.cacheDir, { recursive: true, force: true });
+    const lockDir = `${nextCache.cacheDir}.lock`;
+    mkdirSync(lockDir, { recursive: true });
+    writeFileSync(join(lockDir, 'pid'), '999999\n');
+
+    const reclaimed = runEnsure(root, 'file-preview-webview', probeEnv);
+    expect(reclaimed.cacheHit).toBe(false);
+    expect(existsSync(lockDir)).toBe(false);
+  });
 });
