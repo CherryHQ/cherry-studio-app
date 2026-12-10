@@ -75,6 +75,8 @@ import {
 } from './officialRelayGrant';
 import { projectCloudModels } from './projectCloudModels';
 
+const cloudRuntimeLogger = loggerService.withContext('CloudRuntime');
+
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
 const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
@@ -376,10 +378,22 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const query = new URLSearchParams({ plan_id: planId });
     if (flowId) query.set('flow_id', flowId.toLowerCase());
     return this.requestAlipay(async (session) => {
-      const quote = CloudAlipayQuoteSchema.parse(
-        await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, { logPath: ALIPAY_QUOTE_PATH }),
-      );
-      return { value: quote };
+      const response = await session.get(`${ALIPAY_QUOTE_PATH}?${query}`, {
+        logPath: ALIPAY_QUOTE_PATH,
+      });
+      try {
+        return { value: CloudAlipayQuoteSchema.parse(response) };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('Alipay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'alipay.quote',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
     });
   }
 
@@ -436,8 +450,21 @@ export class CloudRuntime extends BaseService implements CloudModule {
     request: (session: CloudSession) => Promise<unknown>,
   ): Promise<CloudAlipayPurchase> {
     return this.requestAlipay(async (session) => {
-      const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(await request(session));
-      return { value: purchase, purchase };
+      const response = await request(session);
+      try {
+        const { purchase } = CloudAlipayPurchaseEnvelopeSchema.parse(response);
+        return { value: purchase, purchase };
+      } catch (error) {
+        if (error instanceof z.ZodError) {
+          cloudRuntimeLogger.warn('Alipay checkout failed', {
+            serviceName: 'CloudRuntime',
+            operation: 'alipay.purchase',
+            phase: 'parse_response',
+            reasonCode: 'invalid_response_schema',
+          });
+        }
+        throw error;
+      }
     });
   }
 

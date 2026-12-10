@@ -4645,9 +4645,235 @@ index b6d98e88b5d2c1ea76d622326e01bfb3118f96a6..671abdbeec78838bbf2ce3cff092dda8
    borderColor: string;
    borderRadius: number;
 diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
+index c19e3a30b2..46738b1ee6 100644
 --- a/vendor-grammars.mjs
 +++ b/vendor-grammars.mjs
-@@ -505,5 +505,20 @@
+@@ -51,6 +51,102 @@ let vendorOut = path.join(repoRoot, 'packages/core/cpp/highlight/vendor');
+ let manifestPath = path.join(here, 'grammar-versions.json');
+ 
+ const LOG_PREFIX = '[react-native-enriched-markdown]';
++
++function resolveGrammarsCacheDir() {
++  const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
++  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown', 'grammars');
++}
++
++function isGzipBuffer(buf) {
++  return buf.length >= 2 && buf[0] === 0x1f && buf[1] === 0x8b;
++}
++
++function writeAtomicCacheFile(cachePath, buf) {
++  const cacheDir = path.dirname(cachePath);
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tgz`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachePath);
++  } finally {
++    fs.rmSync(staged, { force: true });
++  }
++}
++
++function readCachedTarball(cacheName, expectedSha256) {
++  const cachePath = path.join(resolveGrammarsCacheDir(), cacheName);
++  try {
++    if (!fs.existsSync(cachePath)) return null;
++    const buf = fs.readFileSync(cachePath);
++    if (expectedSha256) {
++      return crypto.createHash('sha256').update(buf).digest('hex') === expectedSha256 ? buf : null;
++    }
++    return isGzipBuffer(buf) ? buf : null;
++  } catch (err) {
++    if (err.code === 'ENOENT') return null;
++    throw err;
++  }
++}
++
++function validateExtractedGrammarDir(tmp, specs, key) {
++  let root = path.join(tmp, 'package');
++  if (!fs.existsSync(root)) {
++    const fallback = fs.readdirSync(tmp, { withFileTypes: true }).find((e) => e.isDirectory());
++    if (fallback) root = path.join(tmp, fallback.name);
++    else throw new Error(`extracted npm tarball for ${key} has no package/ directory`);
++  }
++  const pkgJsonPath = path.join(root, 'package.json');
++  if (!fs.existsSync(pkgJsonPath)) {
++    throw new Error(`extracted npm tarball for ${key} is missing package.json`);
++  }
++  const pkgMeta = JSON.parse(fs.readFileSync(pkgJsonPath, 'utf8'));
++  const expected = specs[0];
++  if (pkgMeta.name !== expected.package || pkgMeta.version !== expected.version) {
++    throw new Error(
++      `cached tarball identity mismatch for ${key}: found ${pkgMeta.name}@${pkgMeta.version}`
++    );
++  }
++  for (const spec of specs) {
++    const base = spec.subPath ? path.join(root, spec.subPath) : root;
++    const srcDir = path.join(base, 'src');
++    const parserPath = path.join(srcDir, 'parser.c');
++    if (!fs.existsSync(parserPath) || !fs.statSync(parserPath).isFile() || fs.statSync(parserPath).size === 0) {
++      throw new Error(`${key}: missing valid src/parser.c in extracted grammar archive`);
++    }
++    if (spec.scanner) {
++      const scannerPath = path.join(srcDir, 'scanner.c');
++      if (!fs.existsSync(scannerPath) || !fs.statSync(scannerPath).isFile() || fs.statSync(scannerPath).size === 0) {
++        throw new Error(`${key}: scanner:true but src/scanner.c missing in extracted grammar archive`);
++      }
++    }
++    for (const rel of spec.sharedSrc ?? []) {
++      const sharedPath = path.join(srcDir, rel);
++      if (!fs.existsSync(sharedPath) || !fs.statSync(sharedPath).isFile() || fs.statSync(sharedPath).size === 0) {
++        throw new Error(`${key}: missing sharedSrc '${rel}' at ${sharedPath}`);
++      }
++    }
++    const highlightsPath = grammarHighlights(spec, root);
++    if (!highlightsPath || !fs.existsSync(highlightsPath) || !fs.statSync(highlightsPath).isFile() || fs.statSync(highlightsPath).size === 0) {
++      throw new Error(`${key}: missing valid queries/highlights.scm in extracted grammar archive`);
++    }
++  }
++  return root;
++}
++
++async function fetchCachedTarball(cacheName, expectedSha256, downloadFn) {
++  const immediate = readCachedTarball(cacheName, expectedSha256);
++  if (immediate) return { buf: immediate, fromCache: true };
++
++  const buf = await downloadFn();
++  if (expectedSha256) {
++    const digest = crypto.createHash('sha256').update(buf).digest('hex');
++    if (digest !== expectedSha256) {
++      throw new Error(`sha256 mismatch: expected ${expectedSha256}, got ${digest}`);
++    }
++  }
++  writeAtomicCacheFile(path.join(resolveGrammarsCacheDir(), cacheName), buf);
++  return { buf, fromCache: false };
++}
+ const log = (message) => console.log(`${LOG_PREFIX} ${message}`);
+ const warn = (message) => console.warn(`${LOG_PREFIX} ${message}`);
+ 
+@@ -127,20 +223,20 @@ async function fetchRuntimeLib(runtime) {
+   if (!runtime.sha256) {
+     fail(`runtime.sha256 missing in grammar-versions.json; cannot verify ${url}`);
+   }
+-  log(`fetching runtime ${runtime.ref} from ${url}`);
+   let buf;
+   try {
+-    const res = await fetch(url);
+-    if (!res.ok) fail(`runtime download failed: ${res.status} ${res.statusText} for ${url}`);
+-    buf = Buffer.from(await res.arrayBuffer());
++    const cached = await fetchCachedTarball(`runtime-${runtime.sha256}.tar.gz`, runtime.sha256, async () => {
++      log(`fetching runtime ${runtime.ref} from ${url}`);
++      const res = await fetch(url);
++      if (!res.ok) throw new Error(`runtime download failed: ${res.status} ${res.statusText} for ${url}`);
++      return Buffer.from(await res.arrayBuffer());
++    });
++    buf = cached.buf;
++    if (cached.fromCache) log(`using cached runtime ${runtime.ref}`);
+   } catch (err) {
+-    fail(`runtime download failed for ${url}: ${err.message}. Pass --runtime-src to vendor from a local checkout offline.`);
+-  }
+-  const digest = crypto.createHash('sha256').update(buf).digest('hex');
+-  if (digest !== runtime.sha256) {
+     fail(
+-      `runtime tarball sha256 mismatch for ${url}\n  expected ${runtime.sha256}\n  got      ${digest}\n` +
+-        'If this is a deliberate re-pin, update runtime.sha256 in grammar-versions.json to the "got" value.'
++      `runtime download failed for ${url}: ${err.message}. ` +
++        'If this is a deliberate re-pin, update runtime.sha256 in grammar-versions.json.'
+     );
+   }
+   const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-runtime-'));
+@@ -402,33 +498,68 @@ async function downloadNpmTarballs(grammars, ids) {
+   }
+ 
+   const extracted = new Map();
+-  await Promise.all(
+-    [...byPkg.entries()].map(async ([key, { spec }]) => {
++  const settled = await Promise.allSettled(
++    [...byPkg.entries()].map(async ([key, { spec, ids: pkgIds }]) => {
+       const url = npmTarballUrl(spec.package, spec.version);
+-      log(`downloading ${key} ...`);
+-      let buf;
+-      try {
++      const urlHash = crypto.createHash('sha256').update(url).digest('hex').slice(0, 16);
++      const safeKey = key.replace(/[^A-Za-z0-9._-]+/g, '_');
++      const specs = pkgIds.map((id) => grammars[id]);
++      const cacheFileName = `${safeKey}-${urlHash}.tgz`;
++      const cachePath = path.join(resolveGrammarsCacheDir(), cacheFileName);
++      const downloadFresh = async () => {
++        log(`downloading ${key} ...`);
+         const res = await fetch(url);
+-        if (!res.ok) fail(`${key}: HTTP ${res.status} for ${url}`);
+-        buf = Buffer.from(await res.arrayBuffer());
+-      } catch (err) {
+-        fail(`${key}: download failed: ${err.message}`);
+-      }
+-      const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
+-      const tgz = path.join(tmp, 'pkg.tar.gz');
+-      fs.writeFileSync(tgz, buf);
+-      const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
+-      if (untar.status !== 0) fail(`tar extract failed for ${key}`);
+-      let root = path.join(tmp, 'package');
+-      if (!fs.existsSync(root)) {
+-        const fallback = fs.readdirSync(tmp, { withFileTypes: true })
+-          .find((e) => e.isDirectory());
+-        if (fallback) root = path.join(tmp, fallback.name);
+-        else fail(`extracted npm tarball for ${key} has no package/ directory`);
++        if (!res.ok) throw new Error(`${key}: HTTP ${res.status} for ${url}`);
++        return Buffer.from(await res.arrayBuffer());
++      };
++      const extractIntoFreshDir = (buf) => {
++        const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ts-npm-'));
++        try {
++          const tgz = path.join(tmp, 'pkg.tar.gz');
++          fs.writeFileSync(tgz, buf);
++          const untar = spawnSync('tar', ['-xzf', tgz, '-C', tmp], { stdio: 'pipe' });
++          if (untar.status !== 0) {
++            throw new Error(`tar extract failed for ${key}`);
++          }
++          const root = validateExtractedGrammarDir(tmp, specs, key);
++          return { root, tmp };
++        } catch (err) {
++          fs.rmSync(tmp, { recursive: true, force: true });
++          throw err;
++        }
++      };
++
++      const cachedBuf = readCachedTarball(cacheFileName, null);
++      if (cachedBuf) {
++        try {
++          const hit = extractIntoFreshDir(cachedBuf);
++          log(`using cached ${key}`);
++          return [key, hit];
++        } catch {
++          // Cache entry corrupt or incomplete; fall through to fresh download + atomic replace.
++        }
+       }
+-      extracted.set(key, { root, tmp });
++      const freshBuf = await downloadFresh();
++      const result = extractIntoFreshDir(freshBuf);
++      writeAtomicCacheFile(cachePath, freshBuf);
++      return [key, result];
+     })
+   );
++  const firstRejected = settled.find((item) => item.status === 'rejected');
++  if (firstRejected) {
++    for (const item of settled) {
++      if (item.status === 'fulfilled') {
++        fs.rmSync(item.value[1].tmp, { recursive: true, force: true });
++      }
++    }
++    fail(firstRejected.reason?.message ?? String(firstRejected.reason));
++  }
++  for (const item of settled) {
++    if (item.status === 'fulfilled') {
++      const [key, value] = item.value;
++      extracted.set(key, value);
++    }
++  }
+   return extracted;
+ }
+ 
+@@ -505,6 +636,21 @@ async function main() {
      }
    }
  
@@ -4668,6 +4894,7 @@ diff --git a/vendor-grammars.mjs b/vendor-grammars.mjs
 +
    log('done.');
  }
+ 
 diff --git a/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java b/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java
 index 2f3cc4719..413d36508 100644
 --- a/android/generated/java/com/facebook/react/viewmanagers/EnrichedMarkdownTextInputManagerDelegate.java
@@ -6340,3 +6567,84 @@ new file mode 100644
 +    }
 +  }
 +}
+diff --git a/vendor-ratex.mjs b/vendor-ratex.mjs
+index 82cab781db..59534b867b 100644
+--- a/vendor-ratex.mjs
++++ b/vendor-ratex.mjs
+@@ -79,9 +79,11 @@ async function download(url, label) {
+     const dest = path.join(tmp, 'asset');
+     const res = spawnSync('curl', ['-fsSL', '--retry', '3', '-o', dest, url], { stdio: ['ignore', 'ignore', 'inherit'] });
+     if (res.error && res.error.code === 'ENOENT') {
+-      fail(`${label} download failed for ${url}: fetch failed and curl is not installed`);
++      throw new Error(`${label} download failed for ${url}: fetch failed and curl is not installed`);
++    }
++    if (res.status !== 0) {
++      throw new Error(`${label} download failed for ${url} (curl exit ${res.status})`);
+     }
+-    if (res.status !== 0) fail(`${label} download failed for ${url} (curl exit ${res.status})`);
+     return fs.readFileSync(dest);
+   } finally {
+     fs.rmSync(tmp, { recursive: true, force: true });
+@@ -91,15 +93,46 @@ async function download(url, label) {
+ // Reads a manifest asset from a local path when the url points at an existing file
+ // (offline), otherwise downloads it. The sha256 is verified either way; a mismatch is
+ // fatal and prints the computed digest to paste back into ratex-version.json on a re-pin.
++function resolveRatexCacheDir() {
++  const xdgEnv = process.env.XDG_CACHE_HOME && process.env.XDG_CACHE_HOME.trim();
++  return path.join(xdgEnv || path.join(os.homedir(), '.cache'), 'cherry-studio-app', 'enriched-markdown');
++}
++
+ async function fetchAndVerify(url, sha256, label) {
+   if (!sha256) fail(`${label}.sha256 missing in ratex-version.json; cannot verify ${url}`);
+   let buf;
+   if (path.isAbsolute(url) && fs.existsSync(url)) {
+     log(`reading ${label} from local ${url}`);
+     buf = fs.readFileSync(url);
+-  } else {
++    const digest = crypto.createHash('sha256').update(buf).digest('hex');
++    if (digest !== sha256) {
++      fail(
++        `${label} sha256 mismatch for ${url}\n  expected ${sha256}\n  got      ${digest}\n` +
++          'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
++      );
++    }
++    return buf;
++  }
++
++  const cacheDir = resolveRatexCacheDir();
++  const cachedPath = path.join(cacheDir, `${label}-${sha256}.bin`);
++  try {
++    if (fs.existsSync(cachedPath)) {
++      const bytes = fs.readFileSync(cachedPath);
++      if (crypto.createHash('sha256').update(bytes).digest('hex') === sha256) {
++        log(`using cached ${label} (${cachedPath})`);
++        return bytes;
++      }
++    }
++  } catch (err) {
++    if (err.code !== 'ENOENT') throw err;
++  }
++
++  try {
+     log(`fetching ${label} from ${url}`);
+     buf = await download(url, label);
++  } catch (err) {
++    fail(err.message);
+   }
+   const digest = crypto.createHash('sha256').update(buf).digest('hex');
+   if (digest !== sha256) {
+@@ -108,6 +141,14 @@ async function fetchAndVerify(url, sha256, label) {
+         'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
+     );
+   }
++  fs.mkdirSync(cacheDir, { recursive: true });
++  const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.bin`);
++  try {
++    fs.writeFileSync(staged, buf);
++    fs.renameSync(staged, cachedPath);
++  } finally {
++    fs.rmSync(staged, { force: true });
++  }
+   return buf;
+ }
+ 

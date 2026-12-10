@@ -169,9 +169,15 @@ describe.each([false, true])('PopoverMenu (native presses: %s)', (shouldUseNativ
     });
 
     expect(renderer!.root.findAllByProps({ testID: 'account-popover' }).length).toBeGreaterThan(0);
+    const dividerViews = renderer!.root.findAllByType(View).filter((node) => {
+      const className = String(node.props.className ?? '');
+      return className.includes('h-px') || className.includes('bg-border');
+    });
+    expect(dividerViews).toHaveLength(0);
     const rowSub = renderer!.root.findByProps({ accessibilityRole: 'menuitem', testID: 'row-sub' });
     expect(rowSub).toBeTruthy();
     expect(rowSub.props.accessibilityValue).toEqual({ text: 'Pro · 80%' });
+    expect(rowSub.findByType(Text).props.numberOfLines).toBe(1);
 
     act(() => {
       renderer!.root

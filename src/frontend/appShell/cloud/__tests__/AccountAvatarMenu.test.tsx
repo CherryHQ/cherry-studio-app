@@ -104,7 +104,6 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
 }));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
-jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/circle-user-round', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/log-in', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/log-out', () => () => null);
@@ -114,7 +113,6 @@ jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
-    Image: (props: object) => createElement('Image', props),
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
       return createElement('PopoverMenu', props, props.children, props.header);
@@ -123,7 +121,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => 1 }));
 jest.mock('@/frontend/components/Avatar', () => ({ ProfileAvatarImage: () => null }));
 jest.mock('@/frontend/data/CacheService', () => ({ cacheService: {} }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Lin'] }));
@@ -211,7 +208,10 @@ test('subscribed state merges plan and remaining quota into one subscription row
     'switch-account',
     'sign-out',
   ]);
+  expect(items.every((entry) => entry.group === undefined)).toBe(true);
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(2);
   const sub = item('subscription')!;
+  expect(sub.label).toBe('Cherry Pro');
   expect(sub.accessibilityValue?.text).toContain('Cherry Pro');
   expect(sub.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
   expect(lastPopoverProps?.accessibilityValue?.text).toContain('cloud.subscriptionMonth');
@@ -219,8 +219,9 @@ test('subscribed state merges plan and remaining quota into one subscription row
   act(() => {
     trailingRenderer = create(<>{sub.trailing}</>);
   });
-  const trailingText = trailingRenderer.root.findByType(Text).props.children;
-  expect(trailingText).toBe('Cherry Pro · cloud.remainingPercent:0%');
+  const trailingNode = trailingRenderer.root.findByType(Text);
+  expect(trailingNode.props.children).toBe('cloud.remainingPercentShort:0%');
+  expect(trailingNode.props.numberOfLines).toBe(1);
   act(() => trailingRenderer.unmount());
 
   act(() => sub.onPress());
@@ -437,6 +438,8 @@ test('enterprise organization hides cloud subscription row and keeps organizatio
   };
   mockCloudState = subscribedState;
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual([
     'switch-organization',
     'switch-account',
@@ -457,6 +460,8 @@ test('private deployment hides switch-organization and keeps switch-account and 
     privateAddress: 'https://ai.acme.internal/api',
   };
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
   act(() => renderer.unmount());
 });

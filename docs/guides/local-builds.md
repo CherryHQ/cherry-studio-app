@@ -335,14 +335,25 @@ uncompressed native libraries. Preview builds pass `-Xmx4096m` as Gradle JVM arg
 production Android commands (`production`, inherited `production-domestic-stores`, and
 `production-google-play`) pass `-Dorg.gradle.jvmargs=-Xmx8192m` on the Gradle CLI (owning the heap
 ceiling and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail on local
-production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release
-builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
-(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2`
+production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
+(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.caching=true`
 to match the EAS `production` `branch-build` concurrency baseline, where `:app:minifyReleaseWithR8`
 consistently completed in 2–3 min across 14 runs compared with 4–12 min under `parallel=true` and
-`workers.max=12` (pending multi-run dry-run verification on the release runner). Setting `GRADLE_OPTS`
+`workers.max=12` (pending multi-run dry-run verification on the release runner), while enabling persistent
+Gradle task output caching. Setting `GRADLE_OPTS`
 replaces this entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`.
-Development and preview concurrency remain unchanged.
+Development and preview concurrency remain unchanged (`scripts/buildLocal.ts` still appends `-Dorg.gradle.caching=true`
+to Android `GRADLE_OPTS` when not already specified).
+
+## Build Caching & Speed Controls
+
+- **Persistent XDG download and WebView caches** (`$XDG_CACHE_HOME/cherry-studio-app/`, defaulting to `~/.cache/cherry-studio-app/`):
+  `sherpa-onnx`, `libssh2`, `webview-dist` (`file-preview-webview` and `mermaid-webview`, opt out with `CHERRY_DISABLE_WEBVIEW_CACHE=1`),
+  `anydoc` (Android and iOS archives; Android also extracts only requested `reactNativeArchitectures` ABIs),
+  `quick-crypto` (static OpenSSL 3.6.2 archive), and `enriched-markdown` (RaTeX and Tree-sitter tarballs) reuse verified local archives across clean EAS working directories.
+- **Android-only AnyDoc skip**: `scripts/buildLocal.ts`, `scripts/releaseLocalBuild.ts`, and Android workflow steps set `ANYDOC_SKIP_IOS_CORE=1` so macOS Android builds skip downloading `AnydocCore.xcframework`.
+- **Adaptive `ccache`**: for iOS native builds, when the first `ccache` executable on `PATH` is absolute and space-free, `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` automatically configure `CCACHE_DIR`, `CCACHE_MAXSIZE=30G`, `CCACHE_BASEDIR` (for release working directories), and `USE_CCACHE=1` without editing `app.json` (note that modifying `patches/` or `modules/ssh/prepareLibssh2.cjs` still produces a new Expo OTA runtime fingerprint). Opt out with `CHERRY_DISABLE_CCACHE=1`.
+- **Skip duplicate EAS eager JS bundling**: `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` default `EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1` so Gradle/Xcode owns the single canonical JS bundle; set `CHERRY_EAGER_BUNDLE=1` to re-enable EAS eager bundling locally.
 After changing native dependencies or packaging options, verify that a Release build starts and
 completes desktop QR pairing. Compare APK sizes using the same profile and architecture.
 
