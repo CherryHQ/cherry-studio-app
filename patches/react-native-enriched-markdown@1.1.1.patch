@@ -4719,7 +4719,7 @@ index c19e3a3..773d605 100644
 +        throw new Error(`sha256 mismatch: expected ${expectedSha256}, got ${digest}`);
 +      }
 +    }
-+    const staged = path.join(cacheDir, `.download-${process.pid}-${Date.now()}.tgz`);
++    const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tgz`);
 +    try {
 +      fs.writeFileSync(staged, buf);
 +      fs.renameSync(staged, cachePath);
@@ -6597,7 +6597,7 @@ index 82cab78..a48f76e 100644
 +          'If this is a deliberate re-pin, update the sha256 in vendor/ratex-version.json to the "got" value.'
 +      );
 +    }
-+    const staged = path.join(cacheDir, `.download-${process.pid}-${Date.now()}.bin`);
++    const staged = path.join(cacheDir, `.download-${process.pid}-${crypto.randomBytes(6).toString('hex')}.bin`);
 +    try {
 +      fs.writeFileSync(staged, buf);
 +      fs.renameSync(staged, cachedPath);
