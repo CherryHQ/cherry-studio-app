@@ -127,7 +127,7 @@ dispatch `pr-ci.yml` with `mode: full` on the ref you want to validate.
 
 A new push cancels the PR's previous run.
 [Cancel closed PR CI](../../.github/workflows/ci-cancel-closed-pr.yml) cancels unfinished PR CI runs
-when a PR closes. The `CI` job succeeds only when planning succeeds and every planned `test`,
+when a same-repository PR closes. The `CI` job succeeds only when planning succeeds and every planned `test`,
 `typecheck`, and `lint` job reports success without unexpected skips; use `CI` as the required check
 on `main`.
 
