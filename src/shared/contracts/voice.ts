@@ -9,19 +9,12 @@ export const VOICE_ENGINES = [
   'openai',
   'volcengine',
   'minimax',
-  'dashscope',
   'elevenlabs',
   'openai-compatible',
 ] as const;
 export type VoiceEngineId = (typeof VOICE_ENGINES)[number];
 export type VoiceVendorId = Exclude<VoiceEngineId, 'system' | 'sensevoice'> | 'gemini';
-export type VoiceVendorCapability =
-  | 'stt-batch'
-  | 'stt-stream'
-  | 'tts-batch'
-  | 'tts-stream'
-  | 'realtime-s2s';
-export type VoiceStreamingSttVendor = Extract<VoiceVendorId, 'openai' | 'volcengine' | 'dashscope'>;
+export type VoiceVendorCapability = 'stt-batch' | 'tts-batch' | 'tts-stream' | 'realtime-s2s';
 export type VoiceStreamingTtsVendor = Extract<
   VoiceVendorId,
   'openai' | 'volcengine' | 'minimax' | 'elevenlabs' | 'openai-compatible'
@@ -66,7 +59,6 @@ export type VoiceVoiceInfo = SpeechVoice & {
   previewUrl?: string;
 };
 
-export type VoiceCallMode = 's2s' | 'cascade';
 export type VoiceCallVendorId = 'openai' | 'gemini' | 'volcengine';
 export type VoiceCallPhase =
   | 'idle'
@@ -90,7 +82,6 @@ export type VoiceCallDelegation = Readonly<{
 }>;
 export type VoiceCallSnapshot = Readonly<{
   phase: VoiceCallPhase;
-  mode: VoiceCallMode | null;
   vendorId: VoiceCallVendorId | null;
   muted: boolean;
   route: VoiceCallRoute;
@@ -110,24 +101,14 @@ export type VoiceCallAgentTarget = {
 };
 
 export type VoiceCallStartOptions = {
+  vendorId: VoiceCallVendorId;
+  modelId?: string;
+  voiceId?: string;
+  instructions?: string;
+  delegation?: VoiceCallAgentTarget;
   route?: VoiceCallRoute;
   muted?: boolean;
-} & (
-  | {
-      mode: 's2s';
-      vendorId: VoiceCallVendorId;
-      modelId?: string;
-      voiceId?: string;
-      instructions?: string;
-      delegation?: VoiceCallAgentTarget;
-    }
-  | {
-      mode: 'cascade';
-      agent: VoiceCallAgentTarget;
-      stt: { vendorId: VoiceStreamingSttVendor; modelId?: string };
-      tts: { vendorId: VoiceStreamingTtsVendor; modelId?: string; voiceId?: string };
-    }
-);
+};
 
 /** Dictation captures speech; transcription reads audio files; speech reads text aloud. */
 export type VoiceCapability = 'dictation' | 'speech' | 'transcription';

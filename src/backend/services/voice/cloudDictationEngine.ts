@@ -1,46 +1,26 @@
-import {
-  createDashScopeSttStreamSession,
-  createOpenAiRealtimeSttSession,
-  createOpenAiSttBatchAdapter,
-  createVolcengineSttStreamSession,
-} from '@cherrystudio/voice-runtime/adapters';
-import {
-  VoiceRuntimeError,
-  type SttStreamSession,
-  type SttTranscriptEvent,
-  type VoiceCredential,
-  type WebSocketFactory,
-  type WebSocketLike,
+import { createOpenAiSttBatchAdapter } from '@cherrystudio/voice-runtime/adapters';
+import type {
+  VoiceCredential,
+  WebSocketFactory,
+  WebSocketLike,
 } from '@cherrystudio/voice-runtime/contracts';
 import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { File } from 'expo-file-system';
 import { toByteArray } from 'react-native-quick-base64';
 
-import { linkAbortSignals } from '@/backend/utils/linkAbortSignals';
-import { raceAbort } from '@/backend/utils/raceAbort';
-import {
-  VoiceError,
-  type AudioTranscriptionOptions,
-  type VoiceStreamingSttVendor,
-} from '@/shared/contracts/voice';
+import { VoiceError, type AudioTranscriptionOptions } from '@/shared/contracts/voice';
 import { resolveAudioImportMediaType } from '@/shared/utils/audioFileTypes';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 import type { DictationEngine } from './engines';
 import { requireAccess, type SystemPromptQueue } from './microphoneAccess';
-import { createNativeDuplexAudioSession, isNativeDuplexAudioAvailable } from './nativeDuplexAudio';
 import { createRecordedDictationEngine } from './recordedDictation';
 import { transcribeAudioChunks } from './transcribeAudioChunks';
 import { toVoiceError, voiceAccountResolver, voiceFetch } from './voiceAccountResolver';
 
-export const cloudDictationVendors = [
-  'openai',
-  'volcengine',
-  'dashscope',
-  'openai-compatible',
-] as const;
-type BatchVendor = 'openai' | 'openai-compatible';
+export const cloudDictationVendors = ['openai', 'openai-compatible'] as const;
+type BatchVendor = (typeof cloudDictationVendors)[number];
 
 export function requireCallMicrophone(permissions: SystemPromptQueue, signal: AbortSignal) {
   return requireAccess(
@@ -111,87 +91,6 @@ export function createVoicePcmDecoder(vendorId: string) {
   };
 }
 
-export function createCloudSttSession(
-  vendorId: VoiceStreamingSttVendor,
-  credential: VoiceCredential,
-  {
-    model,
-    language,
-    onControl,
-  }: {
-    model?: string;
-    language: AppLanguage;
-    onControl?: (event: string) => void;
-  },
-): SttStreamSession {
-  const ready = Promise.withResolvers<void>();
-  void ready.promise.catch(() => undefined);
-  const listeners = new Set<(event: SttTranscriptEvent) => void>();
-  let closed = false;
-  const deps = {
-    createWebSocket: createVoiceSocket({
-      onClose() {
-        if (closed) return;
-        const error = new VoiceRuntimeError('network', 'The transcription socket closed.');
-        ready.reject(error);
-        for (const listener of listeners) listener({ type: 'error', error });
-      },
-      onMessage(raw) {
-        let message: { type?: string; header?: { event?: string } };
-        try {
-          message = JSON.parse(raw);
-        } catch {
-          ready.reject(new VoiceRuntimeError('protocol', 'The transcription event was invalid.'));
-          return;
-        }
-        const event = message.header?.event ?? message.type;
-        if (!event) return;
-        if (
-          event === 'task-started' ||
-          event === 'session.updated' ||
-          event === 'transcription_session.updated'
-        )
-          ready.resolve();
-        onControl?.(event);
-      },
-    }),
-  };
-  const languageCode = language.split('-')[0];
-  const session =
-    vendorId === 'openai'
-      ? createOpenAiRealtimeSttSession({ credential, model, language: languageCode }, deps)
-      : vendorId === 'dashscope'
-        ? createDashScopeSttStreamSession({ credential, model, language: languageCode }, deps)
-        : createVolcengineSttStreamSession({ credential, language }, deps);
-  return {
-    ...session,
-    close() {
-      closed = true;
-      return session.close();
-    },
-    async connect(signal) {
-      const unsubscribe = session.subscribe((event) => {
-        if (event.type === 'error') ready.reject(event.error);
-      });
-      try {
-        await session.connect(signal);
-        if (vendorId !== 'volcengine')
-          await (signal ? raceAbort(ready.promise, signal) : ready.promise);
-      } finally {
-        unsubscribe();
-      }
-    },
-    subscribe(listener) {
-      listeners.add(listener);
-      const unsubscribe = session.subscribe(listener);
-      return () => {
-        listeners.delete(listener);
-        unsubscribe();
-      };
-    },
-  };
-}
-
 function createBatchRecognizer(
   vendorId: BatchVendor,
   credential: VoiceCredential,
@@ -253,166 +152,29 @@ export function createCloudTranscriptionEngine(
 }
 
 export function createCloudDictationEngine(
-  vendorId: (typeof cloudDictationVendors)[number],
+  vendorId: BatchVendor,
   permissions: SystemPromptQueue,
   model: () => string | undefined,
 ): DictationEngine {
   const status: DictationEngine['status'] = async (signal) => {
-    const available =
-      vendorId === 'openai-compatible' ? getVoiceInput() : isNativeDuplexAudioAvailable();
-    if (!available) return 'unsupported';
+    if (!getVoiceInput()) return 'unsupported';
     return (await voiceAccountResolver.isVoiceConfigured(vendorId, signal))
       ? 'ready'
       : 'needs-service';
   };
-  if (vendorId === 'openai-compatible') {
-    return {
-      status,
-      start(input) {
-        return createRecordedDictationEngine(permissions, status, async (signal) => ({
-          recognize: createBatchRecognizer(
-            vendorId,
-            await voiceAccountResolver.requireVoiceCredential(vendorId, signal),
-            signal,
-            model(),
-            input.language,
-          ),
-          release: async () => undefined,
-        })).start(input);
-      },
-    };
-  }
-
   return {
     status,
-    async start({ language, signal, onText, onLevel, onTranscribing }) {
-      await requireCallMicrophone(permissions, signal);
-      const credential = await voiceAccountResolver.requireVoiceCredential(vendorId, signal);
-      const decode = createVoicePcmDecoder(vendorId);
-      const final = Promise.withResolvers<void>();
-      // Startup errors can occur before the session result is returned to the caller.
-      void final.promise.catch(() => undefined);
-      const attempt = new AbortController();
-      const linked = linkAbortSignals([signal, attempt.signal]);
-      let stopTimer: ReturnType<typeof setTimeout> | undefined;
-      let stopping = false;
-      let closing = false;
-      let committedText = '';
-      let partial = '';
-      let isSpeaking = false;
-      let pendingEndpoints = 0;
-      const complete = () => final.resolve();
-      const fail = (error: unknown) => {
-        attempt.abort(error);
-        final.reject(error);
-      };
-      const onAbort = () => fail(signal.reason);
-      const stt = createCloudSttSession(vendorId, credential, {
-        model: model(),
-        language,
-        onControl(event) {
-          if (event === 'task-finished' && stopping) complete();
-          if (event === 'input_audio_buffer.speech_started') isSpeaking = true;
-          if (event === 'input_audio_buffer.committed') {
-            isSpeaking = false;
-            pendingEndpoints++;
-          }
-        },
-      });
-      signal.addEventListener('abort', onAbort, { once: true });
-      const unsubscribe = stt.subscribe((event) => {
-        if (event.type === 'error') {
-          fail(event.error);
-          return;
-        }
-        if (event.type === 'final') {
-          committedText = [committedText, event.text].filter(Boolean).join(' ');
-          partial = '';
-          pendingEndpoints = Math.max(0, pendingEndpoints - 1);
-        } else {
-          partial = event.text;
-        }
-        onText([committedText, partial].filter(Boolean).join(' '));
-        if (stopping && event.type === 'final' && vendorId !== 'dashscope' && !pendingEndpoints)
-          complete();
-      });
-      let audio: Awaited<ReturnType<typeof createNativeDuplexAudioSession>> | undefined;
-      async function cleanup() {
-        closing = true;
-        clearTimeout(stopTimer);
-        unsubscribe();
-        signal.removeEventListener('abort', onAbort);
-        linked.dispose();
-        try {
-          await stt.close();
-        } finally {
-          await audio?.stop();
-        }
-      }
-      const connectTimer = setTimeout(
-        () => fail(new VoiceRuntimeError('timeout', 'The transcription connection timed out.')),
-        15_000,
-      );
-      try {
-        await stt.connect(linked.signal);
-        linked.signal.throwIfAborted();
-        audio = await createNativeDuplexAudioSession({
-          playbackSampleRate: 24000,
-          signal: linked.signal,
-        });
-        audio.onLevel(onLevel);
-        audio.onPcm((base64) => {
-          if (stopping) return;
-          try {
-            stt.sendPcm(decode(base64));
-          } catch (error) {
-            fail(error);
-          }
-        });
-        audio.onEvent((event) => {
-          if (event.type === 'interrupted')
-            fail(new VoiceError('failed', 'Microphone capture was interrupted.'));
-        });
-        linked.signal.throwIfAborted();
-      } catch (error) {
-        await cleanup();
-        signal.throwIfAborted();
-        throw toVoiceError(error, 'Cloud dictation could not start.');
-      } finally {
-        clearTimeout(connectTimer);
-      }
-      const result = final.promise
-        .then(() => {
-          signal.throwIfAborted();
-          const text = committedText.trim();
-          if (!text) throw new VoiceError('no-speech', 'No speech was recognized.');
-          return text;
-        })
-        .catch((error: unknown) => {
-          signal.throwIfAborted();
-          throw toVoiceError(error, 'Cloud dictation failed.');
-        })
-        .finally(cleanup);
-      return {
-        result,
-        stop() {
-          if (stopping || closing) return;
-          stopping = true;
-          onTranscribing?.();
-          stopTimer = setTimeout(() => {
-            if (partial || pendingEndpoints)
-              fail(new VoiceRuntimeError('timeout', 'The final transcript did not arrive.'));
-            else complete();
-          }, 5000);
-          void audio?.stop().catch(fail);
-          try {
-            if (vendorId !== 'openai' || isSpeaking) stt.commit();
-            else if (!pendingEndpoints && !partial) complete();
-          } catch (error) {
-            fail(error);
-          }
-        },
-      };
+    start(input) {
+      return createRecordedDictationEngine(permissions, status, async (signal) => ({
+        recognize: createBatchRecognizer(
+          vendorId,
+          await voiceAccountResolver.requireVoiceCredential(vendorId, signal),
+          signal,
+          model(),
+          input.language,
+        ),
+        release: async () => undefined,
+      })).start(input);
     },
   };
 }

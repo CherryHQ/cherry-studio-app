@@ -4,7 +4,6 @@ import {
   createOpenAiTtsAdapter,
   createVolcengineTtsAdapter,
 } from '@cherrystudio/voice-runtime/adapters';
-import { createSentenceSplitter } from '@cherrystudio/voice-runtime/cascade';
 import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
 import type {
   AudioChunk,
@@ -77,10 +76,7 @@ export function createCloudSpeechEngine(
       return discoverVoiceVoices({ vendorId, credential, signal }, { fetch: voiceFetch });
     },
     async speak({ text, voiceId, backgroundPlayback, playback, signal }) {
-      const splitter = createSentenceSplitter();
-      const sentences = [...splitter.push(text), ...splitter.flush()].flatMap((sentence) =>
-        sentence.length > 400 ? splitSpeechText(sentence, 400) : [sentence],
-      );
+      const sentences = splitSpeechText(text, 400, 140);
       if (!sentences.length) return;
       const credential = await voiceAccountResolver.requireVoiceCredential(vendorId, signal);
       const adapter = createCloudTtsAdapter(vendorId, credential);

@@ -4,10 +4,6 @@ import {
   createVolcengineRealtimeSession,
 } from '@cherrystudio/voice-runtime/adapters';
 import {
-  createCascadeVoiceSession,
-  type CascadeChatResponder,
-} from '@cherrystudio/voice-runtime/cascade';
-import {
   VoiceRuntimeError,
   type RealtimeVoiceEvent,
   type RealtimeVoiceSession,
@@ -24,20 +20,18 @@ import {
   type VoiceModule,
 } from '@/shared/contracts/voice';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import type { AppLanguage } from '@/shared/utils/languages';
 
 import {
   createAgentVoiceBridge,
   createVoiceDelegation,
   delegateToAgentTool,
+  type AgentVoiceResponder,
 } from './agentVoiceBridge';
 import {
-  createCloudSttSession,
   createVoicePcmDecoder,
   createVoiceSocket,
   requireCallMicrophone,
 } from './cloudDictationEngine';
-import { createCloudTtsAdapter, defaultCloudVoice } from './cloudSpeechEngine';
 import type { SystemPromptQueue } from './microphoneAccess';
 import {
   createNativeDuplexAudioSession,
@@ -78,7 +72,6 @@ type ActiveCall = {
 
 const IDLE: VoiceCallSnapshot = Object.freeze({
   phase: 'idle',
-  mode: null,
   vendorId: null,
   muted: false,
   route: 'speaker',
@@ -97,14 +90,12 @@ export function createVoiceCallRuntime({
   acquireCall,
   onBackground,
   isBackgrounded,
-  language,
 }: {
   permissions: SystemPromptQueue;
   resolveAgent(): AgentProtocol;
   acquireCall(): Promise<() => void>;
   onBackground(listener: () => void): () => void;
   isBackgrounded(): boolean;
-  language(): AppLanguage;
 }): { module: VoiceCallModule; dispose(): Promise<void> } {
   const listeners = new Set<() => void>();
   let snapshot = IDLE;
@@ -210,7 +201,7 @@ export function createVoiceCallRuntime({
     );
     const ready = Promise.withResolvers<void>();
     void ready.promise.catch(() => undefined);
-    const socketAudio = options.mode === 's2s' ? nativeAudio?.sink : undefined;
+    const socketAudio = nativeAudio?.sink;
     const cleanups: (() => void)[] = [];
     let connected = false;
     let failed = false;
@@ -250,8 +241,8 @@ export function createVoiceCallRuntime({
       return closing;
     }
 
-    const target = options.mode === 's2s' ? options.delegation : undefined;
-    const isOpenAi = options.mode === 's2s' && options.vendorId === 'openai';
+    const target = options.delegation;
+    const isOpenAi = options.vendorId === 'openai';
     const toolResults: { callId: string; output: string }[] = [];
     let responding = false;
     function deliverToolResult() {
@@ -261,7 +252,7 @@ export function createVoiceCallRuntime({
       responding = isOpenAi;
       session.submitToolResult(result.callId, result.output);
     }
-    let responder: CascadeChatResponder | undefined;
+    let responder: AgentVoiceResponder | undefined;
     const delegate = target
       ? createVoiceDelegation(
           {
@@ -297,13 +288,7 @@ export function createVoiceCallRuntime({
           break;
         }
         case 'user_transcript':
-          if (
-            event.text &&
-            suppressAudio &&
-            options.mode === 's2s' &&
-            options.vendorId === 'gemini'
-          )
-            suppressAudio = false;
+          if (event.text && suppressAudio && options.vendorId === 'gemini') suppressAudio = false;
           if (event.final) call.userText = event.text;
           publish({ liveUserTranscript: event.text });
           break;
@@ -316,7 +301,6 @@ export function createVoiceCallRuntime({
           queueAudio(() => socketAudio.write(event.chunk));
           break;
         case 'barge_in':
-          if (event.stage === 'resumed') publish({ liveUserTranscript: call.userText });
           if (event.stage !== 'confirmed') break;
           if (socketAudio) {
             playbackGeneration++;
@@ -329,11 +313,7 @@ export function createVoiceCallRuntime({
             snapshot.phase === 'thinking' ||
             snapshot.phase === 'speaking'
           ) {
-            recordTurn(
-              call,
-              true,
-              event.heardText ?? (options.mode === 'cascade' ? '' : undefined),
-            );
+            recordTurn(call, true, event.heardText);
           }
           break;
         case 'turn_complete':
@@ -368,9 +348,7 @@ export function createVoiceCallRuntime({
       await raceAbort(ready.promise, linked.signal);
       signal.throwIfAborted();
       if (nativeAudio) {
-        const decode = createVoicePcmDecoder(
-          options.mode === 's2s' ? options.vendorId : options.stt.vendorId,
-        );
+        const decode = createVoicePcmDecoder(options.vendorId);
         cleanups.push(
           nativeAudio.onPcm((pcm) => {
             if (snapshot.muted || signal.aborted) return;
@@ -417,85 +395,61 @@ export function createVoiceCallRuntime({
     await requireCallMicrophone(permissions, signal);
     signal.throwIfAborted();
 
-    if (options.mode === 's2s') {
-      const { vendorId, modelId, voiceId, instructions, delegation } = options;
-      if (vendorId === 'volcengine' && delegation)
-        throw new VoiceError(
-          'unsupported',
-          'Doubao Realtime does not expose Agent delegation tools.',
-        );
-      const credential = await voiceAccountResolver.requireVoiceCredential(vendorId, signal);
-      const realtime = {
-        credential,
-        model: modelId,
-        voiceId,
-        instructions,
-        tools: delegation ? [delegateToAgentTool] : undefined,
-      };
-      const deps = { createWebSocket: createVoiceSocket() };
-      switch (vendorId) {
-        case 'openai': {
-          const openSocket = () =>
-            openNative(call, options, () => createOpenAiRealtimeSession(realtime, deps));
-          if (snapshot.route !== 'bluetooth') {
-            const rtc = createOpenAiWebRtcSession({
-              ...realtime,
-              route: snapshot.route,
-              muted: snapshot.muted,
-            });
-            try {
-              return await connectTransport(call, options, rtc, rtc, undefined, (error) => {
-                if (
-                  error instanceof VoiceRuntimeError &&
-                  error.code === 'network' &&
-                  call.transport
-                ) {
-                  recoverWebRtc(call, openSocket);
-                } else {
-                  fail(call, error);
-                }
-              });
-            } catch {
-              signal.throwIfAborted();
-              logger.info('Falling back to OpenAI Realtime WebSocket');
-            }
-          }
-          return openSocket();
-        }
-        case 'gemini':
-          return openNative(call, options, () => createGeminiLiveSession(realtime, deps));
-        case 'volcengine':
-          return openNative(call, options, () => createVolcengineRealtimeSession(realtime, deps));
-      }
-    } else {
-      const { stt, tts, agent } = options;
-      const [sttCredential, ttsCredential] = await Promise.all([
-        voiceAccountResolver.requireVoiceCredential(stt.vendorId, signal),
-        voiceAccountResolver.requireVoiceCredential(tts.vendorId, signal),
-      ]);
-      const recognizer = createCloudSttSession(stt.vendorId, sttCredential, {
-        model: stt.modelId,
-        language: language(),
-      });
-      const synthesizer = createCloudTtsAdapter(tts.vendorId, ttsCredential);
-      const responder = createAgentVoiceBridge(resolveAgent(), agent);
-      return openNative(call, options, (audio) =>
-        createCascadeVoiceSession({
-          stt: recognizer,
-          tts: synthesizer,
-          responder,
-          voiceId: tts.voiceId || defaultCloudVoice(tts.vendorId, tts.modelId),
-          ttsModel: tts.modelId,
-          audioSink: audio.sink,
-        }),
+    const { vendorId, modelId, voiceId, instructions, delegation } = options;
+    if (vendorId === 'volcengine' && delegation)
+      throw new VoiceError(
+        'unsupported',
+        'Doubao Realtime does not expose Agent delegation tools.',
       );
+    const credential = await voiceAccountResolver.requireVoiceCredential(vendorId, signal);
+    const realtime = {
+      credential,
+      model: modelId,
+      voiceId,
+      instructions,
+      tools: delegation ? [delegateToAgentTool] : undefined,
+    };
+    const deps = { createWebSocket: createVoiceSocket() };
+    switch (vendorId) {
+      case 'openai': {
+        const openSocket = () =>
+          openNative(call, options, () => createOpenAiRealtimeSession(realtime, deps));
+        if (snapshot.route !== 'bluetooth') {
+          const rtc = createOpenAiWebRtcSession({
+            ...realtime,
+            route: snapshot.route,
+            muted: snapshot.muted,
+          });
+          try {
+            return await connectTransport(call, options, rtc, rtc, undefined, (error) => {
+              if (
+                error instanceof VoiceRuntimeError &&
+                error.code === 'network' &&
+                call.transport
+              ) {
+                recoverWebRtc(call, openSocket);
+              } else {
+                fail(call, error);
+              }
+            });
+          } catch {
+            signal.throwIfAborted();
+            logger.info('Falling back to OpenAI Realtime WebSocket');
+          }
+        }
+        return openSocket();
+      }
+      case 'gemini':
+        return openNative(call, options, () => createGeminiLiveSession(realtime, deps));
+      case 'volcengine':
+        return openNative(call, options, () => createVolcengineRealtimeSession(realtime, deps));
     }
   }
 
   async function openNative(
     call: ActiveCall,
     options: VoiceCallStartOptions,
-    createSession: (audio: NativeDuplexAudioSession) => RealtimeVoiceSession,
+    createSession: () => RealtimeVoiceSession,
   ) {
     if (!isNativeDuplexAudioAvailable())
       throw new VoiceError('unsupported', 'This client does not support full-duplex audio.');
@@ -506,7 +460,7 @@ export function createVoiceCallRuntime({
     });
     let session: RealtimeVoiceSession;
     try {
-      session = createSession(audio);
+      session = createSession();
     } catch (error) {
       await audio.stop();
       throw error;
@@ -557,8 +511,7 @@ export function createVoiceCallRuntime({
         publish({
           ...IDLE,
           phase: 'connecting',
-          mode: options.mode,
-          vendorId: options.mode === 's2s' ? options.vendorId : null,
+          vendorId: options.vendorId,
           muted: options.muted ?? false,
           route: options.route ?? 'speaker',
         });
@@ -594,16 +547,13 @@ export function createVoiceCallRuntime({
         const input = text.trim();
         if (!input || !current?.transport || current.stopping) return;
         try {
-          const isS2s = snapshot.mode === 's2s';
-          if (isS2s) {
-            if (snapshot.phase === 'speaking' || snapshot.phase === 'thinking') {
-              current.transport.session.interrupt();
-            }
-            recordTurn(current, true);
-            current.userText = input;
+          if (snapshot.phase === 'speaking' || snapshot.phase === 'thinking') {
+            current.transport.session.interrupt();
           }
+          recordTurn(current, true);
+          current.userText = input;
           current.transport.session.sendText(input);
-          if (isS2s) publish({ liveUserTranscript: input });
+          publish({ liveUserTranscript: input });
         } catch (error) {
           fail(current, error);
         }

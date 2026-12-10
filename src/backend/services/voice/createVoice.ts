@@ -258,7 +258,6 @@ export function createVoice({
     acquireCall: runtime.acquireCall,
     onBackground,
     isBackgrounded,
-    language: dictationLanguage,
   });
 
   const unsubscribePreference = preference.subscribeChange?.('feature.voice.background_reading')(

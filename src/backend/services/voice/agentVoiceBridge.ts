@@ -1,4 +1,3 @@
-import type { CascadeChatResponder } from '@cherrystudio/voice-runtime/cascade';
 import type {
   RealtimeToolCall,
   RealtimeToolDefinition,
@@ -22,16 +21,20 @@ type VoiceAgent = Pick<
   'observeSession' | 'submitMessage' | 'startSession' | 'cancelTurn'
 >;
 
+export type AgentVoiceResponder = {
+  respond(input: { text: string; signal: AbortSignal }): AsyncIterable<string>;
+};
+
 export function createAgentVoiceBridge(
   agent: VoiceAgent,
   target: VoiceCallAgentTarget,
-): CascadeChatResponder {
+): AgentVoiceResponder {
   const { sessionId, agentId, modelId } = target;
   let needsStart = Boolean(agentId);
   let admissionTail = Promise.resolve();
 
   return {
-    async *respond({ text, cutNote, signal }) {
+    async *respond({ text, signal }) {
       signal.throwIfAborted();
       const assistantMessageId = globalThis.crypto.randomUUID();
       const userMessageId = globalThis.crypto.randomUUID();
@@ -91,7 +94,7 @@ export function createAgentVoiceBridge(
           userMessageId,
           assistantMessageId,
           modelId,
-          parts: [{ type: 'text' as const, text: cutNote ? `${cutNote}\n\n${text}` : text }],
+          parts: [{ type: 'text' as const, text }],
         };
         if (!needsStart) {
           const observation = await agent.observeSession(sessionId, onEvent);
@@ -189,7 +192,7 @@ export const delegateToAgentTool: RealtimeToolDefinition = {
 const delegationInput = z.object({ task: z.string().trim().min(1) });
 
 export function createVoiceDelegation(
-  responder: CascadeChatResponder,
+  responder: AgentVoiceResponder,
   signal: AbortSignal,
   onActive: (delegation: VoiceCallDelegation | null) => void,
   submitResult: (callId: string, output: string) => void,

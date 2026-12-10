@@ -35,14 +35,11 @@ test('streams only the submitted assistant and cancels that turn on interruption
   const response = responder.respond({
     signal: signal.signal,
     text: 'Next question',
-    cutNote: 'The user heard the first sentence.',
   });
   const stream = response[Symbol.asyncIterator]();
   const result = stream.next();
   const input = await submitted.promise;
-  expect(input.parts).toEqual([
-    { type: 'text', text: 'The user heard the first sentence.\n\nNext question' },
-  ]);
+  expect(input.parts).toEqual([{ type: 'text', text: 'Next question' }]);
   emit({
     type: 'message.delta',
     messageId: 'other',

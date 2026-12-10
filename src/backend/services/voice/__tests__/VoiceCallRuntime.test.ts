@@ -1,18 +1,15 @@
-import { createOpenAiRealtimeSession } from '@cherrystudio/voice-runtime/adapters';
 import {
-  VoiceRuntimeError,
-  type RealtimeVoiceEvent,
-  type SttTranscriptEvent,
-} from '@cherrystudio/voice-runtime/contracts';
+  createGeminiLiveSession,
+  createOpenAiRealtimeSession,
+} from '@cherrystudio/voice-runtime/adapters';
+import { VoiceRuntimeError, type RealtimeVoiceEvent } from '@cherrystudio/voice-runtime/contracts';
 
-import { createAgentVoiceBridge } from '../agentVoiceBridge';
-import { createCloudSttSession } from '../cloudDictationEngine';
-import { createCloudTtsAdapter } from '../cloudSpeechEngine';
 import { createNativeDuplexAudioSession } from '../nativeDuplexAudio';
 import { createOpenAiWebRtcSession } from '../openAiWebRtcSession';
 import { createVoiceCallRuntime } from '../VoiceCallRuntime';
 
 jest.mock('@cherrystudio/voice-runtime/adapters', () => ({
+  createGeminiLiveSession: jest.fn(),
   createOpenAiRealtimeSession: jest.fn(),
 }));
 jest.mock('../openAiWebRtcSession');
@@ -21,11 +18,6 @@ jest.mock('../cloudDictationEngine', () => ({
   requireCallMicrophone: jest.fn(),
   createVoiceSocket: jest.fn(),
   createVoicePcmDecoder: jest.fn(),
-  createCloudSttSession: jest.fn(),
-}));
-jest.mock('../cloudSpeechEngine', () => ({
-  createCloudTtsAdapter: jest.fn(),
-  defaultCloudVoice: () => 'marin',
 }));
 jest.mock('../nativeDuplexAudio', () => ({
   createNativeDuplexAudioSession: jest.fn(),
@@ -75,7 +67,6 @@ function setup() {
       return jest.fn();
     },
     isBackgrounded: () => false,
-    language: () => 'en-US',
   });
   return { ...runtime, release, background: () => background?.() };
 }
@@ -84,7 +75,7 @@ test('WebRTC owns microphone and routing without opening native duplex audio', a
   const { module, dispose, release } = setup();
   const { session, emit } = mockSession();
   jest.mocked(createOpenAiWebRtcSession).mockReturnValue(session);
-  await module.startCall({ mode: 's2s', vendorId: 'openai' });
+  await module.startCall({ vendorId: 'openai' });
   expect(createNativeDuplexAudioSession).not.toHaveBeenCalled();
   await module.setCallMuted(true);
   await module.setCallRoute('earpiece');
@@ -109,73 +100,53 @@ test('WebRTC owns microphone and routing without opening native duplex audio', a
   await dispose();
 });
 
-test('cascaded calls duck a backchannel and store the prior turn when speech interrupts it', async () => {
+test('flushes native PCM playback and stores an interrupted turn on S2S barge-in', async () => {
   const { module, dispose } = setup();
-  const firstAudio = Promise.withResolvers<void>();
-  const synthesis = Promise.withResolvers<void>();
-  const flush = jest.fn();
-  const setGain = jest.fn();
+  const { session, emit } = mockSession();
+  jest.mocked(createGeminiLiveSession).mockReturnValue(session);
+  const flushed = Promise.withResolvers<void>();
+  const wrote = Promise.withResolvers<void>();
   const audio = {
     sink: {
-      flush,
-      setGain,
-      write: jest.fn(() => firstAudio.resolve()),
-      getPlayedDurationMs: () => 500,
+      flush: jest.fn(() => flushed.resolve()),
+      setGain: jest.fn(),
+      write: jest.fn(() => wrote.resolve()),
     },
     onPcm: jest.fn(() => jest.fn()),
     onLevel: jest.fn(() => jest.fn()),
     onEvent: jest.fn(() => jest.fn()),
     setMuted: jest.fn(),
     setRoute: jest.fn(),
-    stop: jest.fn(),
+    stop: jest.fn(async () => undefined),
   };
-  jest.mocked(createNativeDuplexAudioSession).mockResolvedValue(audio);
-  let sttEvent!: (event: SttTranscriptEvent) => void;
-  jest.mocked(createCloudSttSession).mockReturnValue({
-    connect: jest.fn(),
-    sendPcm: jest.fn(),
-    commit: jest.fn(),
-    close: jest.fn(),
-    subscribe(listener) {
-      sttEvent = listener;
-      return jest.fn();
-    },
-  });
-  jest.mocked(createCloudTtsAdapter).mockReturnValue({
-    async *synthesizeStream() {
-      yield { data: new Uint8Array(4800), encoding: 'pcm16', sampleRate: 24000 };
-      await synthesis.promise;
-    },
-  });
-  const respond = jest.fn(async function* () {
-    yield 'Here is the first sentence.';
-  });
-  jest.mocked(createAgentVoiceBridge).mockReturnValue({ respond });
-  await module.startCall({
-    mode: 'cascade',
-    stt: { vendorId: 'dashscope' },
-    tts: { vendorId: 'openai' },
-    agent: { sessionId: 'session' },
-  });
-  sttEvent({ type: 'final', text: 'Original question' });
-  await firstAudio.promise;
-  sttEvent({ type: 'partial', text: 'yeah' });
-  expect(setGain).toHaveBeenLastCalledWith(0.15);
-  sttEvent({ type: 'final', text: 'yeah' });
-  expect(setGain).toHaveBeenLastCalledWith(1);
-  expect(module.getCallSnapshot().liveUserTranscript).toBe('Original question');
-  expect(respond).toHaveBeenCalledTimes(1);
+  jest.mocked(createNativeDuplexAudioSession).mockResolvedValueOnce(audio);
 
-  sttEvent({ type: 'partial', text: 'Stop' });
-  expect(flush).toHaveBeenCalledTimes(1);
+  await module.startCall({ vendorId: 'gemini' });
+  emit({ type: 'user_transcript', text: 'Original question', final: true });
+  emit({ type: 'phase', phase: 'speaking' });
+  emit({
+    type: 'audio',
+    chunk: { data: new Uint8Array([1, 2]), encoding: 'pcm16', sampleRate: 24000 },
+  });
+  emit({
+    type: 'assistant_transcript',
+    delta: 'Here is the start.',
+    fullText: 'Here is the start.',
+    final: false,
+  });
+  await wrote.promise;
+
+  module.interruptCall();
+  expect(session.interrupt).toHaveBeenCalledTimes(1);
+  emit({ type: 'barge_in', stage: 'confirmed' });
+  await flushed.promise;
   expect(module.getCallSnapshot().turns).toEqual([
     expect.objectContaining({
       userText: 'Original question',
-      assistantText: 'Here is the first sentence.',
+      assistantText: 'Here is the start.',
       interrupted: true,
     }),
   ]);
-  synthesis.resolve();
   await dispose();
 });
 
@@ -208,7 +179,7 @@ test.each(['negotiation', 'active call'] as const)(
       expect(rtc.close).toHaveBeenCalledTimes(1);
       return audio;
     });
-    await module.startCall({ mode: 's2s', vendorId: 'openai' });
+    await module.startCall({ vendorId: 'openai' });
     if (when === 'active call') emit({ type: 'error', error: networkError });
     await fallbackReady.promise;
     unsubscribe();
