@@ -12,7 +12,7 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+  useTranslation: () => ({ i18n: { language: 'en-US' }, t: (key: string) => key }),
 }));
 
 jest.mock('react-native-safe-area-context', () => ({
@@ -21,16 +21,35 @@ jest.mock('react-native-safe-area-context', () => ({
 
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
+  const Button = (props: object) => createElement('Button', props);
   const Section = ({ children }: { children?: ReactNode }) =>
     createElement('Section', null, children);
   Section.Item = (props: object) => createElement('SectionItem', props);
-  return { Section };
+  return { Button, Section };
 });
 
 jest.mock('@/frontend/appShell/account', () => ({
   accountSignInHref: (returnTo: string) => returnTo,
   organizationLabel: () => undefined,
   useAccount: () => ({ state: { isEnterprise: false, isSignedIn: false } }),
+}));
+
+jest.mock('@/frontend/appShell/cloud', () => ({
+  CloudAvatarRing: ({ children }: { children?: ReactNode }) => children ?? null,
+  formatQuotaPercent: () => '100%',
+  openSubscriptionSheet: jest.fn(),
+  selectCloudSubscriptionSummary: () => ({
+    activePlan: undefined,
+    activePlanEntry: undefined,
+    activeQuotaWindows: [],
+    availablePaidPlans: [],
+    featuredAvailablePlan: undefined,
+    freeModels: [],
+    includedModels: [],
+    isEligible: true,
+    isSubscribed: false,
+    primaryQuotaWindow: undefined,
+  }),
 }));
 
 jest.mock('@/frontend/appShell/header', () => ({
@@ -41,6 +60,10 @@ jest.mock('@/frontend/appShell/speechPlayback', () => ({
   useSpeechPlaybackInset: () => mockSpeechInset,
 }));
 
+jest.mock('@/frontend/components/Avatar', () => ({
+  ProfileAvatarImage: () => null,
+}));
+
 jest.mock('@/frontend/components/Policy', () => ({
   CapabilityLabel: ({ label }: { label: string }) => label,
 }));
@@ -49,8 +72,16 @@ jest.mock('@/frontend/data/hooks', () => ({
   usePreference: () => ['Cherry', jest.fn()],
 }));
 
-jest.mock('../components/ProfileHero', () => ({
-  ProfileHero: () => null,
+jest.mock('@/frontend/hooks/useCloud', () => ({
+  useCloud: () => ({
+    state: {
+      account: null,
+      isRefreshing: false,
+      models: [],
+      phase: 'signed_out',
+      plans: null,
+    },
+  }),
 }));
 
 jest.mock('../provider', () => ({

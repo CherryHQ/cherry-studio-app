@@ -13,9 +13,11 @@ import {
   useAccountErrorReporter,
 } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
+import { selectCloudSubscriptionSummary } from '@/frontend/appShell/cloud';
 import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -43,6 +45,8 @@ export default function ProfileSettingsScreen() {
   const [userName, setUserName] = usePreference('app.user.name');
   const profile = useBackendModule('profile');
   const { account, state } = useAccount();
+  const { state: cloudState } = useCloud();
+  const summary = selectCloudSubscriptionSummary(cloudState, { isEnterprise: state.isEnterprise });
   const organization = organizationLabel(state);
   const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
@@ -128,7 +132,14 @@ export default function ProfileSettingsScreen() {
             .filter(Boolean)
             .join(' · '),
         }
-      : { title: t('account.cloudAccount'), detail: accountName };
+      : {
+          title: t('account.cloudAccount'),
+          detail: summary.isSubscribed
+            ? [accountName, summary.activePlan?.display_name?.trim() || t('cloud.subscribed')]
+                .filter(Boolean)
+                .join(' · ')
+            : accountName,
+        };
 
   return (
     <SettingsScrollPage
