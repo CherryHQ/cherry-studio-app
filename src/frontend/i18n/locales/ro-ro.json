@@ -3352,7 +3352,6 @@
   "uuRemote.install.description": "Instalează UU Remote 4.42.0 sau o versiune mai nouă pe telefon și configurează UU Remote pe computerul pe care vrei să-l vezi.",
   "uuRemote.install.title": "Instalează UU Remote",
   "uuRemote.open": "Desktop la distanță",
-  "voice.call.agentBadge": "Duplex integral · Agent",
   "voice.call.audioOutput": "Ieșire audio",
   "voice.call.audioOutputLabel": "Ieșire audio: {{route}}",
   "voice.call.callAgain": "Sună din nou",

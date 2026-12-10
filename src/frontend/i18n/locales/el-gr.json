@@ -3319,7 +3319,6 @@
   "uuRemote.install.description": "Εγκαταστήστε το UU Remote 4.42.0 ή νεότερο στο τηλέφωνό σας και ρυθμίστε το UU Remote στον υπολογιστή που θέλετε να δείτε.",
   "uuRemote.install.title": "Εγκατάσταση UU Remote",
   "uuRemote.open": "Απομακρυσμένη επιφάνεια εργασίας",
-  "voice.call.agentBadge": "Πλήρης αμφίδρομη κλήση · Πράκτορας",
   "voice.call.audioOutput": "Έξοδος ήχου",
   "voice.call.audioOutputLabel": "Έξοδος ήχου: {{route}}",
   "voice.call.callAgain": "Κλήση ξανά",

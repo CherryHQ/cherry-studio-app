@@ -3286,7 +3286,6 @@
   "uuRemote.install.description": "请在手机安装 UU 远程 4.42.0 或更新版本，并在要查看的电脑上配置 UU 远程。",
   "uuRemote.install.title": "安装 UU 远程",
   "uuRemote.open": "远程桌面",
-  "voice.call.agentBadge": "全双工 · 智能体",
   "voice.call.audioOutput": "音频输出",
   "voice.call.audioOutputLabel": "音频输出：{{route}}",
   "voice.call.callAgain": "重新呼叫",

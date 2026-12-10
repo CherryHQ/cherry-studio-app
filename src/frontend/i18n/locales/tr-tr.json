@@ -3319,7 +3319,6 @@
   "uuRemote.install.description": "Telefonunuza UU Remote 4.42.0 veya daha yeni bir sürümünü yükleyin ve görüntülemek istediğiniz bilgisayarda UU Remote uygulamasını kurun.",
   "uuRemote.install.title": "UU Remote yükle",
   "uuRemote.open": "Uzak masaüstü",
-  "voice.call.agentBadge": "Tam çift yönlü · Ajan",
   "voice.call.audioOutput": "Ses çıkışı",
   "voice.call.audioOutputLabel": "Ses çıkışı: {{route}}",
   "voice.call.callAgain": "Tekrar ara",

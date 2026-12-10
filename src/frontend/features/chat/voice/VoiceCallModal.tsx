@@ -170,12 +170,8 @@ function VoiceCallContent({
   const canSendText = isActive && text.trim().length > 0;
   const hasTranscript =
     snapshot.turns.length > 0 || snapshot.liveUserTranscript || snapshot.liveAssistantTranscript;
-  const mode = (isShown && snapshot.mode) || preferences.callMode;
   const vendor = (isShown && snapshot.vendorId) || preferences.callVendor;
-  const badge =
-    mode === 's2s'
-      ? t('voice.call.realtimeBadge', { vendor: t(VENDOR_LABEL_KEYS[vendor]) })
-      : t('voice.call.agentBadge');
+  const badge = t('voice.call.realtimeBadge', { vendor: t(VENDOR_LABEL_KEYS[vendor]) });
 
   const startCall = () => {
     const options = buildVoiceCallStartOptions(

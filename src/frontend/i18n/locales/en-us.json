@@ -3319,7 +3319,6 @@
   "uuRemote.install.description": "Install UU Remote 4.42.0 or later on your phone, and set up UU Remote on the computer you want to view.",
   "uuRemote.install.title": "Install UU Remote",
   "uuRemote.open": "Remote desktop",
-  "voice.call.agentBadge": "Full-duplex · Agent",
   "voice.call.audioOutput": "Audio output",
   "voice.call.audioOutputLabel": "Audio output: {{route}}",
   "voice.call.callAgain": "Call again",

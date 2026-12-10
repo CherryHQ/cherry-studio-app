@@ -3352,7 +3352,6 @@
   "uuRemote.install.description": "Instala UU Remote 4.42.0 o posterior en el móvil y configura UU Remote en el ordenador que quieras ver.",
   "uuRemote.install.title": "Instalar UU Remote",
   "uuRemote.open": "Escritorio remoto",
-  "voice.call.agentBadge": "Dúplex completo · Agente",
   "voice.call.audioOutput": "Salida de audio",
   "voice.call.audioOutputLabel": "Salida de audio: {{route}}",
   "voice.call.callAgain": "Volver a llamar",

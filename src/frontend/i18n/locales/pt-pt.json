@@ -3352,7 +3352,6 @@
   "uuRemote.install.description": "Instale o UU Remote 4.42.0 ou posterior no telemóvel e configure o UU Remote no computador que pretende ver.",
   "uuRemote.install.title": "Instalar o UU Remote",
   "uuRemote.open": "Ambiente de trabalho remoto",
-  "voice.call.agentBadge": "Duplex integral · Agente",
   "voice.call.audioOutput": "Saída de áudio",
   "voice.call.audioOutputLabel": "Saída de áudio: {{route}}",
   "voice.call.callAgain": "Voltar a ligar",

@@ -13,7 +13,6 @@ import { useVoiceCall } from '../useVoiceCall';
 
 const idle: VoiceCallSnapshot = {
   phase: 'idle',
-  mode: null,
   vendorId: null,
   muted: false,
   route: 'speaker',
@@ -24,7 +23,7 @@ const idle: VoiceCallSnapshot = {
   activeDelegation: null,
   errorCode: null,
 };
-const options: VoiceCallStartOptions = { mode: 's2s', vendorId: 'openai' };
+const options: VoiceCallStartOptions = { vendorId: 'openai' };
 let mockSnapshot = idle;
 const mockListeners = new Set<() => void>();
 const mockVoice = {
@@ -90,7 +89,7 @@ describe('useVoiceCall', () => {
     jest.useFakeTimers();
     mockSnapshot = idle;
     mockVoice.startCall.mockImplementation(async () => {
-      publish({ phase: 'connecting', mode: 's2s', vendorId: 'openai' });
+      publish({ phase: 'connecting', vendorId: 'openai' });
     });
     mockVoice.stopCall.mockImplementation(async () => publish({ phase: 'closed', level: 0 }));
     mockOpenSystemSettings.mockResolvedValue(undefined);

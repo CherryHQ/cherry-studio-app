@@ -3286,7 +3286,6 @@
   "uuRemote.install.description": "Cài đặt UU Remote 4.42.0 trở lên trên điện thoại và thiết lập UU Remote trên máy tính bạn muốn xem.",
   "uuRemote.install.title": "Cài đặt UU Remote",
   "uuRemote.open": "Màn hình từ xa",
-  "voice.call.agentBadge": "Song công · Tác nhân",
   "voice.call.audioOutput": "Đầu ra âm thanh",
   "voice.call.audioOutputLabel": "Đầu ra âm thanh: {{route}}",
   "voice.call.callAgain": "Gọi lại",

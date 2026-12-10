@@ -3385,7 +3385,6 @@
   "uuRemote.install.description": "Установите UU Remote версии 4.42.0 или новее на телефон и настройте UU Remote на нужном компьютере.",
   "uuRemote.install.title": "Установить UU Remote",
   "uuRemote.open": "Удалённый рабочий стол",
-  "voice.call.agentBadge": "Полный дуплекс · Агент",
   "voice.call.audioOutput": "Вывод звука",
   "voice.call.audioOutputLabel": "Вывод звука: {{route}}",
   "voice.call.callAgain": "Позвонить снова",

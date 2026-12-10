@@ -8,16 +8,11 @@ import {
 } from '../voiceCallOptions';
 
 const defaults = {
-  callMode: PreferenceDefaults['feature.voice.call_mode'],
   callVendor: PreferenceDefaults['feature.voice.call_vendor'],
   callModel: PreferenceDefaults['feature.voice.call_model'],
   callVoice: PreferenceDefaults['feature.voice.call_voice'],
   callRoute: PreferenceDefaults['feature.voice.call_route'],
   callDelegation: PreferenceDefaults['feature.voice.call_delegation'],
-  callCascadeStt: PreferenceDefaults['feature.voice.call_cascade_stt'],
-  callCascadeTts: PreferenceDefaults['feature.voice.call_cascade_tts'],
-  cloudModels: PreferenceDefaults['feature.voice.cloud_models'],
-  cloudVoices: PreferenceDefaults['feature.voice.cloud_voices'],
 } satisfies Parameters<typeof buildVoiceCallStartOptions>[0];
 
 const target = { sessionId: 'session', agentId: 'agent' };
@@ -37,7 +32,6 @@ describe('voice call options', () => {
     );
 
     expect(options).toEqual({
-      mode: 's2s',
       vendorId: 'gemini',
       modelId: 'live-model',
       voiceId: 'live-voice',
@@ -57,42 +51,6 @@ describe('voice call options', () => {
     expect(buildVoiceCallStartOptions(defaults)).toEqual(
       expect.objectContaining({ delegation: undefined }),
     );
-  });
-
-  test('uses the cascade vendors’ cloud selections and requires a chat target', () => {
-    const preferences = {
-      ...defaults,
-      callMode: 'cascade',
-      callRoute: 'earpiece',
-      callCascadeStt: 'dashscope',
-      callCascadeTts: 'elevenlabs',
-      cloudModels: {
-        dashscope: { dictation: 'streaming-stt', transcription: 'batch-stt' },
-        elevenlabs: { speech: 'streaming-tts' },
-      },
-      cloudVoices: { elevenlabs: 'voice' },
-    } as const;
-
-    expect(
-      buildVoiceCallStartOptions(preferences, target, 'Agent already owns its prompt.'),
-    ).toEqual({
-      mode: 'cascade',
-      agent: target,
-      route: 'earpiece',
-      stt: { vendorId: 'dashscope', modelId: 'streaming-stt' },
-      tts: { vendorId: 'elevenlabs', modelId: 'streaming-tts', voiceId: 'voice' },
-    });
-    expect(() => buildVoiceCallStartOptions(preferences)).toThrow('require an Agent target');
-  });
-
-  test('leaves absent cascade model and voice selections to the service defaults', () => {
-    expect(buildVoiceCallStartOptions({ ...defaults, callMode: 'cascade' }, target)).toEqual({
-      mode: 'cascade',
-      agent: target,
-      route: 'speaker',
-      stt: { vendorId: 'openai' },
-      tts: { vendorId: 'openai' },
-    });
   });
 });
 

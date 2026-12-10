@@ -7,16 +7,11 @@ import type {
 import type { PreferenceSchema } from '@/shared/data/preference';
 
 export const VOICE_CALL_PREFERENCES = {
-  callMode: 'feature.voice.call_mode',
   callVendor: 'feature.voice.call_vendor',
   callModel: 'feature.voice.call_model',
   callVoice: 'feature.voice.call_voice',
   callRoute: 'feature.voice.call_route',
   callDelegation: 'feature.voice.call_delegation',
-  callCascadeStt: 'feature.voice.call_cascade_stt',
-  callCascadeTts: 'feature.voice.call_cascade_tts',
-  cloudModels: 'feature.voice.cloud_models',
-  cloudVoices: 'feature.voice.cloud_voices',
 } as const;
 
 type VoiceCallPreferences = {
@@ -41,45 +36,17 @@ const ROUTE_LABEL_KEYS = {
 } satisfies Record<VoiceCallRoute, string>;
 
 export function buildVoiceCallStartOptions(
-  {
-    callMode,
-    callVendor,
-    callModel,
-    callVoice,
-    callRoute,
-    callDelegation,
-    callCascadeStt,
-    callCascadeTts,
-    cloudModels,
-    cloudVoices,
-  }: VoiceCallPreferences,
+  { callVendor, callModel, callVoice, callRoute, callDelegation }: VoiceCallPreferences,
   agentTarget?: VoiceCallAgentTarget,
   instructions?: string,
 ): VoiceCallStartOptions {
-  if (callMode === 's2s') {
-    return {
-      mode: 's2s',
-      vendorId: callVendor,
-      modelId: callModel[callVendor],
-      voiceId: callVoice[callVendor],
-      route: callRoute,
-      instructions,
-      delegation: callDelegation && callVendor !== 'volcengine' ? agentTarget : undefined,
-    };
-  }
-
-  if (!agentTarget) throw new Error('Cascade voice calls require an Agent target.');
-
   return {
-    mode: 'cascade',
-    agent: agentTarget,
+    vendorId: callVendor,
+    modelId: callModel[callVendor],
+    voiceId: callVoice[callVendor],
     route: callRoute,
-    stt: { vendorId: callCascadeStt, modelId: cloudModels[callCascadeStt]?.dictation },
-    tts: {
-      vendorId: callCascadeTts,
-      modelId: cloudModels[callCascadeTts]?.speech,
-      voiceId: cloudVoices[callCascadeTts],
-    },
+    instructions,
+    delegation: callDelegation && callVendor !== 'volcengine' ? agentTarget : undefined,
   };
 }
 

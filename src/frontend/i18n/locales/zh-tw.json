@@ -3286,7 +3286,6 @@
   "uuRemote.install.description": "請在手機安裝 UU 遠程 4.42.0 或更新版本，並在要檢視的電腦上設定 UU 遠程。",
   "uuRemote.install.title": "安裝 UU 遠程",
   "uuRemote.open": "遠端桌面",
-  "voice.call.agentBadge": "全雙工 · 智能體",
   "voice.call.audioOutput": "音訊輸出",
   "voice.call.audioOutputLabel": "音訊輸出：{{route}}",
   "voice.call.callAgain": "再次撥打",

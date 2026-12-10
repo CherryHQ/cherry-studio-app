@@ -3286,7 +3286,6 @@
   "uuRemote.install.description": "スマートフォンに UU Remote 4.42.0 以降をインストールし、表示したいパソコンで UU Remote を設定してください。",
   "uuRemote.install.title": "UU Remote をインストール",
   "uuRemote.open": "リモートデスクトップ",
-  "voice.call.agentBadge": "全二重通話 · エージェント",
   "voice.call.audioOutput": "音声出力",
   "voice.call.audioOutputLabel": "音声出力：{{route}}",
   "voice.call.callAgain": "かけ直す",
