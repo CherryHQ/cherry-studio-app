@@ -84,6 +84,17 @@ export function useProviderSetup() {
           beforeNavigate?.();
           router.dismissTo(returnTo as Href);
         }
+      } else if (intent === 'enable' && returnTo === '/settings/provider') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            openSync: 'true',
+            returnTo,
+          },
+        });
       } else {
         navigate({
           pathname: '/settings/provider/[providerId]/model-add',

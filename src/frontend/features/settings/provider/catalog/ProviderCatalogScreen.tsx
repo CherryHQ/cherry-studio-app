@@ -99,7 +99,7 @@ function ProviderCatalogRow({
       }
       avatar={
         <ProviderAvatar
-          presetProviderId={entry.id}
+          presetProviderId={entry.presetProviderId ?? entry.id}
           providerId={entry.id}
           providerName={entry.name}
         />

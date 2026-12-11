@@ -142,10 +142,14 @@ test('still adopts on existing installations when agent.default_model_id and the
   await preference.set('feature.translate.model_id', 'openai::gpt-4o');
   await preference.set('feature.paintings.default_model_id', 'openai::gpt-4o');
 
-  await db.database
-    .update(userProviderTable)
-    .set({ isEnabled: true, apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }] })
-    .where(eq(userProviderTable.providerId, 'openai'));
+  await db.database.insert(userProviderTable).values({
+    providerId: 'openai',
+    name: 'OpenAI',
+    presetProviderId: 'openai',
+    isEnabled: true,
+    apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }],
+    orderKey: 'a1',
+  });
   await db.database.insert(userProviderTable).values({
     providerId: 'custom-provider',
     name: 'Custom',

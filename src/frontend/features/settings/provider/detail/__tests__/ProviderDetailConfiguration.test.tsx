@@ -7,7 +7,10 @@ import type { ProviderConfigurationValue } from '@/frontend/types/providerConfig
 import type { Backend, ProviderAccountsModule, ProviderAccountStatus } from '@/shared/contracts';
 
 import { ProviderDetailConfigPanel } from '../components/ProviderDetailConfigPanel';
-import { ProviderDetailMoreSheet } from '../components/ProviderDetailMoreSheet';
+import {
+  ProviderDetailMoreSheet,
+  hasProviderDetailMoreItems,
+} from '../components/ProviderDetailMoreSheet';
 import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
 
 const mockHaptic = jest.fn();
@@ -388,5 +391,72 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(onClose).toHaveBeenCalledTimes(2);
     expect(onAddModelManually).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+
+  test('renders unconfigured MiniMax setup directly without SortableRoot collapse', () => {
+    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
+    expect(minimaxProvider).not.toBeNull();
+    const value = configValue({
+      account: undefined,
+      apiKeys: [],
+      provider: minimaxProvider,
+      providerId: minimaxProvider.id,
+      presetProviderId: minimaxProvider.presetProviderId,
+    });
+    mount(renderPanel({ isVirtualPreset: true, value }));
+
+    expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
+    expect(renderer.root.findAllByType('SortableRoot' as never)).toHaveLength(0);
+    const panel = renderer.root.findAll(
+      (node) => node.props?.testID === 'provider-detail-config-panel',
+    )[0];
+    expect(panel?.props.style).toMatchObject({ height: 'auto' });
+  });
+
+  test('settles an unconfigured saved provider immediately when loading finishes', () => {
+    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
+    const value = configValue({
+      account: undefined,
+      apiKeys: [],
+      provider: minimaxProvider,
+      providerId: minimaxProvider.id,
+      presetProviderId: minimaxProvider.presetProviderId,
+    });
+    mount(renderPanel({ isConfigured: false, value: undefined }));
+
+    act(() => renderer.update(wrap(renderPanel({ isConfigured: false, value }))));
+
+    expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
+    const panel = renderer.root.findAll(
+      (node) => node.props?.testID === 'provider-detail-config-panel',
+    )[0];
+    expect(panel?.props.style).toMatchObject({ height: 'auto' });
+  });
+
+  test('hides the More action when a virtual OAuth preset has no secondary tools to show', () => {
+    const copilotProvider = buildVirtualPresetProvider('copilot')!;
+    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
+    const virtualCopilot = configValue({
+      address: { kind: 'none' },
+      apiKeys: null,
+      provider: copilotProvider,
+      providerId: copilotProvider.id,
+      presetProviderId: copilotProvider.presetProviderId,
+    });
+    const virtualMiniMax = configValue({
+      address: {
+        kind: 'primary',
+        endpoint: 'openai-chat-completions',
+        baseUrl: 'https://api.minimax.io/v1',
+      },
+      apiKeys: [],
+      provider: minimaxProvider,
+      providerId: minimaxProvider.id,
+      presetProviderId: minimaxProvider.presetProviderId,
+    });
+
+    expect(hasProviderDetailMoreItems(virtualCopilot, true)).toBe(false);
+    expect(hasProviderDetailMoreItems(virtualMiniMax, true)).toBe(true);
+    expect(hasProviderDetailMoreItems(virtualCopilot, false)).toBe(true);
   });
 });

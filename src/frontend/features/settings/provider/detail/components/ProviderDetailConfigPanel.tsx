@@ -59,6 +59,7 @@ import {
 
 const COLLAPSED_SCALE = 0.94;
 const COLLAPSED_TRANSLATE_Y = -8;
+const MAX_DRAWER_SCROLL_HEIGHT = 420;
 
 export type ProviderDetailConfigPanelProps = {
   inlineError?: string | null;
@@ -101,6 +102,10 @@ export function ProviderDetailConfigPanel({
   // editors mounted across that gap, especially an OAuth login already in progress.
   const drawerValue = value ?? (virtualValue && { ...virtualValue, isBusy: true });
   const [isCompletingSetup, setIsCompletingSetup] = useState(false);
+  const [hasBeenConfigured, setHasBeenConfigured] = useState(isConfigured);
+  if (isConfigured && !hasBeenConfigured) {
+    setHasBeenConfigured(true);
+  }
   const expanded = Boolean(drawerValue) && (!isConfigured || isOpen || isCompletingSetup);
   const reducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(expanded);
@@ -111,6 +116,10 @@ export function ProviderDetailConfigPanel({
   const [isSettledOpen, setIsSettledOpen] = useState(() => expanded);
   if (!expanded && isSettledOpen) {
     setIsSettledOpen(false);
+  } else if (!isConfigured && expanded && !isSettledOpen && !hasBeenConfigured) {
+    // Open unconfigured setup cards directly at auto height on frame 1 so async saved/virtual
+    // transitions never get caught in a 0px Fabric layout measurement race.
+    setIsSettledOpen(true);
   }
 
   const clipHeight = useSharedValue(expanded ? 1 : 0);
@@ -218,9 +227,12 @@ export function ProviderDetailConfigPanel({
     translateY,
   ]);
 
-  const clipStyle = useAnimatedStyle(() => ({
-    height: isHeightControlled.get() ? clipHeight.get() : 'auto',
-  }));
+  const clipStyle = useAnimatedStyle(
+    () => ({
+      height: isSettledOpen || !isHeightControlled.get() ? 'auto' : clipHeight.get(),
+    }),
+    [clipHeight, isHeightControlled, isSettledOpen],
+  );
 
   const innerStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),
@@ -368,91 +380,126 @@ function ConfigDrawer({
     value.provider?.authType !== 'iam-gcp' &&
     (!address.baseUrl.trim() || Boolean(value.provider?.authOptional && isVirtualPreset));
   const showQuickKey = !isConfigured && apiKeys?.length === 0;
+  const needsSortable = !showQuickKey && apiKeys !== null;
+  const [scrollContentHeight, setScrollContentHeight] = useState<number | null>(null);
+  const updateScrollContentHeight = useCallback((height: number) => {
+    const next = Math.ceil(height);
+    if (next <= 0) return;
+    setScrollContentHeight((previous) =>
+      previous !== null && Math.abs(previous - next) <= 1 ? previous : next,
+    );
+  }, []);
+
+  const estimatedHeight = Math.min(
+    MAX_DRAWER_SCROLL_HEIGHT,
+    (account ? 112 : 0) +
+      (vertexAuth ? 180 : 0) +
+      124 +
+      (apiKeys?.length ?? 0) * 68 +
+      (value.apiKeyUrl ? 48 : 0),
+  );
+  const resolvedContentHeight = scrollContentHeight ?? estimatedHeight;
+  const boundedScrollHeight = Math.min(resolvedContentHeight, MAX_DRAWER_SCROLL_HEIGHT);
 
   const handleContinue = async () => {
     await saveSetup(async () => Boolean(await onEnsurePresetImported()), value);
   };
 
+  const sections = (
+    <View
+      className="gap-3"
+      onLayout={
+        needsSortable
+          ? (event) => updateScrollContentHeight(event.nativeEvent.layout.height)
+          : undefined
+      }
+    >
+      {account ? (
+        <ConfigAccountSection
+          isConfigured={isConfigured}
+          isVirtualPreset={isVirtualPreset}
+          onEnsurePresetImported={onEnsurePresetImported}
+          onSetupCommitted={commitSetup}
+          onSetupPendingChange={onSetupPendingChange}
+          value={value}
+          account={account}
+        />
+      ) : null}
+      {vertexAuth ? (
+        <ProviderVertexAuthSection
+          auth={{
+            config: vertexAuth.config,
+            save: (config) =>
+              saveSetup(() => vertexAuth.save(config), {
+                ...value,
+                vertexAuth: { ...vertexAuth, config },
+              }),
+          }}
+          disabled={value.isBusy}
+        />
+      ) : null}
+      {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
+        <ProviderAddressSection value={drawerValue} />
+      ) : null}
+      {value.provider?.authOptional && isVirtualPreset ? (
+        <Button
+          disabled={value.isBusy}
+          loading={value.isBusy}
+          onPress={() => void handleContinue()}
+          testID="provider-detail-auth-optional-continue"
+        >
+          {t('settings.provider.config.continue')}
+        </Button>
+      ) : null}
+      {showQuickKey ? (
+        <Section title={t('settings.provider.apiService.keys.title')}>
+          <Section.Item>
+            <QuickApiKeyField disabled={value.isBusy} onAdd={drawerValue.actions.addApiKey} />
+          </Section.Item>
+          {value.apiKeyUrl ? (
+            <Section.Item
+              accessibilityRole="link"
+              label={t('onboarding.connection.getKey')}
+              onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
+              testID="provider-detail-get-api-key"
+            />
+          ) : null}
+        </Section>
+      ) : apiKeys !== null ? (
+        <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
+      ) : null}
+    </View>
+  );
+
   return (
     <>
-      <Sortable.Root scrollController={scroll.controller}>
-        {({ isDragging }) => (
-          <ScrollInteractionBoundary>
-            {(scrollHandlers) => (
-              <ScrollView
-                {...scrollHandlers}
-                keyboardDismissMode="on-drag"
-                keyboardShouldPersistTaps="handled"
-                nestedScrollEnabled
-                onScroll={scroll.onScroll}
-                ref={scroll.setRef}
-                scrollEnabled={!isDragging}
-                style={styles.drawerScroll}
-              >
-                <View className="gap-3">
-                  {account ? (
-                    <ConfigAccountSection
-                      isConfigured={isConfigured}
-                      isVirtualPreset={isVirtualPreset}
-                      onEnsurePresetImported={onEnsurePresetImported}
-                      onSetupCommitted={commitSetup}
-                      onSetupPendingChange={onSetupPendingChange}
-                      value={value}
-                      account={account}
-                    />
-                  ) : null}
-                  {vertexAuth ? (
-                    <ProviderVertexAuthSection
-                      auth={{
-                        config: vertexAuth.config,
-                        save: (config) =>
-                          saveSetup(() => vertexAuth.save(config), {
-                            ...value,
-                            vertexAuth: { ...vertexAuth, config },
-                          }),
-                      }}
-                      disabled={value.isBusy}
-                    />
-                  ) : null}
-                  {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
-                    <ProviderAddressSection value={drawerValue} />
-                  ) : null}
-                  {value.provider?.authOptional && isVirtualPreset ? (
-                    <Button
-                      disabled={value.isBusy}
-                      loading={value.isBusy}
-                      onPress={() => void handleContinue()}
-                      testID="provider-detail-auth-optional-continue"
-                    >
-                      {t('settings.provider.config.continue')}
-                    </Button>
-                  ) : null}
-                  {showQuickKey ? (
-                    <Section title={t('settings.provider.apiService.keys.title')}>
-                      <Section.Item>
-                        <QuickApiKeyField
-                          disabled={value.isBusy}
-                          onAdd={drawerValue.actions.addApiKey}
-                        />
-                      </Section.Item>
-                      {value.apiKeyUrl ? (
-                        <Section.Item
-                          accessibilityRole="link"
-                          label={t('onboarding.connection.getKey')}
-                          onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
-                          testID="provider-detail-get-api-key"
-                        />
-                      ) : null}
-                    </Section>
-                  ) : apiKeys !== null ? (
-                    <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
-                  ) : null}
-                </View>
-              </ScrollView>
+      {needsSortable ? (
+        <View style={{ height: boundedScrollHeight }}>
+          <Sortable.Root scrollController={scroll.controller}>
+            {({ isDragging }) => (
+              <ScrollInteractionBoundary>
+                {(scrollHandlers) => (
+                  <ScrollView
+                    {...scrollHandlers}
+                    keyboardDismissMode="on-drag"
+                    keyboardShouldPersistTaps="handled"
+                    nestedScrollEnabled
+                    onContentSizeChange={(_width, height) => updateScrollContentHeight(height)}
+                    onScroll={scroll.onScroll}
+                    ref={scroll.setRef}
+                    scrollEnabled={!isDragging && resolvedContentHeight > MAX_DRAWER_SCROLL_HEIGHT}
+                    style={styles.drawerScroll}
+                  >
+                    {sections}
+                  </ScrollView>
+                )}
+              </ScrollInteractionBoundary>
             )}
-          </ScrollInteractionBoundary>
-        )}
-      </Sortable.Root>
+          </Sortable.Root>
+        </View>
+      ) : (
+        sections
+      )}
       {isConfigured && isOpen ? (
         <View className="items-center">
           <Button
@@ -676,7 +723,6 @@ function QuickApiKeyField({
 
 const styles = StyleSheet.create({
   drawerScroll: {
-    flexGrow: 0,
-    maxHeight: 420,
+    flex: 1,
   },
 });

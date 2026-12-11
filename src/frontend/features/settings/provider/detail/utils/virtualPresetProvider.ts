@@ -173,7 +173,7 @@ export function buildVirtualPresetProvider(
     isEnabled: false,
     modelListSource: override?.modelListSource ?? 'api',
     name: override?.name ?? bundled?.name ?? fallbackName ?? presetId,
-    presetProviderId: presetId,
+    presetProviderId: bundled?.presetProviderId ?? presetId,
     settings: DEFAULT_PROVIDER_SETTINGS,
     websites,
   };

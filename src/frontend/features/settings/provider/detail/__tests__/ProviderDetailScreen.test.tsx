@@ -14,11 +14,13 @@ const mockPull = jest.fn();
 const mockReconcile = jest.fn();
 const mockConfirm = jest.fn();
 const mockSuccessHaptic = jest.fn();
-const mockModelsModule = { pull: mockPull, reconcile: mockReconcile };
+const mockModelsModule = { enable: jest.fn(), pull: mockPull, reconcile: mockReconcile };
 const mockQueryClient = { invalidateQueries: jest.fn(), refetchQueries: jest.fn() };
 let mockHasLoadError = true;
 let mockIsConfigured = false;
+let mockIsSyncing = false;
 let mockModels: Model[] = [];
+let mockOpenSync: string | undefined;
 
 const mockProvider = buildVirtualPresetProvider('openai');
 
@@ -45,7 +47,11 @@ jest.mock('expo-router', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Redirect: (props: object) => createElement('Redirect', props),
-    useLocalSearchParams: () => ({ providerId: 'openai', providerName: 'OpenAI' }),
+    useLocalSearchParams: () => ({
+      openSync: mockOpenSync,
+      providerId: 'openai',
+      providerName: 'OpenAI',
+    }),
     usePreventRemove: jest.fn(),
     useRouter: () => ({ push: mockPush }),
   };
@@ -114,6 +120,16 @@ jest.mock('@/frontend/components/Selection', () => ({
   SelectionToolbar: () => null,
 }));
 jest.mock('@/frontend/data', () => ({
+  queryKeys: {
+    models: { list: () => ['/models'] },
+    providers: {
+      catalog: () => ['providers', 'catalog'],
+      detail: (id: string) => [`/providers/${id}`],
+      list: () => ['/providers'],
+      page: () => ['/providers/page'],
+    },
+  },
+  useBackendModule: () => mockModelsModule,
   useQuery: () => ({ data: mockModels, isError: false, isPending: false, refetch: jest.fn() }),
 }));
 jest.mock('../../apiService', () => ({
@@ -158,7 +174,7 @@ jest.mock('../hooks/useProviderAutoSync', () => ({
     cleanupStaleModels: jest.fn(),
     hasAuthError: false,
     isCleaningStale: false,
-    isSyncing: false,
+    isSyncing: mockIsSyncing,
     staleModels: [],
     triggerPostConfigureSync: jest.fn(),
   }),
@@ -174,6 +190,7 @@ jest.mock('../components/ProviderDetailHeaderTitle', () => ({
 }));
 jest.mock('../components/ProviderDetailMoreSheet', () => ({
   ProviderDetailMoreSheet: () => null,
+  hasProviderDetailMoreItems: () => true,
 }));
 jest.mock('../components/ProviderModelList', () => ({
   ProviderModelList: (props: object) =>
@@ -224,7 +241,9 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     jest.clearAllMocks();
     mockHasLoadError = false;
     mockIsConfigured = true;
+    mockIsSyncing = false;
     mockModels = [missingModel];
+    mockOpenSync = undefined;
   });
 
   afterEach(() => {
@@ -334,5 +353,27 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     expect(models().props.models).toEqual([missingModel]);
     expect(mockPull).not.toHaveBeenCalled();
     expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  test('passes initial-sync loading state when configured with zero models and auto-syncing', () => {
+    mockIsConfigured = true;
+    mockIsSyncing = true;
+    mockModels = [];
+    mount();
+
+    expect(models().props.isLoading).toBe(true);
+    expect(models().props.loadingTitle).toBe('settings.provider.models.pulling');
+  });
+
+  test('enters inline sync immediately on mount when openSync is true', () => {
+    mockOpenSync = 'true';
+    mockPull.mockReturnValue(new Promise(() => {}));
+    mount();
+
+    expect(renderer.root.findAllByType('ProviderModelList' as never)).toHaveLength(0);
+    expect(renderer.root.findByType('ContentStateLoading' as never).props.title).toBe(
+      'settings.provider.models.pulling',
+    );
+    expect(header().props.titleElement.props.isSyncMode).toBe(true);
   });
 });

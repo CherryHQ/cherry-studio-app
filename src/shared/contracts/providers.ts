@@ -11,6 +11,7 @@ export type ProviderCatalogEntry = {
   isInstalled: boolean;
   isRecommended: boolean;
   name: string;
+  presetProviderId?: string;
 };
 
 export type ProviderRegistryUpdateEvent = {

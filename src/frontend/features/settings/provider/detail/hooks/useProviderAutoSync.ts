@@ -69,7 +69,8 @@ export function useProviderAutoSync({
     canRunCloudRefresh &&
     isModelsLoaded &&
     (forceInitialSync || currentModels.length === 0 || (autoEnable && !provider?.isEnabled));
-  const shouldRunPull = canRunCloudRefresh && (!isRegistryOnly || needsInitialProvision);
+  const shouldRunPull =
+    canRunCloudRefresh && isModelsLoaded && (!isRegistryOnly || needsInitialProvision);
 
   const queryKey = useMemo(
     () => ['provider-detail-auto-sync', providerId, connectionKey ?? '', manualSyncNonce] as const,

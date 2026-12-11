@@ -175,13 +175,14 @@ describe('explicit provider activation', () => {
     },
   );
 
-  it('marks only enabled providers as enabled in the catalog', async () => {
+  it('marks only enabled providers as enabled in the catalog and preserves presetProviderId aliases', async () => {
     const { dependencies } = subject();
     dependencies.catalog.list = () =>
       [
         { id: 'deepseek', name: 'DeepSeek' },
         { id: 'openai', name: 'OpenAI' },
         { id: 'gemini', name: 'Gemini' },
+        { id: 'zhipu-global', name: 'Zhipu', presetProviderId: 'zhipu' },
       ] as ReturnType<ProvidersModuleDependencies['catalog']['list']>;
     jest
       .mocked(dependencies.providers.list)
@@ -195,6 +196,12 @@ describe('explicit provider activation', () => {
       expect.objectContaining({ id: 'deepseek', isEnabled: true, isInstalled: true }),
       expect.objectContaining({ id: 'openai', isEnabled: false, isInstalled: true }),
       expect.objectContaining({ id: 'gemini', isEnabled: false, isInstalled: false }),
+      expect.objectContaining({
+        id: 'zhipu-global',
+        isEnabled: false,
+        isInstalled: false,
+        presetProviderId: 'zhipu',
+      }),
     ]);
   });
 

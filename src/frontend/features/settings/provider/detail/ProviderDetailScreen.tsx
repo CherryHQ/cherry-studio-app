@@ -2,6 +2,7 @@ import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState } from '@cherrystudio/ui/components';
 import { duration } from '@cherrystudio/ui/motion';
+import { useQueryClient } from '@tanstack/react-query';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -13,7 +14,7 @@ import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearc
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
 import { SelectionToolbar } from '@/frontend/components/Selection';
-import { useQuery } from '@/frontend/data';
+import { queryKeys, useBackendModule, useQuery } from '@/frontend/data';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import type { Model } from '@/shared/data/types/model';
 
@@ -33,7 +34,10 @@ import { ManagedProviderDetail } from './components/ManagedProviderDetail';
 import { ProviderDetailConfigPanel } from './components/ProviderDetailConfigPanel';
 import { ProviderDetailHeaderTitle } from './components/ProviderDetailHeaderTitle';
 import { ProviderDetailInlineSyncView } from './components/ProviderDetailInlineSyncView';
-import { ProviderDetailMoreSheet } from './components/ProviderDetailMoreSheet';
+import {
+  ProviderDetailMoreSheet,
+  hasProviderDetailMoreItems,
+} from './components/ProviderDetailMoreSheet';
 import { ProviderModelList } from './components/ProviderModelList';
 import { ProviderStaleModelsBanner } from './components/ProviderStaleModelsBanner';
 import { useProviderAutoSync } from './hooks/useProviderAutoSync';
@@ -44,8 +48,9 @@ import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
 const modelListEntering = FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System);
 
 export default function ProviderDetailSettingsScreen() {
-  const { autoEnable, presetId, providerId, providerName } = useLocalSearchParams<{
+  const { autoEnable, openSync, presetId, providerId, providerName } = useLocalSearchParams<{
     autoEnable?: string;
+    openSync?: string;
     presetId?: string;
     providerId?: string;
     providerName?: string;
@@ -60,6 +65,7 @@ export default function ProviderDetailSettingsScreen() {
     <ProviderDetail
       autoEnable={autoEnable === 'true'}
       key={providerId}
+      openSync={openSync === 'true'}
       presetId={presetId}
       providerId={providerId}
       providerName={providerName}
@@ -69,6 +75,7 @@ export default function ProviderDetailSettingsScreen() {
 
 type ProviderDetailProps = {
   autoEnable?: boolean;
+  openSync?: boolean;
   presetId?: string;
   providerId: string;
   providerName?: string;
@@ -83,12 +90,15 @@ const ProviderDetail = withCapability<ProviderDetailProps>(
 
 function ProviderDetailSettings({
   autoEnable = false,
+  openSync = false,
   presetId,
   providerId,
   providerName,
 }: ProviderDetailProps) {
   const { t } = useTranslation();
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const providersModule = useBackendModule('providers');
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const [isConfigPanelOpen, setIsConfigPanelOpen] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
@@ -154,7 +164,24 @@ function ProviderDetailSettings({
   const isModelListFiltered = isModelSearchActive || effectiveModelPurpose !== 'all';
   const showsModelPurposeTabs = hasMultipleProviderModelPurposes(modelPurposeCounts);
   const isConfigurationBusy = configuration.value?.isBusy ?? false;
+  const handleInlineSyncApplied = useCallback(async () => {
+    if (!autoEnable || provider?.isEnabled) return;
+    try {
+      await providersModule.enable(providerId);
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.providers.detail(providerId) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.providers.list() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.providers.page() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.providers.catalog() }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.models.list() }),
+      ]);
+    } catch {
+      // Leave provider disabled silently if preconditions remain unmet.
+    }
+  }, [autoEnable, provider?.isEnabled, providerId, providersModule, queryClient]);
   const sync = useProviderInlineModelSync({
+    initialOpen: openSync,
+    onApplied: handleInlineSyncApplied,
     onExit: () => setModelSearchText(''),
     providerId,
   });
@@ -170,6 +197,8 @@ function ProviderDetailSettings({
     provider,
     providerId,
   });
+
+  const isInitialAutoSyncing = autoSync.isSyncing && managedModels.length === 0;
 
   if (!isSyncMode && autoSync.authErrorKey && lastHandledAuthErrorKey !== autoSync.authErrorKey) {
     setLastHandledAuthErrorKey(autoSync.authErrorKey);
@@ -246,19 +275,30 @@ function ProviderDetailSettings({
     setIsMoreSheetOpen(false);
   }, []);
 
+  const showMoreAction = hasProviderDetailMoreItems(configuration.value, isVirtualPreset);
   const rightActions = useMemo<HeaderToolbarAction[]>(
-    () => [
-      {
-        accessibilityLabel: t('common.more'),
-        disabled: !configuration.value || isConfigurationBusy || management.isDeleting,
-        icon: EllipsisIcon,
-        key: 'provider-detail-more',
-        nativeIcon: require('@/assets/header-toolbar/ellipsis.png'),
-        onPress: handleOpenMoreSheet,
-        type: 'icon',
-      },
+    () =>
+      showMoreAction
+        ? [
+            {
+              accessibilityLabel: t('common.more'),
+              disabled: !configuration.value || isConfigurationBusy || management.isDeleting,
+              icon: EllipsisIcon,
+              key: 'provider-detail-more',
+              nativeIcon: require('@/assets/header-toolbar/ellipsis.png'),
+              onPress: handleOpenMoreSheet,
+              type: 'icon',
+            },
+          ]
+        : [],
+    [
+      configuration.value,
+      handleOpenMoreSheet,
+      isConfigurationBusy,
+      management.isDeleting,
+      showMoreAction,
+      t,
     ],
-    [configuration.value, handleOpenMoreSheet, isConfigurationBusy, management.isDeleting, t],
   );
 
   if (isLoadError && !isSyncMode) {
@@ -402,8 +442,13 @@ function ProviderDetailSettings({
                   groupByPurpose={effectiveModelPurpose === 'all'}
                   isEndpointSelectionDisabled={management.isDeleting}
                   isFiltered={isModelListFiltered}
-                  isLoading={!isVirtualPreset && allProviderModelsQuery.isPending}
+                  isLoading={
+                    (!isVirtualPreset && allProviderModelsQuery.isPending) || isInitialAutoSyncing
+                  }
                   isSearchActive={isModelSearchActive}
+                  loadingTitle={
+                    isInitialAutoSyncing ? t('settings.provider.models.pulling') : undefined
+                  }
                   management={management}
                   models={allProviderModels}
                   onAddModelManually={isVirtualPreset ? undefined : openModelAddSettings}

@@ -20,6 +20,17 @@ export type ProviderDetailMoreSheetProps = {
   value: ProviderConfigurationValue | undefined;
 };
 
+export function hasProviderDetailMoreItems(
+  value: ProviderConfigurationValue | undefined,
+  isVirtualPreset: boolean,
+): boolean {
+  if (!value) return false;
+  const isCustomProvider = !value.presetProviderId;
+  const hasAddress = value.address.kind !== 'none';
+  const isDeepseek = (value.presetProviderId ?? value.providerId) === 'deepseek';
+  return !isVirtualPreset || isCustomProvider || hasAddress || isDeepseek;
+}
+
 /** Additional provider settings and maintenance actions. */
 export function ProviderDetailMoreSheet({
   isDeleting,

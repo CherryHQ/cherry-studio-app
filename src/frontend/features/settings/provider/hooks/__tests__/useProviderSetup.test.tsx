@@ -71,6 +71,22 @@ describe('provider setup navigation', () => {
     expect(mockEnable).not.toHaveBeenCalled();
   });
 
+  it('routes provider-list enable with zero models into inline sync on provider detail', async () => {
+    mockGetSetupStatus.mockResolvedValue({ provider, issue: null, hasModels: false });
+    await act(async () => setup.openSetup(provider.id, '/settings/provider'));
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]',
+      params: {
+        providerId: provider.id,
+        providerName: provider.name,
+        autoEnable: 'true',
+        openSync: 'true',
+        returnTo: '/settings/provider',
+      },
+    });
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
   it('keeps sync intent routing to model sync when credentials are valid', async () => {
     mockGetSetupStatus.mockResolvedValue({ provider, issue: null, hasModels: true });
     await act(async () =>

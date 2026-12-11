@@ -116,6 +116,7 @@ export function createProvidersModule({
         isInstalled: installedProviders.has(provider.id),
         isRecommended: isRecommendedPresetProvider(provider.id),
         name: provider.name,
+        ...(provider.presetProviderId ? { presetProviderId: provider.presetProviderId } : {}),
       }));
     },
     persistAvatar: avatars.persist,

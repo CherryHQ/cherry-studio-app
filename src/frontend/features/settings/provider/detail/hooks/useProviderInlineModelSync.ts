@@ -14,15 +14,19 @@ import type { ProviderModelPullPreview } from '../../models/utils/providerModelP
 const EMPTY_PULL_PREVIEW: ProviderModelPullPreview = { added: [], missing: [] };
 
 export function useProviderInlineModelSync({
+  initialOpen = false,
+  onApplied,
   onExit,
   providerId,
 }: {
+  initialOpen?: boolean;
+  onApplied?: () => Promise<void> | void;
   onExit: () => void;
   providerId: string;
 }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
-  const [isSyncMode, setIsSyncMode] = useState(false);
+  const [isSyncMode, setIsSyncMode] = useState(initialOpen);
   const [hasClosedSync, setHasClosedSync] = useState(false);
   const { run: runApply, getState: getApplyState } = useAsyncAction({ mode: 'drop' });
   const {
@@ -66,6 +70,7 @@ export function useProviderInlineModelSync({
   async function apply() {
     const outcome = await runApply(() => applySelection());
     if (outcome.status === 'completed' && outcome.value) {
+      await onApplied?.();
       haptics.success();
       finish();
     }
