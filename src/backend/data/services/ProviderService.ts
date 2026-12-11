@@ -284,6 +284,7 @@ type ProviderProjectionRow = Pick<
   | 'defaultChatEndpoint'
   | 'endpointConfigs'
   | 'isEnabled'
+  | 'logoKey'
   | 'name'
   | 'presetProviderId'
   | 'providerId'
@@ -401,7 +402,7 @@ function normalizeValidatedLogoKey(logoKey: string | null | undefined): string |
   return normalized.value;
 }
 
-function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
+function toInsert(input: CreateProviderInput) {
   return {
     apiFeatures: input.apiFeatures ?? null,
     apiKeys: normalizeApiKeys(input.apiKeys),
@@ -416,7 +417,7 @@ function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
     presetProviderId: input.presetProviderId ?? null,
     providerId: input.providerId,
     providerSettings: input.providerSettings ?? null,
-  };
+  } satisfies Omit<InsertUserProviderRow, 'orderKey'>;
 }
 
 /** Project an unsaved provider using the same defaults as create, without a database write. */

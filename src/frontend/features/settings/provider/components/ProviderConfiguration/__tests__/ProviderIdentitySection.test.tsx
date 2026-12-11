@@ -49,6 +49,13 @@ jest.mock('../../ProviderValueSheet', () => {
   };
 });
 
+jest.mock('../components/ProviderBuiltInIconSheet', () => {
+  const { createElement } = jest.requireActual('react');
+  return {
+    ProviderBuiltInIconSheet: (props: object) => createElement('ProviderBuiltInIconSheet', props),
+  };
+});
+
 function createConfigurationValue(
   overrides: Partial<ProviderConfigurationValue> = {},
 ): ProviderConfigurationValue {

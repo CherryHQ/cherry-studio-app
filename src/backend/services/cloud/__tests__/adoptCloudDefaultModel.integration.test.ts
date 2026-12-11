@@ -518,6 +518,14 @@ test.each([
         () => {},
       ),
     );
+    await db.database.insert(userProviderTable).values({
+      providerId: 'openai',
+      name: 'OpenAI',
+      presetProviderId: 'openai',
+      isEnabled: true,
+      apiKeys: [{ id: 'k1', key: 'sk-test', isEnabled: true }],
+      orderKey: 'a1',
+    });
     await db.database.insert(userModelTable).values({
       id: 'openai::gpt-4o',
       providerId: 'openai',
