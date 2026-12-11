@@ -762,6 +762,8 @@ control to the native input, including `selectTextOnFocus`. The password variant
 compatible `Input` props. Its `style` prop targets the composed field container. Disabling the field
 also disables its visibility action. Plain inputs default to `type="text"`, and their `style` prop
 continues to target the native field.
+Use `variant="bare"` when the caller owns the field’s border, spacing, and typography.
+Multiline fields default to a fixed four-line viewport. Use `multilineMode="autoGrow"` for content height or `multilineMode="fill"` with a caller-sized layout for a scrolling editor.
 
 `useFieldText(value, onChangeText)` is exported from `@cherrystudio/ui/components` for
 feature-specific native text editors that need their own presentation. Pass its returned

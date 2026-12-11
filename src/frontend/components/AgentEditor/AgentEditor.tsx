@@ -3,10 +3,10 @@ import {
   BottomSheet,
   Button,
   ContentState,
+  Input,
   OptionPickerBottomSheet,
   Section,
   useAlert,
-  useFieldText,
   useToast,
 } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
@@ -23,7 +23,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -385,7 +385,6 @@ function AgentEditForm({
     },
     [saveField],
   );
-  const [name, changeName] = useFieldText(form.name, (value) => updateForm('name', value));
   const openModelSelect = useCallback(() => {
     Keyboard.dismiss();
     setIsModelPickerOpen(true);
@@ -683,21 +682,20 @@ function AgentEditForm({
                   }
                 >
                   {/* The underline marks the name as a field, as on a provider. */}
-                  <TextInput
+                  <Input
                     accessibilityLabel={t('agent.form.name')}
                     autoCorrect={false}
                     className={cn(
                       'min-w-40 max-w-full border-b px-2 pb-1.5 text-center font-semibold text-2xl text-foreground',
                       isNameInvalid ? 'border-error' : 'border-border-strong',
                     )}
-                    cursorColor={mutedForegroundColor}
                     onBlur={flush}
-                    onChangeText={changeName}
+                    onChangeText={(value) => updateForm('name', value)}
                     placeholder={t('agent.form.namePlaceholder')}
-                    placeholderTextColor={mutedForegroundColor}
                     returnKeyType="done"
                     selectionColor={mutedForegroundColor}
-                    value={name}
+                    value={form.name}
+                    variant="bare"
                   />
                   {isNameInvalid ? (
                     <Text accessibilityLiveRegion="polite" className="text-error text-sm">
