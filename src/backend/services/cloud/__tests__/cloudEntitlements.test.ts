@@ -575,7 +575,7 @@ describe('catalog default model resolution', () => {
   });
 });
 
-test('subscription picker requires current paid coverage and remaining quota', () => {
+test('subscription picker requires current paid coverage without hiding on stale local quota', () => {
   const state = cloudSnapshot();
   const model = state.models[0]!;
   const { quota_pools, entitlements } = state.account!;
@@ -588,7 +588,8 @@ test('subscription picker requires current paid coverage and remaining quota', (
       .size,
   ).toBe(0);
 
+  // Quota enforcement happens at the gateway; stale client quota snapshots must not hide recovery models.
   const window = quota_pools[0]!.windows[0]!;
   window.used_units = window.limit_units;
-  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now).size).toBe(0);
+  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now)).toEqual(new Set([model.id]));
 });

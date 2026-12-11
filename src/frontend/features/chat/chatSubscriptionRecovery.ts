@@ -7,6 +7,7 @@ import { classifyAiFailureReason, isOversizedAiAttachment } from '@/shared/utils
 export type ChatSubscriptionModelChoice = {
   sessionId?: string;
   modelId: string | null;
+  isUsingSubscriptionModel?: boolean;
   planName?: string;
   open: () => void;
 };

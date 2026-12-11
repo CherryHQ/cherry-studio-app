@@ -300,6 +300,7 @@ describe('AiFailureMessage', () => {
             <AiFailureModelSwitchContext value={onSwitch}>
               <AiFailureMessage
                 data={{
+                  code: 'cloud_quota_exhausted',
                   reasonCode: 'quota',
                   context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
                 }}
@@ -321,4 +322,38 @@ describe('AiFailureMessage', () => {
       act(() => renderer.unmount());
     },
   );
+
+  test('does not misclassify upstream provider rate-limit quota errors on a free model as the free daily limit', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockUseCloud.mockReturnValue({
+      state: {
+        ...emptyCloud,
+        distributionChannel: 'production-apk',
+        billing: { phase: 'unsupported' },
+        models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+      },
+    });
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              reasonCode: 'quota',
+              source: { layer: 'provider', code: 'RATE_LIMITED' },
+              context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      englishCatalog['chat.errorPart.message.quota'],
+    );
+    expect(
+      renderer.root.findAllByType('Button' as never).map((button) => button.props.children),
+    ).toEqual(['View usage']);
+    act(() => renderer.unmount());
+  });
 });

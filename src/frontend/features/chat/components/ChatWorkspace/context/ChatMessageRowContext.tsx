@@ -18,6 +18,7 @@ import type { ConversationMessage } from '@/frontend/appShell/conversation';
 export type ChatSubscriptionPrompt = Readonly<{ planName?: string; open: () => void }>;
 
 type KeyedSubscriptionPrompt = ChatSubscriptionPrompt & { messageId: string };
+type KeyedFailureModelSwitch = Readonly<{ messageId: string; open: () => void }>;
 
 export type ChatMessageRowState = Readonly<
   Pick<ConversationMessage, 'attachments' | 'tools'> & {
@@ -37,6 +38,7 @@ export type ChatMessageRowState = Readonly<
     showsTimestamp: boolean;
     showsDisclaimer: boolean;
     subscriptionPrompt?: ChatSubscriptionPrompt;
+    failureModelSwitch?: () => void;
     /** Editing highlights a question and quiets its visible original continuation. */
     editingContext?: 'question' | 'continuation';
     startsEditingContinuation?: boolean;
@@ -91,6 +93,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.showsDisclaimer === right.showsDisclaimer &&
     left.subscriptionPrompt?.planName === right.subscriptionPrompt?.planName &&
     left.subscriptionPrompt?.open === right.subscriptionPrompt?.open &&
+    left.failureModelSwitch === right.failureModelSwitch &&
     left.showsTimestamp === right.showsTimestamp &&
     left.previousMessageId === right.previousMessageId &&
     left.nextMessageId === right.nextMessageId &&
@@ -109,6 +112,7 @@ function reconcileRows(
   editingMessageId?: string,
   disclaimerMessageId?: string,
   subscriptionPrompt?: KeyedSubscriptionPrompt,
+  failureModelSwitch?: KeyedFailureModelSwitch,
 ): ChatMessageRows {
   const next = new Map<string, ChatMessageRowState>();
   const visibleMessages = messages.filter((message) => message.display.role !== 'system');
@@ -151,6 +155,8 @@ function reconcileRows(
       showsDisclaimer: message.key === disclaimerMessageId,
       subscriptionPrompt:
         message.key === subscriptionPrompt?.messageId ? subscriptionPrompt : undefined,
+      failureModelSwitch:
+        message.key === failureModelSwitch?.messageId ? failureModelSwitch.open : undefined,
       showsTimestamp: timestampMessageIds.has(message.key),
       tools: message.tools,
       previousMessageId:
@@ -189,6 +195,7 @@ type ChatMessageRowSource = Readonly<{
     editingMessageId?: string,
     disclaimerMessageId?: string,
     subscriptionPrompt?: KeyedSubscriptionPrompt,
+    failureModelSwitch?: KeyedFailureModelSwitch,
   ) => void;
   /** Wakes only rows whose state changed since the last publish. */
   publish: () => void;
@@ -209,6 +216,7 @@ function createChatMessageRowSource(): ChatMessageRowSource {
       editingMessageId,
       disclaimerMessageId,
       subscriptionPrompt,
+      failureModelSwitch,
     ) => {
       rows = reconcileRows(
         rows,
@@ -219,6 +227,7 @@ function createChatMessageRowSource(): ChatMessageRowSource {
         editingMessageId,
         disclaimerMessageId,
         subscriptionPrompt,
+        failureModelSwitch,
       );
     },
     publish: () => {
@@ -256,6 +265,7 @@ export function ChatMessageRowProvider({
   editingMessageId,
   disclaimerMessageId,
   subscriptionPrompt,
+  failureModelSwitch,
 }: PropsWithChildren<{
   messages: readonly ConversationMessage[];
   timestampMessageIds: ReadonlySet<string>;
@@ -263,6 +273,7 @@ export function ChatMessageRowProvider({
   editingMessageId?: string;
   disclaimerMessageId?: string;
   subscriptionPrompt?: KeyedSubscriptionPrompt;
+  failureModelSwitch?: KeyedFailureModelSwitch;
 }>) {
   const [source] = useState(createChatMessageRowSource);
   const actionPolicy = use(ChatMessageRowActionPolicy);
@@ -276,6 +287,7 @@ export function ChatMessageRowProvider({
     editingMessageId,
     disclaimerMessageId,
     subscriptionPrompt,
+    failureModelSwitch,
   );
   // The policy also changes when observation fails while a history page keeps its messages.
   useLayoutEffect(() => {
@@ -285,6 +297,7 @@ export function ChatMessageRowProvider({
     breakAfterMessageId,
     disclaimerMessageId,
     editingMessageId,
+    failureModelSwitch,
     messages,
     source,
     subscriptionPrompt,

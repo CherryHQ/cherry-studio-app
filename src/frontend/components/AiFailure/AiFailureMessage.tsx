@@ -171,7 +171,12 @@ export function AiFailureMessage({
   return (
     <>
       {cloudFailure ? (
-        <CloudAiFailureMessage action={cloudFailure} errorProps={errorProps} modelId={modelId} />
+        <CloudAiFailureMessage
+          action={cloudFailure}
+          code={code}
+          errorProps={errorProps}
+          modelId={modelId}
+        />
       ) : (
         <MessagePart.Error {...errorProps} />
       )}
@@ -189,16 +194,21 @@ export function AiFailureMessage({
 
 function CloudAiFailureMessage({
   action,
+  code,
   errorProps,
   modelId,
 }: {
   action: NonNullable<ReturnType<typeof classifyCloudFailureAction>>;
+  code?: string;
   errorProps: ComponentProps<typeof MessagePart.Error>;
   modelId?: string;
 }) {
   const { t } = useTranslation();
   const { state: cloudState } = useCloud();
-  const isFreeQuota = action === 'quota_exhausted' && isFreeCloudModel(cloudState, modelId);
+  const isFreeQuota =
+    action === 'quota_exhausted' &&
+    (code === 'cloud_quota_exhausted' || code === 'quota_exhausted') &&
+    isFreeCloudModel(cloudState, modelId);
   return (
     <View className="gap-2">
       <MessagePart.Error

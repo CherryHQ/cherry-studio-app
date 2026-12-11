@@ -11,7 +11,6 @@ import {
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
-import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -24,10 +23,7 @@ import {
 import { useChatEditing } from '../../context/ChatEditingProvider';
 import { useMessageCitationSources } from '../../hooks/useMessageCitationSources';
 import { type PendingChatSend } from '../../runtime';
-import {
-  useChatShareSelectionActions,
-  useIsChatShareSelecting,
-} from '../../share/chatShareSelection';
+import { useChatShareSelectionActions } from '../../share/chatShareSelection';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
@@ -196,13 +192,24 @@ export function ChatWorkspace({
     subscriptionModelSource?.get ?? getNoModelChoice,
   );
   const currentModelChoice = modelChoice?.sessionId === sessionId ? modelChoice : undefined;
+  const isEnterprise = isEnterpriseProfile();
   const subscriptionPromptMessageId = getSubscriptionPromptMessageId({
     executionSource,
     hasNewerMessages,
-    isEnterprise: isEnterpriseProfile(),
+    isEnterprise,
     latestMessage: latestProjectedMessage,
     modelChoice: currentModelChoice,
   });
+  const failureModelSwitchMessageId =
+    executionSource === 'local' &&
+    !isEnterprise &&
+    !hasNewerMessages &&
+    currentModelChoice &&
+    !currentModelChoice.isUsingSubscriptionModel &&
+    latestProjectedMessage?.role === 'assistant' &&
+    latestProjectedMessage.status === 'error'
+      ? latestProjectedMessage.id
+      : undefined;
   // Pagination may not have loaded the persisted boundary yet. Rendering no
   // divider is more accurate than attaching it to the current page edge.
   const forkBoundaryIndex =
@@ -377,78 +384,69 @@ export function ChatWorkspace({
                   }
                 : undefined
             }
+            failureModelSwitch={
+              failureModelSwitchMessageId && currentModelChoice
+                ? {
+                    messageId: failureModelSwitchMessageId,
+                    open: currentModelChoice.open,
+                  }
+                : undefined
+            }
             editingMessageId={editing?.messageId}
             messages={mergedMessages}
             timestampMessageIds={timestampMessageIds}
           >
             <ChatSessionProvider value={sessionId}>
               <MessageFailureReportProvider onReport={reportMessage}>
-                <ChatFailureModelSwitch onSwitch={currentModelChoice?.open}>
-                  <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
-                    <ChatTranscript
-                      artifactsMessages={artifactsMessages}
-                      artifactsSessionId={
-                        executionSource === 'local' &&
-                        surface === 'default' &&
-                        isArtifactsDrawerEnabled
-                          ? sessionId
-                          : undefined
-                      }
-                      onTargetRestored={onQuoteTargetRestored}
-                      onReady={onQuoteWindowReady}
-                      surface={surface}
-                      turnNavigator={editing ? undefined : turnNavigator}
-                      requiresInitialLayout={requiresInitialHistoryLayout}
-                      historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
-                      isLoadingMore={isLoadingOlder || isLoadingNewer}
-                      isRetryingHistory={isRefreshing}
-                      onRetryHistory={canRetryHistory ? () => void retry() : undefined}
-                      contentBottomInset={contentBottomInset}
-                      contentTopInset={contentTopInset}
-                      // A draft window has no Session yet and reports an empty key. Keying the
-                      // first send by its pending Session keeps the list on one dataset across
-                      // the draft-to-Session handoff instead of starting as a keyless list.
-                      dataKey={dataKey || listKey}
-                      enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
-                      extraData={messageListExtraData}
-                      initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
-                      initialScrollTarget={initialScrollTarget}
-                      hasNewerMessages={hasNewerMessages}
-                      hasOlderMessages={
-                        messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
-                      }
-                      hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
-                      keyboardOffset={keyboardOffset}
-                      // ChatScreen owns background presses so blur also ends composer editing.
-                      keyboardShouldPersistTaps="always"
-                      messages={listMessages}
-                      onLoadOlder={loadOlder}
-                      onLoadNewer={loadNewer}
-                      onReturnToLatest={returnToLatest}
-                      renderMessage={renderChatMessage}
-                    />
-                  </ExpandedAnswerProvider>
-                </ChatFailureModelSwitch>
+                <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
+                  <ChatTranscript
+                    artifactsMessages={artifactsMessages}
+                    artifactsSessionId={
+                      executionSource === 'local' &&
+                      surface === 'default' &&
+                      isArtifactsDrawerEnabled
+                        ? sessionId
+                        : undefined
+                    }
+                    onTargetRestored={onQuoteTargetRestored}
+                    onReady={onQuoteWindowReady}
+                    surface={surface}
+                    turnNavigator={editing ? undefined : turnNavigator}
+                    requiresInitialLayout={requiresInitialHistoryLayout}
+                    historyErrorTitle={!isLoadingInitial ? historyErrorTitle : undefined}
+                    isLoadingMore={isLoadingOlder || isLoadingNewer}
+                    isRetryingHistory={isRefreshing}
+                    onRetryHistory={canRetryHistory ? () => void retry() : undefined}
+                    contentBottomInset={contentBottomInset}
+                    contentTopInset={contentTopInset}
+                    // A draft window has no Session yet and reports an empty key. Keying the
+                    // first send by its pending Session keeps the list on one dataset across
+                    // the draft-to-Session handoff instead of starting as a keyless list.
+                    dataKey={dataKey || listKey}
+                    enteringMessageId={enteringUserMessageId ?? live.enteringMessageKey}
+                    extraData={messageListExtraData}
+                    initialLayoutReady={!requiresInitialHistoryLayout || !isLoadingInitial}
+                    initialScrollTarget={initialScrollTarget}
+                    hasNewerMessages={hasNewerMessages}
+                    hasOlderMessages={
+                      messageWindow.hasUnfetchedOlderMessages ?? messageWindow.hasOlderMessages
+                    }
+                    hiddenUserTurnCount={messageWindow.hiddenUserTurnCount ?? 0}
+                    keyboardOffset={keyboardOffset}
+                    // ChatScreen owns background presses so blur also ends composer editing.
+                    keyboardShouldPersistTaps="always"
+                    messages={listMessages}
+                    onLoadOlder={loadOlder}
+                    onLoadNewer={loadNewer}
+                    onReturnToLatest={returnToLatest}
+                    renderMessage={renderChatMessage}
+                  />
+                </ExpandedAnswerProvider>
               </MessageFailureReportProvider>
             </ChatSessionProvider>
           </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       </MessageTranslationProvider>
     </View>
-  );
-}
-
-function ChatFailureModelSwitch({
-  children,
-  onSwitch,
-}: {
-  children: ReactNode;
-  onSwitch?: () => void;
-}) {
-  const isSelecting = useIsChatShareSelecting();
-  return (
-    <AiFailureModelSwitchContext value={isSelecting ? undefined : onSwitch}>
-      {children}
-    </AiFailureModelSwitchContext>
   );
 }

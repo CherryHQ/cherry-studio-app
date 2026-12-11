@@ -1,7 +1,9 @@
 import { memo, type ReactNode } from 'react';
 
+import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
 import type { MessageListItem } from '@/frontend/components/Message';
 
+import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import {
   ConversationAttachments,
   ConversationMessageContent,
@@ -24,7 +26,8 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   renderUsage,
 }: ChatMessageRowProps) {
   const row = useChatMessageRow(message.id);
-  return (
+  const isSelecting = useIsChatShareSelecting();
+  const content = (
     <ConversationMessageContent
       messageState={row.messageState}
       tools={row.tools}
@@ -47,5 +50,11 @@ export const ChatMessageRow = memo(function ChatMessageRow({
         shouldShowTimestamp={row.showsTimestamp}
       />
     </ConversationMessageContent>
+  );
+  if (!row.failureModelSwitch) return content;
+  return (
+    <AiFailureModelSwitchContext value={isSelecting ? undefined : row.failureModelSwitch}>
+      {content}
+    </AiFailureModelSwitchContext>
   );
 });

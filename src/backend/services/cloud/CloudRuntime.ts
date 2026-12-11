@@ -122,6 +122,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
   private pendingDefaultAdoption = false;
+  private pendingPlanActivationAdoption = false;
   private hadActivePaidEntitlement: boolean | undefined;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
@@ -221,6 +222,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
+    this.pendingPlanActivationAdoption = false;
     this.hadActivePaidEntitlement = undefined;
     this.pendingBillingRefresh = Boolean(
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
@@ -867,28 +869,40 @@ export class CloudRuntime extends BaseService implements CloudModule {
     signal.throwIfAborted();
     const adoptionTime = Date.now();
     const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
-    const activatedPlan = this.hadActivePaidEntitlement === false && hasActivePaidEntitlement;
+    if (!hasActivePaidEntitlement) {
+      this.pendingPlanActivationAdoption = false;
+    } else if (this.hadActivePaidEntitlement === false) {
+      this.pendingPlanActivationAdoption = true;
+    }
     let switchedModel: CloudDefaultModelSwitch | undefined;
-    if (this.pendingDefaultAdoption || activatedPlan) {
-      this.pendingDefaultAdoption = false;
+    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
+    const shouldAdoptSignIn = this.pendingDefaultAdoption;
+    if (shouldAdoptSignIn || shouldAdoptActivation) {
+      if (shouldAdoptSignIn) this.pendingDefaultAdoption = false;
       const defaultModelId = resolveCloudDefaultModelId(next, adoptionTime);
-      if (defaultModelId) {
-        const freeModelIds = activatedPlan
-          ? new Set(
-              models
-                .filter((model) => model.is_free)
-                .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
-            )
-          : undefined;
-        const adopted = await this.adoptDefaultModel(defaultModelId, signal, freeModelIds);
-        signal.throwIfAborted();
-        if (adopted && activatedPlan) {
-          switchedModel = {
-            modelId: defaultModelId,
-            modelName:
-              models.find((model) => model.id === defaultModelId)?.display_name ?? defaultModelId,
-          };
+      const defaultModel = defaultModelId
+        ? models.find((model) => model.id === defaultModelId)
+        : undefined;
+      if (shouldAdoptActivation) {
+        if (defaultModel && !defaultModel.is_free) {
+          this.pendingPlanActivationAdoption = false;
+          const freeModelIds = new Set(
+            models
+              .filter((model) => model.is_free)
+              .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+          );
+          const adopted = await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
+          signal.throwIfAborted();
+          if (adopted) {
+            switchedModel = {
+              modelId: defaultModel.id,
+              modelName: defaultModel.display_name ?? defaultModel.id,
+            };
+          }
         }
+      } else if (defaultModel) {
+        await this.adoptDefaultModel(defaultModel.id, signal);
+        signal.throwIfAborted();
       }
     }
     this.hadActivePaidEntitlement = hasActivePaidEntitlement;

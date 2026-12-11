@@ -478,7 +478,6 @@ export function getAvailableCloudSubscriptionModelIds(
   const covered = new Set(
     getActiveCloudEntitlements(state, now).flatMap((entry) => entry.model_ids),
   );
-  const account = state.account;
   return new Set(
     state.models
       .filter(
@@ -486,8 +485,7 @@ export function getAvailableCloudSubscriptionModelIds(
           covered.has(model.id) &&
           !model.is_free &&
           !isCloudAmdModel(model) &&
-          cloudModelUnavailable(state, model.id, use, now) === undefined &&
-          !isCloudModelQuotaExhausted(account, model.id),
+          cloudModelUnavailable(state, model.id, use, now) === undefined,
       )
       .map((model) => model.id),
   );

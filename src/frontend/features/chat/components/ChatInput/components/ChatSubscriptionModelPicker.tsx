@@ -13,7 +13,7 @@ import {
   getAvailableCloudSubscriptionModelIds,
 } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
-import type { UniqueModelId } from '@/shared/data/types/model';
+import { UNIQUE_MODEL_ID_SEPARATOR, type UniqueModelId } from '@/shared/data/types/model';
 
 import type { ChatSubscriptionModelSource } from '../../../chatSubscriptionRecovery';
 
@@ -59,11 +59,19 @@ export function ChatSubscriptionModelPicker({
         ?.display_name
     : undefined;
 
+  const cloudPrefix = CLOUD_PROVIDER_ID + UNIQUE_MODEL_ID_SEPARATOR;
+  const isUsingSubscriptionModel =
+    modelId !== null &&
+    modelId.startsWith(cloudPrefix) &&
+    availableIds.has(modelId.slice(cloudPrefix.length));
+
   const open = useCallback(() => setOpenScope(scope), [scope]);
   useLayoutEffect(() => () => source.set(undefined), [source]);
   useLayoutEffect(() => {
-    source.set(canSwitch ? { sessionId, modelId, planName, open } : undefined);
-  }, [canSwitch, modelId, open, planName, sessionId, source]);
+    source.set(
+      canSwitch ? { sessionId, modelId, isUsingSubscriptionModel, planName, open } : undefined,
+    );
+  }, [canSwitch, isUsingSubscriptionModel, modelId, open, planName, sessionId, source]);
 
   if (openScope !== undefined && (openScope !== scope || !canSwitch)) setOpenScope(undefined);
   return (
