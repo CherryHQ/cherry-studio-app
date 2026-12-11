@@ -9,7 +9,7 @@ import {
   readAlipayHttpError,
 } from './alipayCheckoutController';
 
-type AlipayQuoteSelection = { planId: string; planTitle: string; flowId?: string };
+export type AlipayQuoteSelection = { planId: string; planTitle: string; flowId?: string };
 
 export type AlipayCheckoutView =
   | { type: 'loading' }
@@ -24,7 +24,8 @@ type ActiveCheckout = {
 type RunOutcome =
   | { kind: 'view'; view: AlipayCheckoutView }
   | { kind: 'keep_quote'; view: AlipayCheckoutView; result: AlipayLaunchResult }
-  | { kind: 'done'; result: AlipayLaunchResult };
+  | { kind: 'done'; result: AlipayLaunchResult }
+  | { kind: 'clear' };
 
 const AUTH_ERROR_CODES = new Set(['AUTH_REQUIRED', 'SESSION_EXPIRED', 'REAUTH_REQUIRED']);
 
@@ -72,8 +73,8 @@ export function useAlipayCheckout({
   planId: string | undefined;
   sheetOpen: boolean;
   canStart: boolean;
-  markReturnPending?: () => void;
-  clearReturnPending?: () => void;
+  markReturnPending?: (purchase: CloudAlipayPurchase, selection: AlipayQuoteSelection) => unknown;
+  clearReturnPending?: (token?: unknown) => void;
   onResult: (result: AlipayLaunchResult) => void;
 }) {
   const scopeKey =
@@ -82,17 +83,20 @@ export function useAlipayCheckout({
   const [state, setState] = useState<{
     scopeKey: string;
     busy: boolean;
-    view: AlipayCheckoutView;
+    view?: AlipayCheckoutView;
   }>();
   if (state && state.scopeKey !== activeScopeKey) setState(undefined);
   const view = state?.scopeKey === activeScopeKey ? state?.view : undefined;
   const busy = state?.scopeKey === activeScopeKey && Boolean(state?.busy);
   const active = useRef<ActiveCheckout | undefined>(undefined);
-  const controller = createAlipayCheckoutController({
-    cloud,
-    markReturnPending,
-    clearReturnPending,
-  });
+  const createScopedController = (selection?: AlipayQuoteSelection) =>
+    createAlipayCheckoutController({
+      cloud,
+      ...(selection && markReturnPending
+        ? { markReturnPending: (purchase) => markReturnPending(purchase, selection) }
+        : {}),
+      clearReturnPending,
+    });
 
   useEffect(() => {
     return () => {
@@ -104,7 +108,7 @@ export function useAlipayCheckout({
   }, [activeScopeKey, cloud]);
 
   function run(
-    initial: AlipayCheckoutView,
+    initial: AlipayCheckoutView | undefined,
     operation: (signal: AbortSignal, targetScopeKey: string) => Promise<RunOutcome>,
   ) {
     if (!activeScopeKey || !canStart) return;
@@ -117,7 +121,7 @@ export function useAlipayCheckout({
     };
     active.current = current;
     const { signal } = current.abort;
-    setState({ scopeKey: targetScopeKey, busy: true, view: initial });
+    setState({ scopeKey: targetScopeKey, busy: true, ...(initial ? { view: initial } : {}) });
     void operation(signal, targetScopeKey).then(
       (outcome) => {
         if (signal.aborted || active.current !== current) return;
@@ -132,16 +136,13 @@ export function useAlipayCheckout({
           return;
         }
         setState(undefined);
-        onResult(outcome.result);
+        if (outcome.kind === 'done') onResult(outcome.result);
       },
       (error: unknown) => {
         if (signal.aborted || active.current !== current) return;
         active.current = undefined;
         const code = readAlipayHttpError(error).code;
-        if (
-          (initial.type === 'quote' || initial.type === 'resume') &&
-          (!code || !AUTH_ERROR_CODES.has(code))
-        ) {
+        if (initial && initial.type !== 'loading' && (!code || !AUTH_ERROR_CODES.has(code))) {
           setState({ scopeKey: targetScopeKey, busy: false, view: initial });
         } else {
           setState(undefined);
@@ -151,10 +152,55 @@ export function useAlipayCheckout({
     );
   }
 
+  async function resolveLaunchOutcome(
+    result: AlipayLaunchResult,
+    {
+      fallbackView,
+      selection,
+      signal,
+      targetScopeKey,
+    }: {
+      fallbackView?: AlipayCheckoutView;
+      selection: AlipayQuoteSelection;
+      signal: AbortSignal;
+      targetScopeKey: string;
+    },
+  ): Promise<RunOutcome> {
+    if (result.status === 'opened') {
+      // The host return tracker owns the launched order once Alipay opens.
+      return { kind: 'clear' };
+    }
+    if (result.status === 'resume') {
+      return { kind: 'view', view: { type: 'resume', purchase: result.purchase, selection } };
+    }
+    if (result.status === 'quote_expired') {
+      clearReturnPending?.();
+      onResult(result);
+      setState({ scopeKey: targetScopeKey, busy: true, view: { type: 'loading' } });
+      const reloaded = await createScopedController().loadQuote(selection.planId, {
+        flowId: selection.flowId,
+        signal,
+      });
+      signal.throwIfAborted();
+      return toQuoteOutcome(reloaded, selection);
+    }
+    if (result.status === 'paid' || result.status === 'already_active') {
+      clearReturnPending?.();
+    }
+    if (
+      fallbackView &&
+      result.status === 'failed' &&
+      (!result.code || !AUTH_ERROR_CODES.has(result.code))
+    ) {
+      return { kind: 'keep_quote', view: fallbackView, result };
+    }
+    return { kind: 'done', result };
+  }
+
   function begin(selection: AlipayQuoteSelection) {
     if (!canStart) return;
     run({ type: 'loading' }, async (signal) => {
-      const result = await controller.loadQuote(selection.planId, {
+      const result = await createScopedController().loadQuote(selection.planId, {
         flowId: selection.flowId,
         signal,
       });
@@ -169,14 +215,15 @@ export function useAlipayCheckout({
     const currentView = view;
     const { selection } = currentView;
     run(currentView, async (signal, targetScopeKey) => {
+      const launchController = createScopedController(selection);
       const result =
         currentView.type === 'resume'
-          ? await controller.resumePurchase({
+          ? await launchController.resumePurchase({
               planId: selection.planId,
               purchase: currentView.purchase,
               signal,
             })
-          : await controller.submitPurchase({
+          : await launchController.submitPurchase({
               planId: selection.planId,
               quote: currentView.quote,
               flowId: selection.flowId,
@@ -184,23 +231,35 @@ export function useAlipayCheckout({
               signal,
             });
       signal.throwIfAborted();
-      if (result.status === 'resume') {
-        return { kind: 'view', view: { type: 'resume', purchase: result.purchase, selection } };
-      }
-      if (result.status === 'quote_expired') {
-        onResult(result);
-        setState({ scopeKey: targetScopeKey, busy: true, view: { type: 'loading' } });
-        const reloaded = await controller.loadQuote(selection.planId, {
-          flowId: selection.flowId,
-          signal,
-        });
-        signal.throwIfAborted();
-        return toQuoteOutcome(reloaded, selection);
-      }
-      if (result.status === 'failed' && (!result.code || !AUTH_ERROR_CODES.has(result.code))) {
-        return { kind: 'keep_quote', view: currentView, result };
-      }
-      return { kind: 'done', result };
+      return resolveLaunchOutcome(result, {
+        fallbackView: currentView,
+        selection,
+        signal,
+        targetScopeKey,
+      });
+    });
+  }
+
+  function reopen({
+    purchase,
+    selection,
+  }: {
+    purchase: CloudAlipayPurchase;
+    selection: AlipayQuoteSelection;
+  }) {
+    if (!canStart) return;
+    run(undefined, async (signal, targetScopeKey) => {
+      const result = await createScopedController(selection).resumePurchase({
+        planId: selection.planId,
+        purchase,
+        signal,
+      });
+      signal.throwIfAborted();
+      return resolveLaunchOutcome(result, {
+        selection,
+        signal,
+        targetScopeKey,
+      });
     });
   }
 
@@ -210,5 +269,5 @@ export function useAlipayCheckout({
     setState(undefined);
   }
 
-  return { view, busy, begin, submit, dismiss };
+  return { view, busy, begin, submit, reopen, dismiss };
 }
