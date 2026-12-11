@@ -20,6 +20,7 @@ const HEADER_AVATAR_SIZE = 20;
 export type ProviderDetailHeaderTitleProps = {
   isConfigOpen: boolean;
   isConfigured: boolean;
+  isSyncMode: boolean;
   isSyncing: boolean;
   onToggleConfig: () => void;
   presetProviderId?: string;
@@ -34,6 +35,7 @@ export type ProviderDetailHeaderTitleProps = {
 export function ProviderDetailHeaderTitle({
   isConfigOpen,
   isConfigured,
+  isSyncMode,
   isSyncing,
   onToggleConfig,
   presetProviderId,
@@ -69,6 +71,7 @@ export function ProviderDetailHeaderTitle({
     opacity: syncOpacity.get(),
   }));
 
+  const canToggleConfig = isConfigured && !isSyncMode;
   const titleRow = (
     <View className="flex-row items-center justify-center gap-1.5">
       <ProviderAvatar
@@ -80,7 +83,7 @@ export function ProviderDetailHeaderTitle({
       <Text className="max-w-44 shrink text-base font-semibold text-foreground" numberOfLines={1}>
         {providerName}
       </Text>
-      {isConfigured ? (
+      {canToggleConfig ? (
         <Animated.View pointerEvents="none" style={chevronStyle}>
           <ChevronDownIcon className="size-4 text-muted-foreground" />
         </Animated.View>
@@ -95,7 +98,7 @@ export function ProviderDetailHeaderTitle({
 
   return (
     <View className="items-center justify-center">
-      {isConfigured ? (
+      {canToggleConfig ? (
         <Pressable
           accessibilityHint={t('settings.provider.detail.toggleConfigHint')}
           accessibilityLabel={providerName}
@@ -117,7 +120,7 @@ export function ProviderDetailHeaderTitle({
           {titleRow}
         </View>
       )}
-      {isSyncing ? (
+      {isSyncing && !isSyncMode ? (
         <Animated.View
           className="flex-row items-center gap-1"
           pointerEvents="none"

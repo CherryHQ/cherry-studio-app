@@ -1,0 +1,392 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import type { ReactNode } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import { BackendProvider, queryKeys } from '@/frontend/data';
+import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
+import type { Backend, ProviderAccountsModule, ProviderAccountStatus } from '@/shared/contracts';
+
+import { ProviderDetailConfigPanel } from '../components/ProviderDetailConfigPanel';
+import { ProviderDetailMoreSheet } from '../components/ProviderDetailMoreSheet';
+import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
+
+const mockHaptic = jest.fn();
+const mockReadClipboard = jest.fn();
+
+jest.mock('react-i18next', () => ({
+  useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string) => key }),
+}));
+jest.mock('expo-router', () => ({ useFocusEffect: jest.fn() }));
+jest.mock('expo-clipboard', () => ({
+  getStringAsync: () => mockReadClipboard(),
+  setStringAsync: jest.fn(),
+}));
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockHaptic() } }));
+jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
+jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
+jest.mock('react-native-reanimated', () => {
+  const { useState } = jest.requireActual('react');
+  return {
+    __esModule: true,
+    default: { View: jest.requireActual('react-native').View },
+    useAnimatedStyle: (getStyle: () => object) => getStyle(),
+    useReducedMotion: () => true,
+    useSharedValue: (initial: unknown) => {
+      const [shared] = useState(() => {
+        let value = initial;
+        return {
+          get: () => value,
+          set: (next: unknown) => {
+            value = next;
+          },
+        };
+      });
+      return shared;
+    },
+  };
+});
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (work: () => void) => work() }));
+jest.mock('@cherrystudio/ui/components', () => {
+  const { createElement } = jest.requireActual('react');
+  function host(name: string) {
+    return ({
+      children,
+      footer,
+      trailing,
+      ...props
+    }: {
+      children?: ReactNode;
+      footer?: ReactNode;
+      trailing?: ReactNode;
+    }) => createElement(name, props, children, footer, trailing);
+  }
+  return {
+    BottomSheet: host('Sheet'),
+    Button: Object.assign(host('Button'), { Label: host('ButtonLabel') }),
+    Input: host('Input'),
+    Section: Object.assign(host('Section'), {
+      Header: host('SectionHeader'),
+      Item: host('SectionItem'),
+    }),
+    Spinner: host('Spinner'),
+    Switch: host('KeySwitch'),
+    TextField: Object.assign(host('TextField'), {
+      Description: host('TextFieldDescription'),
+      Error: host('TextFieldError'),
+      Label: host('TextFieldLabel'),
+    }),
+    ScrollInteractionBoundary: ({ children }: { children: (handlers: object) => ReactNode }) =>
+      children({}),
+    Sortable: {
+      Root: ({ children }: { children: (state: { isDragging: boolean }) => ReactNode }) =>
+        createElement('SortableRoot', null, children({ isDragging: false })),
+      Group: host('SortableGroup'),
+      Item: host('SortableItem'),
+      Exclusion: host('SortableExclusion'),
+    },
+    useSortableScrollController: () => ({ controller: {}, onScroll: jest.fn(), setRef: jest.fn() }),
+    useToast: () => ({ toast: { show: jest.fn() } }),
+  };
+});
+jest.mock('@/frontend/appShell/account', () =>
+  jest.requireActual('@/frontend/appShell/account/useProviderAccount'),
+);
+jest.mock('@/frontend/data', () => ({
+  ...jest.requireActual('@/frontend/data/BackendProvider'),
+  ...jest.requireActual('@/frontend/data/queryKeys'),
+}));
+jest.mock('@/frontend/components/Policy', () => ({
+  withPolicy: (Component: unknown) => Component,
+}));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({
+  openExternalUrl: jest.fn(),
+}));
+jest.mock('../../components/ProviderConfiguration/components/ProviderAddressSection', () => ({
+  ProviderAddressSection: () => jest.requireActual('react').createElement('ProviderAddress'),
+}));
+jest.mock(
+  '../../components/ProviderConfiguration/components/ProviderConnectionTestSection',
+  () => ({
+    ProviderConnectionTestSection: () =>
+      jest.requireActual('react').createElement('ConnectionTest'),
+  }),
+);
+jest.mock('../../components/ProviderConfiguration/components/ProviderIdentitySection', () => ({
+  ProviderIdentitySection: () => jest.requireActual('react').createElement('ProviderIdentity'),
+}));
+jest.mock('../components/DeepseekSafetySetting', () => ({
+  DeepseekSafetySetting: () => jest.requireActual('react').createElement('DeepseekSafety'),
+}));
+
+const provider = buildVirtualPresetProvider('openai')!;
+const disabledKey = { id: 'key-1', isEnabled: false, key: 'sk-test-disabled-key' };
+const signedOut: ProviderAccountStatus = {
+  balance: null,
+  displayName: null,
+  email: null,
+  signedIn: false,
+  updatedAt: null,
+};
+
+function configValue(
+  overrides: Partial<ProviderConfigurationValue> = {},
+): ProviderConfigurationValue {
+  return {
+    actions: {
+      addApiKey: jest.fn().mockResolvedValue(true),
+      removeApiKey: jest.fn(),
+      rename: jest.fn(),
+      reorderApiKeys: jest.fn(),
+      setAvatar: jest.fn(),
+      setBaseUrl: jest.fn(),
+      setDefaultEndpoint: jest.fn(),
+      setEndpointUrl: jest.fn(),
+      updateApiKey: jest.fn().mockResolvedValue(true),
+    },
+    address: { kind: 'none' },
+    apiKeys: [disabledKey],
+    account: {
+      capabilities: { apiKeys: true, balance: true, flow: 'interactive', signIn: true },
+      onBusyChange: jest.fn(),
+      onKeysChanged: jest.fn().mockResolvedValue(undefined),
+    },
+    avatarUri: null,
+    isBusy: false,
+    models: [],
+    name: provider.name,
+    presetProviderId: provider.presetProviderId,
+    provider,
+    providerId: provider.id,
+    ...overrides,
+  };
+}
+
+describe('Provider detail credential and tool surfaces', () => {
+  let renderer: ReactTestRenderer;
+  let queryClient: QueryClient;
+  let accountStatus: ProviderAccountStatus;
+  let accounts: ProviderAccountsModule;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    accountStatus = signedOut;
+    accounts = {
+      begin: jest.fn(),
+      cancel: jest.fn(),
+      getCapabilities: jest.fn(),
+      getStatus: jest.fn(async () => accountStatus),
+      logout: jest.fn(async () => {
+        accountStatus = signedOut;
+      }),
+      receiveRedirect: jest.fn(),
+      refresh: jest.fn(async () => accountStatus),
+      signIn: jest.fn(async () => {
+        accountStatus = { ...signedOut, signedIn: true, displayName: 'Provider user' };
+      }),
+    };
+  });
+
+  afterEach(() => {
+    act(() => renderer.unmount());
+    queryClient.clear();
+  });
+
+  function wrap(element: ReactNode) {
+    return (
+      <QueryClientProvider client={queryClient}>
+        <BackendProvider backend={{ providers: { accounts } } as Backend}>
+          {element}
+        </BackendProvider>
+      </QueryClientProvider>
+    );
+  }
+
+  function mount(element: ReactNode) {
+    act(() => {
+      renderer = create(wrap(element));
+    });
+  }
+
+  function findControl(type: string, testID: string) {
+    return renderer.root.findAllByType(type as never).find((item) => item.props.testID === testID)!;
+  }
+
+  function renderPanel(
+    overrides: Partial<React.ComponentProps<typeof ProviderDetailConfigPanel>> = {},
+  ) {
+    return (
+      <ProviderDetailConfigPanel
+        isConfigured={false}
+        isOpen={false}
+        isVirtualPreset={false}
+        onClose={jest.fn()}
+        onCredentialsCommitted={jest.fn()}
+        onEnsurePresetImported={jest.fn().mockResolvedValue(provider)}
+        value={configValue()}
+        {...overrides}
+      />
+    );
+  }
+
+  test('shows the account and full API-key switches, and waits for a successful key write', async () => {
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    const value = configValue();
+    const onCredentialsCommitted = jest.fn();
+    let finishSaving!: (saved: boolean) => void;
+    const pending = new Promise<boolean>((resolve) => {
+      finishSaving = resolve;
+    });
+    const updateApiKey = jest.fn().mockReturnValueOnce(pending).mockResolvedValueOnce(true);
+    value.actions.updateApiKey = updateApiKey;
+    value.apiKeys = [disabledKey, { ...disabledKey, id: 'key-2', key: 'test-key-2' }];
+    mount(renderPanel({ onCredentialsCommitted, value }));
+
+    expect(findControl('SectionItem', 'provider-account-login')).toBeDefined();
+    const firstKey = () => findControl('KeySwitch', 'provider-api-key-enabled-key-1');
+    expect(firstKey().props.value).toBe(false);
+    expect(findControl('KeySwitch', 'provider-api-key-enabled-key-2').props.value).toBe(false);
+
+    act(() => firstKey().props.onValueChange(true));
+    expect(updateApiKey).toHaveBeenCalledWith('key-1', { isEnabled: true });
+    expect(onCredentialsCommitted).not.toHaveBeenCalled();
+    await act(async () => finishSaving(false));
+    expect(mockHaptic).not.toHaveBeenCalled();
+
+    await act(async () => firstKey().props.onValueChange(true));
+    expect(mockHaptic).toHaveBeenCalledTimes(1);
+    expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
+  });
+
+  test('pastes and commits a first key in one tap', async () => {
+    const token = 'sk-test-clipboard-key';
+    mockReadClipboard.mockResolvedValue(token);
+    const value = configValue({ account: undefined, apiKeys: [] });
+    const onCredentialsCommitted = jest.fn();
+    mount(renderPanel({ onCredentialsCommitted, value }));
+
+    await act(async () =>
+      findControl('Input', 'provider-detail-first-api-key-input').props.onFocus(),
+    );
+    await act(async () => findControl('Button', 'provider-detail-paste-api-key').props.onPress());
+
+    expect(value.actions.addApiKey).toHaveBeenCalledWith(
+      expect.objectContaining({ isEnabled: true, key: token }),
+    );
+    expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
+    expect(mockHaptic).toHaveBeenCalledTimes(1);
+  });
+
+  test('imports a virtual preset before the same OAuth login and checks the resulting account', async () => {
+    let finishImport!: (imported: typeof provider) => void;
+    const importRequest = new Promise<typeof provider>((resolve) => {
+      finishImport = resolve;
+    });
+    const onEnsurePresetImported = jest.fn().mockReturnValue(importRequest);
+    const onCredentialsCommitted = jest.fn();
+    const props = {
+      onCredentialsCommitted,
+      onEnsurePresetImported,
+      value: configValue({ apiKeys: [] }),
+    };
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    mount(renderPanel({ ...props, isVirtualPreset: true }));
+
+    expect(onEnsurePresetImported).not.toHaveBeenCalled();
+    act(() => findControl('SectionItem', 'provider-account-login').props.onPress());
+    expect(onEnsurePresetImported).toHaveBeenCalledTimes(1);
+    expect(accounts.signIn).not.toHaveBeenCalled();
+
+    act(() => renderer.update(wrap(renderPanel({ ...props, value: undefined }))));
+    await act(async () => finishImport(provider));
+
+    expect(accounts.signIn).toHaveBeenCalledWith(provider.id, expect.any(Object));
+    expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
+    expect(mockHaptic).toHaveBeenCalledTimes(1);
+  });
+
+  test('commits Vertex setup only after the service account is complete', async () => {
+    const vertexProvider = buildVirtualPresetProvider('vertexai')!;
+    const saveVertex = jest.fn().mockResolvedValue(true);
+    const onCredentialsCommitted = jest.fn();
+    const value = configValue({
+      account: undefined,
+      apiKeys: null,
+      provider: vertexProvider,
+      providerId: vertexProvider.id,
+      vertexAuth: {
+        config: { type: 'iam-gcp', location: 'global', project: '' },
+        save: saveVertex,
+      },
+    });
+    mount(renderPanel({ onCredentialsCommitted, value }));
+
+    act(() => findControl('SectionItem', 'provider-vertex-project').props.onPress());
+    act(() => findControl('Input', 'provider-vertex-input').props.onChangeText('test-project'));
+    await act(async () => findControl('Button', 'provider-vertex-save').props.onPress());
+
+    expect(saveVertex).toHaveBeenCalledTimes(1);
+    expect(onCredentialsCommitted).not.toHaveBeenCalled();
+
+    act(() => findControl('SectionItem', 'provider-vertex-import').props.onPress());
+    act(() =>
+      findControl('Input', 'provider-vertex-input').props.onChangeText(
+        JSON.stringify({
+          type: 'service_account',
+          project_id: 'test-project',
+          client_email: 'test@example.com',
+          private_key: '-----BEGIN PRIVATE KEY-----\nAAAA\n-----END PRIVATE KEY-----',
+        }),
+      ),
+    );
+    await act(async () => findControl('Button', 'provider-vertex-save').props.onPress());
+
+    expect(saveVertex).toHaveBeenCalledTimes(2);
+    expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
+    expect(mockHaptic).toHaveBeenCalledTimes(1);
+  });
+
+  test('More keeps connection, address, DeepSeek safety, manual add, and delete outside credential editing', () => {
+    const onClose = jest.fn();
+    const onAddModelManually = jest.fn();
+    const onDelete = jest.fn();
+    queryClient.setQueryData(queryKeys.providers.account(provider.id), signedOut);
+    const value = configValue({
+      presetProviderId: 'deepseek',
+      vertexAuth: {
+        config: { type: 'iam-gcp', project: '', location: 'global' },
+        save: jest.fn(),
+      },
+    });
+    mount(
+      <ProviderDetailMoreSheet
+        isDeleting={false}
+        isVirtualPreset={false}
+        onAddModelManually={onAddModelManually}
+        onClose={onClose}
+        onDelete={onDelete}
+        open
+        value={value}
+      />,
+    );
+
+    expect(renderer.root.findAllByType('ConnectionTest' as never)).toHaveLength(1);
+    expect(renderer.root.findAllByType('ProviderAddress' as never)).toHaveLength(1);
+    expect(renderer.root.findAllByType('DeepseekSafety' as never)).toHaveLength(1);
+    expect(renderer.root.findAllByType('ProviderIdentity' as never)).toHaveLength(0);
+    expect(renderer.root.findAllByType('SortableRoot' as never)).toHaveLength(0);
+    expect(findControl('SectionItem', 'provider-account-login')).toBeUndefined();
+    expect(findControl('SectionItem', 'provider-vertex-import')).toBeUndefined();
+    expect(renderer.root.findAllByType('KeySwitch' as never)).toHaveLength(0);
+
+    const add = findControl('SectionItem', 'provider-detail-more-add-model');
+    const remove = findControl('SectionItem', 'provider-detail-more-delete-provider');
+    expect(add.props.showChevron).toBe(false);
+    expect(remove.props.showChevron).toBe(false);
+    act(() => add.props.onPress());
+    act(() => remove.props.onPress());
+    expect(onClose).toHaveBeenCalledTimes(2);
+    expect(onAddModelManually).toHaveBeenCalledTimes(1);
+    expect(onDelete).toHaveBeenCalledTimes(1);
+  });
+});

@@ -1,10 +1,12 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import RefreshCwIcon from '@cherrystudio/app-icons/icons/refresh-cw';
 import { Button, ContentState } from '@cherrystudio/ui/components';
+import { duration } from '@cherrystudio/ui/motion';
 import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
@@ -17,7 +19,6 @@ import type { Model } from '@/shared/data/types/model';
 
 import { useProviderApiServiceSheetClose } from '../apiService';
 import { useProviderDeletion } from '../hooks/useProviderDeletion';
-import { useProviderSetup } from '../hooks/useProviderSetup';
 import { ProviderModelPurposeTabs } from '../models/components/ProviderModelPurposeTabs';
 import { useProviderModelManagement } from '../models/hooks/useProviderModelManagement';
 import {
@@ -31,12 +32,16 @@ import { CloudProviderDetail } from './components/CloudProviderDetail';
 import { ManagedProviderDetail } from './components/ManagedProviderDetail';
 import { ProviderDetailConfigPanel } from './components/ProviderDetailConfigPanel';
 import { ProviderDetailHeaderTitle } from './components/ProviderDetailHeaderTitle';
+import { ProviderDetailInlineSyncView } from './components/ProviderDetailInlineSyncView';
 import { ProviderDetailMoreSheet } from './components/ProviderDetailMoreSheet';
 import { ProviderModelList } from './components/ProviderModelList';
 import { ProviderStaleModelsBanner } from './components/ProviderStaleModelsBanner';
 import { useProviderAutoSync } from './hooks/useProviderAutoSync';
 import { useProviderDetailConfiguration } from './hooks/useProviderDetailConfiguration';
 import { useProviderDetailSettings } from './hooks/useProviderDetailSettings';
+import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
+
+const modelListEntering = FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System);
 
 export default function ProviderDetailSettingsScreen() {
   const { autoEnable, presetId, providerId, providerName } = useLocalSearchParams<{
@@ -84,7 +89,6 @@ function ProviderDetailSettings({
 }: ProviderDetailProps) {
   const { t } = useTranslation();
   const router = useRouter();
-  const { isPreparing, openSetup } = useProviderSetup();
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const [isConfigPanelOpen, setIsConfigPanelOpen] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
@@ -124,23 +128,6 @@ function ProviderDetailSettings({
   );
   const managedModels = allProviderModels;
 
-  const autoSync = useProviderAutoSync({
-    autoEnable,
-    connectionKey,
-    currentModels: managedModels,
-    isConfigured,
-    isModelsLoaded: !isVirtualPreset && !allProviderModelsQuery.isPending,
-    isVirtualPreset,
-    provider,
-    providerId,
-  });
-
-  if (autoSync.authErrorKey && lastHandledAuthErrorKey !== autoSync.authErrorKey) {
-    setLastHandledAuthErrorKey(autoSync.authErrorKey);
-    setIsConfigPanelOpen(true);
-    setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
-  }
-
   const supportedModelIds = useMemo(
     () => (modelsQuery.data ? new Set(models.map((model) => model.id)) : undefined),
     [models, modelsQuery.data],
@@ -167,6 +154,29 @@ function ProviderDetailSettings({
   const isModelListFiltered = isModelSearchActive || effectiveModelPurpose !== 'all';
   const showsModelPurposeTabs = hasMultipleProviderModelPurposes(modelPurposeCounts);
   const isConfigurationBusy = configuration.value?.isBusy ?? false;
+  const sync = useProviderInlineModelSync({
+    onExit: () => setModelSearchText(''),
+    providerId,
+  });
+  const { isSyncMode } = sync;
+
+  const autoSync = useProviderAutoSync({
+    autoEnable,
+    connectionKey,
+    currentModels: managedModels,
+    isConfigured: isConfigured && !isConfigurationBusy && !isSyncMode,
+    isModelsLoaded: !isVirtualPreset && !allProviderModelsQuery.isPending,
+    isVirtualPreset,
+    provider,
+    providerId,
+  });
+
+  if (!isSyncMode && autoSync.authErrorKey && lastHandledAuthErrorKey !== autoSync.authErrorKey) {
+    setLastHandledAuthErrorKey(autoSync.authErrorKey);
+    setIsConfigPanelOpen(true);
+    setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
+  }
+
   const { allowNavigation, requestClose } = useProviderApiServiceSheetClose({
     hasUnsavedChanges: false,
     isSaving: configuration.isSaving || management.isDeleting,
@@ -183,9 +193,23 @@ function ProviderDetailSettings({
   const resolvedProviderName =
     configuredProviderName ?? providerName ?? t('settings.provider.tabs.configuration');
 
-  const startModelSync = useCallback(() => {
-    void openSetup(providerId, `/settings/provider/${encodeURIComponent(providerId)}`, 'sync');
-  }, [openSetup, providerId]);
+  const startModelSync = () => {
+    if (!isConfigured || isVirtualPreset) {
+      setIsConfigPanelOpen(true);
+      return;
+    }
+    setIsConfigPanelOpen(false);
+    setModelSearchText('');
+    sync.open();
+  };
+
+  const configureAfterSync = () => {
+    sync.close();
+    setIsConfigPanelOpen(true);
+    if (sync.syncLoadResult === 'authentication') {
+      setConfigInlineError(t('settings.provider.models.syncRecovery.authentication'));
+    }
+  };
 
   const openModelAddSettings = useCallback(() => {
     router.push({
@@ -200,9 +224,9 @@ function ProviderDetailSettings({
   }, [configuredProviderName, providerId, router]);
 
   const handleToggleConfigPanel = useCallback(() => {
-    if (!isConfigured || management.isSelecting) return;
+    if (!isConfigured || management.isSelecting || isSyncMode) return;
     setIsConfigPanelOpen((open) => !open);
-  }, [isConfigured, management.isSelecting]);
+  }, [isConfigured, isSyncMode, management.isSelecting]);
 
   const handleCloseConfigPanel = useCallback(() => {
     setIsConfigPanelOpen(false);
@@ -237,7 +261,7 @@ function ProviderDetailSettings({
     [configuration.value, handleOpenMoreSheet, isConfigurationBusy, management.isDeleting, t],
   );
 
-  if (isLoadError) {
+  if (isLoadError && !isSyncMode) {
     return (
       <>
         <RouteHeader
@@ -261,8 +285,8 @@ function ProviderDetailSettings({
   return (
     <>
       <RouteHeader
-        onBack={requestClose}
-        rightActions={rightActions}
+        onBack={isSyncMode ? sync.close : requestClose}
+        rightActions={isSyncMode ? (sync.applyAction ? [sync.applyAction] : []) : rightActions}
         selection={
           management.isSelecting
             ? { onExit: management.finishSelection, selectedCount: management.selectedIds.size }
@@ -273,6 +297,7 @@ function ProviderDetailSettings({
           <ProviderDetailHeaderTitle
             isConfigOpen={isConfigPanelOpen}
             isConfigured={isConfigured}
+            isSyncMode={isSyncMode}
             isSyncing={autoSync.isSyncing}
             onToggleConfig={handleToggleConfigPanel}
             presetProviderId={provider?.presetProviderId ?? presetId}
@@ -291,80 +316,106 @@ function ProviderDetailSettings({
           value={modelSearchText}
         />
       )}
-      {management.isSelecting ? null : (
+      {management.isSelecting || (isSyncMode && !isConfigured) ? null : (
         <ProviderDetailConfigPanel
           inlineError={configInlineError}
           isConfigured={isConfigured}
-          isOpen={isConfigPanelOpen}
+          isOpen={!isSyncMode && isConfigPanelOpen}
           isVirtualPreset={isVirtualPreset}
           onClose={handleCloseConfigPanel}
           onCredentialsCommitted={handleCredentialsCommitted}
           onEnsurePresetImported={ensurePresetImported}
-          onOpenMoreTools={handleOpenMoreSheet}
           value={configuration.value}
         />
       )}
       <ModelRegistryGate>
-        {!management.isSelecting && autoSync.staleModels.length > 0 ? (
-          <ProviderStaleModelsBanner
-            isCleaning={autoSync.isCleaningStale}
-            onCleanup={autoSync.cleanupStaleModels}
-            provider={provider}
-            staleModels={autoSync.staleModels}
-          />
-        ) : null}
-        {!management.isSelecting &&
-        !isVirtualPreset &&
-        (managedModels.length > 0 || isConfigured) ? (
-          <View className="flex-row items-center justify-between px-4 py-2">
-            <Text className="text-sm text-muted-foreground">
-              {t('settings.provider.models.management.listTitle', {
-                count: managedModels.length,
-              })}
-            </Text>
-            <Button
-              disabled={!provider || isPreparing || isConfigurationBusy || management.isDeleting}
-              icon={<RefreshCwIcon />}
-              onPress={startModelSync}
-              size="xs"
-              testID="provider-detail-sync-models"
-              variant="ghost"
-            >
-              {t('settings.provider.models.syncTitle')}
-            </Button>
-          </View>
-        ) : null}
-        {management.isSelecting || managedModels.length === 0 ? null : showsModelPurposeTabs ? (
-          <View className="px-4 pb-3">
-            <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
-          </View>
-        ) : null}
-        {!isVirtualPreset && allProviderModelsQuery.isError ? (
-          <View className="px-6 py-10">
-            <ContentState.Error
-              primaryAction={{
-                children: t('common.retry'),
-                onPress: () => void allProviderModelsQuery.refetch(),
+        <Animated.View
+          className="flex-1"
+          entering={modelListEntering}
+          key={isSyncMode ? 'sync' : 'models'}
+        >
+          {isSyncMode ? (
+            <ProviderDetailInlineSyncView
+              hasConfiguredModels={managedModels.length > 0}
+              isConfiguredModelsLoading={allProviderModelsQuery.isPending}
+              onAddModelManually={() => {
+                sync.close();
+                openModelAddSettings();
               }}
-              title={t('settings.provider.models.management.loadFailed')}
+              onConfigure={configureAfterSync}
+              provider={provider}
+              searchText={modelSearchText}
+              sync={sync}
             />
-          </View>
-        ) : isConfigured || managedModels.length > 0 ? (
-          <ProviderModelList
-            groupByPurpose={effectiveModelPurpose === 'all'}
-            isEndpointSelectionDisabled={management.isDeleting}
-            isFiltered={isModelListFiltered}
-            isLoading={!isVirtualPreset && allProviderModelsQuery.isPending}
-            isSearchActive={isModelSearchActive}
-            management={management}
-            models={allProviderModels}
-            onAddModelManually={isVirtualPreset ? undefined : openModelAddSettings}
-            onPullModels={isConfigured ? startModelSync : undefined}
-            provider={provider}
-            supportedModelIds={supportedModelIds}
-            visibleModels={listedModels}
-          />
-        ) : null}
+          ) : (
+            <>
+              {!management.isSelecting && autoSync.staleModels.length > 0 ? (
+                <ProviderStaleModelsBanner
+                  isCleaning={autoSync.isCleaningStale}
+                  onCleanup={autoSync.cleanupStaleModels}
+                  provider={provider}
+                  staleModels={autoSync.staleModels}
+                />
+              ) : null}
+              {!management.isSelecting &&
+              !isVirtualPreset &&
+              (managedModels.length > 0 || isConfigured) ? (
+                <View className="flex-row items-center justify-between px-4 py-2">
+                  <Text className="text-sm text-muted-foreground">
+                    {t('settings.provider.models.management.listTitle', {
+                      count: managedModels.length,
+                    })}
+                  </Text>
+                  <Button
+                    disabled={!provider || isConfigurationBusy || management.isDeleting}
+                    icon={<RefreshCwIcon />}
+                    onPress={startModelSync}
+                    size="xs"
+                    testID="provider-detail-sync-models"
+                    variant="ghost"
+                  >
+                    {t('settings.provider.models.syncTitle')}
+                  </Button>
+                </View>
+              ) : null}
+              {management.isSelecting ||
+              managedModels.length === 0 ? null : showsModelPurposeTabs ? (
+                <View className="px-4 pb-3">
+                  <ProviderModelPurposeTabs
+                    onChange={setModelPurpose}
+                    value={effectiveModelPurpose}
+                  />
+                </View>
+              ) : null}
+              {!isVirtualPreset && allProviderModelsQuery.isError ? (
+                <View className="px-6 py-10">
+                  <ContentState.Error
+                    primaryAction={{
+                      children: t('common.retry'),
+                      onPress: () => void allProviderModelsQuery.refetch(),
+                    }}
+                    title={t('settings.provider.models.management.loadFailed')}
+                  />
+                </View>
+              ) : isConfigured || managedModels.length > 0 ? (
+                <ProviderModelList
+                  groupByPurpose={effectiveModelPurpose === 'all'}
+                  isEndpointSelectionDisabled={management.isDeleting}
+                  isFiltered={isModelListFiltered}
+                  isLoading={!isVirtualPreset && allProviderModelsQuery.isPending}
+                  isSearchActive={isModelSearchActive}
+                  management={management}
+                  models={allProviderModels}
+                  onAddModelManually={isVirtualPreset ? undefined : openModelAddSettings}
+                  onPullModels={startModelSync}
+                  provider={provider}
+                  supportedModelIds={supportedModelIds}
+                  visibleModels={listedModels}
+                />
+              ) : null}
+            </>
+          )}
+        </Animated.View>
       </ModelRegistryGate>
       {management.isSelecting ? (
         <SelectionToolbar

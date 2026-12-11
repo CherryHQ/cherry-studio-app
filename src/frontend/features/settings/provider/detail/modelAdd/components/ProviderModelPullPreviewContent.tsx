@@ -44,6 +44,7 @@ type PullListExtraData = {
 };
 
 export function ProviderModelPullPreviewContent({
+  externalSearchText,
   isApplying,
   preview,
   provider,
@@ -51,6 +52,7 @@ export function ProviderModelPullPreviewContent({
   toggleAll,
   toggleModel,
 }: {
+  externalSearchText?: string;
   isApplying: boolean;
   preview: ProviderModelPullPreview;
   provider: Provider | undefined;
@@ -65,7 +67,7 @@ export function ProviderModelPullPreviewContent({
     [selections],
   );
   const [searchText, setSearchText] = useState('');
-  const deferredSearchText = useDeferredValue(searchText);
+  const deferredSearchText = useDeferredValue(externalSearchText ?? searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
   const previewModels = useMemo(() => [...preview.added, ...preview.missing], [preview]);
@@ -141,6 +143,22 @@ export function ProviderModelPullPreviewContent({
     ],
   );
   const isSearchEmpty = displayedPreview.added.length + displayedPreview.missing.length === 0;
+  const purposeTabs = showsModelPurposeTabs ? (
+    <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
+  ) : null;
+  const listHeader =
+    externalSearchText === undefined ? (
+      <ModelSearchControls
+        onChangeText={setSearchText}
+        placeholder={t('modelPicker.searchPlaceholder')}
+        value={searchText}
+      >
+        {purposeTabs}
+      </ModelSearchControls>
+    ) : purposeTabs ? (
+      <View className="px-4 pt-1 pb-2">{purposeTabs}</View>
+    ) : null;
+
   return (
     <LegendList
       alwaysBounceVertical={false}
@@ -163,17 +181,7 @@ export function ProviderModelPullPreviewContent({
           </View>
         ) : null
       }
-      ListHeaderComponent={
-        <ModelSearchControls
-          onChangeText={setSearchText}
-          placeholder={t('modelPicker.searchPlaceholder')}
-          value={searchText}
-        >
-          {showsModelPurposeTabs ? (
-            <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
-          ) : null}
-        </ModelSearchControls>
-      }
+      ListHeaderComponent={listHeader}
       maintainVisibleContentPosition={false}
       recycleItems
       renderItem={renderPullListItem}

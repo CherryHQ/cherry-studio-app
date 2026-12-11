@@ -1,13 +1,28 @@
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { Button, Input, Section, Spinner, Switch } from '@cherrystudio/ui/components';
+import {
+  Button,
+  Input,
+  ScrollInteractionBoundary,
+  Section,
+  Sortable,
+  useSortableScrollController,
+} from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { spring } from '@cherrystudio/ui/motion';
+import { useQueryClient } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, type LayoutChangeEvent, Text, View } from 'react-native';
+import {
+  Keyboard,
+  type LayoutChangeEvent,
+  ScrollView,
+  type ScrollViewInstance,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import Animated, {
   useAnimatedStyle,
   useReducedMotion,
@@ -16,23 +31,31 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
+import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
+import {
+  type Backend,
+  ProviderAccountError,
+  type ProviderAccountsModule,
+  type ProviderAccountStatus,
+} from '@/shared/contracts';
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
 import {
   API_KEY_ERROR_LABELS,
   createApiKeyEntry,
   getApiKeyValidationError,
-  getProviderApiKeyLabel,
-  maskProviderApiKey,
 } from '../../apiService/utils/providerApiServiceApiKeys';
 import { ProviderAccountSection } from '../../components/ProviderConfiguration/components/ProviderAccountSection';
 import { ProviderAddressSection } from '../../components/ProviderConfiguration/components/ProviderAddressSection';
-import { ProviderApiKeySheet } from '../../components/ProviderConfiguration/components/ProviderApiKeySheet';
+import { ProviderApiKeysSection } from '../../components/ProviderConfiguration/components/ProviderApiKeysSection';
 import { ProviderVertexAuthSection } from '../../components/ProviderConfiguration/components/ProviderVertexAuthSection';
-import { useProviderApiKeySheet } from '../../components/ProviderConfiguration/hooks/useProviderApiKeySheet';
-import { detectClipboardApiKeyCandidate } from '../utils/providerDetailAutoSync';
+import {
+  detectClipboardApiKeyCandidate,
+  isProviderConfigurationReady,
+} from '../utils/providerDetailAutoSync';
 
 const COLLAPSED_SCALE = 0.94;
 const COLLAPSED_TRANSLATE_Y = -8;
@@ -45,7 +68,6 @@ export type ProviderDetailConfigPanelProps = {
   onClose: () => void;
   onCredentialsCommitted: () => void;
   onEnsurePresetImported: () => Promise<unknown>;
-  onOpenMoreTools: () => void;
   value: ProviderConfigurationValue | undefined;
 };
 
@@ -68,10 +90,18 @@ export function ProviderDetailConfigPanel({
   onClose,
   onCredentialsCommitted,
   onEnsurePresetImported,
-  onOpenMoreTools,
   value,
 }: ProviderDetailConfigPanelProps) {
-  const expanded = Boolean(value) && (!isConfigured || isOpen);
+  const [virtualValue, setVirtualValue] = useState<ProviderConfigurationValue>();
+  const nextVirtualValue = value ? (isVirtualPreset ? value : undefined) : virtualValue;
+  if (virtualValue !== nextVirtualValue) {
+    setVirtualValue(nextVirtualValue);
+  }
+  // Import can replace the virtual draft before the saved queries are ready. Keep the
+  // editors mounted across that gap, especially an OAuth login already in progress.
+  const drawerValue = value ?? (virtualValue && { ...virtualValue, isBusy: true });
+  const [isCompletingSetup, setIsCompletingSetup] = useState(false);
+  const expanded = Boolean(drawerValue) && (!isConfigured || isOpen || isCompletingSetup);
   const reducedMotion = useReducedMotion();
   const [mounted, setMounted] = useState(expanded);
   if (expanded && !mounted) {
@@ -217,28 +247,23 @@ export function ProviderDetailConfigPanel({
       style={clipStyle}
       testID="provider-detail-config-panel"
     >
-      {mounted && value ? (
+      {mounted && drawerValue ? (
         <View
           className={isMeasuringOpen ? 'absolute top-0 right-0 left-0' : undefined}
           onLayout={handleMeasure}
         >
           <Animated.View className="gap-3 px-4 pt-2 pb-3" style={innerStyle}>
             {inlineError ? <ConfigInlineErrorBanner message={inlineError} /> : null}
-            {isConfigured ? (
-              <ConfiguredConfigDrawer
-                onClose={onClose}
-                onCredentialsCommitted={onCredentialsCommitted}
-                onOpenMoreTools={onOpenMoreTools}
-                value={value}
-              />
-            ) : (
-              <UnconfiguredSetupCard
-                isVirtualPreset={isVirtualPreset}
-                onCredentialsCommitted={onCredentialsCommitted}
-                onEnsurePresetImported={onEnsurePresetImported}
-                value={value}
-              />
-            )}
+            <ConfigDrawer
+              isConfigured={isConfigured}
+              isOpen={isOpen}
+              isVirtualPreset={isVirtualPreset}
+              onClose={onClose}
+              onCredentialsCommitted={onCredentialsCommitted}
+              onEnsurePresetImported={onEnsurePresetImported}
+              onSetupPendingChange={setIsCompletingSetup}
+              value={isCompletingSetup ? { ...drawerValue, isBusy: true } : drawerValue}
+            />
           </Animated.View>
         </View>
       ) : null}
@@ -258,213 +283,287 @@ function ConfigInlineErrorBanner({ message }: { message: string }) {
   );
 }
 
-function UnconfiguredSetupCard({
+function ConfigDrawer({
+  isConfigured,
+  isOpen,
   isVirtualPreset,
+  onClose,
   onCredentialsCommitted,
   onEnsurePresetImported,
+  onSetupPendingChange,
   value,
-}: {
-  isVirtualPreset: boolean;
-  onCredentialsCommitted: () => void;
-  onEnsurePresetImported: () => Promise<unknown>;
+}: Omit<ProviderDetailConfigPanelProps, 'inlineError' | 'value'> & {
+  onSetupPendingChange: (pending: boolean) => void;
   value: ProviderConfigurationValue;
 }) {
   const { t } = useTranslation();
-  const [isStartingOAuth, setIsStartingOAuth] = useState(false);
+  const scroll = useSortableScrollController<ScrollViewInstance>();
+  const { account, actions, address, apiKeys, vertexAuth } = value;
 
-  const commitSuccess = useCallback(() => {
+  const commitSetup = useCommittedCallback(() => {
     haptics.success();
     Keyboard.dismiss();
     onCredentialsCommitted();
-  }, [onCredentialsCommitted]);
+  });
 
-  const handleAddFirstKey = useCallback(
-    async (entry: ApiKeyEntry) => {
-      const saved = await value.actions.addApiKey(entry);
-      if (saved) commitSuccess();
-      return saved;
-    },
-    [commitSuccess, value.actions],
-  );
-
-  const handleEnableKey = useCallback(
-    async (id: string, isEnabled: boolean) => {
-      const saved = await value.actions.updateApiKey(id, { isEnabled });
-      if (saved && isEnabled) commitSuccess();
-    },
-    [commitSuccess, value.actions],
-  );
-
-  const vertexAuth = value.vertexAuth;
-  const wrappedVertexAuth = useMemo(
-    () =>
-      vertexAuth
-        ? {
-            config: vertexAuth.config,
-            save: async (config: Parameters<typeof vertexAuth.save>[0]) => {
-              const saved = await vertexAuth.save(config);
-              if (saved) commitSuccess();
-              return saved;
-            },
-          }
-        : undefined,
-    [commitSuccess, vertexAuth],
-  );
-
-  const wrappedAccount = useMemo(
-    () =>
-      value.account
-        ? {
-            ...value.account,
-            onKeysChanged: async () => {
-              await value.account!.onKeysChanged();
-              commitSuccess();
-            },
-          }
-        : undefined,
-    [commitSuccess, value.account],
-  );
-
-  const wrappedAddressValue = useMemo<ProviderConfigurationValue>(
-    () => ({
-      ...value,
-      actions: {
-        ...value.actions,
-        setBaseUrl: async (baseUrl) => {
-          const saved = await value.actions.setBaseUrl(baseUrl);
-          if (saved && value.provider?.authOptional) commitSuccess();
-          return saved;
-        },
-        setDefaultEndpoint: async (endpoint, baseUrl) => {
-          const saved = await value.actions.setDefaultEndpoint(endpoint, baseUrl);
-          if (saved && value.provider?.authOptional) commitSuccess();
-          return saved;
-        },
-        setEndpointUrl: async (endpoint, baseUrl) => {
-          const saved = await value.actions.setEndpointUrl(endpoint, baseUrl);
-          if (saved && value.provider?.authOptional) commitSuccess();
-          return saved;
-        },
-      },
-    }),
-    [commitSuccess, value],
-  );
-
-  const handleVirtualOAuthPress = async () => {
-    if (isStartingOAuth) return;
-    setIsStartingOAuth(true);
+  async function saveSetup(save: () => Promise<boolean>, next: ProviderConfigurationValue) {
+    if (!isConfigured) onSetupPendingChange(true);
     try {
-      await onEnsurePresetImported();
+      const saved = await save();
+      if (saved && !isConfigured && isProviderConfigurationReady(next)) commitSetup();
+      return saved;
     } finally {
-      setIsStartingOAuth(false);
+      if (!isConfigured) onSetupPendingChange(false);
     }
-  };
+  }
 
-  const handleContinueAuthOptional = async () => {
-    const imported = await onEnsurePresetImported();
-    if (imported) commitSuccess();
+  // Virtual key, address, and Vertex actions already import and patch in sequence.
+  const drawerValue: ProviderConfigurationValue = {
+    ...value,
+    actions: {
+      ...actions,
+      addApiKey: (entry) =>
+        saveSetup(() => actions.addApiKey(entry), {
+          ...value,
+          apiKeys: [...(apiKeys ?? []), entry],
+        }),
+      updateApiKey: (id, updates) =>
+        saveSetup(() => actions.updateApiKey(id, updates), {
+          ...value,
+          apiKeys:
+            apiKeys?.map((entry) => (entry.id === id ? { ...entry, ...updates } : entry)) ?? null,
+        }),
+      setBaseUrl: (baseUrl) =>
+        saveSetup(() => actions.setBaseUrl(baseUrl), {
+          ...value,
+          address: address.kind === 'primary' ? { ...address, baseUrl } : address,
+        }),
+      setDefaultEndpoint: (defaultChatEndpoint, baseUrl) =>
+        saveSetup(() => actions.setDefaultEndpoint(defaultChatEndpoint, baseUrl), {
+          ...value,
+          address:
+            address.kind === 'custom'
+              ? {
+                  ...address,
+                  defaultChatEndpoint,
+                  endpointUrls: { ...address.endpointUrls, [defaultChatEndpoint]: baseUrl },
+                }
+              : address,
+        }),
+      setEndpointUrl: (endpoint, baseUrl) =>
+        saveSetup(() => actions.setEndpointUrl(endpoint, baseUrl), {
+          ...value,
+          address:
+            address.kind === 'custom'
+              ? { ...address, endpointUrls: { ...address.endpointUrls, [endpoint]: baseUrl } }
+              : address,
+        }),
+    },
   };
 
   const needsCustomAddress =
-    value.address.kind === 'custom' &&
-    !value.address.endpointUrls[value.address.defaultChatEndpoint]?.trim();
+    address.kind === 'custom' && !address.endpointUrls[address.defaultChatEndpoint]?.trim();
   const needsPrimaryAddress =
-    value.address.kind === 'primary' &&
+    address.kind === 'primary' &&
     value.provider?.authType !== 'iam-gcp' &&
-    (!value.address.baseUrl.trim() || Boolean(value.provider?.authOptional && isVirtualPreset));
+    (!address.baseUrl.trim() || Boolean(value.provider?.authOptional && isVirtualPreset));
+  const showQuickKey = !isConfigured && apiKeys?.length === 0;
 
-  const disabledKeys = (value.apiKeys ?? []).filter((entry) => !entry.isEnabled);
-  const unnamedLabel = t('settings.provider.apiService.keys.rowTitle');
+  const handleContinue = async () => {
+    await saveSetup(async () => Boolean(await onEnsurePresetImported()), value);
+  };
 
   return (
-    <View className="gap-3" testID="provider-detail-setup-card">
-      {wrappedVertexAuth ? (
-        <ProviderVertexAuthSection auth={wrappedVertexAuth} disabled={value.isBusy} />
+    <>
+      <Sortable.Root scrollController={scroll.controller}>
+        {({ isDragging }) => (
+          <ScrollInteractionBoundary>
+            {(scrollHandlers) => (
+              <ScrollView
+                {...scrollHandlers}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                nestedScrollEnabled
+                onScroll={scroll.onScroll}
+                ref={scroll.setRef}
+                scrollEnabled={!isDragging}
+                style={styles.drawerScroll}
+              >
+                <View className="gap-3">
+                  {account ? (
+                    <ConfigAccountSection
+                      isConfigured={isConfigured}
+                      isVirtualPreset={isVirtualPreset}
+                      onEnsurePresetImported={onEnsurePresetImported}
+                      onSetupCommitted={commitSetup}
+                      onSetupPendingChange={onSetupPendingChange}
+                      value={value}
+                      account={account}
+                    />
+                  ) : null}
+                  {vertexAuth ? (
+                    <ProviderVertexAuthSection
+                      auth={{
+                        config: vertexAuth.config,
+                        save: (config) =>
+                          saveSetup(() => vertexAuth.save(config), {
+                            ...value,
+                            vertexAuth: { ...vertexAuth, config },
+                          }),
+                      }}
+                      disabled={value.isBusy}
+                    />
+                  ) : null}
+                  {!isConfigured && (needsCustomAddress || needsPrimaryAddress) ? (
+                    <ProviderAddressSection value={drawerValue} />
+                  ) : null}
+                  {value.provider?.authOptional && isVirtualPreset ? (
+                    <Button
+                      disabled={value.isBusy}
+                      loading={value.isBusy}
+                      onPress={() => void handleContinue()}
+                      testID="provider-detail-auth-optional-continue"
+                    >
+                      {t('settings.provider.config.continue')}
+                    </Button>
+                  ) : null}
+                  {showQuickKey ? (
+                    <Section title={t('settings.provider.apiService.keys.title')}>
+                      <Section.Item>
+                        <QuickApiKeyField
+                          disabled={value.isBusy}
+                          onAdd={drawerValue.actions.addApiKey}
+                        />
+                      </Section.Item>
+                      {value.apiKeyUrl ? (
+                        <Section.Item
+                          accessibilityRole="link"
+                          label={t('onboarding.connection.getKey')}
+                          onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
+                          testID="provider-detail-get-api-key"
+                        />
+                      ) : null}
+                    </Section>
+                  ) : apiKeys !== null ? (
+                    <ProviderApiKeysSection apiKeys={apiKeys} value={drawerValue} />
+                  ) : null}
+                </View>
+              </ScrollView>
+            )}
+          </ScrollInteractionBoundary>
+        )}
+      </Sortable.Root>
+      {isConfigured && isOpen ? (
+        <View className="items-center">
+          <Button
+            icon={<ChevronUpIcon />}
+            onPress={onClose}
+            size="xs"
+            testID="provider-detail-collapse-config"
+            variant="ghost"
+          >
+            {t('settings.provider.detail.collapse')}
+          </Button>
+        </View>
       ) : null}
+    </>
+  );
+}
 
-      {wrappedAccount ? (
-        isVirtualPreset ? (
-          <Section title={t('settings.provider.config.account')}>
-            <Section.Item
-              description={t(
-                wrappedAccount.capabilities.apiKeys
-                  ? 'settings.provider.config.accountKeysHint'
-                  : 'settings.provider.account.signInHint',
-              )}
-              disabled={value.isBusy || isStartingOAuth}
-              label={t('settings.provider.account.login', { name: value.name })}
-              onPress={() => void handleVirtualOAuthPress()}
-              testID="provider-detail-virtual-account-login"
-              trailing={
-                isStartingOAuth ? (
-                  <Spinner accessibilityLabel={t('settings.provider.loading')} size="sm" />
-                ) : undefined
-              }
-            />
-          </Section>
-        ) : (
-          <ProviderAccountSection
-            account={wrappedAccount}
-            providerId={value.providerId}
-            providerName={value.name}
-          />
-        )
-      ) : null}
+const SIGNED_OUT_ACCOUNT: ProviderAccountStatus = {
+  balance: null,
+  displayName: null,
+  email: null,
+  signedIn: false,
+  updatedAt: null,
+};
 
-      {needsCustomAddress || needsPrimaryAddress ? (
-        <ProviderAddressSection value={wrappedAddressValue} />
-      ) : null}
+function ConfigAccountSection({
+  account,
+  isConfigured,
+  isVirtualPreset,
+  onEnsurePresetImported,
+  onSetupCommitted,
+  onSetupPendingChange,
+  value,
+}: {
+  account: NonNullable<ProviderConfigurationValue['account']>;
+  isConfigured: boolean;
+  isVirtualPreset: boolean;
+  onEnsurePresetImported: () => Promise<unknown>;
+  onSetupCommitted: () => void;
+  onSetupPendingChange: (pending: boolean) => void;
+  value: ProviderConfigurationValue;
+}) {
+  const providers = useBackendModule('providers');
+  const queryClient = useQueryClient();
+  const refreshKeys = useCommittedCallback(account.onKeysChanged);
+  const { providerId } = value;
+  const [startedFromVirtualPreset] = useState(isVirtualPreset);
+  const imported = useRef(false);
+  const shouldReadAccount = useCommittedCallback(() => !isVirtualPreset || imported.current);
+  const ensureImported = useCommittedCallback(async () => {
+    if (!isVirtualPreset || imported.current) return;
+    if (!(await onEnsurePresetImported())) throw new ProviderAccountError('cancelled');
+    imported.current = true;
+  });
+  const accountBackend = useMemo(() => {
+    if (!startedFromVirtualPreset) return null;
+    const accounts = providers.accounts;
+    const scopedAccounts: ProviderAccountsModule = {
+      begin: async (id) => {
+        await ensureImported();
+        return accounts.begin(id);
+      },
+      signIn: async (id, interaction) => {
+        await ensureImported();
+        interaction.signal.throwIfAborted();
+        return accounts.signIn(id, interaction);
+      },
+      getStatus: (id) =>
+        shouldReadAccount() ? accounts.getStatus(id) : Promise.resolve(SIGNED_OUT_ACCOUNT),
+      refresh: (id) =>
+        shouldReadAccount() ? accounts.refresh(id) : Promise.resolve(SIGNED_OUT_ACCOUNT),
+      cancel: (id) => accounts.cancel(id),
+      getCapabilities: (provider) => accounts.getCapabilities(provider),
+      logout: (id) => accounts.logout(id),
+      receiveRedirect: (url) => accounts.receiveRedirect(url),
+    };
+    // Scope the preflight to the shared account section, whose only backend dependency is
+    // providers.accounts. Keep the boundary mounted when the preset becomes a saved provider.
+    return { providers: { ...providers, accounts: scopedAccounts } } as Backend;
+  }, [ensureImported, providers, shouldReadAccount, startedFromVirtualPreset]);
 
-      {value.provider?.authOptional && isVirtualPreset ? (
-        <Button
-          disabled={value.isBusy}
-          loading={value.isBusy}
-          onPress={() => void handleContinueAuthOptional()}
-          testID="provider-detail-auth-optional-continue"
-        >
-          {t('settings.provider.config.continue')}
-        </Button>
-      ) : null}
-
-      {value.apiKeys !== null && !wrappedVertexAuth && !value.provider?.authOptional ? (
-        <Section title={t('settings.provider.apiService.keys.title')}>
-          {disabledKeys.map((entry) => {
-            const name = getProviderApiKeyLabel(entry, unnamedLabel);
-            return (
-              <Section.Item
-                description={
-                  <Text className="font-mono text-sm text-muted-foreground">
-                    {maskProviderApiKey(entry.key)}
-                  </Text>
-                }
-                disabled={value.isBusy}
-                key={entry.id}
-                label={name}
-                trailing={
-                  <Switch
-                    accessibilityLabel={t('settings.provider.apiService.keys.enable', { name })}
-                    disabled={value.isBusy}
-                    onValueChange={(nextEnabled) => void handleEnableKey(entry.id, nextEnabled)}
-                    value={entry.isEnabled}
-                  />
-                }
-              />
-            );
-          })}
-          <Section.Item>
-            <QuickApiKeyField disabled={value.isBusy} onAdd={handleAddFirstKey} />
-          </Section.Item>
-          {value.apiKeyUrl ? (
-            <Section.Item
-              accessibilityRole="link"
-              label={t('onboarding.connection.getKey')}
-              onPress={() => void openExternalUrl(value.apiKeyUrl ?? '')}
-              testID="provider-detail-get-api-key"
-            />
-          ) : null}
-        </Section>
-      ) : null}
-    </View>
+  const section = (
+    <ProviderAccountSection
+      account={{
+        ...account,
+        onBusyChange: (busy) => {
+          account.onBusyChange(busy);
+          if (!isConfigured) onSetupPendingChange(busy);
+        },
+        onKeysChanged: async () => {
+          await refreshKeys();
+          const status = queryClient.getQueryData<ProviderAccountStatus>(
+            queryKeys.providers.account(providerId),
+          );
+          if (
+            !isConfigured &&
+            status?.signedIn &&
+            isProviderConfigurationReady({ ...value, account: { ...account, signedIn: true } })
+          ) {
+            onSetupCommitted();
+          }
+        },
+      }}
+      providerId={providerId}
+      providerName={value.name}
+    />
+  );
+  return accountBackend ? (
+    <BackendProvider backend={accountBackend}>{section}</BackendProvider>
+  ) : (
+    section
   );
 }
 
@@ -575,136 +674,9 @@ function QuickApiKeyField({
   );
 }
 
-function ConfiguredConfigDrawer({
-  onClose,
-  onCredentialsCommitted,
-  onOpenMoreTools,
-  value,
-}: {
-  onClose: () => void;
-  onCredentialsCommitted: () => void;
-  onOpenMoreTools: () => void;
-  value: ProviderConfigurationValue;
-}) {
-  const { t } = useTranslation();
-  const apiKeys = value.apiKeys ?? [];
-  const wrappedActions = useMemo(
-    () => ({
-      ...value.actions,
-      addApiKey: async (entry: ApiKeyEntry) => {
-        const saved = await value.actions.addApiKey(entry);
-        if (saved) {
-          haptics.success();
-          onCredentialsCommitted();
-        }
-        return saved;
-      },
-      updateApiKey: async (id: string, updates: Partial<Omit<ApiKeyEntry, 'id'>>) => {
-        const saved = await value.actions.updateApiKey(id, updates);
-        if (saved) {
-          haptics.success();
-          onCredentialsCommitted();
-        }
-        return saved;
-      },
-    }),
-    [onCredentialsCommitted, value.actions],
-  );
-  const sheet = useProviderApiKeySheet(apiKeys, wrappedActions);
-  const unnamedLabel = t('settings.provider.apiService.keys.rowTitle');
-  const primaryKey = apiKeys.find((entry) => entry.isEnabled) ?? apiKeys[0];
-
-  return (
-    <>
-      {value.account?.signedIn ? (
-        <ProviderAccountSection
-          account={value.account}
-          providerId={value.providerId}
-          providerName={value.name}
-        />
-      ) : value.vertexAuth ? (
-        <Section title={t('settings.provider.vertex.title')}>
-          <Section.Item
-            description={
-              value.vertexAuth.config.project
-                ? `${value.vertexAuth.config.project} · ${value.vertexAuth.config.location || 'global'}`
-                : t('settings.provider.config.notSet')
-            }
-            label={t('settings.provider.vertex.keyConfigured')}
-            onPress={() => {
-              onClose();
-              onOpenMoreTools();
-            }}
-            showChevron
-          />
-        </Section>
-      ) : value.apiKeys !== null ? (
-        <Section title={t('settings.provider.apiService.keys.title')}>
-          {primaryKey ? (
-            <Section.Item
-              description={
-                <Text className="font-mono text-sm text-muted-foreground">
-                  {maskProviderApiKey(primaryKey.key)}
-                </Text>
-              }
-              disabled={value.isBusy}
-              label={getProviderApiKeyLabel(primaryKey, unnamedLabel)}
-              onPress={() => sheet.startEdit(primaryKey)}
-              showChevron
-              testID="provider-detail-primary-api-key"
-            />
-          ) : null}
-          <Section.Item
-            accessibilityLabel={t('settings.provider.apiService.keys.add')}
-            disabled={value.isBusy}
-            label={
-              <View className="flex-row items-center gap-2">
-                <PlusIcon className="size-5 text-foreground" />
-                <Text className="text-base text-foreground">
-                  {t('settings.provider.apiService.keys.add')}
-                </Text>
-              </View>
-            }
-            onPress={sheet.startAdd}
-            showChevron={false}
-            testID="provider-detail-add-api-key"
-          />
-        </Section>
-      ) : value.address.kind === 'primary' ? (
-        <Section title={t('settings.provider.config.apiAddress')}>
-          <Section.Item
-            description={value.address.baseUrl || t('settings.provider.config.notSet')}
-            label={t('settings.provider.config.apiAddress')}
-            onPress={() => {
-              onClose();
-              onOpenMoreTools();
-            }}
-            showChevron
-          />
-        </Section>
-      ) : null}
-
-      <View className="items-center">
-        <Button
-          icon={<ChevronUpIcon />}
-          onPress={onClose}
-          size="xs"
-          testID="provider-detail-collapse-config"
-          variant="ghost"
-        >
-          {t('settings.provider.detail.collapse')}
-        </Button>
-      </View>
-
-      <ProviderApiKeySheet
-        disabled={value.isBusy}
-        error={sheet.error}
-        onChange={sheet.change}
-        onClose={sheet.close}
-        onRemove={sheet.remove}
-        onSubmit={sheet.submit}
-        state={sheet.state}
-      />
-    </>
-  );
-}
+const styles = StyleSheet.create({
+  drawerScroll: {
+    flexGrow: 0,
+    maxHeight: 420,
+  },
+});
