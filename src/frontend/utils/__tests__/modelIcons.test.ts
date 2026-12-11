@@ -63,6 +63,9 @@ describe('model icon identity', () => {
     expect(resolveProviderBrandIcon('icon:doubao', 'volcengine', 'custom-1')).toBe(
       PROVIDER_ICONS.doubao,
     );
+    expect(resolveProviderBrandIcon('icon:cherry', 'openai', 'custom-1')).toBe(
+      PROVIDER_ICONS.cherry,
+    );
     expect(resolveProviderBrandIcon(null, 'doubao', 'custom-1')).toBe(
       resolveProviderAssetIcon('volcengine'),
     );
