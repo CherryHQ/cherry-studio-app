@@ -18,10 +18,11 @@ import type {
   PhoneControlObservation,
   PhoneControlSurface,
 } from './PhoneControlDriver';
-import type {
-  PhoneControlTaskRequest,
-  PhoneControlTaskResult,
-  PhoneOperatorAgent,
+import {
+  isInitialCherryWindow,
+  type PhoneControlTaskRequest,
+  type PhoneControlTaskResult,
+  type PhoneOperatorAgent,
 } from './PhoneOperatorAgent';
 import { detectPhoneTakeover } from './PhoneSafetyGuard';
 import { TaskGate } from './TaskGate';
@@ -86,6 +87,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private readonly listeners = new Set<() => void>();
   private active?: ActiveTask;
   private disposal?: Promise<void>;
+  private selfCheckRequest = 0;
+  private pairingSubscription?: { remove(): void };
+  private pairingWork = Promise.resolve();
 
   constructor(private readonly deps: RuntimeDependencies) {}
 
@@ -99,7 +103,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
   };
 
   runSelfCheck = async () => {
+    const request = ++this.selfCheckRequest;
     const check = await this.deps.driver.runSelfCheck();
+    if (request !== this.selfCheckRequest || this.disposal) return check;
     const issues = [...check.issues];
     Object.freeze(issues);
     this.publish({
@@ -121,6 +127,62 @@ export class PhoneControlRuntime implements PhoneControlModule {
   openOemDeveloperSecuritySettings = () => this.deps.driver.openOemDeveloperSecuritySettings();
   pairAndConnectWirelessShell: PhoneControlModule['pairAndConnectWirelessShell'] = (options) =>
     this.deps.driver.pairAndConnectWirelessShell(options);
+
+  startGuidedPairing = () =>
+    this.queuePairing(async () => {
+      if (this.disposal) return false;
+      const phase = this.snapshot.pairingStatus?.phase;
+      if (
+        this.pairingSubscription &&
+        phase !== 'idle' &&
+        phase !== 'failed' &&
+        phase !== 'connected'
+      )
+        return true;
+      this.pairingSubscription ??= this.deps.driver.addListener(
+        'onPairingStatusChanged',
+        (status) => {
+          this.publish({ pairingStatus: Object.freeze({ ...status }) });
+          if (status.phase === 'connected') {
+            void this.runSelfCheck().catch((error: unknown) =>
+              logger.warn('Could not refresh Phone Control capabilities after pairing', { error }),
+            );
+          }
+        },
+      );
+      let started = false;
+      try {
+        started = await this.deps.driver.startGuidedPairing();
+        return started;
+      } finally {
+        if (!started) this.clearPairingSubscription();
+      }
+    });
+
+  stopGuidedPairing = () =>
+    this.queuePairing(async () => {
+      if (!this.pairingSubscription) return;
+      try {
+        await this.deps.driver.stopGuidedPairing();
+      } finally {
+        this.clearPairingSubscription();
+      }
+    });
+
+  private queuePairing<T>(work: () => Promise<T>) {
+    const result = this.pairingWork.then(work);
+    this.pairingWork = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
+  private clearPairingSubscription() {
+    this.pairingSubscription?.remove();
+    this.pairingSubscription = undefined;
+    if (this.snapshot.pairingStatus?.phase !== 'idle') this.publish({ pairingStatus: null });
+  }
 
   grantRecommendedPermissions = () => this.deps.driver.grantRecommendedPermissions();
 
@@ -303,8 +365,11 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   dispose = () => {
     return (this.disposal ??= Promise.resolve().then(async () => {
-      await this.stopTask();
-      this.listeners.clear();
+      try {
+        await Promise.all([this.stopTask(), this.stopGuidedPairing()]);
+      } finally {
+        this.listeners.clear();
+      }
     }));
   };
 
@@ -354,14 +419,31 @@ export class PhoneControlRuntime implements PhoneControlModule {
           driver.listInstalledApps(),
         ]);
       signal.throwIfAborted();
-      if (!check.platformSupported || !check.accessibilityEnabled || !check.canDispatchTouch)
-        throw new Error(
-          'Phone Control requires a supported Android device with its accessibility service enabled.',
-        );
+      if (!check.platformSupported)
+        throw new Error('Phone Control requires a supported Android device.');
       const targetApp = apps.find(({ packageName }) => packageName === request.targetPackageName);
       if (request.targetPackageName && (!targetApp || request.targetPackageName === ownPackageName))
         throw new Error(`Android app is not installed or available: ${request.targetPackageName}`);
       const visionModel = UniqueModelIdSchema.safeParse(visionModelId);
+
+      // A new virtual display has no app to observe until a specific target is launched.
+      const surface =
+        preferredMode === 'virtual_display' && !targetApp
+          ? { ...FOREGROUND, degradedReason: 'target_app_required' }
+          : await driver.prepareExecutionSurface({
+              preferredMode,
+              keepScreenAwake: shouldStayAwake,
+              selfCheck: check,
+            });
+      this.setSurface(task, surface);
+      signal.throwIfAborted();
+      if (
+        surface.mode === 'foreground_accessibility' &&
+        (!check.accessibilityEnabled || !check.canDispatchTouch)
+      )
+        throw new Error(
+          'Phone Control requires a supported Android device with its accessibility service enabled.',
+        );
 
       if (shouldStayAwake) awake = screenAwake.acquire(LEASE_TAG);
       alive = keepAlive.acquire(LEASE_TAG, (error) => gate.pause('unknown', error.message));
@@ -419,7 +501,19 @@ export class PhoneControlRuntime implements PhoneControlModule {
               }
               return;
             }
-            if (blockedReason) {
+            if (
+              blockedReason &&
+              !(
+                blockedReason === 'protected_app' &&
+                isInitialCherryWindow(
+                  task.surface,
+                  this.snapshot.stepCount,
+                  request.targetPackageName,
+                  ownPackageName,
+                  packageName,
+                )
+              )
+            ) {
               gate.pause(blockedReason === 'system_dialog' ? 'system_dialog' : 'app_conflict');
               return;
             }
@@ -433,16 +527,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
         ),
       );
 
-      // A new virtual display has no app to observe until a specific target is launched.
-      const surface =
-        preferredMode === 'virtual_display' && !targetApp
-          ? { ...FOREGROUND, degradedReason: 'target_app_required' }
-          : await driver.prepareExecutionSurface({
-              preferredMode,
-              keepScreenAwake: shouldStayAwake,
-            });
-      this.setSurface(task, surface);
-      signal.throwIfAborted();
       this.publish({ targetAppLabel: targetApp?.label ?? null });
 
       const result = await operator.run({
@@ -460,6 +544,15 @@ export class PhoneControlRuntime implements PhoneControlModule {
         onObservation: (screen) => {
           task.lastWindow = windowIdentity(screen.packageName, screen.activityName);
           task.lastPackageName = screen.packageName;
+          if (screen.packageName === ownPackageName) {
+            this.publish({
+              targetPackageName: null,
+              targetAppLabel: null,
+              latestScreenshotBase64: null,
+              latestScreenshotUpdatedAt: null,
+            });
+            return;
+          }
           this.publish({
             targetPackageName: targetApp?.packageName ?? screen.packageName ?? null,
             targetAppLabel: targetApp?.label ?? screen.appLabel ?? screen.packageName ?? null,

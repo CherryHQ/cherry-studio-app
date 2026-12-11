@@ -71,6 +71,8 @@ function setup({
       };
     }) satisfies PhoneControlNativeModule['addListener'],
     getSelfCheck: jest.fn(async () => ({ ...available, ...selfCheck })),
+    startGuidedPairing: jest.fn(async () => true),
+    stopGuidedPairing: jest.fn(async () => {}),
     openAppDetailsSettings: jest.fn(async () => true),
     openBatteryOptimizationSettings: jest.fn(async () => true),
     openOemBackgroundSettings: jest.fn(async () => true),
@@ -225,6 +227,187 @@ test.each([31, 32, 33])(
     expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
   },
 );
+
+test('runs on the helper display when accessibility and foreground touch are unavailable', async () => {
+  const task = setup({
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+    selfCheck: { accessibilityEnabled: false, canDispatchTouch: false },
+  });
+  task.complete();
+  await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'completed',
+  });
+  expect(task.native.launchApp).toHaveBeenCalledWith(app.packageName, 8);
+  expect(task.native.captureState).toHaveBeenCalledWith(8, true);
+  expect(task.native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+});
+
+test.each(['foreground', 'missing target', 'disconnected helper', 'creation failed'] as const)(
+  'requires foreground accessibility when the execution surface is foreground (%s)',
+  async (scenario) => {
+    const task = setup({
+      preferences: {
+        'feature.phone_control.mode':
+          scenario === 'foreground' ? 'foreground_accessibility' : 'virtual_display',
+      },
+      selfCheck: {
+        accessibilityEnabled: scenario === 'foreground',
+        canDispatchTouch: false,
+        helperConnected: scenario !== 'disconnected helper',
+      },
+    });
+    if (scenario === 'creation failed')
+      task.native.createVirtualDisplay.mockRejectedValueOnce(new Error('Unavailable'));
+    const targetPackageName = scenario === 'missing target' ? undefined : app.packageName;
+    await expect(
+      task.runtime.runTask({ ...request, targetPackageName }, new AbortController().signal),
+    ).resolves.toMatchObject({
+      status: 'error',
+      summary:
+        'Phone Control requires a supported Android device with its accessibility service enabled.',
+    });
+    expect(task.native.launchApp).not.toHaveBeenCalled();
+    expect(task.native.captureState).not.toHaveBeenCalled();
+    if (scenario === 'creation failed')
+      expect(task.native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  },
+);
+
+test.each(['stop', 'dispose'] as const)(
+  'publishes guided pairing progress, refreshes capabilities on connection and releases the listener on %s',
+  async (end) => {
+    const { runtime, native, events } = setup({
+      selfCheck: { helperStatus: 'disconnected', helperConnected: false },
+    });
+    const searching = { phase: 'searching', updatedAt: 1 };
+    const connected = { phase: 'connected', updatedAt: 3 };
+    const idle = { phase: 'idle', updatedAt: 4 };
+    native.stopGuidedPairing.mockImplementation(async () => {
+      events.emit('onPairingStatusChanged', idle);
+    });
+    native.startGuidedPairing.mockImplementation(async () => {
+      events.emit('onPairingStatusChanged', searching);
+      return true;
+    });
+    await runtime.runSelfCheck();
+    await expect(runtime.startGuidedPairing()).resolves.toBe(true);
+    expect(runtime.getSnapshot().pairingStatus).toEqual(searching);
+    const codeReady = { phase: 'code_ready', pairingPort: 32768, updatedAt: 2 };
+    events.emit('onPairingStatusChanged', codeReady);
+    expect(runtime.getSnapshot().pairingStatus).toEqual(codeReady);
+    expect(native.getSelfCheck).toHaveBeenCalledTimes(1);
+    native.getSelfCheck.mockResolvedValueOnce(available);
+    const refreshed = Promise.withResolvers<void>();
+    const unsubscribe = runtime.subscribe(() => {
+      if (runtime.getSnapshot().lastSelfCheck?.helperStatus === 'connected') refreshed.resolve();
+    });
+    events.emit('onPairingStatusChanged', connected);
+    expect(runtime.getSnapshot().pairingStatus).toEqual(connected);
+    await refreshed.promise;
+    unsubscribe();
+
+    if (end === 'stop') await runtime.stopGuidedPairing();
+    else await runtime.dispose();
+    expect(native.stopGuidedPairing).toHaveBeenCalledTimes(1);
+    expect(events.listenerCount('onPairingStatusChanged')).toBe(0);
+    const snapshot = runtime.getSnapshot();
+    expect(snapshot.pairingStatus).toEqual(idle);
+    events.emit('onPairingStatusChanged', connected);
+    expect(runtime.getSnapshot()).toBe(snapshot);
+    expect(native.getSelfCheck).toHaveBeenCalledTimes(2);
+  },
+);
+
+test('releases the listener after a refused start and can start pairing again', async () => {
+  const { runtime, native, events } = setup();
+  native.startGuidedPairing.mockResolvedValueOnce(false);
+  await expect(runtime.startGuidedPairing()).resolves.toBe(false);
+  expect(events.listenerCount('onPairingStatusChanged')).toBe(0);
+  await expect(runtime.startGuidedPairing()).resolves.toBe(true);
+  expect(events.listenerCount('onPairingStatusChanged')).toBe(1);
+  await runtime.stopGuidedPairing();
+});
+
+test('a delayed pre-pairing self-check cannot overwrite the connected helper status', async () => {
+  const { runtime, native, events } = setup();
+  const previous = Promise.withResolvers<PhoneControlSelfCheck>();
+  native.getSelfCheck.mockReturnValueOnce(previous.promise);
+  const stale = runtime.runSelfCheck();
+  await runtime.startGuidedPairing();
+  const refreshed = Promise.withResolvers<void>();
+  const unsubscribe = runtime.subscribe(() => {
+    if (runtime.getSnapshot().lastSelfCheck?.helperConnected) refreshed.resolve();
+  });
+  events.emit('onPairingStatusChanged', { phase: 'connected', updatedAt: 1 });
+  await refreshed.promise;
+  previous.resolve({ ...available, helperStatus: 'disconnected', helperConnected: false });
+  await stale;
+  expect(runtime.getSnapshot().lastSelfCheck?.helperStatus).toBe('connected');
+  unsubscribe();
+  await runtime.dispose();
+});
+
+test('serializes a pending native pairing start with stop and restart', async () => {
+  const { runtime, native, events } = setup();
+  const started = Promise.withResolvers<boolean>();
+  native.startGuidedPairing.mockReturnValueOnce(started.promise);
+  const first = runtime.startGuidedPairing();
+  const stop = runtime.stopGuidedPairing();
+  const second = runtime.startGuidedPairing();
+  started.resolve(true);
+  await expect(Promise.all([first, stop, second])).resolves.toEqual([true, undefined, true]);
+  const [firstStart, secondStart] = native.startGuidedPairing.mock.invocationCallOrder;
+  const [stopped] = native.stopGuidedPairing.mock.invocationCallOrder;
+  expect(stopped).toBeGreaterThan(firstStart!);
+  expect(stopped).toBeLessThan(secondStart!);
+  expect(events.listenerCount('onPairingStatusChanged')).toBe(1);
+  await runtime.dispose();
+  await expect(runtime.startGuidedPairing()).resolves.toBe(false);
+  expect(events.listenerCount('onPairingStatusChanged')).toBe(0);
+});
+
+test('a protected Cherry window event permits an untargeted foreground launch', async () => {
+  const { runtime, native, events, decide, complete } = setup();
+  const cherry = {
+    displayId: 0,
+    packageName: ownPackageName,
+    blockedReason: 'protected_app' as const,
+    uiTree: [],
+    width: 360,
+    height: 640,
+    capturedAt: 1,
+  };
+  native.captureState
+    .mockImplementationOnce(async () => {
+      events.emit('onWindowStateEvent', cherry);
+      return cherry;
+    })
+    .mockResolvedValueOnce(cherry);
+  decide.mockImplementationOnce(async () => {
+    expect(runtime.getSnapshot().targetPackageName).toBeNull();
+    return {
+      type: 'action',
+      action: { type: 'launch_app', packageName: app.packageName },
+      description: 'Open Notes',
+    };
+  });
+  complete();
+  const unsubscribe = runtime.subscribe(() => {
+    if (runtime.getSnapshot().status === 'waiting_user') void runtime.stopTask();
+  });
+  const result = await runtime.runTask(
+    { ...request, targetPackageName: undefined },
+    new AbortController().signal,
+  );
+  unsubscribe();
+  expect(result).toMatchObject({ status: 'completed', steps: [{ action: 'launch_app' }] });
+  expect(native.performAction).toHaveBeenCalledWith({
+    type: 'launch_app',
+    packageName: app.packageName,
+    displayId: 0,
+    expectedPackageName: undefined,
+  });
+});
 
 test.each([
   [

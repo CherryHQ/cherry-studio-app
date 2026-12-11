@@ -22,34 +22,40 @@ import type {
 import { actionTargets, classifyPhoneAction, detectPhoneTakeover } from './PhoneSafetyGuard';
 import type { TaskGate } from './TaskGate';
 
-const point = z.strictObject({ x: z.number().min(0), y: z.number().min(0) });
+const point = z.object({ x: z.number().min(0), y: z.number().min(0) });
 const gestureDuration = z.number().int().min(1).max(5_000).optional();
 const action = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('tap'), ...point.shape, durationMs: gestureDuration }),
-  z.strictObject({ type: z.literal('long_press'), ...point.shape, durationMs: gestureDuration }),
-  z.strictObject({ type: z.literal('swipe'), from: point, to: point, durationMs: gestureDuration }),
-  z.strictObject({ type: z.literal('input_text'), text: z.string().max(16_384) }),
-  z.strictObject({ type: z.literal('launch_app'), packageName: z.string().min(1).max(255) }),
-  z.strictObject({ type: z.literal('wait'), durationMs: z.number().int().min(0).max(5_000) }),
-  z.strictObject({ type: z.literal('back') }),
-  z.strictObject({ type: z.literal('home') }),
-  z.strictObject({ type: z.literal('recents') }),
+  z.object({ type: z.literal('tap'), ...point.shape, durationMs: gestureDuration }),
+  z.object({ type: z.literal('long_press'), ...point.shape, durationMs: gestureDuration }),
+  z.object({ type: z.literal('swipe'), from: point, to: point, durationMs: gestureDuration }),
+  z.object({ type: z.literal('input_text'), text: z.string().max(16_384) }),
+  z.object({
+    type: z.literal('launch_app'),
+    packageName: z
+      .string()
+      .max(255)
+      .regex(/^(?:android|[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)$/),
+  }),
+  z.object({ type: z.literal('wait'), durationMs: z.number().int().min(0).max(5_000) }),
+  z.object({ type: z.literal('back') }),
+  z.object({ type: z.literal('home') }),
+  z.object({ type: z.literal('recents') }),
 ]);
 
 export const phoneOperatorDecisionSchema = z.discriminatedUnion('type', [
-  z.strictObject({
+  z.object({
     type: z.literal('action'),
     action,
     description: z.string().trim().min(1).max(240),
     sensitiveAction: z.enum(['send', 'pay', 'order', 'delete', 'publish', 'other']).optional(),
   }),
-  z.strictObject({ type: z.literal('capture') }),
-  z.strictObject({
+  z.object({ type: z.literal('capture') }),
+  z.object({
     type: z.literal('takeover'),
     reason: z.enum(['login', 'captcha', 'payment', 'system_dialog', 'unknown']),
   }),
-  z.strictObject({ type: z.literal('complete'), summary: z.string().trim().min(1).max(2_000) }),
-  z.strictObject({ type: z.literal('error'), summary: z.string().trim().min(1).max(2_000) }),
+  z.object({ type: z.literal('complete'), summary: z.string().trim().min(1).max(2_000) }),
+  z.object({ type: z.literal('error'), summary: z.string().trim().min(1).max(2_000) }),
 ]);
 
 export type PhoneOperatorModel = { providerId: string; modelId: string };
@@ -114,6 +120,22 @@ type OperatorTask = {
 const CAPTURE_RETRY_MS = 250;
 const MAX_CAPTURE_ATTEMPTS = 4;
 const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
+
+export function isInitialCherryWindow(
+  surface: PhoneControlSurface,
+  stepCount: number,
+  targetPackageName: string | undefined,
+  ownPackageName: string | undefined,
+  packageName: string | undefined,
+) {
+  return (
+    surface.mode === 'foreground_accessibility' &&
+    stepCount === 0 &&
+    !targetPackageName &&
+    !!ownPackageName &&
+    packageName === ownPackageName
+  );
+}
 
 export class PhoneOperatorAgent {
   constructor(
@@ -209,8 +231,19 @@ export class PhoneOperatorAgent {
         }
 
         if (!gate.isCurrent(generation)) continue;
-        const screen = await this.driver.captureState(surface.displayId, wantsScreenshot);
+        const captured = await this.driver.captureState(surface.displayId, wantsScreenshot);
         if (!gate.isCurrent(generation)) continue;
+        const startingOnCherry = isInitialCherryWindow(
+          surface,
+          steps.length,
+          targetApp?.packageName,
+          task.ownPackageName,
+          captured?.packageName,
+        );
+        const screen =
+          startingOnCherry && captured
+            ? { ...captured, uiTree: [], screenshotBase64: undefined }
+            : captured;
         if (screen?.displayId === surface.displayId) {
           if (screen.packageName && task.isAppBlocked(screen.packageName))
             return blocked(screen.packageName);
@@ -221,8 +254,13 @@ export class PhoneOperatorAgent {
           const takeover = detectPhoneTakeover(screen);
           if (takeover === 'payment' && !mayReviewPayment)
             return finish('action_denied', RESTRICTED_ACTION);
-          if (takeover || (screen.packageName && screen.packageName === task.ownPackageName)) {
-            gate.pause(takeover ?? 'app_conflict');
+          const pauseReason =
+            takeover ??
+            (screen.packageName && screen.packageName === task.ownPackageName
+              ? 'app_conflict'
+              : null);
+          if (pauseReason && !(startingOnCherry && pauseReason === 'app_conflict')) {
+            gate.pause(pauseReason);
             continue;
           }
         }
@@ -245,10 +283,12 @@ export class PhoneOperatorAgent {
           gate.pause('app_conflict', `Return to ${targetApp.label}, then resume.`);
           continue;
         }
-        observedApp = {
-          packageName: screen.packageName,
-          label: screen.appLabel ?? screen.packageName,
-        };
+        if (!startingOnCherry) {
+          observedApp = {
+            packageName: screen.packageName,
+            label: screen.appLabel ?? screen.packageName,
+          };
+        }
         if (
           !wantsScreenshot &&
           !screen.uiTree.some(({ text, contentDescription, resourceId }) =>
@@ -317,10 +357,16 @@ export class PhoneOperatorAgent {
         }
 
         const proposed = decision.action;
+        if (startingOnCherry && proposed.type !== 'launch_app' && proposed.type !== 'home') {
+          feedback = 'Choose an installed app with launch_app or use home to leave Cherry.';
+          continue;
+        }
         if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
           return blocked(proposed.packageName);
+        const visionOnly = surface.mode === 'virtual_display' && screen.uiTree.length === 0;
         if (
           proposed.type === 'input_text' &&
+          !visionOnly &&
           !screen.uiTree.some((node) => node.editable && node.focused)
         ) {
           wantsScreenshot = true;
@@ -464,14 +510,24 @@ export class PhoneOperatorAgent {
               ...(targetBounds && { expectedTargetBounds: targetBounds }),
             }
           : proposed;
-        const result = await this.driver
-          .performAction(dispatch, surface.displayId, screen.packageName)
-          .catch(() => ({ ok: false, message: 'native_action_failed' }));
+        // launch_app can start an installed app without targeting Cherry's protected window.
+        const dispatchResult =
+          startingOnCherry && proposed.type === 'home'
+            ? this.driver.openHomeFromCherry(screen.packageName, signal)
+            : this.driver.performAction(
+                dispatch,
+                surface.displayId,
+                startingOnCherry ? undefined : screen.packageName,
+              );
+        const result = await dispatchResult.catch(() => ({
+          ok: false,
+          message: 'native_action_failed',
+        }));
         record(
           proposed,
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
         );
-        wantsScreenshot = !result.ok;
+        wantsScreenshot = visionOnly || !result.ok;
         isVerifying = false;
         feedback = result.ok
           ? 'The action was dispatched. Check the screen to determine what happened.'

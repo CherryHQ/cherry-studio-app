@@ -1,3 +1,5 @@
+import * as intentLauncher from 'expo-intent-launcher';
+
 import type { PhoneControlPendingConfirmation } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlDriver, type PhoneControlObservation } from '../PhoneControlDriver';
@@ -47,7 +49,11 @@ function observe(
   };
 }
 
-function setup() {
+function setup(
+  taskOptions: Partial<
+    Pick<Parameters<PhoneOperatorAgent['run']>[0], 'ownPackageName' | 'targetApp' | 'getSurface'>
+  > = {},
+) {
   const decide = jest.fn<ReturnType<PhoneOperatorDecider>, Parameters<PhoneOperatorDecider>>();
   const driver = new PhoneControlDriver();
   let currentLabel = 'Open draft';
@@ -74,6 +80,7 @@ function setup() {
     onObservation: jest.fn(),
     onAction: jest.fn(),
     onStep: jest.fn(),
+    ...taskOptions,
   };
   const prepareDecision = jest.fn<
     ReturnType<PreparePhoneOperatorDecider>,
@@ -96,6 +103,198 @@ function setup() {
     run: (visionModel?: PhoneOperatorModel) => agent.run({ ...options, visionModel }),
   };
 }
+
+const ownPackageName = 'com.cherrystudio.app';
+const launchNotes = { type: 'launch_app', packageName } as const;
+
+test.each([true, false])(
+  'can launch an installed app from Cherry at step zero (protected: %s)',
+  async (protectedWindow) => {
+    const task = setup({ ownPackageName });
+    task.onChange.mockImplementation(({ status }) => {
+      if (status === 'waiting_user') task.gate.stop();
+    });
+    task.capture.mockResolvedValueOnce({
+      ...observe('Private Cherry content', true, 1),
+      packageName: ownPackageName,
+      ...(protectedWindow && { blockedReason: 'protected_app' }),
+    });
+    task.decide
+      .mockResolvedValueOnce({ type: 'action', action: launchNotes, description: 'Open Notes' })
+      .mockResolvedValue(complete);
+    await expect(task.run()).resolves.toMatchObject({
+      status: 'completed',
+      steps: [{ action: 'launch_app' }],
+    });
+    const [input] = task.decide.mock.calls[0]!;
+    expect(task.perform).toHaveBeenCalledWith(launchNotes, 0, undefined);
+    expect(input.apps).toContainEqual({ packageName, label: 'Notes' });
+    expect(input.observation).toMatchObject({ packageName: ownPackageName, uiTree: [] });
+    expect(input.observation.screenshotBase64).toBeUndefined();
+  },
+);
+
+test('opens Android Home without interacting with the protected Cherry window', async () => {
+  const task = setup({ ownPackageName });
+  const cherry = {
+    ...observe('', false, 1),
+    packageName: ownPackageName,
+    blockedReason: 'protected_app' as const,
+    uiTree: [],
+  };
+  task.capture.mockResolvedValueOnce(cherry).mockResolvedValueOnce(cherry);
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Tap Cherry' })
+    .mockResolvedValueOnce({ type: 'action', action: { type: 'home' }, description: 'Go home' })
+    .mockResolvedValue(complete);
+  const remove = jest.fn();
+  const subscribe = jest.spyOn(task.driver, 'addListener').mockReturnValue({ remove });
+  const started = Promise.withResolvers<void>();
+  const launch = jest.spyOn(intentLauncher, 'startActivityAsync').mockImplementationOnce(() => {
+    started.resolve();
+    return new Promise(() => {});
+  });
+  try {
+    const result = task.run();
+    await started.promise;
+    expect(launch).toHaveBeenCalledWith('android.intent.action.MAIN', {
+      category: 'android.intent.category.HOME',
+      flags: 0x10000000,
+    });
+    expect(subscribe.mock.calls[0]?.[0]).toBe('onWindowStateEvent');
+    const windowChanged = subscribe.mock.calls[0]![1] as (window: {
+      displayId: number;
+      packageName: string;
+    }) => void;
+    windowChanged({ displayId: 0, packageName: 'com.example.launcher' });
+    await expect(result).resolves.toMatchObject({
+      status: 'completed',
+      steps: [{ action: 'home' }],
+    });
+    expect(remove).toHaveBeenCalledTimes(1);
+    expect(task.perform).not.toHaveBeenCalled();
+  } finally {
+    launch.mockRestore();
+  }
+});
+
+test.each(['mid-task', 'explicit target', 'another protected app'] as const)(
+  'keeps app conflict takeover for %s',
+  async (scenario) => {
+    const task = setup({
+      ownPackageName,
+      targetApp: scenario === 'explicit target' ? { packageName, label: 'Notes' } : undefined,
+    });
+    jest.spyOn(task.driver, 'launchApp').mockResolvedValue(true);
+    task.onChange.mockImplementation(({ pauseReason, status }) => {
+      if (status === 'waiting_user' && pauseReason === 'app_conflict') task.gate.stop();
+    });
+    if (scenario === 'mid-task') {
+      task.capture.mockResolvedValueOnce(observe('Notes', true, 1));
+      task.decide.mockResolvedValueOnce({
+        type: 'action',
+        action: swipe,
+        description: 'Scroll notes',
+      });
+    }
+    task.capture.mockResolvedValueOnce({
+      ...observe('', false, 2),
+      packageName: scenario === 'another protected app' ? 'com.android.settings' : ownPackageName,
+      blockedReason: 'protected_app',
+      uiTree: [],
+    });
+    await expect(task.run()).resolves.toMatchObject({
+      status: 'stopped',
+      pauseReason: 'app_conflict',
+    });
+    expect(task.decide).toHaveBeenCalledTimes(scenario === 'mid-task' ? 1 : 0);
+  },
+);
+
+test('types with the helper and requests fresh pixels on every vision-only observation', async () => {
+  const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
+  let captureCount = 0;
+  task.capture.mockImplementation(async (displayId, includeScreenshot) => {
+    const screen = observe('Notes', includeScreenshot, ++captureCount);
+    return {
+      ...screen,
+      displayId,
+      uiTree: [],
+      screenshotBase64: includeScreenshot ? 'image-' + captureCount : undefined,
+    };
+  });
+  const action = { type: 'input_text', text: 'A new note' } as const;
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action, description: 'Enter the note' })
+    .mockResolvedValue(complete);
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    steps: [{ action: 'input_text' }],
+  });
+  expect(task.perform).toHaveBeenCalledWith(action, 8, packageName);
+  expect(task.capture.mock.calls).toEqual([
+    [8, true],
+    [8, false],
+    [8, true],
+    [8, true],
+  ]);
+  expect(task.decide.mock.calls.map(([input]) => input.observation.screenshotBase64)).toEqual([
+    'image-1',
+    'image-3',
+    'image-4',
+  ]);
+});
+
+test.each(['foreground_accessibility', 'virtual_display'] as const)(
+  'rejects unfocused text input on %s when focus is required',
+  async (mode) => {
+    const displayId = mode === 'virtual_display' ? 8 : 0;
+    const task = setup({ getSurface: () => ({ mode, displayId }) });
+    const screen = observe('Notes', true, 1);
+    task.capture.mockResolvedValue({
+      ...screen,
+      displayId,
+      uiTree: displayId ? screen.uiTree : [],
+    });
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: { type: 'input_text', text: 'Note' },
+        description: 'Type',
+      })
+      .mockResolvedValue(complete);
+    await expect(task.run()).resolves.toMatchObject({ status: 'completed', steps: [] });
+    expect(task.decide.mock.calls[1]?.[0].feedback).toContain('Focus an editable field');
+    expect(task.perform).not.toHaveBeenCalled();
+  },
+);
+
+test('switches from tree observations to fresh screenshots when the virtual display loses its tree', async () => {
+  const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
+  let captureCount = 0;
+  task.capture.mockImplementation(async (displayId, includeScreenshot) => {
+    const screen = observe('Notes', includeScreenshot, ++captureCount);
+    return { ...screen, displayId, uiTree: captureCount === 1 ? screen.uiTree : [] };
+  });
+  const scroll = { type: 'action', action: swipe, description: 'Scroll notes' } as const;
+  task.decide
+    .mockResolvedValueOnce(scroll)
+    .mockResolvedValueOnce(scroll)
+    .mockResolvedValue(complete);
+  await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(
+    task.decide.mock.calls.map(([{ observation }]) => [
+      observation.capturedAt,
+      observation.uiTree.length,
+      observation.screenshotBase64,
+    ]),
+  ).toEqual([
+    [1, 1, screenshot],
+    [3, 0, screenshot],
+    [4, 0, screenshot],
+    [5, 0, screenshot],
+  ]);
+});
 
 test('uses the tree between screenshots, refreshes after failure, and bounds decision memory', async () => {
   const task = setup();

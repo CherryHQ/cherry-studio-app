@@ -41,20 +41,99 @@ const visionPreflight: RuntimeModelPreflight = {
 };
 const textPreflight: RuntimeModelPreflight = { ...visionPreflight, inputModalities: ['text'] };
 
+function modelSession(answer: string) {
+  const execute = jest.fn(async function* (
+    _request: RuntimeExecutionRequest,
+  ): AsyncIterable<RuntimeEvent> {
+    yield {
+      type: 'part.add',
+      index: 0,
+      part: { type: 'text', id: 'decision', text: answer, state: 'done' },
+    };
+    yield { type: 'completed' };
+  });
+  return { execute, cancel: jest.fn(), respondApproval: jest.fn(), close: jest.fn() };
+}
+
+async function decideFrom(answer: string) {
+  const session = modelSession(answer);
+  const { signal } = new AbortController();
+  const decide = await createPhoneOperatorDecider({
+    preflightModel: async () => visionPreflight,
+    open: async () => session,
+  })(turnModel, signal);
+  return decide(
+    {
+      goal: 'Read a note',
+      apps: [],
+      observation,
+      recentSteps: [],
+      remainingActions: 1,
+      isVerifying: false,
+    },
+    signal,
+  );
+}
+
+test('reads the first decision from fenced prose and preserves literal text inside it', async () => {
+  const decision = {
+    type: 'action',
+    action: { type: 'input_text', text: 'Use "}\\{" and <think>literal</think>' },
+    description: 'Enter the note',
+  };
+  const answer = [
+    'Next {step}:',
+    '```json',
+    JSON.stringify(decision),
+    '```',
+    JSON.stringify(complete),
+  ].join('\n');
+  await expect(decideFrom(answer)).resolves.toEqual(decision);
+});
+
+test.each([JSON.stringify([complete]), '<think>' + JSON.stringify(complete), '{"type":"capture"'])(
+  'rejects an answer without a complete top-level decision: %s',
+  async (answer) => {
+    await expect(decideFrom(answer)).rejects.toThrow('invalid decision');
+  },
+);
+
+test('ignores decisions inside reasoning blocks and strips extra keys from the chosen action', async () => {
+  const action = { type: 'swipe', from: { x: 1, y: 2 }, to: { x: 3, y: 4 }, durationMs: 200 };
+  const decision = { type: 'action', action, description: 'Scroll notes' };
+  const answer = JSON.stringify({
+    ...decision,
+    confidence: 0.9,
+    action: { ...action, displayId: 99, from: { ...action.from, units: 'px' } },
+  });
+  await expect(
+    decideFrom(`<think>\n${JSON.stringify(complete)}\n</think><think>{}</think>Next: ${answer}`),
+  ).resolves.toEqual(decision);
+});
+
+test.each([
+  { type: 'action', action: { type: 'open' }, description: 'Open notes' },
+  { type: 'action', action: { type: 'tap', x: '5', y: 2 }, description: 'Tap' },
+  { type: 'action', action: { type: 'tap', x: -1, y: 2 }, description: 'Tap' },
+  { type: 'action', action: { type: 'wait', durationMs: 5001 }, description: 'Wait' },
+  {
+    type: 'action',
+    action: { type: 'launch_app', packageName: 'com.example/Notes' },
+    description: 'Open notes',
+  },
+  { type: 'action', action: { type: 'back' }, description: 'Back', sensitiveAction: 'unknown' },
+  { type: 'takeover', reason: 'unsupported' },
+])('still rejects an invalid first decision %j', async (decision) => {
+  await expect(
+    decideFrom(`Next: ${JSON.stringify(decision)}\n${JSON.stringify(complete)}`),
+  ).rejects.toThrow('invalid decision');
+});
+
 test.each(['image', 'text', 'unavailable', 'unset'] as const)(
   'uses the preferred vision model only if its preflight accepts images (%s)',
   async (capability) => {
-    const execute = jest.fn(async function* (
-      _request: RuntimeExecutionRequest,
-    ): AsyncIterable<RuntimeEvent> {
-      yield {
-        type: 'part.add',
-        index: 0,
-        part: { type: 'text', id: 'decision', text: JSON.stringify(complete), state: 'done' },
-      };
-      yield { type: 'completed' };
-    });
-    const session = { execute, cancel: jest.fn(), respondApproval: jest.fn(), close: jest.fn() };
+    const session = modelSession(JSON.stringify(complete));
+    const { execute } = session;
     const preflightModel = jest.fn(async (model: RuntimeModel) => {
       if (model === turnModel) return capability === 'unset' ? textPreflight : visionPreflight;
       if (capability === 'unavailable') throw new Error('Preferred model is no longer configured');

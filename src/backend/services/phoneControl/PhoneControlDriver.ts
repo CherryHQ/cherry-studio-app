@@ -1,6 +1,9 @@
+import { startActivityAsync } from 'expo-intent-launcher';
+
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type {
   PhoneControlActionRequest,
+  PhoneControlActionResult,
   PhoneControlMode,
   PhoneControlPairingOptions,
   PhoneControlScreenSnapshot,
@@ -52,19 +55,21 @@ export class PhoneControlDriver {
   async prepareExecutionSurface({
     preferredMode,
     keepScreenAwake,
+    selfCheck,
   }: {
     preferredMode: PhoneControlMode;
     keepScreenAwake: boolean;
+    selfCheck?: PhoneControlSelfCheck;
   }): Promise<PhoneControlSurface> {
     const foreground = { mode: 'foreground_accessibility', displayId: 0 } as const;
     if (preferredMode !== 'virtual_display') return foreground;
 
-    const check = await this.runSelfCheck().catch(() => null);
+    const check = selfCheck ?? (await this.runSelfCheck().catch(() => null));
     if (!check) return { ...foreground, degradedReason: 'self_check_failed' };
     if (!check.helperConnected) {
       return { ...foreground, degradedReason: 'wireless_shell_disconnected' };
     }
-    if (!check.canCreateVirtualDisplay || !check.accessibilityEnabled || !check.canDispatchTouch) {
+    if (!check.canCreateVirtualDisplay) {
       return { ...foreground, degradedReason: 'virtual_display_unavailable' };
     }
 
@@ -87,6 +92,32 @@ export class PhoneControlDriver {
 
   launchApp = (packageName: string, displayId: number) =>
     this.native.launchApp(packageName, displayId);
+
+  async openHomeFromCherry(
+    ownPackageName: string,
+    signal: AbortSignal,
+  ): Promise<PhoneControlActionResult> {
+    signal.throwIfAborted();
+    // Home navigation leaves Cherry without sending any input to its protected window.
+    const leftCherry = Promise.withResolvers<void>();
+    const subscription = this.addListener('onWindowStateEvent', ({ displayId, packageName }) => {
+      if (displayId === 0 && packageName && packageName !== ownPackageName) leftCherry.resolve();
+    });
+    try {
+      const launch = startActivityAsync('android.intent.action.MAIN', {
+        category: 'android.intent.category.HOME',
+        flags: 0x10000000, // FLAG_ACTIVITY_NEW_TASK
+      });
+      // An activity result can arrive only after Cherry returns to the foreground.
+      await raceAbort(
+        Promise.race([leftCherry.promise, launch]),
+        AbortSignal.any([signal, AbortSignal.timeout(2_500)]),
+      );
+      return { ok: true };
+    } finally {
+      subscription.remove();
+    }
+  }
 
   captureState = (
     displayId: number,
@@ -114,6 +145,8 @@ export class PhoneControlDriver {
   openOemDeveloperSecuritySettings = () => this.native.openOemDeveloperSecuritySettings();
   startPairingCodeWatch = () => this.native.startPairingCodeWatch();
   stopPairingCodeWatch = () => this.native.stopPairingCodeWatch();
+  startGuidedPairing = () => this.native.startGuidedPairing?.() ?? Promise.resolve(false);
+  stopGuidedPairing = () => this.native.stopGuidedPairing?.() ?? Promise.resolve();
   pairAndConnectWirelessShell = (options: PhoneControlPairingOptions = {}) =>
     this.native.pairAndConnectWirelessShell(options);
   bringAppToForeground = (packageName: string) => this.native.bringAppToForeground(packageName);

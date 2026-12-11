@@ -23,6 +23,8 @@ export function usePhoneControl() {
     bringTargetAppToForeground: phoneControl.bringTargetAppToForeground,
     grantRecommendedPermissions: phoneControl.grantRecommendedPermissions,
     pairAndConnectWirelessShell: phoneControl.pairAndConnectWirelessShell,
+    startGuidedPairing: phoneControl.startGuidedPairing,
+    stopGuidedPairing: phoneControl.stopGuidedPairing,
     openAccessibilitySettings: phoneControl.openAccessibilitySettings,
     openOverlaySettings: phoneControl.openOverlaySettings,
     openWirelessDebuggingSettings: phoneControl.openWirelessDebuggingSettings,
