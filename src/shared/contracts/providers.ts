@@ -11,6 +11,7 @@ export type ProviderCatalogEntry = {
   isInstalled: boolean;
   isRecommended: boolean;
   name: string;
+  presetProviderId?: string;
 };
 
 export type ProviderRegistryUpdateEvent = {
@@ -49,6 +50,7 @@ export interface ProvidersModule {
   getSetupStatus(providerId: string): Promise<ProviderSetupStatus>;
   enable(providerId: string): Promise<Provider>;
   applyRegistryUpdate(): Promise<ProviderRegistryUpdateResult>;
+  getPresetPreview(providerId: string): Provider | null;
   importPreset(providerId: string): Promise<Provider>;
   listCatalog(): Promise<ProviderCatalogEntry[]>;
   persistAvatar(id: string, sourceUri: string): Promise<string>;

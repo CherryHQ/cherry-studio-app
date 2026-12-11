@@ -52,7 +52,7 @@ export function useProviderModelTask({
     await completeFlow();
   }
 
-  const detailReturnTo = `/settings/provider/${encodeURIComponent(provider.id)}?tab=models`;
+  const detailReturnTo = `/settings/provider/${encodeURIComponent(provider.id)}`;
   function openConfiguration() {
     beforeNavigate?.();
     allowNavigation();

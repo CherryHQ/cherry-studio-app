@@ -13,6 +13,7 @@ import {
 } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
 import { ProviderValueSheet } from '../../ProviderValueSheet';
 import { ProviderBuiltInIconSheet } from './ProviderBuiltInIconSheet';
@@ -38,8 +39,9 @@ function IdentityAvatar({ value }: { value: ProviderConfigurationValue }) {
 }
 
 /**
- * The provider at a glance: its mark and name. Tapping either edits it in place, unless the
- * organization names the provider.
+ * The provider at a glance: its mark and name. Built-in presets and CherryAI Cloud stay
+ * read-only to preserve canonical brand identity; custom providers can be renamed and given a
+ * custom avatar unless the organization locks provider settings.
  */
 function IdentitySection({
   editable = true,
@@ -51,6 +53,8 @@ function IdentitySection({
   const { t } = useTranslation();
   const [builtInIconSheet, setBuiltInIconSheet] = useState<{ open: boolean } | null>(null);
   const [renameDraft, setRenameDraft] = useState<{ open: boolean; text: string } | null>(null);
+  const isBuiltIn = Boolean(value.presetProviderId || value.providerId === CLOUD_PROVIDER_ID);
+  const canEditIdentity = editable && !isBuiltIn;
   const trimmedDraft = renameDraft?.text.trim() ?? '';
   const displayName = value.name || t('settings.provider.config.unnamed');
   const hasCustomAvatar = Boolean(value.avatarUri || value.logoKey);
@@ -86,7 +90,7 @@ function IdentitySection({
     closeRename();
   };
 
-  if (!editable) {
+  if (!canEditIdentity) {
     return (
       <View className="flex-row items-center gap-4 px-1">
         <IdentityAvatar value={value} />
