@@ -1,12 +1,15 @@
-import { File } from 'expo-file-system';
+import { File, Paths } from 'expo-file-system';
 
 import type { DbService } from '@/backend/data/db/DbService';
+import { FileDownloadError } from '@/backend/services/download';
 import { hashLocalFile } from '@/backend/services/file/fileHash';
-import type { BackupState } from '@/shared/contracts/backup';
+import { BackupError, type BackupState } from '@/shared/contracts/backup';
 
-import { packBackup } from '../backupArchive';
+import { packBackup, unpackBackup } from '../backupArchive';
+import { BACKUP_LIMITS } from '../backupFormat';
 import { captureResources } from '../backupResources';
 import { BackupRuntime } from '../BackupRuntime';
+import { createRemoteBackupTransport } from '../cloud/RemoteBackupTransport';
 
 jest.mock('../../../../../modules/backup-storage', () => ({
   getBackupStorage: () => ({ processId: () => '10000000-0000-4000-8000-000000000001' }),
@@ -30,10 +33,26 @@ jest.mock('@/backend/services/file/fileHash', () => ({ hashLocalFile: jest.fn() 
 jest.mock('../backupArchive', () => ({
   ...jest.requireActual<typeof import('../backupArchive')>('../backupArchive'),
   packBackup: jest.fn(),
+  unpackBackup: jest.fn(),
 }));
 jest.mock('../backupResources', () => ({
   ...jest.requireActual<typeof import('../backupResources')>('../backupResources'),
   captureResources: jest.fn(),
+  validateResourceReferences: jest.fn(async () => {}),
+}));
+const mockSecureStore = new Map<string, string>();
+jest.mock('expo-secure-store', () => ({
+  WHEN_UNLOCKED_THIS_DEVICE_ONLY: 'when-unlocked-this-device-only',
+  getItemAsync: jest.fn(async (key: string) => mockSecureStore.get(key) ?? null),
+  setItemAsync: jest.fn(async (key: string, value: string) => {
+    mockSecureStore.set(key, value);
+  }),
+  deleteItemAsync: jest.fn(async (key: string) => {
+    mockSecureStore.delete(key);
+  }),
+}));
+jest.mock('../cloud/RemoteBackupTransport', () => ({
+  createRemoteBackupTransport: jest.fn(),
 }));
 jest.mock('expo-file-system', () => {
   class Entry {
@@ -52,6 +71,7 @@ jest.mock('expo-file-system', () => {
       this.exists = true;
     }
     delete() {
+      mockDeleteWorkDirectory(this.uri);
       this.exists = false;
     }
   }
@@ -63,6 +83,12 @@ jest.mock('expo-file-system', () => {
 });
 
 const mockFileSizes = new Map<string, number>();
+const mockDeleteWorkDirectory = jest.fn<void, [string]>();
+
+afterEach(() => {
+  jest.restoreAllMocks();
+  mockDeleteWorkDirectory.mockReset();
+});
 
 test('publishes progress through its own state rather than the lifecycle state', async () => {
   const runtime = new BackupRuntime({} as DbService);
@@ -235,5 +261,264 @@ test.each([NaN, Infinity, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])(
     await expect(runtime.createBackup()).rejects.toMatchObject({ code: 'invalid' });
     expect(hashLocalFile).not.toHaveBeenCalled();
     expect(states.map(({ phase }) => phase)).toEqual(['capturing', 'idle']);
+  },
+);
+
+test.each([false, true])(
+  'reports a successful upload and attempts cleanup (cleanup fails: %s)',
+  async (cleanupFails) => {
+    mockSecureStore.clear();
+    if (cleanupFails) {
+      mockDeleteWorkDirectory.mockImplementation((uri) => {
+        if (uri.includes('/cloud-export-')) throw new Error('Cleanup failed');
+      });
+    }
+    const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+    runtime.configure(
+      () => false,
+      () => {},
+    );
+
+    await expect(runtime.uploadBackupToCloud('webdav')).rejects.toMatchObject({
+      code: 'cloud-config',
+    });
+
+    await runtime.saveWebDavConfig({
+      url: 'https://dav.example.com/dav',
+      username: 'alice',
+      password: 'secret',
+      path: '/cherry-mobile',
+    });
+
+    jest.mocked(captureResources).mockImplementation(async (_source, target) => {
+      mockFileSizes.set(new File(target, 'database', 'cherry.db').uri, 1024);
+      return {
+        paths: ['database/cherry.db'],
+        counts: { sessions: 2, messages: 5, files: 0, pluginConnections: 0 },
+      };
+    });
+    jest.mocked(hashLocalFile).mockResolvedValue('a'.repeat(64));
+    let archiveUri = '';
+    jest
+      .mocked(packBackup)
+      .mockImplementation(async (_root, _manifest, output, _signal, progress) => {
+        output.create();
+        mockFileSizes.set(output.uri, 4096);
+        archiveUri = output.uri;
+        progress(1024, 1024);
+      });
+
+    const uploadBackup = jest.fn(
+      async (
+        _filename: string,
+        _file: File,
+        _signal: AbortSignal,
+        onProgress: (sent: number, total: number) => void,
+      ) => {
+        onProgress(2048, 4096);
+        onProgress(4096, 4096);
+      },
+    );
+    jest.mocked(createRemoteBackupTransport).mockReturnValue({
+      testConnection: jest.fn(),
+      listBackups: jest.fn(),
+      uploadBackup,
+      downloadBackup: jest.fn(),
+      deleteBackup: jest.fn(),
+    });
+
+    const states: BackupState[] = [];
+    runtime.subscribe(() => states.push(runtime.getState()));
+
+    const result = await runtime.uploadBackupToCloud('webdav');
+    expect(result).toEqual({
+      filename: expect.stringMatching(/^cherry-mobile-.*\.zip$/),
+      bytes: 4096,
+    });
+    expect(uploadBackup).toHaveBeenCalledTimes(1);
+    expect(mockDeleteWorkDirectory).toHaveBeenCalledWith(expect.stringContaining('/cloud-export-'));
+    expect(archiveUri).toContain('cloud-export-');
+    expect(states.map(({ phase }) => phase)).toEqual([
+      'capturing',
+      'packing',
+      'packing',
+      'packing',
+      'uploading',
+      'uploading',
+      'uploading',
+      'idle',
+    ]);
+    const settings = await runtime.getCloudSettings();
+    expect(settings.webdav?.lastBackupAt).toEqual(expect.any(String));
+  },
+);
+
+test('downloads and validates cloud backup for restore, rejecting invalid names and oversized archives', async () => {
+  mockSecureStore.clear();
+  const runtime = new BackupRuntime({ getSqlite: () => ({}) } as DbService);
+  runtime.configure(
+    () => false,
+    () => {},
+  );
+
+  await expect(runtime.prepareRestoreFromCloud('s3', '../evil.zip')).rejects.toMatchObject({
+    code: 'invalid',
+  });
+
+  await runtime.saveS3Config({
+    endpoint: 'https://s3.example.com',
+    region: 'us-east-1',
+    bucket: 'backups',
+    accessKeyId: 'ak',
+    secretAccessKey: 'sk',
+    root: 'cherry-mobile',
+  });
+
+  await expect(
+    runtime.prepareRestoreFromCloud('s3', 'cherry-mobile-1.zip', 2 * 1024 * 1024 * 1024),
+  ).rejects.toMatchObject({ code: 'too-large' });
+
+  const downloadBackup = jest.fn(
+    async (
+      _filename: string,
+      destination: File,
+      _signal: AbortSignal,
+      onProgress: (received: number, total: number) => void,
+    ) => {
+      onProgress(512, 1024);
+      onProgress(1024, 1024);
+      destination.create();
+      mockFileSizes.set(destination.uri, 1024);
+    },
+  );
+  jest.mocked(createRemoteBackupTransport).mockReturnValue({
+    testConnection: jest.fn(),
+    listBackups: jest.fn(),
+    uploadBackup: jest.fn(),
+    downloadBackup,
+    deleteBackup: jest.fn(),
+  });
+  jest.mocked(unpackBackup).mockResolvedValue({
+    product: 'cherry-mobile',
+    formatVersion: 3,
+    id: '10000000-0000-4000-8000-000000000001',
+    createdAt: '2026-12-09T10:00:00.000Z',
+    appVersion: '0.7.0',
+    platform: 'ios',
+    migrations: [{ when: 1789461429602, sha256: 'a'.repeat(64) }],
+    counts: { sessions: 3, messages: 12, files: 1, pluginConnections: 0 },
+    entries: [{ path: 'database/cherry.db', size: 512, sha256: 'a'.repeat(64) }],
+  });
+
+  const phases: BackupState['phase'][] = [];
+  runtime.subscribe(() => phases.push(runtime.getState().phase));
+  mockDeleteWorkDirectory.mockImplementation((uri) => {
+    if (uri.includes('/cloud-download-')) throw new Error('Cleanup failed');
+  });
+
+  await runtime.prepareRestoreFromCloud('s3', 'cherry-mobile-1.zip', 1024);
+
+  expect(mockDeleteWorkDirectory).toHaveBeenCalledWith(expect.stringContaining('/cloud-download-'));
+  expect(phases).toEqual(['downloading', 'downloading', 'downloading', 'validating', 'ready']);
+  expect(runtime.getState()).toMatchObject({
+    phase: 'ready',
+    preview: {
+      id: '10000000-0000-4000-8000-000000000001',
+      sessions: 3,
+      messages: 12,
+      files: 1,
+      bytes: 1024,
+    },
+  });
+
+  downloadBackup.mockRejectedValueOnce(new BackupError('cloud-auth'));
+  runtime.cancel();
+  await expect(
+    runtime.prepareRestoreFromCloud('s3', 'cherry-mobile-1.zip', 1024),
+  ).rejects.toMatchObject({ code: 'cloud-auth' });
+  expect(runtime.getState()).toEqual({ phase: 'idle', completed: 0, total: 0 });
+});
+
+test('rejects list, delete, and restore using a stale destination revision', async () => {
+  mockSecureStore.clear();
+  const runtime = new BackupRuntime({} as DbService);
+  const input = { url: 'https://dav.example.com/dav', username: 'alice', path: '/old' };
+  const old = await runtime.saveWebDavConfig(input);
+  const current = await runtime.saveWebDavConfig({ ...input, path: '/new' });
+  const createTransport = jest.mocked(createRemoteBackupTransport);
+  createTransport.mockClear();
+  const filename = 'cherry-mobile-1.zip';
+
+  await expect(runtime.listCloudBackups('webdav', undefined, old.revision)).rejects.toMatchObject({
+    code: 'cloud-config',
+  });
+  await expect(
+    runtime.deleteCloudBackup('webdav', filename, undefined, old.revision),
+  ).rejects.toMatchObject({ code: 'cloud-config' });
+  await expect(
+    runtime.prepareRestoreFromCloud('webdav', filename, null, old.revision),
+  ).rejects.toMatchObject({ code: 'cloud-config' });
+  expect(createTransport).not.toHaveBeenCalled();
+
+  const deleteBackup = jest.fn(async () => {});
+  createTransport.mockReturnValue({
+    testConnection: jest.fn(),
+    listBackups: jest.fn(),
+    uploadBackup: jest.fn(),
+    downloadBackup: jest.fn(),
+    deleteBackup,
+  });
+  await runtime.deleteCloudBackup('webdav', filename, undefined, current.revision);
+  expect(deleteBackup).toHaveBeenCalledWith(filename, undefined);
+});
+
+const diskReserve = 32 * 1024 * 1024;
+const archiveLimit = BACKUP_LIMITS.archiveBytes;
+
+test.each([
+  { budget: 0, reason: 'oversized', errorCode: 'disk-space' },
+  { budget: 1024, reason: 'oversized', errorCode: 'disk-space' },
+  { budget: archiveLimit + 1, reason: 'oversized', errorCode: 'too-large' },
+  { budget: archiveLimit + 1, reason: 'disk-space', errorCode: 'disk-space' },
+] as const)(
+  'caps an unknown-size download at budget $budget and maps $reason to $errorCode',
+  async ({ budget, reason, errorCode }) => {
+    mockSecureStore.clear();
+    jest.replaceProperty(Paths, 'availableDiskSpace', diskReserve + budget);
+    const runtime = new BackupRuntime({} as DbService);
+    const { revision } = await runtime.saveS3Config({
+      endpoint: 'https://s3.example.com',
+      region: 'us-east-1',
+      bucket: 'backup',
+      accessKeyId: 'ak',
+      secretAccessKey: 'sk',
+      root: '/',
+    });
+    const downloadBackup = jest
+      .fn()
+      .mockRejectedValue(new FileDownloadError('download', undefined, reason));
+    jest.mocked(createRemoteBackupTransport).mockReturnValue({
+      testConnection: jest.fn(),
+      listBackups: jest.fn(),
+      uploadBackup: jest.fn(),
+      downloadBackup,
+      deleteBackup: jest.fn(),
+    });
+
+    const filename = 'cherry-mobile-1.zip';
+    await expect(
+      runtime.prepareRestoreFromCloud('s3', filename, null, revision),
+    ).rejects.toMatchObject({ code: errorCode });
+    if (budget === 0) {
+      expect(downloadBackup).not.toHaveBeenCalled();
+    } else {
+      expect(downloadBackup).toHaveBeenCalledWith(
+        filename,
+        expect.any(File),
+        expect.any(AbortSignal),
+        expect.any(Function),
+        Math.min(archiveLimit, budget),
+      );
+    }
   },
 );
