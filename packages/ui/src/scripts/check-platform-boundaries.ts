@@ -343,9 +343,67 @@ async function checkPrivateAdapters() {
   }
 }
 
+async function checkUiCapabilities() {
+  const docPath = 'docs/references/ui-capabilities.md';
+  const sections = (await readFile(path.join(repoRoot, docPath), 'utf8')).split(/^## /m);
+  const violations: string[] = [];
+
+  for (const [heading, entryPoint] of [
+    ['Components', 'components/index.ts'],
+    ['Motion', 'motion.ts'],
+  ]) {
+    const file = path.join(uiSourceRoot, entryPoint);
+    const sourceFile = createSourceFile(file, await readFile(file, 'utf8'));
+    const exported = new Set<string>();
+
+    for (const node of sourceFile.statements) {
+      if (ts.isExportDeclaration(node)) {
+        const clause = node.exportClause;
+        if (node.isTypeOnly || !clause || !ts.isNamedExports(clause)) continue;
+        for (const specifier of clause.elements) {
+          if (!specifier.isTypeOnly) exported.add(specifier.name.text);
+        }
+        continue;
+      }
+
+      const declarations = ts.isVariableStatement(node)
+        ? node.declarationList.declarations
+        : [node];
+      for (const declaration of declarations) {
+        if (!ts.isVariableDeclaration(declaration) && !ts.isDeclarationStatement(declaration))
+          continue;
+        const flags = ts.getCombinedModifierFlags(declaration);
+        if (!(flags & ts.ModifierFlags.Export) || flags & ts.ModifierFlags.Ambient) continue;
+        if (ts.isInterfaceDeclaration(declaration) || ts.isTypeAliasDeclaration(declaration))
+          continue;
+        if (declaration.name && ts.isIdentifier(declaration.name))
+          exported.add(declaration.name.text);
+      }
+    }
+
+    const section = sections.find((part) => part.split(/\r?\n/, 1)[0] === heading) ?? '';
+    const documented = new Set(
+      Array.from(section.matchAll(/^\|[^|\r\n]*\|([^|\r\n]*)\|/gm), ([, cell]) =>
+        Array.from(cell.matchAll(/`([^`]+)`/g), ([, name]) => name),
+      ).flat(),
+    );
+    const missing = [...exported].filter((name) => !documented.has(name)).sort();
+    const stale = [...documented].filter((name) => !exported.has(name)).sort();
+    if (missing.length) violations.push(`${heading}: add ${missing.join(', ')}`);
+    if (stale.length) violations.push(`${heading}: remove ${stale.join(', ')}`);
+  }
+
+  if (violations.length) {
+    throw new Error(
+      `[ui-boundaries] update the Public exports column in ${docPath}:\n${violations.join('\n')}`,
+    );
+  }
+}
+
 async function main() {
   await checkAppImports();
   await checkPrivateAdapters();
+  await checkUiCapabilities();
   process.stdout.write('UI platform boundaries are current.\n');
 }
 
