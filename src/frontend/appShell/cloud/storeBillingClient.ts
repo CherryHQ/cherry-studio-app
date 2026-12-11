@@ -1,5 +1,6 @@
 import type {
   CloudModule,
+  CloudStoreProvider,
   CloudStorePurchase,
   CloudStorePurchaseInput,
 } from '@/shared/contracts/cloud';
@@ -12,10 +13,23 @@ export const LAYER4_IMPLEMENTED_BILLING_METHODS: readonly CloudBillingMethod[] =
   'stripe_web',
 ];
 
+export type ActiveStorePurchaseOutcome = Readonly<{
+  provider: CloudStoreProvider;
+  purchaseReference: string;
+  settled: boolean;
+}>;
+
 type VerificationCloud = Pick<CloudModule, 'getState' | 'verifyStorePurchase'>;
+type InFlightVerification = Readonly<{
+  intent: CloudStorePurchaseInput['intent'];
+  promise: Promise<CloudStorePurchase | null>;
+}>;
 
 let runtimeAccountId: string | undefined;
-const verifications = new Map<string, Promise<CloudStorePurchase | null>>();
+const verifications = new Map<string, InFlightVerification>();
+const pendingPurchaseIntents = new Set<string>();
+const activePurchases = new Set<symbol>();
+const activePurchaseEndListeners = new Set<(outcome?: ActiveStorePurchaseOutcome) => void>();
 
 export function isNativeStoreBillingAvailable(platform: string): boolean {
   return (platform === 'ios' || platform === 'android') && getNativeStoreBilling() !== null;
@@ -33,15 +47,48 @@ export function getImplementedBillingMethods(platform: string): readonly CloudBi
     : LAYER4_IMPLEMENTED_BILLING_METHODS;
 }
 
+export function isStorePurchaseActive(): boolean {
+  return activePurchases.size > 0;
+}
+
+export function onStorePurchaseEnd(
+  listener: (outcome?: ActiveStorePurchaseOutcome) => void,
+): () => void {
+  activePurchaseEndListeners.add(listener);
+  return () => {
+    activePurchaseEndListeners.delete(listener);
+  };
+}
+
+export function beginActiveStorePurchase(): (outcome?: ActiveStorePurchaseOutcome) => void {
+  const token = Symbol('activeStorePurchase');
+  activePurchases.add(token);
+  let ended = false;
+  return (outcome) => {
+    if (ended) return;
+    ended = true;
+    activePurchases.delete(token);
+    if (activePurchases.size === 0) {
+      for (const listener of [...activePurchaseEndListeners]) {
+        listener(outcome);
+      }
+    }
+  };
+}
+
 export function resetStoreBillingRuntimeState(): void {
   runtimeAccountId = undefined;
   verifications.clear();
+  pendingPurchaseIntents.clear();
+  activePurchases.clear();
+  activePurchaseEndListeners.clear();
 }
 
 export function resetStoreBillingForOtherAccounts(accountId?: string): void {
   if (runtimeAccountId === accountId) return;
-  resetStoreBillingRuntimeState();
   runtimeAccountId = accountId;
+  verifications.clear();
+  pendingPurchaseIntents.clear();
 }
 
 export function verifyAndFinishStoreTransaction({
@@ -61,29 +108,45 @@ export function verifyAndFinishStoreTransaction({
 
   resetStoreBillingForOtherAccounts(expectedAccountId);
   const key = JSON.stringify([expectedAccountId, provider, purchaseReference]);
+  if (intent === 'purchase') {
+    pendingPurchaseIntents.add(key);
+  }
+  const effectiveIntent: CloudStorePurchaseInput['intent'] =
+    intent === 'restore' && pendingPurchaseIntents.has(key) ? 'purchase' : intent;
   const existing = verifications.get(key);
-  if (existing) return existing;
+  if (existing && (existing.intent === 'purchase' || effectiveIntent === 'restore')) {
+    return existing.promise;
+  }
 
   const verification = Promise.resolve()
     .then(async () => {
-      if (!isCurrentAccount() || verifications.get(key) !== verification) return null;
-      const result = await cloud.verifyStorePurchase?.({ provider, purchaseReference, intent });
-      if (!result || !isCurrentAccount() || verifications.get(key) !== verification) return null;
+      if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
+      const result = await cloud.verifyStorePurchase?.({
+        provider,
+        purchaseReference,
+        intent: effectiveIntent,
+      });
+      if (!result || !isCurrentAccount() || verifications.get(key)?.promise !== verification) {
+        return null;
+      }
 
-      if (result.status !== 'pending' && provider === 'app_store') {
-        await native.finishTransaction(purchaseReference).catch(() => {});
-        if (!isCurrentAccount() || verifications.get(key) !== verification) return null;
+      if (result.status !== 'pending') {
+        pendingPurchaseIntents.delete(key);
+        if (provider === 'app_store') {
+          await native.finishTransaction(purchaseReference).catch(() => {});
+          if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
+        }
       }
       return result;
     })
     .catch((error: unknown) => {
-      if (!isCurrentAccount() || verifications.get(key) !== verification) return null;
+      if (!isCurrentAccount() || verifications.get(key)?.promise !== verification) return null;
       throw error;
     })
     .finally(() => {
-      if (verifications.get(key) === verification) verifications.delete(key);
+      if (verifications.get(key)?.promise === verification) verifications.delete(key);
     });
 
-  verifications.set(key, verification);
+  verifications.set(key, { intent: effectiveIntent, promise: verification });
   return verification;
 }
