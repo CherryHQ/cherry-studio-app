@@ -3356,6 +3356,8 @@
   "voice.error.unsupported": "Cette fonction vocale n’est pas disponible dans cette version de l’application ou sur cet appareil.",
   "voice.speech.pause": "Mettre la lecture en pause",
   "voice.speech.paused": "En pause",
+  "voice.speech.playbackRate": "Vitesse de lecture, {{rate}}",
+  "voice.speech.playbackRateValue": "vitesse normale multipliée par {{rate}}",
   "voice.speech.playing": "Lecture en cours",
   "voice.speech.preparing": "Préparation de la lecture…",
   "voice.speech.preparingStop": "Préparation… Arrêter la lecture",

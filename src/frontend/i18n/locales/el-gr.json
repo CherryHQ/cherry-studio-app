@@ -3323,6 +3323,8 @@
   "voice.error.unsupported": "Αυτή η φωνητική λειτουργία δεν είναι διαθέσιμη σε αυτή την έκδοση της εφαρμογής ή σε αυτή τη συσκευή.",
   "voice.speech.pause": "Παύση ανάγνωσης",
   "voice.speech.paused": "Σε παύση",
+  "voice.speech.playbackRate": "Ταχύτητα αναπαραγωγής, {{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}} επί την κανονική ταχύτητα",
   "voice.speech.playing": "Ανάγνωση σε εξέλιξη",
   "voice.speech.preparing": "Προετοιμασία ομιλίας…",
   "voice.speech.preparingStop": "Προετοιμασία… Διακοπή ανάγνωσης",

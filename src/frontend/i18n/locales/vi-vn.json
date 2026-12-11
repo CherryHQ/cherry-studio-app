@@ -3290,6 +3290,8 @@
   "voice.error.unsupported": "Tính năng giọng nói này không khả dụng trong phiên bản ứng dụng hoặc trên thiết bị này.",
   "voice.speech.pause": "Tạm dừng đọc",
   "voice.speech.paused": "Đã tạm dừng",
+  "voice.speech.playbackRate": "Tốc độ phát, {{rate}}",
+  "voice.speech.playbackRateValue": "gấp {{rate}} lần tốc độ bình thường",
   "voice.speech.playing": "Đang đọc to",
   "voice.speech.preparing": "Đang chuẩn bị giọng đọc…",
   "voice.speech.preparingStop": "Đang chuẩn bị… Dừng đọc",

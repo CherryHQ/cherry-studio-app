@@ -3356,6 +3356,8 @@
   "voice.error.unsupported": "Esta función de voz no está disponible en esta versión de la aplicación o en este dispositivo.",
   "voice.speech.pause": "Pausar lectura",
   "voice.speech.paused": "En pausa",
+  "voice.speech.playbackRate": "Velocidad de reproducción, {{rate}}",
+  "voice.speech.playbackRateValue": "velocidad normal multiplicada por {{rate}}",
   "voice.speech.playing": "Leyendo en voz alta",
   "voice.speech.preparing": "Preparando voz…",
   "voice.speech.preparingStop": "Preparando… Detener lectura",

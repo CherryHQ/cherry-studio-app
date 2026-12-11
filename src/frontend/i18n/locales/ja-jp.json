@@ -3290,6 +3290,8 @@
   "voice.error.unsupported": "このアプリのバージョンまたは端末では、この音声機能を利用できません。",
   "voice.speech.pause": "読み上げを一時停止",
   "voice.speech.paused": "一時停止中",
+  "voice.speech.playbackRate": "再生速度、{{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}}倍",
   "voice.speech.playing": "読み上げ中",
   "voice.speech.preparing": "読み上げを準備中…",
   "voice.speech.preparingStop": "準備中… 読み上げを停止",

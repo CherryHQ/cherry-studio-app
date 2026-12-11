@@ -3290,6 +3290,8 @@
   "voice.error.unsupported": "目前的應用程式版本或裝置不支援此語音功能。",
   "voice.speech.pause": "暫停朗讀",
   "voice.speech.paused": "已暫停",
+  "voice.speech.playbackRate": "播放速度，{{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}} 倍速",
   "voice.speech.playing": "正在朗讀",
   "voice.speech.preparing": "正在準備朗讀…",
   "voice.speech.preparingStop": "正在準備 · 停止朗讀",

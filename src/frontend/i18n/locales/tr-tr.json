@@ -3323,6 +3323,8 @@
   "voice.error.unsupported": "Bu ses özelliği bu uygulama sürümünde veya bu cihazda kullanılamıyor.",
   "voice.speech.pause": "Okumayı duraklat",
   "voice.speech.paused": "Duraklatıldı",
+  "voice.speech.playbackRate": "Oynatma hızı, {{rate}}",
+  "voice.speech.playbackRateValue": "normal hızın {{rate}} katı",
   "voice.speech.playing": "Sesli okunuyor",
   "voice.speech.preparing": "Konuşma hazırlanıyor…",
   "voice.speech.preparingStop": "Hazırlanıyor… Okumayı durdur",
