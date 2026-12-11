@@ -3075,7 +3075,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
-index 7bb48f4..bd27fc6 100644
+index 7bb48f44c5415f7c6b914934db90705825bfea13..ba3e1d82ba7c2341167d0a86afb4e0c7c34eda56 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
 @@ -1,6 +1,7 @@
@@ -3102,17 +3102,18 @@ index 7bb48f4..bd27fc6 100644
  import com.swmansion.enriched.markdown.styles.StyleConfig
  import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
  import com.swmansion.enriched.markdown.utils.common.CodeBlockStreamingMode
-@@ -40,7 +43,9 @@ import com.swmansion.enriched.markdown.utils.common.getMapOrNull
+@@ -40,7 +43,10 @@ import com.swmansion.enriched.markdown.utils.common.getMapOrNull
  import com.swmansion.enriched.markdown.utils.common.getStringOrDefault
  import com.swmansion.enriched.markdown.utils.common.parseImageRequestHeaders
  import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
 +import com.swmansion.enriched.markdown.utils.text.view.wrapInsertionOrderedSpannable
  import java.util.concurrent.ConcurrentHashMap
 +import kotlin.math.abs
  import kotlin.math.ceil
  
  /**
-@@ -53,18 +58,140 @@ object MeasurementStore {
+@@ -53,18 +59,140 @@ object MeasurementStore {
    private data class PaintParams(
      val typeface: Typeface,
      val fontSize: Float,
@@ -3255,7 +3256,7 @@ index 7bb48f4..bd27fc6 100644
    // Store font scaling settings per view ID
    private data class FontScalingSettings(
      val allowFontScaling: Boolean = true,
-@@ -101,9 +228,6 @@ object MeasurementStore {
+@@ -101,9 +229,6 @@ object MeasurementStore {
      )
    }
  
@@ -3265,7 +3266,7 @@ index 7bb48f4..bd27fc6 100644
    @Volatile
    private var lastKnownFontScale: Float = 1.0f
  
-@@ -118,7 +242,7 @@ object MeasurementStore {
+@@ -118,7 +243,7 @@ object MeasurementStore {
      val width = cached?.cachedWidth ?: 0f
      val oldSize = cached?.cachedSize ?: 0L
      val existingHash = cached?.markdownHash ?: 0
@@ -3274,7 +3275,7 @@ index 7bb48f4..bd27fc6 100644
  
      var newSize = measure(width, spannable, paint, id)
      if (trailingMarginBottomPx > 0f) {
-@@ -133,6 +257,7 @@ object MeasurementStore {
+@@ -133,6 +258,7 @@ object MeasurementStore {
    }
  
    fun release(id: Int) {
@@ -3282,7 +3283,7 @@ index 7bb48f4..bd27fc6 100644
      data.remove(id)
      numberOfLinesByViewId.remove(id)
      ellipsizeModeByViewId.remove(id)
-@@ -208,6 +333,7 @@ object MeasurementStore {
+@@ -208,6 +334,7 @@ object MeasurementStore {
      fontScalingSettings[viewId] = FontScalingSettings(allowFontScaling, maxFontSizeMultiplier)
      if (previous != null && (previous.allowFontScaling != allowFontScaling || previous.maxFontSizeMultiplier != maxFontSizeMultiplier)) {
        data.remove(viewId)
@@ -3290,7 +3291,7 @@ index 7bb48f4..bd27fc6 100644
      }
    }
  
-@@ -290,13 +416,14 @@ object MeasurementStore {
+@@ -290,13 +417,14 @@ object MeasurementStore {
  
      val currentHash = computePropsHash(props, allowFontScaling, fontScale, maxFontSizeMultiplier)
  
@@ -3307,7 +3308,7 @@ index 7bb48f4..bd27fc6 100644
        data[safeId] = cached.copy(cachedWidth = width, cachedSize = newSize)
        return newSize
      }
-@@ -343,25 +470,30 @@ object MeasurementStore {
+@@ -343,25 +471,30 @@ object MeasurementStore {
      allowFontScaling: Boolean,
      maxFontSizeMultiplier: Float,
    ): Float {
@@ -3354,7 +3355,7 @@ index 7bb48f4..bd27fc6 100644
    }
  
    private fun measureAndCache(
-@@ -376,26 +508,20 @@ object MeasurementStore {
+@@ -376,26 +509,20 @@ object MeasurementStore {
      // 1. Extract Props & Setup
      val markdown = props.getStringOrDefault("markdown", "")
      val styleMap = props.getMapOrNull("markdownStyle")
@@ -3388,7 +3389,7 @@ index 7bb48f4..bd27fc6 100644
        tryRenderMarkdown(
          markdown,
          styleMap,
-@@ -406,18 +532,14 @@ object MeasurementStore {
+@@ -406,18 +533,14 @@ object MeasurementStore {
          maxFontSizeMultiplier,
          imageRequestHeaders,
        )
@@ -3410,7 +3411,7 @@ index 7bb48f4..bd27fc6 100644
  
      // 4. Finalize Height
      val currentWidth = YogaMeasureOutput.getWidth(size)
-@@ -425,7 +547,7 @@ object MeasurementStore {
+@@ -425,7 +548,7 @@ object MeasurementStore {
      val adjustedSize = YogaMeasureOutput.make(currentWidth, currentHeight + marginBottom)
  
      if (id != null) {
@@ -3419,7 +3420,7 @@ index 7bb48f4..bd27fc6 100644
      }
  
      return adjustedSize
-@@ -443,22 +565,33 @@ object MeasurementStore {
+@@ -443,22 +566,33 @@ object MeasurementStore {
      val isStreaming = props.getBooleanOrDefault("streamingAnimation", false)
  
      val rawMarkdown = props.getStringOrDefault("markdown", "")
@@ -3468,7 +3469,7 @@ index 7bb48f4..bd27fc6 100644
      val markdown =
        if (isStreaming) {
          StreamingMarkdownFilter.renderableMarkdownForStreaming(rawMarkdown, tableMode, codeBlockMode).markdown
-@@ -476,25 +609,6 @@ object MeasurementStore {
+@@ -476,25 +610,6 @@ object MeasurementStore {
          return cached.cachedSize
        }
      }
@@ -3494,7 +3495,7 @@ index 7bb48f4..bd27fc6 100644
      return try {
        val ast =
          Parser.shared.parseMarkdown(markdown, md4cFlags, isGFM)
-@@ -505,31 +619,8 @@ object MeasurementStore {
+@@ -505,31 +620,8 @@ object MeasurementStore {
        val segments = splitASTIntoSegments(ast)
        val renderedSegments = MarkdownSegmentRenderer.render(segments, style, context, null, null)
  
@@ -3527,7 +3528,7 @@ index 7bb48f4..bd27fc6 100644
        val lastIndex = renderedSegments.lastIndex
        var totalHeightPx = 0f
        var maxContentWidthPx = 0f
-@@ -542,7 +633,7 @@ object MeasurementStore {
+@@ -542,7 +634,7 @@ object MeasurementStore {
            is RenderedSegment.Text -> {
              segment.styledText.replaceMathSpansWithPlaceholders(context)
  
@@ -3536,7 +3537,7 @@ index 7bb48f4..bd27fc6 100644
              totalHeightPx += layout.height
  
              val segmentMaxLineWidth = (0 until layout.lineCount).maxOfOrNull { layout.getLineWidth(it) } ?: 0f
-@@ -605,7 +696,7 @@ object MeasurementStore {
+@@ -605,7 +697,7 @@ object MeasurementStore {
        val result = YogaMeasureOutput.make(measuredWidthDip, totalHeightDip)
  
        if (id != null) {
@@ -3545,7 +3546,7 @@ index 7bb48f4..bd27fc6 100644
        }
        result
      } catch (e: Exception) {
-@@ -627,15 +718,21 @@ object MeasurementStore {
+@@ -627,15 +719,22 @@ object MeasurementStore {
    }
  
    private fun createStaticLayout(
@@ -3563,14 +3564,15 @@ index 7bb48f4..bd27fc6 100644
 +        textSize = fontSize
 +      }
 +    val wrappedText = wrapInsertionOrderedSpannable(text)
-+    prepareImageSpansForMeasurement(wrappedText, widthPx)
++    val fittedText = wrappedText.fitMathSpansToWidth(widthPx)
++    prepareImageSpansForMeasurement(fittedText, widthPx)
      return StaticLayout.Builder
 -      .obtain(text, 0, text.length, measurePaint, widthPx)
-+      .obtain(wrappedText, 0, wrappedText.length, paint, widthPx)
++      .obtain(fittedText, 0, fittedText.length, paint, widthPx)
        .setIncludePad(false)
        .setLineSpacing(0f, 1f)
        .apply {
-@@ -658,15 +755,17 @@ object MeasurementStore {
+@@ -658,15 +757,17 @@ object MeasurementStore {
      allowFontScaling: Boolean,
      maxFontSizeMultiplier: Float,
      imageRequestHeaders: Map<String, String> = emptyMap(),
@@ -3591,7 +3593,7 @@ index 7bb48f4..bd27fc6 100644
      } catch (e: Exception) {
        Log.w(TAG, "Failed to render markdown for measurement, falling back to raw text", e)
        null
-@@ -702,10 +801,13 @@ object MeasurementStore {
+@@ -702,10 +803,13 @@ object MeasurementStore {
      paintParams: PaintParams,
      viewId: Int?,
    ): Long {
@@ -3609,16 +3611,19 @@ index 7bb48f4..bd27fc6 100644
    }
  
    private fun measure(
-@@ -714,7 +816,7 @@ object MeasurementStore {
+@@ -714,8 +818,10 @@ object MeasurementStore {
      paint: TextPaint,
      viewId: Int?,
    ): Long {
 -    val content = text ?: ""
-+    val content = wrapInsertionOrderedSpannable(text ?: "")
      val safeWidth = ceil(maxWidth).toInt().coerceAtLeast(1)
++    val content =
++      wrapInsertionOrderedSpannable(text ?: "")
++        .fitMathSpansToWidth(safeWidth.takeIf { maxWidth > 0f })
      prepareImageSpansForMeasurement(content, safeWidth)
  
-@@ -811,49 +913,35 @@ object MeasurementStore {
+     val builder =
+@@ -811,49 +917,35 @@ object MeasurementStore {
      return true
    }
  
@@ -3698,10 +3703,24 @@ index 7bb48f4..bd27fc6 100644
  
    private fun measureMathOnMainThread(
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
-index 4b2ad01589..4fc15d5d49 100644
+index 4b2ad01589e62a7f443df66545a0d6d66d8432af..337b02526e1c856f9fa9cb6dbba5b046f2a987b4 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/view/TextViewSetup.kt
-@@ -17,13 +17,15 @@ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
+@@ -6,10 +6,13 @@ import android.text.GetChars
+ import android.text.Spannable
+ import android.text.SpannableString
+ import android.text.SpannableStringBuilder
++import android.text.Spanned
++import android.text.style.LeadingMarginSpan
+ import android.view.textclassifier.TextClassifier
+ import androidx.appcompat.widget.AppCompatTextView
+ import androidx.core.view.ViewCompat
+ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
++import com.swmansion.enriched.markdown.spans.MathColumnSpan
+ 
+ /**
+  * Adopts the renderer's buffer instead of copying it: the default factory's copy is
+@@ -17,11 +20,41 @@ import com.swmansion.enriched.markdown.accessibility.AccessibleMarkdownTextView
   */
  private object NoCopySpannableFactory : Spannable.Factory() {
    override fun newSpannable(source: CharSequence): Spannable =
@@ -3711,17 +3730,43 @@ index 4b2ad01589..4fc15d5d49 100644
 -      else -> SpannableString(source)
 -    }
 +    wrapInsertionOrderedSpannable(source).let { it as? Spannable ?: SpannableString(it) }
- }
- 
++}
++
 +internal fun wrapInsertionOrderedSpannable(source: CharSequence): CharSequence =
 +  when (source) {
 +    is SpannableStringBuilder -> InsertionOrderedSpannable(source)
 +    else -> source
 +  }
 +
++/**
++ * ReplacementSpan receives no layout width. Give the math spans the usable column before
++ * line breaking, using the same leading margins as the surrounding list or quote text.
++ * Copy only when the span width changes so cached and mounted layouts stay independent.
++ */
++internal fun CharSequence.fitMathSpansToWidth(widthPx: Int?): CharSequence {
++  val source = this as? Spanned ?: return this
++  var fitted: SpannableStringBuilder? = null
++  for (span in source.getSpans(0, source.length, MathColumnSpan::class.java)) {
++    val start = source.getSpanStart(span)
++    val end = source.getSpanEnd(span)
++    val columnWidth =
++      widthPx?.let { width ->
++        val leadingMargin =
++          source.getSpans(start, end, LeadingMarginSpan::class.java).sumOf {
++            maxOf(it.getLeadingMargin(true), it.getLeadingMargin(false))
++          }
++        (width - leadingMargin).coerceAtLeast(0)
++      }
++    val replacement = span.forColumnWidth(columnWidth)
++    if (replacement === span) continue
++    val copy = fitted ?: SpannableStringBuilder(source).also { fitted = it }
++    copy.removeSpan(span)
++    copy.setSpan(replacement, start, end, source.getSpanFlags(span))
++  }
++  return fitted?.let(::wrapInsertionOrderedSpannable) ?: this
+ }
+ 
  /**
-  * Hides that [buffer] is a `SpannableStringBuilder`. Layout reads a builder's paragraph
-  * spans in position order rather than insertion order, which paints nested list margins
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt b/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
 index f1b9c3a08a..2b9c250c68 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/utils/text/extensions/TextPaintExtensions.kt
@@ -6648,3 +6693,411 @@ index 82cab781db..59534b867b 100644
    return buf;
  }
  
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt b/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
+index a011cba4a44b441335bf6e47610e66151cc5ab77..bf5d873da21a26467c4261c1a9b213529383a4a1 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/spans/MathModels.kt
+@@ -1,5 +1,9 @@
+ package com.swmansion.enriched.markdown.spans
+ 
++import android.graphics.Paint
++import android.text.style.ReplacementSpan
++import kotlin.math.ceil
++
+ enum class MathRenderMode {
+   Text,
+   Display,
+@@ -15,4 +19,45 @@ data class MathMetrics(
+   val width: Int,
+   val ascent: Float,
+   val descent: Float,
++  val fallbackText: String? = null,
+ )
++
++/** The column belongs to one layout pass. The same source can be measured at other widths. */
++internal abstract class MathColumnSpan(
++  private val columnWidthPx: Int?,
++) : ReplacementSpan() {
++  internal fun forColumnWidth(widthPx: Int?): MathColumnSpan =
++    if (widthPx == columnWidthPx) this else copyForColumn(widthPx)
++
++  protected abstract fun copyForColumn(widthPx: Int?): MathColumnSpan
++
++  protected fun fittedWidth(intrinsicWidth: Int): Int =
++    columnWidthPx?.let { minOf(intrinsicWidth, it) } ?: intrinsicWidth
++
++  protected fun fitScale(intrinsicWidth: Int): Float =
++    fittedWidth(intrinsicWidth).toFloat() / intrinsicWidth
++
++  protected fun measure(
++    metrics: MathMetrics,
++    fm: Paint.FontMetricsInt?,
++  ): Int {
++    fm?.apply {
++      val scale = fitScale(metrics.width)
++      ascent = -ceil(metrics.ascent * scale).toInt()
++      top = ascent
++      descent = ceil(metrics.descent * scale).toInt()
++      bottom = descent
++    }
++    return fittedWidth(metrics.width)
++  }
++}
++
++internal fun mathFallbackText(latex: String): String = "\$$latex\$"
++
++internal fun measureMathFallback(
++  paint: Paint,
++  text: String,
++): MathMetrics {
++  val fm = paint.fontMetricsInt
++  return MathMetrics(ceil(paint.measureText(text)).toInt().coerceAtLeast(1), -fm.ascent.toFloat(), fm.descent.toFloat())
++}
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
+index 17864cbd03b8e51b4b523eccb1cfd77c8eb28d79..6fe74b1238067d6d28f0c21e504ce80bacafec02 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlineSpan.kt
+@@ -1,91 +1,83 @@
+ package com.swmansion.enriched.markdown.spans
+ 
+-import android.content.Context
+ import android.graphics.Bitmap
+ import android.graphics.Canvas
+ import android.graphics.Paint
+-import android.text.style.ReplacementSpan
++import androidx.core.graphics.withSave
+ import com.swmansion.enriched.markdown.math.LatexErrorReporter
+ import io.ratex.RaTeXEngine
+ import io.ratex.RaTeXFontLoader
+ import io.ratex.RaTeXRenderer
+ import kotlin.math.ceil
+ 
+-class MathInlineSpan(
+-  private val context: Context,
++internal class MathInlineSpan private constructor(
+   internal val latex: String,
+   internal val fontSize: Float,
+   private val textColor: Int,
+-  private val onLatexError: LatexErrorReporter? = null,
+-) : ReplacementSpan() {
+-  private var cachedBitmap: Bitmap? = null
+-  private var cachedWidth = 0
+-  private var mathAscent = 0f
+-  private var mathDescent = 0f
+-  private var renderFailed = false
+-
+-  private var fallbackText: String? = null
++  private val onLatexError: LatexErrorReporter?,
++  private val typeset: Lazy<TypesetMath?>,
++  columnWidthPx: Int?,
++) : MathColumnSpan(columnWidthPx) {
++  constructor(
++    latex: String,
++    fontSize: Float,
++    textColor: Int,
++    onLatexError: LatexErrorReporter? = null,
++  ) : this(
++    latex,
++    fontSize,
++    textColor,
++    onLatexError,
++    lazy {
++      try {
++        val displayList = RaTeXEngine.parseBlocking(latex, displayMode = false, color = textColor)
++        TypesetMath(RaTeXRenderer(displayList, fontSize) { RaTeXFontLoader.getTypeface(it) })
++      } catch (e: Exception) {
++        onLatexError?.report(latex, e.message, false)
++        null
++      }
++    },
++    null,
++  )
+ 
+-  private fun prepareResources() {
+-    if (cachedBitmap != null && !cachedBitmap!!.isRecycled) return
+-    if (renderFailed) return
++  private class TypesetMath(val renderer: RaTeXRenderer) {
++    val metrics = MathMetrics(ceil(renderer.widthPx).toInt().coerceAtLeast(1), renderer.heightPx, renderer.depthPx)
++  }
+ 
++  // TextView can probe intrinsic width before it knows its layout width. Allocate
++  // the bitmap only for the span that actually draws, using that layout's width.
++  private val bitmap: Bitmap? by lazy {
++    val math = typeset.value ?: return@lazy null
++    val scale = fitScale(math.metrics.width)
++    if (scale == 0f) return@lazy null
+     try {
+-      val displayList = RaTeXEngine.parseBlocking(latex, displayMode = false, color = textColor)
+-      val renderer = RaTeXRenderer(displayList, fontSize) { RaTeXFontLoader.getTypeface(it) }
+-
+-      cachedWidth = renderer.widthPx.toInt().coerceAtLeast(1)
+-      mathAscent = renderer.heightPx
+-      mathDescent = renderer.depthPx
+-
+-      val bitmap =
+-        Bitmap.createBitmap(
+-          cachedWidth,
+-          ceil(renderer.totalHeightPx).toInt().coerceAtLeast(1),
++      Bitmap
++        .createBitmap(
++          fittedWidth(math.metrics.width),
++          ceil(math.renderer.totalHeightPx * scale).toInt().coerceAtLeast(1),
+           Bitmap.Config.ARGB_8888,
+-        )
+-
+-      renderer.draw(Canvas(bitmap))
+-      cachedBitmap = bitmap
++        ).apply {
++          density = Bitmap.DENSITY_NONE
++          val canvas = Canvas(this)
++          canvas.scale(scale, scale)
++          math.renderer.draw(canvas)
++        }
+     } catch (e: Exception) {
+-      renderFailed = true
+-      fallbackText = "\$" + latex + "\$"
+       onLatexError?.report(latex, e.message, false)
++      null
+     }
+   }
+ 
++  override fun copyForColumn(widthPx: Int?): MathColumnSpan =
++    MathInlineSpan(latex, fontSize, textColor, onLatexError, typeset, widthPx)
++
+   override fun getSize(
+     paint: Paint,
+     text: CharSequence?,
+     start: Int,
+     end: Int,
+     fm: Paint.FontMetricsInt?,
+-  ): Int {
+-    prepareResources()
+-
+-    val fallback = fallbackText
+-    if (fallback != null) {
+-      cachedWidth = ceil(paint.measureText(fallback)).toInt().coerceAtLeast(1)
+-      fm?.apply {
+-        val paintFm = paint.fontMetricsInt
+-        ascent = paintFm.ascent
+-        top = paintFm.top
+-        descent = paintFm.descent
+-        bottom = paintFm.bottom
+-      }
+-      return cachedWidth
+-    }
+-
+-    fm?.apply {
+-      val ascentPx = ceil(mathAscent).toInt()
+-      ascent = -ascentPx
+-      top = ascent
+-      descent = (cachedBitmap?.height ?: ceil(mathAscent + mathDescent).toInt()) - ascentPx
+-      bottom = descent
+-    }
+-
+-    return cachedWidth
+-  }
++  ): Int = measure(typeset.value?.metrics ?: measureMathFallback(paint, mathFallbackText(latex)), fm)
+ 
+   override fun draw(
+     canvas: Canvas,
+@@ -98,20 +90,29 @@ class MathInlineSpan(
+     bottom: Int,
+     paint: Paint,
+   ) {
+-    prepareResources()
+-
+-    val bitmap = cachedBitmap
+-    if (bitmap != null) {
+-      val bitmapY = y - ceil(mathAscent)
+-      canvas.drawBitmap(bitmap, x, bitmapY, paint)
+-      return
++    val metrics = typeset.value?.metrics
++    if (metrics != null) {
++      val scale = fitScale(metrics.width)
++      if (scale == 0f) return
++      bitmap?.let {
++        val bitmapY = y - metrics.ascent * scale
++        canvas.drawBitmap(it, x, bitmapY, paint)
++        return
++      }
+     }
+ 
+-    fallbackText?.let { fallback ->
+-      val originalColor = paint.color
+-      paint.color = textColor
+-      canvas.drawText(fallback, x, y.toFloat(), paint)
+-      paint.color = originalColor
++    val fallback = mathFallbackText(latex)
++    val fallbackWidth = measureMathFallback(paint, fallback).width
++    val reservedWidth = fittedWidth(metrics?.width ?: fallbackWidth)
++    val scale = minOf(1f, reservedWidth.toFloat() / fallbackWidth)
++    if (scale == 0f) return
++    val originalColor = paint.color
++    paint.color = textColor
++    canvas.withSave {
++      translate(x, y.toFloat())
++      scale(scale, scale)
++      drawText(fallback, 0f, 0f, paint)
+     }
++    paint.color = originalColor
+   }
+ }
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt b/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+index 430ccf9a912b3dea9e67101582cf0ef81cdd6f2b..81efe54949e5f8068d22fb1bdc3326cefbedca8d 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/renderer/MathInlineRenderer.kt
+@@ -33,7 +33,6 @@ class MathInlineRenderer(
+ 
+     val span =
+       MathInlineSpan(
+-        context = context,
+         latex = latex,
+         fontSize = fontSize,
+         textColor = config.style.inlineMathStyle.color,
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
+index d93081286a42139985887a6a77c36d92a9a65453..fe9281e50fe3dd013990d1d5ac36679c2153c7f8 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathInlinePlaceholderSpan.kt
+@@ -2,28 +2,24 @@ package com.swmansion.enriched.markdown.spans
+ 
+ import android.graphics.Canvas
+ import android.graphics.Paint
+-import android.text.style.ReplacementSpan
+-import kotlin.math.roundToInt
+ 
+ /** Holds pre-computed math metrics for background-thread measurement. */
+-class MathInlinePlaceholderSpan(
++internal class MathInlinePlaceholderSpan(
+   private val metrics: MathMetrics,
+-) : ReplacementSpan() {
++  columnWidthPx: Int?,
++) : MathColumnSpan(columnWidthPx) {
++  constructor(metrics: MathMetrics) : this(metrics, null)
++
++  override fun copyForColumn(widthPx: Int?): MathColumnSpan =
++    MathInlinePlaceholderSpan(metrics, widthPx)
++
+   override fun getSize(
+     paint: Paint,
+     text: CharSequence?,
+     start: Int,
+     end: Int,
+     fm: Paint.FontMetricsInt?,
+-  ): Int {
+-    fm?.apply {
+-      ascent = -metrics.ascent.roundToInt()
+-      top = ascent
+-      descent = metrics.descent.roundToInt()
+-      bottom = descent
+-    }
+-    return metrics.width
+-  }
++  ): Int = measure(metrics.fallbackText?.let { measureMathFallback(paint, it) } ?: metrics, fm)
+ 
+   override fun draw(
+     canvas: Canvas,
+diff --git a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
+index d0eda85e5e9ba01476005fa1e0c893aec733046f..f37c1c28b1c9f37a0650f4f2779b1f737749f8c9 100644
+--- a/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
++++ b/android/src/math/java/com/swmansion/enriched/markdown/spans/MathMeasureHelper.kt
+@@ -5,6 +5,7 @@ import android.util.Log
+ import io.ratex.RaTeXEngine
+ import io.ratex.RaTeXFontLoader
+ import io.ratex.RaTeXRenderer
++import kotlin.math.ceil
+ 
+ object MathMeasureHelper {
+   @JvmStatic
+@@ -37,13 +38,16 @@ object MathMeasureHelper {
+       }
+ 
+     return MathMetrics(
+-      renderer.widthPx.toInt(),
++      ceil(renderer.widthPx).toInt().coerceAtLeast(1),
+       renderer.heightPx,
+       renderer.depthPx,
+     )
+   }
+ 
+   private fun estimateFallback(request: MathMeasureRequest): MathMetrics {
++    if (request.mode == MathRenderMode.Text) {
++      return MathMetrics(0, 0f, 0f, fallbackText = mathFallbackText(request.latex))
++    }
+     val h = request.fontSize * 1.4f
+     return MathMetrics(
+       width =
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
+index 9de3bedd2226f67127eacc690cf6d37e241e85f3..3a18cc96dacfd7b2885ddb8e529ac35a455de16f 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/accessibility/AccessibleMarkdownTextView.kt
+@@ -2,10 +2,13 @@ package com.swmansion.enriched.markdown.accessibility
+ 
+ import android.content.Context
+ import android.graphics.Rect
++import android.text.Selection
++import android.text.Spannable
+ import android.util.AttributeSet
+ import android.view.KeyEvent
+ import android.view.MotionEvent
+ import androidx.appcompat.widget.AppCompatTextView
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
+ 
+ /** AppCompatTextView with built-in TalkBack support via MarkdownAccessibilityHelper. */
+ abstract class AccessibleMarkdownTextView
+@@ -17,6 +20,31 @@ abstract class AccessibleMarkdownTextView
+   ) : AppCompatTextView(context, attrs, defStyleAttr) {
+     val accessibilityHelper = MarkdownAccessibilityHelper(this)
+ 
++    override fun onMeasure(
++      widthMeasureSpec: Int,
++      heightMeasureSpec: Int,
++    ) {
++      val contentWidth =
++        if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) {
++          null
++        } else {
++          (MeasureSpec.getSize(widthMeasureSpec) - compoundPaddingLeft - compoundPaddingRight).coerceAtLeast(0)
++        }
++      val current = text
++      val fitted = current.fitMathSpansToWidth(contentWidth)
++      if (fitted !== current) {
++        val start = selectionStart
++        val end = selectionEnd
++        // Replacing the text buffer invalidates layouts TextView could otherwise reuse on resize.
++        setText(fitted, BufferType.SPANNABLE)
++        val spannable = text as? Spannable
++        if (spannable != null && start >= 0 && end >= 0) {
++          Selection.setSelection(spannable, start, end)
++        }
++      }
++      super.onMeasure(widthMeasureSpec, heightMeasureSpec)
++    }
++
+     override fun dispatchHoverEvent(event: MotionEvent): Boolean =
+       accessibilityHelper.dispatchHoverEvent(event) || super.dispatchHoverEvent(event)
+ 
+diff --git a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
+index 58f34e97d390b9277b81c14b8c7c2699cf854ff4..46fe06da783482c86a955d3ab263e655756a5e35 100644
+--- a/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
++++ b/android/src/main/java/com/swmansion/enriched/markdown/segments/SegmentHeightMeasurer.kt
+@@ -8,6 +8,7 @@ import android.text.StaticLayout
+ import android.text.TextPaint
+ import com.swmansion.enriched.markdown.styles.StyleConfig
+ import com.swmansion.enriched.markdown.utils.text.extensions.replaceMathSpansWithPlaceholders
++import com.swmansion.enriched.markdown.utils.text.view.fitMathSpansToWidth
+ import kotlin.math.ceil
+ 
+ /**
+@@ -103,9 +104,10 @@ object SegmentHeightMeasurer {
+       TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+         textSize = fontSizePx
+       }
+-    prepareImageSpansForMeasurement(text, widthPx)
++    val fittedText = text.fitMathSpansToWidth(widthPx)
++    prepareImageSpansForMeasurement(fittedText, widthPx)
+     return StaticLayout.Builder
+-      .obtain(text, 0, text.length, paint, widthPx)
++      .obtain(fittedText, 0, fittedText.length, paint, widthPx)
+       .setIncludePad(false)
+       .setLineSpacing(0f, 1f)
+       .apply {
