@@ -108,7 +108,7 @@ internal class AndroidOemSetup(private val context: Context) {
     Intent("miui.intent.action.APP_PERM_EDITOR").setPackage("com.miui.securitycenter"),
     activity("com.miui.securitycenter", "com.miui.permcenter.permissions.PermissionsEditorActivity")
       .setAction("miui.intent.action.APP_PERM_EDITOR"),
-  ).onEach { it.putExtra("extra_pkgname", context.packageName) }
+  ).apply { forEach { it.putExtra("extra_pkgname", context.packageName) } }
 
   private fun packageUri(): Uri = Uri.fromParts("package", context.packageName, null)
 

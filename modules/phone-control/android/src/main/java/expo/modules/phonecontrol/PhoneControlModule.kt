@@ -1,5 +1,6 @@
 package expo.modules.phonecontrol
 
+import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.app.KeyguardManager
 import android.content.Context
@@ -563,9 +564,9 @@ class PhoneControlModule : Module() {
         beforeDispatch()?.let { return actionResult(false, it) }
         if (id == Display.DEFAULT_DISPLAY) {
           accessibility.performGlobalAction(when (type) {
-            "back" -> PhoneControlAccessibilityService.GLOBAL_ACTION_BACK
-            "home" -> PhoneControlAccessibilityService.GLOBAL_ACTION_HOME
-            else -> PhoneControlAccessibilityService.GLOBAL_ACTION_RECENTS
+            "back" -> AccessibilityService.GLOBAL_ACTION_BACK
+            "home" -> AccessibilityService.GLOBAL_ACTION_HOME
+            else -> AccessibilityService.GLOBAL_ACTION_RECENTS
           })
         } else if (type == "back") displayBridge?.sendBack(id) == true
         else displayBridge?.sendHome(id) == true
