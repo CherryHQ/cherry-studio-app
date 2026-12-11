@@ -1,11 +1,10 @@
-import type { AudioChunk } from '@cherrystudio/voice-runtime/contracts';
-
 import {
   type DuplexLifecycleEvent,
   type DuplexPcmEvent,
   getVoiceInput,
 } from '../../../../../modules/voice-input';
 import {
+  type AudioChunk,
   createNativeDuplexAudioSession,
   createNativePcmAudioSink,
   isNativeDuplexAudioAvailable,

@@ -1,4 +1,3 @@
-import type { AudioOutputSink, PcmSampleRate } from '@cherrystudio/voice-runtime/contracts';
 import { randomUUID } from 'expo-crypto';
 import { fromByteArray } from 'react-native-quick-base64';
 
@@ -10,6 +9,31 @@ import {
   type DuplexStartOptions,
   getVoiceInput,
 } from '../../../../modules/voice-input';
+
+export type PcmSampleRate = 8000 | 16000 | 24000 | 44100 | 48000;
+
+export interface PcmFormat {
+  readonly sampleRate: PcmSampleRate;
+  readonly channels: 1 | 2;
+  readonly bitDepth: 16;
+}
+
+export type AudioEncoding = 'pcm16' | 'wav' | 'mp3' | 'opus' | 'ogg';
+
+export interface AudioChunk {
+  readonly data: Uint8Array;
+  readonly encoding: AudioEncoding;
+  readonly pcmFormat?: PcmFormat;
+  readonly sampleRate?: number;
+}
+
+export interface AudioOutputSink {
+  write(chunk: AudioChunk): Promise<void> | void;
+  flush(): Promise<void> | void;
+  setGain?(gain: number): void;
+  finish?(): Promise<void> | void;
+  getPlayedDurationMs?(): number;
+}
 
 const DEFAULT_PLAYBACK_SAMPLE_RATE = 24000;
 const logger = loggerService.withContext('NativeDuplexAudio');
