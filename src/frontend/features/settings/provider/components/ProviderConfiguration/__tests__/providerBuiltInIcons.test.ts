@@ -71,6 +71,10 @@ describe('buildProviderBuiltInIconSections', () => {
     const allSection = sections[1];
     expect(allSection).toMatchObject({ id: 'all', title: 'All' });
     expect(allSection.items).toHaveLength(Object.keys(PROVIDER_ICONS).length);
+    expect(allSection.items.find((item) => item.value === 'cherry')).toMatchObject({
+      label: 'Cherry',
+      value: 'cherry',
+    });
 
     const deepseekItem = allSection.items.find((item) => item.value === 'deepseek')!;
     expect(deepseekItem.label).toBe('DeepSeek');

@@ -41,6 +41,7 @@ describe('WebP icon registry', () => {
     expect(resolveProviderIcon('github-copilot-openai-compatible')).toBe(
       PROVIDER_ICONS['github-copilot'],
     );
+    expect(resolveProviderIcon('cherryai-subscription')).toBe(PROVIDER_ICONS.cherry);
   });
 
   test('keeps broad model family names token-bounded', () => {
@@ -69,6 +70,7 @@ describe('WebP icon registry', () => {
     expect(resolveIcon('gpt-5.1-codex-mini', 'openai')).toBe(MODEL_ICONS['gpt-5-1-codex-mini']);
     expect(resolveIcon('llama-3.1-70b', 'openai')).toBe(MODEL_ICONS.meta);
     expect(resolveIcon('custom-chat-model', 'azure-openai')).toBe(PROVIDER_ICONS.azureai);
+    expect(resolveIcon('auto', 'cherryai-subscription')).toBe(PROVIDER_ICONS.cherry);
   });
 
   test('returns undefined when no resolver branch matches', () => {
