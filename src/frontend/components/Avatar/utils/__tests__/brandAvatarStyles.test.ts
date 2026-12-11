@@ -1,7 +1,5 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
 
-import { CLOUD_SUBSCRIPTION_ICON } from '@/frontend/utils/modelIcons';
-
 import {
   DEFAULT_BRAND_ICON_SCALE,
   getBrandAvatarFallback,
@@ -9,7 +7,7 @@ import {
 } from '../brandAvatarStyles';
 
 describe('brand avatar styles', () => {
-  it.each(['cherryin', 'aihubmix', 'lmstudio', 'anthropic', 'yi', 'groq', 'aws-bedrock'])(
+  it.each(['cherry', 'cherryin', 'aihubmix', 'lmstudio', 'anthropic', 'yi', 'groq', 'aws-bedrock'])(
     'fills both frame shapes with the %s brand background',
     (providerId) => {
       const icon = resolveProviderIcon(providerId)!;
@@ -30,19 +28,13 @@ describe('brand avatar styles', () => {
   it.each([
     ['yi', 'zero-one'],
     ['cherryai', 'cherryin'],
+    ['cherryai-subscription', 'cherry'],
   ])('uses the same layout for %s and its resolved %s artwork', (alias, providerId) => {
     for (const shape of ['circle', 'rounded'] as const) {
       expect(getBrandAvatarIconDisplayConfig(resolveProviderIcon(alias)!, shape)).toEqual(
         getBrandAvatarIconDisplayConfig(resolveProviderIcon(providerId)!, shape),
       );
     }
-  });
-
-  it('fills both frame shapes with the Cherry Studio subscription icon', () => {
-    expect(getBrandAvatarIconDisplayConfig(CLOUD_SUBSCRIPTION_ICON)).toEqual({ scale: 1 });
-    expect(getBrandAvatarIconDisplayConfig(CLOUD_SUBSCRIPTION_ICON, 'circle')).toEqual({
-      scale: 1,
-    });
   });
 
   it.each([

@@ -1,23 +1,9 @@
 import {
-  type IconSource,
   resolveModelIcon,
   resolveModelToProviderIcon,
   resolveProviderIcon,
 } from '@cherrystudio/ui/icons';
 import { getLowerBaseModelName } from '@cherrystudio/universal/utils/model';
-
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
-
-export const CLOUD_SUBSCRIPTION_ICON: IconSource = {
-  dark: require('@/assets/icon-dark.png'),
-  light: require('@/assets/cherry-studio-logo.png'),
-};
-
-/** Resolves a provider icon, mapping the managed subscription provider to Cherry Studio's logo. */
-export function resolveAppProviderIcon(providerId: string): IconSource | undefined {
-  if (providerId === CLOUD_PROVIDER_ID) return CLOUD_SUBSCRIPTION_ICON;
-  return resolveProviderIcon(providerId);
-}
 
 /**
  * A model's icon walks model icon → its maker's provider icon → the hosting
@@ -38,7 +24,7 @@ export function resolveModelIconSources(
   const modelDerivedIconSource = modelIconSource ?? makerIconSource;
   const iconSource =
     modelDerivedIconSource ??
-    (providerId === undefined ? undefined : resolveAppProviderIcon(providerId));
+    (providerId === undefined ? undefined : resolveProviderIcon(providerId));
 
   return { iconSource, isProviderFallback: modelDerivedIconSource === undefined, modelIconSource };
 }

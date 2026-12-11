@@ -1,11 +1,7 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
 import { resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
-import {
-  CLOUD_SUBSCRIPTION_ICON,
-  resolveAppProviderIcon,
-  resolveModelIconSources,
-} from '../modelIcons';
+import { resolveModelIconSources } from '../modelIcons';
 
 describe('model icon identity', () => {
   test.each([
@@ -47,12 +43,13 @@ describe('model icon identity', () => {
     });
   });
 
-  test('uses Cherry Studio icon instead of CherryIN for cherryai-subscription defaults while keeping maker icons', () => {
-    expect(resolveAppProviderIcon('cherryai-subscription')).toBe(CLOUD_SUBSCRIPTION_ICON);
-    expect(resolveProviderAssetIcon('cherryai-subscription')).toBeUndefined();
+  test('uses the official Cherry mark for cherryai-subscription defaults while keeping maker icons', () => {
+    const cherryIcon = resolveProviderAssetIcon('cherry');
+    expect(cherryIcon).toBeDefined();
+    expect(resolveProviderAssetIcon('cherryai-subscription')).toBe(cherryIcon);
 
-    const fallback = resolveModelIconSources('custom-cloud-model', 'cherryai-subscription');
-    expect(fallback.iconSource).toBe(CLOUD_SUBSCRIPTION_ICON);
+    const fallback = resolveModelIconSources('auto', 'cherryai-subscription');
+    expect(fallback.iconSource).toBe(cherryIcon);
     expect(fallback.isProviderFallback).toBe(true);
     expect(fallback.modelIconSource).toBeUndefined();
 
