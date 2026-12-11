@@ -60,12 +60,9 @@ function keyboardLift(height: number, progress: number, bottomInset: number): nu
 
 function DockKeyboardSpacer({ bottomInset }: { bottomInset: number }) {
   const { height, progress } = useReanimatedKeyboardAnimation();
-  const animatedStyle = useAnimatedStyle(
-    () => ({
-      height: keyboardLift(height.get(), progress.get(), bottomInset),
-    }),
-    [bottomInset, height, progress],
-  );
+  const animatedStyle = useAnimatedStyle(() => ({
+    height: keyboardLift(height.get(), progress.get(), bottomInset),
+  }));
 
   return (
     <Animated.View

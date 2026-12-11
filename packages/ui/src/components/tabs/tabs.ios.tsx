@@ -9,7 +9,12 @@ import {
   View,
   type ViewStyle,
 } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { duration, easing } from '../../motion';
@@ -59,6 +64,7 @@ function PlatformTabs<TValue extends string>({
     translateX.value = withTiming(indicatorX, {
       duration: duration.base,
       easing: easing.settle,
+      reduceMotion: ReduceMotion.System,
     });
   }, [indicatorX, translateX]);
 

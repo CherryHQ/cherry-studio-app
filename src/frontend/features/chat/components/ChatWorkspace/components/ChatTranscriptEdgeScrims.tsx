@@ -77,7 +77,7 @@ function ChatTranscriptEdgeScrimsContent({
       height,
       opacity: height > 0 ? 1 : 0,
     };
-  }, [bottomAccessoryHeight]);
+  });
 
   return (
     <>

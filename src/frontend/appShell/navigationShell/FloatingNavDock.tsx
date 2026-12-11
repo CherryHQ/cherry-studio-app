@@ -1,4 +1,5 @@
 import { BottomTabBar, type BottomTabBarItem, Surface } from '@cherrystudio/ui/components';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { LinearGradient } from 'expo-linear-gradient';
 import {
   memo,
@@ -12,7 +13,12 @@ import {
 import { useTranslation } from 'react-i18next';
 import { type LayoutChangeEvent, Platform, View, type ViewInstance } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
@@ -207,6 +213,7 @@ function FloatingNavDockContent() {
   );
   const isChatSurface = activeDestination === 'chat';
 
+  const reducedMotion = useLiveReducedMotion();
   const dockVisibility = useSharedValue(isDockVisible ? 1 : 0);
   const didMountVisibilityRef = useRef(false);
 
@@ -215,8 +222,13 @@ function FloatingNavDockContent() {
       didMountVisibilityRef.current = true;
       return;
     }
-    dockVisibility.set(withTiming(isDockVisible ? 1 : 0, navChromeTimingConfig));
-  }, [dockVisibility, isDockVisible]);
+    const target = isDockVisible ? 1 : 0;
+    dockVisibility.set(
+      reducedMotion
+        ? target
+        : withTiming(target, { ...navChromeTimingConfig, reduceMotion: ReduceMotion.Never }),
+    );
+  }, [dockVisibility, isDockVisible, reducedMotion]);
 
   const animatedContainerStyle = useAnimatedStyle(() => {
     const progress = dockVisibility.get();

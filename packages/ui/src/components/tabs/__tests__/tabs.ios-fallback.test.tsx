@@ -27,6 +27,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: MockView },
     Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { System: 'system' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (value: number) => ({ value }),
     withTiming: jest.fn((value: number) => value),
@@ -104,6 +105,7 @@ describe('Tabs.ios fallback', () => {
     expect(withTiming).toHaveBeenLastCalledWith(3, {
       duration: duration.base,
       easing: expect.anything(),
+      reduceMotion: 'system',
     });
   });
 });

@@ -11,7 +11,11 @@ let mockDictationState: 'idle' | 'starting' | 'listening' | 'finishing' = 'idle'
 let mockCanDictate = true;
 let mockIsSubmitting = false;
 
-jest.mock('@cherrystudio/ui/motion', () => ({ duration: { fast: 200 }, easing: {} }));
+jest.mock('@cherrystudio/ui/motion', () => ({
+  duration: { fast: 200 },
+  easing: {},
+  spring: { morph: {} },
+}));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ color: '#fff' }) }));
 jest.mock('react-native-reanimated', () => {
   const { Fragment } = jest.requireActual('react');
@@ -20,6 +24,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     LayoutAnimationConfig: Fragment,
+    ReduceMotion: { System: 'system' },
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => true,
     useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),

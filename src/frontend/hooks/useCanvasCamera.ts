@@ -417,7 +417,7 @@ export function useCanvasCamera({
         { scale: s },
       ],
     };
-  }, [bounds, scale, translateX, translateY]);
+  });
 
   return { contentStyle, gesture, shouldIgnorePress };
 }
