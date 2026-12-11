@@ -89,15 +89,12 @@ function AnimatedImagePreview({ height, width }: { height: number; width: number
     () => Skia.Color(surfaceColorValue ?? '#f5f5f5'),
     [surfaceColorValue],
   );
-  const uniforms = useDerivedValue(
-    () => ({
-      uResolution: [width, height],
-      uStatic: 0,
-      uSurfaceColor: surfaceColor,
-      uTime: time.get(),
-    }),
-    [height, width, surfaceColor, time],
-  );
+  const uniforms = useDerivedValue(() => ({
+    uResolution: [width, height],
+    uStatic: 0,
+    uSurfaceColor: surfaceColor,
+    uTime: time.get(),
+  }));
 
   return (
     <Canvas style={StyleSheet.absoluteFill}>

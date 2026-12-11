@@ -158,6 +158,7 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: { settle: 'settle' },
 }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
@@ -177,7 +178,7 @@ jest.mock('react-native-reanimated', () => {
     FadeIn: transition,
     FadeOut: transition,
     LinearTransition: transition,
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never', System: 'system' },
     ZoomIn: transition,
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};

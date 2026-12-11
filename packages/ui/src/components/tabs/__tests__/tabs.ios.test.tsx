@@ -37,6 +37,7 @@ jest.mock('react-native-reanimated', () => {
     // The package's shared curves are built at module load, so the mock has to
     // carry `Easing` even though nothing here asserts on it.
     Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { System: 'system' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (value: number) => ({ value }),
     withTiming: jest.fn((value: number) => value),
@@ -140,6 +141,7 @@ describe('Tabs.ios', () => {
     expect(withTiming).toHaveBeenLastCalledWith(153, {
       duration: duration.base,
       easing: expect.anything(),
+      reduceMotion: 'system',
     });
     expect(
       StyleSheet.flatten(
@@ -187,6 +189,7 @@ describe('Tabs.ios', () => {
     expect(withTiming).toHaveBeenLastCalledWith(93, {
       duration: duration.base,
       easing: expect.anything(),
+      reduceMotion: 'system',
     });
     expect(
       StyleSheet.flatten(renderer.root.findByProps({ testID: 'hug-tabs-indicator' }).props.style),

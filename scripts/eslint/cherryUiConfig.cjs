@@ -8,16 +8,9 @@ const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories
 const legacyUiAllowlist = {
   directExpoHaptics: ['src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx'],
   imports: {
-    Easing: [
-      'src/frontend/features/chat/components/ChatInput/effortSlider/utils/constants.ts',
-      'src/frontend/features/drawings/templates/components/TemplateStage.tsx',
-      'src/frontend/features/onboarding/components/LogoDraw/utils/constants.ts',
-    ],
+    Easing: [],
     PanResponder: ['packages/ui/src/components/image-editor/use-image-pan-responder.ts'],
-    runOnJS: [
-      'packages/ui/src/components/sortable/sortable-root.tsx',
-      'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts',
-    ],
+    runOnJS: [],
   },
   rules: {
     'no-inline-motion-config': [
@@ -25,8 +18,6 @@ const legacyUiAllowlist = {
       'packages/ui/src/components/composer/components/composer-editor.tsx',
       'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
       'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx',
-      'src/frontend/features/drawings/templates/components/TemplateStage.tsx',
-      'src/frontend/hooks/useCanvasCamera.ts',
       'src/frontend/hooks/useImageZoom.ts',
     ],
     'no-layout-animated-style': [
@@ -52,21 +43,7 @@ const legacyUiAllowlist = {
       'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
     ],
     'no-native-deps-array': [
-      'packages/ui/src/components/composer/components/composer-dock.tsx',
-      'packages/ui/src/components/loading/dot-matrix-base.tsx',
-      'packages/ui/src/components/loading/image-generation-loader.tsx',
-      'packages/ui/src/components/scroll-to-bottom-button/components/scroll-to-bottom-button.tsx',
-      'packages/ui/src/components/shimmer-text/shimmer-text.tsx',
-      'packages/ui/src/components/sortable/sortable-item.tsx',
-      'packages/ui/src/components/sortable/sortable-root.tsx',
-      'src/frontend/components/Composer/hooks/useComposerPresentation.ts',
-      'src/frontend/features/chat/components/ChatWorkspace/components/ChatTranscriptEdgeScrims.tsx',
-      'src/frontend/features/chat/components/ChatWorkspace/components/ChatTurnDirectory.tsx',
-      'src/frontend/features/chat/components/ConversationInteractionDock/InteractionDockPrimitives.tsx',
-      'src/frontend/features/onboarding/components/LogoDraw/components/LogoDrawAnimation.tsx',
-      'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts',
       'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
-      'src/frontend/hooks/useCanvasCamera.ts',
     ],
     'no-numeric-border-radius': [
       'packages/ui/src/background-activity/background-activity.preview.tsx',
@@ -77,13 +54,7 @@ const legacyUiAllowlist = {
       'packages/ui/src/background-activity/background-activity.preview.tsx',
       'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
     ],
-    'require-reduce-motion': [
-      'packages/ui/src/components/tabs/tabs.ios.tsx',
-      'src/frontend/appShell/cloud/CloudAvatarRing.tsx',
-      'src/frontend/appShell/navigationShell/FloatingNavDock.tsx',
-      'src/frontend/appShell/navigationShell/VerticalNavRail.tsx',
-      'src/frontend/features/chat/voice/slotMotion.ts',
-    ],
+    'require-reduce-motion': [],
   },
 };
 

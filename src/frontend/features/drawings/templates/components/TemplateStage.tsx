@@ -1,12 +1,12 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import { Button, Image } from '@cherrystudio/ui/components';
+import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
-  Easing,
   Extrapolation,
   interpolate,
   ReduceMotion,
@@ -54,7 +54,7 @@ const dismissVelocity = 900;
 const enterDuration = 280;
 const exitDuration = 220;
 const modeDuration = 260;
-const easeOut = Easing.bezier(0.23, 1, 0.32, 1);
+const easeOut = easing.settle;
 
 /**
  * The template stage. Motion contract: opening grows the tapped card out of
@@ -266,13 +266,12 @@ export function TemplateStage({
           } else {
             drag.set(
               withSpring(0, {
-                dampingRatio: 0.85,
-                duration: 300,
+                ...spring.settle,
                 reduceMotion: ReduceMotion.System,
                 velocity: event.velocityY,
               }),
             );
-            backdropOpacity.set(withTiming(1, { duration: 200, easing: easeOut }));
+            backdropOpacity.set(withTiming(1, { duration: duration.fast, easing: easeOut }));
           }
         }),
     [backdropOpacity, closing, drag, mode, startDismiss],

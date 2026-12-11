@@ -1,10 +1,12 @@
 import { Image } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { type PropsWithChildren, useEffect } from 'react';
 import { StyleSheet, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   createAnimatedComponent,
+  ReduceMotion,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
@@ -17,7 +19,11 @@ import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 const artwork = require('@/assets/subscription-avatar-ring.svg');
 const AnimatedCircle = createAnimatedComponent(Circle);
-const morph = { duration: duration.slow, easing: easing.inOut };
+const morph = {
+  duration: duration.slow,
+  easing: easing.inOut,
+  reduceMotion: ReduceMotion.Never,
+};
 
 /** A single glint on appearance. The same rim then recedes to the current window's fraction. */
 export function CloudAvatarRing({
@@ -33,20 +39,23 @@ export function CloudAvatarRing({
   const rim = { cx: center, cy: center, r: radius, fill: 'none', strokeWidth } as const;
   const origin = `${center}, ${center}`;
   const [green, track, glintColor] = useThemeColor(['primary', 'border-strong', 'constant-white']);
+  const reducedMotion = useLiveReducedMotion();
   const glint = useSharedValue(0);
   useEffect(() => {
     glint.set(0);
-    if (active) glint.set(withTiming(1, { duration: duration.slow * 2, easing: easing.inOut }));
+    if (active && !reducedMotion) {
+      glint.set(withTiming(1, { ...morph, duration: duration.slow * 2 }));
+    }
     return () => cancelAnimation(glint);
-  }, [active, glint]);
+  }, [active, glint, reducedMotion]);
 
   const quotaOpacity = useDerivedValue(() => {
     const target = ratio === undefined ? 0 : 1;
-    return active ? withTiming(target, morph) : target;
+    return active && !reducedMotion ? withTiming(target, morph) : target;
   });
   const fraction = useDerivedValue(() => {
     const target = ratio ?? 1;
-    return active ? withTiming(target, morph) : target;
+    return active && !reducedMotion ? withTiming(target, morph) : target;
   });
   const artworkStyle = useAnimatedStyle(() => ({ opacity: 1 - quotaOpacity.get() }));
   const quotaStyle = useAnimatedStyle(() => ({ opacity: quotaOpacity.get() }));

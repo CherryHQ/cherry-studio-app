@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import { Composer, Spinner } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { easing } from '@cherrystudio/ui/motion';
+import { duration, easing } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -83,7 +83,11 @@ function DictationButton({ state, level, start, stop }: Dictation) {
       state === 'listening' && !reducedMotion
         ? QUIET_SCALE + Math.min(1, level.get()) * (1 - QUIET_SCALE)
         : 1;
-    return { transform: [{ scale: withTiming(target, { duration: 100, easing: easing.settle }) }] };
+    return {
+      transform: [
+        { scale: withTiming(target, { duration: duration.fast / 2, easing: easing.settle }) },
+      ],
+    };
   });
 
   return (
