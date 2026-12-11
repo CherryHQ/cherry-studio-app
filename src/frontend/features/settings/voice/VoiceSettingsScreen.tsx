@@ -1,4 +1,4 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -9,19 +9,21 @@ import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contract
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { BackgroundReadingSetting } from './components/BackgroundReadingSetting';
 import { OfflineModelSetting } from './components/OfflineModelSetting';
+import { RealtimeCallSettings } from './components/RealtimeCallSettings';
 import { RecognitionLanguageSetting } from './components/RecognitionLanguageSetting';
 import { SpeechVoiceSetting } from './components/SpeechVoiceSetting';
 import { VoiceEngineSection } from './components/VoiceEngineSection';
+import { useCloudVoiceModels } from './hooks/useCloudVoiceModels';
 
 function useEffectiveEngine(capability: VoiceCapability) {
   const voice = useBackendModule('voice');
   const [selected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
-  return useQuery({
-    queryKey: ['voice', 'effective-engine', capability, selected],
+  const automatic = useQuery({
+    queryKey: ['voice', 'effective-engine', capability],
     queryFn: ({ signal }) => voice.getEffectiveEngine(capability, { signal }),
-    // Keep the current engine's controls until the new choice resolves instead of blanking them.
-    placeholderData: keepPreviousData,
-  }).data;
+    enabled: capability === 'speech' && selected === null,
+  });
+  return selected ?? automatic.data;
 }
 
 /** Keep each engine's controls beside its corresponding capability. */
@@ -37,11 +39,16 @@ export default function VoiceSettingsScreen() {
   const dictationEngine = useEffectiveEngine('dictation');
   const transcriptionEngine = useEffectiveEngine('transcription');
   const speechEngine = useEffectiveEngine('speech');
+  const cloudModels = useCloudVoiceModels();
 
   return (
     <SettingsScrollPage contentClassName="gap-6" headerProps={{ title: t('settings.voice.title') }}>
-      <VoiceEngineSection capability="dictation" effectiveEngine={dictationEngine ?? null}>
-        {dictationEngine === 'system' ? (
+      <VoiceEngineSection
+        capability="dictation"
+        cloudModels={cloudModels.dictation}
+        effectiveEngine={dictationEngine ?? null}
+      >
+        {dictationEngine && dictationEngine !== 'sensevoice' && dictationEngine !== 'deepseek' ? (
           <RecognitionLanguageSetting capability="dictation" />
         ) : null}
         {dictationEngine === 'sensevoice' ? <OfflineModelSetting /> : null}
@@ -54,10 +61,15 @@ export default function VoiceSettingsScreen() {
           <OfflineModelSetting />
         ) : null}
       </VoiceEngineSection>
-      <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
+      <VoiceEngineSection
+        capability="speech"
+        cloudModels={cloudModels.speech}
+        effectiveEngine={speechEngine ?? null}
+      >
         {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
         <BackgroundReadingSetting />
       </VoiceEngineSection>
+      <RealtimeCallSettings catalog={cloudModels} />
     </SettingsScrollPage>
   );
 }

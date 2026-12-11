@@ -2,26 +2,38 @@ import { BottomSheet, Section, useToast } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform } from 'react-native';
+import { Platform, ScrollView } from 'react-native';
 
 import { ProviderCredentialsLink } from '@/frontend/components/ProviderCredentialsLink';
-import { useBackendModule, usePreference } from '@/frontend/data';
+import { useBackendModule, useMultiplePreferences, usePreference } from '@/frontend/data';
 import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
   type VoiceEngineId,
   type VoiceEngineStatus,
+  type VoiceSelectionId,
 } from '@/shared/contracts/voice';
+import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
+
+import type { CloudVoiceModelOption } from '../hooks/useCloudVoiceModels';
+
+const EMPTY_MODELS: readonly CloudVoiceModelOption[] = [];
+const ENGINE_PREFERENCES = {
+  ...VOICE_ENGINE_PREFERENCE,
+  speechVoice: 'feature.voice.speech_voice_id',
+} as const;
 
 /** Unsupported engines stay visible but cannot be chosen, so the device limit is explained. */
 export function VoiceEngineSection({
   capability,
   effectiveEngine,
+  cloudModels = EMPTY_MODELS,
   children,
 }: {
   capability: 'dictation' | 'transcription' | 'speech';
-  effectiveEngine: VoiceEngineId | null;
+  effectiveEngine: VoiceSelectionId | null;
+  cloudModels?: readonly CloudVoiceModelOption[];
   children?: ReactNode;
 }) {
   const { t } = useTranslation();
@@ -38,13 +50,18 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = VOICE_ENGINES.filter(
-    (engine) => capability !== 'speech' || engine !== 'sensevoice',
+  const hasCloudModels = cloudModels.length > 0;
+  const localOptions = VOICE_ENGINES.filter(
+    (engine) =>
+      (capability !== 'speech' || engine !== 'sensevoice') &&
+      (!hasCloudModels || engine !== 'deepseek'),
   );
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
   );
-  const [, setSelected] = usePreference(VOICE_ENGINE_PREFERENCE[capability]);
+  const [, setSelected] = useMultiplePreferences(ENGINE_PREFERENCES);
+  const selectedModel = cloudModels.find((option) => option.value === effectiveEngine);
+  const isCloudSelection = isUniqueModelId(effectiveEngine);
   const statuses = useQuery({
     queryKey: ['voice', 'engine-status', capability, language, appLanguage],
     queryFn: async ({ signal }) =>
@@ -78,14 +95,33 @@ export function VoiceEngineSection({
       );
     return undefined;
   };
-  const select = (engine: VoiceEngineId | null) => {
-    if (capability === 'transcription' && engine === null) return;
-    void setSelected(engine)
+  const select = (engine: VoiceSelectionId | null) => {
+    setIsPickerOpen(false);
+    if (engine === effectiveEngine) return;
+    const save =
+      capability === 'transcription'
+        ? engine && !isUniqueModelId(engine) && setSelected({ transcription: engine })
+        : capability === 'speech'
+          ? setSelected({ speech: engine, speechVoice: '' })
+          : setSelected({ dictation: engine });
+    if (!save) return;
+    void save
       .then(() => queryClient.invalidateQueries({ queryKey: ['voice'] }))
       .catch(() => {
         toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
       });
   };
+  const renderEngineOption = (engine: VoiceEngineId) => (
+    <Section.RadioItem
+      description={describe(engine)}
+      disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
+      key={engine}
+      label={t(`settings.voice.engine.${engine}`)}
+      onPress={() => select(engine)}
+      selected={effectiveEngine === engine}
+      testID={`settings-voice-${capability}-${engine}`}
+    />
+  );
   return (
     <>
       <Section
@@ -98,19 +134,33 @@ export function VoiceEngineSection({
         )}
       >
         <Section.SelectItem
-          description={effectiveEngine ? describe(effectiveEngine) : undefined}
+          description={
+            isCloudSelection
+              ? (selectedModel?.description ?? t('settings.voice.cloud.unavailable'))
+              : effectiveEngine
+                ? describe(effectiveEngine)
+                : undefined
+          }
           label={engineLabel}
           onPress={() => setIsPickerOpen(true)}
           testID={`settings-voice-${capability}-engine`}
           value={
-            effectiveEngine
-              ? t(`settings.voice.engine.${effectiveEngine}`)
-              : t('settings.voice.engine.off')
+            isCloudSelection
+              ? (selectedModel?.label ?? parseUniqueModelId(effectiveEngine).modelId)
+              : effectiveEngine
+                ? t(`settings.voice.engine.${effectiveEngine}`)
+                : t('settings.voice.engine.off')
           }
         />
         {children}
         {effectiveEngine === 'deepseek' ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
+        ) : null}
+        {isCloudSelection && selectedModel ? (
+          <ProviderCredentialsLink
+            providerId={parseUniqueModelId(effectiveEngine).providerId}
+            providerName={selectedModel.description}
+          />
         ) : null}
         {capability === 'transcription' && effectiveEngine !== 'deepseek' ? (
           <Section.Item
@@ -129,36 +179,39 @@ export function VoiceEngineSection({
       <BottomSheet
         onClose={() => setIsPickerOpen(false)}
         open={isPickerOpen}
-        size="compact"
+        size={hasCloudModels ? 'medium' : 'compact'}
         title={engineLabel}
       >
-        <Section variant="plain">
-          {capability === 'dictation' ? (
-            <Section.RadioItem
-              label={t('settings.voice.engine.off')}
-              onPress={() => {
-                select(null);
-                setIsPickerOpen(false);
-              }}
-              selected={effectiveEngine === null}
-              testID="settings-voice-dictation-off"
-            />
+        <ScrollView contentContainerClassName="px-2 pb-4">
+          <Section
+            title={hasCloudModels ? t('settings.voice.engine.local') : undefined}
+            variant="plain"
+          >
+            {capability === 'dictation' ? (
+              <Section.RadioItem
+                label={t('settings.voice.engine.off')}
+                onPress={() => select(null)}
+                selected={effectiveEngine === null}
+                testID="settings-voice-dictation-off"
+              />
+            ) : null}
+            {localOptions.map(renderEngineOption)}
+          </Section>
+          {hasCloudModels ? (
+            <Section title={t('settings.voice.engine.cloud')} variant="plain">
+              {renderEngineOption('deepseek')}
+              {cloudModels.map((model) => (
+                <Section.RadioItem
+                  description={model.description}
+                  key={model.value}
+                  label={model.label}
+                  onPress={() => select(model.value)}
+                  selected={effectiveEngine === model.value}
+                />
+              ))}
+            </Section>
           ) : null}
-          {engines.map((engine) => (
-            <Section.RadioItem
-              description={describe(engine)}
-              disabled={!statuses.data || statuses.data[engine] === 'unsupported'}
-              key={engine}
-              label={t(`settings.voice.engine.${engine}`)}
-              onPress={() => {
-                select(engine);
-                setIsPickerOpen(false);
-              }}
-              selected={effectiveEngine === engine}
-              testID={`settings-voice-${capability}-${engine}`}
-            />
-          ))}
-        </Section>
+        </ScrollView>
       </BottomSheet>
     </>
   );

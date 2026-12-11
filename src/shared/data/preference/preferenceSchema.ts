@@ -16,12 +16,13 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import type { RealtimeAudioRoute, VoiceEngineId, VoiceSelectionId } from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
 } from '@/shared/data/types/assistantMessageToolbar';
 import type { DesktopDispatchLastTarget } from '@/shared/data/types/desktopDispatchTool';
+import type { UniqueModelId } from '@/shared/data/types/model';
 import type {
   WebSearchCompressionMethod,
   WebSearchProviderId,
@@ -117,11 +118,16 @@ export interface PreferenceSchema {
   'feature.paintings.default_model_id': string | null;
   'feature.translate.model_id': string | null;
   /** Null disables voice input and keeps the composer's send action. */
-  'feature.voice.dictation_engine': VoiceEngineId | null;
+  'feature.voice.dictation_engine': VoiceSelectionId | null;
   /** Null follows the app language. */
   'feature.voice.dictation_language': LanguageVarious | null;
   /** Null uses the first engine this device supports. */
-  'feature.voice.speech_engine': VoiceEngineId | null;
+  'feature.voice.speech_engine': VoiceSelectionId | null;
+  'feature.voice.speech_voice_id': string;
+  'feature.voice.realtime_model_id': UniqueModelId | null;
+  'feature.voice.realtime_voice_id': string;
+  'feature.voice.realtime_audio_route': RealtimeAudioRoute;
+  'feature.voice.realtime_delegate_work': boolean;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
@@ -190,6 +196,11 @@ export const PreferenceDefaults = {
   'feature.voice.dictation_engine': null,
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
+  'feature.voice.speech_voice_id': '',
+  'feature.voice.realtime_model_id': null,
+  'feature.voice.realtime_voice_id': '',
+  'feature.voice.realtime_audio_route': 'speaker',
+  'feature.voice.realtime_delegate_work': false,
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': 'stella',
@@ -256,6 +267,11 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',
+  'feature.voice.speech_voice_id',
+  'feature.voice.realtime_model_id',
+  'feature.voice.realtime_voice_id',
+  'feature.voice.realtime_audio_route',
+  'feature.voice.realtime_delegate_work',
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',

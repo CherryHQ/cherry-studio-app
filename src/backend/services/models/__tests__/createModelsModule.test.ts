@@ -62,6 +62,25 @@ function createSubject(overrides: Partial<ModelsModuleDependencies> = {}) {
 }
 
 describe('createModelsModule', () => {
+  it('offers dedicated voice models during provider pull without admitting them to chat probes', async () => {
+    const audio = model('gpt-realtime', { capabilities: [MODEL_CAPABILITY.REALTIME] });
+    const embedding = model('embedding', { capabilities: [MODEL_CAPABILITY.EMBEDDING] });
+    const { backend, dependencies } = createSubject({
+      isSystemSupportedModel: () => false,
+      ai: { listModels: async () => [audio, embedding] },
+    });
+    jest.mocked(dependencies.models.get).mockResolvedValue(audio);
+    await expect(backend.pull('openai')).resolves.toMatchObject({
+      status: 'changes',
+      preview: { added: [audio], missing: [] },
+    });
+    await expect(backend.checkChat({ modelId: audio.id })).resolves.toEqual({
+      status: 'failed',
+      reason: 'model',
+    });
+    expect(dependencies.checkChatModel).not.toHaveBeenCalled();
+  });
+
   it('refreshes discovered defaults before saving an older preview and preserves custom metadata', async () => {
     const oldPreview = model('known', { presetModelId: 'known', maxOutputTokens: 16384 });
     const custom = model('custom', { name: 'My model', maxOutputTokens: 4096 });

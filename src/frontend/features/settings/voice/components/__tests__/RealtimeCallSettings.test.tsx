@@ -1,0 +1,161 @@
+import { OptionPickerBottomSheet, Section } from '@cherrystudio/ui/components';
+import type { ReactNode } from 'react';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+
+import {
+  ENDPOINT_TYPE,
+  MODALITY,
+  MODEL_CAPABILITY,
+  createUniqueModelId,
+  type Model,
+} from '@/shared/data/types/model';
+import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
+
+import { cloudVoiceModelOptions } from '../../hooks/useCloudVoiceModels';
+import { RealtimeCallSettings } from '../RealtimeCallSettings';
+
+const mockSave = jest.fn(async () => {});
+const mockListVoices = jest.fn(async () => [{ id: 'marin', name: 'Marin' }]);
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ listVoices: mockListVoices }),
+  useMultiplePreferences: () => [
+    { model: 'openai::gpt-realtime', voice: 'marin', route: 'speaker', delegate: false },
+    mockSave,
+  ],
+}));
+jest.mock('@/frontend/hooks/chat', () => ({ useModels: jest.fn(), useProviders: jest.fn() }));
+jest.mock('@tanstack/react-query', () => ({
+  useQuery: ({
+    queryFn,
+    enabled,
+  }: {
+    queryFn(options: { signal: AbortSignal }): unknown;
+    enabled: boolean;
+  }) => {
+    if (enabled) void queryFn({ signal: new AbortController().signal });
+    return { data: [{ id: 'marin', name: 'Marin' }] };
+  },
+}));
+jest.mock('@cherrystudio/ui/components', () => ({
+  OptionPickerBottomSheet: () => null,
+  Section: Object.assign(({ children }: { children: ReactNode }) => children, {
+    SelectItem: () => null,
+    SwitchItem: () => null,
+  }),
+  useToast: () => ({ toast: { show: jest.fn() } }),
+}));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+
+function provider(id: string, isEnabled = true): Provider {
+  return {
+    id,
+    name: id,
+    isEnabled,
+    apiFeatures: DEFAULT_API_FEATURES,
+    apiKeys: [],
+    authType: 'api-key',
+    defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+    settings: {},
+  };
+}
+
+function model(
+  providerId: string,
+  modelId: string,
+  capability: Model['capabilities'][number],
+  overrides: Partial<Model> = {},
+): Model {
+  return {
+    id: createUniqueModelId(providerId, modelId),
+    modelId,
+    providerId,
+    name: modelId,
+    capabilities: [capability],
+    isEnabled: true,
+    isHidden: false,
+    supportsStreaming: true,
+    ...overrides,
+  };
+}
+
+test('voice pickers use enabled provider/model pairs and reject unsupported protocols', () => {
+  const providers = ['openai', 'gemini', 'volcengine-speech', 'elevenlabs', 'compatible'].map(
+    (id) => provider(id),
+  );
+  providers.push(provider('disabled', false));
+  const models = [
+    model('openai', 'realtime', MODEL_CAPABILITY.REALTIME),
+    model('gemini', 'live', MODEL_CAPABILITY.REALTIME),
+    model('gemini', 'gemini-3.5-transcribe-live', MODEL_CAPABILITY.REALTIME),
+    model('openai', 'gpt-realtime-whisper', MODEL_CAPABILITY.REALTIME),
+    model('openai', 'gpt-audio', MODEL_CAPABILITY.AUDIO_GENERATION, {
+      outputModalities: [MODALITY.TEXT, MODALITY.AUDIO],
+    }),
+    model('volcengine-speech', 'doubao-realtime', MODEL_CAPABILITY.REALTIME),
+    model('compatible', 'realtime', MODEL_CAPABILITY.REALTIME),
+    model('disabled', 'realtime', MODEL_CAPABILITY.REALTIME),
+    model('openai', 'disabled', MODEL_CAPABILITY.REALTIME, { isEnabled: false }),
+    model('openai', 'hidden', MODEL_CAPABILITY.REALTIME, { isHidden: true }),
+    model('gemini', 'gemini-tts', MODEL_CAPABILITY.AUDIO_GENERATION),
+    model('elevenlabs', 'scribe-v2', MODEL_CAPABILITY.AUDIO_TRANSCRIPT),
+    model('elevenlabs', 'multilingual', MODEL_CAPABILITY.AUDIO_GENERATION),
+    model('compatible', 'whisper-1', MODEL_CAPABILITY.AUDIO_TRANSCRIPT),
+  ];
+  expect(cloudVoiceModelOptions(models, providers, 'realtime').map((item) => item.value)).toEqual([
+    'openai::realtime',
+    'gemini::live',
+    'volcengine-speech::doubao-realtime',
+  ]);
+  expect(cloudVoiceModelOptions(models, providers, 'speech').map((item) => item.value)).toEqual([
+    'elevenlabs::multilingual',
+  ]);
+  expect(cloudVoiceModelOptions(models, providers, 'dictation').map((item) => item.value)).toEqual([
+    'compatible::whisper-1',
+  ]);
+});
+
+test('changing the realtime model resets its voice in the same write and persists call controls', () => {
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <RealtimeCallSettings
+        catalog={{
+          realtime: [
+            { value: 'openai::gpt-realtime', label: 'GPT Realtime', description: 'OpenAI' },
+            { value: 'gemini::live', label: 'Gemini Live', description: 'Gemini' },
+          ],
+          loading: false,
+          error: false,
+          refresh: jest.fn(),
+        }}
+      />,
+    );
+  });
+  try {
+    expect(mockListVoices).toHaveBeenCalledWith('openai::gpt-realtime', {
+      capability: 'realtime',
+      signal: expect.any(AbortSignal),
+    });
+    const rows = renderer.root.findAllByType(Section.SelectItem);
+    expect(
+      rows.find((row) => row.props.testID === 'settings-voice-realtime-voice')?.props.value,
+    ).toBe('Marin');
+    const sheets = renderer.root.findAllByType(OptionPickerBottomSheet);
+    act(() =>
+      sheets
+        .find((sheet) => sheet.props.title === 'settings.voice.realtime.model')!
+        .props.onValueChange('gemini::live'),
+    );
+    expect(mockSave).toHaveBeenCalledWith({ model: 'gemini::live', voice: '' });
+    act(() =>
+      sheets
+        .find((sheet) => sheet.props.title === 'settings.voice.realtime.audioRoute')!
+        .props.onValueChange('earpiece'),
+    );
+    expect(mockSave).toHaveBeenCalledWith({ route: 'earpiece' });
+    act(() => renderer.root.findByType(Section.SwitchItem).props.onValueChange(true));
+    expect(mockSave).toHaveBeenCalledWith({ delegate: true });
+  } finally {
+    act(() => renderer.unmount());
+  }
+});

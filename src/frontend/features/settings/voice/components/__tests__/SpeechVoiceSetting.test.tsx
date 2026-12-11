@@ -10,6 +10,7 @@ import type { SpeakOptions } from '@/shared/contracts/voice';
 import { SpeechVoiceSetting } from '../SpeechVoiceSetting';
 
 const mockSetSystemVoice = jest.fn(async () => {});
+const mockSetCloudVoice = jest.fn(async () => {});
 const mockSetDeepseekVoice = jest.fn(async () => {});
 const mockSpeak = jest.fn<Promise<void>, [string, SpeakOptions]>(() => new Promise(() => {}));
 const mockVoice = { speak: mockSpeak };
@@ -19,7 +20,9 @@ jest.mock('@/frontend/data', () => ({
   usePreference: (key: string) =>
     key === 'feature.voice.system_voice'
       ? ['saved', mockSetSystemVoice]
-      : ['stella', mockSetDeepseekVoice],
+      : key === 'feature.voice.speech_voice_id'
+        ? ['', mockSetCloudVoice]
+        : ['stella', mockSetDeepseekVoice],
 }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#ffffff' }));
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
@@ -116,6 +119,38 @@ test('the leading icon-only preview leaves the saved choice and picker open unti
     expect(mockSetSystemVoice).toHaveBeenCalledWith('candidate');
     expect(mockSpeak.mock.calls[0]![1].signal?.aborted).toBe(true);
     expect(renderer.root.findByType(BottomSheet).props.open).toBe(false);
+  } finally {
+    act(() => renderer.unmount());
+  }
+});
+
+test('cloud audition forwards the provider model and saves only the chosen cloud voice', () => {
+  jest.clearAllMocks();
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(<SpeechVoiceSetting engine="provider::tts-model" />);
+  });
+  try {
+    expect(renderer.root.findByType(Section.SelectItem).props.value).toBe(
+      'settings.voice.cloud.defaultVoice',
+    );
+    act(() => renderer.root.findByType(Section.SelectItem).props.onPress());
+    const preview = renderer.root
+      .findAllByType(Button)
+      .find((button) => button.props.testID === 'settings-voice-preview-candidate')!;
+    act(() => preview.props.onPress());
+    expect(mockSpeak.mock.calls[0]![1].preview).toEqual({
+      engine: 'provider::tts-model',
+      voiceId: 'candidate',
+    });
+    expect(mockSetCloudVoice).not.toHaveBeenCalled();
+    const candidate = renderer.root
+      .findAllByType(Section.RadioItem)
+      .find((item) => item.props.label === 'Candidate')!;
+    act(() => candidate.props.onPress());
+    expect(mockSetCloudVoice).toHaveBeenCalledWith('candidate');
+    expect(mockSetSystemVoice).not.toHaveBeenCalled();
+    expect(mockSpeak.mock.calls[0]![1].signal?.aborted).toBe(true);
   } finally {
     act(() => renderer.unmount());
   }

@@ -1,11 +1,13 @@
 import { AppState, Platform } from 'react-native';
 
+import type { ModelService } from '@/backend/data/services/ModelService';
+import type { ProviderService } from '@/backend/data/services/ProviderService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { NetworkRegion } from '@/backend/services/region';
 import type {
   VOICE_ENGINE_PREFERENCE,
   VoiceCapability,
-  VoiceEngineId,
+  VoiceSelectionId,
   VoiceEngineStatus,
   AudioTranscriptionOptions,
 } from '@/shared/contracts/voice';
@@ -13,6 +15,7 @@ import type { AppLanguage } from '@/shared/utils/languages';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
 import { voiceAudioSession } from './audioSession';
+import { createCloudVoiceAdapters } from './cloudVoiceAdapters';
 import { createDeepseekDictation, createDeepseekTranscription } from './deepseekRecognition';
 import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine } from './engines';
@@ -27,9 +30,11 @@ import { createVoiceModel } from './voiceModel';
 import { createVoiceRuntime } from './VoiceRuntime';
 
 type VoicePreferences = {
-  get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
+  get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceSelectionId | null>;
   get(key: 'feature.voice.system_voice' | 'feature.voice.deepseek_voice'): Promise<string>;
   readCached(key: 'feature.voice.background_reading'): boolean;
+  readCached(key: 'feature.voice.speech_engine'): VoiceSelectionId | null;
+  readCached(key: 'feature.voice.speech_voice_id'): string;
   subscribeChange?(key: 'feature.voice.background_reading'): (listener: () => void) => () => void;
 };
 
@@ -40,6 +45,8 @@ type VoicePreferences = {
 export function createVoice({
   preference,
   permissions,
+  models,
+  providers,
   language,
   dictationLanguage,
   transcriptionLanguage,
@@ -47,6 +54,8 @@ export function createVoice({
 }: {
   preference: VoicePreferences;
   permissions: SystemPromptQueue;
+  models: Pick<ModelService, 'getById'>;
+  providers: Pick<ProviderService, 'getByProviderId' | 'getRotatedApiKey'>;
   language(): AppLanguage;
   dictationLanguage(): AppLanguage;
   transcriptionLanguage(): AppLanguage;
@@ -80,6 +89,15 @@ export function createVoice({
       }
     },
   });
+  const cloud = createCloudVoiceAdapters({
+    models,
+    providers,
+    permissions,
+    speechVoiceId: (id) =>
+      preference.readCached('feature.voice.speech_engine') === id
+        ? preference.readCached('feature.voice.speech_voice_id')
+        : '',
+  });
   const runtime = createVoiceRuntime({
     engines: {
       transcription: {
@@ -100,6 +118,10 @@ export function createVoice({
           voice: () => preference.get('feature.voice.system_voice'),
         }),
       },
+    },
+    cloud: {
+      ...cloud,
+      dictation: (id) => bindDictation(cloud.dictation(id)),
     },
     preference,
     language,

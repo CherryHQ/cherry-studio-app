@@ -23,6 +23,9 @@ import {
 } from '@cherrystudio/universal/data/types/model';
 import type { Provider } from '@cherrystudio/universal/data/types/provider';
 import { deriveModelGroupName, getLowerBaseModelName } from '@cherrystudio/universal/utils/model';
+import { getVoiceVendor } from '@cherrystudio/voice-runtime/catalog';
+import type { VoiceCapabilityKind, VoiceVendorId } from '@cherrystudio/voice-runtime/contracts';
+import { classifyVoiceModel } from '@cherrystudio/voice-runtime/discovery';
 import * as z from 'zod';
 
 import {
@@ -51,6 +54,7 @@ import {
   CommandCodeModelsResponseSchema,
   ComfyuiWorkflowListSchema,
   CopilotModelsResponseSchema,
+  ElevenLabsModelsResponseSchema,
   GeminiModelsResponseSchema,
   GitHubModelsResponseSchema,
   LMStudioModelsResponseSchema,
@@ -383,11 +387,7 @@ const omlxFetcher: ModelFetcher = {
   },
 };
 
-const EXCLUDED_GEMINI_GENERATION_METHODS = [
-  'predictLongRunning',
-  'bidiGenerateContent',
-  'bidiGenerateMusic',
-] as const;
+const EXCLUDED_GEMINI_GENERATION_METHODS = ['predictLongRunning', 'bidiGenerateMusic'] as const;
 
 const EXCLUDED_GEMINI_MODEL_KEYWORDS = ['tts'] as const;
 
@@ -401,6 +401,8 @@ function getGeminiModelMetadata(
     EXCLUDED_GEMINI_MODEL_KEYWORDS.some((keyword) => id.includes(keyword))
   )
     return undefined;
+  const voice = toVoiceModelMetadata(classifyVoiceModel('gemini', id, methods));
+  if (voice) return voice;
   if (
     ['embedContent', 'batchEmbedContents', 'asyncBatchEmbedContent'].some((method) =>
       methods.includes(method),
@@ -1045,19 +1047,37 @@ const gatewayFetcher: ModelFetcher = {
   },
 };
 
-const EXCLUDED_OPENAI_MODEL_KEYWORDS = [
-  'tts',
-  'whisper',
-  'transcribe',
-  'speech',
-  'audio',
-  'realtime',
-  'sora',
-] as const;
+function toVoiceModelMetadata(kinds: readonly VoiceCapabilityKind[]): Partial<Model> | undefined {
+  if (kinds.includes('realtime-s2s')) {
+    return {
+      capabilities: [MODEL_CAPABILITY.REALTIME],
+      inputModalities: [MODALITY.AUDIO],
+      outputModalities: [MODALITY.AUDIO],
+    };
+  }
+  if (kinds.includes('stt-batch')) {
+    return {
+      capabilities: [MODEL_CAPABILITY.AUDIO_TRANSCRIPT],
+      inputModalities: [MODALITY.AUDIO],
+      outputModalities: [MODALITY.TEXT],
+      supportsStreaming: false,
+    };
+  }
+  if (kinds.includes('tts-batch') || kinds.includes('tts-stream')) {
+    return {
+      capabilities: [MODEL_CAPABILITY.AUDIO_GENERATION],
+      inputModalities: [MODALITY.TEXT],
+      outputModalities: [MODALITY.AUDIO],
+      supportsStreaming: kinds.includes('tts-stream'),
+    };
+  }
+  return undefined;
+}
 
-function isSupportedOpenAIModel(modelId: string): boolean {
-  const id = modelId.toLowerCase();
-  return !EXCLUDED_OPENAI_MODEL_KEYWORDS.some((keyword) => id.includes(keyword));
+function listBuiltinVoiceModels(provider: Provider, vendorId: VoiceVendorId): Partial<Model>[] {
+  return getVoiceVendor(vendorId).builtinModels.map((model) =>
+    toModel(model.id, provider, { name: model.name, ...toVoiceModelMetadata(model.capabilities) }),
+  );
 }
 
 // Anthropic authenticates model listing with `x-api-key` + `anthropic-version`, not
@@ -1129,9 +1149,12 @@ const openAIFetcher: ModelFetcher = {
       abortSignal: signal,
     });
     reportSkippedModels(provider, context, response);
-    return dedup(response.data, (m) => m.id)
-      .filter((m) => isSupportedOpenAIModel(m.id))
-      .map((m) => toModel(m.id, provider, { ownedBy: m.owned_by }));
+    return dedup(response.data, (m) => m.id).flatMap((m) => {
+      const voice = toVoiceModelMetadata(classifyVoiceModel('openai', m.id));
+      // Chat Completions audio variants and Sora use different serving protocols.
+      if (!voice && /audio|sora/i.test(m.id)) return [];
+      return [toModel(m.id, provider, { ...voice, ownedBy: m.owned_by })];
+    });
   },
 };
 
@@ -1141,6 +1164,7 @@ async function listOpenAICompatibleModels(
   baseUrl: string,
   signal?: AbortSignal,
   endpointTypes?: EndpointType[],
+  voiceVendor: VoiceVendorId = 'openai-compatible',
 ): Promise<Partial<Model>[]> {
   const response = await getFromApi({
     url: `${baseUrl}/models`,
@@ -1154,6 +1178,7 @@ async function listOpenAICompatibleModels(
       name: m.name,
       ownedBy: m.owned_by,
       ...(endpointTypes ? { endpointTypes } : {}),
+      ...toVoiceModelMetadata(classifyVoiceModel(voiceVendor, m.id)),
     }),
   );
 }
@@ -1162,6 +1187,70 @@ const openAICompatibleFetcher: ModelFetcher = {
   match: () => true,
   fetch: (provider, context, signal) =>
     listOpenAICompatibleModels(provider, context, formatApiHost(getBaseUrl(provider)), signal),
+};
+
+const volcengineSpeechFetcher: ModelFetcher = {
+  match: (provider) => matchesPreset(provider, 'volcengine-speech'),
+  fetch: async (provider) => listBuiltinVoiceModels(provider, 'volcengine'),
+};
+
+const miniMaxFetcher: ModelFetcher = {
+  match: (provider) =>
+    matchesPreset(provider, 'minimax') || matchesPreset(provider, 'minimax-global'),
+  fetch: async (provider, context, signal) => {
+    const baseUrl = formatApiHost(getBaseUrl(provider, ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS));
+    const builtin = listBuiltinVoiceModels(provider, 'minimax');
+    const remote = await listOpenAICompatibleModels(
+      provider,
+      context,
+      baseUrl,
+      signal,
+      undefined,
+      'minimax',
+    ).catch((error: unknown) => {
+      signal?.throwIfAborted();
+      // Some MiniMax accounts have synthesis access without a model-list route.
+      if (
+        !(error instanceof Error) ||
+        !('statusCode' in error) ||
+        (error.statusCode !== 404 && error.statusCode !== 405)
+      )
+        throw error;
+      return recoverOptionalModelListFailure<Partial<Model>>(
+        error,
+        {
+          endpoint: `${baseUrl}/models`,
+          providerId: provider.id,
+        },
+        context,
+      ).data;
+    });
+    return dedup([...remote, ...builtin], (model) => model.id);
+  },
+};
+
+const elevenLabsFetcher: ModelFetcher = {
+  match: (provider) => matchesPreset(provider, 'elevenlabs'),
+  fetch: async (provider, context, signal) => {
+    const baseUrl = withoutTrailingApiVersion(
+      getBaseUrl(provider) || getVoiceVendor('elevenlabs').defaultBaseUrl,
+    );
+    const apiKey = await context.getRotatedApiKey(provider.id);
+    const response = await getFromApi({
+      url: `${baseUrl}/v1/models`,
+      headers: { ...context.appHeaders, 'xi-api-key': apiKey, ...provider.settings?.extraHeaders },
+      responseSchema: ElevenLabsModelsResponseSchema,
+      abortSignal: signal,
+    });
+    return dedup(response, (model) => model.model_id)
+      .filter((model) => model.can_do_text_to_speech && !/^scribe/i.test(model.model_id))
+      .map((model) =>
+        toModel(model.model_id, provider, {
+          name: model.name,
+          ...toVoiceModelMetadata(['tts-stream', 'tts-batch']),
+        }),
+      );
+  },
 };
 
 function resolvePoeEndpointTypes(
@@ -1287,6 +1376,9 @@ const fetchers: ModelFetcher[] = [
   jinaFetcher,
   huggingFaceFetcher,
   openAIFetcher,
+  volcengineSpeechFetcher,
+  miniMaxFetcher,
+  elevenLabsFetcher,
   poeFetcher,
   commandCodeFetcher,
   openAICompatibleFetcher, // always-match fallback, must be last

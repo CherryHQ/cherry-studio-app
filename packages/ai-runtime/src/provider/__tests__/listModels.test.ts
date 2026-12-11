@@ -365,7 +365,7 @@ describe('listModels — geminiFetcher API key transport', () => {
     expect(aiSdkGetFromApiMock).toHaveBeenCalledTimes(2);
   });
 
-  it('drops audio and video generation models, keeping chat, image, and embedding models', async () => {
+  it('classifies Live models and excludes Gemini TTS and video generation', async () => {
     aiSdkGetFromApiMock.mockResolvedValue({
       value: {
         models: [
@@ -404,6 +404,9 @@ describe('listModels — geminiFetcher API key transport', () => {
             displayName: 'Gemini Native Audio',
             supportedGenerationMethods: ['countTokens', 'bidiGenerateContent'],
           },
+          { name: 'models/gemini-live-preview' },
+          { name: 'models/gemini-native-audio-preview' },
+          { name: 'models/future-dialog', supportedGenerationMethods: ['bidiGenerateContent'] },
         ],
       },
     });
@@ -415,7 +418,20 @@ describe('listModels — geminiFetcher API key transport', () => {
       'gemini-2.5-flash-image',
       'imagen-4.0-generate-001',
       'gemini-embedding-001',
+      'gemini-2.5-flash-native-audio-dialog',
+      'gemini-live-preview',
+      'gemini-native-audio-preview',
+      'future-dialog',
     ]);
+    expect(models.slice(4)).toEqual(
+      Array(4).fill(
+        expect.objectContaining({
+          capabilities: [MODEL_CAPABILITY.REALTIME],
+          inputModalities: [MODALITY.AUDIO],
+          outputModalities: [MODALITY.AUDIO],
+        }),
+      ),
+    );
   });
 });
 
@@ -430,7 +446,7 @@ describe('listModels — openAIFetcher (official OpenAI provider, audio/video fi
     });
   }
 
-  it('drops audio/video models (tts/whisper/transcribe/audio/realtime/sora), keeping chat, image, embedding, and moderation', async () => {
+  it('keeps dedicated speech and realtime models while excluding unsupported audio and video variants', async () => {
     aiSdkGetFromApiMock.mockResolvedValue({
       value: {
         data: [
@@ -460,10 +476,22 @@ describe('listModels — openAIFetcher (official OpenAI provider, audio/video fi
       'dall-e-3',
       'text-embedding-3-large',
       'omni-moderation-latest',
+      'tts-1',
+      'gpt-4o-mini-tts',
+      'whisper-1',
+      'gpt-4o-transcribe',
+      'gpt-4o-realtime-preview',
+    ]);
+    expect(models.slice(6).map((model) => model.capabilities)).toEqual([
+      [MODEL_CAPABILITY.AUDIO_GENERATION],
+      [MODEL_CAPABILITY.AUDIO_GENERATION],
+      [MODEL_CAPABILITY.AUDIO_TRANSCRIPT],
+      [MODEL_CAPABILITY.AUDIO_TRANSCRIPT],
+      [MODEL_CAPABILITY.REALTIME],
     ]);
   });
 
-  it('applies the audio/video filter to copied OpenAI providers that keep presetProviderId but get a uuid id (REGRESSION)', async () => {
+  it('keeps voice models for copied OpenAI providers and still filters Sora', async () => {
     const copiedOpenAIProvider = makeProvider({
       id: '550e8400-e29b-41d4-a716-446655440000',
       presetProviderId: 'openai',
@@ -480,7 +508,97 @@ describe('listModels — openAIFetcher (official OpenAI provider, audio/video fi
 
     const models = await listModels(copiedOpenAIProvider);
 
-    expect(models.map((m) => m.apiModelId)).toEqual(['gpt-4o']);
+    expect(models.map((m) => m.apiModelId)).toEqual(['gpt-4o', 'tts-1', 'whisper-1']);
+  });
+});
+
+describe('listModels — cloud speech providers', () => {
+  it('classifies compatible STT and TTS models with vendor-prefixed IDs', async () => {
+    aiSdkGetFromApiMock.mockResolvedValue({
+      value: { data: [{ id: 'local/funasr' }, { id: 'local/kokoro' }, { id: 'chat' }] },
+    });
+    const models = await listModels(makeProvider({ id: 'custom' }));
+    expect(models.map((model) => model.capabilities)).toEqual([
+      [MODEL_CAPABILITY.AUDIO_TRANSCRIPT],
+      [MODEL_CAPABILITY.AUDIO_GENERATION],
+      [],
+    ]);
+  });
+
+  it('uses the Volcengine Speech catalog without calling a model endpoint', async () => {
+    const models = await listModels(
+      makeProvider({ id: 'copy', presetProviderId: 'volcengine-speech' }),
+    );
+    expect(models).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'copy::doubao-realtime',
+          capabilities: [MODEL_CAPABILITY.REALTIME],
+        }),
+        expect.objectContaining({
+          id: 'copy::seed-tts-1.1',
+          capabilities: [MODEL_CAPABILITY.AUDIO_GENERATION],
+          supportsStreaming: false,
+        }),
+        expect.objectContaining({
+          id: 'copy::seed-tts-2.0',
+          capabilities: [MODEL_CAPABILITY.AUDIO_GENERATION],
+          supportsStreaming: true,
+        }),
+      ]),
+    );
+    expect(aiSdkGetFromApiMock).not.toHaveBeenCalled();
+  });
+
+  it.each(['minimax', 'minimax-global'])(
+    'adds curated speech offers to %s models without duplicates',
+    async (id) => {
+      aiSdkGetFromApiMock.mockResolvedValue({
+        value: { data: [{ id: 'MiniMax-M2' }, { id: 'speech-2.8-hd' }] },
+      });
+      const models = await listModels(makeProvider({ id }));
+      expect(models[0]).toMatchObject({ apiModelId: 'MiniMax-M2', capabilities: [] });
+      expect(models.filter((model) => model.apiModelId === 'speech-2.8-hd')).toMatchObject([
+        { capabilities: [MODEL_CAPABILITY.AUDIO_GENERATION] },
+      ]);
+      expect(models.some((model) => model.apiModelId === 'speech-2.8-turbo')).toBe(true);
+    },
+  );
+
+  it('only lists ElevenLabs TTS models and authenticates with xi-api-key', async () => {
+    aiSdkGetFromApiMock.mockResolvedValue({
+      value: [
+        { model_id: 'eleven_v3', name: 'Eleven v3', can_do_text_to_speech: true },
+        { model_id: 'scribe_v2', can_do_text_to_speech: true, can_do_speech_to_text: true },
+        { model_id: 'voice_changer', can_do_text_to_speech: false },
+      ],
+    });
+    const models = await listModels(
+      makeProvider({
+        id: 'elevenlabs',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_TEXT_TO_SPEECH,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_TEXT_TO_SPEECH]: { baseUrl: 'https://api.elevenlabs.io/v1' },
+        },
+        settings: { extraHeaders: { 'X-Project': 'project' } },
+      }),
+    );
+    expect(models).toMatchObject([
+      {
+        apiModelId: 'eleven_v3',
+        name: 'Eleven v3',
+        capabilities: [MODEL_CAPABILITY.AUDIO_GENERATION],
+      },
+    ]);
+    expect(aiSdkGetFromApiMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://api.elevenlabs.io/v1/models',
+        headers: expect.objectContaining({
+          'xi-api-key': 'AIza-secret-key',
+          'X-Project': 'project',
+        }),
+      }),
+    );
   });
 });
 
