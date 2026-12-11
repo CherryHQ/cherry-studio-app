@@ -19,17 +19,11 @@ When requirements conflict, protect in this order:
 1. **Readability and accessibility.** Failing contrast is a bug, not a style preference.
 2. **Contract integrity.** No bypassing the token layer, no literal colours.
 3. **Theme parity.** Whatever is readable in light must be readable in dark, and the reverse.
-4. **Hierarchy.** One primary object per screen; the eye knows where to start.
+4. **Hierarchy.** One primary hero object per screen and one predictable primary interaction zone; keep secondary actions quieter and near the content they affect.
 5. **Consistency.** The same interaction looks the same everywhere.
-6. **Tactile craft, comfort, and fluidity.** While keeping primary reading and core workflows calm and uncluttered, actively invest in comfortable, silky-smooth interaction feedback, clear state expression, interruptible transitions, and semantic haptics as baseline mobile quality rather than optional ornament—yielding only to items 1–5 if they conflict.
+6. **Tactile craft, comfort, and fluidity.** Invest in comfortable, silky-smooth interaction feedback, clear state expression, interruptible transitions, and semantic haptics as baseline mobile quality—yielding only to items 1–5 if they conflict.
 
 Earlier items do not yield to later ones.
-
-### One Hero + One Primary Interaction Zone
-
-Give each screen one focal object and one predictable place for its main interaction. In chat,
-the transcript is the focal object and the composer is the primary interaction zone. Keep
-secondary actions quieter and near the content they affect.
 
 ## Colour
 
@@ -167,7 +161,7 @@ The scale is `sizeSequence` in `packages/ui/src/utils/typography-scale.ts`, 13 s
 
 **This array is also the accessibility ladder.** `resolveTypographyScale` implements FontSizeStep 0/1/2 by shifting the index, so the sequence must stay monotonically increasing and "+1 step" must remain "the next size up". Editing it changes accessibility behaviour. **Editing the CSS does nothing — edit the array.**
 
-Three weights only: `font-normal` (400), `font-medium` (500), `font-semibold` (600). `font-bold` is remapped to 600 and is identical to `font-semibold`; semibold is the heaviest role in the system. Never write a numeric `fontWeight`.
+Three weights only (`pnpm lint` blocks numeric literals): `font-normal` (400), `font-medium` (500), `font-semibold` (600; `font-bold` remaps here).
 
 `font-mono` (Geist Mono) is for code, commands, paths, raw tokens, timestamps, and short identifiers. **Never set a full sentence or an entire table in mono.** The font is embedded at build time by the expo-font plugin in `app.json` — changing fonts requires a `prebuild` and a native rebuild; a Metro reload will not show it.
 
@@ -175,9 +169,7 @@ Build hierarchy with typography first, then spacing, and only then surfaces. Pee
 
 ## Shape And Spacing
 
-Radius has one source: `--radius` = 8px. `rounded-sm` through `rounded-4xl` are all derived in `build-native-css.ts` as `calc(var(--radius) * n)`. The four sub-pixel hairline steps (`rounded-4xs` … `rounded-xs`) are the exception — they are not on the scale and are authored individually.
-
-**Never write a numeric `borderRadius`.** A new step means changing a multiplier, not bypassing the system in a component.
+Radius derives from `--radius` = 8px (`rounded-sm`..`rounded-4xl` in `build-native-css.ts`, plus the four hairline steps `rounded-4xs`..`rounded-xs`). `pnpm lint` rejects numeric `borderRadius` literals; extend the scale rather than bypassing it.
 
 Spacing uses the default Tailwind scale, which already matches the intended 4/8/12/16/20/24/32/40/48/64 with no conversion.
 
@@ -185,28 +177,11 @@ Every gap has exactly one owner: if the container sets `gap`, children do not ad
 
 ## Surfaces And Borders
 
-The interface is one continuous surface by default. **A surface or a border has to earn its place** — it must express selection, interactivity, a warning, or a real grouping that spacing cannot convey.
+The interface is one continuous surface by default. **A surface or border must earn its place** — expressing selection, interactivity, a warning, or grouping that spacing, alignment, typography, and density cannot convey. Settled surfaces stay still (**Rest = Silent**); remove repeated headings, decorative badges, filler copy, and redundant feedback while preserving the primary anchor and action cues.
 
-Reach for them in this order: spacing → alignment → typography → density → and only then borders and surfaces.
+Do not wrap every section in a card or nest cards. The four border tiers (`border-subtle` < `border` < `border-strong` < `border-selected`) are monotonic in both themes; choose by meaning, not by eye.
 
-Do not wrap every section in a card, and never nest cards. The four border tiers (`border-subtle` < `border` < `border-strong` < `border-selected`) are monotonic in both themes; choose by meaning, not by eye.
-
-In dark mode, temporary drawers use `sidebar` above the page's `background`. Shared bottom sheets
-use `popover` with a neutral `secondary` overlay, matching the raised menu surface. A fine edge
-reinforces separation. Scroll fades match their host surface, and sheet footers inherit the sheet's
-fill so they do not fall back to the page's black background.
-
-A full-screen stage that presents one image at a time, such as the painting template stage, may use
-that image as its backdrop: heavily blurred and covered by a `background` scrim so `foreground` text
-stays readable in both themes. The colour is the content's own, not decoration; do not put it behind
-lists, forms, or other screens.
-
-### Visual Blacklist & Material Aesthetics Lineage
-
-Avoid stock AI decoration such as purple-blue gradient washes, halo glows, and stacked frosted
-cards. Use Apple's Liquid Glass as a reference for restrained floating chrome with a legible edge,
-and Braun industrial design for matte reading surfaces and clear controls. **Rest = Silent.**
-Settled surfaces stay still and reserve optical effects for purposeful layers.
+In dark mode, temporary drawers use `sidebar` above `background`, and bottom sheets use `popover` with a `secondary` overlay and matching sheet footer fill. Scroll fades match their host surface. A full-screen single-image stage (such as the painting template stage) may blur that image behind a `background` scrim so `foreground` text stays readable; do not put it behind lists, forms, or other screens.
 
 ### Floating Chrome And Capsule Affordances
 
@@ -228,15 +203,7 @@ perceived interaction comfort—for example:
 - live voice listening and waveforms; and
 - image, media, or artifact generation.
 
-Expressive treatments remain scoped so they never compete with active reading, maintain at least
-**4.5:1** contrast for foreground text (**3:1** for graphics) in both light and dark themes, and
-provide a clean static presentation under Reduce Motion.
-
-### Visual Noise Purge
-
-Remove repeated headings, decorative badges, filler copy, and feedback that repeats a visible outcome.
-Merge related groups and reduce competing type weights, borders, fills, and movement. Preserve the
-primary focal point and the labels and state cues the user needs to act.
+Expressive treatments remain scoped so they never compete with active reading, maintain **4.5:1** text (**3:1** graphics) contrast in both themes, and stay static under Reduce Motion.
 
 ## Motion
 
@@ -297,33 +264,15 @@ causality, or moves an interaction target unpredictably.
 
 ### Implementation Guardrails
 
-- Drive interactive animations on the UI or GPU thread (Reanimated worklets, Skia, or native
-  drivers) rather than React state or JS timers, preferring `transform` and `opacity` so motion
-  holds **>= 60fps** and scales seamlessly to 90Hz/120Hz+ displays.
-- Never cap interactive transitions to a fixed lower frame rate on high-refresh hardware; when an
-  artwork treatment uses intentionally stepped frames, keep its host motion, transforms, and touch
-  response running at the device's full native refresh rate.
-- Avoid animating layout dimensions (`width`, `height`, `margin`, `padding`, `gap`) unless clipped
-  or measured off the animation's critical path.
-- Never start entrances from `scale(0)`; enter from subtle scale (`~0.9–0.96`) with `opacity: 0`.
-- Never slide peer tabs; tab switches preserve spatial equality rather than implying depth.
+`pnpm lint` enforces shared `@cherrystudio/ui/motion` tokens, `scheduleOnRN`, implicit native Reanimated deps, Reduce Motion handling, UI-thread transforms (`no-layout-animated-style`), and `no-press-in-trigger` haptics. Beyond lint:
 
-Use the shared motion vocabulary (`@cherrystudio/ui/motion`) for reusable behavior. A custom motion
-treatment documents its purpose, trigger, ownership, interruption behavior, and reduced-motion result
-beside the component or interaction that owns it. Exact implementation and target-specific
-adaptation remain with that owner.
+- Run animations on the UI or GPU thread (`>= 60fps`, scaling natively to `90Hz / 120Hz+` without fixed caps).
+- Never start entrances from `scale(0)` (enter from `~0.9–0.96` with `opacity: 0`), and never slide peer tabs (preserve spatial equality).
+- Document custom non-shared motion treatments (purpose, trigger, owner, interruption, reduced-motion result) beside the owning component.
 
 ### Haptics
 
-Use the shared CherryUI semantic haptic intents from `@cherrystudio/ui/haptics` (`selection`,
-`light`, `medium`, `success`, `warning`, `error`) under three rules:
-
-1. **Fire on the exact causal frame.** Trigger on commit or detent — never on `onPressIn` (where
-   scroll cancellation could misfire) and never after an animation settles.
-2. **Sparse and user-caused.** Never fire per frame, on passive scroll, or on unprompted entrances;
-   any future streaming pulse must be opt-in and heavily throttled.
-3. **Never the sole cue.** Visual and accessible cues must stand alone when system haptics are
-   disabled or unavailable on hardware.
+Use semantic intents from `@cherrystudio/ui/haptics` (`selection`, `light`, `medium`, `success`, `warning`, `error`): trigger on the exact commit or detent frame (never `onPressIn`, passive scroll, or unprompted entrances), and always pair with standalone visual/accessible cues.
 
 ## Icons
 
@@ -352,15 +301,14 @@ Icons are not decoration. Do not place them in coloured tiles and do not add the
 
 None of the following is accepted:
 
-- **Hardcoded colours**, unless the change falls under one of the four exemptions and says so in the commit.
-- **Ternaries whose branches are identical** — `isActive ? 'text-foreground' : 'text-foreground'`. Either make it differ or delete it along with the prop that feeds it.
+- **Hardcoded colours**, unless registered in `check-app-theme.ts` under one of the four exemptions.
 - **Shipping a visual change verified in one theme only.**
 - **Patching weak hierarchy with a border.** Unclear hierarchy is a typography and spacing problem; a border only hides it.
-- **Unbounded decorative gradients, glows, textures, faux depth, or skeuomorphic paper.** Narrow documented exceptions are limited to labelled continuous data scales, full-screen blurred painting stage backdrops, and [AI Activity Moments](#ai-activity-moments-bounded-atmospheric-exception).
+- **Stock AI decoration or unbounded gradients, purple-blue washes, halo glows, stacked frosted cards, faux depth, or skeuomorphic paper.** Narrow exceptions are labelled continuous data scales, blurred painting stage backdrops, and [AI Activity Moments](#ai-activity-moments-bounded-atmospheric-exception).
 - **Dead touch targets or redundant toasts for visible in-place outcomes.**
-- **The same role holding different values in different files.** On finding a divergence, converge on one token; do not copy one of them over the other.
-- **"Desktop has it" as a reason.** The test is whether the thing is serialized: serialized shapes (part JSON, DB schema, DTOs) must align; values, interaction, and visuals may diverge. State the real reason in the commit, and check whether the desktop code is dead before aligning to it. See [Universal Package](docs/references/universal-package.md).
-- **Working around `check.ts`.** What it blocks is a real problem, not noise.
+- **The same role holding different values in different files.** Converge on one token.
+- **"Desktop has it" as a reason.** Align serialized shapes (part JSON, DB schema, DTOs); interaction and visuals may diverge. See [Universal Package](docs/references/universal-package.md).
+- **Working around static checks (`check.ts` or `pnpm lint`).** Fix the root cause.
 
 ## Gates
 

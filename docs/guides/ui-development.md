@@ -124,17 +124,7 @@ follow live progress, or needs to take action:
     and in-place confirmations are not duplicated by toasts.
   - **Graceful degradation:** reduced-motion and silent-haptic modes remain complete, operable, and
     self-explanatory, with target-specific adaptation owned by the interaction component.
-
-### Visual Self-Verification Loop
-
-When device inspection is authorized for the task, run `pnpm verify:device run --flow <flow>`
-for the changed flow (bare `pnpm verify:device` only prints help), following
-[Parallel Device Testing](./parallel-device-testing.md). Exercise the same states in Light and Dark,
-then repeat the interaction with system Reduce Motion enabled. Review the resting and active states,
-fix any failures, and repeat the affected steps.
-
-1. **Clipping and alpha leaks.** Inspect text, rounded edges, masks, and translucent surfaces.
-2. **Z-index occlusion.** Keep content, active controls, and overlays visible in the intended order.
-3. **Contrast.** Check text, icons, and state indicators against their actual backgrounds.
-4. **Micro-copy noise.** Remove repeated labels and feedback while keeping instructions and outcomes clear.
-5. **Theme parity.** Preserve hierarchy, status cues, and action visibility in both themes.
+- **Visual self-verification:** when authorized for device runs, exercise changed flows with
+  `pnpm verify:device run --flow <flow>` (bare `pnpm verify:device` only prints help; see
+  [Parallel Device Testing](./parallel-device-testing.md)) across Light, Dark, and Reduce Motion —
+  check clipping/alpha leaks, z-index occlusion, contrast, micro-copy noise, and theme parity.
