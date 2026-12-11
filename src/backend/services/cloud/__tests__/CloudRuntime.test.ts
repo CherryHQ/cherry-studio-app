@@ -342,26 +342,6 @@ test('discards a stale config response when the Cloud account changes at the sam
   }
 });
 
-test.each([
-  ['ACCOUNT_CLOSED', 'ACCOUNT_CLOSED'],
-  ['ACCOUNT_DISABLED', 'ACCOUNT_DISABLED'],
-  [undefined, undefined],
-])('verifies an exact account with a fresh signed read and classifies %s', async (code, status) => {
-  const { runtime } = await setup({ ...service, region: 'CN' });
-  try {
-    await runtime.refresh();
-    const target = runtime.getState().accountClosure!.target;
-    await expect(runtime.readAccountClosureStatus(target)).resolves.toBe('active');
-    expect(mockGet).toHaveBeenCalledWith('account-a', '/api/v1/account', service.apiOrigin, {
-      fresh: true,
-    });
-    mockGet.mockRejectedValueOnce(new HttpError('Refused', { kind: 'http', status: 401, code }));
-    await expect(runtime.readAccountClosureStatus(target)).resolves.toBe(status);
-  } finally {
-    await runtime._doStop();
-  }
-});
-
 test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
   const apiOrigin = 'https://cloud.cherryai.com';
   const audience = 'https://cherry-studio-relay.cherryai.com';

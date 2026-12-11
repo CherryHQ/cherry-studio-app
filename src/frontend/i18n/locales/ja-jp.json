@@ -1,10 +1,7 @@
 {
-  "account.accountClosedToast": "Cloud アカウントを削除しました。ローカルデータはこのデバイスに残っています。",
   "account.address": "サーバーアドレス",
   "account.cloudAccount": "Cherry Studio アカウント",
   "account.deleteAccount": "アカウントを削除",
-  "account.deleteAccountConfirm.continue": "Cloud アカウントセンターに進む",
-  "account.deleteAccountConfirm.description": "Cherry Cloud アカウントは完全に削除されます。ローカルの会話、ナレッジベース、ファイルはこのデバイスに残ります。Cloud アカウントセンターのウェブページで SMS 認証と請求状況の確認を完了してください。",
   "account.deleteAccountOpenError": "Cloud アカウントセンターを開けませんでした。もう一度お試しください。",
   "account.enterprise": "エンタープライズ版",
   "account.error.address": "サーバーアドレスが無効です。",

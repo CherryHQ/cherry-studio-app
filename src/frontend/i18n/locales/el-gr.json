@@ -1,10 +1,7 @@
 {
-  "account.accountClosedToast": "Ο λογαριασμός Cloud έκλεισε. Τα τοπικά δεδομένα σας παραμένουν σε αυτή τη συσκευή.",
   "account.address": "Διεύθυνση διακομιστή",
   "account.cloudAccount": "Λογαριασμός Cherry Studio",
   "account.deleteAccount": "Διαγραφή λογαριασμού",
-  "account.deleteAccountConfirm.continue": "Μετάβαση στο Κέντρο λογαριασμού Cloud",
-  "account.deleteAccountConfirm.description": "Ο λογαριασμός σας στο Cherry Cloud θα κλείσει οριστικά. Οι τοπικές συνομιλίες, οι βάσεις γνώσεων και τα αρχεία θα παραμείνουν σε αυτή τη συσκευή. Ολοκληρώστε την επαλήθευση με SMS και τους ελέγχους χρέωσης στον ιστότοπο του Κέντρου λογαριασμού Cloud.",
   "account.deleteAccountOpenError": "Δεν ήταν δυνατό να ανοίξει το Κέντρο λογαριασμού Cloud. Δοκιμάστε ξανά.",
   "account.enterprise": "Επιχειρησιακή έκδοση",
   "account.error.address": "Η διεύθυνση διακομιστή δεν είναι έγκυρη.",

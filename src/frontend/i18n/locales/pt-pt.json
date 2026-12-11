@@ -1,10 +1,7 @@
 {
-  "account.accountClosedToast": "Conta Cloud encerrada. Os seus dados locais continuam neste dispositivo.",
   "account.address": "Endereço do servidor",
   "account.cloudAccount": "Conta Cherry Studio",
   "account.deleteAccount": "Eliminar conta",
-  "account.deleteAccountConfirm.continue": "Continuar para o Centro de Conta Cloud",
-  "account.deleteAccountConfirm.description": "A sua conta Cherry Cloud será encerrada permanentemente. As conversas, as bases de conhecimento e os ficheiros locais ficarão neste dispositivo. Conclua a verificação por SMS e as verificações de faturação no site do Centro de Conta Cloud.",
   "account.deleteAccountOpenError": "Não foi possível abrir o Centro de Conta Cloud. Tente novamente.",
   "account.enterprise": "Empresarial",
   "account.error.address": "O endereço do servidor é inválido.",

@@ -35,7 +35,7 @@ const TokenSetSchema = z.object({
   expires_in: z.number().positive(),
 });
 type Tokens = z.infer<typeof TokenSetSchema> & { expiresAt: number; deviceId: string };
-type SignedRequestOptions = { fresh?: boolean; logPath?: string; timeoutMs?: number };
+type SignedRequestOptions = { logPath?: string; timeoutMs?: number };
 type SignedRequest = SignedRequestOptions &
   ({ method: 'GET'; path: string } | { method: 'POST'; path: string; body?: string });
 export interface CloudIdentity {
@@ -166,7 +166,7 @@ export class CloudSession {
     return { value: grant.value, signal: this.signal };
   }
 
-  private async requestSigned<T>({ fresh, ...request }: SignedRequest): Promise<T> {
+  private async requestSigned<T>(request: SignedRequest): Promise<T> {
     const { method, path } = request;
     const retryKey = request.logPath ?? path;
     const body = request.method === 'POST' ? request.body : undefined;
@@ -174,7 +174,6 @@ export class CloudSession {
       throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
     for (let attempt = 0; ; attempt++) {
       const headers = await this.headers(method, path, body);
-      if (fresh) headers['cache-control'] = 'no-cache, no-store';
       if (body !== undefined) headers['content-type'] = 'application/json';
       try {
         const response = await this.http.request<T>({

@@ -344,7 +344,6 @@ export type CloudUnavailableReason =
   | 'account_disabled';
 /** The runtime issues a distinct target for each eligible sign-in. */
 export type CloudAccountClosureTarget = Readonly<{ apiOrigin: string }>;
-export type CloudAccountClosureStatus = 'active' | 'ACCOUNT_CLOSED' | 'ACCOUNT_DISABLED';
 
 export type CloudState = Readonly<{
   phase: 'signed_out' | 'loading' | 'ready' | 'error';
@@ -372,9 +371,6 @@ export interface CloudModule {
   refresh(mode?: CloudRefreshMode): Promise<void>;
   refreshProvider(): Promise<void>;
   refreshAccountClosure(target: CloudAccountClosureTarget): Promise<boolean>;
-  readAccountClosureStatus(
-    target: CloudAccountClosureTarget,
-  ): Promise<CloudAccountClosureStatus | undefined>;
   refreshAmd(): Promise<void>;
   createActivationEntry(modelId: string): Promise<string>;
   refreshBillingMethods?(mode?: CloudRefreshMode): Promise<void>;

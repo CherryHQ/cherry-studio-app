@@ -49,7 +49,6 @@ export default function ProfileSettingsScreen() {
   const [userName, setUserName] = usePreference('app.user.name');
   const profile = useBackendModule('profile');
   const {
-    account,
     canSwitchOrganization,
     isSignedIn,
     openSignIn,
@@ -260,7 +259,7 @@ export default function ProfileSettingsScreen() {
             showChevron={false}
             testID="profile-sign-out"
           />
-          <CloudAccountClosureRow account={account} state={state} />
+          <CloudAccountClosureRow state={state} />
         </Section>
       ) : null}
     </SettingsScrollPage>

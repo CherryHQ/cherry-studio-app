@@ -22,7 +22,6 @@ import {
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
-  type CloudAccountClosureStatus,
   type CloudAccountClosureTarget,
   type CloudAlipayCreatePurchaseInput,
   type CloudAlipayPurchase,
@@ -69,7 +68,6 @@ import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
   cloudSessionIssue,
-  isTerminalCloudAccountCode,
   readCloudGatewayCode,
   readCloudUpstreamErrorBody,
 } from './cloudGatewayError';
@@ -331,36 +329,6 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.publish({ ...this.snapshot, accountClosure: { target, enabled } });
     return enabled;
   }
-
-  /** Reads the exact account from Cloud before and after the browser visit. */
-  readonly readAccountClosureStatus = async (
-    target: CloudAccountClosureTarget,
-  ): Promise<CloudAccountClosureStatus | undefined> => {
-    const source = this.source;
-    const identity = this.getAccountClosureIdentity(target);
-    if (!source || !identity) return;
-    const { signal } = this.lifetime;
-    try {
-      const session = await this.getSession(source, identity, target.apiOrigin, signal);
-      const account = CloudAccountSchema.parse(await session.get(ACCOUNT_PATH, { fresh: true }));
-      if (
-        !signal.aborted &&
-        this.getAccountClosureIdentity(target) &&
-        account.account.id === identity.profileId &&
-        account.account.status === 'active'
-      )
-        return 'active';
-    } catch (error) {
-      if (
-        !signal.aborted &&
-        this.getAccountClosureIdentity(target) &&
-        isHttpError(error) &&
-        error.status === 401 &&
-        isTerminalCloudAccountCode(error.code)
-      )
-        return error.code;
-    }
-  };
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
     if (mode === 'manual') return this.refreshState('manual');

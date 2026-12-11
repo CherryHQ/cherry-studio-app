@@ -1,10 +1,7 @@
 {
-  "account.accountClosedToast": "Cloud 帳號已註銷。本機資料仍保留在此裝置上。",
   "account.address": "服務位址",
   "account.cloudAccount": "Cherry Studio 帳號",
   "account.deleteAccount": "註銷帳號",
-  "account.deleteAccountConfirm.continue": "前往 Cloud 帳號中心",
-  "account.deleteAccountConfirm.description": "你的 Cherry Cloud 帳號將永久註銷。本機對話、知識庫和檔案會保留在此裝置上。請在 Cloud 帳號中心網頁繼續完成簡訊驗證與帳務檢查。",
   "account.deleteAccountOpenError": "無法開啟 Cloud 帳號中心，請再試一次。",
   "account.enterprise": "企業版",
   "account.error.address": "服務位址無效",

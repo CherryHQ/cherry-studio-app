@@ -1,10 +1,7 @@
 {
-  "account.accountClosedToast": "Cloud 账号已注销。本地数据仍保留在此设备上。",
   "account.address": "服务地址",
   "account.cloudAccount": "Cherry Studio 账号",
   "account.deleteAccount": "注销账号",
-  "account.deleteAccountConfirm.continue": "前往 Cloud 账号中心",
-  "account.deleteAccountConfirm.description": "你的 Cherry Cloud 账号将被永久注销。本地会话、知识库和文件会保留在此设备上。请在 Cloud 账号中心网页继续完成短信验证和账务检查。",
   "account.deleteAccountOpenError": "无法打开 Cloud 账号中心，请重试。",
   "account.enterprise": "企业版",
   "account.error.address": "服务地址无效",
