@@ -41,8 +41,8 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Scroll and tap arbitration | `ScrollInteractionBoundary` |
 | Scroll edge fades and blur | `ScrollShadow`, `ProgressiveBlur` |
 | Return-to-bottom action and layout size | `ScrollToBottomButton`, `scrollToBottomButtonSize` |
-| Expandable content and disclosure indicator | `DisclosureContent`, `DisclosureChevron` |
-| Inline drawer with a top or bottom anchor and optional emphasis pulse | `AnchoredDrawer` |
+| Expandable content (unmounts when closed) and chevron | `DisclosureContent`, `DisclosureChevron` |
+| Inline anchor drawer (keeps subtree state mounted while closed) with optional bounce pulse | `AnchoredDrawer` |
 | Drag-to-confirm control with direct accessible activation | `SlideToConfirm` |
 | Directional transitions for changing numbers with tabular digits | `RollingNumber` |
 | Drag reordering and scroll integration | `Sortable`, `useSortableScrollController` |
