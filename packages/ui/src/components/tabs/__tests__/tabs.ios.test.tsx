@@ -1,9 +1,11 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
+import { useSharedValue, withTiming } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useResolveClassNames } from 'uniwind';
 
 import { duration } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { Tabs } from '../tabs.ios';
 import type { TabsItemState } from '../tabs.types';
 
@@ -28,6 +30,8 @@ jest.mock('expo-glass-effect', () => ({
 
 jest.mock('uniwind', () => ({ useResolveClassNames: jest.fn(() => ({ borderRadius: 9999 })) }));
 
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: jest.fn(() => false) }));
+
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
 
@@ -37,9 +41,11 @@ jest.mock('react-native-reanimated', () => {
     // The package's shared curves are built at module load, so the mock has to
     // carry `Easing` even though nothing here asserts on it.
     Easing: { bezier: () => 'bezier' },
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
-    useSharedValue: (value: number) => ({ value }),
+    useSharedValue: jest.fn(
+      (value: number) => jest.requireActual('react').useRef({ value }).current,
+    ),
     withTiming: jest.fn((value: number) => value),
   };
 });
@@ -114,10 +120,6 @@ describe('Tabs.ios', () => {
   });
 
   it('measures and animates a full-width control', () => {
-    const { withTiming } = jest.requireMock('react-native-reanimated') as {
-      withTiming: jest.Mock;
-    };
-
     act(() => {
       renderer = create(
         <Tabs items={items} onValueChange={jest.fn()} testID="default-tabs" value="settings" />,
@@ -141,7 +143,7 @@ describe('Tabs.ios', () => {
     expect(withTiming).toHaveBeenLastCalledWith(153, {
       duration: duration.base,
       easing: expect.anything(),
-      reduceMotion: 'system',
+      reduceMotion: 'never',
     });
     expect(
       StyleSheet.flatten(
@@ -151,10 +153,6 @@ describe('Tabs.ios', () => {
   });
 
   it('tracks each measured tab instead of an even split when hugging', () => {
-    const { withTiming } = jest.requireMock('react-native-reanimated') as {
-      withTiming: jest.Mock;
-    };
-
     act(() => {
       renderer = create(
         <Tabs
@@ -189,11 +187,33 @@ describe('Tabs.ios', () => {
     expect(withTiming).toHaveBeenLastCalledWith(93, {
       duration: duration.base,
       easing: expect.anything(),
-      reduceMotion: 'system',
+      reduceMotion: 'never',
     });
     expect(
       StyleSheet.flatten(renderer.root.findByProps({ testID: 'hug-tabs-indicator' }).props.style),
     ).toMatchObject({ width: 74 });
+  });
+
+  it('snaps the indicator when Reduce Motion is enabled while mounted', () => {
+    const onValueChange = jest.fn();
+    const tabs = () => <Tabs items={items} onValueChange={onValueChange} value="settings" />;
+    act(() => {
+      renderer = create(tabs());
+    });
+
+    const glass = renderer!.root.findByProps({ testID: 'glass-view' });
+    // Simulate an animation that has yet to move the indicator.
+    jest.mocked(withTiming).mockReturnValueOnce(0);
+    act(() =>
+      glass.props.onLayout({ nativeEvent: { layout: { height: 34, width: 300, x: 0, y: 0 } } }),
+    );
+
+    jest.mocked(withTiming).mockClear();
+    jest.mocked(useLiveReducedMotion).mockReturnValueOnce(true);
+    act(() => renderer!.update(tabs()));
+
+    expect(jest.mocked(useSharedValue).mock.results.at(-1)?.value).toMatchObject({ value: 153 });
+    expect(withTiming).not.toHaveBeenCalled();
   });
 
   it('renders custom children with the current item state', () => {
