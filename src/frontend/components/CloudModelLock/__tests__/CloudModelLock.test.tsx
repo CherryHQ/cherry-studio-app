@@ -4,7 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import type { CloudModelOffer } from '@/frontend/appShell/cloud';
 import type { CloudAmdStatus, CloudModel } from '@/shared/contracts/cloud';
 
-import { CloudModelLock, getCloudModelLockLabelKey } from '../CloudModelLock';
+import { CloudModelLock, CloudModelTag, getCloudModelLockLabelKey } from '../CloudModelLock';
 
 jest.mock('@cherrystudio/app-icons/icons/lock', () => {
   const { createElement } = jest.requireActual('react');
@@ -181,6 +181,17 @@ describe('CloudModelLock', () => {
     expect(text.props.children).toBe('AMD 授权');
     expect(text.props.numberOfLines).toBeUndefined();
     expect(text.props.className).toContain('text-tag-amber-foreground');
+  });
+
+  it('renders the server plan name in an amber pill without a lock glyph', () => {
+    act(() => {
+      renderer = create(<CloudModelTag label="Flash Plus" />);
+    });
+    const tag = renderer!.root.findByProps({ testID: 'cloud-model-plan-tag' });
+    expect(tag.props.className).toContain('bg-tag-amber');
+    expect(tag.findByType(Text).props.children).toBe('Flash Plus');
+    expect(tag.findByType(Text).props.className).toContain('text-tag-amber-foreground');
+    expect(tag.findAllByProps({ testID: 'cloud-model-lock-glyph' })).toHaveLength(0);
   });
 
   it('renders only a muted lock icon when no label is provided', () => {

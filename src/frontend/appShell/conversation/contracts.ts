@@ -13,6 +13,7 @@ import type {
   InteractionQuestion,
 } from '@/shared/contracts/interaction';
 import type { RelayAdmissionReason } from '@/shared/contracts/relayAdmission';
+import type { RemoteAgentAvatar } from '@/shared/contracts/remoteAgent';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
 /**
@@ -256,6 +257,7 @@ export type AgentSummary = {
   emoji?: string;
   avatar?: string | null;
   avatarUri?: string | null;
+  remoteAvatar?: RemoteAgentAvatar;
   /** Delivered by the enterprise server; only local Agents can be managed. */
   isManaged?: boolean;
 };
@@ -287,6 +289,8 @@ export interface ConversationCatalog {
   /** Stable metadata namespace; excludes runtime resources, workspace choices and actions. */
   readonly cacheScope?: QueryScope;
   subscribe?(listener: (kind: 'agents' | 'sessions') => void): () => void;
+  peekAgentAvatarUri?(digest: string): string | undefined;
+  readAgentAvatar?(digest: string, signal: AbortSignal): Promise<string | undefined>;
   /** Local-only full-history data export, independent of mounted chat windows. */
   readTranscript?(ref: ConversationRef, signal: AbortSignal): Promise<TranscriptSnapshot>;
   previewSession?(

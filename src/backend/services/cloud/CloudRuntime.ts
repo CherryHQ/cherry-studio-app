@@ -38,10 +38,12 @@ import {
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
   cloudModelUnavailable,
+  getActiveCloudEntitlements,
   isCloudAmdModel,
   isCloudModelListed,
   resolveCloudDefaultModelId,
   supportsCloudModelUse,
+  type CloudDefaultModelSwitch,
   type CloudDistributionChannel,
   type CloudModelUse,
   type CloudModule,
@@ -55,6 +57,7 @@ import {
 } from '@/shared/contracts/cloud';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { createUniqueModelId, type UniqueModelId } from '@/shared/data/types/model';
 import { readGatewayRequestId } from '@/shared/utils/providerDiagnostics';
 import { safeParseJson } from '@/shared/utils/safeParseJson';
 
@@ -117,6 +120,7 @@ type CloudServiceConfig = z.infer<typeof CloudServiceConfigSchema>;
 export class CloudRuntime extends BaseService implements CloudModule {
   private snapshot = EMPTY;
   private readonly changes = new Emitter<void>();
+  private readonly defaultModelSwitches = new Emitter<CloudDefaultModelSwitch>();
   private readonly relayAccessChanges = new Emitter<void>();
   private source: CloudIdentitySource | undefined;
   private configuration: CloudServiceConfig | undefined;
@@ -124,6 +128,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private distributionChannel: CloudDistributionChannel | null = null;
   private identityKey: string | null = null;
   private pendingDefaultAdoption = false;
+  private pendingPlanActivationAdoption = false;
+  private hadActivePaidEntitlement: boolean | undefined;
   private lifetime = new AbortController();
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
@@ -180,6 +186,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return () => subscription.dispose();
   };
 
+  readonly subscribeDefaultModelSwitch = (listener: (model: CloudDefaultModelSwitch) => void) => {
+    const subscription = this.defaultModelSwitches.event(listener);
+    return () => subscription.dispose();
+  };
+
   readonly subscribeRelayAccess = (listener: () => void): (() => void) => {
     const subscription = this.relayAccessChanges.event(listener);
     return () => subscription.dispose();
@@ -216,6 +227,8 @@ export class CloudRuntime extends BaseService implements CloudModule {
         .error('Cloud services are not configured correctly');
     this.identityKey = key;
     this.pendingDefaultAdoption = Boolean(identity?.justSignedIn);
+    this.pendingPlanActivationAdoption = false;
+    this.hadActivePaidEntitlement = undefined;
     this.pendingBillingRefresh = Boolean(
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
     );
@@ -961,12 +974,45 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const entitledModels = models.filter((model) => isCloudModelListed(next, model.id));
     await this.project(entitledModels, signal);
     signal.throwIfAborted();
-    if (this.pendingDefaultAdoption) {
-      const defaultModelId = resolveCloudDefaultModelId(next, checkedAt);
-      this.pendingDefaultAdoption = false;
-      if (defaultModelId) await this.adoptDefaultModel(defaultModelId, signal);
-      signal.throwIfAborted();
+    const adoptionTime = Date.now();
+    const hasActivePaidEntitlement = getActiveCloudEntitlements(next, adoptionTime).length > 0;
+    if (!hasActivePaidEntitlement) {
+      this.pendingPlanActivationAdoption = false;
+    } else if (this.hadActivePaidEntitlement === false) {
+      this.pendingPlanActivationAdoption = true;
     }
+    let switchedModel: CloudDefaultModelSwitch | undefined;
+    const shouldAdoptActivation = this.pendingPlanActivationAdoption;
+    const shouldAdoptSignIn = this.pendingDefaultAdoption;
+    if (shouldAdoptSignIn || shouldAdoptActivation) {
+      if (shouldAdoptSignIn) this.pendingDefaultAdoption = false;
+      const defaultModelId = resolveCloudDefaultModelId(next, adoptionTime);
+      const defaultModel = defaultModelId
+        ? models.find((model) => model.id === defaultModelId)
+        : undefined;
+      if (shouldAdoptActivation) {
+        if (defaultModel && !defaultModel.is_free) {
+          this.pendingPlanActivationAdoption = false;
+          const freeModelIds = new Set(
+            models
+              .filter((model) => model.is_free)
+              .map((model) => createUniqueModelId(CLOUD_PROVIDER_ID, model.id)),
+          );
+          const adopted = await this.adoptDefaultModel(defaultModel.id, signal, freeModelIds);
+          signal.throwIfAborted();
+          if (adopted) {
+            switchedModel = {
+              modelId: defaultModel.id,
+              modelName: defaultModel.display_name ?? defaultModel.id,
+            };
+          }
+        }
+      } else if (defaultModel) {
+        await this.adoptDefaultModel(defaultModel.id, signal);
+        signal.throwIfAborted();
+      }
+    }
+    this.hadActivePaidEntitlement = hasActivePaidEntitlement;
     this.modelRefreshedAt = checkedAt;
     this.refreshedQuotaRevision = quotaRevision;
     this.publish({
@@ -977,6 +1023,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       accountClosure: this.snapshot.accountClosure,
       billing: this.snapshot.billing,
     });
+    if (switchedModel && !signal.aborted) this.defaultModelSwitches.fire(switchedModel);
   }
 
   /** Plan descriptions and sidebar metadata can load after account and model admission. */
@@ -1282,7 +1329,11 @@ export class CloudRuntime extends BaseService implements CloudModule {
     return work;
   }
 
-  private adoptDefaultModel(modelId: string, signal: AbortSignal): Promise<void> {
+  private adoptDefaultModel(
+    modelId: string,
+    signal: AbortSignal,
+    activationFreeModelIds?: ReadonlySet<UniqueModelId>,
+  ): Promise<boolean> {
     const assertWritable = () => {
       signal.throwIfAborted();
       storageMutationGate.assertWritable();
@@ -1295,22 +1346,26 @@ export class CloudRuntime extends BaseService implements CloudModule {
         signal.throwIfAborted();
         this.writingCatalog = true;
         try {
-          await adoptCloudDefaultModel(
+          return await adoptCloudDefaultModel(
             { db: this.db, preference: this.preference },
             modelId,
             assertWritable,
+            activationFreeModelIds,
           );
         } catch (error) {
           signal.throwIfAborted();
           loggerService
             .withContext('CloudRuntime')
             .warn('Could not adopt the Cherry Cloud default model', error as Error);
+          return false;
         } finally {
           this.writingCatalog = false;
         }
       });
-    this.projection = work;
-    void work.catch(() => {});
+    this.projection = work.then(
+      () => {},
+      () => {},
+    );
     return work;
   }
 

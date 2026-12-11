@@ -3,6 +3,7 @@ import { resetProfileCaches } from '../profileCaches';
 const mockExistingPaths = new Set([
   'file:///cache/ModelImages',
   'file:///cache/ImageEdits',
+  'file:///cache/RemoteAgentAvatars',
   'file:///cache/mcp-00000000-0000-0000-0000-000000000001',
   'file:///cache/keep-unrelated',
 ]);
@@ -38,10 +39,11 @@ jest.mock('expo-file-system', () => ({
 }));
 
 describe('resetProfileCaches', () => {
-  test('cleans ModelImages alongside other disposable profile cache directories', () => {
+  test('cleans image and remote avatar files alongside other disposable profile caches', () => {
     resetProfileCaches();
 
     expect(mockDeletedPaths).toEqual([
+      'file:///cache/RemoteAgentAvatars',
       'file:///cache/ImageEdits',
       'file:///cache/ModelImages',
       'file:///cache/mcp-00000000-0000-0000-0000-000000000001',

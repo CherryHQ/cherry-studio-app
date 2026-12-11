@@ -905,7 +905,7 @@ describe('PiDurableRuntime identity and handoff', () => {
       }, BACKGROUND_CONTEXT);
       await first.close(BACKGROUND_CONTEXT);
       if (version === '1.4.0') {
-        // The current Harness initializes pi.live at v3. Replace its checkpoint only after close
+        // The current Harness initializes pi.live at v4. Replace its checkpoint only after close
         // with the published v1.4.0 shape, so no current reader migrates it before reopen.
         // https://github.com/earendil-works/pi/blob/v1.4.0/packages/durable/src/harness/live.ts
         const live = await storage.findDocument(
@@ -960,6 +960,76 @@ describe('PiDurableRuntime identity and handoff', () => {
       }
     },
   );
+
+  test('reopens a v3 live document and persists v4 generation and compaction backoffs', async () => {
+    class ReopenableStorage extends MemoryStorage {
+      override async close() {}
+    }
+    const context = BACKGROUND_CONTEXT;
+    const storage = new ReopenableStorage();
+    const first = await Harness.open(storage, options(), context);
+    const conversation = await first.createConversation(
+      { ownership: { kind: 'ownerless' } },
+      context,
+    );
+    await first.close(context);
+    const address = {
+      kind: 'pi.live',
+      scope: { kind: 'conversation' as const, conversationId: conversation.id },
+    };
+    const live = (await storage.findDocument(address, 'current', context))!;
+    const generationRetry = { at: 1_000, error: 'Generation throttled' };
+    const compactionRetry = { at: 2_000, error: 'Summarizer busy' };
+    const generation = { attempt: 1, retry: generationRetry };
+    const compaction = {
+      taskId: 99,
+      trigger: 'manual',
+      blocking: false,
+      attempt: 1,
+      retry: compactionRetry,
+    };
+    await storage.commit(
+      [
+        [
+          {
+            type: 'document.change',
+            id: live.id,
+            content: { kind: 'base', version: 3, value: { generation, compactions: [compaction] } },
+          },
+        ],
+      ],
+      () => {},
+      context,
+    );
+    const reopened = await Harness.open(storage, options(), context);
+    try {
+      const expectedGeneration = {
+        ...generation,
+        retry: { ...generationRetry, from: generationRetry.at },
+      };
+      const expectedCompaction = {
+        ...compaction,
+        retry: { ...compactionRetry, from: compactionRetry.at },
+      };
+      expect(await reopened.snapshot(LiveDoc, conversation.id, context)).toMatchObject({
+        generation: expectedGeneration,
+        compactions: [expectedCompaction],
+      });
+      await reopened.commit(async (tx) => {
+        const state = await tx.doc(LiveDoc, conversation.id);
+        state.generation!.attempt = 2;
+      }, context);
+      expect(await storage.document(live.id, 'current', context)).toMatchObject({
+        version: 4,
+        value: {
+          generation: { ...expectedGeneration, attempt: 2 },
+          compactions: [expectedCompaction],
+        },
+      });
+    } finally {
+      await reopened.close(context);
+    }
+  });
 
   test('reopens a 1.5.0 tool task at v4 and preserves its unoffered flag', async () => {
     class ReopenableStorage extends MemoryStorage {

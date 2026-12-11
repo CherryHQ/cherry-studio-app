@@ -16,7 +16,12 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { VoiceEngineId } from '@/shared/contracts/voice';
+import {
+  DEFAULT_SPEECH_PLAYBACK_RATE,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type SpeechPlaybackRate,
+  type VoiceEngineId,
+} from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
@@ -122,6 +127,7 @@ export interface PreferenceSchema {
   'feature.voice.dictation_language': LanguageVarious | null;
   /** Null uses the first engine this device supports. */
   'feature.voice.speech_engine': VoiceEngineId | null;
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   /** Device-local background read-aloud toggle; migrated once from legacy audio consent on upgrade. */
   'feature.voice.background_reading': boolean;
   /** Audio files use SenseVoice unless the user selects the system's offline recognizer. */
@@ -190,6 +196,7 @@ export const PreferenceDefaults = {
   'feature.voice.dictation_engine': null,
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.background_reading': false,
   'feature.voice.system_voice': '',
   'feature.voice.deepseek_voice': 'stella',
@@ -256,6 +263,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   // Engine support and system voices differ per device.
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
   'feature.voice.background_reading',
   'feature.voice.transcription_engine',
   'feature.voice.system_voice',

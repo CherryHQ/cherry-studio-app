@@ -1,6 +1,8 @@
 import { setAudioModeAsync } from 'expo-audio';
 import * as Speech from 'expo-speech';
 
+import type { SpeechPlaybackRate } from '@/shared/contracts/voice';
+
 import { createSystemSpeechEngine } from '../systemSpeech';
 
 const mockBeginUse = jest.fn();
@@ -72,6 +74,30 @@ test('reads in the playback session so the ring switch does not silence it', asy
   expect(order).toEqual(['session:true', 'speak']);
   expect(mockBeginUse).toHaveBeenCalledWith(expect.any(String), 'speech');
   expect(mockEndUse).toHaveBeenCalledWith(mockBeginUse.mock.calls[0][0]);
+});
+
+test('sets each chunk rate explicitly, including when the preference returns to 1', async () => {
+  let rate: SpeechPlaybackRate = 0.75;
+  jest
+    .mocked(Speech.speak)
+    .mockImplementationOnce((_text, options) => {
+      rate = 1.5;
+      options?.onDone?.();
+    })
+    .mockImplementationOnce((_text, options) => {
+      rate = 1;
+      options?.onDone?.();
+    });
+  const engine = createSystemSpeechEngine({ voice: async () => '' });
+  await engine.speak({
+    text: 'x'.repeat(441),
+    language: 'en-US',
+    signal: new AbortController().signal,
+    getPlaybackRate: () => rate,
+  });
+  expect(jest.mocked(Speech.speak).mock.calls.map(([, options]) => options?.rate)).toEqual([
+    0.75, 1.5, 1,
+  ]);
 });
 
 test.each([{ firstEmitsStart: true }, { firstEmitsStart: false }])(
@@ -150,6 +176,8 @@ test('auditions a named voice or the system default without reading or replacing
     signal: new AbortController().signal,
   } as const;
 
+  await engine.speak({ ...options, getPlaybackRate: () => 2 });
+  savedVoice.mockClear();
   await engine.speak({ ...options, voiceId: 'zh-tw' });
   await engine.speak({ ...options, voiceId: '' });
   expect(savedVoice).not.toHaveBeenCalled();
@@ -158,17 +186,17 @@ test('auditions a named voice or the system default without reading or replacing
   expect(Speech.speak).toHaveBeenNthCalledWith(
     1,
     options.text,
-    expect.objectContaining({ language: 'zh-TW', voice: 'zh-tw' }),
+    expect.objectContaining({ language: 'zh-CN', voice: 'zh-saved', rate: 2 }),
   );
   expect(Speech.speak).toHaveBeenNthCalledWith(
     2,
     options.text,
-    expect.objectContaining({ language: 'zh-CN', voice: 'zh-default' }),
+    expect.objectContaining({ language: 'zh-TW', voice: 'zh-tw', rate: 1 }),
   );
   expect(Speech.speak).toHaveBeenNthCalledWith(
     3,
     options.text,
-    expect.objectContaining({ language: 'zh-CN', voice: 'zh-saved' }),
+    expect.objectContaining({ language: 'zh-CN', voice: 'zh-default', rate: 1 }),
   );
 });
 
@@ -263,6 +291,7 @@ test('pauses active utterance cleanly and resumes without replaying already-comp
     current: null,
   };
   const engine = createSystemSpeechEngine({ voice: async () => '' });
+  let rate: SpeechPlaybackRate = 1;
 
   // Build text that splits across at least two chunks (> 220 chars).
   const firstSentence = `${'A'.repeat(180)}.`;
@@ -271,6 +300,7 @@ test('pauses active utterance cleanly and resumes without replaying already-comp
     text: `${firstSentence} ${secondSentence}`,
     language: 'en-US',
     signal: controller.signal,
+    getPlaybackRate: () => rate,
     playback: {
       onPhase: (phase) => phases.push(phase),
       onProgress: (progress) => progresses.push(progress),
@@ -290,6 +320,7 @@ test('pauses active utterance cleanly and resumes without replaying already-comp
   if (!controls) throw new Error('Expected controls to be registered');
 
   controls.pause();
+  rate = 1.25;
   await flush();
   expect(phases.at(-1)).toBe('paused');
   expect(utterances).toHaveLength(1);
@@ -299,6 +330,7 @@ test('pauses active utterance cleanly and resumes without replaying already-comp
   await flush();
   expect(utterances).toHaveLength(2);
   expect(utterances[1]!.text).toBe(firstSentence);
+  expect(utterances[1]!.options?.rate).toBe(1.25);
   expect(phases.at(-1)).toBe('preparing');
   utterances[1]!.options?.onStart?.();
   expect(phases.at(-1)).toBe('playing');
@@ -313,10 +345,12 @@ test('pauses active utterance cleanly and resumes without replaying already-comp
   expect(utterances).toHaveLength(2);
   expect(progresses.at(-1)).toEqual({ completedChunks: 1, totalChunks: 2 });
 
+  rate = 2;
   expect(controls.resume()).toBe('preparing');
   await flush();
   expect(utterances).toHaveLength(3);
   expect(utterances[2]!.text).toBe(secondSentence);
+  expect(utterances[2]!.options?.rate).toBe(2);
   utterances[2]!.options?.onStart?.();
   expect(phases.at(-1)).toBe('playing');
 

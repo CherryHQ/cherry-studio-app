@@ -1051,6 +1051,7 @@ describe('AgentSessionChatClient', () => {
     expect(client.getState('session-1').transcriptRevision).toBe(revision);
     listener?.({ type: 'message.finalized', message: { ...second, status: 'success' } });
     expect(onTranscriptChanged).toHaveBeenCalledTimes(1);
+    expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
     expect(client.getState('session-1').transcriptRevision).toBe(revision + 1);
   });
 
@@ -1065,26 +1066,51 @@ describe('AgentSessionChatClient', () => {
     const client = new AgentSessionChatClient(protocol, { onSessionChanged, onTranscriptChanged });
     await client.observe('session-1');
     listener?.({ type: 'message.created', message: userMessage() });
-    listener?.({ type: 'message.finalized', message: assistantMessage() });
+    listener?.({
+      type: 'message.finalized',
+      message: { ...assistantMessage(), status: 'success' },
+    });
     expect(client.getState('session-1').liveMessages).toHaveLength(2);
+    listener?.({
+      type: 'turn.updated',
+      turn: {
+        id: 'turn-1',
+        sessionId: 'session-1',
+        assistantMessageId: 'assistant-1',
+        status: 'completed',
+        error: null,
+        startedAt: '2026-09-22T00:00:00.000Z',
+        endedAt: '2026-09-22T00:00:01.000Z',
+      },
+    });
+    expect(client.getState('session-1').activeTurn?.id).toBe('turn-1');
 
     await client.deleteTurn('session-1', 'turn-1');
     expect(protocol.deleteTurn).toHaveBeenCalledWith({
       sessionId: 'session-1',
       turnId: 'turn-1',
     });
+    expect(client.getState('session-1').liveMessages).toHaveLength(2);
+    expect(client.getState('session-1').activeTurn?.id).toBe('turn-1');
 
     onTranscriptChanged.mockClear();
     onSessionChanged.mockClear();
     const revisionBeforeDelete = client.getState('session-1').transcriptRevision ?? 0;
-    listener?.({ type: 'turn.deleted', turnId: 'turn-1', messageIds: ['user-1', 'assistant-1'] });
+    const event = {
+      type: 'turn.deleted',
+      turnId: 'turn-1',
+      messageIds: ['user-1', 'assistant-1'],
+    } satisfies AgentEvent;
+    listener?.(event);
 
     // The rows are gone from the live overlay, so the refetched window is the
     // only thing left describing the transcript.
     expect(client.getState('session-1').liveMessages).toEqual([]);
+    expect(client.getState('session-1').activeTurn).toBeNull();
     expect(client.getState('session-1').transcriptRevision).toBe(revisionBeforeDelete + 1);
     expect(client.getState('session-1').citationHistoryRevision).toBe(1);
-    expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
+    expect(onTranscriptChanged).toHaveBeenCalledWith('session-1', event);
+    expect(onTranscriptChanged.mock.lastCall?.[1]).toBe(event);
     expect(onSessionChanged).toHaveBeenCalledWith('session-1');
   });
 
@@ -1094,7 +1120,8 @@ describe('AgentSessionChatClient', () => {
       listener = nextListener;
       return { snapshot: snapshot(), unsubscribe: jest.fn() };
     });
-    const client = new AgentSessionChatClient(protocol);
+    const onTranscriptChanged = jest.fn();
+    const client = new AgentSessionChatClient(protocol, { onTranscriptChanged });
     await client.observe('session-1');
     listener?.({ type: 'message.created', message: userMessage() });
     listener?.({ type: 'message.finalized', message: assistantMessage() });
@@ -1115,8 +1142,13 @@ describe('AgentSessionChatClient', () => {
       },
     });
     const revisionBeforeDelete = client.getState('session-1').transcriptRevision ?? 0;
-    listener?.({ type: 'messages.deleted', messageIds: ['another-answer'] });
+    onTranscriptChanged.mockClear();
+    const event = { type: 'messages.deleted', messageIds: ['another-answer'] } satisfies AgentEvent;
+    listener?.(event);
+    expect(onTranscriptChanged).toHaveBeenCalledWith('session-1', event);
+    expect(onTranscriptChanged.mock.lastCall?.[1]).toBe(event);
     expect(client.getState('session-1').transcriptRevision).toBe(revisionBeforeDelete + 1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
     expect(client.getState('session-1').activeTurn?.assistantMessageId).toBe('assistant-1');
     expect(client.getState('session-1').liveMessages.map(({ id }) => id)).toEqual([
       'user-1',

@@ -1,7 +1,9 @@
 import { memo, type ReactNode } from 'react';
 
+import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
 import type { MessageListItem } from '@/frontend/components/Message';
 
+import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import {
   ConversationAttachments,
   ConversationMessageContent,
@@ -24,27 +26,31 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   renderUsage,
 }: ChatMessageRowProps) {
   const row = useChatMessageRow(message.id);
+  const isSelecting = useIsChatShareSelecting();
   return (
-    <ConversationMessageContent
-      messageState={row.messageState}
-      tools={row.tools}
-      attachments={row.attachments}
-    >
-      <ChatMessage
-        assistantPresentation={assistantPresentation}
-        editingContext={row.editingContext}
-        startsEditingContinuation={row.startsEditingContinuation}
-        attachments={
-          message.role === 'user' && row.attachments?.length ? (
-            <ConversationAttachments attachments={row.attachments} />
-          ) : undefined
-        }
-        isMessageActionsEnabled={isMessageActionsEnabled}
-        message={message}
-        renderUsage={renderUsage}
-        shouldShowDisclaimer={row.showsDisclaimer}
-        shouldShowTimestamp={row.showsTimestamp}
-      />
-    </ConversationMessageContent>
+    <AiFailureModelSwitchContext value={isSelecting ? undefined : row.failureModelSwitch}>
+      <ConversationMessageContent
+        messageState={row.messageState}
+        tools={row.tools}
+        attachments={row.attachments}
+      >
+        <ChatMessage
+          assistantPresentation={assistantPresentation}
+          editingContext={row.editingContext}
+          startsEditingContinuation={row.startsEditingContinuation}
+          attachments={
+            message.role === 'user' && row.attachments?.length ? (
+              <ConversationAttachments attachments={row.attachments} />
+            ) : undefined
+          }
+          isMessageActionsEnabled={isMessageActionsEnabled}
+          message={message}
+          renderUsage={renderUsage}
+          shouldShowDisclaimer={row.showsDisclaimer}
+          subscriptionPrompt={row.subscriptionPrompt}
+          shouldShowTimestamp={row.showsTimestamp}
+        />
+      </ConversationMessageContent>
+    </AiFailureModelSwitchContext>
   );
 });

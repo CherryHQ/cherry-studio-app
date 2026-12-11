@@ -1,6 +1,10 @@
 import * as Speech from 'expo-speech';
 
-import { VoiceError } from '@/shared/contracts/voice';
+import {
+  DEFAULT_SPEECH_PLAYBACK_RATE,
+  VoiceError,
+  type SpeechPlaybackRate,
+} from '@/shared/contracts/voice';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { voiceAudioSession } from './audioSession';
@@ -23,6 +27,7 @@ export function createSystemSpeechEngine({
     text: string,
     language: string,
     voiceId: string,
+    rate: SpeechPlaybackRate,
     signal: AbortSignal,
     registerPause: (pause: (() => void) | undefined) => void,
     onStart: () => void,
@@ -82,6 +87,8 @@ export function createSystemSpeechEngine({
         Speech.speak(text, {
           language,
           voice: voiceId,
+          // Android retains the last TTS rate; iOS scales its native default by this value.
+          rate,
           useApplicationAudioSession: true,
           onStart: () => {
             if (settled || pausing || signal.aborted) return;
@@ -149,7 +156,15 @@ export function createSystemSpeechEngine({
     // Every supported iOS and Android device ships a speech engine.
     status: async () => 'ready',
     listVoices,
-    async speak({ text, language, voiceId, signal, backgroundPlayback, playback }) {
+    async speak({
+      text,
+      language,
+      voiceId,
+      getPlaybackRate,
+      signal,
+      backgroundPlayback,
+      playback,
+    }) {
       const [selectedId, voices] = await Promise.all([
         voiceId ?? voice(),
         listVoices(language, signal),
@@ -216,6 +231,7 @@ export function createSystemSpeechEngine({
             chunks[index]!,
             voiceId ? selected.language.replaceAll('_', '-') : language,
             selected.id,
+            getPlaybackRate?.() ?? DEFAULT_SPEECH_PLAYBACK_RATE,
             signal,
             (fn) => {
               activePause = fn;

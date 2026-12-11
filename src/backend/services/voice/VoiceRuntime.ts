@@ -6,6 +6,7 @@ import {
   VoiceError,
   type SpeakSystemLabels,
   type SpeechPhase,
+  type SpeechPlaybackRate,
   type SpeechProgress,
   type VoiceActivity,
   type VoiceCapability,
@@ -43,6 +44,10 @@ export type VoiceRuntimeDependencies = {
   engines: VoiceEngines;
   preference: {
     get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
+  };
+  playbackRate: {
+    get(): SpeechPlaybackRate;
+    subscribe(listener: () => void): () => void;
   };
   /** Reading aloud and its voices follow the app language. */
   language(): AppLanguage;
@@ -86,6 +91,7 @@ const SPEECH_ENGINE_CHANGED = 'The speech engine changed. Open the voice picker 
 export function createVoiceRuntime({
   engines,
   preference,
+  playbackRate,
   language,
   dictationLanguage,
   onBackground,
@@ -102,6 +108,13 @@ export function createVoiceRuntime({
   const listeners = new Set<() => void>();
   let current: Activity | null = null;
   let disposal: Promise<void> | undefined;
+
+  const unsubscribePlaybackRate = playbackRate.subscribe(() => {
+    const owner = current;
+    if (owner?.activity.kind === 'speaking' && !owner.activity.preview && !owner.isAborted?.()) {
+      owner.controls?.setPlaybackRate?.(playbackRate.get());
+    }
+  });
 
   function track<T>(work: Promise<T>): Promise<T> {
     pending.add(work);
@@ -481,6 +494,7 @@ export function createVoiceRuntime({
             text: prose,
             language: language(),
             voiceId: preview?.voiceId,
+            getPlaybackRate: preview ? undefined : () => playbackRate.get(),
             signal: activity.signal,
             backgroundPlayback: () =>
               Boolean(activity.owner.backgroundPlayback && !activity.owner.backgroundRevoked),
@@ -576,6 +590,7 @@ export function createVoiceRuntime({
     revokeBackgroundPlayback,
     dispose() {
       disposal ??= (async () => {
+        unsubscribePlaybackRate();
         unsubscribeBackground();
         lifetime.abort();
         await Promise.allSettled([...pending, current?.settled]);
