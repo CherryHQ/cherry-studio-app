@@ -83,6 +83,7 @@ import {
 } from './piDurableProjection';
 import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
+import { piCompactionDecisionAttributes } from './piModelDiagnostics';
 import type { PiRuntimeDependencies } from './piModelTypes';
 import {
   hasLiveTool,
@@ -1370,8 +1371,23 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
               this.webRequests.set(signal, routes);
             return omitRejectedInlinePdfs(request.messages, api, context);
           },
-          planOverflowCompaction: (message) =>
-            planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
+          planOverflowCompaction: async (message, api, context) => {
+            const plan = planPiOverflowCompaction(message, this.maxRequestPayloadBytes);
+            const ports = this.ports;
+            if (ports?.traceModel) {
+              try {
+                const owner = context.abortSignal && this.requestOwners.get(context.abortSignal);
+                const trace = await ports.traceModel(
+                  owner ?? (await this.taskIdentity(lane, api, context)),
+                  'pi.compaction_decision',
+                );
+                trace?.end('ok', piCompactionDecisionAttributes(plan));
+              } catch {
+                // Trace collection must not interfere with overflow recovery.
+              }
+            }
+            return plan;
+          },
         }),
       ],
     };
