@@ -1,7 +1,7 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { Image, ImageGenerationLoader, InfoPopover } from '@cherrystudio/ui/components';
+import { Image, ImageGenerationLoader } from '@cherrystudio/ui/components';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useMemo, useState } from 'react';
@@ -33,7 +33,9 @@ const MAX_CARD_WIDTH = 176;
 const MIN_CARD_HEIGHT = 88;
 const MAX_CARD_HEIGHT = 184;
 const LABEL_HEIGHT = 22;
+const PROMPT_PREVIEW_HEIGHT = 40;
 const CAPTION_GAP = 8;
+const PROMPT_CAPTION_HIT_SLOP = { bottom: 10, left: 6, right: 6, top: 6 } as const;
 const COLUMN_GAP = 36;
 const ROW_GAP = 48;
 const MIN_SCALE = 0.35;
@@ -76,6 +78,8 @@ export function PaintingBoardOverview({
   board,
   modelName,
   onClearSelection,
+  onCopyPrompt,
+  onInspectPrompt,
   onOpen,
   onSelect,
   selectedNodeId,
@@ -84,6 +88,8 @@ export function PaintingBoardOverview({
   board: PaintingBoardData;
   modelName: (node: PaintingBoardNode) => string | undefined;
   onClearSelection: () => void;
+  onCopyPrompt?: (prompt: string) => void;
+  onInspectPrompt?: (node: PaintingBoardNode) => void;
   onOpen: (nodeId: string) => void;
   onSelect: (nodeId: string) => void;
   selectedNodeId: string | null;
@@ -91,7 +97,9 @@ export function PaintingBoardOverview({
   const { fontScale, height: screenHeight, width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const [pixelSizes, setPixelSizes] = useState<Record<string, Dimensions>>({});
-  const labelHeight = LABEL_HEIGHT * Math.max(1, fontScale);
+  const scaledFont = Math.max(1, fontScale);
+  const labelHeight = LABEL_HEIGHT * scaledFont;
+  const promptPreviewHeight = Math.ceil(PROMPT_PREVIEW_HEIGHT * scaledFont);
 
   const handlePixelSize = useCallback((nodeId: string, nextSize: Dimensions) => {
     setPixelSizes((current) => {
@@ -112,8 +120,8 @@ export function PaintingBoardOverview({
       const ratio =
         loaded && loaded.height > 0 ? loaded.width / loaded.height : nodeRequestedAspectRatio(node);
       const imageSize = cardImageSize(ratio);
-      const hasPrompt = Boolean(node.painting?.brief ?? node.painting?.prompt);
-      const footerHeight = hasPrompt ? CAPTION_GAP + labelHeight : 0;
+      const hasPrompt = Boolean((node.painting?.brief ?? node.painting?.prompt ?? '').trim());
+      const footerHeight = hasPrompt ? CAPTION_GAP + promptPreviewHeight : 0;
       frames.set(ref.id, {
         ...imageSize,
         footerHeight,
@@ -121,7 +129,7 @@ export function PaintingBoardOverview({
       });
     }
     return frames;
-  }, [board.graph.nodes, board.nodes, labelHeight, pixelSizes]);
+  }, [board.graph.nodes, board.nodes, labelHeight, pixelSizes, promptPreviewHeight]);
 
   const layout = useMemo(
     () =>
@@ -131,11 +139,11 @@ export function PaintingBoardOverview({
           const frame = nodeFrames.get(id);
           return frame ? { height: frame.totalHeight, width: frame.width } : undefined;
         },
-        nodeHeight: labelHeight * 2 + DEFAULT_IMAGE_HEIGHT + CAPTION_GAP,
+        nodeHeight: labelHeight + DEFAULT_IMAGE_HEIGHT + CAPTION_GAP + promptPreviewHeight,
         nodeWidth: DEFAULT_IMAGE_WIDTH,
         rowGap: ROW_GAP,
       }),
-    [board.graph, labelHeight, nodeFrames],
+    [board.graph, labelHeight, nodeFrames, promptPreviewHeight],
   );
   const generationNumbers = useMemo(
     () => new Map(board.paintings.map((painting, index) => [painting.id, index + 1])),
@@ -271,6 +279,22 @@ export function PaintingBoardOverview({
                 modelName={modelName(node)}
                 node={node}
                 number={number}
+                onCopyPrompt={
+                  onCopyPrompt
+                    ? (prompt) => {
+                        if (shouldIgnorePress()) return;
+                        onCopyPrompt(prompt);
+                      }
+                    : undefined
+                }
+                onInspectPrompt={
+                  onInspectPrompt
+                    ? () => {
+                        if (shouldIgnorePress()) return;
+                        onInspectPrompt(node);
+                      }
+                    : undefined
+                }
                 onPixelSize={handlePixelSize}
                 onPress={() => {
                   if (shouldIgnorePress()) return;
@@ -278,6 +302,7 @@ export function PaintingBoardOverview({
                   else onSelect(ref.id);
                 }}
                 pixelSize={pixelSizes[ref.id]}
+                promptPreviewHeight={promptPreviewHeight}
                 x={position.x}
                 y={position.y}
               />
@@ -312,9 +337,12 @@ function BoardNodeCard({
   modelName,
   node,
   number,
+  onCopyPrompt,
+  onInspectPrompt,
   onPixelSize,
   onPress,
   pixelSize,
+  promptPreviewHeight,
   x,
   y,
 }: {
@@ -326,15 +354,19 @@ function BoardNodeCard({
   modelName: string | undefined;
   node: PaintingBoardNode;
   number: number | undefined;
+  onCopyPrompt?: (prompt: string) => void;
+  onInspectPrompt?: () => void;
   onPixelSize: (nodeId: string, size: Dimensions) => void;
   onPress: () => void;
   pixelSize: Dimensions | undefined;
+  promptPreviewHeight: number;
   x: number;
   y: number;
 }) {
   const { t } = useTranslation();
   const thumbnail = node.images[0];
   const prompt = node.painting?.brief ?? node.painting?.prompt ?? '';
+  const hasPrompt = prompt.trim().length > 0;
   const detail =
     node.kind === 'import'
       ? t('painting.board.imported')
@@ -369,14 +401,17 @@ function BoardNodeCard({
 
   return (
     <View className="absolute" style={{ left: x, top: y, width: cardWidth }}>
-      {prompt ? (
-        <InfoPopover
+      {hasPrompt && onInspectPrompt ? (
+        <Pressable
           accessibilityLabel={t('painting.board.showPrompt')}
+          accessibilityRole="button"
+          className="active:opacity-70"
+          hitSlop={8}
+          onPress={onInspectPrompt}
           testID={`painting-prompt-${node.id}`}
-          text={prompt}
         >
           {label}
-        </InfoPopover>
+        </Pressable>
       ) : (
         label
       )}
@@ -433,28 +468,31 @@ function BoardNodeCard({
           </View>
         ) : null}
       </Pressable>
-      {prompt ? (
+      {hasPrompt ? (
         <View style={{ paddingTop: CAPTION_GAP }}>
-          <InfoPopover
+          <Pressable
+            accessibilityHint={onCopyPrompt ? t('painting.board.copyPromptHint') : undefined}
             accessibilityLabel={t('painting.board.showPrompt')}
+            accessibilityRole="button"
+            className="flex-row items-start gap-1 rounded-md px-1 py-0.5 active:bg-secondary"
+            hitSlop={PROMPT_CAPTION_HIT_SLOP}
+            onLongPress={onCopyPrompt ? () => onCopyPrompt(prompt) : undefined}
+            onPress={onInspectPrompt}
+            style={{ width: cardWidth }}
             testID={`painting-prompt-preview-${node.id}`}
-            text={prompt}
           >
-            <View
-              className="flex-row items-center gap-1"
-              style={{ height: labelHeight, width: cardWidth }}
-            >
-              <Text className="min-w-0 flex-1 text-xs text-muted-foreground" numberOfLines={1}>
-                {prompt}
-              </Text>
+            <Text className="min-w-0 flex-1 text-xs text-muted-foreground" numberOfLines={2}>
+              {prompt}
+            </Text>
+            <View className="pt-0.5">
               <InfoIcon className="size-3 shrink-0 text-muted-foreground" />
             </View>
-          </InfoPopover>
+          </Pressable>
         </View>
       ) : null}
       {isSelected ? (
         <SelectionFrame
-          footerHeight={prompt ? labelHeight + CAPTION_GAP : 0}
+          footerHeight={hasPrompt ? promptPreviewHeight + CAPTION_GAP : 0}
           height={cardHeight}
           pixelSize={thumbnail ? pixelSize : undefined}
           top={labelHeight}
