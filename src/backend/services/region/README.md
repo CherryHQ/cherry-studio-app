@@ -1,11 +1,14 @@
 # Network Region
 
 `RegionService` owns shared egress region detection (`CN` or `GLOBAL`). Bootstrap's post-ready pass
-warms the region off the first-paint path. Concurrent callers share one lookup, and successful
-regions stay in the backend memory cache for ten minutes. The service's gate initialization only
-binds cancellation. Region detection runs independently of the data-collection consent setting: an
-unanswered or declined disclosure does not delay or disable the lookup, and changing that setting
-does not cancel detection or clear its cache.
+warms the region off the first-paint path. Concurrent callers share one lookup; the first
+successful result (`CN` or `GLOBAL`) is kept in memory for the remainder of the app session
+without persistence or periodic re-probing. If cold-start detection fails (for example offline or a
+transient server error), it returns `null` and retries on subsequent calls after a short 30-second
+backoff until one lookup succeeds. The service's gate initialization only binds cancellation. Region
+detection runs independently of the data-collection consent setting: an unanswered or declined
+disclosure does not delay or disable the lookup, and changing that setting does not cancel detection
+or reset the session region.
 
 The region (`CN` or `GLOBAL`) comes from Config Service's `POST /v1/resolve`
 (`CONFIG_SERVICE_ORIGIN`) through the Accounts Portal SDK's `resolveRegion`
@@ -17,17 +20,16 @@ a complete mobile registration for its region leaves the region unknown. When
 `CONFIG_SERVICE_ORIGIN` is absent or invalid, or on unsupported platforms, no lookup is issued and
 the region remains unknown.
 
-Only successful region values are cached; no region, IP address or coordinates are persisted. A
-failed lookup returns `null`, including after a previous result expires. Unknown is never classified
-as a detected CN region or cached, so the next caller can retry. Mobile has no application-owned
-proxy configuration; the ten-minute expiry bounds stale detection when a system VPN or network
-changes. Device settings never change the detected network region.
+No region, IP address or coordinates are persisted, and unknown (`null`) is never classified as a
+detected CN region or pinned past failure backoff. Mobile has no application-owned proxy
+configuration; once a region is detected, changing network or VPN mid-session takes effect on the
+next cold start. Device settings never change the detected network region.
 
 A detected CN selects domestic provider discovery and GitCode distribution; a detected GLOBAL
 selects global provider discovery and GitHub distribution. This applies to
 every distribution, including domestic-store builds: a detected overseas VPN exit permits
 international discovery. `getProviderCatalogEdition` owns the common discovery/recommendation
-policy. When detection is unavailable, only discovery and fresh-install recommendations fall back to
+policy. When detection is unavailable, provider discovery falls back to
 the device region from `getLocales()[0]?.regionCode`: CN selects domestic entries and other regions
 select global entries. If the device region is also missing, the domestic default remains. This
 fallback never changes the detection result or its cache. Download mirrors and Jina retain their
@@ -46,7 +48,7 @@ capability exclusions and recommended-provider subset. Mobile-only presets defau
 availability until explicitly admitted to the domestic catalog; Kimi Code is explicitly available
 in both editions. The model metadata files are shared, not separate CN/global catalogs. Unsigned
 remote updates remain restricted to model metadata, never provider definitions or their edition
-labels. `ProviderCatalogRuntime` is also initialized without work in the gate, then bootstrap starts
-its provider seeding after first paint; only a fresh database waits for region detection before
-installing its recommended set. The persisted seed journal is independent of region, so travelling
-does not add, remove, or reset installed providers.
+labels. `ProviderCatalogRuntime` is also initialized without work in the gate, then bootstrap
+refreshes metadata for already-installed presets after first paint. Recommended presets appear in
+the regional catalog and are imported on demand. The persisted seed journal is independent of
+region, so travelling does not add, remove, or reset installed providers.

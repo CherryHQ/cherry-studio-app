@@ -2,7 +2,7 @@
  * Auto-generated provider icon registry
  * Do not edit manually.
  *
- * Total icons: 164
+ * Total icons: 165
  */
 
 import { resolveGeneralIcon } from '../general';
@@ -118,6 +118,10 @@ const ICON_LOADERS = {
   cerebras: (): IconSource => ({
     light: require('./light/cerebras.webp'),
     dark: require('./dark/cerebras.webp'),
+  }),
+  cherry: (): IconSource => ({
+    light: require('./light/cherry.webp'),
+    dark: require('./light/cherry.webp'),
   }),
   cherryin: (): IconSource => ({
     light: require('./light/cherryin.webp'),

@@ -84,13 +84,44 @@ describe('copyAssistantMessageText', () => {
       ]),
     ).toBe(true);
   });
-});
 
-test('copies confirmed source numbering and leaves code and unknown IDs literal', () => {
-  expect(
-    copyAssistantMessageText(
-      [{ type: 'text', text: 'Answer [cite:earlier] `[cite:earlier]` [cite:missing]' }],
-      [{ id: 'earlier', title: 'Source', url: 'https://example.com' }],
-    ),
-  ).toBe('Answer [1] `[cite:earlier]` [cite:missing]');
+  test.each([
+    ['Answer [cite:xxxxxxxx-1] [cite:missing].', 'Answer.'],
+    ['Answer [cite: missing, cite:other-2, ].', 'Answer.'],
+    ['Answer \uE200cite\uE202missing\uE202other-2\uE201.', 'Answer.'],
+    ['Answer \uE200cite\uE202missing', 'Answer'],
+    ['Answer [cite:f0d3a345-1, 2418b905-', 'Answer'],
+    ['Answer [cite:f0d3a345-\n', 'Answer'],
+    ['cite:f0d3a345-1][cite:2418b905-', ''],
+  ])(
+    'strips unresolved citations from raw text %j when no sources are available',
+    (text, expected) => {
+      expect(copyAssistantMessageText([{ type: 'text', text }])).toBe(expected);
+    },
+  );
+
+  test('keeps confirmed numbering and code examples while stripping unresolved citations', () => {
+    expect(
+      copyAssistantMessageText(
+        [
+          {
+            type: 'text',
+            text: 'Answer [cite:earlier] `[cite:earlier]` [cite:missing] \uE200cite\uE202missing\uE201. Use cite:example.',
+          },
+        ],
+        [{ id: 'earlier', title: 'Source', url: 'https://example.com' }],
+      ),
+    ).toBe('Answer [1] `[cite:earlier]`. Use cite:example.');
+  });
+
+  test('leaves literal markers in fenced, inline, and data-code examples', () => {
+    const text = 'Use `[cite:demo]`:\n\n```txt\n[cite:demo]\n```\n\nAnswer [cite:missing].';
+    expect(
+      copyAssistantMessageText([
+        { type: 'text', text },
+        { type: 'text', text: '\uE200cite\uE202missing\uE201' },
+        { type: 'data-code', data: { content: '[cite:demo]', language: 'txt' } },
+      ]),
+    ).toBe('Use `[cite:demo]`:\n\n```txt\n[cite:demo]\n```\n\nAnswer.\n\n```txt\n[cite:demo]\n```');
+  });
 });

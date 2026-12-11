@@ -1,0 +1,128 @@
+import { Button, Input } from '@cherrystudio/ui/components';
+import * as Clipboard from 'expo-clipboard';
+import { useCallback, useRef, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+import { Text, View } from 'react-native';
+
+import type { ApiKeyEntry } from '@/shared/data/types/provider';
+
+import {
+  API_KEY_ERROR_LABELS,
+  createApiKeyEntry,
+  detectClipboardApiKeyCandidate,
+  getApiKeyValidationError,
+} from '../../../apiService/utils/providerApiServiceApiKeys';
+
+export function FirstApiKeyField({
+  clipboardSuggestion,
+  disabled,
+  onAdd,
+  submitOn,
+  testID,
+}: {
+  clipboardSuggestion?: { testID: string };
+  disabled: boolean;
+  onAdd: (entry: ApiKeyEntry) => Promise<boolean>;
+  submitOn: 'endEditing' | 'submitEditing';
+  testID: string;
+}) {
+  const { t } = useTranslation();
+  const [key, setKey] = useState('');
+  const [clipboardCandidate, setClipboardCandidate] = useState<string | null>(null);
+  const addingRef = useRef(false);
+
+  const trimmedKey = key.trim();
+  const candidateEntry = { id: 'first-key', isEnabled: true, key: trimmedKey };
+  const error = trimmedKey ? getApiKeyValidationError(candidateEntry, [candidateEntry]) : undefined;
+
+  const submitKey = useCallback(
+    (rawKey: string) => {
+      const normalized = rawKey.trim();
+      if (disabled || !normalized || addingRef.current) return;
+      const entryCandidate = { id: 'first-key', isEnabled: true, key: normalized };
+      if (getApiKeyValidationError(entryCandidate, [entryCandidate])) return;
+      addingRef.current = true;
+      void onAdd({ ...createApiKeyEntry(), key: normalized })
+        .then((added) => {
+          if (added) {
+            setKey('');
+            setClipboardCandidate(null);
+          }
+        })
+        .finally(() => {
+          addingRef.current = false;
+        });
+    },
+    [disabled, onAdd],
+  );
+
+  const handleFocus = useCallback(() => {
+    if (trimmedKey) return;
+    void Clipboard.getStringAsync()
+      .then((text) => {
+        setClipboardCandidate(detectClipboardApiKeyCandidate(text));
+      })
+      .catch(() => undefined);
+  }, [trimmedKey]);
+
+  const handlePasteCandidate = useCallback(() => {
+    if (!clipboardCandidate) return;
+    setKey(clipboardCandidate);
+    setClipboardCandidate(null);
+    submitKey(clipboardCandidate);
+  }, [clipboardCandidate, submitKey]);
+
+  return (
+    <View className="gap-2">
+      <View className="flex-row items-center gap-2">
+        <View className="min-w-0 flex-1">
+          <Input
+            accessibilityLabel={t('settings.provider.apiService.apiKey')}
+            disabled={disabled}
+            invalid={Boolean(error)}
+            onChangeText={(next) => {
+              setKey(next);
+              if (next.trim()) setClipboardCandidate(null);
+            }}
+            onEndEditing={submitOn === 'endEditing' ? () => submitKey(key) : undefined}
+            onFocus={clipboardSuggestion ? handleFocus : undefined}
+            onSubmitEditing={submitOn === 'submitEditing' ? () => submitKey(key) : undefined}
+            placeholder={t('settings.provider.apiService.apiKeysPlaceholder')}
+            returnKeyType="done"
+            testID={`${testID}-input`}
+            type="password"
+            value={key}
+            visibilityAccessibilityLabels={{
+              hide: t('settings.provider.apiService.hideApiKeys'),
+              show: t('settings.provider.apiService.showApiKeys'),
+            }}
+          />
+        </View>
+        <Button
+          disabled={disabled || !trimmedKey || Boolean(error)}
+          onPress={() => submitKey(key)}
+          size="sm"
+          testID={`${testID}-add`}
+        >
+          {t('common.add')}
+        </Button>
+      </View>
+      {clipboardSuggestion && clipboardCandidate && !trimmedKey ? (
+        <View className="flex-row items-center">
+          <Button
+            disabled={disabled}
+            onPress={handlePasteCandidate}
+            size="xs"
+            testID={clipboardSuggestion.testID}
+            variant="tonal"
+          >
+            {t('settings.provider.detail.pasteFromClipboard')}
+          </Button>
+        </View>
+      ) : null}
+      {error ? (
+        <Text className="text-sm text-destructive">{t(API_KEY_ERROR_LABELS[error])}</Text>
+      ) : null}
+    </View>
+  );
+}

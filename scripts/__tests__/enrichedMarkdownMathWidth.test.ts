@@ -30,7 +30,10 @@ describe('Enriched Markdown iOS math width patch', () => {
   test('pins the patch with its current lockfile digest', () => {
     const hash = createHash('sha256').update(patch).digest('hex');
     const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
-    expect(lockfile).toContain(`  react-native-enriched-markdown@1.1.1: ${hash}\n`);
+    const lockedHash = /^ {2}react-native-enriched-markdown@1\.1\.1: ([a-f0-9]{64})$/m.exec(
+      lockfile,
+    )?.[1];
+    expect(lockedHash).toBe(hash);
   });
 
   test('executes the display-only column fit policy from the native patch', () => {
@@ -199,24 +202,70 @@ int main(void)
     expect(filePatch('ios/utils/MarkdownExtractor.m')).toBeUndefined();
     expect(filePatch('ios/segments/ENRMMathContainerView.m')).toBeUndefined();
   });
+});
 
-  test('keeps Android math-source changes limited to compatibility and drawer-swipe touch guards', () => {
-    const sections = patch.split(/^(?=diff --git )/m).filter((section) => {
-      const file = /^diff --git a\/(\S+)/.exec(section)?.[1];
-      return file?.startsWith('android/src/math/');
-    });
-    expect(sections).toHaveLength(1);
-    const mathRoot = 'android/src/math/java/com/swmansion/enriched/markdown';
+describe('Enriched Markdown Android math width patch', () => {
+  const mainRoot = 'android/src/main/java/com/swmansion/enriched/markdown';
+  const mathRoot = 'android/src/math/java/com/swmansion/enriched/markdown';
+
+  test('sets the math width before Android line breaking in mounted and shadow layouts', () => {
+    const setup = afterSide(`${mainRoot}/utils/text/view/TextViewSetup.kt`);
+    expect(setup).toContain('source.getSpans(start,end,LeadingMarginSpan::class.java).sumOf');
+    expect(setup).toContain('maxOf(it.getLeadingMargin(true),it.getLeadingMargin(false))');
+    expect(setup).toContain('(width-leadingMargin).coerceAtLeast(0)');
+    expect(setup).toContain('span.forColumnWidth(columnWidth)');
+    expect(setup).toContain('copy.setSpan(replacement,start,end,source.getSpanFlags(span))');
+
+    const view = afterSide(`${mainRoot}/accessibility/AccessibleMarkdownTextView.kt`);
+    expect(view).toContain(
+      'MeasureSpec.getSize(widthMeasureSpec)-compoundPaddingLeft-compoundPaddingRight',
+    );
+    expect(view).toContain('current.fitMathSpansToWidth(contentWidth)');
+    expect(view).toContain('setText(fitted,BufferType.SPANNABLE)');
+    expect(view).toContain('Selection.setSelection(spannable,start,end)');
+    expect(view.indexOf('setText(fitted,BufferType.SPANNABLE)')).toBeLessThan(
+      view.indexOf('super.onMeasure(widthMeasureSpec,heightMeasureSpec)'),
+    );
+
+    for (const file of ['MeasurementStore.kt', 'segments/SegmentHeightMeasurer.kt']) {
+      const measurement = afterSide(`${mainRoot}/${file}`);
+      expect(measurement).toContain('.fitMathSpansToWidth(widthPx)');
+      expect(measurement).toContain('.obtain(fittedText,0,fittedText.length,paint,widthPx)');
+    }
+    expect(afterSide(`${mainRoot}/MeasurementStore.kt`)).toContain(
+      '.fitMathSpansToWidth(safeWidth.takeIf{maxWidth>0f})',
+    );
+  });
+
+  test('uses the same width and baseline scale for math measurement and drawing', () => {
+    const metrics = afterSide(`${mainRoot}/spans/MathModels.kt`);
+    expect(metrics).toContain('columnWidthPx?.let{minOf(intrinsicWidth,it)}?:intrinsicWidth');
+    expect(metrics).toContain('fittedWidth(intrinsicWidth).toFloat()/intrinsicWidth');
+    expect(metrics).toContain('ascent=-ceil(metrics.ascent*scale).toInt()');
+    expect(metrics).toContain('descent=ceil(metrics.descent*scale).toInt()');
+
+    const span = afterSide(`${mathRoot}/spans/MathInlineSpan.kt`);
+    expect(span).toContain('valscale=fitScale(math.metrics.width)');
+    expect(span).toContain('Bitmap.createBitmap(fittedWidth(math.metrics.width),');
+    expect(span).toContain('canvas.scale(scale,scale)math.renderer.draw(canvas)');
+    expect(span).toContain('valbitmapY=y-metrics.ascent*scale');
+    expect(span).toContain(
+      'measure(typeset.value?.metrics?:measureMathFallback(paint,mathFallbackText(latex)),fm)',
+    );
+
+    const placeholder = afterSide(`${mathRoot}/spans/MathInlinePlaceholderSpan.kt`);
+    expect(placeholder).toContain('):MathColumnSpan(columnWidthPx)');
+    expect(placeholder).toContain(
+      'measure(metrics.fallbackText?.let{measureMathFallback(paint,it)}?:metrics,fm)',
+    );
+    expect(afterSide(`${mathRoot}/spans/MathMeasureHelper.kt`)).toContain(
+      'ceil(renderer.widthPx).toInt().coerceAtLeast(1)',
+    );
+  });
+
+  test('keeps the independent scrolling math view and its drawer-swipe guards', () => {
     const containerPatch = filePatch(`${mathRoot}/segments/MathContainerView.kt`);
     if (!containerPatch) throw new Error('Missing Android MathContainerView patch');
-    for (const file of [
-      'spans/MathInlineSpan.kt',
-      'renderer/MathInlineRenderer.kt',
-      'spans/MathMeasureHelper.kt',
-      'spans/MathInlinePlaceholderSpan.kt',
-    ]) {
-      expect(filePatch(`${mathRoot}/${file}`)).toBeUndefined();
-    }
     const changes = containerPatch
       .split('\n')
       .filter((line) => /^[+-](?![+-])/.test(line))
