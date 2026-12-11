@@ -1,5 +1,7 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
 
+import { getCloudSubscriptionIcon } from '@/frontend/utils/modelIcons';
+
 import {
   DEFAULT_BRAND_ICON_SCALE,
   getBrandAvatarFallback,
@@ -34,6 +36,12 @@ describe('brand avatar styles', () => {
         getBrandAvatarIconDisplayConfig(resolveProviderIcon(providerId)!, shape),
       );
     }
+  });
+
+  it('fills both frame shapes with the Cherry Studio subscription icon', () => {
+    const icon = getCloudSubscriptionIcon();
+    expect(getBrandAvatarIconDisplayConfig(icon)).toEqual({ scale: 1 });
+    expect(getBrandAvatarIconDisplayConfig(icon, 'circle')).toEqual({ scale: 1 });
   });
 
   it.each([

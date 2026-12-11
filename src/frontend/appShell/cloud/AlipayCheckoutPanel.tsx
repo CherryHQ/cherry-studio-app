@@ -2,10 +2,11 @@ import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import { Button, Image, SelectionIndicator } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { CloudAlipayQuote } from '@/shared/contracts/cloud';
 
@@ -197,6 +198,67 @@ export function AlipayResumeFooter({
   );
 }
 
+export function AlipayAwaitingReturnFooter({
+  busy,
+  canConfirm,
+  onCheckStatus,
+  onReopenAlipay,
+}: {
+  busy: boolean;
+  canConfirm: boolean;
+  onCheckStatus: () => void;
+  onReopenAlipay: () => void;
+}) {
+  const { t } = useTranslation();
+  const actionDisabled = !canConfirm || busy;
+
+  return (
+    <View className="gap-2.5">
+      <Button
+        disabled={actionDisabled}
+        loading={busy}
+        onPress={() => {
+          if (!actionDisabled) onCheckStatus();
+        }}
+        shape="pill"
+        size="lg"
+        testID="alipay-checkout-check-status"
+        variant="default"
+      >
+        {t('cloud.alipay.checkPaymentNow')}
+      </Button>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityState={{ disabled: actionDisabled }}
+        className="self-center py-1 active:opacity-60"
+        disabled={actionDisabled}
+        hitSlop={6}
+        onPress={() => {
+          if (!actionDisabled) onReopenAlipay();
+        }}
+        testID="alipay-checkout-reopen"
+      >
+        <Text className="text-xs text-muted-foreground">{t('cloud.alipay.reopenAlipay')}</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const AWAITING_STATUS_KEYS = {
+  checking: {
+    hint: 'cloud.alipay.checkingPaymentHint',
+    title: 'cloud.alipay.checkingPayment',
+  },
+  pending: {
+    hint: 'cloud.alipay.paymentNotConfirmedHint',
+    title: 'cloud.alipay.paymentNotConfirmed',
+  },
+  waiting: {
+    hint: 'cloud.alipay.waitingForPaymentHint',
+    title: 'cloud.alipay.waitingForPayment',
+  },
+} as const;
+
 export function AlipayCheckoutPanel({
   view,
   intervalLabel,
@@ -207,6 +269,9 @@ export function AlipayCheckoutPanel({
   onDismiss: () => void;
 }) {
   const { t } = useTranslation();
+  const foregroundColor = useThemeColor('foreground');
+  const awaitingCopy =
+    view.type === 'awaiting_return' ? AWAITING_STATUS_KEYS[view.phase] : undefined;
 
   return (
     <>
@@ -236,20 +301,39 @@ export function AlipayCheckoutPanel({
           {t('cloud.alipay.loadingQuote')}
         </Text>
       ) : (
-        <AlipayOrderForm
-          firstCycleAmountFen={
-            view.type === 'quote'
-              ? view.quote.first_cycle_amount_fen
-              : view.purchase.first_cycle_amount_fen
-          }
-          intervalLabel={intervalLabel}
-          planTitle={view.selection.planTitle}
-          recurringAmountFen={
-            view.type === 'quote'
-              ? view.quote.recurring_amount_fen
-              : view.purchase.recurring_amount_fen
-          }
-        />
+        <>
+          <AlipayOrderForm
+            firstCycleAmountFen={
+              view.type === 'quote'
+                ? view.quote.first_cycle_amount_fen
+                : view.purchase.first_cycle_amount_fen
+            }
+            intervalLabel={intervalLabel}
+            planTitle={view.selection.planTitle}
+            recurringAmountFen={
+              view.type === 'quote'
+                ? view.quote.recurring_amount_fen
+                : view.purchase.recurring_amount_fen
+            }
+          />
+          {awaitingCopy ? (
+            <View
+              accessibilityLiveRegion="polite"
+              className="items-center gap-1.5 rounded-2xl border border-border bg-secondary px-4 py-3.5"
+              testID="alipay-checkout-awaiting-status"
+            >
+              {view.type === 'awaiting_return' && view.phase === 'checking' ? (
+                <ActivityIndicator color={foregroundColor} size="small" />
+              ) : null}
+              <Text className="text-center text-sm font-medium text-foreground">
+                {t(awaitingCopy.title)}
+              </Text>
+              <Text className="text-center text-xs text-muted-foreground">
+                {t(awaitingCopy.hint)}
+              </Text>
+            </View>
+          ) : null}
+        </>
       )}
     </>
   );

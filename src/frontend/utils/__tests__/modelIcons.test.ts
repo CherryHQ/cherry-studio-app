@@ -1,7 +1,11 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
 import { resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
-import { resolveModelIconSources } from '../modelIcons';
+import {
+  getCloudSubscriptionIcon,
+  resolveAppProviderIcon,
+  resolveModelIconSources,
+} from '../modelIcons';
 
 describe('model icon identity', () => {
   test.each([
@@ -41,5 +45,21 @@ describe('model icon identity', () => {
       isProviderFallback: true,
       modelIconSource: undefined,
     });
+  });
+
+  test('uses Cherry Studio icon instead of CherryIN for cherryai-subscription defaults while keeping maker icons', () => {
+    const cherryStudioIcon = getCloudSubscriptionIcon();
+
+    expect(resolveAppProviderIcon('cherryai-subscription')).toBe(cherryStudioIcon);
+    expect(resolveProviderAssetIcon('cherryai-subscription')).toBeUndefined();
+
+    const fallback = resolveModelIconSources('custom-cloud-model', 'cherryai-subscription');
+    expect(fallback.iconSource).toBe(cherryStudioIcon);
+    expect(fallback.isProviderFallback).toBe(true);
+    expect(fallback.modelIconSource).toBeUndefined();
+
+    const makerModel = resolveModelIconSources('deepseek-chat', 'cherryai-subscription');
+    expect(makerModel.iconSource).toBe(resolveModelAssetIcon('deepseek'));
+    expect(makerModel.isProviderFallback).toBe(false);
   });
 });
