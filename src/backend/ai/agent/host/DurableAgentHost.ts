@@ -473,13 +473,13 @@ export class DurableAgentHost implements AgentProtocol {
       onFailure: (error, cause) => void this.recoverStorageFailure(error, cause),
       shouldRestoreLane: ({ sessionId }) => !this.recoveryFailures.has(sessionId),
       onRecoveryFailure: (lane, error) => this.isolateInvalidSession(lane, error, 'ai.recovery'),
-      traceModel: async (identity) => {
+      traceModel: async (identity, operation) => {
         const session = await this.store.getSession(identity.sessionId);
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
           : undefined;
         return this.ports.traces?.startTrace(
-          'pi.generate_content',
+          operation ?? 'pi.generate_content',
           {
             agentId: prepared?.plan.agent.id ?? session?.agentId,
             sessionId: identity.sessionId,

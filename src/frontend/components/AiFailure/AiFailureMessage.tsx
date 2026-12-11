@@ -16,7 +16,7 @@ import { useCloud } from '@/frontend/hooks/useCloud';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
-import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
+import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
   aiFailureReasonTitleKey,
@@ -85,17 +85,7 @@ export function AiFailureMessage({
     reasonCode === 'quota' && typeof providerId === 'string'
       ? providers?.find((provider) => provider.id === providerId)?.name
       : undefined;
-  const rejectedRequest =
-    reasonCode === 'unknown' &&
-    source &&
-    typeof source === 'object' &&
-    'layer' in source &&
-    source.layer === 'provider' &&
-    (code === 'upstream_bad_request' ||
-      (context &&
-        typeof context === 'object' &&
-        'statusCode' in context &&
-        context.statusCode === 400));
+  const rejectedRequest = isAiProviderRequestRejected(data);
   const streamDisconnected =
     code === 'stream_disconnected' &&
     (reasonCode === 'network' || reasonCode === 'stream_interrupted');
