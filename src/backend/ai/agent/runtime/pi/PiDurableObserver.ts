@@ -623,6 +623,7 @@ export class PiDurableObserver {
         ...context,
         operation: 'pi.retry',
         retryAttempt: live.generation.attempt,
+        retryDelayMs: Math.max(0, live.generation.retry.at - live.generation.retry.from),
       });
   }
 
@@ -683,9 +684,14 @@ export class PiDurableObserver {
           }
         : {}),
     });
-    return active
-      ? { ...turn, ...(this.retrying ? { isRetrying: true } : {}), isPaused: false }
-      : turn;
+    if (!active) return turn;
+    const retry = this.retrying ? this.live.generation?.retry : undefined;
+    return {
+      ...turn,
+      ...(this.retrying ? { isRetrying: true } : {}),
+      ...(retry ? { retryAt: retry.at } : {}),
+      isPaused: false,
+    };
   }
 }
 
