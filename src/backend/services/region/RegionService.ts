@@ -3,11 +3,9 @@ import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { z } from 'zod';
 
-import { application } from '@/backend/core/application/Application';
 import {
   AppStatePolicy,
   BaseService,
-  DependsOn,
   Injectable,
   Phase,
   ServicePhase,
@@ -21,17 +19,17 @@ import {
 } from './configServiceResolve';
 
 const logger = loggerService.withContext('RegionService');
-const CACHE_KEY = 'region.egress_region';
-const CACHE_TTL = 10 * 60 * 1_000;
+const FAILURE_RETRY_BACKOFF_MS = 30 * 1_000;
 const ResolveRegionSchema = z.object({ region: NetworkRegionSchema });
 
-/** Shared egress detection via Config Service, independent of data-collection consent. */
+/** Shared cold-start egress detection via Config Service, independent of data-collection consent. */
 @Injectable('RegionService')
-@DependsOn(['CacheService'])
 @ServicePhase(Phase.Gate)
 @AppStatePolicy('not-applicable')
 export class RegionService extends BaseService {
+  private resolvedRegion: NetworkRegion | undefined;
   private inflight: Promise<NetworkRegion | null> | undefined;
+  private retryAfter = 0;
   private readonly controller = new AbortController();
 
   protected override onInit(signal?: AbortSignal): void {
@@ -41,13 +39,17 @@ export class RegionService extends BaseService {
     if (signal?.aborted) abort();
   }
 
-  /** Resolves the cached or freshly detected egress region (`CN` or `GLOBAL`), or `null` when unavailable. */
+  /**
+   * Resolves the egress region (`CN` or `GLOBAL`), pinning the first successful cold-start
+   * result for the rest of the session while allowing a backed-off retry if detection failed.
+   */
   getRegion(): Promise<NetworkRegion | null> {
     this.controller.signal.throwIfAborted();
-    const cached = application.get('CacheService').get(CACHE_KEY);
-    if (cached) return Promise.resolve(cached);
+    if (this.resolvedRegion) return Promise.resolve(this.resolvedRegion);
+    if (this.inflight) return this.inflight;
+    if (Date.now() < this.retryAfter) return Promise.resolve(null);
 
-    this.inflight ??= this.detectRegion().finally(() => {
+    this.inflight = this.detectRegion().finally(() => {
       this.inflight = undefined;
     });
     return this.inflight;
@@ -58,7 +60,6 @@ export class RegionService extends BaseService {
     const platform = Platform.OS;
     if (!origin || (platform !== 'ios' && platform !== 'android')) return null;
 
-    const cache = application.get('CacheService');
     const { signal } = this.controller;
     try {
       const { data, status } = await requestConfigServiceResolve(origin, platform, {
@@ -70,10 +71,12 @@ export class RegionService extends BaseService {
       }
       signal.throwIfAborted();
       const { region } = ResolveRegionSchema.parse(data);
-      cache.set(CACHE_KEY, region, CACHE_TTL);
+      this.resolvedRegion = region;
+      this.retryAfter = 0;
       return region;
     } catch (error) {
       signal.throwIfAborted();
+      this.retryAfter = Date.now() + FAILURE_RETRY_BACKOFF_MS;
       logger.warn('Config Service region unavailable; keeping the region unknown', { error });
       return null;
     }
@@ -82,5 +85,8 @@ export class RegionService extends BaseService {
   protected override async onStop(): Promise<void> {
     this.controller.abort();
     await this.inflight?.catch(() => {});
+    this.inflight = undefined;
+    this.resolvedRegion = undefined;
+    this.retryAfter = 0;
   }
 }

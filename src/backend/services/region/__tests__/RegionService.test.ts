@@ -1,5 +1,4 @@
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
-import { CacheService, createInMemoryBackendCacheStorage } from '@/backend/data/CacheService';
 import { LATEST_PRIVACY_POLICY_VERSION } from '@/shared/utils/privacyConsent';
 
 import { RegionService } from '../RegionService';
@@ -27,9 +26,7 @@ jest.mock('@/backend/services/http', () => ({
   createHttpClient: () => ({ request: (request: unknown) => mockRequest(request) }),
 }));
 
-let cache: CacheService;
 let region: RegionService;
-let storage: ReturnType<typeof createInMemoryBackendCacheStorage>;
 let enabled: boolean;
 let version: string;
 const consentListeners = new Map<string, Set<() => void>>();
@@ -51,30 +48,30 @@ beforeEach(async () => {
   enabled = true;
   version = LATEST_PRIVACY_POLICY_VERSION;
   consentListeners.clear();
-  storage = createInMemoryBackendCacheStorage();
-  cache = new CacheService(storage);
-  await cache._doInit();
-  await installTestHost({ CacheService: cache, PreferenceService: preferences });
+  await installTestHost({ PreferenceService: preferences });
   region = new RegionService();
   await region._doInit();
 });
 afterEach(async () => {
   await region._doStop();
   await uninstallTestHost();
-  await cache._doStop();
   jest.restoreAllMocks();
 });
 
-test('shares one Config Service resolve lookup across consumers and caches only the region in memory', async () => {
-  mockRequest.mockResolvedValue({ status: 200, data: { region: 'CN' } });
+test('shares one Config Service resolve lookup across consumers and keeps it for the app session', async () => {
+  let now = 0;
+  jest.spyOn(Date, 'now').mockImplementation(() => now);
+  mockRequest
+    .mockResolvedValueOnce({ status: 200, data: { region: 'CN' } })
+    .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
+
   await expect(Promise.all([region.getRegion(), region.getRegion()])).resolves.toEqual([
     'CN',
     'CN',
   ]);
+  now = 60 * 60 * 1_000;
   await expect(region.getRegion()).resolves.toBe('CN');
   expect(mockRequest).toHaveBeenCalledTimes(1);
-  expect(cache.get('region.egress_region')).toBe('CN');
-  expect(storage.getAllKeys()).toEqual([]);
   expect(mockRequest).toHaveBeenCalledWith(
     expect.objectContaining({
       method: 'POST',
@@ -87,52 +84,54 @@ test('shares one Config Service resolve lookup across consumers and caches only 
   );
 });
 
-test('refreshes the region after the ten-minute success cache expires', async () => {
-  let now = 0;
+test('retries a failed cold-start lookup after the 30-second backoff and pins the eventual success', async () => {
+  let now = 100_000;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
-  mockRequest
-    .mockResolvedValueOnce({ status: 200, data: { region: 'CN' } })
-    .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
-  await expect(region.getRegion()).resolves.toBe('CN');
-  now = 10 * 60 * 1_000 - 1;
-  await expect(region.getRegion()).resolves.toBe('CN');
-  now += 2;
-  await expect(region.getRegion()).resolves.toBe('GLOBAL');
-  expect(cache.get('region.egress_region')).toBe('GLOBAL');
-  expect(mockRequest).toHaveBeenCalledTimes(2);
-});
-
-test('failed detection keeps the region unknown and remains retryable', async () => {
   mockRequest
     .mockRejectedValueOnce(new Error('offline'))
     .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
+
   await expect(region.getRegion()).resolves.toBeNull();
-  expect(cache.get('region.egress_region')).toBeUndefined();
+  now += 29_999;
+  await expect(region.getRegion()).resolves.toBeNull();
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+
+  now += 2;
   await expect(region.getRegion()).resolves.toBe('GLOBAL');
+  await expect(region.getRegion()).resolves.toBe('GLOBAL');
+  expect(mockRequest).toHaveBeenCalledTimes(2);
 });
 
-test('non-200 Config Service responses keep the region unknown without caching it', async () => {
-  mockRequest.mockResolvedValueOnce({ status: 503, data: { region: 'CN' } });
-  await expect(region.getRegion()).resolves.toBeNull();
-  expect(cache.get('region.egress_region')).toBeUndefined();
-});
-
-test('an expired global region is not replaced by an asserted region on failure', async () => {
-  let now = 0;
+test('non-200 Config Service responses stay unknown during backoff and stay retryable afterward', async () => {
+  let now = 100_000;
   jest.spyOn(Date, 'now').mockImplementation(() => now);
-  cache.set('region.egress_region', 'GLOBAL', 1);
-  now = 2;
-  mockRequest.mockRejectedValue(new Error('offline'));
+  mockRequest
+    .mockResolvedValueOnce({ status: 503, data: { region: 'CN' } })
+    .mockResolvedValueOnce({ status: 200, data: { region: 'CN' } });
+
   await expect(region.getRegion()).resolves.toBeNull();
-  expect(cache.get('region.egress_region')).toBeUndefined();
+  await expect(region.getRegion()).resolves.toBeNull();
+  expect(mockRequest).toHaveBeenCalledTimes(1);
+
+  now += 30_001;
+  await expect(region.getRegion()).resolves.toBe('CN');
+  expect(mockRequest).toHaveBeenCalledTimes(2);
 });
 
 test.each([{ region: 'EU' }, { country_code: 'US' }, null])(
-  'malformed Config Service response %j keeps the region unknown without caching it',
+  'malformed Config Service response %j keeps the region unknown without pinning failure',
   async (data) => {
-    mockRequest.mockResolvedValue({ status: 200, data });
+    let now = 100_000;
+    jest.spyOn(Date, 'now').mockImplementation(() => now);
+    mockRequest
+      .mockResolvedValueOnce({ status: 200, data })
+      .mockResolvedValueOnce({ status: 200, data: { region: 'GLOBAL' } });
     await expect(region.getRegion()).resolves.toBeNull();
-    expect(cache.get('region.egress_region')).toBeUndefined();
+    await expect(region.getRegion()).resolves.toBeNull();
+    expect(mockRequest).toHaveBeenCalledTimes(1);
+
+    now += 30_001;
+    await expect(region.getRegion()).resolves.toBe('GLOBAL');
   },
 );
 
@@ -142,7 +141,6 @@ test.each([undefined, 'http://config.test', 'https://config.test/subpath'])(
     mockConfigOrigin = origin;
     await expect(region.getRegion()).resolves.toBeNull();
     expect(mockRequest).not.toHaveBeenCalled();
-    expect(cache.get('region.egress_region')).toBeUndefined();
   },
 );
 
@@ -150,7 +148,6 @@ test('unsupported platforms skip Config Service requests and return null', async
   mockPlatform = 'web';
   await expect(region.getRegion()).resolves.toBeNull();
   expect(mockRequest).not.toHaveBeenCalled();
-  expect(cache.get('region.egress_region')).toBeUndefined();
 });
 
 test.each([
@@ -158,7 +155,7 @@ test.each([
   { decision: 'declined', consentEnabled: false, policyVersion: LATEST_PRIVACY_POLICY_VERSION },
   { decision: 'accepted', consentEnabled: true, policyVersion: LATEST_PRIVACY_POLICY_VERSION },
 ])(
-  'detects and caches the region with an $decision privacy disclosure',
+  'detects the session region with an $decision privacy disclosure',
   async ({ consentEnabled, policyVersion }) => {
     enabled = consentEnabled;
     version = policyVersion;
@@ -166,11 +163,10 @@ test.each([
     await expect(region.getRegion()).resolves.toBe('GLOBAL');
     await expect(region.getRegion()).resolves.toBe('GLOBAL');
     expect(mockRequest).toHaveBeenCalledTimes(1);
-    expect(cache.get('region.egress_region')).toBe('GLOBAL');
   },
 );
 
-test('changing consent neither aborts a lookup nor clears its cached region', async () => {
+test('changing consent neither aborts a lookup nor resets the session region', async () => {
   let finish!: (value: unknown) => void;
   mockRequest.mockImplementation(
     () =>
@@ -188,12 +184,11 @@ test('changing consent neither aborts a lookup nor clears its cached region', as
   consentListeners.get('app.privacy.data_collection.enabled')?.forEach((listener) => listener());
   enabled = false;
   consentListeners.get('app.privacy.data_collection.enabled')?.forEach((listener) => listener());
-  expect(cache.get('region.egress_region')).toBe('CN');
   await expect(region.getRegion()).resolves.toBe('CN');
   expect(mockRequest).toHaveBeenCalledTimes(1);
 });
 
-test('disposal aborts a pending lookup and rejects its late region without caching it', async () => {
+test('disposal aborts a pending lookup and rejects its late region', async () => {
   let finish!: (value: unknown) => void;
   mockRequest.mockImplementation(
     () =>
@@ -207,5 +202,4 @@ test('disposal aborts a pending lookup and rejects its late region without cachi
   finish({ status: 200, data: { region: 'CN' } });
   await Promise.all([rejected, stopping]);
   expect(mockRequest.mock.calls[0]![0].signal.aborted).toBe(true);
-  expect(cache.get('region.egress_region')).toBeUndefined();
 });

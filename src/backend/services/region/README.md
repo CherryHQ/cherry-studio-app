@@ -1,11 +1,14 @@
 # Network Region
 
 `RegionService` owns shared egress region detection (`CN` or `GLOBAL`). Bootstrap's post-ready pass
-warms the region off the first-paint path. Concurrent callers share one lookup, and successful
-regions stay in the backend memory cache for ten minutes. The service's gate initialization only
-binds cancellation. Region detection runs independently of the data-collection consent setting: an
-unanswered or declined disclosure does not delay or disable the lookup, and changing that setting
-does not cancel detection or clear its cache.
+warms the region off the first-paint path. Concurrent callers share one lookup; the first
+successful result (`CN` or `GLOBAL`) is kept in memory for the remainder of the app session
+without persistence or periodic re-probing. If cold-start detection fails (for example offline or a
+transient server error), it returns `null` and retries on subsequent calls after a short 30-second
+backoff until one lookup succeeds. The service's gate initialization only binds cancellation. Region
+detection runs independently of the data-collection consent setting: an unanswered or declined
+disclosure does not delay or disable the lookup, and changing that setting does not cancel detection
+or reset the session region.
 
 Config Service's `POST /v1/resolve` endpoint (`CONFIG_SERVICE_ORIGIN`) supplies `region` (`CN` or
 `GLOBAL`) anonymously over the shared HTTP client (`requestConfigServiceResolve`, shared with cloud
@@ -13,11 +16,10 @@ login discovery) with a five-second timeout and a 32 KiB response cap. When `CON
 is absent or invalid, or on unsupported platforms, no lookup is issued and the region remains
 unknown.
 
-Only successful region values are cached; no region, IP address or coordinates are persisted. A
-failed lookup returns `null`, including after a previous result expires. Unknown is never classified
-as a detected CN region or cached, so the next caller can retry. Mobile has no application-owned
-proxy configuration; the ten-minute expiry bounds stale detection when a system VPN or network
-changes. Device settings never change the detected network region.
+No region, IP address or coordinates are persisted, and unknown (`null`) is never classified as a
+detected CN region or pinned past failure backoff. Mobile has no application-owned proxy
+configuration; once a region is detected, changing network or VPN mid-session takes effect on the
+next cold start. Device settings never change the detected network region.
 
 A detected CN selects domestic provider discovery and GitCode distribution; a detected GLOBAL
 selects global provider discovery and GitHub distribution. This applies to
