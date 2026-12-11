@@ -1,6 +1,8 @@
 {
   "account.address": "Adresse du serveur",
   "account.cloudAccount": "Compte Cherry Studio",
+  "account.deleteAccount": "Supprimer le compte",
+  "account.deleteAccountOpenError": "Impossible d’ouvrir le Centre de compte Cloud. Réessayez.",
   "account.enterprise": "Entreprise",
   "account.error.address": "L’adresse du serveur n’est pas valide.",
   "account.error.connection": "Impossible de joindre le service de comptes. Vérifiez votre connexion et réessayez.",

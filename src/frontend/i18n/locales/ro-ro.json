@@ -1,6 +1,8 @@
 {
   "account.address": "Adresa serverului",
   "account.cloudAccount": "Cont Cherry Studio",
+  "account.deleteAccount": "Șterge contul",
+  "account.deleteAccountOpenError": "Centrul de cont Cloud nu a putut fi deschis. Încearcă din nou.",
   "account.enterprise": "Enterprise",
   "account.error.address": "Adresa serverului nu este validă.",
   "account.error.connection": "Nu s-a putut contacta serviciul de conturi. Verifică conexiunea și încearcă din nou.",

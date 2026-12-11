@@ -1,6 +1,8 @@
 {
   "account.address": "Sunucu adresi",
   "account.cloudAccount": "Cherry Studio hesabı",
+  "account.deleteAccount": "Hesabı sil",
+  "account.deleteAccountOpenError": "Cloud Hesap Merkezi açılamadı. Lütfen tekrar deneyin.",
   "account.enterprise": "Kurumsal",
   "account.error.address": "Sunucu adresi geçersiz.",
   "account.error.connection": "Hesap hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin.",

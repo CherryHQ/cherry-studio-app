@@ -1,6 +1,8 @@
 {
   "account.address": "Serveradresse",
   "account.cloudAccount": "Cherry Studio-Konto",
+  "account.deleteAccount": "Konto löschen",
+  "account.deleteAccountOpenError": "Die Cloud-Kontoverwaltung konnte nicht geöffnet werden. Bitte versuche es erneut.",
   "account.enterprise": "Enterprise",
   "account.error.address": "Die Serveradresse ist ungültig.",
   "account.error.connection": "Der Kontodienst ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",

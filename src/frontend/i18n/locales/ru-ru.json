@@ -1,6 +1,8 @@
 {
   "account.address": "Адрес сервера",
   "account.cloudAccount": "Аккаунт Cherry Studio",
+  "account.deleteAccount": "Удалить аккаунт",
+  "account.deleteAccountOpenError": "Не удалось открыть Центр аккаунта Cloud. Попробуйте ещё раз.",
   "account.enterprise": "Корпоративная версия",
   "account.error.address": "Неверный адрес сервера.",
   "account.error.connection": "Не удалось подключиться к сервису аккаунтов. Проверьте соединение и повторите попытку.",

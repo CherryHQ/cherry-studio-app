@@ -15,6 +15,7 @@ import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
+import { CloudAccountClosureRow } from './CloudAccountClosureRow';
 
 const profileAvatarSize = 96;
 const logger = loggerService.withContext('ProfileSettingsScreen');
@@ -258,6 +259,7 @@ export default function ProfileSettingsScreen() {
             showChevron={false}
             testID="profile-sign-out"
           />
+          <CloudAccountClosureRow state={state} />
         </Section>
       ) : null}
     </SettingsScrollPage>

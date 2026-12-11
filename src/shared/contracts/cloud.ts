@@ -342,6 +342,9 @@ export type CloudUnavailableReason =
   | 'activation_required'
   | 'reauth_required'
   | 'account_disabled';
+/** The runtime issues a distinct target for each eligible sign-in. */
+export type CloudAccountClosureTarget = Readonly<{ apiOrigin: string }>;
+
 export type CloudState = Readonly<{
   phase: 'signed_out' | 'loading' | 'ready' | 'error';
   isRefreshing: boolean;
@@ -349,6 +352,7 @@ export type CloudState = Readonly<{
   /** Named plan coverage and badge metadata. Inference uses the account and model directory. */
   plans: CloudPlans | null;
   apiOrigin?: string;
+  accountClosure?: Readonly<{ target: CloudAccountClosureTarget; enabled: boolean }>;
   accountIssue?: 'reauth_required' | 'account_disabled';
   models: readonly CloudModel[];
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
@@ -366,6 +370,7 @@ export interface CloudModule {
   subscribeDefaultModelSwitch?(listener: (model: CloudDefaultModelSwitch) => void): () => void;
   refresh(mode?: CloudRefreshMode): Promise<void>;
   refreshProvider(): Promise<void>;
+  refreshAccountClosure(target: CloudAccountClosureTarget): Promise<boolean>;
   refreshAmd(): Promise<void>;
   createActivationEntry(modelId: string): Promise<string>;
   refreshBillingMethods?(mode?: CloudRefreshMode): Promise<void>;

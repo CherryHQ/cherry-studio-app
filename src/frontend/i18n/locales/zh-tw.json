@@ -1,6 +1,8 @@
 {
   "account.address": "服務位址",
   "account.cloudAccount": "Cherry Studio 帳號",
+  "account.deleteAccount": "註銷帳號",
+  "account.deleteAccountOpenError": "無法開啟 Cloud 帳號中心，請再試一次。",
   "account.enterprise": "企業版",
   "account.error.address": "服務位址無效",
   "account.error.connection": "無法連線至帳號服務，請檢查網路後重試。",

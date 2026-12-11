@@ -1,6 +1,8 @@
 {
   "account.address": "Địa chỉ máy chủ",
   "account.cloudAccount": "Tài khoản Cherry Studio",
+  "account.deleteAccount": "Xóa tài khoản",
+  "account.deleteAccountOpenError": "Không thể mở Trung tâm tài khoản Cloud. Vui lòng thử lại.",
   "account.enterprise": "Doanh nghiệp",
   "account.error.address": "Địa chỉ máy chủ không hợp lệ.",
   "account.error.connection": "Không thể kết nối với dịch vụ tài khoản. Hãy kiểm tra kết nối mạng rồi thử lại.",

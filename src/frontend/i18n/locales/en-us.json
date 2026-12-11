@@ -1,6 +1,8 @@
 {
   "account.address": "Server address",
   "account.cloudAccount": "Cherry Studio account",
+  "account.deleteAccount": "Delete Account",
+  "account.deleteAccountOpenError": "Could not open the Cloud Account Center. Please try again.",
   "account.enterprise": "Enterprise",
   "account.error.address": "The server address is invalid.",
   "account.error.connection": "Couldn’t reach the account service. Check your connection and try again.",

@@ -1,6 +1,8 @@
 {
   "account.address": "サーバーアドレス",
   "account.cloudAccount": "Cherry Studio アカウント",
+  "account.deleteAccount": "アカウントを削除",
+  "account.deleteAccountOpenError": "Cloud アカウントセンターを開けませんでした。もう一度お試しください。",
   "account.enterprise": "エンタープライズ版",
   "account.error.address": "サーバーアドレスが無効です。",
   "account.error.connection": "アカウントサービスに接続できませんでした。ネットワーク接続を確認して、もう一度お試しください。",

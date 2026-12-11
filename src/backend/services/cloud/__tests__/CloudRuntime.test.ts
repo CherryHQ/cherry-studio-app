@@ -186,7 +186,7 @@ afterAll(() => {
 });
 
 async function setup(
-  configuration: (Pick<CloudIdentity, 'apiOrigin'> & { justSignedIn?: boolean }) | null = service,
+  configuration: Pick<CloudIdentity, 'apiOrigin' | 'justSignedIn' | 'region'> | null = service,
   start = true,
   distributionChannel: CloudDistributionChannel | null = null,
 ) {
@@ -254,6 +254,92 @@ beforeEach(() => {
 afterEach(() => {
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test.each([false, 'true', undefined, null])(
+  'expires an enabled account closure gate when the anonymous config returns %j',
+  async (flag) => {
+    const { runtime } = await setup({ ...service, region: 'CN' });
+    try {
+      const target = runtime.getState().accountClosure!.target;
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: true } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(true);
+      expect(runtime.getState().accountClosure).toEqual({ target, enabled: true });
+      expect(mockPublicRequest).toHaveBeenCalledWith(
+        expect.objectContaining({
+          method: 'GET',
+          path: '/api/v1/web-account/config',
+          credentials: 'omit',
+          redirect: 'error',
+          headers: { 'cache-control': 'no-cache, no-store' },
+        }),
+      );
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: flag } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(false);
+      expect(runtime.getState().accountClosure).toEqual({ target, enabled: false });
+    } finally {
+      await runtime._doStop();
+    }
+  },
+);
+
+test('fails closed on a config request failure, including a malformed JSON response', async () => {
+  const { runtime } = await setup({ ...service, region: 'CN' });
+  try {
+    const target = runtime.getState().accountClosure!.target;
+    for (const failure of [new Error('Network failure'), new SyntaxError('Malformed JSON')]) {
+      mockPublicRequest.mockResolvedValueOnce({ data: { account_closure: true } });
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(true);
+      mockPublicRequest.mockRejectedValueOnce(failure);
+      await expect(runtime.refreshAccountClosure(target)).resolves.toBe(false);
+      expect(runtime.getState().accountClosure?.enabled).toBe(false);
+    }
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test.each([
+  ['global', { ...service, region: 'GLOBAL' }],
+  ['unresolved', service],
+  ['signed-out', null],
+  ['insecure', { region: 'CN', apiOrigin: 'http://cloud.example' }],
+  ['path-bearing', { region: 'CN', apiOrigin: 'https://cloud.example/v1' }],
+] as const)('does not request config for a %s account', async (_name, configuration) => {
+  const { runtime } = await setup(configuration);
+  try {
+    expect(runtime.getState().accountClosure).toBeUndefined();
+    await expect(runtime.refreshAccountClosure(service)).resolves.toBe(false);
+    expect(mockPublicRequest).not.toHaveBeenCalledWith(
+      expect.objectContaining({ path: '/api/v1/web-account/config' }),
+    );
+  } finally {
+    await runtime._doStop();
+  }
+});
+
+test('discards a stale config response when the Cloud account changes at the same origin', async () => {
+  const { runtime, change } = await setup({ ...service, region: 'CN' });
+  try {
+    const original = runtime.getState().accountClosure!.target;
+    const oldConfig = Promise.withResolvers<{ data: { account_closure: boolean } }>();
+    mockPublicRequest.mockReturnValueOnce(oldConfig.promise);
+    const pending = runtime.refreshAccountClosure(original);
+
+    change({ key: 'b', profileId: 'account-b', ...service, region: 'CN' });
+    const replacement = runtime.getState().accountClosure!.target;
+    expect(replacement).not.toBe(original);
+    oldConfig.resolve({ data: { account_closure: true } });
+    await expect(pending).resolves.toBe(false);
+    await expect(runtime.refreshAccountClosure(original)).resolves.toBe(false);
+    expect(runtime.getState().accountClosure).toEqual({ target: replacement, enabled: false });
+
+    change({ key: 'c', profileId: 'account-c', ...replacementService, region: 'GLOBAL' });
+    expect(runtime.getState().apiOrigin).toBe(replacementService.apiOrigin);
+    expect(runtime.getState().accountClosure).toBeUndefined();
+  } finally {
+    await runtime._doStop();
+  }
 });
 
 test('issues an official Relay grant while the signed-in model directory is unavailable', async () => {
