@@ -64,6 +64,16 @@ export function useProviderSetup() {
         intent === 'sync' && status.provider.modelListSource === 'registry' ? null : status.issue;
       if (issue === 'unsupported-auth') {
         alert.show({ title: t('settings.provider.setup.issues.unsupported-auth') });
+      } else if (issue && intent === 'enable') {
+        navigate({
+          pathname: '/settings/provider/[providerId]',
+          params: {
+            providerId,
+            providerName: status.provider.name,
+            autoEnable: 'true',
+            returnTo,
+          },
+        });
       } else if (issue) {
         navigate({
           pathname: '/settings/provider/new',

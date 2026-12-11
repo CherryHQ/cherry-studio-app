@@ -1,4 +1,3 @@
-import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { Section, Sortable, Spinner, Switch } from '@cherrystudio/ui/components';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -74,6 +73,9 @@ const ProviderListRowView = memo(function ProviderListRow({
       testID={`provider-row-${provider.id}`}
       trailing={
         <View className="flex-row items-center gap-2">
+          {isPending ? (
+            <Spinner accessibilityLabel={t('settings.provider.status.updating')} size="sm" />
+          ) : null}
           <Sortable.Exclusion>
             <Switch
               accessibilityLabel={t(
@@ -89,13 +91,6 @@ const ProviderListRowView = memo(function ProviderListRow({
               value={isEnabled}
             />
           </Sortable.Exclusion>
-          <View className="size-5 items-center justify-center">
-            {isPending ? (
-              <Spinner accessibilityLabel={t('settings.provider.status.updating')} size="sm" />
-            ) : (
-              <ChevronRightIcon className="size-5 text-muted-foreground" />
-            )}
-          </View>
         </View>
       }
     />
