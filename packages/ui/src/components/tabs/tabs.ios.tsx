@@ -18,6 +18,7 @@ import Animated, {
 import { useResolveClassNames } from 'uniwind';
 
 import { duration, easing } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { TabsContent } from './tabs-content';
 import type { TabsProps } from './tabs.types';
 
@@ -50,6 +51,7 @@ function PlatformTabs<TValue extends string>({
   // Only `hug` needs per-tab geometry: `fill` segments are the container split
   // evenly, which one measurement already gives.
   const [hugSegments, setHugSegments] = useState<Record<string, Segment>>({});
+  const reducedMotion = useLiveReducedMotion();
   const translateX = useSharedValue(0);
   const selectedIndex = Math.max(
     0,
@@ -61,12 +63,14 @@ function PlatformTabs<TValue extends string>({
   const indicatorX = segment ? segment.x + indicatorInset : 0;
 
   useEffect(() => {
-    translateX.value = withTiming(indicatorX, {
-      duration: duration.base,
-      easing: easing.settle,
-      reduceMotion: ReduceMotion.System,
-    });
-  }, [indicatorX, translateX]);
+    translateX.value = reducedMotion
+      ? indicatorX
+      : withTiming(indicatorX, {
+          duration: duration.base,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.Never,
+        });
+  }, [indicatorX, reducedMotion, translateX]);
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
