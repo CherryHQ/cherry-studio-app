@@ -42,7 +42,7 @@ tester.run('no-inline-motion-config', rules['no-inline-motion-config'], {
 });
 
 const missingReduceMotion =
-  "[cherry-motion] Animation file lacks Reduce Motion handling -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences' or useReducedMotion / ReduceMotion -> See DESIGN.md#motion.";
+  "[cherry-motion] Animation file lacks Reduce Motion handling -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences', ReduceMotion, or a caller-passed reducedMotion boolean -> See DESIGN.md#motion.";
 tester.run('require-reduce-motion', rules['require-reduce-motion'], {
   valid: [
     'const animation = withSpring;',
@@ -55,6 +55,7 @@ tester.run('require-reduce-motion', rules['require-reduce-motion'], {
       (hook) =>
         `const animation = reduced ? target : withSpring(target); const reduced = ${hook}();`,
     ),
+    'function useGesture(reducedMotion) { return reducedMotion ? 0 : withTiming(1); }',
     'withTiming(target, { reduceMotion: ReduceMotion.System });',
     { filename: motionTokens, code: 'withSpring(target);' },
     { filename: 'src/ui/__tests__/fixture.js', code: 'withSpring(target);' },
@@ -64,14 +65,23 @@ tester.run('require-reduce-motion', rules['require-reduce-motion'], {
     { code: 'withSpring(target); withTiming(target);', errors: [missingReduceMotion] },
     { code: 'withRepeat(animation, -1);', errors: [missingReduceMotion] },
     { code: "withTiming(target); const name = 'useReducedMotion';", errors: [missingReduceMotion] },
+    {
+      code: "import { useReducedMotion } from 'react-native-reanimated'; withTiming(target);",
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'function useGesture({ reducedMotion }) { withTiming(target); }',
+      errors: [missingReduceMotion],
+    },
   ],
 });
 
 const animatedLayout = (prop: string) =>
-  `[cherry-motion] Animating layout property "${prop}" in useAnimatedStyle triggers per-frame Yoga relayout -> Prefer transform/opacity or a CherryUI primitive -> See DESIGN.md#implementation-guardrails.`;
+  `[cherry-motion] Animating layout property "${prop}" in useAnimatedStyle triggers per-frame Yoga relayout -> Prefer transform/opacity, or DisclosureContent from '@cherrystudio/ui/components' for collapsible height -> See DESIGN.md#implementation-guardrails.`;
 tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
   valid: [
     'const style = { height: 12, gap: 8 };',
+    'useAnimatedStyle(() => ({ rowGap: 8, top: -4, opacity: alpha.value }));',
     'useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: alpha.value }));',
     'useAnimatedStyle(() => { function measure() { return { height: 12 }; } return { opacity: measure().height }; });',
   ],
@@ -81,7 +91,7 @@ tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
       errors: [animatedLayout('width'), animatedLayout('marginHorizontal')],
     },
     {
-      code: "useAnimatedStyle(function () { if (active) return { 'rowGap': 8 }; return { bottom: y.value }; });",
+      code: "useAnimatedStyle(function () { if (active) return { 'rowGap': gap.value }; return { bottom: y.value }; });",
       errors: [animatedLayout('rowGap'), animatedLayout('bottom')],
     },
   ],
@@ -119,7 +129,7 @@ tester.run('no-press-in-trigger', rules['no-press-in-trigger'], {
 });
 
 const borderRadius =
-  '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) derived from --radius -> See DESIGN.md#shape-and-spacing.';
+  '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) or useResolveClassNames(...) for style-object APIs -> See DESIGN.md#shape-and-spacing.';
 tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
   valid: [
     'const style = { borderRadius: 0, borderTopLeftRadius: 9999, borderBottomLeftRadius: radius };',
