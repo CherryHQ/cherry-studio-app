@@ -42,6 +42,7 @@ import {
   useConversationPreview,
   useConversationAgentStatus,
 } from '@/frontend/appShell/conversation';
+import { useRemoteAgentAvatarUri } from '@/frontend/appShell/conversation/remote';
 import { ContextMenuLink, type ContextMenuLinkItem } from '@/frontend/appShell/navigation';
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useExportConversation } from '@/frontend/appShell/sharing';
@@ -379,6 +380,8 @@ function SidebarAgentRowContent({
   pressed: boolean;
   status?: ConversationListStatus;
 }) {
+  const { catalog } = useConversationSource();
+  const remoteAvatarUri = useRemoteAgentAvatarUri(agent.remoteAvatar, catalog);
   return (
     <SidebarRowContent
       className={cn('w-full', pressed && 'bg-sidebar-accent')}
@@ -389,7 +392,7 @@ function SidebarAgentRowContent({
             accessibilityLabel={agent.name}
             avatar={agent.avatar}
             emoji={agent.emoji}
-            uri={agent.avatarUri}
+            uri={remoteAvatarUri ?? agent.avatarUri}
             size={SIDEBAR_LEADING_SIZE}
           />
         </SidebarAgentIconSlot>

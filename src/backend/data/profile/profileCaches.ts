@@ -7,6 +7,7 @@ const CONTENT_DIRECTORIES = [
   'FilePreviewImages',
   'PdfText',
   'mcp-tool-catalog',
+  'RemoteAgentAvatars',
   'RemoteAttachments',
   'ImageEdits',
   'ImageExports',
