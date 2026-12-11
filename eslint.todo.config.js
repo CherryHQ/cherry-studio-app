@@ -1,5 +1,10 @@
 const { createRequire } = require('node:module');
 const { defineConfig } = require('eslint/config');
+const {
+  uiPackageFiles,
+  uiRuleBlocks,
+  uiImportBlocks,
+} = require('./scripts/eslint/cherryUiConfig.cjs');
 
 // Keep the same TypeScript parser as the app without applying app-specific lint rules to packages.
 const expoRequire = createRequire(require.resolve('eslint-config-expo/package.json'));
@@ -45,4 +50,7 @@ module.exports = defineConfig([
     plugins: { cherry: cherryLocalPlugin },
     rules: { 'cherry/require-todo-issue-ref': 'error' },
   },
+  // The full lint command uses this lightweight config for packages, outside Expo's inputs.
+  ...uiRuleBlocks(uiPackageFiles),
+  ...uiImportBlocks({ name: 'cherry-ui-package', files: uiPackageFiles }),
 ]);

@@ -2,7 +2,13 @@ const { readdirSync } = require('node:fs');
 const path = require('node:path');
 const expoConfig = require('eslint-config-expo/flat');
 const { defineConfig } = require('eslint/config');
-const [todoConfig] = require('./eslint.todo.config');
+const [todoConfig, ...uiPackageConfig] = require('./eslint.todo.config');
+const {
+  appSourceFiles,
+  legacyUiAllowlist,
+  uiRuleBlocks,
+  uiImportBlocks,
+} = require('./scripts/eslint/cherryUiConfig.cjs');
 
 const projectRoot = path.dirname(require.resolve('./package.json'));
 
@@ -164,9 +170,35 @@ const retiredImports = [
   },
 ];
 
-// Pre-existing callers predating `@cherrystudio/ui/haptics`. Do not add new files; shrink by migrating.
-const legacyDirectHapticsFiles = [
-  'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
+const appImportScopes = [
+  {
+    name: 'app-retired-imports',
+    files: appSourceFiles,
+    paths: retiredImports,
+    patterns: tombstonePatterns,
+  },
+  {
+    // Entity declarations stay in packages/universal while packages/ai-runtime imports them.
+    name: 'shared-entity-types-owner',
+    files: ['src/shared/data/types/*.ts'],
+    paths: retiredImports,
+    patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
+  },
+  {
+    name: 'legacy-direct-haptics-allowlist',
+    files: legacyUiAllowlist.directExpoHaptics,
+    paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
+    patterns: tombstonePatterns,
+  },
+  {
+    name: 'open-external-url-web-browser-owner',
+    files: [
+      'src/frontend/utils/openExternalUrl.ts',
+      'src/frontend/utils/__tests__/openExternalUrl.test.ts',
+    ],
+    paths: retiredImports.filter((entry) => entry !== directExpoWebBrowserImport),
+    patterns: tombstonePatterns,
+  },
 ];
 
 const aliasRoots = (roots) =>
@@ -548,60 +580,19 @@ module.exports = defineConfig([
     rules: { 'no-restricted-syntax': ['error', eagerReExport] },
   },
   {
-    files: ['src/**/*.{ts,tsx}'],
-    rules: {
-      'no-restricted-imports': ['error', { paths: retiredImports, patterns: tombstonePatterns }],
-      'no-restricted-syntax': ['error', ...appRestrictedSyntax],
-    },
+    files: appSourceFiles,
+    rules: { 'no-restricted-syntax': ['error', ...appRestrictedSyntax] },
   },
+  ...appImportScopes.flatMap(({ name, files, paths, patterns }) => [
+    { name, files, rules: { 'no-restricted-imports': ['error', { paths, patterns }] } },
+    ...uiImportBlocks({ name, files, paths, patterns }),
+  ]),
+  ...uiRuleBlocks(appSourceFiles),
+  ...uiPackageConfig,
   {
     files: ['src/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'src/shared/core/logger/LoggerService.ts'],
     rules: { 'no-console': 'error' },
-  },
-  {
-    // src/shared/data/types re-exports the entity declarations that stay in
-    // packages/universal while packages/ai-runtime imports them, so it is the
-    // one place allowed to spell that path. Every other tombstone still applies.
-    files: ['src/shared/data/types/*.ts'],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: retiredImports,
-          patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
-        },
-      ],
-    },
-  },
-  {
-    name: 'legacy-direct-haptics-allowlist',
-    files: legacyDirectHapticsFiles,
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
-          patterns: tombstonePatterns,
-        },
-      ],
-    },
-  },
-  {
-    name: 'open-external-url-web-browser-owner',
-    files: [
-      'src/frontend/utils/openExternalUrl.ts',
-      'src/frontend/utils/__tests__/openExternalUrl.test.ts',
-    ],
-    rules: {
-      'no-restricted-imports': [
-        'error',
-        {
-          paths: retiredImports.filter((entry) => entry !== directExpoWebBrowserImport),
-          patterns: tombstonePatterns,
-        },
-      ],
-    },
   },
   restrictedImports(
     ['src/bootstrap/preboot/**/*.{ts,tsx}'],
