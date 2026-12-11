@@ -351,6 +351,8 @@ async function checkUiCapabilities() {
   for (const [heading, entryPoint] of [
     ['Components', 'components/index.ts'],
     ['Motion', 'motion.ts'],
+    ['Motion Preferences', 'motion-preferences.ts'],
+    ['Haptics', 'haptics.ts'],
   ]) {
     const file = path.join(uiSourceRoot, entryPoint);
     const sourceFile = createSourceFile(file, await readFile(file, 'utf8'));
