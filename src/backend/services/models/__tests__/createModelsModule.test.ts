@@ -1,3 +1,6 @@
+import { materializeRemoteModels } from '@/backend/data/services/materializeRemoteModels';
+import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
+import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
 import type { ModelsModule } from '@/shared/contracts';
 import { ModelPullError, ModelPullTimeoutError, ProviderSetupError } from '@/shared/contracts';
 import {
@@ -369,5 +372,114 @@ describe('createModelsModule', () => {
       return [model('remote')];
     });
     await expect(backend.pull('openai', controller.signal)).rejects.toThrow('cancelled');
+  });
+});
+
+describe('createModelsModule registry enrichment and stale preset detection', () => {
+  beforeEach(() => {
+    installProviderRegistryTestSnapshot();
+  });
+
+  function pickDeepSeekPresets() {
+    const registryModels = providerRegistryService.listProviderRegistryModels({
+      presetProviderId: 'deepseek',
+      providerId: 'deepseek',
+    });
+    const activePreset = registryModels.find(
+      (candidate) =>
+        Boolean(candidate.presetModelId) &&
+        candidate.capabilities.length > 0 &&
+        candidate.contextWindow != null,
+    );
+    const retiredPreset = registryModels.find(
+      (candidate) => candidate.id !== activePreset?.id && Boolean(candidate.presetModelId),
+    );
+    if (!activePreset || !retiredPreset) {
+      throw new Error('Expected at least two DeepSeek preset models in the registry test snapshot');
+    }
+    return { activePreset, retiredPreset };
+  }
+
+  it('flags a saved preset as missing when the live model list omits it and enriches returned models from the registry', async () => {
+    const deepseekProvider = {
+      ...provider,
+      id: 'deepseek',
+      presetProviderId: 'deepseek',
+    } as Provider;
+    const { activePreset, retiredPreset } = pickDeepSeekPresets();
+    const activeWireId = activePreset.apiModelId ?? activePreset.modelId;
+
+    const { backend, dependencies } = createSubject({
+      materializeRemoteModels,
+      providers: {
+        auth: async () => null,
+        get: jest.fn(async () => deepseekProvider),
+        keys: jest.fn(async () => [{ id: 'key-1', isEnabled: true, key: 'configured' }]),
+      },
+    });
+    jest.mocked(dependencies.models.list).mockResolvedValue([retiredPreset]);
+    jest.mocked(dependencies.ai.listModels).mockResolvedValue([
+      {
+        apiModelId: activeWireId,
+        id: createUniqueModelId('deepseek', activeWireId),
+      },
+    ]);
+
+    const result = await backend.pull('deepseek');
+
+    expect(result.status).toBe('changes');
+    if (result.status !== 'changes') {
+      throw new Error('Expected changes preview');
+    }
+    expect(result.preview.missing).toEqual([retiredPreset]);
+    expect(result.preview.added).toHaveLength(1);
+    expect(result.preview.added[0]).toMatchObject({
+      capabilities: activePreset.capabilities,
+      contextWindow: activePreset.contextWindow,
+      modelId: activeWireId,
+      name: activePreset.name,
+      presetModelId: activePreset.presetModelId,
+    });
+  });
+
+  it('pulls registry-only providers without requiring configured API keys', async () => {
+    const registryProvider = {
+      ...provider,
+      id: 'aws-bedrock',
+      modelListSource: 'registry' as const,
+      presetProviderId: 'aws-bedrock',
+    } as Provider;
+    const registryModels = providerRegistryService.listProviderRegistryModels({
+      presetProviderId: 'aws-bedrock',
+      providerId: 'aws-bedrock',
+    });
+    expect(registryModels.length).toBeGreaterThan(1);
+    const savedCurrent = registryModels[0];
+    const savedRetired = model('legacy-bedrock-model', {
+      presetModelId: 'legacy-bedrock-model',
+      providerId: 'aws-bedrock',
+    });
+
+    const { backend, dependencies } = createSubject({
+      materializeRemoteModels,
+      providers: {
+        auth: async () => null,
+        get: jest.fn(async () => registryProvider),
+        keys: jest.fn(async () => []),
+      },
+    });
+    jest.mocked(dependencies.models.list).mockResolvedValue([savedCurrent, savedRetired]);
+    jest.mocked(dependencies.ai.listModels).mockResolvedValue(registryModels);
+
+    const result = await backend.pull('aws-bedrock');
+
+    expect(result.status).toBe('changes');
+    if (result.status !== 'changes') {
+      throw new Error('Expected changes preview');
+    }
+    expect(result.preview.missing).toEqual([savedRetired]);
+    expect(result.preview.added.map((entry) => entry.id)).toEqual(
+      registryModels.slice(1).map((entry) => entry.id),
+    );
   });
 });

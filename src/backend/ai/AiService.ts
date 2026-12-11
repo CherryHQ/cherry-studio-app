@@ -88,27 +88,13 @@ export interface AiServiceDependencies {
   provider: Pick<
     ProviderService,
     'getAuthConfig' | 'getByProviderId' | 'getRotatedApiKey' | 'resolveApiKey'
-  >;
+  > &
+    Partial<Pick<ProviderService, 'listApiKeys'>>;
   providerRegistry: Pick<
     ProviderRegistryService,
     'getImageGenerationSupport' | 'listProviderRegistryModels'
   >;
   vertexAuth: Pick<VertexAuthClient, 'getAccessToken'>;
-}
-
-function bareModelKey(model: Partial<Model>): string {
-  const modelId = model.apiModelId ?? model.modelId ?? '';
-  const afterSlash = modelId.includes('/') ? modelId.slice(modelId.lastIndexOf('/') + 1) : modelId;
-  return afterSlash.toLowerCase();
-}
-
-export function mergeProviderModelsWithRegistry(
-  remote: Partial<Model>[],
-  registry: Model[],
-): Partial<Model>[] {
-  const seen = new Set(remote.map(bareModelKey));
-  const missing = registry.filter((model) => !seen.has(bareModelKey(model)));
-  return missing.length > 0 ? [...remote, ...missing] : remote;
 }
 
 function resolveImageRequestSize(size: string | undefined): string | undefined {
@@ -223,12 +209,12 @@ export class AiService extends BaseService {
       return registryModels;
     }
 
-    const remoteModels = await listProviderModels(
+    return listProviderModels(
       provider,
       {
         getAuthConfig: async (providerId) =>
           (await this.services.provider.getAuthConfig(providerId)) ?? undefined,
-        getRotatedApiKey: (providerId) => this.services.provider.getRotatedApiKey(providerId),
+        getRotatedApiKey: (providerId) => this.resolveModelListApiKey(providerId),
         getModelEndpointTypes: (modelId) =>
           registryModels.find((model) => (model.apiModelId ?? model.modelId) === modelId)
             ?.endpointTypes,
@@ -238,7 +224,6 @@ export class AiService extends BaseService {
       request.requestOptions?.signal,
       { throwOnError: request.throwOnError },
     );
-    return mergeProviderModelsWithRegistry(remoteModels, registryModels);
   }
 
   // ── Image generation ──
@@ -493,6 +478,15 @@ export class AiService extends BaseService {
   private async getProviderForListModels(request: ListModelsRequest): Promise<Provider> {
     if (!request.providerId) throw new Error('listModels requires providerId');
     return this.services.provider.getByProviderId(request.providerId);
+  }
+
+  private async resolveModelListApiKey(providerId: string): Promise<string> {
+    if (!this.services.provider.listApiKeys) {
+      return this.services.provider.getRotatedApiKey(providerId);
+    }
+    const { keys } = await this.services.provider.listApiKeys(providerId, { enabled: true });
+    const primaryKey = keys[0]?.key ?? '';
+    return (await this.services.provider.resolveApiKey(providerId, primaryKey)).value;
   }
 
   private async getProviderAndModel(

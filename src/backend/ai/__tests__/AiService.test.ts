@@ -2,7 +2,10 @@ import { generateImage as aiCoreGenerateImage } from '@cherrystudio/ai-core';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import { AiService, type AiServiceDependencies } from '@/backend/ai/AiService';
+import { materializeRemoteModels } from '@/backend/data/services/materializeRemoteModels';
+import { providerRegistryService } from '@/backend/data/services/ProviderRegistryService';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
+import { createModelsModule } from '@/backend/services/models/createModelsModule';
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { AuthConfig, Provider } from '@/shared/data/types/provider';
 
@@ -106,34 +109,188 @@ describe('AiService.listModels', () => {
     ]);
   });
 
-  it('appends registry-only models and deduplicates publisher-prefixed twins', async () => {
-    const provider = createProvider({ id: 'ppio', presetProviderId: 'ppio' });
-    const registryTwin = createModel('qwen/qwen3', {
-      apiModelId: 'qwen/qwen3',
+  it('returns only live remote models for API-backed providers without appending unreturned registry entries', async () => {
+    const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+    const liveRegistryModel = createModel('gpt-4o', {
+      apiModelId: 'gpt-4o',
       providerId: provider.id,
     });
-    const registryOnly = createModel('z-image-turbo', {
-      apiModelId: 'z-image-turbo',
+    const retiredRegistryModel = createModel('gpt-4-0314', {
+      apiModelId: 'gpt-4-0314',
       providerId: provider.id,
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
-        new Response(JSON.stringify({ data: [{ id: 'qwen3', name: 'Qwen3 from API' }] }), {
+        new Response(JSON.stringify({ data: [{ id: 'gpt-4o', owned_by: 'openai' }] }), {
           status: 200,
         }),
     );
     const service = new AiService(
-      createServices({ provider, registryModels: [registryTwin, registryOnly] }),
+      createServices({ provider, registryModels: [liveRegistryModel, retiredRegistryModel] }),
     );
 
     const result = await service.listModels({ providerId: provider.id, throwOnError: true });
 
-    expect(result.map((model) => model.apiModelId)).toEqual(['qwen3', 'z-image-turbo']);
+    expect(result.map((model) => model.apiModelId)).toEqual(['gpt-4o']);
+  });
+
+  it('pins model listing to the first enabled API key without advancing key rotation', async () => {
+    const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
+    const listApiKeys = jest.fn(async () => ({
+      keys: [
+        { id: 'key-1', key: 'sk-primary', isEnabled: true },
+        { id: 'key-2', key: 'sk-secondary', isEnabled: true },
+      ],
+    }));
+    const services = createServices({ provider });
+    services.provider.listApiKeys = listApiKeys;
+
+    const fetchSpy = jest.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: 'gpt-4o' }] }), {
+          status: 200,
+        }),
+    );
+    const service = new AiService(services);
+
+    await service.listModels({ providerId: provider.id, throwOnError: true });
+    await service.listModels({ providerId: provider.id, throwOnError: true });
+
+    expect(listApiKeys).toHaveBeenCalledWith(provider.id, { enabled: true });
+    expect(services.provider.resolveApiKey).toHaveBeenNthCalledWith(1, provider.id, 'sk-primary');
+    expect(services.provider.resolveApiKey).toHaveBeenNthCalledWith(2, provider.id, 'sk-primary');
+    expect(services.provider.getRotatedApiKey).not.toHaveBeenCalled();
+    for (const [input, init] of fetchSpy.mock.calls) {
+      const headers = input instanceof Request ? input.headers : new Headers(init?.headers);
+      expect(headers.get('Authorization')).toBe('Bearer sk-primary');
+    }
   });
 
   it('requires an explicit provider id', async () => {
     await expect(new AiService(createServices({})).listModels({} as never)).rejects.toThrow(
       'listModels requires providerId',
+    );
+  });
+
+  it('reports omitted saved presets as missing and enriches live remote models during models.pull', async () => {
+    const provider = createProvider({
+      defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      id: 'deepseek',
+      name: 'DeepSeek',
+      presetProviderId: 'deepseek',
+    });
+    const registryModels = providerRegistryService.listProviderRegistryModels({
+      presetProviderId: 'deepseek',
+      providerId: 'deepseek',
+    });
+    const activePreset = registryModels.find(
+      (candidate) =>
+        Boolean(candidate.presetModelId) &&
+        candidate.capabilities.length > 0 &&
+        candidate.contextWindow != null,
+    );
+    const retiredPreset = registryModels.find(
+      (candidate) => candidate.id !== activePreset?.id && Boolean(candidate.presetModelId),
+    );
+    if (!activePreset || !retiredPreset) {
+      throw new Error('Expected at least two DeepSeek preset models in the registry test snapshot');
+    }
+
+    const activeWireId = activePreset.apiModelId ?? activePreset.modelId;
+    jest.spyOn(globalThis, 'fetch').mockImplementation(
+      async () =>
+        new Response(JSON.stringify({ data: [{ id: activeWireId }] }), {
+          headers: { 'Content-Type': 'application/json' },
+          status: 200,
+        }),
+    );
+
+    const services = createServices({ provider });
+    services.providerRegistry = providerRegistryService;
+    const aiService = new AiService(services);
+    const localModels = [retiredPreset];
+    const modelsModule = createModelsModule({
+      ai: { listModels: (input) => aiService.listModels(input) },
+      checkChatModel: jest.fn(async () => ({ latency: 10, status: 'success' as const })),
+      isSystemSupportedModel: () => true,
+      materializeRemoteModels,
+      models: {
+        get: jest.fn(async (id: UniqueModelId) => localModels.find((m) => m.id === id) ?? null),
+        list: jest.fn(async () => localModels),
+        reconcile: jest.fn(async () => ({ added: [], removedIds: [] })),
+      },
+      providers: {
+        auth: async () => null,
+        get: jest.fn(async () => provider),
+        keys: jest.fn(async () => [{ id: 'key-1', isEnabled: true, key: 'sk-primary' }]),
+      },
+    });
+
+    const result = await modelsModule.pull('deepseek');
+    expect(result.status).toBe('changes');
+    if (result.status !== 'changes') {
+      throw new Error('Expected changes preview');
+    }
+    expect(result.preview.missing).toEqual([retiredPreset]);
+    expect(result.preview.added).toHaveLength(1);
+    expect(result.preview.added[0]).toMatchObject({
+      capabilities: activePreset.capabilities,
+      contextWindow: activePreset.contextWindow,
+      modelId: activeWireId,
+      name: activePreset.name,
+      presetModelId: activePreset.presetModelId,
+    });
+  });
+
+  it('keeps registry-only providers pulling from the registry catalog without hitting fetch', async () => {
+    const provider = createProvider({
+      id: 'aws-bedrock',
+      modelListSource: 'registry',
+      name: 'AWS Bedrock',
+      presetProviderId: 'aws-bedrock',
+    });
+    const registryModels = providerRegistryService.listProviderRegistryModels({
+      presetProviderId: 'aws-bedrock',
+      providerId: 'aws-bedrock',
+    });
+    expect(registryModels.length).toBeGreaterThan(1);
+    const savedCurrent = registryModels[0];
+    const savedRetired = createModel('legacy-bedrock-model', {
+      presetModelId: 'legacy-bedrock-model',
+      providerId: 'aws-bedrock',
+    });
+    const fetchSpy = jest.spyOn(globalThis, 'fetch');
+
+    const services = createServices({ provider });
+    services.providerRegistry = providerRegistryService;
+    const aiService = new AiService(services);
+    const localModels = [savedCurrent, savedRetired];
+    const modelsModule = createModelsModule({
+      ai: { listModels: (input) => aiService.listModels(input) },
+      checkChatModel: jest.fn(async () => ({ latency: 10, status: 'success' as const })),
+      isSystemSupportedModel: () => true,
+      materializeRemoteModels,
+      models: {
+        get: jest.fn(async (id: UniqueModelId) => localModels.find((m) => m.id === id) ?? null),
+        list: jest.fn(async () => localModels),
+        reconcile: jest.fn(async () => ({ added: [], removedIds: [] })),
+      },
+      providers: {
+        auth: async () => null,
+        get: jest.fn(async () => provider),
+        keys: jest.fn(async () => []),
+      },
+    });
+
+    const result = await modelsModule.pull('aws-bedrock');
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(result.status).toBe('changes');
+    if (result.status !== 'changes') {
+      throw new Error('Expected changes preview');
+    }
+    expect(result.preview.missing).toEqual([savedRetired]);
+    expect(result.preview.added.map((entry) => entry.id)).toEqual(
+      registryModels.slice(1).map((entry) => entry.id),
     );
   });
 });
