@@ -81,7 +81,7 @@ import {
   readPiSubmission,
   type PiStoredConfiguration,
 } from './piDurableProjection';
-import { hasRunnablePiTasks, PiDurableRuntime } from './PiDurableRuntime';
+import { hasRunnablePiTasks, PI_EXTERNAL_CONTEXT_KIND, PiDurableRuntime } from './PiDurableRuntime';
 import { createPiDurableToolExtension } from './piDurableTools';
 import type { PiRuntimeDependencies } from './piModelTypes';
 import {
@@ -836,6 +836,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       if (record.status !== 'done' && (!options.currentContext || record.status !== 'unanswered'))
         return { contextCheckpoint: null };
       if (options.currentContext && record.entry === undefined) return { contextCheckpoint: null };
+      if (options.currentContext) {
+        const [tail] = (await runtime.history(laneKey(lane), 1)).entries;
+        // A checkpoint on the prior answer must not absorb a later transcript row.
+        if (tail?.kind === PI_EXTERNAL_CONTEXT_KIND) return { contextCheckpoint: null };
+      }
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
       const conversation = await runtime.conversation(laneKey(lane));
       if (!conversation) throw new Error('The working copy is missing.');
@@ -851,6 +856,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     } catch (error) {
       throw this.wrapCorruptLaneError(error, lane);
     }
+  }
+
+  recordExternalContext(lane: RuntimeLane, texts: readonly string[]) {
+    return this.requireRuntime().recordExternalContext(laneKey(lane), texts);
   }
 
   async editReply(lane: RuntimeLane, input: Parameters<DurableAgentRuntime['editReply']>[1]) {
@@ -873,13 +882,15 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     // A background summary prepared with the old answer must not land after the edit.
     await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
+    // Rebuild edits from Cherry when the latest model context extends past the answer boundary.
+    if (!tail || tail.kind === PI_EXTERNAL_CONTEXT_KIND) return undefined;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
       view,
       await runtime.turnEntries(key, selected.record),
       input.parts,
     );
-    if (!tail || !edits) return undefined;
+    if (!edits) return undefined;
     await this.rebinding(lane, () =>
       runtime.editReply(key, {
         latest: latestInput.record,

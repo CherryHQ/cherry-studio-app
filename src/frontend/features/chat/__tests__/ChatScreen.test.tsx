@@ -40,6 +40,10 @@ jest.mock('@/frontend/data', () => ({
   useMutation: () => ({ trigger: jest.fn() }),
   queryKeys: { agentSessions: { messages: (id: string) => ['agentSessions', id, 'messages'] } },
 }));
+jest.mock('../voice/RealtimeVoiceDock', () => ({
+  RealtimeVoiceSlot: ({ children }: { children: React.ReactNode }) => children,
+}));
+jest.mock('../voice/RealtimeVoiceFeedback', () => ({ RealtimeVoiceFeedback: () => null }));
 jest.mock('../share/ChatShareSelectionProvider', () => ({
   ChatShareSelectionProvider: ({ children }: { children: React.ReactNode }) => children,
 }));

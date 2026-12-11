@@ -28,6 +28,7 @@ const mockResumeObservedSessions = jest.fn();
 const mockReplace = jest.fn();
 const mockSetParams = jest.fn();
 const mockStartSession = jest.fn();
+const mockCreateVoiceSession = jest.fn();
 const mockApi = { get: jest.fn() };
 const mockSubmitMessage = jest.fn();
 const mockSsh = {
@@ -78,7 +79,8 @@ jest.mock('@/frontend/data', () => ({
     },
   },
   useApiClient: () => mockApi,
-  useBackendModule: () => mockSsh,
+  useBackendModule: (key: string) =>
+    key === 'agent' ? { createSession: mockCreateVoiceSession } : mockSsh,
 }));
 
 jest.mock('@/frontend/components/Message', () => ({
@@ -243,6 +245,39 @@ describe('ChatProvider Draft handoff', () => {
     mockSsh.attachDraftTarget.mockResolvedValue(undefined);
     mockSsh.releaseDraftTarget.mockResolvedValue(undefined);
     mockSsh.selectTarget.mockResolvedValue(undefined);
+  });
+
+  it('creates one empty Agent session for the call and hands off the existing composer draft', async () => {
+    const receipt = deferred<void>();
+    mockCreateVoiceSession.mockReturnValueOnce(receipt.promise);
+    await act(async () => {
+      renderer = create(<Harness initialDraft="Unsent draft" />);
+    });
+    let opening!: Promise<string | undefined>;
+    await act(async () => {
+      opening = currentControls().ensureRealtimeSession('provider::draft-model');
+      expect(currentControls().ensureRealtimeSession('provider::draft-model')).toBe(opening);
+    });
+    expect(mockSetParams).not.toHaveBeenCalled();
+    expect(mockStartSession).not.toHaveBeenCalled();
+    expect(mockCreateVoiceSession).toHaveBeenCalledTimes(1);
+    const { sessionId } = mockCreateVoiceSession.mock.calls[0]![0];
+    expect(mockCreateVoiceSession).toHaveBeenCalledWith({
+      agentId: 'agent-1',
+      sessionId,
+      sessionModelId: 'provider::draft-model',
+    });
+    await act(async () => {
+      receipt.resolve();
+      await expect(opening).resolves.toBe(sessionId);
+    });
+    expect(mockSetParams).toHaveBeenCalledWith(expect.objectContaining({ sessionId }));
+    await act(async () => {
+      renderer?.update(<Harness sessionId={sessionId} />);
+    });
+    expect(currentControls().composer.draft.text.get()).toBe('Unsent draft');
+    await expect(currentControls().ensureRealtimeSession()).resolves.toBe(sessionId);
+    expect(mockCreateVoiceSession).toHaveBeenCalledTimes(1);
   });
 
   it.each([

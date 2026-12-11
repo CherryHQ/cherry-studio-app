@@ -1166,3 +1166,27 @@ test('cloud audition is request-scoped and cancellation releases the speaking ac
     await runtime.dispose();
   }
 });
+
+test('a realtime lease joins a displaced dictation and rejects competing capture or playback', async () => {
+  const dictation = dictationEngine();
+  const runtime = setup({
+    dictation: { system: dictation.engine },
+    selected: { dictation: 'system' },
+  });
+  const session = await runtime.module.startDictation();
+  const undecided = expect(session.result).rejects.toBeDefined();
+  const lease = runtime.claimRealtime('call-session');
+  await lease.ready;
+  await undecided;
+  expect(runtime.module.getActivity()).toEqual({ kind: 'realtime', sessionId: 'call-session' });
+  await expect(runtime.module.startDictation()).rejects.toMatchObject({ code: 'busy' });
+  await expect(runtime.module.speak('Another audio source')).rejects.toMatchObject({
+    code: 'busy',
+  });
+  expect(() => runtime.claimRealtime('second')).toThrow(VoiceError);
+  runtime.background();
+  expect(lease.signal.aborted).toBe(true);
+  lease.release();
+  expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+  await runtime.dispose();
+});

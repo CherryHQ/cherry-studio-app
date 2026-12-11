@@ -7475,3 +7475,33 @@ describe('Native web tools', () => {
     }
   });
 });
+
+test('appends reference context without creating a generation, and supplies it to the next turn', async () => {
+  const state = fixture();
+  const runtime = state.create();
+  await runtime.initialize(state.database, state.ports);
+  try {
+    await runtime.ensureConversation(seed);
+    await expect(runtime.recordExternalContext(lane, ['Voice call reference'])).resolves.toBe(true);
+    expect(state.requests).toEqual([]);
+    expect((await runtime.history(lane, { limit: 1 })).turns).toEqual([]);
+    await submitAndWait(runtime, input('after-voice'));
+    expect(state.requests).toHaveLength(1);
+    expect(JSON.stringify(state.requests[0]!.messages)).toContain('Voice call reference');
+    await expect(runtime.recordExternalContext(lane, ['Later voice reference'])).resolves.toBe(
+      true,
+    );
+    const turn = (await runtime.message(lane, 'answer-after-voice'))!.turn;
+    const answer = turn.parts.find((part) => part.type === 'text')!;
+    await expect(
+      runtime.editReply(lane, {
+        messageId: turn.assistantMessageId,
+        revision: 0,
+        parts: [{ id: answer.id, expectedText: 'Response 1', text: 'Edited' }],
+      }),
+    ).resolves.toBeUndefined();
+    expect(state.requests).toHaveLength(1);
+  } finally {
+    await runtime.close();
+  }
+});

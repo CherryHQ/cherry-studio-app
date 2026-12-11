@@ -43,7 +43,7 @@ export type BackgroundPlaybackSession = {
 
 export type VoiceRuntimeDependencies = {
   engines: VoiceEngines;
-  cloud?: CloudVoiceAdapters;
+  cloud?: Pick<CloudVoiceAdapters, 'dictation' | 'speech' | 'listVoices'>;
   preference: {
     get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceSelectionId | null>;
   };
@@ -97,7 +97,12 @@ export function createVoiceRuntime({
   canSpeakInBackground = () => false,
   beginBackgroundPlayback,
 }: VoiceRuntimeDependencies): {
-  module: Omit<VoiceModule, 'localModel'>;
+  module: Omit<VoiceModule, 'localModel' | 'realtime'>;
+  claimRealtime(sessionId: string): {
+    ready: Promise<void>;
+    signal: AbortSignal;
+    release(): void;
+  };
   revokeBackgroundPlayback(): void;
   dispose(): Promise<void>;
 } {
@@ -328,7 +333,7 @@ export function createVoiceRuntime({
     if (current?.activity.kind !== 'transcribing') current?.controller.abort();
   });
 
-  const module: Omit<VoiceModule, 'localModel'> = {
+  const module: Omit<VoiceModule, 'localModel' | 'realtime'> = {
     getTranscriptionStatus: (options) =>
       run(
         options,
@@ -587,6 +592,12 @@ export function createVoiceRuntime({
 
   return {
     module,
+    claimRealtime(sessionId) {
+      if (isBackgrounded()) throw new VoiceError('failed', 'Voice calls require an active app.');
+      if (current?.activity.kind === 'realtime' || current?.activity.kind === 'transcribing')
+        throw new VoiceError('busy', 'Another voice operation is running.');
+      return claim({ kind: 'realtime', sessionId });
+    },
     revokeBackgroundPlayback,
     dispose() {
       disposal ??= (async () => {

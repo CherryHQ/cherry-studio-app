@@ -44,6 +44,7 @@ type ChatInputSurfaceProps = {
   leadingAction?: ReactNode;
   secondaryAction?: ReactNode;
   trailingAction?: ReactNode;
+  realtimeAction?: ReactNode;
   streaming: boolean;
   onStop?: () => void;
   fieldStyle?: StyleProp<TextStyle>;
@@ -111,6 +112,7 @@ function ChatInputLayout({
   leadingAction,
   secondaryAction,
   trailingAction,
+  realtimeAction,
   streaming,
   onStop,
   fieldStyle,
@@ -163,6 +165,9 @@ function ChatInputLayout({
       <View className="ml-auto shrink-0 flex-row items-center gap-1.5" pointerEvents="box-none">
         {trailingAction ? (
           <Composer.EditorSecondary>{trailingAction}</Composer.EditorSecondary>
+        ) : null}
+        {realtimeAction ? (
+          <Composer.EditorSecondary>{realtimeAction}</Composer.EditorSecondary>
         ) : null}
         {ring ? <Composer.EditorSecondary>{ring}</Composer.EditorSecondary> : null}
         {showFollowUpStop ? (

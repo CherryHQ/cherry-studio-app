@@ -79,6 +79,7 @@ type PaintingInputProps = {
   initialParamValues?: ImageParamDraft;
   /** Chat presentation only: caller-owned media and conversation actions. */
   menu?: ReactNode;
+  trailingAction?: ReactNode;
   modelSelection?: PaintingModelSelection;
   onCancel: () => void;
   onLinkPress?: ComposerInputProps['onLinkPress'];
@@ -108,6 +109,7 @@ function PaintingInputControls({
   headerBanner,
   initialParamValues,
   menu,
+  trailingAction,
   modelSelection,
   onCancel,
   onGenerate,
@@ -384,6 +386,7 @@ function PaintingInputControls({
               label={selectedModel?.name ?? historicalModelLabel(painting)}
               onPress={openModelPicker}
             />
+            {trailingAction}
             <Composer.Send />
           </Composer.Toolbar>
         </>

@@ -504,6 +504,7 @@ export function createBackend(
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
       require('@/backend/services/voice');
     return createVoice({
+      getAgent: () => resolveAgent(),
       getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
       preference: services.preference,
       permissions: services.devicePermissions,
@@ -528,7 +529,7 @@ export function createBackend(
   const notifyAccepting = () => {
     for (const listener of acceptingListeners) listener();
   };
-  const resolveAgent = () => {
+  const resolveAgent = (): MobileAgentHost => {
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;

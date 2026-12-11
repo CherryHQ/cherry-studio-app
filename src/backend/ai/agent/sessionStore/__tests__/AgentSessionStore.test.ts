@@ -94,6 +94,47 @@ describe('SqliteAgentSessionStore conformance', () => {
     harness.cleanup();
   });
 
+  test('appends an idempotent voice transcript to the selected leaf without reserving an answer', async () => {
+    const session = await store.createSession({ agentId, sessionId: uuidv7() });
+    expect(await store.listMessages(session.id)).toEqual([]);
+    const first = await store.reserveSubmission({
+      ...messageIds(),
+      ...RESERVATION_FACTS,
+      sessionId: session.id,
+      userParts: [{ id: 'question', type: 'text', text: 'Question', state: 'done' }],
+    });
+    const input = {
+      sessionId: session.id,
+      messageId: uuidv7(),
+      turns: [{ id: 'voice-user', role: 'user' as const, text: 'The voice conversation' }],
+    };
+    const saved = await store.recordExternalContext(input);
+    expect(saved.message).toMatchObject({
+      id: input.messageId,
+      parentId: first.assistantMessage.id,
+      turnId: null,
+      status: 'success',
+      parts: [{ type: 'data-voice-conversation', data: { turns: input.turns } }],
+    });
+    expect(saved.session.activeNodeId).toBe(input.messageId);
+    await expect(store.recordExternalContext(input)).resolves.toEqual(saved);
+    expect((await store.listMessages(session.id)).map((message) => message.id)).toEqual([
+      first.userMessage.id,
+      first.assistantMessage.id,
+      input.messageId,
+    ]);
+    expect(await store.listUnsettledAssistantMessages()).toEqual([
+      {
+        sessionId: session.id,
+        turnId: first.turnId,
+        assistantMessageId: first.assistantMessage.id,
+      },
+    ]);
+    expect((await store.loadRuntimeTurnContext(session.id, null)).history.at(-1)).toEqual(
+      saved.message,
+    );
+  });
+
   test('saves sparse completed parts without indexing or changing recency until settlement', async () => {
     const session = await harness.createEmptySession({ agentId });
     const { turnId, assistantMessage } = await store.reserveSubmission({

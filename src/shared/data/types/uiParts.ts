@@ -15,6 +15,7 @@ export {
   readCherryMeta,
   readCherryToolMetadata,
   withCherryMeta,
+  VoiceConversationTurnSchema,
 } from '@cherrystudio/universal/data/types/uiParts';
 export type {
   CherryDataPartTypes,
@@ -32,4 +33,5 @@ export type {
   SerializedError,
   TranslationPartData,
   VideoPartData,
+  VoiceConversationTurn,
 } from '@cherrystudio/universal/data/types/uiParts';

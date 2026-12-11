@@ -28,6 +28,7 @@ import { ErrorCode, isDataApiError } from '@/shared/data/api/errors';
 import { ENDPOINT_TYPE, type UniqueModelId } from '@/shared/data/types/model';
 import {
   getProviderVoiceVendor,
+  getRealtimeVoiceVendor,
   supportsCloudVoiceModel,
   type CloudVoiceCapability,
 } from '@/shared/utils/voiceModelSupport';
@@ -109,7 +110,10 @@ export function createCloudVoiceAdapters({
     });
     signal.throwIfAborted();
     if (!provider?.isEnabled) return undefined;
-    const vendor = getProviderVoiceVendor(provider);
+    const vendor =
+      capability === 'realtime'
+        ? getRealtimeVoiceVendor(provider)
+        : getProviderVoiceVendor(provider);
     if (!vendor || !supportsCloudVoiceModel(vendor, model, capability)) return undefined;
 
     const modelId = model.apiModelId ?? model.modelId;
@@ -211,6 +215,7 @@ export function createCloudVoiceAdapters({
 
   return {
     listVoices,
+    resolveRealtime: (id: UniqueModelId, signal: AbortSignal) => connect(id, 'realtime', signal),
     dictation(id: UniqueModelId): DictationEngine {
       return {
         status: (signal) => status(id, 'dictation', signal),

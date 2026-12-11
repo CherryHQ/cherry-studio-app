@@ -72,7 +72,15 @@ export interface CodePartData {
   language: string;
 }
 
+export const VoiceConversationTurnSchema = z.strictObject({
+  id: z.string().min(1),
+  role: z.enum(['user', 'assistant']),
+  text: z.string().refine((text) => text.trim().length > 0),
+});
+export type VoiceConversationTurn = z.infer<typeof VoiceConversationTurnSchema>;
+
 export type CherryDataPartTypes = {
+  'voice-conversation': { turns: VoiceConversationTurn[] };
   'search-suggestions': { html: string };
   code: CodePartData;
   compact: CompactPartData;

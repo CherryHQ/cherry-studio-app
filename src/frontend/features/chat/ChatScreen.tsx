@@ -75,6 +75,8 @@ import { resolveMessageModel, toAgentMessageDisplayParts } from './runtime/agent
 import { ChatShareComposerGuard, ChatShareSelectionControls } from './share/ChatShareControls';
 import { ChatShareSelectionProvider } from './share/ChatShareSelectionProvider';
 import type { ChatShareTarget } from './share/chatShareTarget';
+import { RealtimeVoiceSlot } from './voice/RealtimeVoiceDock';
+import { RealtimeVoiceFeedback } from './voice/RealtimeVoiceFeedback';
 
 const PREVIEW_CONTENT_BOTTOM_INSET = 12;
 const renderLocalUsage = (message: MessageListItem) => <AssistantMessageUsage message={message} />;
@@ -435,6 +437,7 @@ function ResolvedChatContent({
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+      {!isPreview ? <RealtimeVoiceFeedback /> : null}
       <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
@@ -498,6 +501,7 @@ function ResolvedChatContent({
                       ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
                         <ChatWorkspace
                           executionSource="local"
+                          realtimeSessionId={!isPreview ? sessionId : undefined}
                           turnNavigator={turnNavigator}
                           onQuoteTargetRestored={
                             quoteNavigation.navigation
@@ -552,7 +556,13 @@ function ResolvedChatContent({
                         sessionId={sessionId}
                         snapshot={interactionSnapshot}
                       >
-                        {composerChildren}
+                        {sessionId ? (
+                          <RealtimeVoiceSlot sessionId={sessionId}>
+                            {composerChildren}
+                          </RealtimeVoiceSlot>
+                        ) : (
+                          composerChildren
+                        )}
                       </ConversationInteractionHost>
                     </ChatShareComposerGuard>
                   ) : null}

@@ -20,7 +20,10 @@ type SearchablePart =
 
 export function toSearchableText(parts: readonly SearchablePart[]): string {
   const text = parts
-    .flatMap((part) => (part.type === 'text' && part.text.trim() !== '' ? [part.text] : []))
+    .flatMap((part) => {
+      if (part.type === 'data-voice-conversation') return part.data.turns.map(({ text }) => text);
+      return part.type === 'text' && part.text.trim() !== '' ? [part.text] : [];
+    })
     .join('\n');
   return text ? stripMarkdownFormatting(text) : '';
 }

@@ -204,6 +204,8 @@ type PiConversationSeed = {
 };
 
 /** One application-owned Harness. All Pi types stay inside this implementation directory. */
+export const PI_EXTERNAL_CONTEXT_KIND = 'cherry.external_context';
+
 export class PiDurableRuntime {
   /** Derived correlation only: no model bodies, and rebuilt from Pi after reopen or eviction. */
   private readonly submissionIndexes = new Map<ConversationId, SubmissionIndex>();
@@ -1216,6 +1218,21 @@ export class PiDurableRuntime {
 
   commit(change: (tx: Tx) => Promise<void>, context: Context) {
     return this.harness.commit(change, context);
+  }
+
+  async recordExternalContext(sessionId: string, texts: readonly string[]) {
+    return this.commitConversation(sessionId, async (tx, id) => {
+      const live = await tx.doc(LiveDoc, id);
+      const inbox = await tx.doc(InboxDoc, id);
+      if (live.run || live.compactions?.length || inbox.items.length) return false;
+      for (const text of texts) {
+        await tx.appendEntry(id, {
+          kind: PI_EXTERNAL_CONTEXT_KIND,
+          model: [{ role: 'user', content: [{ type: 'text', text }], timestamp: Date.now() }],
+        });
+      }
+      return true;
+    });
   }
 
   async commitConversation<T>(

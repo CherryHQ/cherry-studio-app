@@ -17,6 +17,7 @@ import {
 
 import { ChatShareDragSelection } from '../../share/ChatShareDragSelection';
 import { useChatShareFooterHeight, useIsChatShareSelecting } from '../../share/chatShareSelection';
+import { RealtimeVoiceLiveMessages } from '../../voice/RealtimeVoiceLiveMessages';
 import type { ChatTurnNavigator } from './chatTurns';
 import { ChatArtifactsDrawer } from './components/ChatArtifactsDrawer';
 import { ChatHistoryErrorBanner } from './components/ChatHistoryErrorBanner';
@@ -40,6 +41,7 @@ type ChatTranscriptProps = Omit<
   isRetryingHistory?: boolean;
   onRetryHistory?: () => void;
   requiresInitialLayout: boolean;
+  realtimeSessionId?: string;
   surface?: 'default' | 'sheet';
   turnNavigator?: ChatTurnNavigator;
 };
@@ -53,6 +55,7 @@ export function ChatTranscript({
   hiddenUserTurnCount = 0,
   historyErrorTitle,
   requiresInitialLayout,
+  realtimeSessionId,
   isLoadingMore,
   isRetryingHistory = false,
   onReady,
@@ -141,6 +144,11 @@ export function ChatTranscript({
       >
         <MessageList
           {...list}
+          footer={
+            realtimeSessionId && !list.hasNewerMessages && !isSelecting ? (
+              <RealtimeVoiceLiveMessages sessionId={realtimeSessionId} messages={list.messages} />
+            ) : undefined
+          }
           ref={listRef}
           bottomAccessoryHeight={bottomAccessoryHeight}
           contentTopInset={contentTopInset}

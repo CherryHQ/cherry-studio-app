@@ -1,5 +1,5 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
-import type { ReactNode, Ref } from 'react';
+import type { ReactElement, ReactNode, Ref } from 'react';
 import type { ScrollViewProps } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
@@ -78,6 +78,7 @@ export type MessageListProps = {
   dataKey?: string;
   enteringMessageId?: string;
   extraData?: unknown;
+  footer?: ReactElement;
   initialLayoutReady?: boolean;
   /** Applied once per dataKey, before restoring a saved reading position. */
   initialScrollTarget?: 'end' | { messageId: string };

@@ -1,4 +1,6 @@
 import type {
+  AgentCreateSessionInput,
+  AgentRecordExternalContextInput,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -185,9 +187,14 @@ export type FinalizeAssistantMessageInput = {
  * state (`running`/`awaiting-approval`/`cancelling`) and pending approvals are
  * process-local Host state by design, and terminal turn facts live on the
  * assistant message row. Multi-record operations are atomic at this boundary,
- * and the only Session creation operation reserves the first message pair with it.
+ * and an empty Session can be created explicitly for external context.
  */
 export interface AgentSessionStore {
+  createSession(input: AgentCreateSessionInput): Promise<AgentSessionView>;
+  recordExternalContext(input: AgentRecordExternalContextInput): Promise<{
+    session: AgentSessionView;
+    message: AgentMessageView;
+  }>;
   getSession(sessionId: string): Promise<AgentSessionView | null>;
   getRuntimeRevision(sessionId: string): Promise<number | null>;
   renameSession(sessionId: string, name: string): Promise<AgentSessionView | null>;

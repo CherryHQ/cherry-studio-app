@@ -60,6 +60,7 @@ import {
   type useAgentChatControls,
   useAgentChatImageResult,
 } from '../../runtime';
+import { ComposerRealtimeButton } from '../../voice/ComposerRealtimeButton';
 import { ChatInputAccessories, ChatInputComposer, ChatInputSurface } from './ChatInputSurface';
 import { AudioAttachmentNotice } from './components/AudioAttachmentNotice';
 import {
@@ -333,6 +334,13 @@ export const ChatInput = memo(function ChatInput({
     () => ({ ...controls, sendMessage: submitMessage }),
     [controls, submitMessage],
   );
+  const realtimeAction =
+    !editing && agentId ? (
+      <ComposerRealtimeButton
+        disabled={controls.isApprovalPending || (!sessionId && controls.canSend === false)}
+        ensureSession={() => controls.ensureRealtimeSession(draftModelId)}
+      />
+    ) : undefined;
   const isPaintingMode = Boolean(
     mode === 'standard' &&
     !replyModels &&
@@ -409,6 +417,7 @@ export const ChatInput = memo(function ChatInput({
               />
             }
             modelSelection={modelSelection}
+            trailingAction={realtimeAction}
             onCancel={cancelGeneration}
             onGenerate={generateImage}
             preparePrompt={prepareImagePrompt}
@@ -437,6 +446,7 @@ export const ChatInput = memo(function ChatInput({
             providerSetupReturnTo={providerSetupReturnTo}
             reasoningEfforts={reasoningEfforts}
             reasoningSelection={reasoningSelection}
+            realtimeAction={realtimeAction}
             replyModels={replyModels}
             agentModelAnswersInParallel={Boolean(agentModel && isTextGenerationModel(agentModel))}
             modelOverrideId={modelOverrideId}
@@ -470,6 +480,7 @@ const TextChatInput = memo(function TextChatInput({
   providerSetupReturnTo,
   reasoningEfforts,
   reasoningSelection,
+  realtimeAction,
   replyModels,
   modelOverrideId,
   selectedModelId,
@@ -488,6 +499,7 @@ const TextChatInput = memo(function TextChatInput({
   providerSetupReturnTo: string;
   reasoningEfforts: ReturnType<typeof useChatInputReasoningEfforts>;
   reasoningSelection: ReturnType<typeof useChatInputReasoningEffortSelection>;
+  realtimeAction?: React.ReactNode;
   /** Models answering the next send in parallel, in pick order. */
   replyModels: readonly UniqueModelId[] | null;
   /** Whether the current single model can also answer alongside others. */
@@ -806,6 +818,7 @@ const TextChatInput = memo(function TextChatInput({
                   replyModels={replyModels}
                 />
               }
+              realtimeAction={realtimeAction}
               trailingAction={reasoningEfforts.length ? <ChatInputEffortTrigger /> : undefined}
               dictation
             />

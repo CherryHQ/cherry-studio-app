@@ -40,6 +40,14 @@ export function getProviderVoiceVendor(provider: Provider): VoiceVendorId | unde
   return undefined;
 }
 
+export function getRealtimeVoiceVendor(provider: Provider) {
+  const vendor = getProviderVoiceVendor(provider);
+  const preset = provider.presetProviderId ?? provider.id;
+  if ((vendor === 'openai' && preset === 'openai') || (vendor === 'gemini' && preset === 'gemini'))
+    return vendor;
+  return vendor === 'volcengine' && preset === 'volcengine-speech' ? vendor : undefined;
+}
+
 export function supportsCloudVoiceModel(
   vendor: VoiceVendorId | undefined,
   model: Model,
@@ -79,7 +87,7 @@ export function supportsAnyCloudVoiceModel(provider: Provider, model: Model): bo
   return (
     supportsCloudVoiceModel(vendor, model, 'dictation') ||
     supportsCloudVoiceModel(vendor, model, 'speech') ||
-    supportsCloudVoiceModel(vendor, model, 'realtime')
+    supportsCloudVoiceModel(getRealtimeVoiceVendor(provider), model, 'realtime')
   );
 }
 

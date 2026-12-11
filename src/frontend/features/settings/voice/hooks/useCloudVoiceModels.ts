@@ -3,6 +3,7 @@ import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 import {
   getProviderVoiceVendor,
+  getRealtimeVoiceVendor,
   supportsCloudVoiceModel,
   type CloudVoiceCapability,
 } from '@/shared/utils/voiceModelSupport';
@@ -27,7 +28,13 @@ export function cloudVoiceModelOptions(
       !provider ||
       !model.isEnabled ||
       model.isHidden ||
-      !supportsCloudVoiceModel(getProviderVoiceVendor(provider), model, capability)
+      !supportsCloudVoiceModel(
+        capability === 'realtime'
+          ? getRealtimeVoiceVendor(provider)
+          : getProviderVoiceVendor(provider),
+        model,
+        capability,
+      )
     )
       return [];
     return [{ value: model.id, label: model.name, description: provider.name }];

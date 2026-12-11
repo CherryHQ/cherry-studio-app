@@ -20,6 +20,7 @@ import {
   SkillTextReferenceSchema,
 } from '@/shared/data/types/skill';
 import { SshTextReferenceSchema } from '@/shared/data/types/ssh';
+import { VoiceConversationTurnSchema } from '@/shared/data/types/uiParts';
 import { TEXT_PREVIEW_MAX_CHARACTERS } from '@/shared/utils/textPreview';
 
 import { AiFailureSnapshotSchema as AgentFailureSnapshotSchema } from '../aiFailure';
@@ -423,6 +424,11 @@ const AgentToolMessagePartSchema = z
   });
 
 export const AgentMessagePartSchema = z.discriminatedUnion('type', [
+  z.strictObject({
+    id: z.string().min(1),
+    type: z.literal('data-voice-conversation'),
+    data: z.strictObject({ turns: z.array(VoiceConversationTurnSchema).min(1) }),
+  }),
   z.strictObject({
     id: z.string().min(1),
     type: z.literal('data-search-suggestions'),

@@ -183,6 +183,7 @@ function toDisplayPart(
         ...(part.title ? { title: part.title } : {}),
       };
     case 'data-search-suggestions':
+    case 'data-voice-conversation':
     case 'data-compaction-anchor':
       return part;
     case 'text':

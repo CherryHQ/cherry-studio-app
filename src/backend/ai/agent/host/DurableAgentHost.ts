@@ -12,6 +12,8 @@ import { traceErrorAttributes } from '@/backend/utils/diagnosticTrace';
 import {
   AgentCancelSubmissionInputSchema,
   AgentCancelTurnInputSchema,
+  AgentCreateSessionInputSchema,
+  AgentRecordExternalContextInputSchema,
   AgentDeleteSessionInputSchema,
   AgentDeleteTurnInputSchema,
   AgentEditUserMessageInputSchema,
@@ -131,6 +133,7 @@ import {
 } from './turnPreparation';
 import {
   collectNestedToolParents,
+  externalVoiceContext,
   runtimeUserText,
   toRuntimeHistory,
   toRuntimeInputParts,
@@ -296,6 +299,8 @@ export class DurableAgentHost implements AgentProtocol {
   private readonly backgroundSessionReads = new Map<string, Promise<AgentSessionView | null>>();
   private readonly parentWrites = new Map<string, Promise<void>>();
   private readonly settlements = new Map<string, Promise<void>>();
+  private readonly pendingExternalContexts = new Set<string>();
+  private readonly externalContextTails = new Map<string, { id: string; afterAnswerId?: string }>();
   private readonly controller = new AbortController();
   private readonly naming: MobileAgentHostNaming;
   private accepting = false;
@@ -751,6 +756,8 @@ export class DurableAgentHost implements AgentProtocol {
       this.completedPartWrites.clear();
       this.parentWrites.clear();
       this.settlements.clear();
+      this.pendingExternalContexts.clear();
+      this.externalContextTails.clear();
       this.admittedArtifactFiles.clear();
       this.preparing.clear();
       this.listeners.clear();
@@ -1151,6 +1158,87 @@ export class DurableAgentHost implements AgentProtocol {
     };
   }
 
+  createSession(input: Parameters<AgentProtocol['createSession']>[0]) {
+    const parsed = AgentCreateSessionInputSchema.parse(input);
+    return this.admit(parsed.sessionId, 'command', async () => {
+      if (await this.store.getSession(parsed.sessionId))
+        fail('SESSION_BUSY', 'This session already exists.');
+      return this.store.createSession(parsed);
+    });
+  }
+
+  async recordExternalContext(input: Parameters<AgentProtocol['recordExternalContext']>[0]) {
+    const parsed = AgentRecordExternalContextInputSchema.parse(input);
+    const { sessionId } = parsed;
+    // Let a reservation already in flight set the tree's head before appending the call transcript.
+    let admission = this.admissions.get(sessionId);
+    while (admission) {
+      await admission.promise.catch(() => undefined);
+      admission = this.admissions.get(sessionId);
+    }
+    const save = async () => {
+      storageMutationGate.assertWritable();
+      if (this.deleting.has(sessionId)) fail('SESSION_NOT_FOUND', 'The session is being deleted.');
+      const { session, message } = await this.store.recordExternalContext(parsed);
+      this.publishFinalizedMessage(sessionId, message);
+      this.publish(sessionId, { type: 'session.updated', session });
+      this.ports.durableStorage?.notifyTranscript(sessionId);
+      if (this.isAccepting() && !this.recoveryFailures.has(sessionId)) {
+        this.pendingExternalContexts.add(sessionId);
+        await this.syncExternalContext(sessionId);
+      }
+      return message;
+    };
+    // Backgrounded or suspended Agents still have a writable transcript.
+    return this.isAccepting() && !this.recoveryFailures.has(sessionId)
+      ? this.admit(sessionId, 'command', save)
+      : save();
+  }
+
+  private async syncExternalContext(sessionId: string) {
+    if (this.busyLanes(sessionId).length) return;
+    this.pendingExternalContexts.delete(sessionId);
+    try {
+      const session = await this.store.getSession(sessionId);
+      if (!session?.activeNodeId) return;
+      const copies = await this.conversations.lanes(sessionId);
+      const revision = await this.store.getRuntimeRevision(sessionId);
+      const lanes = await Promise.all(
+        copies
+          .filter((copy) => copy.revision === revision)
+          .map(async ({ lane }) => ({ lane, tail: await this.laneTail(lane) })),
+      );
+      const texts: string[] = [];
+      let node: string | null = session.activeNodeId;
+      while (node || texts.length) {
+        const target = lanes.find(({ tail }) => (tail.answerId ?? null) === node);
+        if (target) {
+          if (
+            texts.length &&
+            (await this.conversations.recordExternalContext(target.lane, texts.toReversed()))
+          ) {
+            const key = laneKey(target.lane);
+            const previous = this.externalContextTails.get(key);
+            this.externalContextTails.set(key, {
+              id: session.activeNodeId,
+              afterAnswerId: previous?.id === node ? previous.afterAnswerId : (node ?? undefined),
+            });
+          }
+          return;
+        }
+        if (!node) return;
+        const message = await this.store.getMessage(sessionId, node);
+        const part = message?.parts.find((item) => item.type === 'data-voice-conversation');
+        if (!part) return;
+        texts.push(externalVoiceContext(part));
+        node = message?.parentId ?? null;
+      }
+    } catch (error) {
+      // If a working copy cannot accept context, the next admission rebuilds from the saved transcript.
+      logger.warn('Could not synchronize external Agent context', error as Error, { sessionId });
+    }
+  }
+
   startSession(input: AgentStartSessionInput) {
     const parsed = AgentStartSessionInputSchema.parse(input);
     if (parsed.parts.some((part) => part.type === 'text' && part.quotes))
@@ -1300,7 +1388,12 @@ export class DurableAgentHost implements AgentProtocol {
     const pending = state?.queue.at(-1) ?? state?.active;
     if (pending) return { answerId: pending.assistantMessageId, usedAt: Date.now() };
     const latest = (await this.conversations.history(lane, { limit: 1 })).turns[0];
-    return { answerId: latest?.assistantMessageId, usedAt: latest?.updatedAt ?? 0 };
+    const external = this.externalContextTails.get(laneKey(lane));
+    const answerId =
+      external && external.afterAnswerId === latest?.assistantMessageId
+        ? external.id
+        : latest?.assistantMessageId;
+    return { answerId, usedAt: latest?.updatedAt ?? 0 };
   }
 
   private isBusy(lane: RuntimeLane) {
@@ -2369,6 +2462,7 @@ export class DurableAgentHost implements AgentProtocol {
       if (!(await this.store.deleteSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
       this.recoveryFailures.delete(sessionId);
+      this.pendingExternalContexts.delete(sessionId);
       this.forksToName.delete(sessionId);
       this.storedContextUsageCache.delete(sessionId);
       this.storedContextUsageEpochs.delete(sessionId);
@@ -2399,6 +2493,7 @@ export class DurableAgentHost implements AgentProtocol {
   }
 
   private async detachLane(lane: RuntimeLane) {
+    this.externalContextTails.delete(laneKey(lane));
     const state = this.live.get(laneKey(lane));
     await state?.unsubscribe();
     state?.background?.retire();
@@ -3980,6 +4075,17 @@ export class DurableAgentHost implements AgentProtocol {
         }),
       );
     }
+    if (
+      this.pendingExternalContexts.has(sessionId) &&
+      this.isAccepting() &&
+      !this.admissions.has(sessionId) &&
+      !this.busyLanes(sessionId).length
+    )
+      this.track(
+        Promise.resolve().then(() =>
+          this.admit(sessionId, 'command', () => this.syncExternalContext(sessionId)),
+        ),
+      );
     // Turns without an assistant skip finalization in persistTurn.
     if (!view.assistant) this.ports.durableStorage?.notifyTranscript(sessionId);
     if (ownsBackground) return this.passBackground(state, turn);
@@ -4628,6 +4734,7 @@ function isCompletedAgentMessagePart(part: AgentMessagePart): boolean {
     case 'file':
     case 'source-url':
     case 'data-search-suggestions':
+    case 'data-voice-conversation':
     case 'data-error':
       return true;
   }

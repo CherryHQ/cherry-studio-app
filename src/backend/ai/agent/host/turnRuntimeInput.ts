@@ -97,6 +97,13 @@ export function collectNestedToolParents(
  * the provider was still sending arguments) has no replayable call, so the
  * pair is omitted rather than sent back as a call with `null` arguments.
  */
+export function externalVoiceContext(
+  part: Extract<AgentMessagePart, { type: 'data-voice-conversation' }>,
+) {
+  return `Voice conversation transcript for reference (JSON):
+${JSON.stringify(part.data.turns.map(({ role, text }) => ({ role, text })))}`;
+}
+
 export function toRuntimeHistory(
   messages: AgentMessageView[],
   attachments: RuntimeAttachmentContents = new Map(),
@@ -110,6 +117,9 @@ export function toRuntimeHistory(
     const parts: RuntimeMessagePart[] = [];
     for (const part of message.parts) {
       switch (part.type) {
+        case 'data-voice-conversation':
+          parts.push({ type: 'text', text: externalVoiceContext(part) });
+          break;
         case 'source-url':
           parts.push({
             type: 'text',

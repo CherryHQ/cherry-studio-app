@@ -23,6 +23,7 @@ import type {
   RuntimeError,
   RuntimeEvent,
   RuntimeExecutionRequest,
+  RuntimeHistoryTurn,
   RuntimeModel,
   RuntimeModelPreflight,
   RuntimeOutputPart,
@@ -185,6 +186,16 @@ type ActiveTurn = {
 };
 
 class FakeRuntimeSession implements AgentRuntimeSession {
+  private readonly externalContext: RuntimeHistoryTurn[] = [];
+
+  async recordExternalContext(text: string) {
+    if (this.closed) throw new Error('FakeRuntime session is closed.');
+    this.externalContext.push({
+      turnId: null,
+      messages: [{ role: 'user', parts: [{ type: 'text', text }] }],
+    });
+  }
+
   private activeTurn: ActiveTurn | undefined;
   private closed = false;
 
@@ -221,7 +232,9 @@ class FakeRuntimeSession implements AgentRuntimeSession {
     this.activeTurn = turn;
 
     const controller: FakeExecutionController = {
-      request,
+      request: this.externalContext.length
+        ? { ...request, history: [...request.history, ...this.externalContext] }
+        : request,
       turnId: request.turnId,
       signal: turn.abortController.signal,
       emit: (event) => this.emitFor(turn, event),

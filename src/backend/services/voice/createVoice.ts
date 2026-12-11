@@ -1,16 +1,21 @@
+import { getRecordingPermissionsAsync, requestRecordingPermissionsAsync } from 'expo-audio';
 import { AppState, Platform } from 'react-native';
 
 import type { ModelService } from '@/backend/data/services/ModelService';
 import type { ProviderService } from '@/backend/data/services/ProviderService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { NetworkRegion } from '@/backend/services/region';
-import type {
-  VOICE_ENGINE_PREFERENCE,
-  VoiceCapability,
-  VoiceSelectionId,
-  VoiceEngineStatus,
-  AudioTranscriptionOptions,
+import type { AgentProtocol } from '@/shared/contracts/agent';
+import {
+  VoiceError,
+  type VOICE_ENGINE_PREFERENCE,
+  type VoiceCapability,
+  type VoiceSelectionId,
+  type VoiceEngineStatus,
+  type AudioTranscriptionOptions,
+  type RealtimeAudioRoute,
 } from '@/shared/contracts/voice';
+import type { UniqueModelId } from '@/shared/data/types/model';
 import type { AppLanguage } from '@/shared/utils/languages';
 
 import { getVoiceInput } from '../../../../modules/voice-input';
@@ -19,7 +24,9 @@ import { createCloudVoiceAdapters } from './cloudVoiceAdapters';
 import { createDeepseekDictation, createDeepseekTranscription } from './deepseekRecognition';
 import { createDeepseekSpeech } from './deepseekSpeech';
 import type { DictationEngine, TranscriptionEngine } from './engines';
-import type { SystemPromptQueue } from './microphoneAccess';
+import { requireAccess, type SystemPromptQueue } from './microphoneAccess';
+import { isNativeDuplexAudioAvailable } from './nativeDuplexAudio';
+import { createRealtimeVoiceController } from './realtimeVoiceController';
 import { createSenseVoiceDictationEngine } from './senseVoiceDictation';
 import { createSenseVoiceTranscription } from './senseVoiceTranscription';
 import { createSystemDictationEngine } from './systemDictation';
@@ -31,7 +38,15 @@ import { createVoiceRuntime } from './VoiceRuntime';
 
 type VoicePreferences = {
   get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceSelectionId | null>;
-  get(key: 'feature.voice.system_voice' | 'feature.voice.deepseek_voice'): Promise<string>;
+  get(
+    key:
+      | 'feature.voice.system_voice'
+      | 'feature.voice.deepseek_voice'
+      | 'feature.voice.realtime_voice_id',
+  ): Promise<string>;
+  get(key: 'feature.voice.realtime_model_id'): Promise<UniqueModelId | null>;
+  get(key: 'feature.voice.realtime_audio_route'): Promise<RealtimeAudioRoute>;
+  get(key: 'feature.voice.realtime_delegate_work'): Promise<boolean>;
   readCached(key: 'feature.voice.background_reading'): boolean;
   readCached(key: 'feature.voice.speech_engine'): VoiceSelectionId | null;
   readCached(key: 'feature.voice.speech_voice_id'): string;
@@ -51,6 +66,7 @@ export function createVoice({
   dictationLanguage,
   transcriptionLanguage,
   getRegion,
+  getAgent,
 }: {
   preference: VoicePreferences;
   permissions: SystemPromptQueue;
@@ -60,6 +76,7 @@ export function createVoice({
   dictationLanguage(): AppLanguage;
   transcriptionLanguage(): AppLanguage;
   getRegion(): Promise<NetworkRegion>;
+  getAgent(): AgentProtocol;
 }) {
   const model = createVoiceModel(getRegion);
   const isBackgroundReadingAllowed = () =>
@@ -215,6 +232,32 @@ export function createVoice({
     },
   });
 
+  const realtime = createRealtimeVoiceController({
+    claim: runtime.claimRealtime,
+    getAgent,
+    async resolveSelection(signal) {
+      if (!isNativeDuplexAudioAvailable())
+        throw new VoiceError('unsupported', 'Realtime calls require native duplex audio.');
+      const [id, voiceId, route, delegate] = await Promise.all([
+        preference.get('feature.voice.realtime_model_id'),
+        preference.get('feature.voice.realtime_voice_id'),
+        preference.get('feature.voice.realtime_audio_route'),
+        preference.get('feature.voice.realtime_delegate_work'),
+      ]);
+      if (!id) throw new VoiceError('not-configured', 'Select a realtime voice model first.');
+      return { ...(await cloud.resolveRealtime(id, signal)), voiceId, route, delegate };
+    },
+    requestMicrophone: (signal) =>
+      requireAccess(
+        permissions,
+        {
+          get: getRecordingPermissionsAsync,
+          request: requestRecordingPermissionsAsync,
+        },
+        signal,
+      ),
+  });
+
   const unsubscribePreference = preference.subscribeChange?.('feature.voice.background_reading')(
     () => {
       if (!isBackgroundReadingAllowed()) runtime.revokeBackgroundPlayback();
@@ -222,11 +265,11 @@ export function createVoice({
   );
 
   return {
-    module: { ...runtime.module, localModel: model.module },
+    module: { ...runtime.module, localModel: model.module, realtime },
     async dispose() {
       unsubscribePreference?.();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
-      await Promise.all([runtime.dispose(), model.dispose()]);
+      await Promise.all([runtime.dispose(), model.dispose(), realtime.end()]);
     },
   };
 }

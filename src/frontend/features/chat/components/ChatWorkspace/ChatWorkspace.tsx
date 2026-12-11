@@ -19,6 +19,7 @@ import { useChatEditing } from '../../context/ChatEditingProvider';
 import { useMessageCitationSources } from '../../hooks/useMessageCitationSources';
 import { type PendingChatSend } from '../../runtime';
 import { useChatShareSelectionActions } from '../../share/chatShareSelection';
+import { RealtimeVoiceTranscript } from '../../voice/RealtimeVoiceLiveMessages';
 import { useEndReadingWithConversation } from '../../voice/useMessageSpeech';
 import { ChatTranscript } from './ChatTranscript';
 import type { ChatTurnNavigator } from './chatTurns';
@@ -65,6 +66,7 @@ type ChatWorkspaceProps = {
   messages: readonly ConversationMessage[];
   snapshot: ConversationSnapshot;
   sessionId?: string;
+  realtimeSessionId?: string;
   /** Remote reading aids use this stable source-owned namespace instead of local persistence. */
   readingAidScope?: string;
   /** Connected desktop host id when presenting a remote conversation. */
@@ -102,6 +104,7 @@ export function ChatWorkspace({
   isArtifactsDrawerEnabled,
   artifactsMessages,
   sessionId,
+  realtimeSessionId,
   connectionId,
   isTranslationEnabled = false,
   readingAidScope,
@@ -232,6 +235,10 @@ export function ChatWorkspace({
   // change only with list-wide presentation.
   const renderChatMessage = useCallback(
     (message: MessageListItem) => {
+      const transcript = message.data.parts?.find(
+        (part) => part.type === 'data-voice-conversation',
+      );
+      if (transcript) return <RealtimeVoiceTranscript turns={transcript.data.turns} />;
       if (message.role === 'system') {
         return message.systemEvent?.type === 'fork-origin' ? (
           <ChatForkOriginDivider sourceSessionId={message.systemEvent.sourceSessionId} />
@@ -350,6 +357,7 @@ export function ChatWorkspace({
               <MessageFailureReportProvider onReport={reportMessage}>
                 <ExpandedAnswerProvider messages={listMessages} renderUsage={renderUsage}>
                   <ChatTranscript
+                    realtimeSessionId={realtimeSessionId}
                     artifactsMessages={artifactsMessages}
                     artifactsSessionId={
                       executionSource === 'local' &&
