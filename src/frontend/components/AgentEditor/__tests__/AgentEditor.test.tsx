@@ -57,12 +57,13 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate })
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Pressable, Text } = jest.requireActual('react-native');
+  const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,
+    Input: TextInput,
     OptionPickerBottomSheet: ({
       onValueChange,
       open,
@@ -98,7 +99,6 @@ jest.mock('@cherrystudio/ui/components', () => {
       ),
     }),
     useAlert: () => ({ alert: { show: jest.fn() } }),
-    useFieldText: (value: string, onChangeText: (text: string) => void) => [value, onChangeText],
     useToast: () => ({ toast: mockToast }),
   };
 });

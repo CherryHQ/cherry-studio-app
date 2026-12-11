@@ -3,11 +3,11 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Image, useToast } from '@cherrystudio/ui/components';
+import { Button, Image, Input, useToast } from '@cherrystudio/ui/components';
 import * as ImagePicker from 'expo-image-picker';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { KeyboardAwareScrollView, KeyboardController } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -168,12 +168,13 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                 />
               ) : (
                 <>
-                  <TextInput
+                  <Input
                     accessibilityLabel={
                       slot.label ?? t('painting.templates.slot', { number: slot.position + 1 })
                     }
                     className="flex-1 py-0 text-foreground text-sm"
                     multiline
+                    multilineMode="autoGrow"
                     onChangeText={(text) => {
                       setValues((current) =>
                         current.map((value, position) =>
@@ -184,9 +185,9 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                     }}
                     placeholder={slot.defaultValue}
                     placeholderTextColor={placeholderColor}
-                    scrollEnabled={false}
                     testID={`painting-template-slot-${slot.position}`}
                     value={values[slot.position]}
+                    variant="bare"
                   />
                   {slot.position === photoSlotIndex ? photoButton : null}
                 </>
@@ -226,14 +227,15 @@ export function TemplateUsePanel({ template }: { template: PaintingTemplate }) {
                 ) : null}
               </View>
               {isPromptExpanded ? (
-                <TextInput
+                <Input
                   accessibilityLabel={t('painting.templates.promptPreview')}
                   className="mt-2 py-0 text-foreground text-sm"
                   multiline
+                  multilineMode="autoGrow"
                   onChangeText={setCustomPrompt}
-                  scrollEnabled={false}
                   testID="painting-template-prompt-input"
                   value={effectivePrompt}
+                  variant="bare"
                 />
               ) : null}
             </View>

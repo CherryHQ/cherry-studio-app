@@ -403,6 +403,8 @@ describe('React Native UI imports', () => {
       Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
       Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
       ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
+      TextInput:
+        "Use Input (with variant='bare' or multilineMode='autoGrow'|'fill' when needed) or SearchField from '@cherrystudio/ui/components'.",
       Modal:
         "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
     };
@@ -416,7 +418,16 @@ describe('React Native UI imports', () => {
     );
   });
 
+  it('allows product fields to reference the native input instance type', async () => {
+    const [result] = await eslint.lintText(
+      "import type { TextInputInstance } from 'react-native'; export type { TextInputInstance };",
+      { filePath: 'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx' },
+    );
+    expect(result.messages).toEqual([]);
+  });
+
   it.each([
+    ['packages/ui/src/components/input/input.tsx', 'TextInput'],
     ['packages/ui/src/components/menu/menu-overlay.tsx', 'Modal'],
     [
       'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',
