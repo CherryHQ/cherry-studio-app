@@ -4,12 +4,12 @@ import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { useModelSettingSelections } from '@/frontend/components/ModelPicker';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { ProviderModelRow } from '../../models/components/ProviderModelRow';
-import { partitionStaleModels } from '../utils/providerDetailAutoSync';
+import { useProtectedProviderModelIds } from '../../models/hooks/useProtectedProviderModelIds';
+import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 
 export type ProviderStaleModelsBannerProps = {
   isCleaning: boolean;
@@ -31,13 +31,9 @@ export function ProviderStaleModelsBanner({
 }: ProviderStaleModelsBannerProps) {
   const { t } = useTranslation();
   const [isExpanded, setIsExpanded] = useState(false);
-  const { selections } = useModelSettingSelections();
-  const protectedIds = useMemo(
-    () => new Set(Object.values(selections).filter((id): id is UniqueModelId => id !== null)),
-    [selections],
-  );
-  const { removableIds } = useMemo(
-    () => partitionStaleModels(staleModels, protectedIds),
+  const protectedIds = useProtectedProviderModelIds();
+  const removableIds = useMemo(
+    () => getRemovableModelIds(staleModels, protectedIds),
     [protectedIds, staleModels],
   );
 

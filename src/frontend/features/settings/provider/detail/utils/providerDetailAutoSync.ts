@@ -2,7 +2,7 @@ import { getProviderBaseUrlIssue } from '@cherrystudio/universal/utils/url';
 
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import { ModelPullError, ProviderSetupError } from '@/shared/contracts';
-import type { Model, UniqueModelId } from '@/shared/data/types/model';
+import type { Model } from '@/shared/data/types/model';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
 import { isVertexAuthConfigured } from '../../components/ProviderConfiguration/utils/providerVertexAuth';
@@ -13,22 +13,6 @@ export const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
 /** Small/medium provider catalogs auto-add all returned models; huge catalogs cap to a curated batch. */
 export const AUTO_ADD_FULL_THRESHOLD = 25;
 export const AUTO_ADD_CURATED_LIMIT = 20;
-
-const CLIPBOARD_API_KEY_MIN_LENGTH = 16;
-const CLIPBOARD_API_KEY_MAX_LENGTH = 512;
-const CLIPBOARD_API_KEY_PREFIXES = [
-  'sk-',
-  'AIza',
-  'gsk_',
-  'xai-',
-  'hf_',
-  'pplx-',
-  'csk-',
-  'ak-',
-  'key-',
-  'ms-',
-  'tvly-',
-] as const;
 
 export type AutoSyncErrorClassification = 'authentication' | 'configuration' | 'quiet';
 
@@ -70,48 +54,6 @@ export function classifyAutoSyncPullError(error: unknown): AutoSyncErrorClassifi
     return 'configuration';
   }
   return 'quiet';
-}
-
-/** Splits stale models into removable vs protected default models. */
-export function partitionStaleModels(
-  missing: readonly Model[],
-  protectedIds: ReadonlySet<string>,
-): {
-  protectedModels: Model[];
-  removable: Model[];
-  removableIds: UniqueModelId[];
-} {
-  const removable: Model[] = [];
-  const protectedModels: Model[] = [];
-  const removableIds: UniqueModelId[] = [];
-
-  for (const model of missing) {
-    if (protectedIds.has(model.id)) {
-      protectedModels.push(model);
-    } else {
-      removable.push(model);
-      removableIds.push(model.id);
-    }
-  }
-
-  return { protectedModels, removable, removableIds };
-}
-
-/** Detects whether clipboard text looks like a single API key token safe to offer as 1-tap paste. */
-export function detectClipboardApiKeyCandidate(text: string | null | undefined): string | null {
-  if (!text) return null;
-  const trimmed = text.trim();
-  if (
-    trimmed.length < CLIPBOARD_API_KEY_MIN_LENGTH ||
-    trimmed.length > CLIPBOARD_API_KEY_MAX_LENGTH
-  ) {
-    return null;
-  }
-  if (/[\s,，]/.test(trimmed)) return null;
-  if (!CLIPBOARD_API_KEY_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
-    return null;
-  }
-  return trimmed;
 }
 
 /**

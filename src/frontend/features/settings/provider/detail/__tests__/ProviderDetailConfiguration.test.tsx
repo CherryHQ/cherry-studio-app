@@ -5,13 +5,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { BackendProvider, queryKeys } from '@/frontend/data';
 import type { ProviderConfigurationValue } from '@/frontend/types/providerConfiguration';
 import type { Backend, ProviderAccountsModule, ProviderAccountStatus } from '@/shared/contracts';
+import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
 import { ProviderDetailConfigPanel } from '../components/ProviderDetailConfigPanel';
 import {
   ProviderDetailMoreSheet,
   hasProviderDetailMoreItems,
 } from '../components/ProviderDetailMoreSheet';
-import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
 
 const mockHaptic = jest.fn();
 const mockReadClipboard = jest.fn();
@@ -121,7 +121,22 @@ jest.mock('../components/DeepseekSafetySetting', () => ({
   DeepseekSafetySetting: () => jest.requireActual('react').createElement('DeepseekSafety'),
 }));
 
-const provider = buildVirtualPresetProvider('openai')!;
+const provider: Provider = {
+  apiFeatures: DEFAULT_API_FEATURES,
+  apiKeys: [],
+  authType: 'api-key',
+  id: 'openai',
+  isEnabled: false,
+  name: 'OpenAI',
+  presetProviderId: 'openai',
+  settings: {},
+};
+const minimaxProvider: Provider = {
+  ...provider,
+  id: 'minimax',
+  name: 'MiniMax',
+  presetProviderId: 'minimax',
+};
 const disabledKey = { id: 'key-1', isEnabled: false, key: 'sk-test-disabled-key' };
 const signedOut: ProviderAccountStatus = {
   balance: null,
@@ -309,7 +324,13 @@ describe('Provider detail credential and tool surfaces', () => {
   });
 
   test('commits Vertex setup only after the service account is complete', async () => {
-    const vertexProvider = buildVirtualPresetProvider('vertexai')!;
+    const vertexProvider: Provider = {
+      ...provider,
+      authType: 'iam-gcp',
+      id: 'vertexai',
+      name: 'Vertex AI',
+      presetProviderId: 'vertexai',
+    };
     const saveVertex = jest.fn().mockResolvedValue(true);
     const onCredentialsCommitted = jest.fn();
     const value = configValue({
@@ -393,9 +414,10 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(onDelete).toHaveBeenCalledTimes(1);
   });
 
-  test('renders unconfigured MiniMax setup directly without SortableRoot collapse', () => {
-    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
-    expect(minimaxProvider).not.toBeNull();
+  test.each([
+    ['an uninstalled preset', true],
+    ['a saved provider after loading', false],
+  ])('renders the first API key field at auto height for %s', (_name, isVirtualPreset) => {
     const value = configValue({
       account: undefined,
       apiKeys: [],
@@ -403,7 +425,12 @@ describe('Provider detail credential and tool surfaces', () => {
       providerId: minimaxProvider.id,
       presetProviderId: minimaxProvider.presetProviderId,
     });
-    mount(renderPanel({ isVirtualPreset: true, value }));
+    if (isVirtualPreset) {
+      mount(renderPanel({ isVirtualPreset, value }));
+    } else {
+      mount(renderPanel({ value: undefined }));
+      act(() => renderer.update(wrap(renderPanel({ value }))));
+    }
 
     expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
     expect(renderer.root.findAllByType('SortableRoot' as never)).toHaveLength(0);
@@ -413,29 +440,14 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(panel?.props.style).toMatchObject({ height: 'auto' });
   });
 
-  test('settles an unconfigured saved provider immediately when loading finishes', () => {
-    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
-    const value = configValue({
-      account: undefined,
-      apiKeys: [],
-      provider: minimaxProvider,
-      providerId: minimaxProvider.id,
-      presetProviderId: minimaxProvider.presetProviderId,
-    });
-    mount(renderPanel({ isConfigured: false, value: undefined }));
-
-    act(() => renderer.update(wrap(renderPanel({ isConfigured: false, value }))));
-
-    expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
-    const panel = renderer.root.findAll(
-      (node) => node.props?.testID === 'provider-detail-config-panel',
-    )[0];
-    expect(panel?.props.style).toMatchObject({ height: 'auto' });
-  });
-
   test('hides the More action when a virtual OAuth preset has no secondary tools to show', () => {
-    const copilotProvider = buildVirtualPresetProvider('copilot')!;
-    const minimaxProvider = buildVirtualPresetProvider('minimax')!;
+    const copilotProvider: Provider = {
+      ...provider,
+      authMethods: ['oauth'],
+      id: 'copilot',
+      name: 'GitHub Copilot',
+      presetProviderId: 'copilot',
+    };
     const virtualCopilot = configValue({
       address: { kind: 'none' },
       apiKeys: null,

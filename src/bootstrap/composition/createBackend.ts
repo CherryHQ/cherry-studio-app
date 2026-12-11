@@ -156,11 +156,11 @@ export function createBackend(
       ai: {
         listModels: async (input) => {
           const provider = await services.provider.getByProviderId(input.providerId);
-          const models = await getLanguageServing().listAuthenticatedModels?.(
+          const catalog = await getLanguageServing().listAuthenticatedModels?.(
             provider,
             input.requestOptions.signal,
           );
-          return models ?? services.ai.listModels(input);
+          return catalog ?? services.ai.listModels(input);
         },
       },
       isOAuthSignedIn: async (provider) =>

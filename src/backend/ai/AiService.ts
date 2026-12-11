@@ -8,6 +8,7 @@ import {
 import {
   type AppProviderSettingsMap,
   isMinimaxH3ImageModel,
+  type ModelListResult,
   type ProviderConfig,
 } from '@cherrystudio/ai-runtime/provider';
 import type { AiBaseRequest, ListModelsRequest } from '@cherrystudio/ai-runtime/runtime';
@@ -199,14 +200,14 @@ export class AiService extends BaseService {
 
   // ── Model listing ──
 
-  async listModels(request: ListModelsRequest): Promise<Partial<Model>[]> {
+  async listModels(request: ListModelsRequest): Promise<ModelListResult> {
     const provider = await this.getProviderForListModels(request);
     const registryModels = this.services.providerRegistry.listProviderRegistryModels({
       presetProviderId: provider.presetProviderId ?? null,
       providerId: provider.id,
     });
     if (provider.modelListSource === 'registry') {
-      return registryModels;
+      return { models: registryModels, isComplete: true };
     }
 
     return listProviderModels(

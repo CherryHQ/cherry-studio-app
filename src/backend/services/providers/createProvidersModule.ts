@@ -3,6 +3,7 @@ import {
   createPresetProviderInput,
   isRecommendedPresetProvider,
 } from '@/backend/data/services/presetProviders';
+import { previewProvider } from '@/backend/data/services/ProviderService';
 import type { NetworkRegion } from '@/backend/services/region';
 import {
   ProviderSetupError,
@@ -91,6 +92,10 @@ export function createProvidersModule({
       return status.provider.isEnabled ? status.provider : providers.enable(providerId);
     },
     applyRegistryUpdate: registryUpdates.apply,
+    getPresetPreview: (providerId) => {
+      const preset = catalog.list().find((candidate) => candidate.id === providerId);
+      return preset ? previewProvider(createPresetProviderInput(preset)) : null;
+    },
     importPreset: async (providerId) => {
       const installed = await providers.find(providerId);
       if (installed) return installed;

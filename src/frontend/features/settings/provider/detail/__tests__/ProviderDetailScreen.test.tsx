@@ -1,11 +1,12 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ModelPullError } from '@/shared/contracts';
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
+import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
 import ProviderDetailSettingsScreen from '../ProviderDetailScreen';
-import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
 
 const mockRefetch = jest.fn();
 const mockRequestClose = jest.fn();
@@ -15,14 +16,23 @@ const mockReconcile = jest.fn();
 const mockConfirm = jest.fn();
 const mockSuccessHaptic = jest.fn();
 const mockModelsModule = { enable: jest.fn(), pull: mockPull, reconcile: mockReconcile };
-const mockQueryClient = { invalidateQueries: jest.fn(), refetchQueries: jest.fn() };
 let mockHasLoadError = true;
 let mockIsConfigured = false;
-let mockIsSyncing = false;
 let mockModels: Model[] = [];
 let mockOpenSync: string | undefined;
+let mockAutoEnable: string | undefined;
+let mockReturnTo: string | undefined;
 
-const mockProvider = buildVirtualPresetProvider('openai');
+const mockProvider: Provider = {
+  apiFeatures: DEFAULT_API_FEATURES,
+  apiKeys: [],
+  authType: 'api-key',
+  id: 'openai',
+  isEnabled: false,
+  name: 'OpenAI',
+  presetProviderId: 'openai',
+  settings: {},
+};
 
 const addedModel: Model = {
   capabilities: [],
@@ -48,9 +58,11 @@ jest.mock('expo-router', () => {
   return {
     Redirect: (props: object) => createElement('Redirect', props),
     useLocalSearchParams: () => ({
+      autoEnable: mockAutoEnable,
       openSync: mockOpenSync,
       providerId: 'openai',
       providerName: 'OpenAI',
+      returnTo: mockReturnTo,
     }),
     usePreventRemove: jest.fn(),
     useRouter: () => ({ push: mockPush }),
@@ -85,7 +97,9 @@ jest.mock('react-native-reanimated', () => ({
   FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
   ReduceMotion: { System: 'system' },
 }));
-jest.mock('@tanstack/react-query', () => ({ useQueryClient: () => mockQueryClient }));
+jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
+  useProviderRegistryRefresh: jest.fn(),
+}));
 jest.mock('@/frontend/data/BackendProvider', () => ({
   useBackendModule: () => mockModelsModule,
 }));
@@ -95,6 +109,9 @@ jest.mock('@/frontend/appShell/header', () => {
     RouteHeader: (props: object) => createElement('RouteHeader', props),
   };
 });
+jest.mock('@/frontend/appShell/navigation', () =>
+  jest.requireActual('@/frontend/appShell/navigation/providerSetupRoute'),
+);
 jest.mock('@/frontend/components/InlineSearch', () => {
   const { createElement, useState } = jest.requireActual('react');
   return {
@@ -130,7 +147,13 @@ jest.mock('@/frontend/data', () => ({
     },
   },
   useBackendModule: () => mockModelsModule,
-  useQuery: () => ({ data: mockModels, isError: false, isPending: false, refetch: jest.fn() }),
+  useQuery: () => ({
+    data: mockModels,
+    isError: false,
+    isPending: false,
+    isSuccess: true,
+    refetch: jest.fn(),
+  }),
 }));
 jest.mock('../../apiService', () => ({
   useProviderApiServiceSheetClose: () => ({
@@ -168,17 +191,6 @@ jest.mock('../hooks/useProviderDetailConfiguration', () => ({
     value: undefined,
   }),
 }));
-jest.mock('../hooks/useProviderAutoSync', () => ({
-  useProviderAutoSync: () => ({
-    authErrorKey: null,
-    cleanupStaleModels: jest.fn(),
-    hasAuthError: false,
-    isCleaningStale: false,
-    isSyncing: mockIsSyncing,
-    staleModels: [],
-    triggerPostConfigureSync: jest.fn(),
-  }),
-}));
 jest.mock('../components/CloudProviderDetail', () => ({ CloudProviderDetail: () => null }));
 jest.mock('../components/ManagedProviderDetail', () => ({ ManagedProviderDetail: () => null }));
 jest.mock('../components/ProviderDetailConfigPanel', () => ({
@@ -207,9 +219,14 @@ jest.mock('../components/ProviderStaleModelsBanner', () => ({
 describe('ProviderDetailScreen error recovery', () => {
   test('renders a recoverable ContentState.Error with Retry instead of redirecting when loading fails', () => {
     mockRefetch.mockClear();
+    const queryClient = new QueryClient();
     let renderer!: ReturnType<typeof create>;
     act(() => {
-      renderer = create(<ProviderDetailSettingsScreen />);
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ProviderDetailSettingsScreen />
+        </QueryClientProvider>,
+      );
     });
 
     expect(renderer.root.findAllByType('Redirect')).toHaveLength(0);
@@ -223,14 +240,17 @@ describe('ProviderDetailScreen error recovery', () => {
 
     const header = renderer.root.findByType('RouteHeader');
     expect(header.props.title).toBe('OpenAI');
-    expect(header.props.onBack).toBe(mockRequestClose);
+    act(() => header.props.onBack());
+    expect(mockRequestClose).toHaveBeenCalledTimes(1);
 
     act(() => renderer.unmount());
+    queryClient.clear();
   });
 });
 
 describe('ProviderDetailScreen inline model synchronization', () => {
   let renderer: ReactTestRenderer;
+  let queryClient: QueryClient;
   const header = () => renderer.root.findByType('RouteHeader' as never);
   const search = () => renderer.root.findByType('InlineSearch' as never);
   const models = () => renderer.root.findByType('ProviderModelList' as never);
@@ -241,18 +261,30 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     jest.clearAllMocks();
     mockHasLoadError = false;
     mockIsConfigured = true;
-    mockIsSyncing = false;
     mockModels = [missingModel];
     mockOpenSync = undefined;
+    mockAutoEnable = undefined;
+    mockReturnTo = undefined;
+    queryClient = new QueryClient();
+    queryClient.setQueryData(['provider-detail-auto-sync', 'openai', ''], {
+      authError: false,
+      staleModels: [],
+      status: 'synced',
+    });
   });
 
   afterEach(() => {
     act(() => renderer.unmount());
+    queryClient.clear();
   });
 
   function mount() {
     act(() => {
-      renderer = create(<ProviderDetailSettingsScreen />);
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ProviderDetailSettingsScreen />
+        </QueryClientProvider>,
+      );
     });
   }
 
@@ -271,7 +303,6 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     );
     expect(search()).toBe(originalSearch);
     expect(search().props.value).toBe('');
-    expect(header().props.titleElement.props.isSyncMode).toBe(true);
     expect(mockPush).not.toHaveBeenCalled();
 
     act(() => search().props.onChangeText('new'));
@@ -297,7 +328,6 @@ describe('ProviderDetailScreen inline model synchronization', () => {
 
     await act(async () => models().props.onPullModels());
     act(() => search().props.onChangeText('new'));
-    expect(preview().props.externalSearchText).toBe('new');
     act(() => {
       preview().props.toggleModel(addedModel.id);
       preview().props.toggleModel(missingModel.id);
@@ -355,14 +385,46 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     expect(mockPush).not.toHaveBeenCalled();
   });
 
-  test('passes initial-sync loading state when configured with zero models and auto-syncing', () => {
-    mockIsConfigured = true;
-    mockIsSyncing = true;
+  test('cancelling inline setup leaves a configured zero-model provider disabled', async () => {
+    queryClient.clear();
+    mockAutoEnable = 'true';
+    mockOpenSync = 'true';
     mockModels = [];
+    mockPull.mockReturnValueOnce(new Promise(() => {})).mockResolvedValue({
+      preview: { added: [addedModel], missing: [] },
+      status: 'changes',
+    });
     mount();
 
-    expect(models().props.isLoading).toBe(true);
-    expect(models().props.loadingTitle).toBe('settings.provider.models.pulling');
+    await act(async () => header().props.onBack());
+
+    expect(mockPull.mock.calls[0][1].aborted).toBe(true);
+    expect(mockPull).toHaveBeenCalledTimes(2);
+    expect(mockReconcile).not.toHaveBeenCalled();
+    expect(mockModelsModule.enable).not.toHaveBeenCalled();
+  });
+
+  test('carries activation and its return destination when switching to manual model add', async () => {
+    mockAutoEnable = 'true';
+    mockOpenSync = 'true';
+    mockReturnTo = '/agents/new';
+    mockModels = [];
+    mockPull.mockResolvedValue({ status: 'up-to-date' });
+
+    await act(async () => mount());
+    const empty = renderer.root.findByType('ContentStateEmpty' as never);
+    act(() => empty.props.primaryAction.onPress());
+
+    expect(mockPush).toHaveBeenCalledWith({
+      pathname: '/settings/provider/[providerId]/model-add',
+      params: {
+        mode: 'manual',
+        enableProvider: 'true',
+        providerId: 'openai',
+        providerName: 'OpenAI',
+        returnTo: '/agents/new',
+      },
+    });
   });
 
   test('enters inline sync immediately on mount when openSync is true', () => {
@@ -374,6 +436,5 @@ describe('ProviderDetailScreen inline model synchronization', () => {
     expect(renderer.root.findByType('ContentStateLoading' as never).props.title).toBe(
       'settings.provider.models.pulling',
     );
-    expect(header().props.titleElement.props.isSyncMode).toBe(true);
   });
 });

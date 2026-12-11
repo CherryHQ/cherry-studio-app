@@ -2,7 +2,6 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   Button,
-  Input,
   ScrollInteractionBoundary,
   Section,
   Sortable,
@@ -11,7 +10,6 @@ import {
 import { haptics } from '@cherrystudio/ui/haptics';
 import { spring } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
-import * as Clipboard from 'expo-clipboard';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -41,21 +39,13 @@ import {
   type ProviderAccountsModule,
   type ProviderAccountStatus,
 } from '@/shared/contracts';
-import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
-import {
-  API_KEY_ERROR_LABELS,
-  createApiKeyEntry,
-  getApiKeyValidationError,
-} from '../../apiService/utils/providerApiServiceApiKeys';
+import { FirstApiKeyField } from '../../components/ProviderConfiguration/components/FirstApiKeyField';
 import { ProviderAccountSection } from '../../components/ProviderConfiguration/components/ProviderAccountSection';
 import { ProviderAddressSection } from '../../components/ProviderConfiguration/components/ProviderAddressSection';
 import { ProviderApiKeysSection } from '../../components/ProviderConfiguration/components/ProviderApiKeysSection';
 import { ProviderVertexAuthSection } from '../../components/ProviderConfiguration/components/ProviderVertexAuthSection';
-import {
-  detectClipboardApiKeyCandidate,
-  isProviderConfigurationReady,
-} from '../utils/providerDetailAutoSync';
+import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
 const COLLAPSED_SCALE = 0.94;
 const COLLAPSED_TRANSLATE_Y = -8;
@@ -454,7 +444,13 @@ function ConfigDrawer({
       {showQuickKey ? (
         <Section title={t('settings.provider.apiService.keys.title')}>
           <Section.Item>
-            <QuickApiKeyField disabled={value.isBusy} onAdd={drawerValue.actions.addApiKey} />
+            <FirstApiKeyField
+              clipboardSuggestion={{ testID: 'provider-detail-paste-api-key' }}
+              disabled={value.isBusy}
+              onAdd={drawerValue.actions.addApiKey}
+              submitOn="submitEditing"
+              testID="provider-detail-first-api-key"
+            />
           </Section.Item>
           {value.apiKeyUrl ? (
             <Section.Item
@@ -611,113 +607,6 @@ function ConfigAccountSection({
     <BackendProvider backend={accountBackend}>{section}</BackendProvider>
   ) : (
     section
-  );
-}
-
-function QuickApiKeyField({
-  disabled,
-  onAdd,
-}: {
-  disabled: boolean;
-  onAdd: (entry: ApiKeyEntry) => Promise<boolean>;
-}) {
-  const { t } = useTranslation();
-  const [key, setKey] = useState('');
-  const [clipboardCandidate, setClipboardCandidate] = useState<string | null>(null);
-  const addingRef = useRef(false);
-
-  const trimmedKey = key.trim();
-  const candidateEntry = { id: 'first-key', isEnabled: true, key: trimmedKey };
-  const error = trimmedKey ? getApiKeyValidationError(candidateEntry, [candidateEntry]) : undefined;
-
-  const submitKey = useCallback(
-    (rawKey: string) => {
-      const normalized = rawKey.trim();
-      if (!normalized || addingRef.current) return;
-      const entryCandidate = { id: 'first-key', isEnabled: true, key: normalized };
-      if (getApiKeyValidationError(entryCandidate, [entryCandidate])) return;
-      addingRef.current = true;
-      void onAdd({ ...createApiKeyEntry(), key: normalized })
-        .then((added) => {
-          if (added) {
-            setKey('');
-            setClipboardCandidate(null);
-          }
-        })
-        .finally(() => {
-          addingRef.current = false;
-        });
-    },
-    [onAdd],
-  );
-
-  const handleFocus = useCallback(() => {
-    if (trimmedKey) return;
-    void Clipboard.getStringAsync()
-      .then((text) => {
-        setClipboardCandidate(detectClipboardApiKeyCandidate(text));
-      })
-      .catch(() => undefined);
-  }, [trimmedKey]);
-
-  const handlePasteCandidate = useCallback(() => {
-    if (!clipboardCandidate) return;
-    setKey(clipboardCandidate);
-    setClipboardCandidate(null);
-    submitKey(clipboardCandidate);
-  }, [clipboardCandidate, submitKey]);
-
-  return (
-    <View className="gap-2">
-      <View className="flex-row items-center gap-2">
-        <View className="min-w-0 flex-1">
-          <Input
-            accessibilityLabel={t('settings.provider.apiService.apiKey')}
-            disabled={disabled}
-            invalid={Boolean(error)}
-            onChangeText={(next) => {
-              setKey(next);
-              if (next.trim()) setClipboardCandidate(null);
-            }}
-            onFocus={handleFocus}
-            onSubmitEditing={() => submitKey(key)}
-            placeholder={t('settings.provider.apiService.apiKeysPlaceholder')}
-            returnKeyType="done"
-            testID="provider-detail-first-api-key-input"
-            type="password"
-            value={key}
-            visibilityAccessibilityLabels={{
-              hide: t('settings.provider.apiService.hideApiKeys'),
-              show: t('settings.provider.apiService.showApiKeys'),
-            }}
-          />
-        </View>
-        <Button
-          disabled={disabled || !trimmedKey || Boolean(error)}
-          onPress={() => submitKey(key)}
-          size="sm"
-          testID="provider-detail-first-api-key-add"
-        >
-          {t('common.add')}
-        </Button>
-      </View>
-      {clipboardCandidate && !trimmedKey ? (
-        <View className="flex-row items-center">
-          <Button
-            disabled={disabled}
-            onPress={handlePasteCandidate}
-            size="xs"
-            testID="provider-detail-paste-api-key"
-            variant="tonal"
-          >
-            {t('settings.provider.detail.pasteFromClipboard')}
-          </Button>
-        </View>
-      ) : null}
-      {error ? (
-        <Text className="text-sm text-destructive">{t(API_KEY_ERROR_LABELS[error])}</Text>
-      ) : null}
-    </View>
   );
 }
 

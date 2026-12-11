@@ -1,9 +1,10 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { ContentState } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
 import type { Provider } from '@/shared/data/types/provider';
 
+import { ProviderModelSyncError } from '../../models/components/ProviderModelSyncError';
 import type { useProviderInlineModelSync } from '../hooks/useProviderInlineModelSync';
 import { ProviderModelPullPreviewContent } from '../modelAdd/components/ProviderModelPullPreviewContent';
 
@@ -65,35 +66,13 @@ export function ProviderDetailInlineSyncView({
 
   const retryAction = { children: t('common.retry'), onPress: loadSyncPreview };
   if (syncLoadResult !== 'empty' && syncLoadResult !== 'ready') {
-    const isSetupIssue =
-      syncLoadResult === 'missing-oauth' || syncLoadResult === 'invalid-service-account';
-    const needsConfiguration =
-      isSetupIssue ||
-      syncLoadResult === 'authentication' ||
-      syncLoadResult === 'missing-api-key' ||
-      syncLoadResult === 'disabled-api-keys' ||
-      syncLoadResult === 'invalid-endpoint';
-    const configureAction = {
-      children: t('settings.provider.models.syncRecovery.configure'),
-      onPress: onConfigure,
-    };
-
     return (
-      <View className="gap-4 px-6 py-10">
-        <ContentState.Error
-          description={t('settings.provider.models.syncRecovery.description')}
-          primaryAction={needsConfiguration ? configureAction : retryAction}
-          secondaryAction={needsConfiguration ? retryAction : configureAction}
-          title={t(
-            isSetupIssue
-              ? `settings.provider.setup.issues.${syncLoadResult}`
-              : `settings.provider.models.syncRecovery.${syncLoadResult}`,
-          )}
-        />
-        <Button onPress={onAddModelManually} variant="ghost">
-          {t('settings.provider.models.addTitle')}
-        </Button>
-      </View>
+      <ProviderModelSyncError
+        error={syncLoadResult}
+        onAddModelManually={onAddModelManually}
+        onConfigure={onConfigure}
+        onRetry={loadSyncPreview}
+      />
     );
   }
 

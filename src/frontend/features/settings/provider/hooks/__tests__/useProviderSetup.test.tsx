@@ -146,22 +146,9 @@ describe('provider setup navigation', () => {
 
   it('does not report completion or dismiss the page when enabling fails', async () => {
     mockEnable.mockRejectedValue(new Error('write failed'));
-    const beforeNavigate = jest.fn();
-    await act(async () =>
-      setup.openSetup(provider.id, '/agents/new', 'enable', true, beforeNavigate),
-    );
+    await act(async () => setup.openSetup(provider.id, '/agents/new', 'enable', true));
     expect(mockDismissTo).not.toHaveBeenCalled();
-    expect(beforeNavigate).not.toHaveBeenCalled();
     expect(mockToastShow).toHaveBeenCalledWith(expect.objectContaining({ variant: 'danger' }));
-  });
-
-  it('releases an edit guard only immediately before a successful navigation', async () => {
-    const beforeNavigate = jest.fn(() => expect(mockDismissTo).not.toHaveBeenCalled());
-    await act(async () =>
-      setup.openSetup(provider.id, '/agents/new', 'enable', true, beforeNavigate),
-    );
-    expect(beforeNavigate).toHaveBeenCalledTimes(1);
-    expect(mockDismissTo).toHaveBeenCalledWith('/agents/new');
   });
 
   it('coalesces repeated taps while preparation is pending', async () => {

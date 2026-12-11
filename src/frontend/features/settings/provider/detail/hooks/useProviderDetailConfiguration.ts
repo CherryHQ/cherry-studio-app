@@ -24,7 +24,6 @@ import { buildProviderPrimaryBaseUrlUpdates } from '../../apiService/utils/provi
 import { useSavedProviderConfiguration } from '../../components/ProviderConfiguration';
 import { resolveProviderConfigurationEndpointTypes } from '../../components/ProviderConfiguration/utils/providerConfigurationValues';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
-import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
 
 /**
  * Wraps `useSavedProviderConfiguration` with zero-DB-write lazy preset preview support:
@@ -35,11 +34,9 @@ import { buildVirtualPresetProvider } from '../utils/virtualPresetProvider';
 export function useProviderDetailConfiguration({
   presetId,
   providerId,
-  providerName,
 }: {
   presetId?: string;
   providerId: string;
-  providerName?: string;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -52,8 +49,8 @@ export function useProviderDetailConfiguration({
   const importPromiseRef = useRef<Promise<Provider> | null>(null);
 
   const virtualPreset = useMemo(
-    () => (presetId ? buildVirtualPresetProvider(presetId, providerName) : null),
-    [presetId, providerName],
+    () => (presetId ? providersModule.getPresetPreview(presetId) : null),
+    [presetId, providersModule],
   );
 
   const isVirtualPreset = Boolean(presetId && !saved.provider && virtualPreset);

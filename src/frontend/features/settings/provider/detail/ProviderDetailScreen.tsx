@@ -10,6 +10,7 @@ import { Text, View } from 'react-native';
 import Animated, { FadeIn, ReduceMotion } from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
+import { readProviderSetupReturnTo } from '@/frontend/appShell/navigation';
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { ModelRegistryGate } from '@/frontend/components/ModelRegistry';
 import { withCapability } from '@/frontend/components/Policy';
@@ -48,13 +49,15 @@ import { useProviderInlineModelSync } from './hooks/useProviderInlineModelSync';
 const modelListEntering = FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System);
 
 export default function ProviderDetailSettingsScreen() {
-  const { autoEnable, openSync, presetId, providerId, providerName } = useLocalSearchParams<{
-    autoEnable?: string;
-    openSync?: string;
-    presetId?: string;
-    providerId?: string;
-    providerName?: string;
-  }>();
+  const { autoEnable, openSync, presetId, providerId, providerName, returnTo } =
+    useLocalSearchParams<{
+      autoEnable?: string;
+      openSync?: string;
+      presetId?: string;
+      providerId?: string;
+      providerName?: string;
+      returnTo?: string;
+    }>();
 
   if (!providerId) {
     return <Redirect href="/settings/provider" />;
@@ -69,6 +72,7 @@ export default function ProviderDetailSettingsScreen() {
       presetId={presetId}
       providerId={providerId}
       providerName={providerName}
+      returnTo={readProviderSetupReturnTo(returnTo)}
     />
   );
 }
@@ -79,6 +83,7 @@ type ProviderDetailProps = {
   presetId?: string;
   providerId: string;
   providerName?: string;
+  returnTo?: string;
 };
 
 /** Organization providers open read-only. */
@@ -89,27 +94,25 @@ const ProviderDetail = withCapability<ProviderDetailProps>(
 );
 
 function ProviderDetailSettings({
-  autoEnable = false,
+  autoEnable: initialAutoEnable = false,
   openSync = false,
   presetId,
   providerId,
   providerName,
+  returnTo,
 }: ProviderDetailProps) {
   const { t } = useTranslation();
   const router = useRouter();
   const queryClient = useQueryClient();
   const providersModule = useBackendModule('providers');
+  const [autoEnable, setAutoEnable] = useState(initialAutoEnable);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const [isConfigPanelOpen, setIsConfigPanelOpen] = useState(false);
   const [isMoreSheetOpen, setIsMoreSheetOpen] = useState(false);
   const [configInlineError, setConfigInlineError] = useState<string | null>(null);
   const [lastHandledAuthErrorKey, setLastHandledAuthErrorKey] = useState<string | null>(null);
 
-  const configuration = useProviderDetailConfiguration({
-    presetId,
-    providerId,
-    providerName,
-  });
+  const configuration = useProviderDetailConfiguration({ presetId, providerId });
   const {
     ensurePresetImported,
     isConfigured,
@@ -182,7 +185,10 @@ function ProviderDetailSettings({
   const sync = useProviderInlineModelSync({
     initialOpen: openSync,
     onApplied: handleInlineSyncApplied,
-    onExit: () => setModelSearchText(''),
+    onExit: () => {
+      setAutoEnable(false);
+      setModelSearchText('');
+    },
     providerId,
   });
   const { isSyncMode } = sync;
@@ -192,7 +198,7 @@ function ProviderDetailSettings({
     connectionKey,
     currentModels: managedModels,
     isConfigured: isConfigured && !isConfigurationBusy && !isSyncMode,
-    isModelsLoaded: !isVirtualPreset && !allProviderModelsQuery.isPending,
+    isModelsLoaded: !isVirtualPreset && allProviderModelsQuery.isSuccess,
     isVirtualPreset,
     provider,
     providerId,
@@ -240,17 +246,20 @@ function ProviderDetailSettings({
     }
   };
 
-  const openModelAddSettings = useCallback(() => {
+  function openModelAddSettings(shouldEnable = false) {
+    const detailReturnTo = `/settings/provider/${encodeURIComponent(providerId)}`;
     router.push({
       params: {
         mode: 'manual',
-        returnTo: `/settings/provider/${encodeURIComponent(providerId)}`,
+        returnTo: shouldEnable ? (returnTo ?? detailReturnTo) : detailReturnTo,
+        ...(shouldEnable ? { enableProvider: 'true' } : {}),
         ...(configuredProviderName ? { providerName: configuredProviderName } : {}),
         providerId,
       },
       pathname: '/settings/provider/[providerId]/model-add',
     });
-  }, [configuredProviderName, providerId, router]);
+  }
+  const openManualAdd = () => openModelAddSettings();
 
   const handleToggleConfigPanel = useCallback(() => {
     if (!isConfigured || management.isSelecting || isSyncMode) return;
@@ -338,7 +347,7 @@ function ProviderDetailSettings({
             isConfigOpen={isConfigPanelOpen}
             isConfigured={isConfigured}
             isSyncMode={isSyncMode}
-            isSyncing={autoSync.isSyncing}
+            isSyncing={autoSync.isSyncing && !isInitialAutoSyncing}
             onToggleConfig={handleToggleConfigPanel}
             presetProviderId={provider?.presetProviderId ?? presetId}
             providerId={providerId}
@@ -380,7 +389,7 @@ function ProviderDetailSettings({
               isConfiguredModelsLoading={allProviderModelsQuery.isPending}
               onAddModelManually={() => {
                 sync.close();
-                openModelAddSettings();
+                openModelAddSettings(autoEnable && !provider?.isEnabled);
               }}
               onConfigure={configureAfterSync}
               provider={provider}
@@ -451,7 +460,7 @@ function ProviderDetailSettings({
                   }
                   management={management}
                   models={allProviderModels}
-                  onAddModelManually={isVirtualPreset ? undefined : openModelAddSettings}
+                  onAddModelManually={isVirtualPreset ? undefined : openManualAdd}
                   onPullModels={startModelSync}
                   provider={provider}
                   supportedModelIds={supportedModelIds}
@@ -475,7 +484,7 @@ function ProviderDetailSettings({
       <ProviderDetailMoreSheet
         isDeleting={isDeleting}
         isVirtualPreset={isVirtualPreset}
-        onAddModelManually={openModelAddSettings}
+        onAddModelManually={openManualAdd}
         onClose={handleCloseMoreSheet}
         onDelete={handleDelete}
         open={isMoreSheetOpen}

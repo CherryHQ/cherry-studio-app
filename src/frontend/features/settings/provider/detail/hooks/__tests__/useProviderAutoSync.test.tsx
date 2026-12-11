@@ -92,16 +92,78 @@ describe('useProviderAutoSync', () => {
     );
   }
 
+  const configuredProps: Parameters<typeof useProviderAutoSync>[0] = {
+    connectionKey: 'conn-1',
+    currentModels: [],
+    isConfigured: true,
+    isModelsLoaded: true,
+    isVirtualPreset: false,
+    provider,
+    providerId: 'minimax',
+  };
+
+  test('checks a configured disabled provider with an empty model list without provisioning', async () => {
+    await act(async () => {
+      renderer = create(wrap(<Harness {...configuredProps} />));
+    });
+
+    expect(mockPull).toHaveBeenCalledWith('minimax', expect.any(AbortSignal));
+    expect(mockReconcile).not.toHaveBeenCalled();
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
+  test('starts fresh post-configuration provisioning even after a passive check', async () => {
+    let triggerSync!: () => void;
+    function ProvisioningHarness() {
+      triggerSync = useProviderAutoSync(configuredProps).triggerPostConfigureSync;
+      return null;
+    }
+    await act(async () => {
+      renderer = create(wrap(<ProvisioningHarness />));
+    });
+    expect(mockReconcile).not.toHaveBeenCalled();
+
+    await act(async () => triggerSync());
+
+    expect(mockPull).toHaveBeenCalledTimes(2);
+    expect(mockReconcile).toHaveBeenCalledWith('minimax', {
+      toAdd: [remoteModel],
+      toRemove: [],
+    });
+    expect(mockEnable).toHaveBeenCalledWith('minimax');
+  });
+
+  test('ignores a provisioning response that arrives after the activation intent is cleared', async () => {
+    let finishPull!: (result: unknown) => void;
+    mockPull.mockReturnValueOnce(
+      new Promise((resolve) => {
+        finishPull = resolve;
+      }),
+    );
+    await act(async () => {
+      renderer = create(wrap(<Harness {...configuredProps} autoEnable />));
+    });
+
+    await act(async () => {
+      renderer.update(wrap(<Harness {...configuredProps} />));
+    });
+    expect(mockPull.mock.calls[0][1].aborted).toBe(true);
+    await act(async () =>
+      finishPull({
+        preview: { added: [remoteModel], missing: [] },
+        status: 'changes',
+      }),
+    );
+
+    expect(mockReconcile).not.toHaveBeenCalled();
+    expect(mockEnable).not.toHaveBeenCalled();
+  });
+
   test('waits until isModelsLoaded is true before pulling and auto-provisioning initial models', async () => {
     const baseProps: Parameters<typeof useProviderAutoSync>[0] = {
+      ...configuredProps,
       autoEnable: true,
-      connectionKey: 'conn-1',
-      currentModels: [],
-      isConfigured: true,
       isModelsLoaded: false,
-      isVirtualPreset: false,
-      provider,
-      providerId: 'minimax',
     };
 
     await act(async () => {

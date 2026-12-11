@@ -23,7 +23,7 @@ A detected CN selects domestic provider discovery and GitCode distribution; a de
 selects global provider discovery and GitHub distribution. This applies to
 every distribution, including domestic-store builds: a detected overseas VPN exit permits
 international discovery. `getProviderCatalogEdition` owns the common discovery/recommendation
-policy. When detection is unavailable, only discovery and fresh-install recommendations fall back to
+policy. When detection is unavailable, provider discovery falls back to
 the device region from `getLocales()[0]?.regionCode`: CN selects domestic entries and other regions
 select global entries. If the device region is also missing, the domestic default remains. This
 fallback never changes the detection result or its cache. Download mirrors and Jina retain their
@@ -42,7 +42,7 @@ capability exclusions and recommended-provider subset. Mobile-only presets defau
 availability until explicitly admitted to the domestic catalog; Kimi Code is explicitly available
 in both editions. The model metadata files are shared, not separate CN/global catalogs. Unsigned
 remote updates remain restricted to model metadata, never provider definitions or their edition
-labels. `ProviderCatalogRuntime` is also initialized without work in the gate, then bootstrap starts
-its provider seeding after first paint; only a fresh database waits for region detection before
-installing its recommended set. The persisted seed journal is independent of region, so travelling
-does not add, remove, or reset installed providers.
+labels. `ProviderCatalogRuntime` is also initialized without work in the gate, then bootstrap
+refreshes metadata for already-installed presets after first paint. Recommended presets appear in
+the regional catalog and are imported on demand. The persisted seed journal is independent of
+region, so travelling does not add, remove, or reset installed providers.

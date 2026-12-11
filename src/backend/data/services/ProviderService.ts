@@ -98,7 +98,6 @@ export type CreateProviderInput = {
   providerSettings?: ProviderSettings | null;
 };
 
-type ProviderInputWithoutOrderKey = Omit<InsertUserProviderRow, 'orderKey'>;
 export type UpdateProviderInput = {
   apiFeatures?: Partial<RuntimeApiFeatures> | null;
   apiKeys?: ApiKeyEntry[];
@@ -274,7 +273,21 @@ function unknownApiKey(value: string): ResolvedProviderApiKey {
   return { value, apiKeySelection: { attribution: 'unknown' } };
 }
 
-function rowToProvider(row: UserProviderRow): Provider {
+type ProviderProjectionRow = Pick<
+  UserProviderRow,
+  | 'apiFeatures'
+  | 'apiKeys'
+  | 'authConfig'
+  | 'defaultChatEndpoint'
+  | 'endpointConfigs'
+  | 'isEnabled'
+  | 'name'
+  | 'presetProviderId'
+  | 'providerId'
+  | 'providerSettings'
+>;
+
+function rowToProvider(row: ProviderProjectionRow): Provider {
   const metadata = providerRegistryService.getProviderDisplayMetadata(
     row.providerId,
     row.presetProviderId ?? undefined,
@@ -374,7 +387,7 @@ function afterProviderCursor(cursor: ProviderCursor): SQL {
   return cursor.isEnabled ? or(sameGroup, eq(userProviderTable.isEnabled, false))! : sameGroup;
 }
 
-function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
+function toInsert(input: CreateProviderInput) {
   return {
     apiFeatures: input.apiFeatures ?? null,
     apiKeys: normalizeApiKeys(input.apiKeys),
@@ -389,6 +402,11 @@ function toInsert(input: CreateProviderInput): ProviderInputWithoutOrderKey {
     providerId: input.providerId,
     providerSettings: input.providerSettings ?? null,
   };
+}
+
+/** Project an unsaved provider using the same defaults as create, without a database write. */
+export function previewProvider(input: CreateProviderInput): Provider {
+  return rowToProvider(toInsert(input));
 }
 
 /**

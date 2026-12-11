@@ -41,7 +41,7 @@ function createSubject(overrides: Partial<ModelsModuleDependencies> = {}) {
   const dependencies: ModelsModuleDependencies = {
     checkChatModel: jest.fn(async () => ({ status: 'success' as const, latency: 10 })),
     ai: {
-      listModels: jest.fn(async () => []),
+      listModels: jest.fn(async () => ({ models: [], isComplete: true })),
     },
     isSystemSupportedModel: jest.fn(() => true),
     materializeRemoteModels: (_provider, models) => models as Model[],
@@ -96,13 +96,34 @@ describe('createModelsModule', () => {
     const remote = model('new');
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.models.list).mockResolvedValue([local]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([remote]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [remote], isComplete: true });
 
     await expect(backend.pull('openai')).resolves.toEqual({
       preview: { added: [remote], missing: [local] },
       status: 'changes',
     });
     expect(dependencies.models.reconcile).not.toHaveBeenCalled();
+  });
+
+  it('keeps discovered additions and suppresses removals when the catalog is partial', async () => {
+    const local = model('unverified', { presetModelId: 'unverified' });
+    const remote = model('new');
+    const { backend, dependencies } = createSubject();
+    jest.mocked(dependencies.models.list).mockResolvedValue([local]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValueOnce({ models: [remote], isComplete: false });
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValueOnce({ models: [], isComplete: false });
+
+    await expect(backend.pull('openai')).resolves.toEqual({
+      preview: { added: [remote], missing: [] },
+      status: 'changes',
+    });
+    await expect(backend.pull('openai')).resolves.toEqual({ status: 'up-to-date' });
   });
 
   it('omits empty remote capabilities and preserves declared capabilities when saving', async () => {
@@ -133,7 +154,9 @@ describe('createModelsModule', () => {
     const remote = model('remote');
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.models.list).mockResolvedValue([local]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([remote]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [remote], isComplete: true });
 
     await expect(backend.pull('openai')).resolves.toEqual({
       preview: { added: [remote], missing: [] },
@@ -166,7 +189,9 @@ describe('createModelsModule', () => {
     jest
       .mocked(dependencies.models.list)
       .mockResolvedValue(hasNewCopy ? [saved, corrected] : [saved]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([remote]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [remote], isComplete: true });
 
     await expect(backend.pull('mimo')).resolves.toEqual({ status: 'up-to-date' });
     expect(dependencies.models.reconcile).not.toHaveBeenCalled();
@@ -184,7 +209,9 @@ describe('createModelsModule', () => {
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.providers.get).mockResolvedValue({ ...provider, id: 'mimo' });
     jest.mocked(dependencies.models.list).mockResolvedValue([saved, missing]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([corrected, added]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [corrected, added], isComplete: true });
 
     await expect(backend.pull('mimo')).resolves.toEqual({
       status: 'changes',
@@ -201,7 +228,9 @@ describe('createModelsModule', () => {
       isSystemSupportedModel: jest.fn((_provider, candidate) => candidate.id === supported.id),
     });
     jest.mocked(dependencies.models.list).mockResolvedValue([supported, unsupportedLocal]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([supported, unsupportedRemote]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [supported, unsupportedRemote], isComplete: true });
 
     await expect(backend.pull('openai')).resolves.toEqual({
       status: 'up-to-date',
@@ -212,7 +241,9 @@ describe('createModelsModule', () => {
     const current = model('current');
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.models.list).mockResolvedValue([current]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([current]);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: [current], isComplete: true });
 
     await expect(backend.pull('openai')).resolves.toEqual({
       status: 'up-to-date',
@@ -369,7 +400,7 @@ describe('createModelsModule', () => {
     const { backend, dependencies } = createSubject();
     jest.mocked(dependencies.ai.listModels).mockImplementation(async () => {
       controller.abort(new Error('cancelled'));
-      return [model('remote')];
+      return { models: [model('remote')], isComplete: true };
     });
     await expect(backend.pull('openai', controller.signal)).rejects.toThrow('cancelled');
   });
@@ -418,12 +449,10 @@ describe('createModelsModule registry enrichment and stale preset detection', ()
       },
     });
     jest.mocked(dependencies.models.list).mockResolvedValue([retiredPreset]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue([
-      {
-        apiModelId: activeWireId,
-        id: createUniqueModelId('deepseek', activeWireId),
-      },
-    ]);
+    jest.mocked(dependencies.ai.listModels).mockResolvedValue({
+      models: [{ apiModelId: activeWireId, id: createUniqueModelId('deepseek', activeWireId) }],
+      isComplete: true,
+    });
 
     const result = await backend.pull('deepseek');
 
@@ -469,7 +498,9 @@ describe('createModelsModule registry enrichment and stale preset detection', ()
       },
     });
     jest.mocked(dependencies.models.list).mockResolvedValue([savedCurrent, savedRetired]);
-    jest.mocked(dependencies.ai.listModels).mockResolvedValue(registryModels);
+    jest
+      .mocked(dependencies.ai.listModels)
+      .mockResolvedValue({ models: registryModels, isComplete: true });
 
     const result = await backend.pull('aws-bedrock');
 

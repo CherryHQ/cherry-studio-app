@@ -1,6 +1,6 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { useQuery as useQueryResource, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useId, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
@@ -56,6 +56,7 @@ export function useProviderAutoSync({
   const modelsModule = useBackendModule('models');
   const providersModule = useBackendModule('providers');
   const queryClient = useQueryClient();
+  const provisionSession = useId();
   const [isCleaningStale, setIsCleaningStale] = useState(false);
   const [forceInitialSync, setForceInitialSync] = useState(false);
   const [manualSyncNonce, setManualSyncNonce] = useState(0);
@@ -68,13 +69,20 @@ export function useProviderAutoSync({
   const needsInitialProvision =
     canRunCloudRefresh &&
     isModelsLoaded &&
-    (forceInitialSync || currentModels.length === 0 || (autoEnable && !provider?.isEnabled));
+    (forceInitialSync || (autoEnable && !provider?.isEnabled));
   const shouldRunPull =
     canRunCloudRefresh && isModelsLoaded && (!isRegistryOnly || needsInitialProvision);
 
+  const passiveQueryKey = useMemo(
+    () => ['provider-detail-auto-sync', providerId, connectionKey ?? ''] as const,
+    [connectionKey, providerId],
+  );
   const queryKey = useMemo(
-    () => ['provider-detail-auto-sync', providerId, connectionKey ?? '', manualSyncNonce] as const,
-    [connectionKey, manualSyncNonce, providerId],
+    () =>
+      needsInitialProvision
+        ? [...passiveQueryKey, provisionSession, manualSyncNonce]
+        : passiveQueryKey,
+    [manualSyncNonce, needsInitialProvision, passiveQueryKey, provisionSession],
   );
 
   const pullQuery = useQueryResource<ProviderAutoSyncResult>({
@@ -82,6 +90,7 @@ export function useProviderAutoSync({
     queryFn: async ({ signal }) => {
       try {
         const result = await modelsModule.pull(providerId, signal);
+        signal.throwIfAborted();
         let staleModels: Model[] = [];
 
         if (result.status === 'changes') {
@@ -95,6 +104,7 @@ export function useProviderAutoSync({
           }
         }
 
+        signal.throwIfAborted();
         if (needsInitialProvision && provider && !provider.isEnabled) {
           try {
             await providersModule.enable(providerId);
@@ -110,15 +120,12 @@ export function useProviderAutoSync({
           }
         }
 
-        if (forceInitialSync) {
-          setForceInitialSync(false);
+        const synced = { authError: false, staleModels, status: 'synced' } as const;
+        if (needsInitialProvision) {
+          queryClient.setQueryData(passiveQueryKey, synced);
         }
-
-        return {
-          authError: false,
-          staleModels,
-          status: 'synced',
-        };
+        if (forceInitialSync) setForceInitialSync(false);
+        return synced;
       } catch (error) {
         if (signal?.aborted) {
           throw error;
@@ -224,9 +231,8 @@ export function useProviderAutoSync({
         ? `${connectionKey ?? ''}:${pullQuery.dataUpdatedAt}`
         : null,
     cleanupStaleModels,
-    hasAuthError: pullQuery.data?.authError === true,
     isCleaningStale,
-    isSyncing: pullQuery.isFetching || isCleaningStale,
+    isSyncing: shouldRunPull && pullQuery.isFetching,
     staleModels,
     triggerPostConfigureSync,
   };

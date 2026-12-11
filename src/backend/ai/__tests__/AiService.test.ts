@@ -13,8 +13,6 @@ jest.mock('@cherrystudio/ai-core', () => ({
   generateImage: jest.fn(),
 }));
 
-beforeEach(installProviderRegistryTestSnapshot);
-
 describe('AiService.listModels', () => {
   afterEach(() => {
     jest.restoreAllMocks();
@@ -69,9 +67,10 @@ describe('AiService.listModels', () => {
     const services = createServices({ provider, registryModels: [registryModel] });
     const fetchSpy = jest.spyOn(globalThis, 'fetch');
 
-    await expect(new AiService(services).listModels({ providerId: provider.id })).resolves.toEqual([
-      registryModel,
-    ]);
+    await expect(new AiService(services).listModels({ providerId: provider.id })).resolves.toEqual({
+      isComplete: true,
+      models: [registryModel],
+    });
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -103,25 +102,25 @@ describe('AiService.listModels', () => {
       providerId: provider.id,
       throwOnError: true,
     });
-    expect(result.map((model) => [model.apiModelId, model.endpointTypes])).toEqual([
+    expect(result.models.map((model) => [model.apiModelId, model.endpointTypes])).toEqual([
       ['wire-bot', [ENDPOINT_TYPE.OPENAI_RESPONSES]],
       ['community', [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]],
     ]);
   });
 
   it('returns only live remote models for API-backed providers without appending unreturned registry entries', async () => {
-    const provider = createProvider({ id: 'openai', presetProviderId: 'openai' });
-    const liveRegistryModel = createModel('gpt-4o', {
-      apiModelId: 'gpt-4o',
+    const provider = createProvider({ id: 'deepseek', presetProviderId: 'deepseek' });
+    const liveRegistryModel = createModel('deepseek-chat', {
+      apiModelId: 'deepseek-chat',
       providerId: provider.id,
     });
-    const retiredRegistryModel = createModel('gpt-4-0314', {
-      apiModelId: 'gpt-4-0314',
+    const retiredRegistryModel = createModel('deepseek-reasoner', {
+      apiModelId: 'deepseek-reasoner',
       providerId: provider.id,
     });
     jest.spyOn(globalThis, 'fetch').mockImplementation(
       async () =>
-        new Response(JSON.stringify({ data: [{ id: 'gpt-4o', owned_by: 'openai' }] }), {
+        new Response(JSON.stringify({ data: [{ id: 'deepseek-chat', owned_by: 'deepseek' }] }), {
           status: 200,
         }),
     );
@@ -131,7 +130,7 @@ describe('AiService.listModels', () => {
 
     const result = await service.listModels({ providerId: provider.id, throwOnError: true });
 
-    expect(result.map((model) => model.apiModelId)).toEqual(['gpt-4o']);
+    expect(result.models.map((model) => model.apiModelId)).toEqual(['deepseek-chat']);
   });
 
   it('pins model listing to the first enabled API key without advancing key rotation', async () => {
@@ -172,77 +171,35 @@ describe('AiService.listModels', () => {
     );
   });
 
-  it('reports omitted saved presets as missing and enriches live remote models during models.pull', async () => {
-    const provider = createProvider({
-      defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
-      id: 'deepseek',
-      name: 'DeepSeek',
-      presetProviderId: 'deepseek',
-    });
-    const registryModels = providerRegistryService.listProviderRegistryModels({
-      presetProviderId: 'deepseek',
-      providerId: 'deepseek',
-    });
-    const activePreset = registryModels.find(
-      (candidate) =>
-        Boolean(candidate.presetModelId) &&
-        candidate.capabilities.length > 0 &&
-        candidate.contextWindow != null,
-    );
-    const retiredPreset = registryModels.find(
-      (candidate) => candidate.id !== activePreset?.id && Boolean(candidate.presetModelId),
-    );
-    if (!activePreset || !retiredPreset) {
-      throw new Error('Expected at least two DeepSeek preset models in the registry test snapshot');
-    }
-
-    const activeWireId = activePreset.apiModelId ?? activePreset.modelId;
-    jest.spyOn(globalThis, 'fetch').mockImplementation(
-      async () =>
-        new Response(JSON.stringify({ data: [{ id: activeWireId }] }), {
-          headers: { 'Content-Type': 'application/json' },
-          status: 200,
+  it('keeps discovery results partial when an OpenRouter sub-endpoint fails', async () => {
+    const provider = createProvider({ id: 'openrouter', presetProviderId: 'openrouter' });
+    jest.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.endsWith('/images/models')) {
+        return new Response(JSON.stringify({ error: { message: 'Unavailable' } }), {
+          status: 404,
+        });
+      }
+      return new Response(
+        JSON.stringify({
+          data: url.endsWith('/v1/models') ? [{ id: 'anthropic/claude-sonnet-4' }] : [],
         }),
-    );
-
-    const services = createServices({ provider });
-    services.providerRegistry = providerRegistryService;
-    const aiService = new AiService(services);
-    const localModels = [retiredPreset];
-    const modelsModule = createModelsModule({
-      ai: { listModels: (input) => aiService.listModels(input) },
-      checkChatModel: jest.fn(async () => ({ latency: 10, status: 'success' as const })),
-      isSystemSupportedModel: () => true,
-      materializeRemoteModels,
-      models: {
-        get: jest.fn(async (id: UniqueModelId) => localModels.find((m) => m.id === id) ?? null),
-        list: jest.fn(async () => localModels),
-        reconcile: jest.fn(async () => ({ added: [], removedIds: [] })),
-      },
-      providers: {
-        auth: async () => null,
-        get: jest.fn(async () => provider),
-        keys: jest.fn(async () => [{ id: 'key-1', isEnabled: true, key: 'sk-primary' }]),
-      },
+      );
     });
 
-    const result = await modelsModule.pull('deepseek');
-    expect(result.status).toBe('changes');
-    if (result.status !== 'changes') {
-      throw new Error('Expected changes preview');
-    }
-    expect(result.preview.missing).toEqual([retiredPreset]);
-    expect(result.preview.added).toHaveLength(1);
-    expect(result.preview.added[0]).toMatchObject({
-      capabilities: activePreset.capabilities,
-      contextWindow: activePreset.contextWindow,
-      modelId: activeWireId,
-      name: activePreset.name,
-      presetModelId: activePreset.presetModelId,
+    await expect(
+      new AiService(createServices({ provider })).listModels({
+        providerId: provider.id,
+        throwOnError: true,
+      }),
+    ).resolves.toEqual({
+      isComplete: false,
+      models: [expect.objectContaining({ apiModelId: 'anthropic/claude-sonnet-4' })],
     });
   });
 
   it('keeps registry-only providers pulling from the registry catalog without hitting fetch', async () => {
+    installProviderRegistryTestSnapshot();
     const provider = createProvider({
       id: 'aws-bedrock',
       modelListSource: 'registry',

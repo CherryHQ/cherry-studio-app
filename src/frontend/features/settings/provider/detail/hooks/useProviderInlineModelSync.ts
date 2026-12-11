@@ -1,4 +1,3 @@
-import { useAlert } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { usePreventRemove } from 'expo-router';
 import { useState } from 'react';
@@ -8,6 +7,7 @@ import type { HeaderToolbarAction } from '@/frontend/appShell/header';
 import { useProviderModelPull } from '@/frontend/data/providers/useProviderModelPull';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 
+import { useConfirmModelSyncRemoval } from '../../models/hooks/useConfirmModelSyncRemoval';
 import { useProviderModelPullSelection } from '../../models/hooks/useProviderModelPullSelection';
 import type { ProviderModelPullPreview } from '../../models/utils/providerModelPullPreview';
 
@@ -25,7 +25,7 @@ export function useProviderInlineModelSync({
   providerId: string;
 }) {
   const { t } = useTranslation();
-  const { alert } = useAlert();
+  const confirmRemoval = useConfirmModelSyncRemoval();
   const [isSyncMode, setIsSyncMode] = useState(initialOpen);
   const [hasClosedSync, setHasClosedSync] = useState(false);
   const { run: runApply, getState: getApplyState } = useAsyncAction({ mode: 'drop' });
@@ -61,8 +61,6 @@ export function useProviderInlineModelSync({
 
   usePreventRemove(isSyncMode, close);
 
-  const selectedMissingCount =
-    preview?.missing.filter((model) => selectedIds.has(model.id)).length ?? 0;
   const applyLabel = selectedIds.size
     ? t('settings.provider.models.pullApplySelected', { count: selectedIds.size })
     : t('settings.provider.models.pullApply');
@@ -78,15 +76,11 @@ export function useProviderInlineModelSync({
 
   function requestApply() {
     if (!selectedIds.size || getApplyState().status === 'running') return;
-    if (selectedMissingCount === 0) {
-      void apply();
-      return;
-    }
-    alert.confirm({
+    confirmRemoval({
       confirmLabel: applyLabel,
-      description: t('settings.provider.models.syncRemoveMessage', { count: selectedMissingCount }),
+      missing: preview?.missing,
       onConfirm: apply,
-      title: t('settings.provider.models.syncRemoveTitle'),
+      selectedIds,
     });
   }
 

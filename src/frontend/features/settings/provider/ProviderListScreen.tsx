@@ -1,5 +1,6 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import {
+  ContentState,
   LockedGroupSlice,
   type MenuItem,
   ScrollInteractionBoundary,
@@ -427,27 +428,35 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   );
 
   const isLoading = allProvidersQuery.isPending || (canEditProviders && catalogQuery.isPending);
-  const listHeader = useMemo(
-    () =>
-      showQuickActions ? (
-        <Sortable.Chrome className="px-4 pt-2 pb-4">
-          <ProviderQuickActionsSection
-            onOpenCustomProvider={openCustomProvider}
-            onOpenDesktopSync={openDesktopSync}
-          />
-        </Sortable.Chrome>
-      ) : null,
-    [openCustomProvider, openDesktopSync, showQuickActions],
-  );
-  const listFooter = useMemo(
-    () =>
-      isLoading ? (
-        <View className="h-16 items-center justify-center">
-          <Spinner accessibilityLabel={t('settings.provider.loading')} />
-        </View>
-      ) : null,
-    [isLoading, t],
-  );
+  const hasCatalogError = canEditProviders && catalogQuery.isError;
+  const loadError =
+    allProvidersQuery.isError || hasCatalogError ? (
+      <ContentState.Error
+        primaryAction={{
+          children: t('common.retry'),
+          onPress: () => {
+            if (allProvidersQuery.isError) void allProvidersQuery.refetch();
+            if (hasCatalogError) void catalogQuery.refetch();
+          },
+        }}
+        title={t('settings.provider.catalog.loadFailed')}
+      />
+    ) : null;
+  const loadingIndicator = isLoading ? (
+    <View className="h-16 items-center justify-center">
+      <Spinner accessibilityLabel={t('settings.provider.loading')} />
+    </View>
+  ) : null;
+  const quickActions = showQuickActions ? (
+    <ProviderQuickActionsSection onOpenDesktopSync={openDesktopSync} />
+  ) : null;
+  const listHeader =
+    quickActions || loadError ? (
+      <Sortable.Chrome className="gap-4 px-4 pt-2 pb-4">
+        {quickActions}
+        {loadError}
+      </Sortable.Chrome>
+    ) : null;
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
       {
@@ -507,7 +516,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
                       keyboardDismissMode="on-drag"
                       keyboardShouldPersistTaps="handled"
                       keyExtractor={keyExtractor}
-                      ListFooterComponent={listFooter}
+                      ListFooterComponent={loadingIndicator}
                       ListHeaderComponent={listHeader}
                       maintainVisibleContentPosition={false}
                       onScroll={scroll.onScroll}
@@ -526,19 +535,12 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
           </Sortable.Root>
         ) : (
           <View className="gap-4 px-4 pt-2">
-            {showQuickActions ? (
-              <ProviderQuickActionsSection
-                onOpenCustomProvider={openCustomProvider}
-                onOpenDesktopSync={openDesktopSync}
-              />
-            ) : null}
-            <Section>
-              <Section.Item
-                label={
-                  isLoading ? t('settings.provider.loading') : t('settings.provider.search.empty')
-                }
-              />
-            </Section>
+            {quickActions}
+            {loadError ?? loadingIndicator ?? (
+              <Section>
+                <Section.Item label={t('settings.provider.search.empty')} />
+              </Section>
+            )}
           </View>
         )}
       </View>

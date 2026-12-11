@@ -10,13 +10,13 @@ import {
 } from '@/shared/data/types/provider';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
+import { detectClipboardApiKeyCandidate } from '../../apiService/utils/providerApiServiceApiKeys';
+import { getRemovableModelIds } from '../../models/utils/providerModelPullPreview';
 import {
   AUTO_ADD_CURATED_LIMIT,
   AUTO_ADD_FULL_THRESHOLD,
   classifyAutoSyncPullError,
-  detectClipboardApiKeyCandidate,
   isProviderConfigurationReady,
-  partitionStaleModels,
   selectInitialModelsToAutoAdd,
 } from '../utils/providerDetailAutoSync';
 
@@ -124,15 +124,12 @@ describe('classifyAutoSyncPullError', () => {
   });
 });
 
-describe('partitionStaleModels', () => {
+describe('getRemovableModelIds', () => {
   it('separates protected default models from removable stale models', () => {
     const m1 = createModel(1);
     const m2 = createModel(2);
     const m3 = createModel(3);
-    const result = partitionStaleModels([m1, m2, m3], new Set([m2.id]));
-    expect(result.removable.map((m) => m.id)).toEqual([m1.id, m3.id]);
-    expect(result.removableIds).toEqual([m1.id, m3.id]);
-    expect(result.protectedModels.map((m) => m.id)).toEqual([m2.id]);
+    expect(getRemovableModelIds([m1, m2, m3], new Set([m2.id]))).toEqual([m1.id, m3.id]);
   });
 });
 

@@ -50,13 +50,11 @@ export function useProviderSetup() {
     returnTo: string,
     intent: ProviderSetupIntent = 'enable',
     replace = false,
-    beforeNavigate?: () => void,
   ): Promise<void> {
     const outcome = await run(async ({ isCurrent }) => {
       const status = await providers.getSetupStatus(providerId);
       if (!isCurrent()) return;
       const navigate = (href: Href) => {
-        beforeNavigate?.();
         if (replace) router.replace(href);
         else router.push(href);
       };
@@ -81,7 +79,6 @@ export function useProviderSetup() {
         });
       } else if (intent === 'enable' && status.hasModels) {
         if ((await completeSetup(providerId)) && isCurrent()) {
-          beforeNavigate?.();
           router.dismissTo(returnTo as Href);
         }
       } else if (intent === 'enable' && returnTo === '/settings/provider') {
