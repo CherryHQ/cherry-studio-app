@@ -47,12 +47,13 @@ export function SlideToConfirm({
   tone = 'default',
   testID,
 }: SlideToConfirmProps) {
-  const reducedMotion = useLiveReducedMotion();
+  const reducedMotion = useLiveReducedMotion({ pendingValue: false });
   const canSlide = !disabled && !reducedMotion;
   const direction = I18nManager.isRTL ? -1 : 1;
   const trackWidth = useSharedValue(0);
   const thumbWidth = useSharedValue(0);
   const position = useSharedValue(0);
+  const returningAfterConfirm = useSharedValue(false);
   const drag = useSharedValue({ start: 0, confirmed: false });
   const travel = useDerivedValue(() =>
     thumbWidth.get() > 0 ? Math.max(0, trackWidth.get() - thumbWidth.get()) : 0,
@@ -76,6 +77,10 @@ export function SlideToConfirm({
         .onStart(() => {
           'worklet';
           cancelAnimation(position);
+          if (returningAfterConfirm.get()) {
+            position.set(0);
+            returningAfterConfirm.set(false);
+          }
           drag.set({ start: position.get(), confirmed: false });
         })
         .onUpdate(({ translationX }) => {
@@ -86,6 +91,7 @@ export function SlideToConfirm({
           const next = clamp(start + direction * translationX, 0, distance);
           if (next >= distance * CONFIRM_THRESHOLD) {
             drag.set({ start, confirmed: true });
+            returningAfterConfirm.set(true);
             position.set(distance);
             scheduleOnRN(confirm);
           } else {
@@ -95,10 +101,19 @@ export function SlideToConfirm({
         .onEnd(({ velocityX }, success) => {
           'worklet';
           if (position.get() === 0) return;
-          const velocity = success && !drag.get().confirmed ? direction * velocityX : 0;
-          position.set(withSpring(0, { ...RETURN_SPRING, velocity }));
+          if (drag.get().confirmed) {
+            position.set(
+              withSpring(0, RETURN_SPRING, (finished) => {
+                'worklet';
+                if (finished) returningAfterConfirm.set(false);
+              }),
+            );
+          } else {
+            const velocity = success ? direction * velocityX : 0;
+            position.set(withSpring(0, { ...RETURN_SPRING, velocity }));
+          }
         }),
-    [canSlide, confirm, direction, drag, position, travel],
+    [canSlide, confirm, direction, drag, position, returningAfterConfirm, travel],
   );
   const thumbStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: direction * clamp(position.get(), 0, travel.get()) }],
