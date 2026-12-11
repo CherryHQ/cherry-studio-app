@@ -520,7 +520,10 @@ test('retains retry feedback until response content arrives or a tool round comm
   try {
     expect((await fixture.observer.start()).activeTurn?.isRetrying).toBeUndefined();
     await fixture.advance(
-      view({ run, generation: { attempt: 1, retry: { at: 3, error: 'private timeout' } } }),
+      view({
+        run,
+        generation: { attempt: 1, retry: { from: 2, at: 3, error: 'private timeout' } },
+      }),
     );
     expect(fixture.latest().isRetrying).toBe(true);
     await fixture.advance(
@@ -538,7 +541,10 @@ test('retains retry feedback until response content arrives or a tool round comm
     await fixture.advance(view({ run, generation: { attempt: 1, message: response('Resumed') } }));
     expect(fixture.latest().isRetrying).toBeUndefined();
     await fixture.advance(
-      view({ run, generation: { attempt: 2, retry: { at: 4, error: 'private timeout' } } }),
+      view({
+        run,
+        generation: { attempt: 2, retry: { from: 3, at: 4, error: 'private timeout' } },
+      }),
     );
     const tool: EntryRecord = {
       ...entry(2, ''),

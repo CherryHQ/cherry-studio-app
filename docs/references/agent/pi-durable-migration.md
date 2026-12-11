@@ -4,6 +4,42 @@ The local entry uses `PiDurableAgentRuntime` behind `MobileAgentHost` and `Durab
 Cherry owns history and Pi owns disposable execution working copies. See
 [Validation Status](#validation-status) for local checks and pending device acceptance.
 
+## Pi 1.9.1 Upgrade
+
+The direct `chord`, `pi-ai`, `pi-codemode`, and `pi-durable` pins and the transitive `pi-schema` and
+`pi-telemetry` pins move together to `1.9.1`. The six version-specific `minimumReleaseAgeExclude`
+entries cover the release (`2026-12-10T21:45:50.002Z`) within the 24-hour window. External runtime
+dependencies include `@google/genai` `3.6.1`, `@anthropic-ai/sdk` `0.129.0`, and
+`@earendil-works/pi-images` `0.1.1`.
+
+- **Working file and retry state.** Working files use SQLite schema v3. Pi materializes an old `pi.live`
+  v3 document as v4 and persists v4 at the next write. A pending generation or compaction backoff
+  gains `retry.from = retry.at` because the earlier document recorded only the deadline. New
+  backoffs record their actual scheduling time. Pi 1.8.0 rejects a persisted v4 document, so opening
+  the upgraded working file with 1.8.0 is unsupported. Cherry remains the owner of the saved
+  transcript and can rebuild working copies through the existing cache lifecycle.
+- **Code Mode.** Mobile already requests `inlineBudget: 0`. The new upstream prompt lists
+  namespaces and eligible tool names and supplies `api()` to look up signatures. Existing scripts
+  can still call `searchTools()`, `describeTool()`, and `describeNamespace()`. The upstream prelude
+  resolves unambiguous alternate spellings such as `tools.Bash` and supports member calls such as
+  `tools.mcp.calendar.list_events()`. A local `const api` shadows the sandbox global before its
+  initializer runs, so scripts must give the lookup result a different variable name. Mobile's
+  existing bridge passes the same inputs as the upstream VM and includes the prelude source in
+  its fingerprint. The upstream prelude hash changes from `16ee7d04` to `a26db9b9`. A resumed
+  script with a recorded fingerprint from the previous version fails the replay check before
+  issuing calls. Discovery answers from the live catalog are journaled for same-version replay.
+- **System context.** Durable now appends only the changed sections and tool definitions in one
+  `pi.system` update. An order-only change emits nothing, and compaction restores the configured
+  order in its fresh baseline. Mobile continues to derive configuration from Cherry and lets Pi
+  assemble the provider request and maintain its working context.
+- **Provider compatibility.** Pi AI adds Google Interactions, Google AI Ultra, and `BaseModel`
+  `rank`/`label` metadata. The existing selective native OAuth entry and provider selection stay in
+  use. Pi 1.9.1 also provides `FileSystem.openFileSearch` and per-tool Code Mode namespaces.
+  Adoption of these APIs, catalog priming for subagents, and retry countdown UI is deferred.
+
+See the upstream [Durable changelog](https://github.com/earendil-works/pi/blob/v1.9.1/packages/durable/CHANGELOG.md)
+and [Pi AI changelog](https://github.com/earendil-works/pi/blob/v1.9.1/packages/ai/CHANGELOG.md).
+
 ## Pi 1.8.0 Upgrade
 
 The four direct `@earendil-works` packages (`chord`, `pi-ai`, `pi-codemode`, and `pi-durable`) and
@@ -714,7 +750,7 @@ history gains revision zero through the additive migration.
 
 ## Maintained Patch Contracts
 
-The four rebased Pi patches target the pinned `1.8.0` packages. GenAI and Anthropic Vertex retain
+The four rebased Pi patches target the pinned `1.9.1` packages. GenAI and Anthropic Vertex retain
 their `3.6.1` and `0.22.0` patches. The Mobile AI runtime owner maintains this inventory with
 [#1345](https://github.com/CherryHQ/cherry-studio-app/issues/1345).
 The queue fix originated in [#1318](https://github.com/CherryHQ/cherry-studio-app/issues/1318) and
@@ -730,11 +766,14 @@ The generation and startup-repair hunks were removed in the 1.4.0 upgrade:
 | `generation.js`: `failNoModel`, `failModelError`, terminal `classify` | Upstream [`a30c2a81`](https://github.com/earendil-works/pi/commit/a30c2a81df8ee89dfe47ee2855a0c1aa9a7d9533), first released in 1.4.0, with `afterFailedRun: 'continue'`; default `keep` is not equivalent | [PiDurableRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableRuntime.test.ts): admitted-run reopen with missing model and failed blocking compaction; [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts): final failure advances the queue, transient post-tool retry does not repeat the action |
 | `harness.js`: `openTasks` orphaned-inbox scan and ownership guards | No upstream replacement. The explicitly chosen clear/rebuild scope does not preserve old orphaned queues; the idle-inbox repair fixture is replaced by normal admitted-run recovery | Same runtime suite retains existing-run and task-owned conversation exclusions. This is a scope retirement, not a claim of backward-compatible orphan repair |
 
-The remaining [Pi Durable patch](../../../patches/@earendil-works__pi-durable@1.8.0.patch) contains
-Segmenter fallback and Han search terms, exact-name tool search, and the host Code Mode output
-hook with its final store-commit budget guard. The compaction hook can also fail the native task
+The [Pi Durable patch](../../../patches/@earendil-works__pi-durable@1.9.1.patch) contains exact-name
+tool search admission and the host Code Mode output hook with its final store-commit budget guard.
+The [Pi Code Mode patch](../../../patches/@earendil-works__pi-codemode@1.9.1.patch) now owns the
+Segmenter fallback and Han search terms shared by Code Mode discovery and `tool_search`. The
+compaction hook can also fail the native task
 when the bounded summarizer fails, preventing a fallback to one unbounded request. The hook uses
-`{ kind: "failure", failure }` alongside the upstream `decline` and `summary` tags.
+`{ kind: "failure", failure, detail? }` alongside the upstream `decline` and `summary` tags.
+Blocking compaction and overflow recovery preserve structured provider failure detail (#2238).
 `Tx.waitForEntryPublication()` uses Pi's conversation creation and append gates without loading a
 transcript entry. Cold history reads only load bodies for the selected turns. `SqliteStorage` accepts
 `maxPayloadReadBytes` (2 MiB on Android, matching the CursorWindow budget, and unset on iOS).
@@ -808,7 +847,7 @@ inspection delay remains unattributed, and device performance checks remain pend
 
 | Package/hunk group | Classification and invariant | Existing regression source / retirement evidence |
 | --- | --- | --- |
-| Pi Durable Unicode search and exact names | Product behavior: Chinese names and adjacent Han pairs remain discoverable without exposing deferred tools prematurely; exact deferred names in a `tool_search` query load before ranked matches, even when their count exceeds `limit` | [piToolSearch.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts); upstream must satisfy Chinese and Latin cases and select exact names regardless of BM25 rank |
+| Pi Code Mode `ranking.js` and Pi Durable `tool-search.js` | Chinese whole names and adjacent Han pairs remain discoverable with or without `Intl.Segmenter`. Pi Durable admits explicitly named deferred tools before ranked matches, even when their count exceeds `limit` | [piToolSearch.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts); upstream must satisfy Chinese and Latin cases and select exact names regardless of BM25 rank |
 | Pi Durable `writeOutput` and store-commit budget | Host boundary: textual console overflow stays in the private working cache, with pending writes counted at admission and the merged store bounded atomically at script settlement; explicit image outputs use managed artifacts. Neither path exposes an unmanaged device path | [piDurableTools.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piDurableTools.test.ts); require an upstream host-output API with atomic store quotas and cancellation/artifact ownership preserved |
 | Pi AI structured diagnostics and retry | Product behavior: retain safe provider failure facts; subscription limits remain terminal and transient failures keep retry classification | [piProviderStreamErrors.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piProviderStreamErrors.test.ts), [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts); require candidate parity for those failure categories |
 | Pi AI Google signatures over Chat Completions | Protocol compatibility: capture streamed `extra_content.google.thought_signature` in the existing durable tool-call field and replay it only for the same provider, model and API; legacy encrypted reasoning remains in `reasoning_details` | [piApiAdapters.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piApiAdapters.test.ts); retire when upstream preserves Google tool signatures through streamed response parsing and replay, with cross-model isolation unchanged |
@@ -828,6 +867,22 @@ Three platform hunks were retired after checking the pristine 1.4.0 packages:
 | Pi AI `utils/model-runtime.js` and adapter imports | `models.js` is now the registry, not the catalog; its auth imports are the same native-safe modules, and Mobile already imports `pi-ai/models` directly. The removed copy matched upstream `calculateCost`/`clampThinkingLevel` | Runtime graph guard in [piReactNativePatches.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piReactNativePatches.test.ts) |
 | Pi AI `provider-env.js` Bun fallback removal | The `require("node:fs")` is inside `try`; Expo's `allowOptionalDependencies` makes Metro skip it, and it runs only under Bun | The graph guard allows only that try-wrapped require; any other Node import still fails |
 | Pi Durable tool-search `Type` import | The `pi-ai` entry adds only `auth/helpers.js`, `auth/types.js` and other import-free modules; its `auth/context.js` uses the native browser-map variant | Same guard's auth module list |
+
+### Pi 1.9.1 Hunk Audit
+
+The audit follows the [1.8.0 upgrade](https://github.com/CherryHQ/cherry-studio-app/commit/eca90c150a),
+[provider compatibility changes](https://github.com/CherryHQ/cherry-studio-app/commit/b8f0259d7f), and
+[compaction failure changes](https://github.com/CherryHQ/cherry-studio-app/commit/b6a16e6807).
+
+| Published file or patch group | 1.9.1 disposition |
+| --- | --- |
+| [Chord `json.js`](../../../patches/@earendil-works__chord@1.9.1.patch) | Retained `String(index)` for Hermes array property descriptors. |
+| Pi Code Mode `native.{js,d.ts}`, `package.json`, and `ranking.js` | Retained the native bridge export and ported the Segmenter fallback and whole/adjacent Han terms from the deleted Durable `search.js`. The shared `discovery` export now supplies ranking for both callers. |
+| Pi Durable `tool-search/tool-search.js` | Rebased exact, case-sensitive deferred-name admission onto `searchCatalog`. The explicit names keep query order and can exceed `limit`. |
+| Pi Durable `codemode/codemode.{js,d.ts}` | Retained the host `writeOutput` hook, diagnostics, and atomic merged-store quota alongside the new `api()` discovery, prompt and namespace handling. |
+| Pi Durable `errors`, `harness/compaction`, `harness/generation`, and `harness/types` | Retained payload-compaction staging and structured terminal errors, including #2238, alongside upstream generation and compaction backoff timestamps. |
+| Pi Durable `session`, `storage/sqlite`, and `types.d.ts` | Retained entry-publication gating, bounded storage reads and writes, and conversation-scoped SQLite error handling. |
+| [Pi AI provider adapters, schema, retry, and OAuth](../../../patches/@earendil-works__pi-ai@1.9.1.patch) | Rebased the Google API type union and retry context. Retained `ultra` opt-in, encrypted and Mistral reasoning replay, Google tool signatures, structured errors, native OAuth, and host-owned Vertex bearer authentication. The upstream `rank` and `label` fields are declared on `BaseModel`. The patched model validation schema keeps its maintained effort mapping. The selective native OAuth entry keeps its existing providers. |
 
 ### Pi 1.8.0 Hunk Audit
 
@@ -893,6 +948,31 @@ All maintained patch hunks remain necessary in `1.7.0`:
    a failing check. Do not read/write private upstream SQL. Storage ownership remains unchanged.
 
 ## Validation Status
+
+For the `1.9.1` upgrade, a host `pnpm install --frozen-lockfile --ignore-scripts` (pnpm 12.2.1)
+passed lockfile supply-chain policy verification across all 2,275 entries with lifecycle scripts
+disabled.
+
+```bash
+pnpm install --frozen-lockfile --ignore-scripts
+pnpm check:changed
+pnpm exec jest --runInBand scripts/__tests__/patchReapplication.test.ts -t 'earendil-works.*@1\.9\.1'
+pnpm exec jest --runInBand src/backend/ai/agent/runtime/pi/__tests__ \
+  src/backend/data/db/__tests__/AgentSqlDatabase.test.ts \
+  scripts/__tests__/metroResolution.test.ts scripts/__tests__/architectureBoundaries.test.ts
+```
+
+`pnpm check:changed` passed incremental `oxlint` and `expo lint` on 8 files (0 errors and 0
+warnings), `oxfmt --check` on 9 files, the app theme check, `pnpm docs:check-links` across 355
+Markdown files, and full `pnpm typecheck` (`packages` and `app`).
+
+Read-only patch non-reapplicability verification passed **4 / 4** for the `@earendil-works/*@1.9.1`
+patches against active `node_modules`. The targeted Jest sweep passed **51 / 51 suites (1,998 /
+1,998 tests)**, including `pi.live` v3-to-v4 retry migration, native Code Mode `api()` discovery
+and normalized/namespace member calls, Han tokenization without `Intl.Segmenter`, and explicit
+deferred-tool admission. Lockfile inspection confirmed single snapshots for Expo, the Cherry and
+OpenRouter AI SDK providers, Google GenAI, the Anthropic SDK and its Vertex adapter, and each of
+the six Pi pins. Native Hermes and on-device working-file acceptance remain `device-pending`.
 
 For the `1.8.0` upgrade, `pnpm check:changed` (incremental `oxlint` across 10 changed files with 0
 warnings / 0 errors, incremental `expo lint`, `oxfmt --check` across 11 files, `pnpm i18n:check`
