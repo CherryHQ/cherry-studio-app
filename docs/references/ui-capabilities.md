@@ -38,6 +38,7 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Path navigation | `Breadcrumbs` |
 | Sheet, host, and bounds for constrained layouts | `BottomSheet`, `BottomSheetProvider`, `BottomSheetBoundsProvider` |
 | Option selection in a sheet | `OptionPickerBottomSheet` |
+| Icon selection in a sheet | `IconPickerBottomSheet` |
 | Declarative blocking dialog | `Dialog` |
 | Imperative alerts, confirmation, and prompts | `Alert`, `useAlert` |
 | Anchored information with measured trigger or supplied anchor | `InfoPopover`, `AnchoredInfoPopover` |
@@ -110,19 +111,19 @@ with `pnpm ui:check-boundaries`.
 | Do | Don't | Enforcement |
 | --- | --- | --- |
 | Use shared spring and duration tokens | Inline literal spring physics or nonzero timing duration in `withSpring` / `withTiming` config objects | `cherry-motion/no-inline-motion-config` |
-| Include Reduce Motion handling and provide a static state | Use `withSpring`, `withTiming`, or `withRepeat` in a file with no recognized Reduce Motion identifier | `cherry-motion/require-reduce-motion` |
-| Animate `transform` or `opacity` | Return layout properties such as `width`, `top`, or `gap` from `useAnimatedStyle` | `cherry-motion/no-layout-animated-style` |
+| Include Reduce Motion handling and provide a static state | Use `withSpring`, `withTiming`, or `withRepeat` without consuming a Reduce Motion hook, `ReduceMotion`, or caller-passed `reducedMotion` | `cherry-motion/require-reduce-motion` |
+| Animate `transform`/`opacity` (or use `DisclosureContent` for collapsible height) | Return dynamic layout properties such as `width`, `top`, or `gap` from `useAnimatedStyle` | `cherry-motion/no-layout-animated-style` |
 | Leave native worklet dependencies implicit | Pass a dependency argument other than `undefined` to `useAnimatedStyle`, `useAnimatedReaction`, or `useDerivedValue` | `cherry-reanimated/no-native-deps-array` |
 | Trigger semantic haptics on commit or detent | Call `triggerHaptic` or `haptics.*` inside JSX `onPressIn`, or import `expo-haptics` in product code | `cherry-haptics/no-press-in-trigger`, restricted imports |
 | Use the CherryUI toast host and controller | Import `heroui-native/toast` directly in product code | Restricted imports |
-| Use token radius classes and font weight utilities | Hardcode numeric radius (the rule exempts `0` and `9999`) or literal `fontWeight` in the checked 400–900 range | `cherry-ui/no-numeric-border-radius`, `cherry-ui/no-numeric-font-weight` |
+| Use token radius classes (or `useResolveClassNames(...)` for style-object APIs) and font weight utilities | Hardcode numeric radius (the rule exempts `0` and `9999`) or literal `fontWeight` in the checked 400–900 range | `cherry-ui/no-numeric-border-radius`, `cherry-ui/no-numeric-font-weight` |
 | Use one static value or give states distinct strings | Keep a ternary with identical string literals | `cherry-ui/no-identical-ternary-style` |
-| Use Reanimated, Gesture Handler, or a CherryUI pressable | Import `Animated`, `TouchableOpacity`, `TouchableHighlight`, or `PanResponder` from React Native | Restricted imports |
+| Use `Button` for standard actions or `TactilePressable` for custom surfaces | Import `Animated`, `TouchableOpacity`, `TouchableHighlight`, or `PanResponder` from React Native | Restricted imports |
 | Use shared easing and `scheduleOnRN` from `react-native-worklets` | Import Reanimated `Easing` outside the token owner or use `runOnJS` | Restricted imports |
 | Import an explicit CherryUI package subpath | Import the package root, a private subpath, or a relative path into `packages/ui/src` | Boundary checker |
 | Keep platform providers behind CherryUI or a documented semantic gateway | Import `@expo/ui`, `@shopify/react-native-skia`, `expo-glass-effect`, or `heroui-native` in product source outside the exempted owner | Boundary checker |
 | Use named re-exports and explicit HeroUI subpaths within CherryUI | Use `export *` or load the `heroui-native` root from the UI package | ESLint, boundary checker |
 | Keep the platform `*-control` and `*-frame` adapters private with a fallback and shared props | Re-export those adapters from a barrel or omit their extensionless fallback or `.types.ts` | Boundary checker |
 
-Update the **Public exports** cells in Components and Motion when their entry points change. The
-boundary checker reports absent and obsolete names in those tables.
+Update the **Public exports** cells in Components, Motion, Motion Preferences, and Haptics when their
+entry points change. The boundary checker reports absent and obsolete names in those tables.

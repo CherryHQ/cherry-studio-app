@@ -6,7 +6,8 @@ boundaries live in [UI Components](../references/ui-components.md).
 
 ## Start With CherryUI
 
-Search `@cherrystudio/ui/components` and read `packages/ui/README.md` before creating a product
+Check [UI Capabilities](../references/ui-capabilities.md) first for the public export map and
+guardrails, then read the relevant section of `packages/ui/README.md` before creating a product
 interaction primitive. Product code imports shared components from the component-only entry point:
 
 ```tsx
@@ -126,7 +127,8 @@ follow live progress, or needs to take action:
 
 ### Visual Self-Verification Loop
 
-Use `pnpm verify:device` for the changed flow, following
+When device inspection is authorized for the task, run `pnpm verify:device run --flow <flow>`
+for the changed flow (bare `pnpm verify:device` only prints help), following
 [Parallel Device Testing](./parallel-device-testing.md). Exercise the same states in Light and Dark,
 then repeat the interaction with system Reduce Motion enabled. Review the resting and active states,
 fix any failures, and repeat the affected steps.
