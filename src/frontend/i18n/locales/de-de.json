@@ -3311,6 +3311,8 @@
   "voice.error.unsupported": "Diese Sprachfunktion ist in dieser App-Version oder auf diesem Gerät nicht verfügbar.",
   "voice.speech.pause": "Vorlesen pausieren",
   "voice.speech.paused": "Pausiert",
+  "voice.speech.playbackRate": "Wiedergabegeschwindigkeit, {{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}}-fach",
   "voice.speech.playing": "Liest vor",
   "voice.speech.preparing": "Sprachausgabe wird vorbereitet…",
   "voice.speech.preparingStop": "Wird vorbereitet … Vorlesen beenden",

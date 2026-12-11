@@ -3278,6 +3278,8 @@
   "voice.error.unsupported": "当前应用版本或设备不支持此语音功能。",
   "voice.speech.pause": "暂停朗读",
   "voice.speech.paused": "已暂停",
+  "voice.speech.playbackRate": "播放速度，{{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}} 倍速",
   "voice.speech.playing": "正在朗读",
   "voice.speech.preparing": "正在准备朗读…",
   "voice.speech.preparingStop": "正在准备 · 停止朗读",

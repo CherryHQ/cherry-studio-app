@@ -3311,6 +3311,8 @@
   "voice.error.unsupported": "This voice feature is unavailable in this app version or on this device.",
   "voice.speech.pause": "Pause reading",
   "voice.speech.paused": "Paused",
+  "voice.speech.playbackRate": "Playback speed, {{rate}}",
+  "voice.speech.playbackRateValue": "{{rate}} times normal speed",
   "voice.speech.playing": "Reading aloud",
   "voice.speech.preparing": "Preparing speech…",
   "voice.speech.preparingStop": "Preparing… Stop",

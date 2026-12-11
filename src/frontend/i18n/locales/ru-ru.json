@@ -3377,6 +3377,8 @@
   "voice.error.unsupported": "Эта голосовая функция недоступна в данной версии приложения или на этом устройстве.",
   "voice.speech.pause": "Приостановить чтение",
   "voice.speech.paused": "Пауза",
+  "voice.speech.playbackRate": "Скорость воспроизведения, {{rate}}",
+  "voice.speech.playbackRateValue": "обычная скорость с множителем {{rate}}",
   "voice.speech.playing": "Чтение вслух",
   "voice.speech.preparing": "Подготовка речи…",
   "voice.speech.preparingStop": "Подготовка… Остановить чтение",

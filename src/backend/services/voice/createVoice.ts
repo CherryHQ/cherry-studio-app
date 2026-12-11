@@ -2,12 +2,14 @@ import { AppState, Platform } from 'react-native';
 
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { NetworkRegion } from '@/backend/services/region';
-import type {
-  VOICE_ENGINE_PREFERENCE,
-  VoiceCapability,
-  VoiceEngineId,
-  VoiceEngineStatus,
-  AudioTranscriptionOptions,
+import {
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type VOICE_ENGINE_PREFERENCE,
+  type SpeechPlaybackRate,
+  type VoiceCapability,
+  type VoiceEngineId,
+  type VoiceEngineStatus,
+  type AudioTranscriptionOptions,
 } from '@/shared/contracts/voice';
 import type { AppLanguage } from '@/shared/utils/languages';
 
@@ -30,7 +32,10 @@ type VoicePreferences = {
   get(key: (typeof VOICE_ENGINE_PREFERENCE)[VoiceCapability]): Promise<VoiceEngineId | null>;
   get(key: 'feature.voice.system_voice' | 'feature.voice.deepseek_voice'): Promise<string>;
   readCached(key: 'feature.voice.background_reading'): boolean;
-  subscribeChange?(key: 'feature.voice.background_reading'): (listener: () => void) => () => void;
+  readCached(key: typeof SPEECH_PLAYBACK_RATE_PREFERENCE): SpeechPlaybackRate;
+  subscribeChange(
+    key: 'feature.voice.background_reading' | typeof SPEECH_PLAYBACK_RATE_PREFERENCE,
+  ): (listener: () => void) => () => void;
 };
 
 /**
@@ -102,6 +107,10 @@ export function createVoice({
       },
     },
     preference,
+    playbackRate: {
+      get: () => preference.readCached(SPEECH_PLAYBACK_RATE_PREFERENCE),
+      subscribe: preference.subscribeChange(SPEECH_PLAYBACK_RATE_PREFERENCE),
+    },
     language,
     dictationLanguage,
     canSpeakInBackground: () => Platform.OS === 'ios' && isBackgroundReadingAllowed(),
@@ -193,7 +202,7 @@ export function createVoice({
     },
   });
 
-  const unsubscribePreference = preference.subscribeChange?.('feature.voice.background_reading')(
+  const unsubscribePreference = preference.subscribeChange('feature.voice.background_reading')(
     () => {
       if (!isBackgroundReadingAllowed()) runtime.revokeBackgroundPlayback();
     },
@@ -202,7 +211,7 @@ export function createVoice({
   return {
     module: { ...runtime.module, localModel: model.module },
     async dispose() {
-      unsubscribePreference?.();
+      unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
       await Promise.all([runtime.dispose(), model.dispose()]);
     },

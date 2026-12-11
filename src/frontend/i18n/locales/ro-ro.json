@@ -3344,6 +3344,8 @@
   "voice.error.unsupported": "Această funcție vocală nu este disponibilă în această versiune a aplicației sau pe acest dispozitiv.",
   "voice.speech.pause": "Pune citirea în pauză",
   "voice.speech.paused": "În pauză",
+  "voice.speech.playbackRate": "Viteză de redare, {{rate}}",
+  "voice.speech.playbackRateValue": "viteza normală înmulțită cu {{rate}}",
   "voice.speech.playing": "Se citește cu voce tare",
   "voice.speech.preparing": "Se pregătește citirea…",
   "voice.speech.preparingStop": "Se pregătește… Oprește citirea",
