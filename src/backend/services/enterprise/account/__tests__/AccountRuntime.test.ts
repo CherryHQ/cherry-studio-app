@@ -85,12 +85,12 @@ function setup(
   };
   const options = {
     portal,
-    preparePortal: jest.fn(async () => portal),
-    resolveSessionContext: jest.fn((state: AuthState) => {
+    resolveSessionContext: jest.fn((state: AuthState): AccountSessionContext | null => {
       const context = state as PortalState;
       return context.issuer
         ? {
             issuer: context.issuer,
+            region: context.region,
             enterpriseApiBaseUrl: context.enterpriseApiBaseUrl,
             cloudApiOrigin: context.cloudApiOrigin,
           }
@@ -164,7 +164,6 @@ describe('AccountRuntime', () => {
     const runtime = new AccountRuntime({ ...options, portal: null });
     await runtime.signOut();
     expect(options.profiles.setActive).toHaveBeenCalledWith(LOCAL_PROFILE);
-    expect(options.preparePortal).not.toHaveBeenCalled();
   });
 
   it('keeps local data for a community account without reloading', async () => {
@@ -186,7 +185,6 @@ describe('AccountRuntime', () => {
 
   it('reports missing cloud configuration only when cloud sign-in is requested', async () => {
     const { options } = setup({ _tag: 'signedOut' });
-    options.preparePortal.mockRejectedValue(new AccountError('unavailable'));
     const runtime = new AccountRuntime({ ...options, portal: null });
     await expect(runtime.signIn()).rejects.toMatchObject({ code: 'unavailable' });
     expect(options.openBrowser).not.toHaveBeenCalled();
@@ -199,10 +197,15 @@ describe('AccountRuntime', () => {
   it('opens the chooser without forcing account authentication when switching spaces', async () => {
     const { runtime, options } = setup(signedIn('cloud'));
     await runtime.switchSpace();
-    expect(options.preparePortal).not.toHaveBeenCalled();
-    expect(options.portal.beginSignIn).toHaveBeenCalledWith({ forceLogin: false });
+    expect(options.portal.beginSignIn).toHaveBeenCalledWith({
+      forceLogin: false,
+      keepRegion: true,
+    });
     await runtime.signIn();
-    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({ forceLogin: true });
+    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({
+      forceLogin: true,
+      keepRegion: true,
+    });
   });
 
   it('restores a cold callback without opening a browser and consumes duplicate delivery once', async () => {
@@ -381,11 +384,17 @@ describe('AccountRuntime', () => {
     const signedOut = setup({ _tag: 'signedOut' });
     signedOut.select(signedIn('cloud'));
     await signedOut.runtime.signIn();
-    expect(signedOut.options.portal.beginSignIn).toHaveBeenCalledWith({ forceLogin: false });
+    expect(signedOut.options.portal.beginSignIn).toHaveBeenCalledWith({
+      forceLogin: false,
+      keepRegion: false,
+    });
     // Otherwise the remembered browser session returns at once and switching is impossible.
     const switching = setup(signedIn('cloud'));
     await switching.runtime.signIn();
-    expect(switching.options.portal.beginSignIn).toHaveBeenCalledWith({ forceLogin: true });
+    expect(switching.options.portal.beginSignIn).toHaveBeenCalledWith({
+      forceLogin: true,
+      keepRegion: true,
+    });
   });
 
   it('makes the next sign-in ask who signs in when a sign-out could not end the portal session', async () => {
@@ -397,10 +406,16 @@ describe('AccountRuntime', () => {
     options.portal.getState.mockReturnValue({ _tag: 'signedOut' });
     await runtime.signOut();
     await runtime.signIn();
-    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({ forceLogin: true });
+    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({
+      forceLogin: true,
+      keepRegion: false,
+    });
     // A completed sign-in proves the browser session is current again.
     await runtime.signIn();
-    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({ forceLogin: false });
+    expect(options.portal.beginSignIn).toHaveBeenLastCalledWith({
+      forceLogin: false,
+      keepRegion: false,
+    });
   });
 
   it('keeps the old session when the target organization cannot be reached', async () => {
@@ -569,6 +584,14 @@ describe('AccountRuntime', () => {
     expect(runtime.getState().needsSignIn).toBe(true);
   });
 
+  it('reauthenticates a signed-out enterprise profile in its own region', async () => {
+    const { runtime, options, select } = setup({ _tag: 'signedOut' }, enterpriseProfile);
+    await runtime.verify();
+    select(signedIn('enterprise'));
+    await runtime.signIn();
+    expect(options.portal.beginSignIn).toHaveBeenCalledWith({ forceLogin: true, keepRegion: true });
+  });
+
   it('waits for cloud hydration before matching the profile or asking the SDK for a token', async () => {
     let restore!: () => void;
     const ready = new Promise<void>((resolve) => {
@@ -582,27 +605,6 @@ describe('AccountRuntime', () => {
 
     publish(signedIn('enterprise'));
     restore();
-    await expect(token).resolves.toBe('product-token');
-    expect(runtime.getState()).toMatchObject({
-      isRestoringSession: false,
-      isSignedIn: true,
-      needsSignIn: false,
-    });
-  });
-
-  it('waits for the legacy registration before using a restored enterprise login', async () => {
-    const { options } = setup(signedIn('enterprise'), enterpriseProfile);
-    const registration = Promise.withResolvers<typeof options.portal | null>();
-    const runtime = new AccountRuntime({
-      ...options,
-      pendingPortal: registration.promise,
-      portal: null,
-    });
-    const token = runtime.getProductToken();
-    expect(runtime.getState()).toMatchObject({ isRestoringSession: true, needsSignIn: false });
-    expect(options.portal.getProductToken).not.toHaveBeenCalled();
-
-    registration.resolve(options.portal);
     await expect(token).resolves.toBe('product-token');
     expect(runtime.getState()).toMatchObject({
       isRestoringSession: false,
@@ -1299,32 +1301,35 @@ describe('AccountRuntime', () => {
 });
 
 describe('community Cloud identity admission', () => {
-  it('publishes refreshed service metadata through the existing community identity boundary', async () => {
-    const { options } = setup(signedIn('cloud'));
-    const session = signedIn('cloud');
-    let context: AccountSessionContext = {
-      issuer: session.issuer!,
-      cloudApiOrigin: session.cloudApiOrigin,
-    };
-    const runtime = new AccountRuntime({
-      ...options,
-      resolveSessionContext: () => context,
-      refreshSessionContext: async (isCurrent) => {
-        if (isCurrent()) context = { ...context, cloudApiOrigin: 'https://new-cloud.test' };
-      },
-    });
+  it('publishes the region and Cloud origin from the same selected sign-in', async () => {
+    const global = { ...signedIn('cloud'), region: 'GLOBAL' as const };
+    const { runtime, options, select } = setup(global);
     await options.portal.ready;
-    const original = runtime.getCommunityIdentity()!;
-    let observed: string | undefined;
-    const unsubscribe = runtime.subscribe(() => {
-      observed = runtime.getCommunityIdentity()?.apiOrigin;
+    expect(runtime.getState().region).toBe('GLOBAL');
+    expect(runtime.getCommunityIdentity()).toMatchObject({
+      region: 'GLOBAL',
+      apiOrigin: global.cloudApiOrigin,
     });
-    await runtime.refreshCommunityServices(original.key, new AbortController().signal);
-    expect(runtime.getCommunityIdentity()?.key).not.toBe(original.key);
-    expect(observed).toBe('https://new-cloud.test');
-    expect(runtime.getState().isSignedIn).toBe(true);
-    expect(options.reload).not.toHaveBeenCalled();
-    unsubscribe();
+
+    const published: [AccountSessionContext['region'], string | undefined][] = [];
+    runtime.subscribe(() => {
+      published.push([runtime.getState().region, runtime.getCommunityIdentity()?.apiOrigin]);
+    });
+    select({
+      ...global,
+      region: 'CN',
+      cloudApiOrigin: 'https://cn.example.com',
+      subject: 'cn-user',
+    });
+    await runtime.signIn();
+    expect(published).toContainEqual(['CN', 'https://cn.example.com']);
+    for (const [region, apiOrigin] of published) {
+      expect(apiOrigin).toBe(region === 'CN' ? 'https://cn.example.com' : global.cloudApiOrigin);
+    }
+
+    await runtime.signOut();
+    expect(runtime.getState().region).toBeUndefined();
+    expect(runtime.getCommunityIdentity()).toBeNull();
   });
 
   it.each([

@@ -1,11 +1,22 @@
 import { Button, MessagePart } from '@cherrystudio/ui/components';
-import { useState } from 'react';
+import { router } from 'expo-router';
+import { type ComponentProps, createContext, use, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Platform, View } from 'react-native';
 
+import { canShowCloudUpgradeEntries } from '@/frontend/appShell/cloud/billingChannel';
+import {
+  classifyCloudFailureAction,
+  isFreeCloudModel,
+} from '@/frontend/appShell/cloud/cloudSubscriptionSummary';
+import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionSheetStore';
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
-import { isOversizedAiAttachment } from '@/shared/utils/aiFailure';
+import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
+import { isAiProviderRequestRejected, isOversizedAiAttachment } from '@/shared/utils/aiFailure';
 
 import {
   aiFailureReasonTitleKey,
@@ -13,6 +24,8 @@ import {
   isAiFailureReason,
   readAiFailureDetail,
 } from './aiFailureDetail';
+
+export const AiFailureModelSwitchContext = createContext<(() => void) | undefined>(undefined);
 
 const DETAIL_SIZES = ['compact', 'large'] as const;
 
@@ -52,6 +65,19 @@ export function AiFailureMessage({
     context && typeof context === 'object' && 'providerId' in context
       ? context.providerId
       : undefined;
+  const modelId =
+    context &&
+    typeof context === 'object' &&
+    'modelId' in context &&
+    typeof context.modelId === 'string'
+      ? context.modelId
+      : undefined;
+  const cloudFailure = classifyCloudFailureAction({
+    code,
+    reasonCode,
+    providerId,
+    isEnterprise: isEnterpriseProfile(),
+  });
   const { data: providers } = useQuery('/providers', {
     enabled: reasonCode === 'quota' && typeof providerId === 'string',
   });
@@ -59,17 +85,7 @@ export function AiFailureMessage({
     reasonCode === 'quota' && typeof providerId === 'string'
       ? providers?.find((provider) => provider.id === providerId)?.name
       : undefined;
-  const rejectedRequest =
-    reasonCode === 'unknown' &&
-    source &&
-    typeof source === 'object' &&
-    'layer' in source &&
-    source.layer === 'provider' &&
-    (code === 'upstream_bad_request' ||
-      (context &&
-        typeof context === 'object' &&
-        'statusCode' in context &&
-        context.statusCode === 400));
+  const rejectedRequest = isAiProviderRequestRejected(data);
   const streamDisconnected =
     code === 'stream_disconnected' &&
     (reasonCode === 'network' || reasonCode === 'stream_interrupted');
@@ -136,14 +152,24 @@ export function AiFailureMessage({
           { provider: providerName },
         ));
 
+  const errorProps = {
+    accessibilityHint: t('chat.errorPart.detail.hint'),
+    message: attachmentMessage ?? message,
+    onPress: () => setIsDetailOpen(true),
+    title: attachmentMessage !== undefined ? t('attachments.sendRejected') : title,
+  };
   return (
     <>
-      <MessagePart.Error
-        accessibilityHint={t('chat.errorPart.detail.hint')}
-        message={attachmentMessage ?? message}
-        onPress={() => setIsDetailOpen(true)}
-        title={attachmentMessage !== undefined ? t('attachments.sendRejected') : title}
-      />
+      {cloudFailure ? (
+        <CloudAiFailureMessage
+          action={cloudFailure}
+          code={code}
+          errorProps={errorProps}
+          modelId={modelId}
+        />
+      ) : (
+        <MessagePart.Error {...errorProps} />
+      )}
       {isDetailOpen ? (
         <AiFailureDetailSheet
           data={data}
@@ -153,6 +179,100 @@ export function AiFailureMessage({
         />
       ) : null}
     </>
+  );
+}
+
+function CloudAiFailureMessage({
+  action,
+  code,
+  errorProps,
+  modelId,
+}: {
+  action: NonNullable<ReturnType<typeof classifyCloudFailureAction>>;
+  code?: string;
+  errorProps: ComponentProps<typeof MessagePart.Error>;
+  modelId?: string;
+}) {
+  const { t } = useTranslation();
+  const { state: cloudState } = useCloud();
+  const isFreeQuota =
+    action === 'quota_exhausted' &&
+    (code === 'cloud_quota_exhausted' || code === 'quota_exhausted') &&
+    isFreeCloudModel(cloudState, modelId);
+  return (
+    <View className="gap-2">
+      <MessagePart.Error
+        {...errorProps}
+        message={isFreeQuota ? t('cloud.error.freeDailyLimit') : errorProps.message}
+      />
+      {action === 'subscription_required' ? (
+        <View className="flex-row">
+          <AiFailureUpgradeButton cloudState={cloudState} modelId={modelId} />
+        </View>
+      ) : (
+        <View className="flex-row flex-wrap gap-2">
+          {isFreeQuota ? <FreeQuotaRecovery cloudState={cloudState} modelId={modelId} /> : null}
+          <Button
+            onPress={() => router.push('/settings/usage')}
+            shape="pill"
+            size="xs"
+            testID="ai-failure-view-usage"
+            variant="tonal"
+          >
+            {t('cloud.error.viewUsage')}
+          </Button>
+        </View>
+      )}
+    </View>
+  );
+}
+
+function FreeQuotaRecovery({ cloudState, modelId }: { cloudState: CloudState; modelId?: string }) {
+  const { t } = useTranslation();
+  const onSwitchModel = use(AiFailureModelSwitchContext);
+  const isSubscribed = getActiveCloudEntitlements(cloudState).length > 0;
+  if (onSwitchModel && isSubscribed) {
+    return (
+      <Button
+        onPress={onSwitchModel}
+        shape="pill"
+        size="xs"
+        testID="ai-failure-switch-subscription-model"
+      >
+        {t('cloud.subscription.useModel')}
+      </Button>
+    );
+  }
+  return isSubscribed ? null : <AiFailureUpgradeButton cloudState={cloudState} modelId={modelId} />;
+}
+
+function AiFailureUpgradeButton({
+  cloudState,
+  modelId,
+}: {
+  cloudState: CloudState;
+  modelId?: string;
+}) {
+  const { t } = useTranslation();
+  if (
+    !canShowCloudUpgradeEntries({
+      platform: Platform.OS,
+      distributionChannel: cloudState.distributionChannel,
+      billingState: cloudState.billing,
+    })
+  ) {
+    return null;
+  }
+  return (
+    <Button
+      onPress={() => openSubscriptionSheet({ source: 'chat_error', modelId })}
+      shape="pill"
+      size="xs"
+      testID="ai-failure-upgrade"
+      variant="default"
+    >
+      {t('cloud.upgrade')}
+    </Button>
   );
 }
 

@@ -16,7 +16,7 @@
   },
   "scripts": {
     "build": "vite build",
-    "postinstall": "vite build",
+    "postinstall": "node ../../scripts/webviewBuildCache.mjs mermaid-webview",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {

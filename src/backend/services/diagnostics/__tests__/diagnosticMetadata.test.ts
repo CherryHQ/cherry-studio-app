@@ -459,6 +459,26 @@ test('exports only numeric budgets and closed product reasons and retry scopes',
   ).toEqual({});
 });
 
+test('exports byte counts and closed compaction decisions without accepting text', () => {
+  const request = { ...trace, name: 'pi.generate_content' };
+  const decision = { ...trace, name: 'pi.compaction_decision' };
+  const payload = { 'gen_ai.request.payload_bytes': 4_200_000 };
+  const plan = {
+    'pi.compaction.decision': 'payload_too_large',
+    'pi.compaction.keep_recent_bytes': 1_048_576,
+  };
+  expect(projectDiagnosticTrace({ ...request, attributes: payload })?.attributes).toEqual(payload);
+  expect(projectDiagnosticTrace({ ...decision, attributes: plan })?.attributes).toEqual(plan);
+
+  const invalid = {
+    'gen_ai.request.payload_bytes': 'private-prompt',
+    'pi.compaction.decision': 'private-prompt',
+    'pi.compaction.keep_recent_bytes': -1,
+  };
+  expect(sanitizeTraceAttributes(invalid)).toEqual({});
+  expect(projectDiagnosticTrace({ ...decision, attributes: invalid })?.attributes).toEqual({});
+});
+
 test('projects safe final Responses request facts through capture and archive export', () => {
   const attributes = sanitizeTraceAttributes({
     'gen_ai.request.message_roles': 'user',
@@ -790,4 +810,40 @@ test('retains static HTTP caller facts through persistence and export while drop
   const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
   expect(exported).toEqual(persisted);
   expect(JSON.stringify(exported)).not.toMatch(/secret|private|https|authorization|method/);
+});
+
+test('retains Alipay checkout diagnostic facts through persistence and export while dropping checkout links', () => {
+  const persisted = projectDiagnosticLog(
+    createLogRecord('warn', 'Alipay checkout failed', 'AlipayCheckout', {}, [
+      {
+        serviceName: 'AlipayCheckout',
+        operation: 'alipay.launch',
+        phase: 'launch_from_purchase',
+        reasonCode: 'status_not_launchable',
+        code: 'rejected:INVALID_PARAMETER:parameter_price_id',
+        outcome: 'create_rejected',
+        status: 200,
+        requestId: 'req-alipay-1',
+        alipay_launch_link: 'https://openapi.alipay.com/gateway.do?sign=secret123',
+        purchase_id: 'secret-purchase-id',
+      },
+    ]),
+  );
+  expect(persisted?.facts).toEqual({
+    serviceName: 'AlipayCheckout',
+    operation: 'alipay.launch',
+    phase: 'launch_from_purchase',
+    reasonCode: 'status_not_launchable',
+    code: 'rejected:INVALID_PARAMETER:parameter_price_id',
+    'error.code': 'rejected:INVALID_PARAMETER:parameter_price_id',
+    outcome: 'create_rejected',
+    status: 200,
+    'http.status_code': 200,
+    requestId: 'req-alipay-1',
+  });
+  const exported = projectDiagnosticLog(JSON.parse(JSON.stringify(persisted)));
+  expect(exported).toEqual(persisted);
+  expect(JSON.stringify(exported)).not.toMatch(
+    /openapi|secret123|secret-purchase-id|alipay_launch_link/,
+  );
 });

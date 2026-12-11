@@ -360,6 +360,8 @@ jobs:
           persist-credentials: false
 
       - name: Install dependencies
+        env:
+          ANYDOC_SKIP_IOS_CORE: ${{ inputs.mode == 'android-public' && '1' || '' }}
         run: pnpm install --frozen-lockfile
 
       - name: Run isolated dry-run native build

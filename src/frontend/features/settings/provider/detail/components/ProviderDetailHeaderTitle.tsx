@@ -22,6 +22,7 @@ export type ProviderDetailHeaderTitleProps = {
   isConfigured: boolean;
   isSyncMode: boolean;
   isSyncing: boolean;
+  logoKey?: string | null;
   onToggleConfig: () => void;
   presetProviderId?: string;
   providerId: string;
@@ -37,6 +38,7 @@ export function ProviderDetailHeaderTitle({
   isConfigured,
   isSyncMode,
   isSyncing,
+  logoKey,
   onToggleConfig,
   presetProviderId,
   providerId,
@@ -75,6 +77,7 @@ export function ProviderDetailHeaderTitle({
   const titleRow = (
     <View className="flex-row items-center justify-center gap-1.5">
       <ProviderAvatar
+        logoKey={logoKey}
         presetProviderId={presetProviderId}
         providerId={providerId}
         providerName={providerName}

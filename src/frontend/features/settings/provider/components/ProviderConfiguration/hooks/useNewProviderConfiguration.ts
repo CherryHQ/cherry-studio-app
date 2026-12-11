@@ -69,6 +69,7 @@ export function useNewProviderConfiguration() {
       },
       setAvatar: async (uri) => {
         actions.setAvatarUri(uri);
+        if (uri) actions.setLogoKey(null);
         return true;
       },
       // A custom provider always edits protocol addresses, never a single base URL.
@@ -80,6 +81,11 @@ export function useNewProviderConfiguration() {
       },
       setEndpointUrl: async (endpoint, baseUrl) => {
         actions.setEndpointUrl(endpoint, baseUrl.trim());
+        return true;
+      },
+      setLogoKey: async (logoKey) => {
+        actions.setLogoKey(logoKey);
+        actions.setAvatarUri(null);
         return true;
       },
       updateApiKey: async (id, updates) => {
@@ -95,6 +101,7 @@ export function useNewProviderConfiguration() {
     apiKeys: state.apiKeys,
     avatarUri: state.avatarUri,
     isBusy: isCreating,
+    logoKey: state.logoKey,
     name: state.name,
     providerId: NEW_PROVIDER_KEY,
   };
@@ -130,6 +137,7 @@ export function useNewProviderConfiguration() {
           authConfig: { type: 'api-key' },
           defaultChatEndpoint,
           endpointConfigs,
+          ...(state.logoKey ? { logoKey: state.logoKey } : {}),
           name: providerName,
           providerId,
         },

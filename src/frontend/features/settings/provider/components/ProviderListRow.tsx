@@ -56,6 +56,7 @@ const ProviderListRowView = memo(function ProviderListRow({
       nameAccessory={supportsSignIn ? <ProviderAccountBadge /> : undefined}
       avatar={
         <ProviderAvatar
+          logoKey={provider.logoKey}
           presetProviderId={provider.presetProviderId}
           providerId={provider.id}
           providerName={provider.name}

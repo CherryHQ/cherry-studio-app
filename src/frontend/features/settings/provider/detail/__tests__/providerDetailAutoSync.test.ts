@@ -65,6 +65,7 @@ function createConfigValue(
       setBaseUrl: jest.fn().mockResolvedValue(true),
       setDefaultEndpoint: jest.fn().mockResolvedValue(true),
       setEndpointUrl: jest.fn().mockResolvedValue(true),
+      setLogoKey: jest.fn().mockResolvedValue(true),
       updateApiKey: jest.fn().mockResolvedValue(true),
     },
     address: {
@@ -75,6 +76,7 @@ function createConfigValue(
     apiKeys: [{ id: 'k1', isEnabled: true, key: 'sk-test-1234567890' }],
     avatarUri: null,
     isBusy: false,
+    logoKey: null,
     name: provider.name,
     presetProviderId: provider.presetProviderId,
     provider,

@@ -11,6 +11,8 @@ jest.mock('node:child_process', () => ({ execFileSync: jest.fn() }));
 const archive = Buffer.from('archive fixture');
 const digest = createHash('sha256').update(archive).digest('hex');
 let directory: string;
+let xdgCacheHome: string;
+const originalXdgCacheHome = process.env.XDG_CACHE_HOME;
 
 function writePin(archiveSha256 = digest) {
   writeFileSync(
@@ -24,6 +26,8 @@ function writePin(archiveSha256 = digest) {
 
 beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'ssh-source-'));
+  xdgCacheHome = mkdtempSync(join(tmpdir(), 'ssh-xdg-cache-'));
+  process.env.XDG_CACHE_HOME = xdgCacheHome;
   writePin();
   jest.mocked(execFileSync).mockReset();
   jest.mocked(execFileSync).mockImplementation((command, args) => {
@@ -43,6 +47,12 @@ beforeEach(() => {
 
 afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
+  rmSync(xdgCacheHome, { recursive: true, force: true });
+  if (originalXdgCacheHome === undefined) {
+    delete process.env.XDG_CACHE_HOME;
+  } else {
+    process.env.XDG_CACHE_HOME = originalXdgCacheHome;
+  }
 });
 
 test('reuses a complete digest-keyed source cache without contacting the network again', () => {
@@ -66,4 +76,39 @@ test('changing the digest cannot silently reuse a previously downloaded version'
   writePin('0'.repeat(64));
   expect(() => prepareLibssh2(directory)).toThrow('SHA-256 mismatch');
   expect(existsSync(join(directory, previous, 'include/libssh2.h'))).toBe(true);
+});
+
+test('reuses verified XDG archive cache in a clean module directory without calling curl', () => {
+  const first = prepareLibssh2(directory);
+  expect(existsSync(join(directory, first, 'include/libssh2.h'))).toBe(true);
+  expect(jest.mocked(execFileSync).mock.calls.map(([command]) => command)).toEqual(['curl', 'tar']);
+
+  const secondDir = mkdtempSync(join(tmpdir(), 'ssh-source-second-'));
+  try {
+    writeFileSync(
+      join(secondDir, 'upstream.json'),
+      JSON.stringify({
+        archiveUrl: 'https://example.test/libssh2.tar.gz',
+        archiveSha256: digest,
+      }),
+    );
+    jest.mocked(execFileSync).mockClear();
+    const second = prepareLibssh2(secondDir);
+    expect(existsSync(join(secondDir, second, 'include/libssh2.h'))).toBe(true);
+    expect(jest.mocked(execFileSync).mock.calls.map(([command]) => command)).toEqual(['tar']);
+  } finally {
+    rmSync(secondDir, { recursive: true, force: true });
+  }
+});
+
+test('discards a corrupt XDG archive cache file and downloads fresh', () => {
+  prepareLibssh2(directory);
+  const cachedArchive = join(xdgCacheHome, 'cherry-studio-app/libssh2', `libssh2-${digest}.tar.gz`);
+  writeFileSync(cachedArchive, 'corrupt-archive-bytes');
+  rmSync(join(directory, '.cache'), { recursive: true, force: true });
+  jest.mocked(execFileSync).mockClear();
+
+  const source = prepareLibssh2(directory);
+  expect(existsSync(join(directory, source, 'include/libssh2.h'))).toBe(true);
+  expect(jest.mocked(execFileSync).mock.calls.map(([command]) => command)).toEqual(['curl', 'tar']);
 });

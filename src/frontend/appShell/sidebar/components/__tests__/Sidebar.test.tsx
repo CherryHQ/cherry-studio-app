@@ -178,9 +178,15 @@ jest.mock('../../SidebarSelectionProvider', () => ({
   SidebarSelectionProvider: ({ children }: { children: ReactNode }) => children,
 }));
 let mockBodyMountCount = 0;
+let lastFooterProps: Record<string, unknown> | undefined;
 
 jest.mock('../SidebarHeader', () => ({ SidebarHeader: () => null }));
-jest.mock('../SidebarFooter', () => ({ SidebarFooter: () => null }));
+jest.mock('../SidebarFooter', () => ({
+  SidebarFooter: (props: Record<string, unknown>) => {
+    lastFooterProps = props;
+    return null;
+  },
+}));
 jest.mock('../SidebarBody', () => ({
   SidebarBody: () => {
     const { useSidebarActions } = jest.requireActual('../../context');
@@ -220,6 +226,7 @@ describe('Sidebar', () => {
     mockColumnKind = undefined;
     mockBodyMountCount = 0;
     mockUseShellActions = false;
+    lastFooterProps = undefined;
   });
 
   afterEach(() => {
@@ -510,6 +517,36 @@ describe('Sidebar', () => {
       expect(mockCloseDrawer).toHaveBeenCalledTimes(closes ? 1 : 0);
     },
   );
+
+  test('preserves the open overlay drawer when opening a settings subpage and returning', () => {
+    mockParams = { sessionId: 'previous' };
+    render();
+    act(() => mockActions.openSettingsSubpage('/settings/profile'));
+
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+    expect(mockCancelPending).toHaveBeenCalledTimes(1);
+    expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+
+    mockPage = ['settings', 'profile'];
+    mockParams = {};
+    act(() => renderer.update(sidebar()));
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+    expect(lastFooterProps).toMatchObject({ accountMenuCovered: false, covered: true });
+
+    act(() => mockActions.openSettingsSubpage('/settings/usage'));
+    expect(mockReplace).toHaveBeenCalledWith('/settings/usage');
+    expect(mockPush).toHaveBeenCalledTimes(1);
+
+    mockPage = ['settings'];
+    act(() => renderer.update(sidebar()));
+    act(() => mockActions.openSettingsSubpage('/settings/profile'));
+    expect(mockPush).toHaveBeenLastCalledWith('/settings/profile');
+
+    mockPage = ['(chat)'];
+    mockParams = { sessionId: 'previous' };
+    act(() => renderer.update(sidebar()));
+    expect(mockCloseDrawer).not.toHaveBeenCalled();
+  });
 
   test('brings the chat back in front of a destination before opening a conversation', () => {
     mockContentStack = { index: 2, key: 'main' };

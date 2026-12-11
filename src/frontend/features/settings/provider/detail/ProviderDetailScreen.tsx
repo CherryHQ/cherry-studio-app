@@ -348,6 +348,7 @@ function ProviderDetailSettings({
             isConfigured={isConfigured}
             isSyncMode={isSyncMode}
             isSyncing={autoSync.isSyncing && !isInitialAutoSyncing}
+            logoKey={provider?.logoKey}
             onToggleConfig={handleToggleConfigPanel}
             presetProviderId={provider?.presetProviderId ?? presetId}
             providerId={providerId}

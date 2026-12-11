@@ -3,8 +3,8 @@
 `CloudRuntime` owns community subscription state, device-bound Cloud sessions, the managed model
 catalog, and request admission. Bootstrap supplies its account identity source; this module does
 not import the enterprise implementation or read Accounts Portal's private storage keys.
-`Backend.cloud` exposes only status, subscription data, model metadata and refresh methods.
-Tokens and device secrets never reach the frontend or database. Community accounts use their
+`Backend.cloud` exposes account status, subscription and model metadata, and billing operations.
+Product session tokens and device secrets stay in the backend. Community accounts use their
 eligible models through the managed `CherryAI` provider. Confirmed paid subscribers see their plan
 and remaining quota in the sidebar badge.
 
@@ -18,24 +18,16 @@ origin or invalid supplied address makes Cloud unavailable without changing ordi
 or reusing the previous session's service. API origins must be HTTPS and cannot contain a path,
 query, fragment or credentials.
 
-The installation account adapter gets `endpoints.cloud_api_origin`
-from the selected region's Config Service `POST /v1/resolve` response and persists the registration
-in SecureStore. A community-only region can omit both enterprise endpoints. When product metadata is missing
-or a Cloud read failed, its backend-only metadata refresh resolves the saved login region and issuer
-before that read. It has no timer. Healthy configured reads go directly to Cloud without waiting
-for discovery. It retains the SDK, authentication binding and enterprise routing. Missing product
-metadata can recover when the server starts supplying it, without another login; a discovery
-outage keeps already configured product addresses usable. An address change enters the same
-identity-replacement boundary as an account change.
+The installation account takes `cloud_api_origin` from the Config Service registration of the
+region the Accounts Portal SDK signed in to. A community-only region can omit both enterprise
+endpoints. The address stays fixed until the next sign-in. An address change, such as a sign-in to
+the other region, enters the same identity-replacement boundary as an account change.
 
 Supply the Cloud product audience in the region's Config Service registration scopes.
-Models and subscription state come from the service. The app exposes no subscription-management
-or purchase action. Plan details are display-only and never determine request admission.
-Subscription model availability is checked once when the community account is restored on a cold
-start. It does not depend on a purchase entry or browser-return trigger. Only confirmed service
-entitlements determine subscription status.
+The service owns model access and subscription state. Plan details describe what the service
+offers, while confirmed account entitlements determine subscription status and model admission.
 
-Accounts Portal 0.2.1 provides `getIdentityTokens()` without a local patch. It returns a matched
+Accounts Portal 0.3.0 provides `getIdentityTokens()`. It returns a matched
 access/ID pair after refresh and checks the SDK's session, profile and sign-in generations.
 `AccountRuntime` also checks its community identity before and after the read. Its installed-SDK
 regressions for matched token refresh and sign-out isolation remain in
@@ -83,6 +75,36 @@ global `Response` constructor cannot carry a `ReadableStream` and must not recon
 Both Pi language serving and the AI SDK provider adapter read this native body, including finite JSON
 responses. They use the same boundary without buffering the response or constructing a replacement.
 
+## Billing and distribution
+
+The native Expo Updates channel identifies the installed package. Device entry reports a validated
+`distribution_channel` for `production-ios` on iOS and for `production-apk`,
+`production-google-play` or `production-domestic-stores` on Android. For development and preview
+profiles, set `CLOUD_DISTRIBUTION_CHANNEL` to one of those values to simulate a matching package
+when the native channel is absent, `development` or `preview`. A native production channel takes
+precedence. Product Session refresh rotates credentials using the existing session ID and refresh
+token. Channel reporting happens during device entry.
+
+`GET /api/v1/account/billing/methods` supplies regional and session eligibility. New purchases
+require a recognized session, an affirmative purchase flag, and a method that the server enables
+for the session and the package implements. An old response or HTTP 404 closes purchases. A
+configured package re-enters a legacy session once per identity and configuration, then reads
+methods again. App Store and Google Play packages expose their respective subscription management
+and account refresh actions even when new purchases are disabled.
+
+Official APK and domestic store packages can dispatch `alipay_web` or `stripe_web` when the
+server offers it. The selected plan's `purchase_available` flag applies to web checkout.
+`POST /api/v1/account/billing/web-checkout` creates an expiring HTTPS session, which the app opens
+as returned in the system browser. Returning to the app refreshes the account, plans, methods,
+and model directory. The account entitlement is the confirmation of an active subscription.
+Native App Store and Google Play purchases use signed store association to bind the checkout to
+the Cloud account. Purchase and restore flows send the store reference to Cloud for verification.
+An active verification result triggers the same account and catalog refresh.
+
+Billing POSTs send the exact JSON string that was signed, including during the one session or
+replay recovery attempt. Control-plane errors carry a safe code and request ID. Checkout URLs,
+store account tokens and purchase references stay out of diagnostics and the public Cloud state.
+
 ## Entitlements and model ownership
 
 - `/api/v1/account` is the admission and quota snapshot; `/v1/models` supplies the catalog and
@@ -95,9 +117,9 @@ responses. They use the same boundary without buffering the response or construc
   enterprise accounts, and keeps a still-effective subscription visible after a temporary read
   failure. Plan metadata for a confirmed entitlement supplies its name. Remaining quotas come from
   matching allocation IDs in the account snapshot. When matching metadata is unavailable, the
-  badge uses its generic Cloud label and omits unconfirmed quota associations. The profile exposes
-  no purchase or management action. The managed provider opens a read-only model list, without connection
-  settings or model mutation actions.
+  badge uses its generic Cloud label and omits unconfirmed quota associations. Settings, profile
+  and sidebar expose consumer subscription and usage entries when eligible. The managed provider
+  opens a read-only model list, without connection settings or model mutation actions.
   Community provider settings show the published catalog, including locked models. The chat and
   default pickers show compatible offers while the provider is enabled.
 - Ordinary plan models require an effective free or paid entitlement and support for the selected
@@ -130,16 +152,17 @@ responses. They use the same boundary without buffering the response or construc
   writing a fabricated empty service address. Projection is serialized and generation-checked in its
   write transaction. Catalog and default-model adoption writes count as storage work. They wait for a backup or restore
   to release the write gate.
-- The `/v1/models` catalog may mark one model `is_default: true`. Only after an interactive
-  community sign-in (`justSignedIn: true`) whose catalog exposes a usable, free, not
-  quota-exhausted `is_default` model for `agent` use, `adoptCloudDefaultModel` writes
-  `agent.default_model_id` and updates the initial seeded Agent (`managedRemoteId IS NULL`,
-  earliest created) whenever **both** `agent.default_model_id` and that initial Agent's `model` are
-  unset and the CherryAI provider and projected model are enabled. Existing default-model or
-  initial-Agent model selections, deleted initial Agents, disabled CherryAI providers, enterprise
-  profiles, and cold-start session restorations are left unchanged. `feature.translate.model_id` and
-  `agent.session_naming.model_id` stay unchanged so unset values continue falling back to
-  `agent.default_model_id`.
+- The `/v1/models` catalog can mark defaults with `is_default: true`. For Agent use, Mobile
+  considers models that the account can use and whose quota is available. It prefers a non-free
+  default and falls back to a free default, preserving catalog order within each group. An
+  interactive community sign-in seeds `agent.default_model_id` and the initial seeded Agent
+  (earliest unmanaged Agent) when both are unset and the projected provider and model are enabled.
+  When the same account gains its first active paid entitlement in-session, Mobile updates each
+  of those defaults if it is unset or still points to a free CherryAI model. Third-party and
+  non-free selections are preserved. The first confirmed snapshot establishes the entitlement
+  baseline, so restoring an already-subscribed account at cold start does not change defaults.
+  A committed activation switch emits one model-name notification. Translation and Session
+  naming preferences continue to fall back to `agent.default_model_id` when unset.
 
 ## Cherry Relay admission
 
@@ -204,3 +227,9 @@ Test and production gateways advertise their own model catalogs.
 Live usage and both response modes require a deployed environment and an activated account.
 
 Mobile follows the [Cloud model and AMD client protocol](https://github.com/CherryInternal/cherry-studio-cloud-api/blob/4f5e6946af0015da475f63a94fe59b9b8f83dd56/docs/amd-mobile-integration.md).
+
+Android Alipay quote and purchase requests use the current Cloud session and its signed path,
+including the quote query. Check, refresh, and cancel sign an empty body and send no JSON header.
+Diagnostic paths omit quote queries and purchase identifiers. The runtime refreshes account,
+plans, models, and payment methods after Cloud reports a paid order, and foreground return refreshes
+account and entitlement state without persisting pending purchase IDs on the client.

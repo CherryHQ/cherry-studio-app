@@ -363,6 +363,89 @@ describe('ModelPickerDrawer', () => {
     expect(onSelect).not.toHaveBeenCalled();
   });
 
+  test('subscription-only mode lists selectable paid models and hides free, locked, AMD and provider rows', () => {
+    const provider = { ...localProvider, id: CLOUD_PROVIDER_ID, name: CLOUD_PROVIDER_NAME };
+    const cloudItem = (modelId: string) => {
+      const id = createUniqueModelId(CLOUD_PROVIDER_ID, modelId);
+      const item = localModel(modelId);
+      return {
+        ...item,
+        modelId: id,
+        provider,
+        model: { ...item.model, id, providerId: provider.id },
+      };
+    };
+    const free = { ...paidModel, id: 'free', is_free: true, requires_plan: false };
+    const paidItem = cloudItem(paidModel.id);
+    const blockedItem = {
+      ...cloudItem('blocked'),
+      paintingIssue: 'unsupported-vertex-image',
+    } as const;
+    mockGroups = [
+      {
+        provider,
+        key: provider.id,
+        title: provider.name,
+        items: [paidItem, cloudItem(free.id), cloudItem('locked'), blockedItem],
+      },
+      {
+        provider: localProvider,
+        key: localProvider.id,
+        title: localProvider.name,
+        items: [localModel('other')],
+      },
+    ];
+    mockCloudState = {
+      ...cloudWithLockedAmd,
+      models: [
+        ...cloudWithLockedAmd.models,
+        paidModel,
+        free,
+        { ...paidModel, id: 'locked' },
+        { ...paidModel, id: 'blocked' },
+      ],
+      account: {
+        ...cloudWithLockedAmd.account!,
+        entitlements: [
+          {
+            plan_id: 'plus',
+            status: 'active',
+            is_free: false,
+            model_ids: [paidModel.id, free.id, 'blocked'],
+          },
+        ],
+      },
+      plans: {
+        measured_at: '2026-01-01T00:00:00Z',
+        available_plans: [{ id: 'plus', is_free: false, display_name: 'Plus' }],
+        entitlements: [],
+      },
+    };
+    const onSelect = jest.fn();
+    act(() =>
+      renderer.update(
+        <ModelPickerDrawer
+          cloudSubscriptionOnly
+          modelType="text"
+          onClose={jest.fn()}
+          onSelect={onSelect}
+          open
+          selectedModelId={null}
+          variant="chat"
+        />,
+      ),
+    );
+    expect(mockListProps?.listItems.filter((item) => item.type === 'model')).toEqual([
+      expect.objectContaining({
+        selectionId: paidItem.modelId,
+        trailing: expect.objectContaining({ label: 'Plus' }),
+      }),
+    ]);
+    act(() => mockListProps?.onPressRow(paidItem.key));
+    expect(onSelect).toHaveBeenCalledWith(paidItem);
+    expect(mockCloudPress).not.toHaveBeenCalled();
+  });
+
   test('excludes a paid chat-only offer from translation settings', () => {
     mockCloudState = { ...cloudWithLockedAmd, models: [paidModel] };
     act(() => {

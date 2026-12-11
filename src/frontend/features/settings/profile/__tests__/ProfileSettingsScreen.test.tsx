@@ -1,22 +1,71 @@
-import type { ReactNode } from 'react';
+import type { EffectCallback, ReactNode } from 'react';
+import { Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AccountState } from '@/shared/contracts/account';
+import type { CloudAccountClosureTarget, CloudState } from '@/shared/contracts/cloud';
 
 import ProfileSettingsScreen from '../ProfileSettingsScreen';
 
-let mockState: AccountState;
-const mockSignIn = jest.fn(async () => true);
-const mockSwitchSpace = jest.fn(async () => true);
-const mockPush = jest.fn();
+const mockPersistAvatar = jest.fn();
+const mockSetUserName = jest.fn(async () => undefined);
+const mockOpenSignIn = jest.fn();
+const mockSwitchOrganization = jest.fn();
+const mockRequestSignOut = jest.fn();
+const mockToast = jest.fn();
+const mockOpenSystemBrowserUrl = jest.fn(async (_url: string) => {});
+
+const baseCloud: CloudState = {
+  phase: 'ready',
+  isRefreshing: false,
+  account: null,
+  models: [],
+  plans: null,
+};
+const closureTarget = { apiOrigin: 'https://cloud.cn.test' };
+let mockCloudState = baseCloud;
+
+const mockCloud = {
+  getState: () => mockCloudState,
+  subscribe: () => () => undefined,
+  refreshAccountClosure: jest.fn(async (target: CloudAccountClosureTarget) => {
+    const closure = mockCloudState.accountClosure;
+    return closure?.target === target && closure.enabled;
+  }),
+};
+
+const baseAccount: AccountState = {
+  hasPrompted: true,
+  isBusy: false,
+  isEnterprise: false,
+  isRestoringCommunitySession: false,
+  isRestoringSession: false,
+  isSignedIn: false,
+  needsSignIn: false,
+};
+
+let mockAccountState: AccountState = { ...baseAccount };
 
 jest.mock('@logger', () => ({
   loggerService: { withContext: () => ({ error: jest.fn() }) },
 }));
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
+jest.mock('react-i18next', () => {
+  const catalog = jest.requireActual<Record<string, string>>('@/frontend/i18n/locales/en-us.json');
+  return {
+    useTranslation: () => ({
+      t: (key: string) => (key.startsWith('account.deleteAccount') ? catalog[key] : key),
+    }),
+  };
+});
+jest.mock('expo-router', () => ({
+  useFocusEffect: (effect: EffectCallback) => {
+    const { useEffect } = jest.requireActual<typeof import('react')>('react');
+    useEffect(effect, [effect]);
+  },
 }));
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
+jest.mock('@/frontend/utils/openExternalUrl', () => ({
+  openSystemBrowserUrl: (url: string) => mockOpenSystemBrowserUrl(url),
+}));
 jest.mock('@cherrystudio/app-icons/icons/building-2', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/server', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
@@ -25,150 +74,257 @@ jest.mock('@cherrystudio/ui/components', () => {
     (name: string) =>
     ({ children, ...props }: { children?: ReactNode }) =>
       createElement(name, props, children);
+  const SectionItem = ({
+    children,
+    trailing,
+    ...props
+  }: {
+    children?: ReactNode;
+    trailing?: ReactNode;
+  }) => createElement('SectionItem', { ...props, trailing }, children, trailing);
   return {
     Button: host('Button'),
     Image: host('Image'),
-    Section: Object.assign(host('Section'), { Item: host('SectionItem') }),
-    useAlert: () => ({ alert: { confirm: jest.fn() } }),
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    Section: Object.assign(host('Section'), { Item: SectionItem }),
+    useToast: () => ({ toast: { show: mockToast } }),
   };
 });
 jest.mock('@/frontend/appShell/account', () => ({
-  accountSignInHref: jest.requireActual('@/frontend/appShell/account/accountRoute')
-    .accountSignInHref,
-  rememberAccountReturnTo: jest.fn(),
-  useAccountErrorReporter: () => jest.fn(),
-  organizationLabel: jest.requireActual('@/frontend/appShell/account/organizationLabel')
-    .organizationLabel,
-  useAccount: () => ({
-    account: { signIn: mockSignIn, signOut: jest.fn(), switchSpace: mockSwitchSpace },
-    state: mockState,
-  }),
+  useAccountActions: () => {
+    let organization: { kind: 'server' | 'organization'; label: string } | undefined;
+    if (mockAccountState.privateAddress) {
+      try {
+        organization = { kind: 'server', label: new URL(mockAccountState.privateAddress).host };
+      } catch {
+        organization = undefined;
+      }
+    } else if (mockAccountState.isEnterprise && mockAccountState.organizationName) {
+      organization = { kind: 'organization', label: mockAccountState.organizationName };
+    }
+    return {
+      canSwitchOrganization:
+        (mockAccountState.isSignedIn || mockAccountState.isEnterprise) &&
+        !mockAccountState.privateAddress,
+      isSignedIn: mockAccountState.isSignedIn || mockAccountState.isEnterprise,
+      openSignIn: mockOpenSignIn,
+      organization,
+      requestSignOut: mockRequestSignOut,
+      state: mockAccountState,
+      switchOrganization: mockSwitchOrganization,
+    };
+  },
 }));
-jest.mock('@/frontend/components/Avatar', () => ({
-  AvatarImagePicker: ({ children }: { children: ReactNode }) => children,
-  ProfileEditableAvatar: () => null,
+jest.mock('@/frontend/appShell/branding', () => ({
+  getAppLogo: () => 'mock-logo',
 }));
-jest.mock('@/frontend/data', () => ({ useBackendModule: () => ({ persistAvatar: jest.fn() }) }));
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Ada', jest.fn()] }));
+jest.mock('@/frontend/components/Avatar', () => {
+  const { createElement } = jest.requireActual<typeof import('react')>('react');
+  return {
+    AvatarImagePicker: ({ children }: { children: ReactNode }) => children,
+    ProfileEditableAvatar: (props: object) => createElement('ProfileEditableAvatar', props),
+  };
+});
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: (name: string) =>
+    name === 'cloud' ? mockCloud : { persistAvatar: mockPersistAvatar },
+}));
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => ['Ada', mockSetUserName],
+}));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../../components/SettingsScrollPage', () => ({
   SettingsScrollPage: ({ children }: { children: ReactNode }) => children,
 }));
 
-const base: AccountState = {
-  isSignedIn: false,
-  isEnterprise: false,
-  isRestoringSession: false,
-  isRestoringCommunitySession: false,
-  needsSignIn: false,
-  hasPrompted: true,
-  isBusy: false,
-};
-
-function render(state: AccountState) {
-  mockState = state;
-  let renderer!: ReactTestRenderer;
+function renderTextContent(node: ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (!node) return '';
+  let textRenderer!: ReactTestRenderer;
   act(() => {
-    renderer = create(<ProfileSettingsScreen />);
+    textRenderer = create(<>{node}</>);
   });
-  const [card, ...rows] = renderer.root.findAllByType('SectionItem' as never);
-  const sections = renderer.root.findAllByType('Section' as never);
-  const row = (label: string) =>
-    rows.find((item) => (item.props as { label: string }).label === label)?.props as
-      | { onPress: () => void }
-      | undefined;
-  return {
-    card: card.props as { label: string; description?: string; trailing: { props: object } },
-    press: () =>
-      (card.props as { trailing: { props: { onPress: () => void } } }).trailing.props.onPress(),
-    switchAccount: row('account.switch'),
-    signOut: row('account.signOut'),
-    footer: (sections[1]?.props as { footer?: string } | undefined)?.footer,
-  };
+  const collected = textRenderer.root
+    .findAllByType(Text)
+    .map((entry) =>
+      Array.isArray(entry.props.children)
+        ? entry.props.children.join('')
+        : String(entry.props.children ?? ''),
+    )
+    .join(' ');
+  act(() => textRenderer.unmount());
+  return collected;
 }
 
-describe('ProfileSettingsScreen account card', () => {
-  beforeEach(() => jest.clearAllMocks());
+describe('ProfileSettingsScreen', () => {
+  let renderer: ReactTestRenderer | undefined;
 
-  test('offers sign-in without a sign-out row when no account is signed in', () => {
-    const { card, press, signOut } = render(base);
-    expect(card).toMatchObject({
-      label: 'account.notSignedIn',
-      description: 'account.signInDescription',
-    });
-    expect(card.trailing.props).toMatchObject({
-      children: 'account.login.signIn',
-      variant: 'default',
-    });
-    press();
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/login',
-      params: { returnTo: '/settings/profile' },
-    });
-    expect(signOut).toBeUndefined();
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockAccountState = { ...baseAccount };
+    mockCloudState = baseCloud;
   });
 
-  test('names a private deployment by its host and user, and switches through sign-in', () => {
-    const { card, press, switchAccount, footer } = render({
-      ...base,
+  afterEach(() => {
+    act(() => renderer?.unmount());
+    renderer = undefined;
+  });
+
+  function renderProfile() {
+    act(() => {
+      renderer = create(<ProfileSettingsScreen />);
+    });
+    const sections = renderer!.root.findAllByType('Section' as never);
+    const items = renderer!.root.findAllByType('SectionItem' as never);
+    return { items, sections };
+  }
+
+  test('signed-out state renders avatar, nickname, and sign-in button in community card', () => {
+    const { items, sections } = renderProfile();
+
+    expect(renderer!.root.findByType('ProfileEditableAvatar' as never)).toBeTruthy();
+    expect(renderer!.root.findByType(TextInput).props.value).toBe('Ada');
+    expect(sections).toHaveLength(1);
+    expect(items).toHaveLength(1);
+    expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
+    expect(items[0].props.description).toBe('account.signInDescription');
+    const signInButton = renderer!.root.findByProps({ testID: 'profile-account-sign-in' });
+    act(() => signInButton.props.onPress());
+    expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+  });
+
+  test('signed-in community state renders cloud card, identifier row, and switch/sign-out actions', () => {
+    mockAccountState = {
+      ...baseAccount,
+      isSignedIn: true,
+      maskedIdentifier: 'ada@example.com',
+      name: 'Ada Lovelace',
+    };
+    const { items, sections } = renderProfile();
+
+    expect(sections).toHaveLength(2);
+    expect(items).toHaveLength(5);
+    expect(renderTextContent(items[0].props.label)).toBe('account.cloudAccount');
+    expect(items[0].props.description).toBe('Ada Lovelace');
+    expect(renderTextContent(items[0].props.trailing)).toContain('account.signedIn');
+    expect(items[1].props.label).toBe('account.title');
+    expect(renderTextContent(items[1].props.trailing)).toBe('ada@example.com');
+
+    act(() =>
+      renderer!.root.findByProps({ testID: 'profile-switch-organization' }).props.onPress(),
+    );
+    expect(mockSwitchOrganization).toHaveBeenCalledTimes(1);
+
+    act(() => renderer!.root.findByProps({ testID: 'profile-switch-account' }).props.onPress());
+    expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+
+    act(() => renderer!.root.findByProps({ testID: 'profile-sign-out' }).props.onPress());
+    expect(mockRequestSignOut).toHaveBeenCalledTimes(1);
+  });
+
+  test('enterprise organization state renders org banner, identity rows, and organization actions', () => {
+    mockAccountState = {
+      ...baseAccount,
       isEnterprise: true,
       isSignedIn: true,
-      name: 'alice',
-      privateAddress: 'https://ai.acme.internal/api',
-    });
-    expect(card).toMatchObject({
-      label: 'ai.acme.internal',
-      description: 'alice · account.kind.private',
-    });
-    // A private deployment has no portal choice; its card switches accounts directly.
-    expect(card.trailing.props).toMatchObject({ children: 'account.switch' });
-    expect(switchAccount).toBeUndefined();
-    press();
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/login',
-      params: { returnTo: '/settings/profile' },
-    });
-    expect(footer).toBe('account.signOutConfirm.description');
+      maskedIdentifier: 'ada@acme.com',
+      name: 'Ada Lovelace',
+      organizationName: 'Acme Corp',
+    };
+    const { items, sections } = renderProfile();
+
+    expect(sections).toHaveLength(2);
+    expect(sections[1].props.footer).toBe('account.signOutConfirm.description');
+    expect(items).toHaveLength(6);
+    expect(renderTextContent(items[0].props.label)).toBe('Acme Corp');
+    expect(renderTextContent(items[0].props.description)).toContain('account.kind.organization');
+    expect(renderTextContent(items[0].props.trailing)).toContain('account.signedIn');
+    expect(items[1].props.label).toBe('settings.profile.userName');
+    expect(renderTextContent(items[1].props.trailing)).toBe('Ada Lovelace');
+    expect(items[2].props.label).toBe('account.title');
+    expect(renderTextContent(items[2].props.trailing)).toBe('ada@acme.com');
+
+    act(() =>
+      renderer!.root.findByProps({ testID: 'profile-switch-organization' }).props.onPress(),
+    );
+    expect(mockSwitchOrganization).toHaveBeenCalledTimes(1);
   });
 
-  test('switches a cloud organization through the portal and accounts through the method page', () => {
-    const { card, press, switchAccount } = render({
-      ...base,
+  test('private deployment falls back card title to server address when organization label is missing', () => {
+    mockAccountState = {
+      ...baseAccount,
+      isBusy: true,
       isEnterprise: true,
       isSignedIn: true,
-      maskedIdentifier: 'ad***@acme.com',
-      organizationName: 'Acme',
-    });
-    expect(card).toMatchObject({
-      label: 'Acme',
-      description: 'ad***@acme.com · account.kind.organization',
-    });
-    expect(card.trailing.props).toMatchObject({ children: 'account.switchOrganization' });
-    press();
-    expect(mockSwitchSpace).toHaveBeenCalled();
-    switchAccount!.onPress();
-    expect(mockSignIn).not.toHaveBeenCalled();
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/login',
-      params: { returnTo: '/settings/profile' },
-    });
+      privateAddress: 'invalid-url',
+      privateUsername: 'ada.internal',
+    };
+    const { items } = renderProfile();
+
+    expect(renderTextContent(items[0].props.label)).toBe('invalid-url');
+    expect(renderTextContent(items[0].props.description)).toContain('account.kind.private');
+    expect(renderer!.root.findByProps({ testID: 'profile-switch-account' }).props.disabled).toBe(
+      true,
+    );
+    expect(renderer!.root.findByProps({ testID: 'profile-sign-out' }).props.disabled).toBe(true);
   });
 
-  test('keeps a community sign-out without the organization footer', () => {
-    const { card, switchAccount, signOut, footer } = render({
-      ...base,
-      isSignedIn: true,
-      name: 'Ada',
+  function setupClosure(enabled = true) {
+    mockAccountState = { ...baseAccount, isSignedIn: true, region: 'CN' };
+    mockCloudState = {
+      ...baseCloud,
+      apiOrigin: closureTarget.apiOrigin,
+      accountClosure: { target: closureTarget, enabled },
+    };
+  }
+
+  function deleteRows() {
+    return renderer!.root
+      .findAllByType('SectionItem' as never)
+      .filter((item) => item.props.testID === 'profile-delete-account');
+  }
+
+  test.each([
+    ['CN enabled', {}, true, true],
+    ['CN disabled', {}, false, false],
+    ['Global', { region: 'GLOBAL' }, true, false],
+    ['Enterprise', { isEnterprise: true }, true, false],
+    ['Private', { isEnterprise: true, privateAddress: 'https://private.test' }, true, false],
+    ['signed out', { isSignedIn: false }, true, false],
+  ] as const)(
+    'shows the deletion row only when eligible (%s)',
+    (name, account, enabled, visible) => {
+      setupClosure(enabled);
+      mockAccountState = { ...mockAccountState, ...account };
+      const { items } = renderProfile();
+      expect(deleteRows()).toHaveLength(visible ? 1 : 0);
+      if (visible) {
+        expect(deleteRows()[0].props).toMatchObject({ destructive: true, label: 'Delete Account' });
+        const rowIndex = items.findIndex((item) => item.props.testID === 'profile-delete-account');
+        expect(items[rowIndex - 1].props.testID).toBe('profile-sign-out');
+      }
+      if (name.startsWith('CN'))
+        expect(mockCloud.refreshAccountClosure).toHaveBeenCalledWith(closureTarget);
+      else expect(mockCloud.refreshAccountClosure).not.toHaveBeenCalled();
+    },
+  );
+
+  test('opens the Cloud Account Center security page directly without signing out', async () => {
+    setupClosure();
+    renderProfile();
+    await act(async () => deleteRows()[0].props.onPress());
+    expect(mockOpenSystemBrowserUrl).toHaveBeenCalledTimes(1);
+    expect(mockOpenSystemBrowserUrl).toHaveBeenCalledWith('https://cloud.cn.test/account/security');
+    expect(mockToast).not.toHaveBeenCalled();
+  });
+
+  test('shows an error toast when the Cloud Account Center cannot be opened', async () => {
+    setupClosure();
+    mockOpenSystemBrowserUrl.mockRejectedValueOnce(new Error('No browser'));
+    renderProfile();
+    await act(async () => deleteRows()[0].props.onPress());
+    expect(mockToast).toHaveBeenCalledWith({
+      label: 'Could not open the Cloud Account Center. Please try again.',
+      variant: 'danger',
     });
-    expect(card).toMatchObject({ label: 'account.cloudAccount', description: 'Ada' });
-    expect(card.trailing.props).toMatchObject({ children: 'account.switchOrganization' });
-    switchAccount!.onPress();
-    expect(mockPush).toHaveBeenCalledWith({
-      pathname: '/login',
-      params: { returnTo: '/settings/profile' },
-    });
-    expect(signOut).toBeDefined();
-    expect(footer).toBeUndefined();
   });
 });

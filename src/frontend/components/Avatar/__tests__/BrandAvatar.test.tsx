@@ -1,4 +1,5 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -7,6 +8,7 @@ import {
   BrandAvatarIcon,
   BrandAvatarPhoto,
   ModelAvatar,
+  ProviderAvatar,
   ProviderBrandAvatar,
 } from '..';
 
@@ -242,6 +244,33 @@ describe('BrandAvatar', () => {
     expect(mockUseProviderAvatar).toHaveBeenLastCalledWith(undefined);
     expect(mockResolveProviderIcon).toHaveBeenLastCalledWith('openai');
     expect(mockAvatarImage).toHaveBeenLastCalledWith(expect.objectContaining({ source: 1 }));
+  });
+
+  it('prefers explicit logoKey verbatim over presetProviderId and providerId, while keeping uploaded avatar first', () => {
+    render(
+      <ProviderBrandAvatar
+        logoKey="icon:doubao"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockAvatarImage).toHaveBeenCalledWith(
+      expect.objectContaining({ source: PROVIDER_ICONS.doubao.light }),
+    );
+
+    mockUseProviderAvatar.mockReturnValue('file:///uploaded.png');
+    render(
+      <ProviderAvatar
+        logoKey="icon:doubao"
+        presetProviderId="openai"
+        providerId="custom-openai"
+        providerName="Custom OpenAI"
+      />,
+    );
+    expect(mockAvatarImage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ contentFit: 'cover', source: { uri: 'file:///uploaded.png' } }),
+    );
   });
 
   function render(element: React.ReactElement) {

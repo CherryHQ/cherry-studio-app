@@ -2,12 +2,15 @@ import { type RefObject, useCallback, useEffect, useRef, useState } from 'react'
 import { Dimensions, type ScaledSize, type ViewInstance } from 'react-native';
 
 import { focusMenuTarget } from './menu-focus';
-import type { MenuAnchor } from './menu.types';
+import type { MenuActionTiming, MenuAnchor } from './menu.types';
 
 const closedMenu = { anchor: null, isOpen: false } as const;
 
 /** Retains the measured anchor through closing without clearing a reopened menu. */
-export function useMenuState(triggerRef: RefObject<ViewInstance | null>) {
+export function useMenuState(
+  triggerRef: RefObject<ViewInstance | null>,
+  actionTiming: MenuActionTiming = 'afterClose',
+) {
   const [state, setState] = useState<{ anchor: MenuAnchor | null; isOpen: boolean }>(closedMenu);
   const currentAnchor = useRef<MenuAnchor | null>(null);
   const isOpen = useRef(false);
@@ -20,13 +23,16 @@ export function useMenuState(triggerRef: RefObject<ViewInstance | null>) {
     pendingAction.current = undefined;
     setState({ anchor, isOpen: true });
   }, []);
-  const close = useCallback((afterClose?: () => void) => {
-    if (isOpen.current) {
+  const close = useCallback(
+    (action?: () => void) => {
+      if (!isOpen.current) return;
       isOpen.current = false;
-      pendingAction.current = afterClose;
+      pendingAction.current = actionTiming === 'afterClose' ? action : undefined;
       setState((current) => ({ ...current, isOpen: false }));
-    }
-  }, []);
+      if (actionTiming === 'onSelect') action?.();
+    },
+    [actionTiming],
+  );
   const finishClose = useCallback(() => {
     if (isOpen.current || !state.anchor || currentAnchor.current !== state.anchor) return;
     currentAnchor.current = null;

@@ -32,6 +32,7 @@ import {
   getStorageBoot,
   rejectStorageCandidate,
 } from '@/backend/data/storage/storagePaths';
+import { runningUpdate } from '@/backend/services/appUpdate/runningUpdate';
 import { subscribeBackgroundActivityActions } from '@/backend/services/backgroundActivity/actionTransport';
 import type { AndroidBackgroundActivityRuntime } from '@/backend/services/backgroundActivity/AndroidBackgroundActivityRuntime';
 import type { BackgroundActivityEnvironment } from '@/backend/services/backgroundActivity/BackgroundActivityEnvironment';
@@ -79,6 +80,7 @@ import i18n, { initI18n } from '@/frontend/i18n';
 import type { Backend } from '@/shared/contracts';
 import { AccountError } from '@/shared/contracts/account';
 import { BackupError } from '@/shared/contracts/backup';
+import { resolveCloudDistributionChannel } from '@/shared/contracts/cloudDistributionChannel';
 import { measureStartupStage } from '@/shared/core/logger/startupDiagnostics';
 import { isEnterpriseProfile, profileScopedName } from '@/shared/data/activeProfile';
 import type { ApiClient } from '@/shared/data/api/types';
@@ -306,10 +308,16 @@ export function createAppBootstrapRuntime(
             signal,
           ),
         getTokens: account.getCommunityTokens,
-        refreshServices: account.refreshCommunityServices,
         subscribe: account.subscribe,
       },
       Constants.expoConfig?.version ?? '0.0.0',
+      {
+        distributionChannel: resolveCloudDistributionChannel({
+          platform: Platform.OS,
+          updateChannel: runningUpdate.channel,
+          developmentChannel: Constants.expoConfig?.extra?.cloudDistributionChannel,
+        }),
+      },
     );
     return (configuredCloud = cloud);
   }

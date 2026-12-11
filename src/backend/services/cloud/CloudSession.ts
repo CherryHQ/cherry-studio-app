@@ -3,7 +3,12 @@ import * as z from 'zod';
 
 import { createHttpClient, type HttpClient, isHttpError } from '@/backend/services/http';
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
-import { CloudAccessError, CloudAccountSchema } from '@/shared/contracts/cloud';
+import type { AccountRegion } from '@/shared/contracts/account';
+import {
+  CloudAccessError,
+  CloudAccountSchema,
+  type CloudDistributionChannel,
+} from '@/shared/contracts/cloud';
 import { RelayAdmissionError } from '@/shared/contracts/relayAdmission';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
@@ -11,7 +16,8 @@ import { cloudSignatureHeaders, type CloudDevice } from './cloudDevice';
 import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
-  readCloudGatewayCode,
+  decodeCloudControlPlaneError,
+  isTerminalCloudAccountCode,
 } from './cloudGatewayError';
 import {
   officialRelayCloudOrigin,
@@ -29,10 +35,14 @@ const TokenSetSchema = z.object({
   expires_in: z.number().positive(),
 });
 type Tokens = z.infer<typeof TokenSetSchema> & { expiresAt: number; deviceId: string };
+type SignedRequestOptions = { logPath?: string; timeoutMs?: number };
+type SignedRequest = SignedRequestOptions &
+  ({ method: 'GET'; path: string } | { method: 'POST'; path: string; body?: string });
 export interface CloudIdentity {
   key: string;
   profileId: string;
   apiOrigin?: string;
+  region?: AccountRegion;
   justSignedIn?: boolean;
 }
 export interface CloudIdentitySource {
@@ -40,14 +50,13 @@ export interface CloudIdentitySource {
   isRestoring?(): boolean;
   getTokens(key: string): Promise<{ accessToken: string; idToken: string }>;
   getGuestCatalogOrigin?(signal: AbortSignal): Promise<string>;
-  refreshServices?(key: string, signal: AbortSignal): Promise<void>;
   subscribe(listener: () => void): () => void;
 }
 
 /** One identity generation. Product tokens live only here, never in SQLite or frontend state. */
 export class CloudSession {
   private tokens: Tokens | undefined;
-  private entering: Promise<Tokens> | undefined;
+  private entering: { promise: Promise<Tokens>; refreshing: boolean } | undefined;
   private readonly http: HttpClient;
   private readonly retryUntil = new Map<string, number>();
   private relayGrant: ReturnType<typeof readOfficialRelayGrant> | undefined;
@@ -60,6 +69,7 @@ export class CloudSession {
     private readonly device: CloudDevice,
     private readonly version: string,
     readonly signal: AbortSignal,
+    private readonly distributionChannel: CloudDistributionChannel | null = null,
   ) {
     this.signal.addEventListener(
       'abort',
@@ -75,10 +85,7 @@ export class CloudSession {
       baseUrl: origin,
       headers: defaultAppHeaders(),
       timeoutMs: 20_000,
-      errorDecoder: ({ data, status }) => {
-        const code = readCloudGatewayCode(data);
-        return code ? { code, message: `Cloud request failed (${status}) ${code}` } : undefined;
-      },
+      errorDecoder: decodeCloudControlPlaneError,
     });
   }
 
@@ -89,12 +96,41 @@ export class CloudSession {
       throw new CloudAccessError('signed_out');
   }
 
-  async get(path: string): Promise<unknown> {
-    return this.requestWithoutBody('GET', path);
+  async get(path: string, options?: SignedRequestOptions): Promise<unknown> {
+    return this.requestSigned({ method: 'GET', path, ...options });
   }
 
-  async postEmpty(path: string): Promise<unknown> {
-    return this.requestWithoutBody('POST', path);
+  async postEmpty(path: string, options?: SignedRequestOptions): Promise<unknown> {
+    return this.requestSigned({ method: 'POST', path, ...options });
+  }
+
+  async postJson<T = unknown>(
+    path: string,
+    body: unknown,
+    options?: SignedRequestOptions,
+  ): Promise<T> {
+    const serialized = JSON.stringify(body ?? {});
+    if (serialized === undefined) throw new TypeError('Expected a JSON request body');
+    return this.requestSigned<T>({ method: 'POST', path, body: serialized, ...options });
+  }
+
+  async reenter(): Promise<void> {
+    this.assertCurrent();
+    this.tokens = undefined;
+    if (this.entering?.refreshing) {
+      // A rotation already on the wire must finish before device entry replaces its tokens.
+      const promise = this.entering.promise
+        .catch((error: unknown) => {
+          if (isHttpError(error) && isTerminalCloudAccountCode(error.code)) throw error;
+        })
+        .then(() => {
+          this.assertCurrent();
+          this.tokens = undefined;
+          return this.enterOrRefresh();
+        });
+      this.trackEntry(promise, false);
+    }
+    await this.ensureTokens();
   }
 
   async getRelayGrant(audience: string, rejectedGrant?: string): Promise<OfficialRelayGrant> {
@@ -130,15 +166,18 @@ export class CloudSession {
     return { value: grant.value, signal: this.signal };
   }
 
-  private async requestWithoutBody(method: 'GET' | 'POST', path: string): Promise<unknown> {
-    if ((this.retryUntil.get(path) ?? 0) > Date.now())
+  private async requestSigned<T>(request: SignedRequest): Promise<T> {
+    const { method, path } = request;
+    const retryKey = request.logPath ?? path;
+    const body = request.method === 'POST' ? request.body : undefined;
+    if ((this.retryUntil.get(retryKey) ?? 0) > Date.now())
       throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
     for (let attempt = 0; ; attempt++) {
-      const headers = await this.headers(method, path);
+      const headers = await this.headers(method, path, body);
+      if (body !== undefined) headers['content-type'] = 'application/json';
       try {
-        const response = await this.http.request({
-          method,
-          path,
+        const response = await this.http.request<T>({
+          ...request,
           headers,
           signal: this.signal,
           redirect: 'error',
@@ -153,7 +192,13 @@ export class CloudSession {
         if (attempt === 0 && this.recoverRequest(error.status, error.code, headers.authorization))
           continue;
         if (error.status === 429)
-          this.retryUntil.set(path, cloudRetryDeadline(error.retryAfter, Date.now()));
+          this.retryUntil.set(
+            retryKey,
+            Math.max(
+              this.retryUntil.get(retryKey) ?? 0,
+              cloudRetryDeadline(error.retryAfter, Date.now()),
+            ),
+          );
         throw error;
       }
     }
@@ -214,11 +259,17 @@ export class CloudSession {
 
   private async ensureTokens(): Promise<Tokens> {
     this.assertCurrent();
+    if (this.entering) return this.entering.promise;
     if (this.tokens && this.tokens.expiresAt > Date.now() + 60_000) return this.tokens;
-    this.entering ??= this.enterOrRefresh().finally(() => {
-      this.entering = undefined;
+    return this.trackEntry(this.enterOrRefresh(), this.tokens !== undefined);
+  }
+
+  private trackEntry(work: Promise<Tokens>, refreshing: boolean): Promise<Tokens> {
+    const promise = work.finally(() => {
+      if (this.entering?.promise === promise) this.entering = undefined;
     });
-    return this.entering;
+    this.entering = { promise, refreshing };
+    return promise;
   }
 
   private async enterOrRefresh(): Promise<Tokens> {
@@ -254,7 +305,7 @@ export class CloudSession {
         this.assertCurrent();
         // A lost refresh response may have rotated its token; fall back to device entry on 401.
         this.tokens = undefined;
-        if (!isHttpError(error) || error.status !== 401 || error.code === 'ACCOUNT_DISABLED')
+        if (!isHttpError(error) || error.status !== 401 || isTerminalCloudAccountCode(error.code))
           throw error;
       }
     }
@@ -274,6 +325,7 @@ export class CloudSession {
         machine_code: this.device.machineCode,
         platform: this.device.platform,
         client_version: this.version,
+        ...(this.distributionChannel && { distribution_channel: this.distributionChannel }),
       },
       maxResponseBytes: 2 * 1024 * 1024,
     });

@@ -10,11 +10,15 @@ detection runs independently of the data-collection consent setting: an unanswer
 disclosure does not delay or disable the lookup, and changing that setting does not cancel detection
 or reset the session region.
 
-Config Service's `POST /v1/resolve` endpoint (`CONFIG_SERVICE_ORIGIN`) supplies `region` (`CN` or
-`GLOBAL`) anonymously over the shared HTTP client (`requestConfigServiceResolve`, shared with cloud
-login discovery) with a five-second timeout and a 32 KiB response cap. When `CONFIG_SERVICE_ORIGIN`
-is absent or invalid, or on unsupported platforms, no lookup is issued and the region remains
-unknown.
+The region (`CN` or `GLOBAL`) comes from Config Service's `POST /v1/resolve`
+(`CONFIG_SERVICE_ORIGIN`) through the Accounts Portal SDK's `resolveRegion`
+(`resolveConfigServiceRegion`, shared with guest Cloud catalog discovery). The SDK sends the client,
+platform, app version and the device's locale signals read through `expo-localization` (time zone,
+Region setting, languages, script, currency and calendar). The request is anonymous, sends no
+cookies, rejects redirects, times out after five seconds and reads at most 32 KiB. An answer without
+a complete mobile registration for its region leaves the region unknown. When
+`CONFIG_SERVICE_ORIGIN` is absent or invalid, or on unsupported platforms, no lookup is issued and
+the region remains unknown.
 
 No region, IP address or coordinates are persisted, and unknown (`null`) is never classified as a
 detected CN region or pinned past failure backoff. Mobile has no application-owned proxy

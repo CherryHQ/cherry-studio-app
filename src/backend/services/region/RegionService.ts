@@ -1,7 +1,6 @@
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { z } from 'zod';
 
 import {
   AppStatePolicy,
@@ -13,14 +12,12 @@ import {
 
 import {
   configOrigin,
-  NetworkRegionSchema,
-  requestConfigServiceResolve,
+  resolveConfigServiceRegion,
   type NetworkRegion,
 } from './configServiceResolve';
 
 const logger = loggerService.withContext('RegionService');
 const FAILURE_RETRY_BACKOFF_MS = 30 * 1_000;
-const ResolveRegionSchema = z.object({ region: NetworkRegionSchema });
 
 /** Shared cold-start egress detection via Config Service, independent of data-collection consent. */
 @Injectable('RegionService')
@@ -62,15 +59,11 @@ export class RegionService extends BaseService {
 
     const { signal } = this.controller;
     try {
-      const { data, status } = await requestConfigServiceResolve(origin, platform, {
+      const { region } = await resolveConfigServiceRegion(origin, platform, {
         signal,
         timeoutMs: 5_000,
       });
-      if (status !== 200) {
-        throw new Error(`Unexpected Config Service status: ${status}`);
-      }
       signal.throwIfAborted();
-      const { region } = ResolveRegionSchema.parse(data);
       this.resolvedRegion = region;
       this.retryAfter = 0;
       return region;

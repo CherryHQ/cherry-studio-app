@@ -30,6 +30,7 @@ import {
   useConversationHistory,
   useConversationSnapshot,
   readRemoteDraft,
+  useRemoteAgentAvatarUri,
   useRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
@@ -234,6 +235,7 @@ export function RemoteConversationBody({
     surface?: 'default' | 'sheet';
   }) {
   const isSheet = surface === 'sheet';
+  const assistantAvatarUri = useRemoteAgentAvatarUri(agent?.remoteAvatar, source.catalog);
   const isPreview = useIsPreview();
   const isFocused = useIsFocused() && !isPreview;
   const { availability } = useConversationSourceState();
@@ -429,6 +431,7 @@ export function RemoteConversationBody({
                     messageWindow={history}
                     connectionId={connectionId}
                     sessionId={target.sessionId}
+                    assistantAvatarUri={assistantAvatarUri}
                     assistantEmoji={agent?.emoji}
                     assistantName={agent?.name}
                     isAssistantToolbarEnabled={!isPreview}

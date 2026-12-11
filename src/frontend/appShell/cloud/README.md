@@ -6,7 +6,7 @@ The catalog's `is_free` flag drives the Free badge and filter. Locked rows displ
 tag naming whether the model requires sign-in, a subscription, or AMD authorization / the next
 AMD setup step (AMD rows show AMD authorization even before sign-in). Guest models with anonymous access use signed
 inference. A sign-in-required tap opens the existing login route and can resume the tapped model
-on return. A missing plan entitlement shows an informational alert on the current screen.
+on return. A missing plan entitlement opens the global subscription sheet with the model and source.
 Models requiring activation expose an action only when the directory supplies an entry endpoint.
 The profile-scoped login intent binds the original tap to its model and destination.
 It is consumed once before resuming the action, including an answer on an existing message.
@@ -19,3 +19,6 @@ The UI-free `cloud/nativeIntent` entry recognizes the existing provider return l
 opens chat. `CloudAmdReturnBridge` handles warm links after navigation is ready and keeps a visible
 chat mounted. A browser opened by the app also requests a refresh when the user returns manually.
 The bridge reads the current account through Cloud, which owns the status and model catalog.
+
+`cloud/cloudSubscriptionSummary` and `cloud/subscriptionSheetStore` are UI-free entry points
+for classifying chat failures and requesting the globally hosted subscription sheet.

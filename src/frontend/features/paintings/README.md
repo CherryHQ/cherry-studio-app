@@ -45,8 +45,10 @@ lands on that image.
   in place for comparison.
 - **Canvas** (the overview) draws every node and edge cleanly over the theme background,
   generations reading left to right in constant-area true-aspect-ratio cards. Each node is labelled
-  with its generation number and model above the image, with a single-line prompt preview below it.
-  Tap either label or preview to read the complete prompt in an anchored information popover. The
+  with its generation number and model above the image, with up to a two-line prompt preview below
+  it. Tap either label or preview to open the resizable generation info sheet (with selectable full
+  prompt text, one-tap copy, use-request fill into the composer, and Remix); long-press the preview
+  to copy the full prompt directly. The
   selected image's size tag sits below the preview. Tapping a node selects it with a crisp
   monochrome outline and its pixel size — and the composer edits that image; tapping the selected
   node opens it in focus; tapping the empty canvas clears the selection, and the composer then starts

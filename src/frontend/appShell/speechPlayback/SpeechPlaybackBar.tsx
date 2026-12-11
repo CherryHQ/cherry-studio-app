@@ -2,12 +2,18 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import PlayIcon from '@cherrystudio/app-icons/icons/play';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, Spinner, Surface } from '@cherrystudio/ui/components';
+import { ActionMenu, Button, Spinner, Surface } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import type { SpeechPhase, SpeechProgress } from '@/shared/contracts/voice';
+import {
+  formatSpeechPlaybackRate,
+  SPEECH_PLAYBACK_RATES,
+  type SpeechPhase,
+  type SpeechPlaybackRate,
+  type SpeechProgress,
+} from '@/shared/contracts/voice';
 
 import { SpeechWaveform } from './SpeechWaveform';
 
@@ -16,9 +22,11 @@ export type SpeechPlaybackBarProps = {
   subtitle?: string;
   phase: SpeechPhase;
   progress?: SpeechProgress;
+  playbackRate: SpeechPlaybackRate;
   canReturnToSource: boolean;
   onReturnToSource?: () => void;
   onTogglePause: () => void;
+  onSelectPlaybackRate: (rate: SpeechPlaybackRate) => void;
   onStop: () => void;
 };
 
@@ -31,13 +39,20 @@ export function SpeechPlaybackBar({
   subtitle,
   phase,
   progress,
+  playbackRate,
   canReturnToSource,
   onReturnToSource,
   onTogglePause,
+  onSelectPlaybackRate,
   onStop,
 }: SpeechPlaybackBarProps) {
-  const { t } = useTranslation();
+  const { i18n, t } = useTranslation();
   const primaryColor = useThemeColor('primary');
+  const rateLabel = t('voice.speech.playbackRate', {
+    rate: t('voice.speech.playbackRateValue', {
+      rate: new Intl.NumberFormat(i18n.resolvedLanguage).format(playbackRate),
+    }),
+  });
 
   const isPreparing = phase === 'preparing';
   const isPaused = phase === 'paused';
@@ -96,7 +111,7 @@ export function SpeechPlaybackBar({
       testID="speech-playback-bar"
     >
       <Surface interactive shape="pill">
-        <View className="flex-row items-center gap-2.5 rounded-full border border-border py-1.5 pr-2 pl-2.5">
+        <View className="flex-row items-center gap-2.5 rounded-full border border-border pr-2 pl-2.5">
           <View
             className={`size-8 shrink-0 items-center justify-center rounded-full ${
               isPaused ? 'bg-secondary' : 'bg-primary/10'
@@ -114,14 +129,14 @@ export function SpeechPlaybackBar({
               accessibilityHint={title}
               accessibilityLabel={t('voice.speech.returnToConversation')}
               accessibilityRole="button"
-              className="min-w-0 flex-1 py-0.5 active:opacity-75"
+              className="min-w-0 flex-1 py-2 active:opacity-75"
               onPress={onReturnToSource}
               testID="speech-playback-return"
             >
               {infoContent}
             </Pressable>
           ) : (
-            <View className="min-w-0 flex-1 py-0.5">{infoContent}</View>
+            <View className="min-w-0 flex-1 py-2">{infoContent}</View>
           )}
 
           <View className="shrink-0 flex-row items-center gap-1.5">
@@ -142,6 +157,33 @@ export function SpeechPlaybackBar({
               testID="speech-playback-toggle-pause"
               variant="tonal"
             />
+            <ActionMenu
+              actionTiming="onSelect"
+              items={SPEECH_PLAYBACK_RATES.map((rate) => ({
+                id: String(rate),
+                label: formatSpeechPlaybackRate(rate),
+                checked: rate === playbackRate,
+                onPress: () => onSelectPlaybackRate(rate),
+              }))}
+            >
+              <View
+                accessibilityLabel={rateLabel}
+                className="min-h-12 min-w-12 items-center justify-center"
+              >
+                <Button
+                  accessibilityLabel={rateLabel}
+                  hitSlop={8}
+                  shape="pill"
+                  size="xs"
+                  testID="speech-playback-rate"
+                  variant="ghost"
+                >
+                  <Text className="font-medium text-sm text-foreground tabular-nums">
+                    {formatSpeechPlaybackRate(playbackRate)}
+                  </Text>
+                </Button>
+              </View>
+            </ActionMenu>
             <Button
               accessibilityLabel={t('voice.speech.stop')}
               haptic="light"

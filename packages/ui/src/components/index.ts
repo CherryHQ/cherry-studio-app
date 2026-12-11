@@ -113,6 +113,13 @@ export type {
   FilePreviewTransfer,
   FilePreviewVariant,
 } from './file-preview';
+export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
+export type {
+  IconPickerBottomSheetProps,
+  IconPickerItem,
+  IconPickerSearchConfig,
+  IconPickerSection,
+} from './icon-picker-bottom-sheet';
 export { Image } from './image';
 export { ImageEditor } from './image-editor';
 export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
@@ -158,13 +165,15 @@ export {
 export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
 export type { CodeBlockProps, MarkdownSelectionAction, MarkdownTextProps } from './markdown-text';
-export { ActionMenu, ContextMenu, ContextMenuExclusion } from './menu';
+export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
 export type {
   ActionMenuProps,
   ContextMenuProps,
   ContextMenuTriggerProps,
   MenuIcon,
   MenuItem,
+  PopoverMenuItem,
+  PopoverMenuProps,
 } from './menu';
 export { MessagePart, formatMessagePartValue, hasMessagePartValue } from './message-part';
 export type {

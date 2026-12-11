@@ -3,6 +3,7 @@ import {
   CloudPlansSchema,
   cloudModelUnavailable,
   getActiveCloudEntitlements,
+  getAvailableCloudSubscriptionModelIds,
   CloudModelCatalogSchema,
   resolveCloudDefaultModelId,
   type CloudState,
@@ -145,6 +146,89 @@ test('the plans contract keeps available paid plans when there is no current sub
     entitlements: [],
   });
   expect(plans.available_plans).toEqual([plan]);
+});
+
+test('parses plan display metadata leniently while keeping billing fields strict', () => {
+  const basePlan = {
+    id: 'plus',
+    display_name: 'Cherry Plus',
+    is_free: false,
+    subscription_price: {
+      product_name: 'Cherry Plus',
+      currency: 'CNY',
+      interval: 'month',
+      unit_amount: 1990,
+    },
+  };
+  const parsed = CloudPlansSchema.parse({
+    measured_at: '2026-12-08T06:00:00Z',
+    entitlements: [],
+    available_plans: [
+      {
+        ...basePlan,
+        display: {
+          subtitle: '  适合日常使用  ',
+          badge: '推荐',
+          highlights: ['1', '2', '3', '4', '5', '6', '7'],
+          sort_order: 10,
+          unknown_flag: true,
+          localizations: {
+            en: { subtitle: 'For everyday use', badge: 'Recommended', highlights: [] },
+            'zh-CN': { highlights: ['多端共用套餐', '   ', 'bad\u0000text', '按月提供额度'] },
+            fr: { badge: 'Populaire' },
+          },
+        },
+      },
+      { ...basePlan, id: 'null-display', display: null },
+      {
+        ...basePlan,
+        id: 'bad-display',
+        display: {
+          subtitle: 123,
+          badge: 'x'.repeat(33),
+          highlights: [null, 'x'.repeat(121), ''],
+          sort_order: -5,
+          localizations: 'invalid',
+        },
+      },
+    ],
+  });
+
+  expect(parsed.available_plans[0].display).toEqual({
+    subtitle: '适合日常使用',
+    badge: '推荐',
+    highlights: ['1', '2', '3', '4', '5', '6'],
+    sort_order: 10,
+    localizations: {
+      en: { subtitle: 'For everyday use', badge: 'Recommended', highlights: undefined },
+      'zh-CN': {
+        subtitle: undefined,
+        badge: undefined,
+        highlights: ['多端共用套餐', '按月提供额度'],
+      },
+    },
+  });
+  expect(parsed.available_plans[1].display).toBeUndefined();
+  expect(parsed.available_plans[2].display).toEqual({
+    subtitle: undefined,
+    badge: undefined,
+    highlights: undefined,
+    sort_order: undefined,
+    localizations: undefined,
+  });
+
+  expect(() =>
+    CloudPlansSchema.parse({
+      measured_at: '2026-12-08T06:00:00Z',
+      entitlements: [],
+      available_plans: [
+        {
+          ...basePlan,
+          subscription_price: { ...basePlan.subscription_price, unit_amount: -1 },
+        },
+      ],
+    }),
+  ).toThrow();
 });
 
 test('preserves advertised rules for paid, free-plan, AMD and standalone models', () => {
@@ -323,11 +407,11 @@ describe('catalog default model resolution', () => {
     ).toBe('deepseek-free');
   });
 
-  test('returns null for paid, locked AMD, non-agent, exhausted, or guest default models', () => {
+  test('returns null for unentitled, locked AMD, non-agent, exhausted, or guest default models', () => {
     const state = cloudSnapshot();
     const base = state.models[0]!;
     state.account!.entitlements[0]!.is_free = true;
-    state.account!.entitlements[0]!.model_ids = ['paid-default', 'translate-only', 'exhausted'];
+    state.account!.entitlements[0]!.model_ids = ['translate-only', 'exhausted'];
     const models = [
       { ...base, id: 'paid-default', is_free: false, is_default: true },
       {
@@ -435,6 +519,17 @@ describe('catalog default model resolution', () => {
     );
   });
 
+  test('prefers the first usable paid default and falls back to free when paid quota is exhausted', () => {
+    const state = cloudSnapshot();
+    const paid = { ...state.models[0]!, is_default: true };
+    const free = { ...paid, id: 'free', is_free: true, requires_plan: false };
+    const catalog = { ...state, models: [free, paid] };
+    expect(resolveCloudDefaultModelId(catalog, now)).toBe(paid.id);
+    const window = state.account!.quota_pools[0]!.windows[0]!;
+    window.used_units = window.limit_units;
+    expect(resolveCloudDefaultModelId(catalog, now)).toBe(free.id);
+  });
+
   test('skips ineligible default models and picks the first usable free default', () => {
     const state = cloudSnapshot();
     const base = state.models[0]!;
@@ -478,4 +573,23 @@ describe('catalog default model resolution', () => {
 
     expect(resolveCloudDefaultModelId({ ...state, models }, now)).toBe('usable-free-default');
   });
+});
+
+test('subscription picker requires current paid coverage without hiding on stale local quota', () => {
+  const state = cloudSnapshot();
+  const model = state.models[0]!;
+  const { quota_pools, entitlements } = state.account!;
+  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now)).toEqual(new Set([model.id]));
+  expect(
+    getAvailableCloudSubscriptionModelIds({ ...state, phase: 'error' }, 'agent', now).size,
+  ).toBe(0);
+  expect(
+    getAvailableCloudSubscriptionModelIds(state, 'agent', Date.parse(entitlements[0]!.expires_at!))
+      .size,
+  ).toBe(0);
+
+  // Quota enforcement happens at the gateway; stale client quota snapshots must not hide recovery models.
+  const window = quota_pools[0]!.windows[0]!;
+  window.used_units = window.limit_units;
+  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now)).toEqual(new Set([model.id]));
 });

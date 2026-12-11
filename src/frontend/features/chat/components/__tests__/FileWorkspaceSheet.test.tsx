@@ -37,7 +37,9 @@ jest.mock('@legendapp/list/react-native', () => ({
   }) => renderItem({ item: data[0]!, extraData }),
 }));
 jest.mock('@/frontend/components/FileEntryPreview', () => ({}));
-jest.mock('@/frontend/components/FileFolderPicker', () => ({ useCreateFileFolder: () => ({}) }));
+jest.mock('@/frontend/components/FileFolderPicker/useCreateFileFolder', () => ({
+  useCreateFileFolder: () => ({}),
+}));
 jest.mock('@/frontend/hooks/agent', () => ({}));
 jest.mock('@/frontend/hooks/file', () => ({ useFileWorkspace: () => mockFileWorkspace() }));
 

@@ -1,22 +1,61 @@
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
+import { Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '@/shared/utils/languages';
 
-import { AiFailureMessage } from '../AiFailureMessage';
+import { AiFailureMessage, AiFailureModelSwitchContext } from '../AiFailureMessage';
 
+const mockPush = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
+const mockUseCloud = jest.fn();
+
+jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
+jest.mock('@/frontend/appShell/cloud/subscriptionSheetStore', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+}));
 jest.mock('@/frontend/data', () => ({ useQuery: () => ({ data: [] }) }));
+jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => mockUseCloud() }));
 jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailText: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
-  return { MessagePart: { Error: (props: object) => createElement('MessagePartError', props) } };
+  return {
+    Button: (props: object) => createElement('Button', props),
+    MessagePart: { Error: (props: object) => createElement('MessagePartError', props) },
+  };
 });
+
+const emptyCloud: CloudState = {
+  phase: 'ready',
+  account: null,
+  models: [],
+  plans: null,
+  isRefreshing: false,
+};
 
 const englishCatalog = loadLocaleCatalog(DEFAULT_APP_LANGUAGE);
 
+async function createTestI18n(language: string, catalog: typeof englishCatalog) {
+  const i18n = createInstance();
+  await i18n.init({
+    lng: language,
+    fallbackLng: false,
+    keySeparator: false,
+    resources: { [language]: { translation: catalog } },
+  });
+  return i18n;
+}
+
 describe('AiFailureMessage', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseCloud.mockReturnValue({ state: emptyCloud });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
   test.each([
     ['attachment_model_unsupported', DEFAULT_APP_LANGUAGE, 'attachments.issue.model-unsupported'],
     ['attachment_unavailable', 'zh-CN', 'attachments.issue.unavailable'],
@@ -24,13 +63,7 @@ describe('AiFailureMessage', () => {
     'shows localized inline attachment copy for %s',
     async (code, language, messageKey) => {
       const catalog = loadLocaleCatalog(language);
-      const i18n = createInstance();
-      await i18n.init({
-        lng: language,
-        fallbackLng: false,
-        keySeparator: false,
-        resources: { [language]: { translation: catalog } },
-      });
+      const i18n = await createTestI18n(language, catalog);
       const diagnostic = 'The attached PDF could not be sent.';
       let renderer!: ReturnType<typeof create>;
       act(() => {
@@ -61,13 +94,7 @@ describe('AiFailureMessage', () => {
     'shows the localized streaming recovery inline for %s',
     async (language) => {
       const catalog = loadLocaleCatalog(language);
-      const i18n = createInstance();
-      await i18n.init({
-        lng: language,
-        fallbackLng: false,
-        keySeparator: false,
-        resources: { [language]: { translation: catalog } },
-      });
+      const i18n = await createTestI18n(language, catalog);
       let renderer!: ReturnType<typeof create>;
       act(() => {
         renderer = create(
@@ -90,6 +117,7 @@ describe('AiFailureMessage', () => {
       expect(typeof message).toBe('string');
       expect(message).not.toBe('English diagnostic detail');
       expect(renderer.root.findAllByType('MessagePartError')).toHaveLength(1);
+      expect(renderer.root.findAllByType('Button' as never)).toHaveLength(0);
       if (language === 'en-US') {
         expect(title).toBe('Streaming required');
         expect(message).toBe(
@@ -129,13 +157,7 @@ describe('AiFailureMessage', () => {
     )('shows localized copy for $language (retryable: $retryable)', async (scenario) => {
       const { language, retryable } = scenario;
       const catalog = loadLocaleCatalog(language);
-      const i18n = createInstance();
-      await i18n.init({
-        lng: language,
-        fallbackLng: false,
-        keySeparator: false,
-        resources: { [language]: { translation: catalog } },
-      });
+      const i18n = await createTestI18n(language, catalog);
       let renderer!: ReturnType<typeof create>;
       act(() => {
         renderer = create(
@@ -152,5 +174,186 @@ describe('AiFailureMessage', () => {
       expect(message).not.toBe(catalog['chat.errorPart.retryable']);
       if (language === 'en-US' || language === 'zh-CN') expect(message).toBe(copy[language]);
     });
+  });
+
+  test.each(['production-apk', 'production-google-play'] as const)(
+    'gates the upgrade action for a blocked model on %s',
+    async (distributionChannel) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockUseCloud.mockReturnValue({
+        state: {
+          phase: 'ready',
+          account: null,
+          plans: null,
+          models: [],
+          isRefreshing: false,
+          distributionChannel,
+          billing: { phase: 'unsupported' },
+        } satisfies CloudState,
+      });
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureMessage
+              data={{
+                code: 'EXECUTION_FAILED',
+                source: { layer: 'provider', code: 'cloud_subscription_required' },
+                context: { providerId: CLOUD_PROVIDER_ID, modelId: 'flagship-model' },
+              }}
+            />
+          </I18nextProvider>,
+        );
+      });
+
+      const buttons = renderer.root.findAllByType('Button' as never);
+      if (distributionChannel === 'production-apk') {
+        expect(buttons).toHaveLength(1);
+        const [upgrade] = buttons;
+        expect(upgrade?.props.children).toBe('Upgrade');
+        act(() => upgrade?.props.onPress());
+        expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({
+          source: 'chat_error',
+          modelId: 'flagship-model',
+        });
+      } else {
+        expect(buttons).toHaveLength(0);
+        expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+          englishCatalog['cloud.planRequired'],
+        );
+      }
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('offers only the usage action for exhausted paid model quota', async () => {
+    mockUseCloud.mockReturnValue({
+      state: { ...emptyCloud, models: [CloudModelSchema.parse({ id: 'paid', is_free: false })] },
+    });
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              code: 'cloud_quota_exhausted',
+              reasonCode: 'quota',
+              context: { modelId: 'paid' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+
+    const usage = renderer.root.findAllByProps({ testID: 'ai-failure-view-usage' })[0]!;
+    expect(usage.props.children).toBe('View usage');
+    act(() => usage.props.onPress());
+    expect(mockPush).toHaveBeenCalledWith('/settings/usage');
+    expect(renderer.root.findAllByProps({ testID: 'ai-failure-upgrade' })).toHaveLength(0);
+    expect(renderer.root.findAllByType('Button' as never)).toHaveLength(1);
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      englishCatalog['chat.errorPart.message.quota'],
+    );
+    expect(mockPush).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
+  test.each([
+    ['production-apk', false, 'Upgrade'],
+    ['production-google-play', false, undefined],
+    ['production-google-play', true, 'Use subscription model'],
+  ] as const)(
+    'offers free quota recovery on %s with subscription=%s',
+    async (distributionChannel, subscribed, primary) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockUseCloud.mockReturnValue({
+        state: {
+          ...emptyCloud,
+          distributionChannel,
+          billing: { phase: 'unsupported' },
+          models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+          account: {
+            account: { id: 'a', status: 'active' },
+            device: { id: 'd' },
+            measured_at: '2026-01-01T00:00:00Z',
+            quota_pools: [],
+            entitlements: subscribed
+              ? [
+                  {
+                    plan_id: 'plus',
+                    is_free: false,
+                    status: 'active',
+                    model_ids: ['paid'],
+                  },
+                ]
+              : [],
+          },
+        } satisfies CloudState,
+      });
+      const onSwitch = jest.fn();
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureModelSwitchContext value={onSwitch}>
+              <AiFailureMessage
+                data={{
+                  code: 'cloud_quota_exhausted',
+                  reasonCode: 'quota',
+                  context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+                }}
+              />
+            </AiFailureModelSwitchContext>
+          </I18nextProvider>,
+        );
+      });
+      expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+        englishCatalog['cloud.error.freeDailyLimit'],
+      );
+      const buttons = renderer.root.findAllByType('Button' as never);
+      expect(buttons.map((button) => button.props.children)).toEqual(
+        primary ? [primary, 'View usage'] : ['View usage'],
+      );
+      if (primary) act(() => buttons[0]?.props.onPress());
+      expect(onSwitch).toHaveBeenCalledTimes(subscribed ? 1 : 0);
+      expect(mockOpenSubscriptionSheet).toHaveBeenCalledTimes(primary === 'Upgrade' ? 1 : 0);
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('does not misclassify upstream provider rate-limit quota errors on a free model as the free daily limit', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockUseCloud.mockReturnValue({
+      state: {
+        ...emptyCloud,
+        distributionChannel: 'production-apk',
+        billing: { phase: 'unsupported' },
+        models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+      },
+    });
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              reasonCode: 'quota',
+              source: { layer: 'provider', code: 'RATE_LIMITED' },
+              context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      englishCatalog['chat.errorPart.message.quota'],
+    );
+    expect(
+      renderer.root.findAllByType('Button' as never).map((button) => button.props.children),
+    ).toEqual(['View usage']);
+    act(() => renderer.unmount());
   });
 });
