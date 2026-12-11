@@ -87,10 +87,19 @@ function uiRuleBlocks(files) {
 
 const nativeUiRestriction = {
   name: 'react-native',
-  importNames: ['Animated', 'TouchableOpacity', 'TouchableHighlight'],
+  importNames: ['Animated', 'TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'],
   message:
-    "Standard actions use Button; custom press surfaces use TactilePressable from '@cherrystudio/ui/components' (or Reanimated/Gesture Handler for custom gestures).",
+    "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
 };
+
+const productUiImportRestrictions = Object.entries({
+  Button: "Use Button from '@cherrystudio/ui/components'.",
+  Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
+  Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
+  ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
+  Modal:
+    "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
+}).map(([name, message]) => ({ name: 'react-native', importNames: [name], message }));
 
 const symbolImportRestrictions = [
   {
@@ -114,6 +123,9 @@ const symbolImportRestrictions = [
 ];
 
 function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
+  const productPaths = files.every((file) => file.startsWith('src/'))
+    ? productUiImportRestrictions
+    : [];
   // Flat config replaces rule options. Every block carries its scope's full import policy.
   function block(matchingFiles, exemptFile) {
     const symbolPaths = symbolImportRestrictions
@@ -130,7 +142,7 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
       rules: {
         'no-restricted-imports': [
           'error',
-          { paths: [...paths, nativeUiRestriction, ...symbolPaths], patterns },
+          { paths: [...paths, nativeUiRestriction, ...productPaths, ...symbolPaths], patterns },
         ],
       },
     };

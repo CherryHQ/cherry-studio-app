@@ -1,8 +1,8 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
-import { Button, Image, SelectionIndicator } from '@cherrystudio/ui/components';
+import { Button, Image, SelectionIndicator, Spinner } from '@cherrystudio/ui/components';
 import { type ReactNode, useState } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -331,7 +331,7 @@ export function AlipayCheckoutPanel({
               testID="alipay-checkout-awaiting-status"
             >
               {view.type === 'awaiting_return' && view.phase === 'checking' ? (
-                <ActivityIndicator color={foregroundColor} size="small" />
+                <Spinner color={foregroundColor} size="sm" />
               ) : null}
               <Text className="text-center text-sm font-medium text-foreground">
                 {t(awaitingCopy.title)}
