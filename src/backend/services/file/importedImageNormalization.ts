@@ -1,9 +1,14 @@
-import { File } from 'expo-file-system';
+import { File, FileMode } from 'expo-file-system';
 import { ImageManipulator, SaveFormat } from 'expo-image-manipulator';
 
 import type { ImageEditInput } from '@/shared/contracts/fileImageEdit';
 import { loggerService } from '@/shared/core/logger/LoggerService';
-import { imageMediaTypeFromExtension, isImageFileExtension } from '@/shared/utils/imageFileTypes';
+import { FALLBACK_MEDIA_TYPE, filenameExtension } from '@/shared/data/types/file';
+import {
+  imageMediaTypeFromExtension,
+  imageMediaTypeFromHeader,
+  isImageFileExtension,
+} from '@/shared/utils/imageFileTypes';
 
 const logger = loggerService.withContext('importedImageNormalization');
 
@@ -17,10 +22,28 @@ export const IMPORTED_IMAGE_MAX_DIMENSION = 2048;
 const MAX_ATTEMPTS = 5;
 
 // PNG ignores encoder quality, so an oversized PNG can only shrink as a JPEG.
+// HEIC and HEIF become JPEG even when they already fit because models may not support them.
 // Animated GIFs and formats the encoder cannot write are stored untouched.
 const OUTPUT_FORMATS: Readonly<
-  Partial<Record<string, { extension: string; format: SaveFormat; mediaType: string }>>
+  Partial<
+    Record<
+      string,
+      { extension: string; format: SaveFormat; mediaType: string; alwaysConvert?: true }
+    >
+  >
 > = {
+  'image/heic': {
+    extension: 'jpg',
+    format: SaveFormat.JPEG,
+    mediaType: 'image/jpeg',
+    alwaysConvert: true,
+  },
+  'image/heif': {
+    extension: 'jpg',
+    format: SaveFormat.JPEG,
+    mediaType: 'image/jpeg',
+    alwaysConvert: true,
+  },
   'image/jpeg': { extension: 'jpg', format: SaveFormat.JPEG, mediaType: 'image/jpeg' },
   'image/png': { extension: 'jpg', format: SaveFormat.JPEG, mediaType: 'image/jpeg' },
   'image/webp': { extension: 'webp', format: SaveFormat.WEBP, mediaType: 'image/webp' },
@@ -43,9 +66,8 @@ function enqueueImageWork<T>(work: () => Promise<T>): Promise<T> {
 }
 
 /**
- * Bounds an imported still image to what a model request can carry, once, before it becomes a
- * managed file. Returns undefined when the source already fits or cannot be re-encoded; import
- * then keeps the original and send-time admission remains the only guard.
+ * Converts HEIC/HEIF to JPEG and bounds oversized still images before they become managed files.
+ * Returns undefined when no conversion is needed or encoding fails, so import keeps the original.
  */
 export function normalizeImportedImage(input: {
   mediaType?: string;
@@ -114,6 +136,40 @@ export function discardNormalizedImage(image: NormalizedImportedImage): void {
   }
 }
 
+function resolveSourceMediaType(
+  source: File,
+  input: { mediaType?: string; name?: string },
+): string {
+  const mediaType = (
+    input.mediaType ||
+    source.type ||
+    imageMediaTypeFromExtension(source.extension?.replace(/^\./, ''))
+  ).toLowerCase();
+  const isGeneric = mediaType === FALLBACK_MEDIA_TYPE || mediaType === 'image/*';
+  if (!isGeneric && !OUTPUT_FORMATS[mediaType]?.alwaysConvert) return mediaType;
+
+  // Check the bytes before trusting metadata that could send a sequence to the still encoder.
+  const handle = source.open(FileMode.ReadOnly);
+  let headerMediaType: string | undefined;
+  try {
+    headerMediaType = imageMediaTypeFromHeader(handle.readBytesSync(256));
+  } finally {
+    handle.close();
+  }
+
+  if (headerMediaType) {
+    return OUTPUT_FORMATS[headerMediaType]?.alwaysConvert ? headerMediaType : FALLBACK_MEDIA_TYPE;
+  }
+  if (!isGeneric) return mediaType;
+
+  const inferredMediaType = [
+    source.type?.toLowerCase(),
+    imageMediaTypeFromExtension(source.extension?.replace(/^\./, '')),
+    imageMediaTypeFromExtension(input.name ? filenameExtension(input.name) : undefined),
+  ].find((candidate) => candidate && OUTPUT_FORMATS[candidate]?.alwaysConvert);
+  return inferredMediaType ?? mediaType;
+}
+
 async function normalize(input: {
   mediaType?: string;
   name?: string;
@@ -121,14 +177,12 @@ async function normalize(input: {
 }): Promise<NormalizedImportedImage | undefined> {
   try {
     const source = new File(input.uri);
-    const sourceMediaType = (
-      input.mediaType ||
-      source.type ||
-      imageMediaTypeFromExtension(source.extension.replace(/^\./, ''))
-    ).toLowerCase();
-    const output = OUTPUT_FORMATS[sourceMediaType];
     const sourceSize = source.size;
-    if (!output || !Number.isSafeInteger(sourceSize) || sourceSize <= IMPORTED_IMAGE_MAX_BYTES) {
+    if (!Number.isSafeInteger(sourceSize) || sourceSize <= 0) return undefined;
+
+    const sourceMediaType = resolveSourceMediaType(source, input);
+    const output = OUTPUT_FORMATS[sourceMediaType];
+    if (!output || (!output.alwaysConvert && sourceSize <= IMPORTED_IMAGE_MAX_BYTES)) {
       return undefined;
     }
 
@@ -237,7 +291,7 @@ async function encodeSourceWithinLimit(
   const targetHeight = cropRect?.height ?? height;
   let scale = Math.min(1, IMPORTED_IMAGE_MAX_DIMENSION / Math.max(targetWidth, targetHeight));
   for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
-    // Reuse the bounded source pixels, never an already lossy derivative.
+    // Reuse the source pixels to avoid repeated lossy encoding.
     const context = ImageManipulator.manipulate(sourceImage);
     let rendered: Awaited<ReturnType<typeof context.renderAsync>> | undefined;
     let encoded: File | undefined;
@@ -277,9 +331,9 @@ async function encodeSourceWithinLimit(
 /** The stored name must agree with the encoded bytes, or the on-disk suffix lies about them. */
 export function withExtension(name: string, extension: string): string {
   const dot = name.lastIndexOf('.');
+  const maxBaseLength = 255 - extension.length - 1; // Reserve the suffix within SafeNameSchema's limit.
   // A bare name borrows its suffix from the encoded file during filename projection.
-  if (dot <= 0) return name;
-  return isImageFileExtension(name.slice(dot + 1))
-    ? `${name.slice(0, dot)}.${extension}`
-    : `${name}.${extension}`;
+  if (dot <= 0) return name.slice(0, maxBaseLength);
+  const base = isImageFileExtension(name.slice(dot + 1)) ? name.slice(0, dot) : name;
+  return `${base.slice(0, maxBaseLength)}.${extension}`;
 }

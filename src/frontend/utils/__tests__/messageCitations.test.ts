@@ -191,6 +191,98 @@ describe('resolveMessageCitations', () => {
     }
   });
 
+  function streamingMarkdown(
+    text: string,
+    sources: readonly CitationSource[] = [],
+    streaming = true,
+  ) {
+    return (
+      resolveMessageCitations(
+        [{ type: 'text', state: 'streaming', text }],
+        sources,
+        'display',
+        undefined,
+        streaming,
+      ).textByPartIndex.get(0)?.markdown ?? text
+    );
+  }
+
+  test.each(['[cite:lookup]', '\uE200cite\uE202lookup\uE201'])(
+    'publishes %s atomically as the marker streams',
+    (marker) => {
+      const sources = [{ id: 'lookup', title: 'Source' }];
+      for (let length = 1; length < marker.length; length++) {
+        expect(streamingMarkdown('Answer ' + marker.slice(0, length), sources)).toBe('Answer ');
+      }
+      expect(streamingMarkdown('Answer ' + marker, sources)).toBe('Answer ❶');
+    },
+  );
+
+  test('releases incomplete markers on settlement and invalid syntax immediately', () => {
+    expect(streamingMarkdown('Answer [cite:lookup')).toBe('Answer ');
+    expect(streamingMarkdown('Answer [cite:lookup', [], false)).toBe('Answer [cite:lookup');
+    expect(streamingMarkdown('Answer [cite:lookup!')).toBe('Answer [cite:lookup!');
+    expect(streamingMarkdown('Answer [cite:lookup\n')).toBe('Answer [cite:lookup\n');
+    expect(streamingMarkdown('Answer [word')).toBe('Answer [word');
+    expect(streamingMarkdown('Answer [1234')).toBe('Answer [1234');
+  });
+
+  test.each(['\\[cite:lookup', '`[cite:lookup', '```md\n[cite:lookup', '    [cite:lookup'])(
+    'preserves unfinished examples in %j',
+    (text) => expect(streamingMarkdown(text)).toBe(text),
+  );
+
+  test('still permits corrections when a source or a Markdown link destination arrives late', () => {
+    const text = 'Answer [cite:lookup]';
+    expect(streamingMarkdown(text)).toBe(text);
+    expect(streamingMarkdown(text, [{ id: 'lookup', title: 'Late source' }])).toBe('Answer ❶');
+
+    const resolve = (text: string) =>
+      resolveMessageCitations(
+        [
+          { type: 'source-url', sourceId: 'citation-0', url: 'https://example.com' },
+          { type: 'text', state: 'streaming', text },
+        ],
+        [],
+        'display',
+        undefined,
+        true,
+      ).textByPartIndex.get(1)?.markdown;
+    expect(resolve('Answer [1')).toBe('Answer ');
+    expect(resolve('Answer [1]')).toContain('❶');
+    expect(resolve('Answer [1](')).toBe('Answer [1](');
+  });
+
+  test('reuses settled parts and their numbering across chunks and late plain-text reads', () => {
+    const sources = [
+      { id: 'first', title: 'First' },
+      { id: 'second', title: 'Second' },
+    ];
+    const readText = jest.fn(() => 'First [cite:first]');
+    const earlier = {
+      type: 'text',
+      state: 'done',
+      get text() {
+        return readText();
+      },
+    } satisfies CherryMessagePart;
+    const resolve = (text: string) =>
+      resolveMessageCitations(
+        [earlier, { type: 'text', text }],
+        sources,
+        'display',
+        undefined,
+        true,
+      );
+    const earlierResult = resolve('Later [cite:sec').textByPartIndex.get(0);
+    const latest = resolve('Later [cite:second]');
+    expect(latest.textByPartIndex.get(0)).toBe(earlierResult);
+    expect(readText).toHaveBeenCalledTimes(1);
+    expect(latest.textByPartIndex.get(1)?.markdown).toBe('Later ❷');
+    expect(earlierResult?.plainText).toBe('First [1]');
+    expect(latest.sourceNumberById.get('second')).toBe(2);
+  });
+
   test('makes native provider citations clickable while retaining plain-text numbering', () => {
     const parts: CherryMessagePart[] = [
       { type: 'text', text: 'Answer [cite:native-1]' },

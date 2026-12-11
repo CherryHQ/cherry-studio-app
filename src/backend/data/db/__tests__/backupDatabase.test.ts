@@ -59,18 +59,28 @@ test('restore clears orphan workspace bindings while preserving existing trashed
   const { raw, adapter } = database();
   try {
     // A restored backup can carry a dangling binding; node:sqlite enforces keys by default.
-    raw.exec("PRAGMA foreign_keys = OFF; UPDATE agent_session SET workspace_folder_id = 'missing'");
+    raw.exec(`
+      PRAGMA foreign_keys = OFF;
+      UPDATE agent_session SET workspace_folder_id = 'missing';
+      UPDATE agent SET default_workspace_folder_id = 'missing';
+    `);
     await restoreDeviceState(adapter, []);
     expect(raw.prepare('SELECT workspace_folder_id FROM agent_session').get()).toEqual({
       workspace_folder_id: null,
     });
-    raw.exec(
-      "INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at) VALUES ('folder', 'Reports', 'reports', 1, 1, 2); UPDATE agent_session SET workspace_folder_id = 'folder'",
-    );
+    const agentDefault = raw.prepare('SELECT default_workspace_folder_id FROM agent');
+    expect(agentDefault.get()).toEqual({ default_workspace_folder_id: null });
+    raw.exec(`
+      INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at)
+      VALUES ('folder', 'Reports', 'reports', 1, 1, 2);
+      UPDATE agent_session SET workspace_folder_id = 'folder';
+      UPDATE agent SET default_workspace_folder_id = 'folder';
+    `);
     await restoreDeviceState(adapter, []);
     expect(raw.prepare('SELECT workspace_folder_id FROM agent_session').get()).toEqual({
       workspace_folder_id: 'folder',
     });
+    expect(agentDefault.get()).toEqual({ default_workspace_folder_id: 'folder' });
   } finally {
     raw.close();
   }

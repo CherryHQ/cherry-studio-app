@@ -4,7 +4,7 @@ import {
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
@@ -28,6 +28,7 @@ import {
   getComposerExtraBottomOffset,
   useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
@@ -46,7 +47,6 @@ import { createSkillActionMention } from './components/ChatInput/utils/skillMent
 import { createSshMention } from './components/ChatInput/utils/sshMentions';
 import { ChatRouteResolver } from './components/ChatRouteResolver';
 import { ChatScreenFrame } from './components/ChatScreenFrame';
-import { ChatTabBarMinimizeGuard } from './components/ChatTabBarMinimizeGuard';
 import {
   AssistantMessageUsage,
   ChatComposerClearance,
@@ -99,12 +99,6 @@ function ChatRouteContent() {
   );
 }
 
-/** Leaf observer bridging local message-edit mode into the shared minimize lock. */
-function LocalChatTabBarMinimizeGuard({ locked }: { locked: boolean }) {
-  const { editing } = useChatEditing();
-  return <ChatTabBarMinimizeGuard locked={locked || Boolean(editing)} />;
-}
-
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
 function ChatComposerDropArea({
   children,
@@ -117,6 +111,20 @@ function ChatComposerDropArea({
   return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
 }
 
+function ChatScreenFocusObserver({
+  isPreview,
+  onFocusChange,
+}: {
+  isPreview: boolean;
+  onFocusChange: (focused: boolean) => void;
+}) {
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    onFocusChange(focused && !isPreview);
+  }, [focused, isPreview, onFocusChange]);
+  return null;
+}
+
 function ResolvedChatContent({
   target,
   session,
@@ -127,27 +135,48 @@ function ResolvedChatContent({
   isRouteCommitted: boolean;
 }) {
   const { t } = useTranslation();
+  const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
-  const isFocused = useIsFocused() && !isPreview;
+  const [focusSource] = useState(() => createComposerValue(false));
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
+  const draftHandoff = useAgentChatDraftHandoff(sessionId);
+  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
+  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const agent = useAgentApiById(resolvedAgentId);
+  const defaultFolderId =
+    !sessionId && agent.agent?.mode === 'standard' ? agent.agent.defaultWorkspaceFolderId : null;
   const workspace = useFileWorkspace(
     {
+      defaultFolderId,
       sessionId,
       workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
     },
     { loadFolders: false },
   );
-  const draftHandoff = useAgentChatDraftHandoff(sessionId);
-  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const resolveDraftWorkspaceFolderId = useMemo(
+    () =>
+      !sessionId &&
+      !workspace.hasDraftOverride &&
+      defaultFolderId &&
+      workspace.isDefaultFolderLoading
+        ? async () => {
+            const folder = await api.get(`/files/folders/${defaultFolderId}`);
+            return folder && folder.deletedAt === null ? folder.id : null;
+          }
+        : undefined,
+    [api, defaultFolderId, sessionId, workspace.hasDraftOverride, workspace.isDefaultFolderLoading],
+  );
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
-  const sshProfile =
+  const sshDraftId =
+    target.kind === 'draft' ? (target.sshDraftId ?? composerSession.sshDraftId) : undefined;
+  const sshHandoffTarget =
     target.kind === 'draft' && target.sshDraftId
-      ? ssh.getTarget(`draft:${target.sshDraftId}`)?.profile
+      ? ssh.getTarget(`draft:${target.sshDraftId}`)
       : undefined;
+  const sshProfile = sshHandoffTarget?.defaultAgentId ? undefined : sshHandoffTarget?.profile;
   const handoffDraft = getHandoffDraft(composerHandoff, t);
   const initialDraft =
     sshProfile && !composerHandoff?.skillAction && !composerHandoff?.selection
@@ -157,12 +186,14 @@ function ResolvedChatContent({
     agentId: resolvedAgentId,
     sessionId,
     composerKey: composerSession.key,
-    isFocused,
+    focusSource,
     initialDraft,
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
-    sshDraftId: target.kind === 'draft' ? target.sshDraftId : undefined,
-    workspaceFolderId: !sessionId ? workspace.folderId : undefined,
+    sshDraftId: isPreview ? undefined : sshDraftId,
+    workspaceFolderId: !sessionId ? workspace.activeFolderId : undefined,
+    defaultWorkspaceFolderId:
+      !sessionId && !workspace.hasDraftOverride ? defaultFolderId : undefined,
   });
   const handoffToken =
     composerSession.pendingAppend ??
@@ -174,7 +205,6 @@ function ResolvedChatContent({
     },
     [completeAppend, controls.composer],
   );
-  const agent = useAgentApiById(resolvedAgentId);
   const quoteNavigation = useChatQuoteNavigation(
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
@@ -189,7 +219,6 @@ function ResolvedChatContent({
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
-  const api = useApiClient();
   const { openTurn } = quoteNavigation;
   const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
     () =>
@@ -370,7 +399,6 @@ function ResolvedChatContent({
     [messageWindow.hasNewerMessages, messageWindow.messages],
   );
   const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
-  const sshDraftId = target.kind === 'draft' ? target.sshDraftId : undefined;
   const selectionHandoff = target.selectionHandoff;
   const composerChildren = useMemo(
     () => (
@@ -380,7 +408,7 @@ function ResolvedChatContent({
           agentId={resolvedAgentId}
           controls={controls}
           contextUsage={contextUsage}
-          dismissKeyboardOnSend={false}
+          dismissKeyboardOnSend
           imageResult={imageResult}
           placeholder={inputPlaceholder}
           sessionId={sessionId}
@@ -407,15 +435,16 @@ function ResolvedChatContent({
 
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+      <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
-        workspaceFolderId={!sessionId ? workspace.folderId : undefined}
+        workspaceFolderId={!sessionId ? workspace.activeFolderId : undefined}
+        resolveWorkspaceFolderId={resolveDraftWorkspaceFolderId}
         key={composerSession.key}
         draftStore={controls.composer.draft}
-        isFocused={isFocused}
+        focusSource={focusSource}
       >
         <ChatEditingProvider>
-          <LocalChatTabBarMinimizeGuard locked={!hasComposer || messages.length === 0} />
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
             <ComposerHandoffAppend token={handoffToken} onApplied={onHandoffApplied} />
           ) : null}
@@ -549,7 +578,13 @@ function ComposerHandoffAppend({
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
-    handoff ? { ...handoff, draft: getHandoffDraft(handoff, t) ?? '' } : undefined,
+    handoff
+      ? {
+          ...handoff,
+          draft: getHandoffDraft(handoff, t) ?? '',
+          preserveReadyAttachments: Boolean(handoff.selection),
+        }
+      : undefined,
     onApplied,
   );
   return null;

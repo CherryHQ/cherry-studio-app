@@ -4,8 +4,8 @@ import { type ReactElement, useEffect, useState } from 'react';
 import { StyleSheet, Text, type TextProps, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
@@ -13,6 +13,7 @@ import Animated, {
 import { useResolveClassNames } from 'uniwind';
 
 import { shimmerTextMotion } from '../../motion';
+import { useAmbientMotion } from '../../motion-preferences';
 import { cn } from '../../utils/cn';
 
 const MINIMUM_BAND_WIDTH = 44;
@@ -38,9 +39,8 @@ export function ShimmerText({
   style,
   ...props
 }: ShimmerTextProps) {
-  const reducedMotion = useReducedMotion();
   const [textWidth, setTextWidth] = useState(0);
-  const isAnimating = active && !reducedMotion && textWidth > 0;
+  const isAnimating = useAmbientMotion(active && textWidth > 0);
 
   const baseTextClassName = cn(
     className,
@@ -93,7 +93,15 @@ function ShimmerHighlight({
 
   useEffect(() => {
     translateX.set(-bandWidth);
-    translateX.set(withRepeat(withTiming(textWidth, shimmerTextMotion), -1, false));
+    translateX.set(
+      withRepeat(
+        withTiming(textWidth, shimmerTextMotion),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      ),
+    );
     return () => cancelAnimation(translateX);
   }, [bandWidth, textWidth, translateX]);
 

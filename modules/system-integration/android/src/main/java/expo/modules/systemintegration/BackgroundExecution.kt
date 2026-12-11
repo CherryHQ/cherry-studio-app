@@ -13,6 +13,7 @@ import android.os.PowerManager
 import android.provider.Settings
 import androidx.core.app.NotificationCompat
 import androidx.core.app.RemoteInput
+import java.util.concurrent.ConcurrentHashMap
 
 /** Shares numeric notification identities with the foreground execution service. */
 internal object BackgroundExecution {
@@ -24,6 +25,7 @@ internal object BackgroundExecution {
    * accents (luminance > 0.179), so `brand` #FF5757 is darkened to keep the mark white.
    */
   private const val BRAND_COLOR = 0xFFC74444.toInt()
+  private val terminalAttentionIds = ConcurrentHashMap.newKeySet<Int>()
 
   @Synchronized
   fun notificationId(context: Context, key: String): Int {
@@ -59,9 +61,16 @@ internal object BackgroundExecution {
     @Suppress("UNCHECKED_CAST")
     val actions = options?.get("actions") as? Map<String, Any?>
     val manager = context.getSystemService(NotificationManager::class.java)
-    val channelId = if (alert) ATTENTION_CHANNEL else RUNNING_CHANNEL
-    manager.createNotificationChannel(NotificationChannel(channelId, channelName,
-      if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
+    val preserveAttentionRequested = options?.get("preserveAttention") == true
+    val hasActiveAttention = terminalAttentionIds.contains(id) || manager.activeNotifications.any {
+      it.id == id && it.notification.channelId == ATTENTION_CHANNEL && it.notification.extras.getBoolean("terminal")
+    }
+    val preserveAttention = !alert && !ongoing && preserveAttentionRequested && hasActiveAttention
+    val channelId = if (alert || preserveAttention) ATTENTION_CHANNEL else RUNNING_CHANNEL
+    if (!preserveAttention) {
+      manager.createNotificationChannel(NotificationChannel(channelId, channelName,
+        if (alert) NotificationManager.IMPORTANCE_HIGH else NotificationManager.IMPORTANCE_LOW))
+    }
     val intent = if (url != null) Intent(Intent.ACTION_VIEW, Uri.parse(url)).setPackage(context.packageName)
       else context.packageManager.getLaunchIntentForPackage(context.packageName)
         ?: Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage(context.packageName)
@@ -112,6 +121,8 @@ internal object BackgroundExecution {
       }
     }
     manager.notify(id, builder.build())
+    if (!ongoing && channelId == ATTENTION_CHANNEL) terminalAttentionIds.add(id)
+    else terminalAttentionIds.remove(id)
     // Android 16 CDD 3.8.3.1/H-0-5 hides RemoteInput on promoted Live Updates.
     // Keep the status chip and offer text entry in a separate ordinary notice.
     if (Build.VERSION.SDK_INT >= 36 && replyAction != null) {
@@ -148,6 +159,7 @@ internal object BackgroundExecution {
       manager.notify(id, retired)
     }
     manager.cancel(id)
+    terminalAttentionIds.remove(id)
   }
 
   private fun actionIntent(context: Context, id: Int, token: String, actionId: String, mutable: Boolean): PendingIntent {
@@ -168,8 +180,10 @@ internal object BackgroundExecution {
     if (!store.contains(key)) return
     val id = store.getInt(key, 0)
     val manager = context.getSystemService(NotificationManager::class.java)
-    if (manager.activeNotifications.any { it.id == id && it.notification.extras.getBoolean("terminal") })
+    if (manager.activeNotifications.any { it.id == id && it.notification.extras.getBoolean("terminal") }) {
       manager.cancel(id)
+      terminalAttentionIds.remove(id)
+    }
   }
 
   fun clearOrphans(context: Context) {

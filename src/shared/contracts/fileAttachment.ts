@@ -9,6 +9,7 @@ export const FileAttachmentIssueSchema = z.strictObject({
     'unsupported-type',
     'model-unsupported',
     'runtime-unsupported',
+    'audio-requires-standard',
     'count',
     'file-bytes',
     'context',

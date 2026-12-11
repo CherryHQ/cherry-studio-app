@@ -34,6 +34,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
 import { modelService } from './ModelService';
+import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
 
@@ -49,6 +50,8 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     avatar: row.avatar,
     avatarUri: null,
     createdAt: timestampToISO(row.createdAt),
+    defaultSshProfileId: row.defaultSshProfileId,
+    defaultWorkspaceFolderId: row.defaultWorkspaceFolderId,
     // Old switch values stay in storage but no longer constrain task-driven tools.
     disabledCapabilities: [],
     id: row.id,
@@ -108,6 +111,57 @@ export class AgentService {
 
   get(id: string): Promise<Agent> {
     return this.getById(id);
+  }
+
+  async getDefaultSshProfileId(id: string): Promise<string | null> {
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ profileId: agentTable.defaultSshProfileId })
+        .from(agentTable)
+        .where(
+          and(eq(agentTable.id, id), eq(agentTable.mode, 'standard'), isNull(agentTable.deletedAt)),
+        )
+        .limit(1),
+    );
+    return row?.profileId ?? null;
+  }
+
+  async clearDefaultSshProfile(id: string, profileId: string): Promise<boolean> {
+    const [updated] = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(
+          and(
+            eq(agentTable.id, id),
+            isNull(agentTable.deletedAt),
+            eq(agentTable.defaultSshProfileId, profileId),
+          ),
+        )
+        .returning({ id: agentTable.id }),
+    );
+    if (updated) publishDataApiChanges(['/agents', `/agents/${id}`]);
+    return Boolean(updated);
+  }
+
+  async clearDefaultSshProfiles(profileId: string): Promise<number> {
+    const updated = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(and(isNull(agentTable.deletedAt), eq(agentTable.defaultSshProfileId, profileId)))
+        .returning({ id: agentTable.id }),
+    );
+    if (updated.length) {
+      publishDataApiChanges(['/agents', ...updated.map(({ id }) => `/agents/${id}`)]);
+    }
+    return updated.length;
   }
 
   async list(params: ListAgentsQueryParams = {}): Promise<OffsetPaginationResponse<Agent>> {
@@ -265,6 +319,9 @@ export class AgentService {
           `Agent model '${updates.model}' is not registered - add the model first or pass null`,
         );
       }
+
+      if (updates.defaultWorkspaceFolderId != null)
+        await requireActiveFolder(tx, updates.defaultWorkspaceFolderId);
 
       const [updated] = await tx
         .update(agentTable)
@@ -469,6 +526,8 @@ export class AgentService {
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */
   async createTx(tx: Database, dto: CreateAgentDto): Promise<AgentRow> {
     this.validateName(dto.name);
+    if (dto.defaultWorkspaceFolderId != null)
+      await requireActiveFolder(tx, dto.defaultWorkspaceFolderId);
     const modelId = await this.resolveCreateModelId(tx, dto.model);
     return (await insertWithOrderKey(
       tx,

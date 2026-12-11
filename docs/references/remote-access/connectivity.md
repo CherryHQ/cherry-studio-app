@@ -37,9 +37,9 @@ The two official Cherry Relay origins require a short-lived grant from the signe
 regional Cloud service. The phone puts the grant in the WebSocket subprotocol list and refreshes it
 once after an HTTP 401. Network failures without an HTTP response retain the grant and use the
 existing reconnect backoff, as do capacity and service failures. Sign-in, region and entitlement
-errors appear in device settings. Startup and account restoration remain retryable; missing Cloud
-service metadata is rediscovered before admission. A Cloud identity, region or readiness change
-wakes connections blocked on admission, including when the change occurs during LAN discovery.
+errors appear in device settings. Startup, account restoration and a session without a Cloud
+service address remain retryable. A Cloud identity, region or readiness change wakes connections
+blocked on admission, including when the change occurs during LAN discovery.
 Manual disconnects and healthy sessions retain their existing lifetime. Self-hosted Relay uses
 its existing handshake and direct connections can open before any Relay grant request.
 

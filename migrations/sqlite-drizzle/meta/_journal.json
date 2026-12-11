@@ -162,6 +162,27 @@
       "when": 1796616264816,
       "tag": "0022_creations",
       "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "6",
+      "when": 1796749380161,
+      "tag": "0023_agent_default_ssh_profile",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "6",
+      "when": 1796791286494,
+      "tag": "0024_user_model_capabilities_explicit",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "6",
+      "when": 1796806961086,
+      "tag": "0025_agent_default_workspace_folder",
+      "breakpoints": true
     }
   ]
 }

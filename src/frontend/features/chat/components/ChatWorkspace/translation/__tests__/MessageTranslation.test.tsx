@@ -3,11 +3,14 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
+import { ActionIconMorph } from '../../components/ActionIconMorph';
 import { MessageTranslationContent } from '../MessageTranslation';
 import type { MessageTranslationState } from '../MessageTranslationStore';
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
+const mockShowToast = jest.fn();
+const mockSuccessHaptic = jest.fn();
 let mockTranslationState:
   | {
       source: { messageId: string; sourceHash: string; text: string };
@@ -23,6 +26,10 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('expo-clipboard', () => ({
   setStringAsync: (text: string) => mockSetStringAsync(text),
 }));
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  haptics: { success: () => mockSuccessHaptic() },
+}));
+jest.mock('../../components/ActionIconMorph', () => ({ ActionIconMorph: () => null }));
 jest.mock('@/frontend/hooks/useTranslationLanguageMenu', () => ({
   useTranslationLanguageMenu: () => [],
 }));
@@ -39,13 +46,11 @@ jest.mock('@/frontend/components/MarkdownText', () => {
 });
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement, useLayoutEffect } = jest.requireActual('react');
-  const { Text, View } = jest.requireActual('react-native');
+  const { View } = jest.requireActual('react-native');
   return {
     ActionMenu: ({ children }: { children: ReactNode }) => children,
     BackgroundPressExclusion: ({ children }: { children: ReactNode }) => children,
-    Button: ({ onPress, testID }: { onPress?: () => void; testID?: string }) => (
-      <Text onPress={onPress} testID={testID} />
-    ),
+    Button: ({ icon, ...props }: { icon?: ReactNode }) => <View {...props}>{icon}</View>,
     DisclosureContent: (props: {
       animateOnMount?: boolean;
       children: ReactNode;
@@ -60,7 +65,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     MessagePart: {
       Translation: ({ children }: { children: ReactNode }) => <View>{children}</View>,
     },
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    useToast: () => ({ toast: { show: mockShowToast } }),
   };
 });
 
@@ -69,6 +74,7 @@ describe('translation disclosure', () => {
   let renderer: ReactTestRenderer;
 
   beforeEach(() => {
+    jest.clearAllMocks();
     mockTranslationState = {
       source: { messageId: 'm1', sourceHash: 'hash', text: 'Original' },
       state: { visible: true, status: 'success', language: 'zh-CN', content: 'Translation' },
@@ -202,6 +208,53 @@ describe('translation disclosure', () => {
     update();
     expect(renderer.toJSON()).toBeNull();
   });
+
+  it('shows temporary in-place confirmation only after the clipboard write succeeds', async () => {
+    jest.useFakeTimers();
+    try {
+      const clipboard = Promise.withResolvers<boolean>();
+      mockSetStringAsync.mockReturnValueOnce(clipboard.promise);
+      render();
+      const copy = () => renderer.root.findByProps({ testID: 'message-translation-copy' });
+      const glyph = () => copy().findByType(ActionIconMorph).props.iconKey;
+
+      act(() => copy().props.onPress());
+      expect(glyph()).toBe('copy');
+      expect(mockSuccessHaptic).not.toHaveBeenCalled();
+
+      await act(async () => clipboard.resolve(true));
+      expect(glyph()).toBe('copied');
+      expect(copy().props.accessibilityLabel).toBe('chat.messageActions.copied');
+      expect(mockSuccessHaptic).toHaveBeenCalledTimes(1);
+      expect(mockShowToast).not.toHaveBeenCalled();
+
+      act(() => jest.advanceTimersByTime(1200));
+      expect(glyph()).toBe('copy');
+      expect(copy().props.accessibilityLabel).toBe('chat.translation.copy');
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it.each(['rejection', 'false result'])(
+    'keeps failure feedback when the clipboard returns a %s',
+    async (failure) => {
+      if (failure === 'rejection')
+        mockSetStringAsync.mockRejectedValueOnce(new Error('clipboard failed'));
+      else mockSetStringAsync.mockResolvedValueOnce(false);
+      render();
+      const copy = () => renderer.root.findByProps({ testID: 'message-translation-copy' });
+
+      await act(async () => copy().props.onPress());
+
+      expect(copy().findByType(ActionIconMorph).props.iconKey).toBe('copy');
+      expect(mockSuccessHaptic).not.toHaveBeenCalled();
+      expect(mockShowToast).toHaveBeenCalledWith({
+        label: 'chat.messageActions.copyFailed',
+        variant: 'danger',
+      });
+    },
+  );
 });
 
 it('retains duplicate-URL citation alias IDs in translated display and clipboard text', async () => {

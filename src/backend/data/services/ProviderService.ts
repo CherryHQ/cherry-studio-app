@@ -57,6 +57,7 @@ import {
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import {
   assertEnterpriseSessionAdmitted,
@@ -630,6 +631,7 @@ export class ProviderService {
     const row = (await this.dbService.withWriteTx((tx) => {
       if (values.presetProviderId === null) {
         assertCustomProviderEndpointConfiguration({
+          authType: values.authConfig?.type,
           defaultChatEndpoint: values.defaultChatEndpoint,
           endpointConfigs: values.endpointConfigs,
         });
@@ -691,8 +693,12 @@ export class ProviderService {
           updates.defaultChatEndpoint === undefined
             ? current.defaultChatEndpoint
             : updates.defaultChatEndpoint;
+        const nextAuthType = (
+          updates.authConfig === undefined ? current.authConfig : updates.authConfig
+        )?.type;
 
         assertCustomProviderEndpointConfiguration({
+          authType: nextAuthType,
           defaultChatEndpoint: nextDefaultChatEndpoint,
           endpointConfigs: nextEndpointConfigs,
         });
@@ -701,6 +707,10 @@ export class ProviderService {
           const removedEndpointTypes = getRemovedConfiguredChatEndpoints(
             current.endpointConfigs,
             nextEndpointConfigs,
+          ).filter(
+            (endpointType) =>
+              endpointType !== nextDefaultChatEndpoint ||
+              !isVertexProjectEndpoint(nextAuthType, endpointType),
           );
 
           if (removedEndpointTypes.length > 0) {

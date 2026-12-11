@@ -18,10 +18,7 @@ import {
   type ResourceValue,
   useConversationResourceValue,
 } from '@/frontend/appShell/conversation';
-import {
-  useHideFloatingDock,
-  useLockTabBarMinimize,
-} from '@/frontend/appShell/navigationShell/state';
+import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
 import { ComposerDock, useComposerKeyboardInterruption } from '@/frontend/components/Composer';
 import { useQuery } from '@/frontend/data';
 import type { InteractionForm, InteractionQuestion } from '@/shared/contracts/interaction';
@@ -143,14 +140,32 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
   );
   if (hasPending && activatedSessionId !== sessionId) setActivatedSessionId(sessionId);
 
-  const isActive = Boolean(sessionId && activatedSessionId === sessionId);
+  const [consumedFailures, setConsumedFailures] = useState<{
+    sessionId?: string;
+    responses: ConversationInteractionSnapshot['failedInteractionResponses'];
+  }>();
+  const { failedInteractionResponses } = snapshot;
+  const hasUnconsumedFailures =
+    failedInteractionResponses &&
+    (consumedFailures?.sessionId !== sessionId ||
+      consumedFailures?.responses !== failedInteractionResponses);
+  const isActive = Boolean(
+    sessionId &&
+    !retired &&
+    (hasPending || (activatedSessionId === sessionId && hasUnconsumedFailures)),
+  );
+  const handleFailuresConsumed = useCallback(
+    (responses: ConversationInteractionSnapshot['failedInteractionResponses']) => {
+      setConsumedFailures({ sessionId, responses });
+    },
+    [sessionId],
+  );
   const [overlay, setOverlay] = useState<DockOverlayState>(INACTIVE_OVERLAY);
   const activeOverlay = isActive ? overlay : INACTIVE_OVERLAY;
   const showExpandedDock = activeOverlay.expanded;
   const showCollapsedBanner = !showExpandedDock && Boolean(activeOverlay.collapsedTitle);
 
   useHideFloatingDock(!isSheet && showExpandedDock);
-  useLockTabBarMinimize(!isSheet && (showExpandedDock || showCollapsedBanner));
 
   const expansion = useComposerExpansion();
   const composerHeightRef = useRef(0);
@@ -237,6 +252,7 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
         <ActiveConversationInteractionOverlay
           key={sessionId}
           isSheet={isSheet}
+          onFailuresConsumed={handleFailuresConsumed}
           onHeightChange={handleExpandedDockHeightChange}
           onOverlayChange={handleOverlayChange}
           snapshot={snapshot}
@@ -248,11 +264,15 @@ export const ConversationInteractionHost = memo(function ConversationInteraction
 
 function ActiveConversationInteractionOverlay({
   isSheet,
+  onFailuresConsumed,
   onHeightChange,
   onOverlayChange,
   snapshot,
 }: {
   isSheet: boolean;
+  onFailuresConsumed: (
+    responses: ConversationInteractionSnapshot['failedInteractionResponses'],
+  ) => void;
   onHeightChange: (height: number) => void;
   onOverlayChange: (state: DockOverlayState) => void;
   snapshot: ConversationInteractionSnapshot;
@@ -454,9 +474,10 @@ function ActiveConversationInteractionOverlay({
     setPendingSubmission(undefined);
   }
 
+  const { failedInteractionResponses } = snapshot;
   const failedOperationId =
-    pendingSubmission?.operationId && snapshot.failedInteractionResponses
-      ? snapshot.failedInteractionResponses[pendingSubmission.interactionId]
+    pendingSubmission?.operationId && failedInteractionResponses
+      ? failedInteractionResponses[pendingSubmission.interactionId]
       : undefined;
   if (pendingSubmission?.operationId && failedOperationId === pendingSubmission.operationId) {
     const failed = {
@@ -469,10 +490,15 @@ function ActiveConversationInteractionOverlay({
 
   const notifiedFailureRef = useRef<string | undefined>(undefined);
   useLayoutEffect(() => {
-    if (!failedSubmission || notifiedFailureRef.current === failedSubmission.operationId) return;
-    notifiedFailureRef.current = failedSubmission.operationId;
-    toast.show({ label: t(failedSubmission.toastKey), variant: 'danger' });
+    if (failedSubmission && notifiedFailureRef.current !== failedSubmission.operationId) {
+      notifiedFailureRef.current = failedSubmission.operationId;
+      toast.show({ label: t(failedSubmission.toastKey), variant: 'danger' });
+    }
   }, [failedSubmission, t, toast]);
+
+  useLayoutEffect(() => {
+    if (failedInteractionResponses) onFailuresConsumed(failedInteractionResponses);
+  }, [failedInteractionResponses, onFailuresConsumed]);
 
   const activeHeadKey = firstPending
     ? (interactionKeyOf(firstPending) ?? firstPending.id)

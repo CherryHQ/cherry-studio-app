@@ -260,12 +260,12 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
         { id: 'tide', name: 'Tide' },
       ];
     },
-    async speak({ text, signal, backgroundPlayback, playback }) {
+    async speak({ text, voiceId, signal, backgroundPlayback, playback }) {
       const chunks = splitSpeechText(text, 400, 140);
       if (chunks.length === 0) return;
-      const voiceId = await voice();
+      const selectedId = voiceId ?? (await voice());
       signal.throwIfAborted();
-      if (voiceId !== 'stella' && voiceId !== 'tide')
+      if (selectedId !== 'stella' && selectedId !== 'tide')
         throw new VoiceError('invalid-voice', 'The selected DeepSeek voice is unavailable.');
       const connection = await resolveDeepseekConnection(signal);
       signal.throwIfAborted();
@@ -276,7 +276,7 @@ export function createDeepseekSpeech(voice: () => Promise<string>): SpeechEngine
         const response = await api.request<ArrayBuffer>({
           method: 'POST',
           path: '/v1/tools/tts',
-          body: { text: chunk, voice_id: voiceId, format: 'wav', filter_markdown: false },
+          body: { text: chunk, voice_id: selectedId, format: 'wav', filter_markdown: false },
           headers: connection.headers,
           responseType: 'arraybuffer',
           maxResponseBytes: 16 * 1024 * 1024,

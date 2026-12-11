@@ -9,6 +9,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
 import {
   FileFolderBreadcrumbs,
   fileFolderAncestors,
@@ -81,6 +82,7 @@ function FileLibraryScreenBody() {
     openFolder(currentFolder?.parentId ?? null);
   }, [currentFolder?.parentId, openFolder]);
   useFocusedBackPress(navigateToParentFolder, isBrowsingFolders && Boolean(folderId));
+  useLocalEdgeBack(navigateToParentFolder, isBrowsingFolders && Boolean(folderId) && !isEditing);
   const directory = useMemo(
     () => (isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined),
     [childFolders, isBrowsingFolders, openFolder],

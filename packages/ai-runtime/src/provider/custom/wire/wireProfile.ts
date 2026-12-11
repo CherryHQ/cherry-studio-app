@@ -152,13 +152,30 @@ const aspectRatioImageConfigRule: WireRule = {
   },
 };
 
-/** `imageResolution` (1K/2K/4K — a vendor-bag field, NOT the native `size`) →
+/** `imageResolution` (1K/2K/4K/8K — a vendor-bag field, NOT the native `size`) →
  *  google `imageConfig.imageSize`. Gemini image models expose `imageResolution`;
  *  `@ai-sdk/google` reads it as `providerOptions.<key>.imageConfig.imageSize`.
  *  Shared by the google / google-vertex family and the dmxapi google-routed block. */
 const imageResolutionImageConfigRule: WireRule = {
   contribute: (v): Record<string, JSONValue> =>
     typeof v === 'string' ? { imageConfig: { imageSize: v } } : {},
+};
+
+/** `background` → google `imageConfig.background` (Nano Banana 3). `'auto'` is the
+ *  server default, so it contributes nothing. */
+const backgroundImageConfigRule: WireRule = {
+  contribute: (v): Record<string, JSONValue> => {
+    if (v === 'transparent') return { imageConfig: { background: 'TRANSPARENT' } };
+    if (v === 'opaque') return { imageConfig: { background: 'OPAQUE' } };
+    return {};
+  },
+};
+
+/** `outputFormat: 'svg'` → google `imageConfig.task: 'SVG_LAYERING'` (Nano Banana 3
+ *  returns the layered SVG alongside a raster image). Other formats contribute nothing. */
+const outputFormatImageConfigRule: WireRule = {
+  contribute: (v): Record<string, JSONValue> =>
+    v === 'svg' ? { imageConfig: { task: 'SVG_LAYERING' } } : {},
 };
 
 /**
@@ -176,10 +193,12 @@ export const GOOGLE_WIRE_PROFILE: WireProfile = {
   fields: {
     personGeneration: { to: 'personGeneration', map: (v) => String(v).toLowerCase() },
     aspectRatio: aspectRatioImageConfigRule,
-    // Gemini image models expose `imageResolution` (1K/2K/4K); Imagen/legacy expose
+    // Gemini image models expose `imageResolution` (1K/2K/4K/8K); Imagen/legacy expose
     // `size`. Both land in `imageConfig.imageSize`. (A model exposes one or the other.)
     imageResolution: imageResolutionImageConfigRule,
     size: { contribute: (v) => ({ imageConfig: { imageSize: v as JSONValue } }) },
+    background: backgroundImageConfigRule,
+    outputFormat: outputFormatImageConfigRule,
   },
 };
 
@@ -189,19 +208,21 @@ export const GOOGLE_WIRE_PROFILE: WireProfile = {
  * transport, else openai-compat), so the emitter dual-keys across two provider
  * keys: a snake_case body under `dmxapi` (primary profile) and a `google`
  * `imageConfig` block (the `also` profile) so gemini-image picks up the form's
- * `aspectRatio` + `imageResolution` (1K/2K/4K — no top-level AI SDK field).
+ * `aspectRatio` + `imageResolution` (1K/2K/4K/8K — no top-level AI SDK field).
  */
 export const DMXAPI_WIRE_PROFILE: WireProfile = {
   forward: ['negativePrompt', 'seed', 'quality'],
 };
 
-/** dmxapi's google-routed block: aspectRatio + `imageResolution` (a vendor-bag
- *  field, not `size`) into `imageConfig`. Delivered under the `google` key via
- *  the registration's `also`. */
+/** dmxapi's google-routed block: aspectRatio + `imageResolution` + Nano Banana 3
+ *  fields (`background` / `outputFormat`) into `imageConfig`. Delivered under
+ *  the `google` key via the registration's `also`. */
 export const DMXAPI_GOOGLE_PROFILE: WireProfile = {
   fields: {
     aspectRatio: aspectRatioImageConfigRule,
     imageResolution: imageResolutionImageConfigRule,
+    background: backgroundImageConfigRule,
+    outputFormat: outputFormatImageConfigRule,
   },
 };
 

@@ -1,4 +1,4 @@
-import { Image, MessagePart } from '@cherrystudio/ui/components';
+import { formatMessagePartValue, Image, MessagePart } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -12,6 +12,8 @@ import {
   getToolResultCopyText,
   type ToolResultContent,
 } from './toolResultContent';
+
+const TOOL_RESULT_PREVIEW_LENGTH = 24_000;
 
 type ToolResultContentRendererProps = {
   title: string;
@@ -38,7 +40,12 @@ export function ToolResultContentRenderer({
         language={single.kind === 'json' ? 'json' : single.language}
         title={title}
         tone={tone}
-        value={single.kind === 'json' ? formatToolResultJson(single.value) : single.content}
+        copyText={single.kind === 'json' ? () => formatToolResultJson(single.value) : undefined}
+        value={
+          single.kind === 'json'
+            ? formatMessagePartValue(single.value, TOOL_RESULT_PREVIEW_LENGTH, 'json')
+            : single.content
+        }
         variant="code"
       />
     );
@@ -94,9 +101,19 @@ function ToolResultContentItem({
         />
       );
     case 'json':
-      return <CodeContent content={formatToolResultJson(content.value)} language="json" />;
+      return (
+        <CodeContent
+          content={formatMessagePartValue(content.value, TOOL_RESULT_PREVIEW_LENGTH, 'json')}
+          copyText={() => formatToolResultJson(content.value)}
+          language="json"
+        />
+      );
     case 'markdown':
-      return <MarkdownText markdown={content.content} />;
+      return (
+        <MarkdownText
+          markdown={formatMessagePartValue(content.content, TOOL_RESULT_PREVIEW_LENGTH - 64)}
+        />
+      );
     case 'resource-link':
       if (renderResourceLink) return renderResourceLink(content);
       return isExternalResourceUri(content.uri) ? (
@@ -109,10 +126,19 @@ function ToolResultContentItem({
   }
 }
 
-function CodeContent({ content, language }: { content: string; language?: string }) {
+function CodeContent({
+  content,
+  copyText,
+  language,
+}: {
+  content: string;
+  copyText?: () => string;
+  language?: string;
+}) {
   const { t } = useTranslation();
   return (
     <MessageDetailText
+      copyText={copyText}
       language={language}
       title={t('chat.tool.code')}
       value={content}
@@ -126,6 +152,8 @@ function isExternalResourceUri(uri: string) {
 }
 
 function createContentKey(content: ToolResultContent, index: number) {
+  // Output blocks have no persisted ID. JSON keeps its slot when its value updates.
+  if (content.kind === 'json') return `tool-result-json-${index}`;
   const value = contentKeyValue(content);
   let hash = 0;
   const sample = `${value.length}:${value.slice(0, 64)}`;
@@ -135,7 +163,7 @@ function createContentKey(content: ToolResultContent, index: number) {
   return `tool-result-${content.kind}-${index}-${hash}`;
 }
 
-function contentKeyValue(content: ToolResultContent) {
+function contentKeyValue(content: Exclude<ToolResultContent, { kind: 'json' }>) {
   switch (content.kind) {
     case 'audio':
     case 'resource':
@@ -146,8 +174,6 @@ function contentKeyValue(content: ToolResultContent) {
       return content.content;
     case 'image':
       return content.data;
-    case 'json':
-      return formatToolResultJson(content.value);
     case 'resource-link':
       return content.uri;
   }

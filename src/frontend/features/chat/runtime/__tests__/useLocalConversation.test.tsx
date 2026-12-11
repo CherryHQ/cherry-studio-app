@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { AgentMessageView } from '@/shared/contracts/agent';
 
 import type { AgentSessionChatState } from '../AgentSessionChatClient';
@@ -117,6 +118,40 @@ it('merges live rows over history by id and hands persisted pages back to the cl
     liveMessages: [{ key: 'live' }],
   });
   expect(mockReconcile).toHaveBeenCalledWith('session', mockWindow.messages);
+});
+
+it('releases a partial citation when observation fails before the answer finalizes', () => {
+  const text = 'An unfinished reference [cite:source-';
+  const live = {
+    ...message('live', 'streaming'),
+    parts: [{ id: 'live-text', type: 'text', text, state: 'streaming' }],
+  } satisfies AgentMessageView;
+  mockState = { ...mockState, liveMessages: [live] };
+  const displayedText = () => {
+    const { display } = result.messages.find(({ key }) => key === live.id)!;
+    const parts = display.data.parts!;
+    return (
+      resolveMessageCitations(
+        parts,
+        [],
+        'display',
+        undefined,
+        display.status === 'pending',
+      ).textByPartIndex.get(0)?.markdown ?? (parts[0].type === 'text' ? parts[0].text : undefined)
+    );
+  };
+  act(() => {
+    renderer = create(<Probe sessionId="session" />);
+  });
+  expect(displayedText()).toBe('An unfinished reference ');
+
+  mockState = { ...mockState, status: 'error', error: new Error('Observation failed') };
+  act(() => renderer.update(<Probe sessionId="session" />));
+
+  expect(displayedText()).toBe(text);
+  expect(mockState.liveMessages[0]).toBe(live);
+  expect(live.status).toBe('streaming');
+  expect(live.parts[0].text).toBe(text);
 });
 
 it('reconciles when a live answer finalizes or history arrives, independent of streaming text', () => {
@@ -498,7 +533,7 @@ it('clears aborted sole-waiter in-flight fetch synchronously for immediate retry
   await new Promise((resolve) => setTimeout(resolve, 0));
 });
 
-it('invalidates cached citation pages when transcriptRevision increments on deletion', async () => {
+it('invalidates cached citation pages when citation history changes, and keeps them warm on append', async () => {
   const sourceMessage = (title: string): AgentMessageView => ({
     ...message('earlier'),
     parts: [
@@ -523,7 +558,7 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
     .mockResolvedValueOnce({ items: [sourceMessage('Initial Source')] })
     .mockResolvedValueOnce({ items: [message('target')], nextCursor: 'cursor-2' })
     .mockResolvedValueOnce({ items: [sourceMessage('Updated Source')] });
-  mockState = { ...mockState, transcriptRevision: 1 };
+  mockState = { ...mockState, transcriptRevision: 1, citationHistoryRevision: 1 };
   act(() => {
     renderer = create(<Probe sessionId="session" />);
   });
@@ -538,6 +573,7 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
   mockState = {
     ...mockState,
     transcriptRevision: 1,
+    citationHistoryRevision: 1,
     liveMessages: [
       {
         ...message('live', 'streaming'),
@@ -555,6 +591,17 @@ it('invalidates cached citation pages when transcriptRevision increments on dele
   expect(mockApi.get).toHaveBeenCalledTimes(2);
 
   mockState = { ...mockState, transcriptRevision: 2 };
+  act(() => {
+    renderer.update(<Probe sessionId="session" />);
+  });
+  expect(result.messageWindow.revision).toBe('1');
+  expect(result.messageWindow.citationRetryRevision).toBe(2);
+  await expect(
+    result.messageWindow.readCitations!('target', ['lookup-1'], new AbortController().signal),
+  ).resolves.toEqual([{ id: 'lookup-1', title: 'Initial Source', url: 'https://example.com' }]);
+  expect(mockApi.get).toHaveBeenCalledTimes(2);
+
+  mockState = { ...mockState, transcriptRevision: 3, citationHistoryRevision: 2 };
   act(() => {
     renderer.update(<Probe sessionId="session" />);
   });

@@ -61,6 +61,7 @@ export type PaintingPromptPreparation = (
 ) => string | { prompt: string; displayPrompt: string };
 
 type PaintingModelSelection = {
+  disabled?: boolean;
   modelId: UniqueModelId | null;
   onSelect: (modelId: UniqueModelId) => void;
   providerSetupReturnTo: string;
@@ -130,12 +131,17 @@ function PaintingInputControls({
       : isUniqueModelId(defaultPaintingModelId)
         ? defaultPaintingModelId
         : null;
-  const { localModelId, selectLocalModel } = usePaintingInputSession();
+  const { isSettingsOpen, localModelId, selectLocalModel, setExplicitMode, setIsSettingsOpen } =
+    usePaintingInputSession();
   const selectedModelId = modelSelection
     ? modelSelection.modelId
     : (localModelId ?? initialModelId);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
-  const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+  const isModelSelectionDisabled = modelSelection?.disabled;
+  if (isModelSelectionDisabled && isModelPickerOpen) setIsModelPickerOpen(false);
+  const openModelPicker = useCallback(() => {
+    if (!isModelSelectionDisabled) setIsModelPickerOpen(true);
+  }, [isModelSelectionDisabled]);
   const [reopenSettingsAfterModelPick, setReopenSettingsAfterModelPick] = useState(false);
   const [modelMeasurement, setModelMeasurement] = useState<LabelMeasurement>();
   const [settingsMeasurement, setSettingsMeasurement] = useState<LabelMeasurement>();
@@ -160,8 +166,14 @@ function PaintingInputControls({
   const visibleAttachments = isReferenceVisible
     ? input.attachments
     : input.attachments.filter((item) => item.id !== input.referenceAttachment?.id);
+  const isUpscale = input.isUpscale;
   const paramFields = getImageParamFields(input.resolvedMode, input.paramValues);
-  const settingsSummary = imageParamSummary(t, paramFields, input.paramValues);
+  const paramSummary = imageParamSummary(t, paramFields, input.paramValues);
+  const settingsSummary = isUpscale
+    ? paramSummary
+      ? `${t('painting.mode.upscale')} · ${paramSummary}`
+      : t('painting.mode.upscale')
+    : paramSummary;
   const selectedModelLabel = selectedModel?.name ?? historicalModelLabel(painting);
   const measuredModelLabel = selectedModelLabel ?? t('chat.model.select');
   const modelLabel = selectedModelLabel ?? t('settings.model.painting.title');
@@ -174,6 +186,7 @@ function PaintingInputControls({
     : t('painting.settings.open');
   const handleModelSelect = useCallback(
     (item: ModelPickerModelItem) => {
+      if (modelSelection?.disabled) return;
       if (modelSelection) modelSelection.onSelect(item.modelId);
       else selectLocalModel(item.modelId);
       setIsModelPickerOpen(false);
@@ -182,7 +195,7 @@ function PaintingInputControls({
         setIsSettingsOpen(true);
       }
     },
-    [modelSelection, reopenSettingsAfterModelPick, selectLocalModel],
+    [modelSelection, reopenSettingsAfterModelPick, selectLocalModel, setIsSettingsOpen],
   );
   const closeModelPicker = useCallback(() => {
     setIsModelPickerOpen(false);
@@ -190,7 +203,7 @@ function PaintingInputControls({
       setReopenSettingsAfterModelPick(false);
       setIsSettingsOpen(true);
     }
-  }, [reopenSettingsAfterModelPick]);
+  }, [reopenSettingsAfterModelPick, setIsSettingsOpen]);
   const getSendErrorLabel = useCallback(
     (error: unknown) =>
       error instanceof PaintingGenerationError
@@ -201,7 +214,9 @@ function PaintingInputControls({
   const modelIcon = selectedModel ? (
     <ModelPickerIcon model={selectedModel} provider={selectedModelItem?.provider} size={20} />
   ) : undefined;
-  const hasSettings = Boolean(input.resolvedMode && paramFields.length > 0);
+  const hasSettings = Boolean(
+    strategy.canUpscale || (input.resolvedMode && paramFields.length > 0),
+  );
   const openSettings = () => void runInputReplacement(() => setIsSettingsOpen(true));
 
   const composer = (
@@ -223,7 +238,11 @@ function PaintingInputControls({
           attachments={visibleAttachments}
           onAttachmentRemove={input.removeAttachment}
           onAttachmentReplace={input.replaceAttachment}
-          placeholder={placeholder ?? t('painting.workspace.placeholder')}
+          placeholder={
+            isUpscale
+              ? t('painting.input.upscalePlaceholder')
+              : (placeholder ?? t('painting.workspace.placeholder'))
+          }
           renderActions={({ active, toolbarWidth }) => {
             // Two 32pt actions and up to three 8pt gaps frame the model and settings.
             const fixedWidth = hasSettings ? 88 : 80;
@@ -243,10 +262,11 @@ function PaintingInputControls({
               secondaryAction: (
                 <>
                   <ComposerModelPill
+                    disabled={isModelSelectionDisabled}
                     hideLabel={active && toolbarWidth > 0 && availableModelWidth < 72}
                     icon={modelIcon}
                     label={selectedModelLabel}
-                    onPress={() => setIsModelPickerOpen(true)}
+                    onPress={openModelPicker}
                     renderLabel={(label) => (
                       <FadingModelLabel label={label} naturalWidth={modelTextWidth} />
                     )}
@@ -290,6 +310,8 @@ function PaintingInputControls({
                           : 'absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive'
                       }
                     />
+                  ) : isUpscale && !showSummary ? (
+                    <View className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-primary" />
                   ) : null}
                 </Pressable>
               ) : undefined,
@@ -312,7 +334,7 @@ function PaintingInputControls({
               {isReferenceVisible && input.referenceAttachment ? (
                 <View className="flex-row flex-wrap items-center justify-between gap-2">
                   <Text className="text-sm text-muted-foreground">
-                    {t('painting.input.editReference')}
+                    {isUpscale ? t('painting.mode.upscale') : t('painting.input.editReference')}
                   </Text>
                   {reference.images.length > 1 ? (
                     <Button onPress={reference.choose} size="sm" variant="ghost">
@@ -328,7 +350,12 @@ function PaintingInputControls({
               />
             </View>
           ) : null}
-          <ComposerField onLinkPress={onLinkPress} placeholder={t('painting.input.placeholder')} />
+          <ComposerField
+            onLinkPress={onLinkPress}
+            placeholder={
+              isUpscale ? t('painting.input.upscalePlaceholder') : t('painting.input.placeholder')
+            }
+          />
           <Composer.Toolbar>
             {menu ?? (attachmentsEnabled ? <ComposerMenu media="images" /> : null)}
             {hasSettings ? (
@@ -343,13 +370,19 @@ function PaintingInputControls({
                     className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-destructive"
                     testID="painting-input-settings-invalid"
                   />
+                ) : isUpscale ? (
+                  <View
+                    className="absolute end-1.5 top-1.5 size-1.5 rounded-full bg-primary"
+                    testID="painting-input-settings-active"
+                  />
                 ) : null}
               </Composer.Action>
             ) : null}
             <ComposerModelPill
+              disabled={isModelSelectionDisabled}
               icon={modelIcon}
               label={selectedModel?.name ?? historicalModelLabel(painting)}
-              onPress={() => setIsModelPickerOpen(true)}
+              onPress={openModelPicker}
             />
             <Composer.Send />
           </Composer.Toolbar>
@@ -370,7 +403,7 @@ function PaintingInputControls({
               onRatioChange?.(choice.ratio);
             }}
             values={input.paramValues}
-            visible={isReferenceVisible && input.attachments.length > 0}
+            visible={isReferenceVisible && input.attachments.length > 0 && !isUpscale}
           />
           {headerBanner ? <WorkspaceHeaderBanner banner={headerBanner} /> : null}
         </>
@@ -390,11 +423,21 @@ function PaintingInputControls({
                   ) : undefined,
                   label: modelLabel,
                   onPress: () => {
+                    if (isModelSelectionDisabled) return;
                     setReopenSettingsAfterModelPick(true);
                     setIsSettingsOpen(false);
-                    setIsModelPickerOpen(true);
+                    openModelPicker();
                   },
                   providerName: selectedModelItem?.provider?.name,
+                }
+              : undefined
+          }
+          modeSwitch={
+            strategy.canUpscale
+              ? {
+                  onChange: (nextMode) =>
+                    setExplicitMode(nextMode === 'upscale' ? 'upscale' : undefined),
+                  value: isUpscale ? 'upscale' : 'default',
                 }
               : undefined
           }
@@ -407,7 +450,7 @@ function PaintingInputControls({
       ) : null}
       <ModelPickerDrawer
         modelType={modelSelection ? 'all' : 'image'}
-        open={isModelPickerOpen}
+        open={!isModelSelectionDisabled && isModelPickerOpen}
         onAddProvider={() => {
           setReopenSettingsAfterModelPick(false);
           setIsModelPickerOpen(false);

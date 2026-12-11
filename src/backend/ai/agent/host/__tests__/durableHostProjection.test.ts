@@ -88,11 +88,24 @@ describe('durable message timing', () => {
     },
   );
 
-  test('a turn always states whether it is retrying', () => {
+  test('projects the scheduled retry deadline and clears it when the retry is in flight', () => {
+    const retryAt = Date.parse('2026-12-11T12:00:00.000Z');
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn,
+    ).toMatchObject({ status: 'running', isRetrying: true, retryAt: '2026-12-11T12:00:00.000Z' });
     expect(
       projectDurableHostTurn(turn({ status: 'running', isRetrying: true })).turn,
-    ).toMatchObject({ status: 'running', isRetrying: true });
-    expect(projectDurableHostTurn(turn({ status: 'running' })).turn.isRetrying).toBe(false);
+    ).toMatchObject({ isRetrying: true, retryAt: null });
+    expect(projectDurableHostTurn(turn({ status: 'running', retryAt })).turn).toMatchObject({
+      isRetrying: false,
+      retryAt: null,
+    });
+  });
+
+  test.each([NaN, Infinity])('clears a non-finite retry deadline (%s)', (retryAt) => {
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn.retryAt,
+    ).toBeNull();
   });
 
   test('a parked turn stays running and explicitly clears its pause when resumed', () => {

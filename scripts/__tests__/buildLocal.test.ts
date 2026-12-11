@@ -32,7 +32,11 @@ test.each([
 const { writeFileSync } = require('node:fs');
 const plugin = spawnSync(process.env.EAS_LOCAL_BUILD_PLUGIN_PATH, [], { encoding: 'utf8' });
 writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
-  args: process.argv.slice(2), plugin: plugin.stdout.trim(), pluginStatus: plugin.status
+  args: process.argv.slice(2),
+  plugin: plugin.stdout.trim(),
+  pluginStatus: plugin.status,
+  eagerDisable: process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? null,
+  anydocSkipIos: process.env.ANYDOC_SKIP_IOS_CORE ?? null,
 }));
 process.exit(plugin.status ?? 1);
 `,
@@ -46,6 +50,11 @@ process.exit(plugin.status ?? 1);
       });
       const wrapper = join(directory, 'buildLocal.ts');
       copyFileSync(resolve('scripts/buildLocal.ts'), wrapper);
+      mkdirSync(join(directory, 'release'), { recursive: true });
+      copyFileSync(
+        resolve('scripts/release/buildCacheEnv.ts'),
+        join(directory, 'release/buildCacheEnv.ts'),
+      );
       const env: NodeJS.ProcessEnv = {
         ...process.env,
         PATH: `${globalBin}${delimiter}${process.env.PATH}`,
@@ -54,6 +63,9 @@ process.exit(plugin.status ?? 1);
         npm_config_package: 'eas-cli@22.2.0',
       };
       delete env.EAS_LOCAL_BUILD_PLUGIN_PATH;
+      delete env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
+      delete env.CHERRY_EAGER_BUNDLE;
+      delete env.ANYDOC_SKIP_IOS_CORE;
       if (customPlugin) env.EAS_LOCAL_BUILD_PLUGIN_PATH = pluginPath;
       const result = spawnSync(
         process.execPath,
@@ -61,16 +73,156 @@ process.exit(plugin.status ?? 1);
         { cwd: directory, env, encoding: 'utf8', timeout: 10_000 },
       );
       expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      const isAndroid = args.includes('android');
       expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toEqual({
         args: ['build', '--local', ...profile, ...args],
         plugin: expectedPlugin,
         pluginStatus: 0,
+        eagerDisable: '1',
+        anydocSkipIos: isAndroid ? '1' : null,
       });
     } finally {
       rmSync(directory, { recursive: true, force: true });
     }
   },
 );
+
+test('respects CHERRY_EAGER_BUNDLE=1 opt-out and platform variants for ANYDOC_SKIP_IOS_CORE', () => {
+  const cases = [
+    {
+      args: ['-p=android'],
+      extraEnv: { CHERRY_EAGER_BUNDLE: '1' },
+      expectedEager: null,
+      expectedAnydoc: '1',
+    },
+    {
+      args: ['--platform=android'],
+      extraEnv: {},
+      expectedEager: '1',
+      expectedAnydoc: '1',
+    },
+    {
+      args: ['--platform', 'all'],
+      extraEnv: {},
+      expectedEager: '1',
+      expectedAnydoc: null,
+    },
+    {
+      args: [],
+      extraEnv: {},
+      expectedEager: '1',
+      expectedAnydoc: null,
+    },
+  ];
+  for (const item of cases) {
+    const directory = mkdtempSync(join(tmpdir(), 'cherry-build-launcher-opts-'));
+    try {
+      const resultFile = join(directory, 'result.json');
+      for (const name of ['eas-cli', 'eas-cli-local-build-plugin']) {
+        const root = join(directory, 'node_modules', name);
+        mkdirSync(join(root, 'bin'), { recursive: true });
+        writeFileSync(join(root, 'package.json'), JSON.stringify({ name }));
+      }
+      writeFileSync(
+        join(directory, 'node_modules/eas-cli/bin/run'),
+        `const { writeFileSync } = require('node:fs');
+writeFileSync(process.env.CHERRY_LAUNCHER_RESULT, JSON.stringify({
+  eagerDisable: process.env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP ?? null,
+  anydocSkipIos: process.env.ANYDOC_SKIP_IOS_CORE ?? null,
+  gradleOpts: process.env.GRADLE_OPTS ?? null,
+  useCcache: process.env.USE_CCACHE ?? null,
+  ccacheDir: process.env.CCACHE_DIR ?? null,
+}));
+`,
+      );
+      writeFileSync(join(directory, 'node_modules/eas-cli-local-build-plugin/bin/run'), '', {
+        mode: 0o755,
+      });
+      const fakeCcacheBin = join(directory, 'ccache-bin');
+      mkdirSync(fakeCcacheBin, { recursive: true });
+      writeFileSync(join(fakeCcacheBin, 'ccache'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+      const wrapper = join(directory, 'buildLocal.ts');
+      copyFileSync(resolve('scripts/buildLocal.ts'), wrapper);
+      mkdirSync(join(directory, 'release'), { recursive: true });
+      copyFileSync(
+        resolve('scripts/release/buildCacheEnv.ts'),
+        join(directory, 'release/buildCacheEnv.ts'),
+      );
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        CHERRY_LAUNCHER_RESULT: resultFile,
+        ...item.extraEnv,
+      };
+      delete env.EAS_LOCAL_BUILD_PLUGIN_PATH;
+      delete env.EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP;
+      delete env.ANYDOC_SKIP_IOS_CORE;
+      delete env.GRADLE_OPTS;
+      delete env.USE_CCACHE;
+      delete env.CCACHE_DIR;
+      delete env.CHERRY_DISABLE_CCACHE;
+      if (!('CHERRY_EAGER_BUNDLE' in item.extraEnv)) delete env.CHERRY_EAGER_BUNDLE;
+
+      const result = spawnSync(
+        process.execPath,
+        ['--import', require.resolve('tsx'), wrapper, ...item.args],
+        { cwd: directory, env, encoding: 'utf8', timeout: 10_000 },
+      );
+      expect({ status: result.status, stderr: result.stderr }).toEqual({ status: 0, stderr: '' });
+      const parsed = JSON.parse(readFileSync(resultFile, 'utf8'));
+      expect({
+        eagerDisable: parsed.eagerDisable,
+        anydocSkipIos: parsed.anydocSkipIos,
+      }).toEqual({
+        eagerDisable: item.expectedEager,
+        anydocSkipIos: item.expectedAnydoc,
+      });
+      if (item.expectedAnydoc === '1') {
+        expect(parsed.gradleOpts).toBe('-Dorg.gradle.caching=true');
+      }
+
+      // Also verify adaptive ccache for iOS when ccache is on PATH and opt-out works
+      const iosWithCcache = spawnSync(
+        process.execPath,
+        ['--import', require.resolve('tsx'), wrapper, '--platform', 'ios'],
+        {
+          cwd: directory,
+          env: {
+            ...env,
+            PATH: `${fakeCcacheBin}${delimiter}${env.PATH ?? ''}`,
+            XDG_CACHE_HOME: join(directory, 'xdg'),
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+      expect(iosWithCcache.status).toBe(0);
+      expect(JSON.parse(readFileSync(resultFile, 'utf8'))).toMatchObject({
+        useCcache: '1',
+        ccacheDir: join(directory, 'xdg/cherry-studio-app/ccache'),
+      });
+
+      const iosDisabled = spawnSync(
+        process.execPath,
+        ['--import', require.resolve('tsx'), wrapper, '--platform', 'ios'],
+        {
+          cwd: directory,
+          env: {
+            ...env,
+            PATH: `${fakeCcacheBin}${delimiter}${env.PATH ?? ''}`,
+            USE_CCACHE: '1',
+            CHERRY_DISABLE_CCACHE: '1',
+          },
+          encoding: 'utf8',
+          timeout: 10_000,
+        },
+      );
+      expect(iosDisabled.status).toBe(0);
+      expect(JSON.parse(readFileSync(resultFile, 'utf8')).useCcache).toBe('0');
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
+    }
+  }
+});
 
 test('keeps eas-cli and eas-cli-local-build-plugin aligned on @expo/eas-build-job', () => {
   const requireFromProject = createRequire(resolve('package.json'));

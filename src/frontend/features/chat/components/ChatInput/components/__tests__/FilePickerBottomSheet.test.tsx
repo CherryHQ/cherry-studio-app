@@ -88,7 +88,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({ addAttachments: mockAddAttachments }),
-  useComposerState: () => ({ attachments: mockAttachments }),
+  useComposerAttachments: () => mockAttachments,
 }));
 
 jest.mock('@/frontend/components/FileFolderPicker', () => ({

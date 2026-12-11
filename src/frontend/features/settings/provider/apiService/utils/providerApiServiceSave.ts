@@ -1,12 +1,14 @@
 import type { EndpointType } from '@/shared/data/types/model';
 import type { EndpointConfigs, Provider } from '@/shared/data/types/provider';
 import { CHAT_ENDPOINT_TYPES } from '@/shared/utils/providerEndpoints';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import {
   type CustomProviderTextEndpoint,
   getPrimaryEndpoint,
   hasConfiguredCustomProviderTextEndpoint,
   isValidEndpointBaseUrl,
+  isCustomProviderTextEndpointType,
   normalizeCustomProviderDefaultEndpoint,
 } from './providerApiServiceEndpointRules';
 
@@ -29,7 +31,10 @@ export function buildProviderTextEndpointUpdates({
   defaultChatEndpoint: CustomProviderTextEndpoint;
   endpointConfigs: EndpointConfigs;
 } {
-  if (!hasConfiguredCustomProviderTextEndpoint(endpointUrls)) {
+  const derivedDefault =
+    isCustomProviderTextEndpointType(defaultChatEndpoint) &&
+    isVertexProjectEndpoint(provider.authType, defaultChatEndpoint);
+  if (!derivedDefault && !hasConfiguredCustomProviderTextEndpoint(endpointUrls)) {
     throw new ProviderApiServiceSaveError('missing-text-endpoint');
   }
 
@@ -46,12 +51,20 @@ export function buildProviderTextEndpointUpdates({
         baseUrl,
       };
     } else {
-      delete endpointConfigs[endpointType];
+      const endpointConfig = { ...endpointConfigs[endpointType] };
+      delete endpointConfig.baseUrl;
+      if (Object.keys(endpointConfig).length > 0) {
+        endpointConfigs[endpointType] = endpointConfig;
+      } else {
+        delete endpointConfigs[endpointType];
+      }
     }
   }
 
   return {
-    defaultChatEndpoint: normalizeCustomProviderDefaultEndpoint(endpointUrls, defaultChatEndpoint),
+    defaultChatEndpoint: derivedDefault
+      ? defaultChatEndpoint
+      : normalizeCustomProviderDefaultEndpoint(endpointUrls, defaultChatEndpoint),
     endpointConfigs,
   };
 }

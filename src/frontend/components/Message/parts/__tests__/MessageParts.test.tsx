@@ -586,9 +586,9 @@ describe('MessageParts', () => {
         'MessagePartRenderer',
       ]);
       expect(renderer.root.findAllByType('GeneratedFileStrip')).toHaveLength(1);
-      expect(renderer.root.findByType('GeneratedFileStrip').props.parts).toEqual([
+      expect(renderer.root.findByType('GeneratedFileStrip').props.part).toBe(
         message.data.parts![1],
-      ]);
+      );
     },
   );
 });

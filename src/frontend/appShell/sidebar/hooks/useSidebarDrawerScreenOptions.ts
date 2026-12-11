@@ -1,11 +1,12 @@
 import { useMemo } from 'react';
-import { StyleSheet, useWindowDimensions } from 'react-native';
+import { Platform, StyleSheet, useWindowDimensions } from 'react-native';
 import type { LegacyPanGesture } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useUniwind } from 'uniwind';
 
 import { useCanDockSidebar } from '@/frontend/appShell/layout';
 import {
+  useHasLocalEdgeBack,
   useNavigationShellInteraction,
   useNavigationShellLayout,
   useNavigationShellVisibility,
@@ -37,6 +38,7 @@ export function useSidebarDrawerScreenOptions() {
   const { isCompactDrawerLeading, shellMode } = useNavigationShellLayout();
   const { isShellNavVisible } = useNavigationShellVisibility();
   const { dragState } = useNavigationShellInteraction();
+  const hasLocalEdgeBack = useHasLocalEdgeBack();
   const [backgroundColor, sidebarColor, sidebarBorderColor, overlayColor] = useThemeColor([
     'background',
     'sidebar',
@@ -59,6 +61,7 @@ export function useSidebarDrawerScreenOptions() {
     column.kind === 'overlay' &&
     isCompactDrawerLeading &&
     isShellNavVisible &&
+    !(Platform.OS === 'ios' && hasLocalEdgeBack) &&
     !dragState;
 
   return useMemo(

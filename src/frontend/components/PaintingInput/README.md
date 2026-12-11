@@ -37,6 +37,9 @@ the large editor's close transition. Choosing a ratio updates parameters and rep
 Exact pixel sizes stay in settings rather than the visible shortcut labels.
 
 The settings sheet reads the active model's parameter definitions and edits the current draft.
+When the active model supports `upscale`, the sheet offers a mode switch between default
+generation/editing and upscale; upscale uses its own parameter draft, clears after a successful
+submission, and falls back when switching to a model without upscale support.
 Common controls appear first, with reference and strength controls promoted in edit mode.
 Advanced controls are grouped by purpose and show a changed-field count or a correction status.
 An invalid advanced value expands the section so it can be corrected. Reset appears when the draft

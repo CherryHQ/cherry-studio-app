@@ -13,6 +13,7 @@ dependencies the same way, so no separate build hook is needed.
 | `development` / `development-simulator` | Disabled | Disabled |
 | `preview` | Disabled | Disabled |
 | `production` / `production-google-play` / `production-domestic-stores` | Enabled per service registry; Sentry additionally requires a DSN and current user consent | Enabled for Sentry; requires an upload token |
+| `production-test` / `production-test-google-play` | Disabled (`REPORTING_ENABLED=false` disables Sentry initialization and removes its upload plugin, and excludes Observe and Insights from native autolinking) | Disabled (`SENTRY_DISABLE_AUTO_UPLOAD=true`) |
 
 The shared [reporting registry](../../src/frontend/appShell/observability/reportingServices.json)
 owns per-service build flags. Sentry uses immutable native metadata and rejects debug binaries.
@@ -62,7 +63,9 @@ development identity. An unset `PROFILE` defaults to production; unknown values 
 | --- | --- | --- | --- |
 | `development` | Cherry Studio Dev | `.dev` | `cherrystudio-dev` |
 | `preview` | Cherry Studio Preview | `.preview` | `cherrystudio-preview` |
-| `production` / `production-google-play` / `production-domestic-stores` | Cherry Studio | none | `cherrystudio` |
+| `production` / `production-google-play` / `production-domestic-stores` / `production-test` / `production-test-google-play` | Cherry Studio | none | `cherrystudio` |
+
+`production-test` and `production-test-google-play` inherit the `production` / `production-google-play` app identity (`com.cherryai.cherrystudio-app` / `com.cherryai.cherrystudio_app`, `cherrystudio://`), signing, and R8 optimization, but bind a dedicated EAS `test` environment (leaving existing EAS `development`, `preview`, and `production` environments untouched so local EAS builds never pull production server-side variables), isolate update channels (`test-apk`, `test-ios`, `test-google-play`), and set `APK_UPDATES_ENABLED=false`.
 
 `production-google-play` inherits `PROFILE=production`. It changes Android's artifact format to
 AAB without adding an app identity or runtime environment, and explicitly disables APK update
@@ -332,14 +335,25 @@ uncompressed native libraries. Preview builds pass `-Xmx4096m` as Gradle JVM arg
 production Android commands (`production`, inherited `production-domestic-stores`, and
 `production-google-play`) pass `-Dorg.gradle.jvmargs=-Xmx8192m` on the Gradle CLI (owning the heap
 ceiling and dropping the template Metaspace cap that made `lintVitalAnalyzeRelease` fail on local
-production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release
-builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
-(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2`
+production builds) and omit the cloud-worker `--max-workers=2 --no-parallel` cap. Automated release builds on the self-hosted macOS runner (`scripts/releaseLocalBuild.ts`) default `GRADLE_OPTS`
+(`DEFAULT_ANDROID_GRADLE_OPTS`) to `-Dorg.gradle.parallel=false -Dorg.gradle.daemon=false -Dorg.gradle.workers.max=2 -Dorg.gradle.caching=true`
 to match the EAS `production` `branch-build` concurrency baseline, where `:app:minifyReleaseWithR8`
 consistently completed in 2–3 min across 14 runs compared with 4–12 min under `parallel=true` and
-`workers.max=12` (pending multi-run dry-run verification on the release runner). Setting `GRADLE_OPTS`
+`workers.max=12` (pending multi-run dry-run verification on the release runner), while enabling persistent
+Gradle task output caching. Setting `GRADLE_OPTS`
 replaces this entire default string and does not override `-Dorg.gradle.jvmargs` from `eas.json`.
-Development and preview concurrency remain unchanged.
+Development and preview concurrency remain unchanged (`scripts/buildLocal.ts` still appends `-Dorg.gradle.caching=true`
+to Android `GRADLE_OPTS` when not already specified).
+
+## Build Caching & Speed Controls
+
+- **Persistent XDG download and WebView caches** (`$XDG_CACHE_HOME/cherry-studio-app/`, defaulting to `~/.cache/cherry-studio-app/`):
+  `sherpa-onnx`, `libssh2`, `webview-dist` (`file-preview-webview` and `mermaid-webview`, opt out with `CHERRY_DISABLE_WEBVIEW_CACHE=1`),
+  `anydoc` (Android and iOS archives; Android also extracts only requested `reactNativeArchitectures` ABIs),
+  `quick-crypto` (static OpenSSL 3.6.2 archive), and `enriched-markdown` (RaTeX and Tree-sitter tarballs) reuse verified local archives across clean EAS working directories.
+- **Android-only AnyDoc skip**: `scripts/buildLocal.ts`, `scripts/releaseLocalBuild.ts`, and Android workflow steps set `ANYDOC_SKIP_IOS_CORE=1` so macOS Android builds skip downloading `AnydocCore.xcframework`.
+- **Adaptive `ccache`**: for iOS native builds, when the first `ccache` executable on `PATH` is absolute and space-free, `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` automatically configure `CCACHE_DIR`, `CCACHE_MAXSIZE=30G`, `CCACHE_BASEDIR` (for release working directories), and `USE_CCACHE=1` without editing `app.json` (note that modifying `patches/` or `modules/ssh/prepareLibssh2.cjs` still produces a new Expo OTA runtime fingerprint). Opt out with `CHERRY_DISABLE_CCACHE=1`.
+- **Skip duplicate EAS eager JS bundling**: `scripts/buildLocal.ts` and `scripts/releaseLocalBuild.ts` default `EAS_BUILD_DISABLE_BUNDLE_JAVASCRIPT_STEP=1` so Gradle/Xcode owns the single canonical JS bundle; set `CHERRY_EAGER_BUNDLE=1` to re-enable EAS eager bundling locally.
 After changing native dependencies or packaging options, verify that a Release build starts and
 completes desktop QR pairing. Compare APK sizes using the same profile and architecture.
 
@@ -365,6 +379,71 @@ selected branch's `pnpm build:local`. [Workflow source](../../.github/workflows/
   `versionCode`. The workflow disables Sentry build uploads.
 
 Download the package from **Artifacts** on the workflow run page within 7 days.
+
+## Test Environment Builds on Mac Studio
+
+Test-environment packaging and distribution use the dedicated
+[Test Build](../../.github/workflows/test-build.yml) workflow so PR and test builds stay completely
+separate from `.github/workflows/branch-build.yml` and `.github/workflows/release.yml`. It uses
+pure `workflow_dispatch` triggers (no PR labels required) for agents and developers:
+
+```bash
+gh workflow run test-build.yml --ref main -f branch=<branch> -f target=android-test-apk
+```
+
+For store distribution (`android-test-google-play` and `ios-testflight`), dispatch from `--ref main`
+with `-f branch=<branch>`: the `build` job runs in `local-test` on `<branch>`, while downstream
+distribution runs in `local-release` (checked out at `github.sha` from `main`) to reuse existing
+Google Play and App Store Connect credentials without duplicating them. Artifact-only targets
+(`android-test-apk`, `android-dev`, `ios-dev`) can also be dispatched directly from `--ref <branch>`.
+
+You can also open **Actions → Test Build → Run workflow** in GitHub, select the workflow branch,
+optionally set `branch` (defaults to the selected workflow ref), pick `target`, and optionally set
+`config_service_origin` (`https://<host>` override for a single run).
+
+| Target | Profile | Output / Channel | Where testers get the build |
+| --- | --- | --- | --- |
+| `android-test-apk` (default) | `production-test` | Production-identity APK (`test-apk`) | GitHub Actions **Artifacts** on the workflow run page (retained 7 days) |
+| `android-test-google-play` | `production-test-google-play` | Production-identity AAB (`test-google-play`) | Uploaded automatically to Google Play **Internal testing** track (`completed`) |
+| `ios-testflight` | `production-test` | Production-identity IPA (`test-ios`) | Uploaded automatically to App Store Connect / **TestFlight** |
+| `android-dev` | `development` | Android development client APK | GitHub Actions **Artifacts** (retained 7 days) |
+| `ios-dev` | `development` | iOS development client IPA | GitHub Actions **Artifacts** (retained 7 days) |
+
+After `build` finishes, `Inspect built package` unpacks the built APK/AAB/IPA to verify its
+package/bundle identifier, embedded `extra.configServiceOrigin`, and embedded `expo-channel-name`
+before uploading artifacts or triggering downstream store distribution. All test build jobs run in
+the GitHub **`local-test`** environment (all branches enabled, never receiving `local-release`
+secrets), while `distribute-google-play` and `distribute-testflight` run in **`local-release`**
+(checked out at `github.sha` from `main`).
+
+### GitHub `local-test` Environment Setup
+
+Configure a GitHub Environment named `local-test` (deployment branch policy: all branches) with
+these variables/secrets:
+
+| Secret | Required for | Purpose |
+| --- | --- | --- |
+| `CONFIG_SERVICE_ORIGIN` | `android-test-*`, `ios-testflight` (optional for `*-dev`) | Bare HTTPS origin of the test Config Service (`https://...`) |
+| `CHERRY_CLOUD_CLIENT_SECRET` | `android-test-*`, `ios-testflight` | Native Cloud signing secret for the test environment |
+| `CHERRYAI_CLIENT_SECRET` | Optional | Native diagnostics signing secret (`plugins/withDiagnostics.js`) |
+| `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_ID` | Optional | Test GitHub OAuth App Client ID (when testing GitHub plugin auth) |
+| `EXPO_PUBLIC_GITHUB_OAUTH_CLIENT_SECRET` | Optional | Test GitHub OAuth App Client Secret |
+| `EXPO_PUBLIC_CHERRY_REMOTE_P2P_STUN` | Optional | Custom WebRTC STUN server URL for remote desktop pairing tests |
+
+`EXPO_TOKEN` continues to come from repository secrets.
+
+### One-Time Google Play Internal Track Permission Check
+
+The `android-test-google-play` target reuses `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` from
+`local-release` to publish completed builds onto Google Play's `internal` testing track (never
+`production`). In Google Play Console → **Users and permissions**, ensure that service account has
+**Release apps to testing tracks** enabled in addition to production releases, and avoid running
+it concurrently with an active production `Release` Google Play upload. You can verify
+service-account authentication and read access to the `internal` track with:
+
+```bash
+node --import tsx scripts/releaseLocalBuild.ts verify-store-credentials --platform android --track internal
+```
 
 ## Tablet Device Configuration
 

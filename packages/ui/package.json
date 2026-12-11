@@ -74,6 +74,12 @@
       "import": "./src/motion.ts",
       "default": "./src/motion.ts"
     },
+    "./motion-preferences": {
+      "types": "./src/motion-preferences.ts",
+      "react-native": "./src/motion-preferences.ts",
+      "import": "./src/motion-preferences.ts",
+      "default": "./src/motion-preferences.ts"
+    },
     "./haptics": {
       "types": "./src/haptics.ts",
       "react-native": "./src/haptics.ts",

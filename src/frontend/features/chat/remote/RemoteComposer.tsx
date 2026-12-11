@@ -1,6 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { Button, Composer, useToast } from '@cherrystudio/ui/components';
-import { useEffectEvent, useLayoutEffect, useState } from 'react';
+import { type ComponentProps, memo, useEffectEvent, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -12,7 +12,6 @@ import {
 import {
   type DraftId,
   type RemoteDraftHandoff,
-  type RemoteConversationSession,
   type RemoteConversationSnapshot,
   restoreRemoteInput,
   type useConversationDraft,
@@ -43,28 +42,46 @@ import { RemoteComposerMenu, RemoteWorkspaceSheet } from './RemoteComposerMenu';
 import { RemoteModelPicker } from './RemoteModelPicker';
 import { UndeliveredMessageRow } from './UndeliveredMessageRow';
 
-export function RemoteComposer({
+export const RemoteComposer = memo(function RemoteComposer({
   agent,
-  modelSelection,
-  session,
-  snapshot,
+  selectedModel,
+  setModel,
+  hasSession,
+  workspaceId: sessionWorkspaceId,
+  workspaceKind,
+  send,
+  cancel,
+  undelivered,
+  upload,
+  preparation,
   draftId,
   draftKey,
-  draft,
+  draftState,
+  draftError,
   workspaces,
+  workspaceProgress,
   selectedWorkspace,
   supportsAttachments,
   onSelectWorkspace,
   onSessionCreated,
 }: {
   agent?: AgentSummary;
-  modelSelection: ReturnType<typeof useRemoteDraftModel>;
-  session?: RemoteConversationSession;
-  snapshot: RemoteConversationSnapshot;
+  selectedModel: ReturnType<typeof useRemoteDraftModel>['model'];
+  setModel: ReturnType<typeof useRemoteDraftModel>['setModel'];
+  hasSession: boolean;
+  workspaceId?: RemoteConversationSnapshot['workspaceId'];
+  workspaceKind?: RemoteConversationSnapshot['workspaceKind'];
+  send?: RemoteConversationSnapshot['actions']['send'];
+  cancel?: RemoteConversationSnapshot['executions'][number]['cancel'];
+  undelivered?: RemoteConversationSnapshot['undelivered'];
+  upload?: RemoteConversationSnapshot['upload'];
+  preparation?: RemoteConversationSnapshot['attachmentPreparation'];
   draftId?: DraftId;
   draftKey: string;
-  draft: ReturnType<typeof useConversationDraft>;
-  workspaces: ReturnType<typeof useConversationWorkspaces>;
+  draftState: ReturnType<typeof useConversationDraft>['state'];
+  draftError: boolean;
+  workspaces: ComponentProps<typeof RemoteWorkspaceSheet>['workspaces'];
+  workspaceProgress: ReturnType<typeof useConversationWorkspaces>['data'];
   selectedWorkspace?: WorkspaceSummary;
   supportsAttachments: boolean;
   onSelectWorkspace: (workspace: WorkspaceSummary) => void;
@@ -78,22 +95,16 @@ export function RemoteComposer({
   const files = useBackendModule('file');
   const { setDraft, addAttachments } = useComposerActions();
   const { runInputReplacement } = useComposerPresentationActions();
-  const { model: selectedModel, setModel } = modelSelection;
   const [choosingModel, setChoosingModel] = useState(false);
   const [choosingWorkspace, setChoosingWorkspace] = useState(false);
-  const canSelectModel = !existing && draft.state?.sessionModelSelection === true;
-  useRemoteDraftPromotion(draft.state?.created, Boolean(session), onSessionCreated);
+  const canSelectModel = !existing && draftState?.sessionModelSelection === true;
+  useRemoteDraftPromotion(draftState?.created, hasSession, onSessionCreated);
 
-  const undelivered = existing ? snapshot.undelivered : draft.state?.undelivered;
-  const startAvailability = draft.state?.start.availability;
+  const startAvailability = draftState?.start.availability;
   const starting = startAvailability?.state === 'disabled' && startAvailability.reason === 'busy';
   const needsDefaultModel =
     startAvailability?.state === 'disabled' && startAvailability.reason === 'model-unavailable';
-  const action = existing ? snapshot.actions.send : draft.state?.start;
-  const upload = existing ? snapshot.upload : draft.state?.upload;
-  const preparation = existing
-    ? snapshot.attachmentPreparation
-    : draft.state?.attachmentPreparation;
+  const action = existing ? send : draftState?.start;
   const selectModel: typeof setModel = (model) => {
     try {
       preparation?.reviseModel?.(model);
@@ -111,13 +122,13 @@ export function RemoteComposer({
       ? workspaces.items.find((item) => item.id === boundWorkspace.id)
       : selectedWorkspace;
   const workspaceId =
-    boundWorkspace?.kind === 'registered' ? boundWorkspace.id : snapshot.workspaceId;
+    boundWorkspace?.kind === 'registered' ? boundWorkspace.id : sessionWorkspaceId;
   useAutoLoadNextPage({
-    needsMore: snapshot.workspaceKind !== 'system' && Boolean(workspaceId) && !visibleWorkspace,
+    needsMore: workspaceKind !== 'system' && Boolean(workspaceId) && !visibleWorkspace,
     hasNextPage: workspaces.hasNextPage,
     isFetching: workspaces.isFetchingNextPage,
     hasError: workspaces.isError,
-    progress: workspaces.data,
+    progress: workspaceProgress,
     fetchNextPage: workspaces.fetchNextPage,
   });
   const modelLocked = !preparation?.reviseModel && (attachments.length > 0 || !!preparation?.draft);
@@ -135,11 +146,10 @@ export function RemoteComposer({
   if (choosingWorkspace && !canChangeWorkspace) {
     setChoosingWorkspace(false);
   }
-  const showWorkspaceRow =
-    !existing || snapshot.workspaceKind === 'system' || Boolean(snapshot.workspaceId);
+  const showWorkspaceRow = !existing || workspaceKind === 'system' || Boolean(sessionWorkspaceId);
   const hasMenuContent = supportsAttachments || showWorkspaceRow;
   const workspaceValue =
-    snapshot.workspaceKind === 'system' ||
+    workspaceKind === 'system' ||
     boundWorkspace?.kind === 'system' ||
     visibleWorkspace?.kind === 'system'
       ? t('remoteAgent.systemWorkspace')
@@ -203,9 +213,6 @@ export function RemoteComposer({
           ),
       ),
     );
-  const cancel = snapshot.executions.find(
-    (execution) => execution.cancel?.availability.state === 'enabled',
-  )?.cancel;
   const canStop = Boolean(cancel);
   const allowFollowUp = existing && action?.availability.state === 'enabled';
   const handleStop = async () => {
@@ -229,7 +236,7 @@ export function RemoteComposer({
             });
         }}
       />
-      {draft.error ? (
+      {draftError ? (
         <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
           <View className="size-2 shrink-0 rounded-full bg-destructive" />
           <Text
@@ -256,7 +263,7 @@ export function RemoteComposer({
           (!attachments.length || supportsAttachments)
         }
         streaming={canStop}
-        dismissKeyboardOnSend={false}
+        dismissKeyboardOnSend
         onSend={async (input) => {
           if (!action || action.availability.state !== 'enabled') throw new Error('UNAVAILABLE');
           const result = await action.execute({ parts: toAgentInputParts(input) });
@@ -438,7 +445,7 @@ export function RemoteComposer({
       ) : null}
     </>
   );
-}
+});
 
 function selectDraft(draft: string) {
   return draft;

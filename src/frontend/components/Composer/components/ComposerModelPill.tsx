@@ -8,6 +8,7 @@ import { useModelChoice } from '@/frontend/components/Policy';
 import { useComposerPresentationActions } from '../context/ComposerProvider';
 
 type ComposerModelPillProps = PropsWithChildren<{
+  disabled?: boolean;
   hideLabel?: boolean;
   /** Composed model icon; the pill falls back to the label's initial. */
   icon?: ReactNode;
@@ -23,12 +24,12 @@ type ComposerModelPillProps = PropsWithChildren<{
 export function ComposerModelPill(props: ComposerModelPillProps) {
   const { isLocked } = useModelChoice();
   const pill = (
-    <ComposerModelPillButton {...props} disabled={isLocked}>
+    <ComposerModelPillButton {...props} disabled={isLocked || props.disabled}>
       {props.children}
       {isLocked && props.label ? <LockedMark className="size-3.5" /> : null}
     </ComposerModelPillButton>
   );
-  return isLocked && props.label ? (
+  return isLocked && !props.disabled && props.label ? (
     <LockedTrigger accessibilityLabel={props.label}>{pill}</LockedTrigger>
   ) : (
     pill
@@ -45,13 +46,13 @@ export function ComposerModelPillButton({
   onPress,
   renderLabel,
   testID = 'composer-model-button',
-}: ComposerModelPillProps & { disabled?: boolean; testID?: string }) {
+}: ComposerModelPillProps & { testID?: string }) {
   const { t } = useTranslation();
   const { runInputReplacement } = useComposerPresentationActions();
 
   const handlePress = useCallback(() => {
-    void runInputReplacement(onPress);
-  }, [onPress, runInputReplacement]);
+    if (!disabled) void runInputReplacement(onPress);
+  }, [disabled, onPress, runInputReplacement]);
 
   if (!label) {
     return (

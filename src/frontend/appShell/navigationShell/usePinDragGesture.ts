@@ -47,10 +47,10 @@ export function usePinDragGesture(
   );
 
   const finishGesture = useCallback(
-    (wasDragging: boolean, popover?: { x: number; y: number }) => {
+    (wasDragging: boolean, success: boolean, popover?: { x: number; y: number }) => {
       onArmedChange?.(false);
-      if (wasDragging) endDrag();
-      else if (popover) openPinPopover({ id, source, ...popover });
+      if (wasDragging) endDrag(success);
+      else if (success && popover) openPinPopover({ id, source, ...popover });
     },
     [endDrag, id, onArmedChange, openPinPopover, source],
   );
@@ -60,7 +60,7 @@ export function usePinDragGesture(
       const current = gestureState.get();
       if (current && current !== 'armed') {
         gestureState.set(null);
-        endDrag();
+        endDrag(false);
       }
     },
     [gestureState, endDrag],
@@ -105,15 +105,15 @@ export function usePinDragGesture(
             else scheduleOnRN(updateDragMetrics, metrics);
           }
         })
-        .onEnd((event) => {
+        .onEnd((event, success) => {
           'worklet';
           const current = gestureState.get();
           if (!current) return;
           gestureState.set(null);
-          if (current === 'armed') {
-            scheduleOnRN(finishGesture, false, { x: event.absoluteX, y: event.absoluteY });
+          if (current === 'armed' && success) {
+            scheduleOnRN(finishGesture, false, true, { x: event.absoluteX, y: event.absoluteY });
           } else {
-            scheduleOnRN(finishGesture, true);
+            scheduleOnRN(finishGesture, current !== 'armed', Boolean(success));
           }
         })
         .onFinalize(() => {
@@ -121,7 +121,7 @@ export function usePinDragGesture(
           const current = gestureState.get();
           if (!current) return;
           gestureState.set(null);
-          scheduleOnRN(finishGesture, current !== 'armed');
+          scheduleOnRN(finishGesture, current !== 'armed', false);
         }),
     [
       armGesture,

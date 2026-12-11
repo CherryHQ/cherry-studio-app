@@ -75,7 +75,8 @@ jest.mock('@/frontend/data', () => ({
 }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [mockSelectedModelId] }));
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  ModelPickerDrawer: () => null,
+  ModelPickerDrawer: (props: object) =>
+    jest.requireActual('react').createElement('model-picker-drawer', props),
   ModelPickerIcon: () => null,
   useModelPickerData: () => ({
     getModelItem: (id: string | null) => (id ? { model: mockModel } : undefined),
@@ -87,8 +88,10 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
   useResolvedFile: (id: string | undefined) => mockUseResolvedFile(id),
 }));
 jest.mock('../PaintingSettingsBottomSheet', () => ({
-  PaintingSettingsBottomSheet: () =>
-    jest.requireActual('react').createElement('settings-sheet', { testID: 'mock-settings-sheet' }),
+  PaintingSettingsBottomSheet: (props: Record<string, unknown>) =>
+    jest
+      .requireActual('react')
+      .createElement('settings-sheet', { ...props, testID: 'mock-settings-sheet' }),
 }));
 jest.mock('../PaintingRatioShortcuts', () => ({ PaintingRatioShortcuts: () => null }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
@@ -128,6 +131,7 @@ type HarnessProps = {
   attachmentsEnabled?: boolean;
   canSend?: boolean;
   menu?: ReactNode;
+  modelSelection?: ComponentProps<typeof PaintingInput>['modelSelection'];
   outputs?: string[];
   status?: 'idle' | 'generating';
   showText?: boolean;
@@ -139,6 +143,7 @@ function Probe({
   attachmentsEnabled,
   canSend,
   menu,
+  modelSelection,
   status = 'idle',
   showText,
   preparePrompt,
@@ -153,6 +158,7 @@ function Probe({
     attachmentsEnabled,
     canSend,
     menu,
+    modelSelection,
     onCancel: () => undefined,
     onGenerate: mockGenerate,
     preparePrompt,
@@ -279,6 +285,34 @@ describe('capability-aware painting input', () => {
     expect(model().props.hideLabel).toBe(false);
     resize(175);
     expect(model().props.hideLabel).toBe(true);
+  });
+
+  it('closes the chat model picker when the conversation disables model selection', () => {
+    const onSelect = jest.fn();
+    const selection = {
+      modelId: mockModel.id,
+      onSelect,
+      providerSetupReturnTo: '/chat',
+    };
+    const model = () => renderer.root.findByType('model-pill' as never);
+    const drawer = () => renderer.root.findByType('model-picker-drawer' as never);
+    update({ modelSelection: selection });
+    act(() => model().props.onPress());
+    expect(drawer().props.open).toBe(true);
+
+    update({ modelSelection: { ...selection, disabled: true } });
+    expect(model().props.disabled).toBe(true);
+    act(() => {
+      model().props.onPress();
+      drawer().props.onSelect({ modelId: 'provider::other' });
+    });
+    expect(drawer().props.open).toBe(false);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    update({ modelSelection: selection });
+    expect(drawer().props.open).toBe(false);
+    act(() => model().props.onPress());
+    expect(drawer().props.open).toBe(true);
   });
 
   it('leaves workspace model label unset so ComposerModelPill uses its select-model fallback', () => {
@@ -625,6 +659,65 @@ describe('capability-aware painting input', () => {
     update({ attachmentsEnabled: false, menu: undefined });
     expect(renderer.root.findAllByProps({ testID: 'caller-menu' })).toHaveLength(0);
     expect(renderer.root.findAllByType('default-composer-menu' as never)).toHaveLength(0);
+  });
+
+  it('supports explicit upscale mode without a prompt, resets after submit, and falls back across models', async () => {
+    mockModel = {
+      ...mockModel,
+      id: 'provider::upscale',
+      imageGeneration: {
+        modes: {
+          generate: { supports: { aspectRatio: { type: 'enum', options: ['1:1'] } } },
+          edit: {
+            supports: { aspectRatio: { type: 'enum', options: ['1:1'] } },
+            maxInputImages: 1,
+          },
+          upscale: {
+            supports: { imageResolution: { type: 'enum', options: ['2K', '4K'], default: '2K' } },
+            maxInputImages: 1,
+            requirePrompt: false,
+          },
+        },
+      },
+    };
+    mockComposerState = { draft: '', attachments: [attachment('source-1')] };
+    update();
+
+    act(() =>
+      renderer.root.findByProps({ testID: 'painting-input-settings-button' }).props.onPress(),
+    );
+    const sheet = renderer.root.findByProps({ testID: 'mock-settings-sheet' });
+    expect(sheet.props.modeSwitch.value).toBe('default');
+
+    act(() => sheet.props.modeSwitch.onChange('upscale'));
+    expect(mockSession.explicitMode).toBe('upscale');
+    expect(
+      renderer.root.findAllByProps({ testID: 'painting-input-settings-active' }).length,
+    ).toBeGreaterThan(0);
+    expect(
+      renderer.root.findByProps({ testID: 'painting-input-settings-button' }).props
+        .accessibilityLabel,
+    ).toContain('painting.mode.upscale');
+    expect(mockSurfaceProps.canSend).toBe(true);
+
+    await send('');
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        mode: 'upscale',
+        paramValues: { imageResolution: '2K' },
+        prompt: '',
+      }),
+    );
+    expect(mockSession.explicitMode).toBeUndefined();
+
+    // Switching back to a model without upscale falls back cleanly to default mode.
+    act(() => mockSession.setExplicitMode('upscale'));
+    expect(mockSession.explicitMode).toBe('upscale');
+    mockModel = { ...mockModel, id: 'provider::plain', imageGeneration: support };
+    update();
+    expect(renderer.root.findAllByProps({ testID: 'painting-input-settings-active' })).toHaveLength(
+      0,
+    );
   });
 });
 

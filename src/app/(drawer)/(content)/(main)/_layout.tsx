@@ -7,6 +7,7 @@ import {
   FloatingDragOverlay,
   FloatingNavDock,
   NavPinPopover,
+  useNavigationShellLayout,
   useRegisterMainNavigator,
   VerticalNavRail,
 } from '@/frontend/appShell/navigationShell';
@@ -27,14 +28,10 @@ export const unstable_settings = { initialRouteName: '(tabs)' };
  */
 export default function MainStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const { shellMode } = useNavigationShellLayout();
+  const isWide = shellMode === 'wide-rail';
   const navigation = useNavigation();
   useRegisterMainNavigator(navigation);
-
-  const railOrPinnedDestination = {
-    animation: 'none' as const,
-    gestureEnabled: false,
-    headerShown: false,
-  };
 
   return (
     <OverlaySidebarPresenceProvider>
@@ -52,7 +49,14 @@ export default function MainStackLayout() {
                 }}
               >
                 <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen name="scheduled-tasks" options={railOrPinnedDestination} />
+                <Stack.Screen
+                  name="scheduled-tasks"
+                  options={
+                    isWide
+                      ? { animation: 'none', gestureEnabled: false, headerShown: false }
+                      : { gestureEnabled: true, headerShown: false }
+                  }
+                />
                 <Stack.Screen name="trash" />
                 <Stack.Screen
                   // Task notifications reuse their task; each new draft owns its own page.

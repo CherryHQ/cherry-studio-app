@@ -141,4 +141,34 @@ describe('PaintingFocusChrome', () => {
     const titlePressable = headerChrome.props.titleElement.props.children;
     expect(titlePressable.props.className).not.toContain('bg-card/95');
   });
+
+  it('omits save-to-photos for SVG images and includes upscale action when provided', () => {
+    const onUpscale = jest.fn();
+
+    act(() => {
+      renderer = create(
+        <PaintingFocusChrome
+          boardTitle="SVG Board"
+          image={{ fileEntryId: 'file-svg', mediaType: 'image/svg+xml', uri: 'file:///vector.svg' }}
+          immersive
+          onBack={jest.fn()}
+          onOpenOverview={jest.fn()}
+          onShowInfo={jest.fn()}
+          onUpscale={onUpscale}
+        />,
+      );
+    });
+
+    const actionMenu = renderer.root.findByType('ActionMenu' as never);
+    expect(actionMenu.props.items.map((item: { id: string }) => item.id)).toEqual([
+      'share',
+      'upscale',
+      'info',
+    ]);
+    const upscaleItem = actionMenu.props.items.find(
+      (item: { id: string; onPress: () => void }) => item.id === 'upscale',
+    );
+    act(() => upscaleItem.onPress());
+    expect(onUpscale).toHaveBeenCalledTimes(1);
+  });
 });

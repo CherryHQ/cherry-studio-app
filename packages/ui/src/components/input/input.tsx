@@ -101,11 +101,17 @@ function NativeInput({
     inputRef,
     onLayout,
   });
-  const [selectionTint, selectionBackground] = useCSSVariable([
+  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
     '--color-muted-foreground',
+    '--color-selection-highlight',
     '--color-secondary',
   ]);
-  const selectionColor = Platform.OS === 'ios' ? selectionTint : selectionBackground;
+  const selectionColor =
+    Platform.OS === 'android'
+      ? selectionHighlight
+      : Platform.OS === 'ios'
+        ? selectionTint
+        : selectionFallback;
   const baseLineHeight = resolveCSSNumber(
     useCSSVariable('--ui-text-base--line-height'),
     fallbackBaseLineHeight,

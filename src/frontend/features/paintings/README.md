@@ -37,15 +37,18 @@ lands on that image.
   Annotation pins remain visible when zoomed (inversely scaled on screen, with hit coordinates
   mapped via `screenPointToCanvasPoint`), and note chips indicate authored text with a dot cue. The
   header carries back (to wherever the board was opened from), the board pill (to the canvas), and
-  one ungrouped menu with save, share, generation info, and delete-this-version. Generation info
-  shows persisted parameters and offers Remix to restore the creation's prompt, model, parameters,
-  and annotations back into the composer. Below the image, the lineage strip shows sources, the
+  one ungrouped menu with save (omitted for `image/svg+xml`), share, quick upscale (when supported
+  by the active model), generation info, and delete-this-version. Generation info shows persisted
+  parameters and offers Remix to restore the creation's mode, prompt, model, parameters, and
+  annotations back into the composer. Below the image, the lineage strip shows sources, the
   current image, and what was made from it; tapping a cell walks the edge and holding one previews it
   in place for comparison.
 - **Canvas** (the overview) draws every node and edge cleanly over the theme background,
   generations reading left to right in constant-area true-aspect-ratio cards. Each node is labelled
-  with its generation number and model above the image, with a single-line prompt preview below it.
-  Tap either label or preview to read the complete prompt in an anchored information popover. The
+  with its generation number and model above the image, with up to a two-line prompt preview below
+  it. Tap either label or preview to open the resizable generation info sheet (with selectable full
+  prompt text, one-tap copy, use-request fill into the composer, and Remix); long-press the preview
+  to copy the full prompt directly. The
   selected image's size tag sits below the preview. Tapping a node selects it with a crisp
   monochrome outline and its pixel size — and the composer edits that image; tapping the selected
   node opens it in focus; tapping the empty canvas clears the selection, and the composer then starts

@@ -30,7 +30,9 @@ import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
   useIsMessageCopied,
+  useMessageActionsBusy,
 } from '../context/AssistantMessageActionsProvider';
+import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { useMessageTranslation } from '../translation/MessageTranslationProvider';
 import {
   copyAssistantMessageText,
@@ -71,17 +73,11 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   );
   if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
   const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
-  const {
-    answerableMessageIds,
-    isAssistantToolbarEnabled,
-    isDeleteDisabled,
-    isRetryDisabled,
-    retryableMessageIds,
-    editableAnswerIds,
-    isEditAnswerDisabled,
-    speechSource,
-    toolbarConfig,
-  } = useAssistantMessageActionsState();
+  const { isAssistantToolbarEnabled, speechSource, toolbarConfig } =
+    useAssistantMessageActionsState();
+  const { canRetry, canAnswerWith, canEditAnswer, isEditAnswerUnavailable } = useChatMessageRow(
+    message.id,
+  );
   const {
     answerWithModel,
     editAnswer,
@@ -127,12 +123,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     });
 
   const hasTranslation = translation ? translation.state.status !== 'idle' : false;
-  const actions: Partial<
-    Record<
-      AssistantMessageActionId,
-      Omit<MenuItem, 'icon'> & { icon?: ReactElement<{ className?: string }>; testID?: string }
-    >
-  > = {
+  const actions: Partial<Record<AssistantMessageActionId, AssistantToolbarAction>> = {
     ...(canCopy
       ? {
           copy: {
@@ -182,26 +173,24 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           },
         }
       : {}),
-    ...(retryAssistantMessage && retryableMessageIds.has(message.id)
+    ...(retryAssistantMessage && canRetry
       ? {
           retry: {
             id: 'retry',
             label: t(
               message.status === 'success' ? 'chat.messageActions.regenerate' : 'common.retry',
             ),
-            disabled: isRetryDisabled,
             icon: <RotateCcwIcon className="text-muted-foreground" size={15} />,
             onPress: () => retryAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-retry',
           },
         }
       : {}),
-    ...(answerWithModel && answerableMessageIds.has(message.id)
+    ...(answerWithModel && canAnswerWith
       ? {
           answerWith: {
             id: 'answerWith',
             label: t('chat.messageActions.answerWith'),
-            disabled: isRetryDisabled,
             icon: <AtSignIcon className="text-muted-foreground" size={15} />,
             onPress: () => answerWithModel({ messageId: message.id }),
             testID: 'assistant-message-answer-with',
@@ -219,12 +208,12 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           },
         }
       : {}),
-    ...(editAnswer && editableAnswerIds.has(message.id)
+    ...(editAnswer && canEditAnswer
       ? {
           edit: {
             id: 'edit',
             label: t('chat.messageActions.editAnswerAction'),
-            disabled: isEditAnswerDisabled,
+            disabled: isEditAnswerUnavailable,
             icon: <PencilIcon className="text-muted-foreground" size={15} />,
             onPress: () => editAnswer({ messageId: message.id }),
             testID: 'assistant-message-edit',
@@ -276,7 +265,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           delete: {
             id: 'delete',
             destructive: true,
-            disabled: isDeleteDisabled,
+            disabled: false,
             label: t('common.delete'),
             onPress: () => deleteMessageTurn({ turnId, messageId: message.id }),
           },
@@ -308,30 +297,18 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     <View className="min-h-7 flex-row items-center gap-1" testID="assistant-message-toolbar">
       {toolbarConfig.pinned.map((id) => {
         const action = actions[id];
-        const isPreparing = id === 'readAloud' && isSpeechPreparing;
         return action ? (
-          <Button
+          <PinnedAssistantAction
             key={id}
-            accessibilityLabel={isPreparing ? t('voice.speech.stop') : action.label}
-            accessibilityState={isPreparing ? { busy: true } : undefined}
-            disabled={action.disabled}
-            icon={action.icon}
-            onPress={action.onPress}
-            size="xs"
-            testID={action.testID}
-            variant="ghost"
+            action={action}
+            isBusyConstrained={isBusyConstrained(id)}
+            preparingLabel={
+              id === 'readAloud' && isSpeechPreparing ? t('voice.speech.stop') : undefined
+            }
           />
         ) : null;
       })}
-      <ActionMenu items={menuItems}>
-        <Button
-          accessibilityLabel={t('common.more')}
-          icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
-          size="xs"
-          testID="assistant-message-more"
-          variant="ghost"
-        />
-      </ActionMenu>
+      <AssistantOverflowMenu items={menuItems} label={t('common.more')} />
       {translation && hasOpenedLanguagePicker ? (
         <OptionPickerBottomSheet<AppLanguage | ''>
           onClose={() =>
@@ -358,3 +335,54 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     </View>
   );
 });
+
+type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
+  icon?: ReactElement<{ className?: string }>;
+  testID?: string;
+};
+
+function isBusyConstrained(id: string) {
+  return id === 'retry' || id === 'answerWith' || id === 'edit' || id === 'delete';
+}
+
+function PinnedAssistantAction({
+  action,
+  isBusyConstrained,
+  preparingLabel,
+}: {
+  action: AssistantToolbarAction;
+  isBusyConstrained: boolean;
+  preparingLabel?: string;
+}) {
+  const busy = useMessageActionsBusy(isBusyConstrained);
+  return (
+    <Button
+      accessibilityLabel={preparingLabel ?? action.label}
+      accessibilityState={preparingLabel ? { busy: true } : undefined}
+      disabled={busy || action.disabled}
+      icon={action.icon}
+      onPress={action.onPress}
+      size="xs"
+      testID={action.testID}
+      variant="ghost"
+    />
+  );
+}
+
+function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: string }) {
+  const busy = useMessageActionsBusy(items.some(({ id }) => isBusyConstrained(id)));
+  const visibleItems = busy
+    ? items.map((item) => (isBusyConstrained(item.id) ? { ...item, disabled: true } : item))
+    : items;
+  return (
+    <ActionMenu items={visibleItems}>
+      <Button
+        accessibilityLabel={label}
+        icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
+        size="xs"
+        testID="assistant-message-more"
+        variant="ghost"
+      />
+    </ActionMenu>
+  );
+}

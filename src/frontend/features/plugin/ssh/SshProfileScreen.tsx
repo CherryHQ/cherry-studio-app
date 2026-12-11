@@ -84,9 +84,11 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
   const [hostProbe, setHostProbe] = useState<SshHostProbe | null>(null);
   const readPermissionLabel = t('ssh.permissions.read');
   const writePermissionLabel = t('ssh.permissions.writeAndExecute');
-  const needsCredential = replaceCredential || profile?.authMethod !== authMethod;
+  const isAuthMethodChanged = profile?.authMethod !== authMethod;
+  const needsCredential = authMethod !== 'none' && (replaceCredential || isAuthMethodChanged);
   const hasChanges =
     !profile ||
+    isAuthMethodChanged ||
     needsCredential ||
     (name.trim() || `${username.trim()}@${host.trim()}`) !== profile.name ||
     host.trim() !== profile.host ||
@@ -328,6 +330,7 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
               items={[
                 { value: 'password', label: t('ssh.password'), disabled: action.busy },
                 { value: 'privateKey', label: t('ssh.privateKey'), disabled: action.busy },
+                { value: 'none', label: t('ssh.auth.none'), disabled: action.busy },
               ]}
               value={authMethod}
               onValueChange={(value) => {
@@ -337,8 +340,11 @@ function SshProfileEditor({ profile }: { profile?: SshProfile }) {
                 setPassphrase('');
               }}
             />
+            {authMethod === 'none' ? (
+              <Text className="text-sm text-muted-foreground">{t('ssh.auth.noneWarning')}</Text>
+            ) : null}
           </FormField>
-          {profile && profile.authMethod === authMethod ? (
+          {profile && !isAuthMethodChanged && authMethod !== 'none' ? (
             <View className="flex-row items-center justify-between gap-4">
               <Text className="min-w-0 flex-1 text-sm text-foreground">
                 {t('ssh.replaceCredential')}

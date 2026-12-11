@@ -6,6 +6,11 @@ import { streamSimple as streamSimpleAnthropic } from '@earendil-works/pi-ai/api
 import { streamSimple as streamSimpleCompletions } from '@earendil-works/pi-ai/api/openai-completions';
 import { isRetryableAssistantError } from '@earendil-works/pi-ai/utils/retry';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
+import {
+  ROOT_CONVERSATION_ID,
+  type EntryRecord,
+  type SubmissionRecord,
+} from '@earendil-works/pi-durable';
 
 import type { DbService } from '@/backend/data/db/DbService';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
@@ -17,6 +22,7 @@ import { CLOUD_PROVIDER_ID, type CloudModel } from '@/shared/contracts/cloud';
 import { createTraceRecorder } from '../../../../observability/__tests__/_traceRecorder';
 import { toAgentErrorView } from '../../../host/runtimeProjection';
 import { bindPiStream, resolvePiApiAdapter, type SupportedPiApi } from '../piApiAdapters';
+import { projectPiTurn } from '../piDurableProjection';
 import { piModelTerminalErrorAttributes } from '../piModelDiagnostics';
 import { readPiTerminalError } from '../piModelError';
 import type { PiStreamFn } from '../piModelTypes';
@@ -283,9 +289,12 @@ test.each([
       endpoint_type: 'openai-chat-completions',
       activation_required: activationRequired,
     };
-    mockGet.mockImplementation(async (account: string, path: string) =>
-      path === '/v1/models?limit=1000&catalog=full' ? { data: [amd] } : reply(account, path),
-    );
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/models?limit=1000&catalog=full') return { data: [amd] };
+      if (path === '/api/v1/amd/desktop/status')
+        return { status: 'registered', action: 'none', activated: true, environment: 'test' };
+      return reply(account, path);
+    });
     const gatewayId = 'fedcba98765432100123456789abcdef';
     const forwarded = status === 400;
     if (status !== undefined)
@@ -369,6 +378,48 @@ test.each([
         expect(JSON.stringify(attributes)).not.toContain('private provider text');
       }
       expect(isRetryableAssistantError(result)).toBe(false);
+      if (code === 'AMD_ACCESS_DENIED') {
+        const turn = projectPiTurn({
+          lane: { sessionId: 'session', slot: 0 },
+          metadata: {
+            kind: 'cherry.input',
+            version: 1,
+            requestId: 'request',
+            turnId: 'turn',
+            userMessageId: 'user',
+            assistantMessageId: 'assistant',
+            createdAt: 1_000,
+            metadata: {},
+            tools: [],
+          },
+          record: {
+            id: 1 as SubmissionRecord['id'],
+            conversationId: ROOT_CONVERSATION_ID,
+            type: 'input',
+            status: 'unanswered',
+            reason: 'model_error',
+            entry: 1 as EntryRecord['id'],
+          },
+          entries: [
+            {
+              id: 2 as EntryRecord['id'],
+              conversationId: ROOT_CONVERSATION_ID,
+              kind: 'pi.assistant',
+              model: [result],
+            },
+          ],
+        });
+
+        expect(turn.status).toBe('failed');
+        expect(toAgentErrorView(turn.error!)).toMatchObject({
+          retryable: true,
+          failure: {
+            reasonCode: 'permission',
+            source: { layer: 'provider', code: 'AMD_ACCESS_DENIED' },
+            context: { statusCode: 403 },
+          },
+        });
+      }
     } finally {
       await runtime._doStop();
     }

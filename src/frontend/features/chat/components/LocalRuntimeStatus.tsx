@@ -5,7 +5,6 @@ import { Text, View } from 'react-native';
 
 import { useFeedbackActions } from '@/frontend/appShell/feedback';
 import { useStartNewChat } from '@/frontend/appShell/navigation/chat';
-import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import { AgentProtocolError } from '@/shared/contracts/agent';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 
@@ -81,7 +80,6 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
         : state.contextStatus === 'compaction-failed'
           ? t('chat.compaction.failed')
           : null;
-  useLockTabBarMinimize(failed || Boolean(notice));
   if (!failed && !notice) return null;
   return (
     <View className="px-4 py-2">

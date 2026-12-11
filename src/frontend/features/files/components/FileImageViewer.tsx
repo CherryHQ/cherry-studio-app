@@ -24,6 +24,7 @@ import { ArtifactImagePages, ArtifactImageViewer } from '@/frontend/components/A
 import { queryKeys } from '@/frontend/data';
 import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import type { FileViewerSource } from '../fileViewerSource';
 import { useAddFileToChat } from '../hooks/useAddFileToChat';
@@ -95,11 +96,13 @@ export function FileImageViewer({
       },
     });
   }
-  items.push({
-    id: 'save',
-    label: t('sharing.saveToPhotos'),
-    onPress: () => void saveToPhotos(),
-  });
+  if (!isSvgMediaType(file.entry.mediaType)) {
+    items.push({
+      id: 'save',
+      label: t('sharing.saveToPhotos'),
+      onPress: () => void saveToPhotos(),
+    });
+  }
 
   if (editing.isEditing) {
     return (

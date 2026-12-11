@@ -255,6 +255,28 @@ function SidebarContent({
     router.push('/settings');
   }, [cancelPending, drawer]);
 
+  const openSettingsSubpage = useCallback(
+    (target: '/settings/profile' | '/settings/usage') => {
+      const route = routeRef.current;
+      if (!route) return;
+      const { page, isOnSettings, getPageIdentity, isOverlay, router } = route;
+      cancelPending();
+      if (page === target) return;
+      if (isOnSettings) {
+        if (page === '/settings') {
+          router.push(target);
+        } else {
+          router.replace(target);
+        }
+        return;
+      }
+      if (drawer && isOverlay)
+        settingsOrigin.current = { identity: getPageIdentity(), covered: false };
+      router.push(target);
+    },
+    [cancelPending, drawer],
+  );
+
   const openSearchResult = useCallback(
     (result: SessionSearchResult) => {
       const route = routeRef.current;
@@ -338,16 +360,23 @@ function SidebarContent({
     } else openSessionSearch();
   });
 
+  const prepareAccountNavigation = useCallback(() => {
+    cancelPending();
+    if (isOverlay) drawer?.closeDrawer();
+  }, [cancelPending, drawer, isOverlay]);
+
   const actions = useMemo<SidebarActions>(
     () => ({
       closeDrawer,
       navigateToSession,
       startNewConversation,
+      prepareAccountNavigation,
       prepareExternalNavigation: waitForClose,
       returnToChat,
       openSearch: source === 'local' ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
+      openSettingsSubpage,
     }),
     [
       closeDrawer,
@@ -356,6 +385,8 @@ function SidebarContent({
       openScheduledTasks,
       openSearch,
       openSettings,
+      openSettingsSubpage,
+      prepareAccountNavigation,
       returnToChat,
       source,
       waitForClose,
@@ -452,6 +483,7 @@ function SidebarContent({
             <SidebarBody dockHeight={dockHeight} />
             <SidebarHeader />
             <SidebarFooter
+              accountMenuCovered={isSearching}
               covered={isSearching || (isOverlay && isRouteCovered)}
               dockHeight={dockHeight}
               onDockHeightChange={setDockHeight}

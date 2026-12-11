@@ -11,6 +11,17 @@ import { ChatToolsMenu, ChatToolsMenuRow } from '../components/ChatInput';
 
 export const REMOTE_MAX_ATTACHMENTS = 8;
 
+type RemoteWorkspaceCatalog = Pick<
+  ReturnType<typeof useConversationWorkspaces>,
+  | 'items'
+  | 'isLoading'
+  | 'isError'
+  | 'refetch'
+  | 'hasNextPage'
+  | 'isFetchingNextPage'
+  | 'fetchNextPage'
+>;
+
 type RemoteComposerMenuProps = {
   attachmentsCount: number;
   canChangeWorkspace: boolean;
@@ -20,7 +31,7 @@ type RemoteComposerMenuProps = {
   showWorkspaceRow: boolean;
   supportsAttachments: boolean;
   workspaceValue?: string;
-  workspaces: ReturnType<typeof useConversationWorkspaces>;
+  workspaces: RemoteWorkspaceCatalog;
 };
 
 /** Reuses the shared chat `+` tools sheet for remote media/file attachments and PC workspace selection. */
@@ -99,7 +110,7 @@ export function RemoteWorkspaceSheet({
   presentation?: 'default' | 'overlay';
   returnFocusRef?: RefObject<ViewInstance | null>;
   selectedWorkspace?: WorkspaceSummary;
-  workspaces: ReturnType<typeof useConversationWorkspaces>;
+  workspaces: RemoteWorkspaceCatalog;
 }) {
   const { t } = useTranslation();
 

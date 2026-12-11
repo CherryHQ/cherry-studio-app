@@ -45,6 +45,8 @@ export type SpeechRequest = {
   /** Plain prose; the runtime has already removed Markdown. */
   text: string;
   language: AppLanguage;
+  /** Voice for this audition only. Undefined uses the saved preference. */
+  voiceId?: string;
   /** Aborting stops output and rejects. */
   signal: AbortSignal;
   /** Optional lifecycle and progress hooks for playback UI. */

@@ -4,14 +4,12 @@ import { type ComponentProps, type PropsWithChildren, type ReactNode, useCallbac
 import { useTranslation } from 'react-i18next';
 import { type StyleProp, type TextStyle, View } from 'react-native';
 
-import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
   ComposerSurface,
   useComposerDraftSelector,
   useComposerHasSendableContent,
-  useComposerPresentationState,
   useComposerSubmit,
 } from '@/frontend/components/Composer';
 import { usePreference } from '@/frontend/data/hooks';
@@ -73,7 +71,6 @@ function DictationChatInputSurface(props: Omit<ChatInputSurfaceProps, 'dictation
   const canDictate = useDictationAvailability();
   const hasDraft = useComposerDraftSelector(selectHasDraftText);
   const { state } = dictation;
-  useLockTabBarMinimize(state !== 'idle');
   const status = (state === 'listening' || state === 'finishing') && !hasDraft ? state : null;
   const { streaming } = props;
   const renderPrimary = useCallback(
@@ -130,7 +127,6 @@ function ChatInputLayout({
   const { t } = useTranslation();
   const [submitOnReturn] = usePreference('chat.input.enter_to_send');
   const submit = useComposerSubmit();
-  const { isEditing } = useComposerPresentationState();
   const hasSendableContent = useComposerHasSendableContent();
   const hasFollowUp = onStop !== undefined && hasSendableContent;
   const showFollowUpStop = streaming && hasFollowUp && onStop !== undefined;
@@ -146,7 +142,7 @@ function ChatInputLayout({
       contextStatus={contextStatus}
       onCompact={onCompactContext}
       compactDisabled={compactDisabled ?? streaming}
-      testID={isEditing ? 'chat-context-usage-editing' : 'chat-context-usage-compact'}
+      testID="chat-context-usage"
     />
   ) : null;
   return (

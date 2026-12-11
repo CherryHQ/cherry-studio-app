@@ -1,12 +1,12 @@
 import { useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
-  runOnJS,
   type SharedValue,
   useAnimatedReaction,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
@@ -24,7 +24,7 @@ type EffortSliderGestureConfig = {
   disabled: boolean;
   reducedMotion: boolean;
   thumbCenterInset: number;
-  /** Called on the JS thread whenever the drag crosses onto a new stop. */
+  /** Called on the JS thread when an active drag or successful tap reaches a new stop. */
   onStopChange?: (index: number) => void;
   /** Called on the JS thread once when the gesture succeeds. */
   onCommit: (index: number) => void;
@@ -97,8 +97,9 @@ export function useEffortSliderGesture({
       position.value = magnetize(raw, stopCount, effortSliderMagnetRadius);
       if (snapIndex !== activeStopIndex.value) {
         activeStopIndex.value = snapIndex;
-        runOnJS(notifyStopChange)(snapIndex);
+        scheduleOnRN(notifyStopChange, snapIndex);
       }
+      return snapIndex;
     };
 
     const finish = (target: number, targetStopCount: number, committed: boolean) => {
@@ -106,31 +107,31 @@ export function useEffortSliderGesture({
       isPressed.value = false;
       didCommit.value = committed;
       const targetFraction = stopFraction(target, targetStopCount);
-      if (reducedMotion) {
-        position.value = targetFraction;
-      } else {
-        position.value = withTiming(targetFraction, effortSliderSnapTiming);
+      if (position.value !== targetFraction) {
+        position.value = reducedMotion
+          ? targetFraction
+          : withTiming(targetFraction, effortSliderSnapTiming);
       }
       activeStopIndex.value = target;
-      if (committed) runOnJS(commit)(target);
-      else runOnJS(cancel)();
+      if (committed) scheduleOnRN(commit, target);
+      else if (didActivate.value) scheduleOnRN(cancel);
     };
 
     const pan = Gesture.Pan()
       .enabled(!disabled)
       .minDistance(0)
-      .onBegin((event) => {
+      .onBegin(() => {
         'worklet';
         isPressed.value = true;
         didActivate.value = false;
         didCommit.value = false;
         panEnded.value = false;
         tapEnded.value = false;
-        seek(event.x);
       })
-      .onStart(() => {
+      .onStart((event) => {
         'worklet';
         didActivate.value = true;
+        seek(event.x);
       })
       .onUpdate((event) => {
         'worklet';
@@ -140,7 +141,7 @@ export function useEffortSliderGesture({
         'worklet';
         panEnded.value = true;
         if (!isPressed.value || didCommit.value) return;
-        if (success) {
+        if (success && didActivate.value) {
           finish(nearestStopIndex(position.value, stopCount), stopCount, true);
           return;
         }
@@ -156,12 +157,7 @@ export function useEffortSliderGesture({
       .onEnd((event, success) => {
         'worklet';
         if (!success || didActivate.value || didCommit.value) return;
-        const { snapIndex } = indexForX(event.x);
-        if (snapIndex !== activeStopIndex.value) {
-          activeStopIndex.value = snapIndex;
-          runOnJS(notifyStopChange)(snapIndex);
-        }
-        finish(snapIndex, stopCount, true);
+        finish(seek(event.x), stopCount, true);
       })
       .onFinalize((_event, success) => {
         'worklet';

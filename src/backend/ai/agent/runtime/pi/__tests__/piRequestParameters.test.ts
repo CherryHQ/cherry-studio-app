@@ -751,4 +751,43 @@ describe('Pi registry request parameters', () => {
       'enable_thinking',
     );
   });
+
+  test('strips topK and stop sequences when parameterSupport marks them unsupported', () => {
+    const parameters: PiRequestParameters = {
+      model: {
+        ...model,
+        parameterSupport: {
+          temperature: { supported: false },
+          topP: { supported: false },
+          topK: { supported: false },
+          frequencyPenalty: false,
+          presencePenalty: false,
+          maxTokens: true,
+          stopSequences: false,
+          systemMessage: true,
+        },
+      },
+      profile: { disabled: true },
+      selection: 'default',
+    };
+    const payload = {
+      temperature: 0.7,
+      topP: 0.9,
+      top_p: 0.9,
+      topK: 40,
+      top_k: 40,
+      frequencyPenalty: 0.5,
+      frequency_penalty: 0.5,
+      presencePenalty: 0.5,
+      presence_penalty: 0.5,
+      stop: ['END'],
+      stop_sequences: ['END'],
+      stopSequences: ['END'],
+      max_tokens: 4096,
+    };
+
+    expect(applyPiRequestParameters(payload, 'openai-completions', parameters, 4096, 0.7)).toEqual({
+      max_tokens: 4096,
+    });
+  });
 });

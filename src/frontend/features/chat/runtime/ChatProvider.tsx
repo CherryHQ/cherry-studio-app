@@ -19,6 +19,7 @@ import {
 } from '@/frontend/appShell/conversation';
 import {
   type AgentChatDraftHandoff,
+  type FocusSource,
   createAgentChatDraftHandoffState,
   getLocalDraftNavigationEpoch,
   useAgentChatDraftHandoffReceipt,
@@ -26,8 +27,9 @@ import {
   chatRouteParams,
 } from '@/frontend/appShell/navigation/chat';
 import { ToolInputPreviewProvider } from '@/frontend/components/Message';
-import { queryKeys, useBackendModule } from '@/frontend/data';
+import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
+import { useDraftSshTarget } from '@/frontend/hooks/ssh/useDraftSshTarget';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import {
   type AgentMessageView,
@@ -314,13 +316,24 @@ export function useAgentChatControls(
     agentId?: string;
     sshDraftId?: string;
     workspaceFolderId?: string | null;
+    defaultWorkspaceFolderId?: string | null;
     sessionId?: string;
     composerKey: number;
     isFocused?: boolean;
+    focusSource?: FocusSource;
   } & ComposerSeed,
 ) {
   const { client, composers, sendMessage } = useAgentChatContext();
-  const { agentId, composerKey, sessionId, workspaceFolderId, sshDraftId } = input;
+  const {
+    agentId,
+    composerKey,
+    defaultWorkspaceFolderId,
+    focusSource,
+    sessionId,
+    workspaceFolderId,
+    sshDraftId,
+  } = input;
+  const api = useApiClient();
   const isFocused = input.isFocused ?? true;
   const isHostAccepting = useSyncExternalStore(
     client.subscribeHostAccepting,
@@ -328,6 +341,14 @@ export function useAgentChatControls(
     client.isHostAccepting,
   );
   const ssh = useBackendModule('ssh');
+  const prepareDraftSsh = useDraftSshTarget(ssh, sshDraftId, agentId, focusSource ?? isFocused);
+  const draftAdmissionWait = useRef<AbortController | null>(null);
+  useLayoutEffect(() => {
+    return () => {
+      draftAdmissionWait.current?.abort();
+      draftAdmissionWait.current = null;
+    };
+  }, [composerKey, sessionId, agentId]);
   const activeTurnStatus = useAgentSessionSelection(client, sessionId, selectActiveTurnStatus);
   const observationStatus = useAgentSessionSelection(client, sessionId, selectObservationStatus);
   const isComposerBusy = useAgentSessionSelection(client, sessionId, selectComposerBusy);
@@ -347,11 +368,16 @@ export function useAgentChatControls(
   useLayoutEffect(() => composer.mount(), [composer]);
   useLayoutEffect(() => composers.attach(sessionId, composer), [composers, sessionId, composer]);
   useLayoutEffect(() => {
-    mountedComposer.current = isFocused ? composer : null;
+    const update = () => {
+      mountedComposer.current = (focusSource?.get() ?? isFocused) ? composer : null;
+    };
+    update();
+    const unsubscribe = focusSource?.subscribe(update);
     return () => {
+      unsubscribe?.();
       mountedComposer.current = null;
     };
-  }, [composer, isFocused]);
+  }, [composer, focusSource, isFocused]);
   const currentSubmission = useSyncExternalStore(
     composer.submission.subscribe,
     composer.submission.get,
@@ -387,6 +413,10 @@ export function useAgentChatControls(
   }, [composer, isSendReconciled, pending]);
   const cancellationSessionId = sessionId ?? pendingSend?.sessionId;
   const cancel = useCallback(() => {
+    if (draftAdmissionWait.current) {
+      draftAdmissionWait.current.abort();
+      return Promise.resolve();
+    }
     if (!cancellationSessionId) return Promise.resolve();
     const state = client.getState(cancellationSessionId);
     const messageId = selectRunningAnswerId(state);
@@ -446,22 +476,65 @@ export function useAgentChatControls(
         // A follow-up behind a running answer waits in the queue, which displays it.
         ...(state && selectRunningAnswerId(state) ? {} : { send: pending }),
       });
+      let startedSshAttachment = false;
       try {
-        if (!sessionId && sshDraftId) await ssh.attachDraftTarget(sshDraftId, request.sessionId);
+        const shouldAutoBindDefaultSsh = !message.imageGeneration && !additionalModelIds?.length;
+        const draftTarget =
+          !sessionId && sshDraftId && !shouldAutoBindDefaultSsh
+            ? ssh.getTarget(`draft:${sshDraftId}`)
+            : null;
+        const hasManualDraftTarget = Boolean(draftTarget && !draftTarget.defaultAgentId);
+        const attachDraftSsh =
+          !sessionId && sshDraftId && (shouldAutoBindDefaultSsh || hasManualDraftTarget);
+        const resolveDefaultWorkspace = !sessionId && defaultWorkspaceFolderId;
+        let initialWorkspaceFolderId = workspaceFolderId;
+        if (resolveDefaultWorkspace || attachDraftSsh) {
+          const controller = new AbortController();
+          draftAdmissionWait.current = controller;
+          const { signal } = controller;
+          const { promise: aborted, reject } = Promise.withResolvers<never>();
+          const onAbort = () => reject(signal.reason);
+          signal.addEventListener('abort', onAbort, { once: true });
+          try {
+            if (resolveDefaultWorkspace) {
+              const folder = await Promise.race([
+                api.get(`/files/folders/${resolveDefaultWorkspace}`, { signal }),
+                aborted,
+              ]);
+              signal.throwIfAborted();
+              if (!isCurrent()) throw new DOMException('Draft closed', 'AbortError');
+              // Admission validates the folder in its write transaction, including a trashed default.
+              initialWorkspaceFolderId = folder?.id;
+            }
+            if (attachDraftSsh) {
+              if (shouldAutoBindDefaultSsh) {
+                await Promise.race([prepareDraftSsh(), aborted]);
+                signal.throwIfAborted();
+              }
+              startedSshAttachment = true;
+              await Promise.race([ssh.attachDraftTarget(sshDraftId, request.sessionId), aborted]);
+            }
+          } finally {
+            signal.removeEventListener('abort', onAbort);
+            if (draftAdmissionWait.current === controller) draftAdmissionWait.current = null;
+          }
+          signal.throwIfAborted();
+        }
         await sendMessage({
           ...request,
           agentId,
           isCurrent,
           isNewSession: pending.isNewSession,
           ...(!sessionId && sessionModelId ? { sessionModelId } : {}),
-          ...(!sessionId && workspaceFolderId ? { workspaceFolderId } : {}),
+          ...(!sessionId && initialWorkspaceFolderId
+            ? { workspaceFolderId: initialWorkspaceFolderId }
+            : {}),
         });
-        if (!sessionId && sshDraftId)
-          void ssh.selectTarget(`draft:${sshDraftId}`, null).catch(() => {});
+        if (!sessionId && sshDraftId) void ssh.releaseDraftTarget(sshDraftId).catch(() => {});
         composer.finish(request.userMessageId, true);
       } catch (error) {
-        if (!sessionId && sshDraftId)
-          void ssh.selectTarget(request.sessionId, null).catch(() => {});
+        // The SSH runtime queues this behind any attachment still in progress.
+        if (startedSshAttachment) void ssh.selectTarget(request.sessionId, null).catch(() => {});
         composer.finish(request.userMessageId, false);
         if (!sessionId && composers.get(request.sessionId) === composer)
           composers.delete(request.sessionId);
@@ -473,9 +546,12 @@ export function useAgentChatControls(
     },
     [
       agentId,
+      api,
       client,
       composer,
       composers,
+      defaultWorkspaceFolderId,
+      prepareDraftSsh,
       sendMessage,
       sessionId,
       workspaceFolderId,

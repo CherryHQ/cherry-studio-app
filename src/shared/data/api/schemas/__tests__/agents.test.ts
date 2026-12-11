@@ -33,6 +33,19 @@ describe('agent api schemas', () => {
     expect(UpdateAgentSchema.parse({ name: 'Renamed' })).toEqual({ name: 'Renamed' });
   });
 
+  test.each([CreateAgentSchema, UpdateAgentSchema])(
+    'accepts device defaults as UUIDs, omissions, or explicit clears',
+    (schema) => {
+      const id = '00000000-0000-4000-8000-000000000001';
+      for (const field of ['defaultSshProfileId', 'defaultWorkspaceFolderId']) {
+        expect(schema.parse({ name: 'Agent', [field]: id })).toMatchObject({ [field]: id });
+        expect(schema.parse({ name: 'Agent', [field]: null })).toMatchObject({ [field]: null });
+        expect(schema.parse({ name: 'Agent' })).not.toHaveProperty(field);
+        expect(schema.safeParse({ name: 'Agent', [field]: 'not-a-uuid' }).success).toBe(false);
+      }
+    },
+  );
+
   test('fills agent list pagination defaults', () => {
     expect(ListAgentsQuerySchema.parse({})).toMatchObject({
       limit: 100,

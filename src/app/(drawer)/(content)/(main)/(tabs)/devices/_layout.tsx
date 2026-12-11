@@ -24,9 +24,7 @@ export default function DevicesStackLayout() {
             headerStyle: getRootHeaderStyle(backgroundColor),
             headerTransparent: isLiquidGlassAvailable,
             headerTintColor: foregroundColor,
-            scrollEdgeEffects: isLiquidGlassAvailable
-              ? ({ top: 'soft', bottom: 'soft' } as const)
-              : undefined,
+            scrollEdgeEffects: isLiquidGlassAvailable ? ({ top: 'soft' } as const) : undefined,
           })}
           UNSTABLE_router={mainModuleStackRouterOverride}
         />

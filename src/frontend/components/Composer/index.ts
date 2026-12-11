@@ -31,8 +31,12 @@ export {
   useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
+  useComposerPresentationSignals,
   useComposerPresentationState,
   useComposerState,
+  useOptionalComposerFocusSource,
+  useOptionalComposerPresentationSignals,
+  useOptionalComposerPresentationState,
 } from './context/ComposerProvider';
 
 export { useComposerSendError } from './hooks/useComposerSendError';

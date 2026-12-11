@@ -5,7 +5,7 @@ import { join } from 'node:path';
 // patched file whose every hunk still matches the patched source then receives the change twice
 // (duplicate imports, Kotlin "Conflicting overloads"). Each patched file needs at least one hunk
 // whose original lines disappear once applied.
-type Hunk = { original: string[]; adds: boolean };
+type Hunk = { original: string[]; changes: boolean };
 
 function patchedFiles(patch: string): Map<string, Hunk[]> {
   const files = new Map<string, Hunk[]>();
@@ -18,7 +18,7 @@ function patchedFiles(patch: string): Map<string, Hunk[]> {
       .map((hunk) => {
         const lines = hunk.split('\n').slice(1);
         return {
-          adds: lines.some((line) => line.startsWith('+')),
+          changes: lines.some((line) => line.startsWith('+') || line.startsWith('-')),
           original: lines
             .filter((line) => line.startsWith(' ') || line.startsWith('-'))
             .map((line) => line.slice(1)),
@@ -65,7 +65,7 @@ test.each(patches)('$path cannot apply twice to its installed package', ({ spec,
   for (const root of roots) {
     for (const [file, hunks] of files) {
       const target = join(root, file);
-      if (!existsSync(target) || !hunks.some((hunk) => hunk.adds)) continue;
+      if (!existsSync(target) || !hunks.some((hunk) => hunk.changes)) continue;
       const source = readFileSync(target, 'utf8').split('\n');
       if (hunks.every((hunk) => contains(source, hunk.original))) reapplicable.push(target);
     }

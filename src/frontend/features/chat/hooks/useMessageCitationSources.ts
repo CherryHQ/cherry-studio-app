@@ -1,5 +1,5 @@
-import { useQueries } from '@tanstack/react-query';
-import { useMemo, useState } from 'react';
+import { useQueries, useQueryClient } from '@tanstack/react-query';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import {
   readToolCitations,
@@ -66,7 +66,9 @@ export function useMessageCitationSources(
   scope: string,
   readCitations?: ConversationCitationReader,
   revision?: string,
+  citationRetryRevision?: number,
 ) {
+  const queryClient = useQueryClient();
   const tasks = useMemo(() => {
     const lastCitation = messages.findLastIndex(
       (message) => citationIds(message.display.data.parts ?? EMPTY_PARTS).length > 0,
@@ -142,10 +144,60 @@ export function useMessageCitationSources(
     [lookup.requests, missing, sameLookup],
   );
   if (!sameLookup || requests !== lookup.requests) setLookup({ scope, revision, requests });
+  const liveAnchors = useMemo(() => {
+    const requested = new Set(requests.map(({ messageId }) => messageId));
+    return new Set(
+      messages
+        .filter(
+          ({ key, state }) => requested.has(key) && (state === 'pending' || state === 'streaming'),
+        )
+        .map(({ key }) => key),
+    );
+  }, [messages, requests]);
+  const latestLookup = useRef({ scope, revision, citationRetryRevision, liveAnchors });
+  useLayoutEffect(() => {
+    const previous = latestLookup.current;
+    latestLookup.current = { scope, revision, citationRetryRevision, liveAnchors };
+    if (previous.scope !== scope || previous.revision !== revision || !readCitations) return;
+    const appended = previous.citationRetryRevision !== citationRetryRevision;
+    const persisted = new Set([...previous.liveAnchors].filter((id) => !liveAnchors.has(id)));
+    if (!appended && !persisted.size) return;
+    void queryClient.invalidateQueries({
+      queryKey: ['conversation-resource', scope, revision],
+      predicate: ({ queryKey, state }) => {
+        const [, , , messageId, kind, ids] = queryKey;
+        if (kind !== 'earlier-citations' || typeof messageId !== 'string' || !Array.isArray(ids))
+          return false;
+        return (
+          persisted.has(messageId) ||
+          (appended && (!Array.isArray(state.data) || state.data.length < ids.length))
+        );
+      },
+    });
+  }, [citationRetryRevision, liveAnchors, queryClient, readCitations, revision, scope]);
   const history = useQueries({
     queries: requests.map(({ messageId, ids }) => ({
       queryKey: ['conversation-resource', scope, revision, messageId, 'earlier-citations', ids],
-      queryFn: ({ signal }: { signal: AbortSignal }) => readCitations!(messageId, ids, signal),
+      queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        while (true) {
+          const initial = latestLookup.current;
+          const sources = await readCitations!(messageId, ids, signal);
+          const next = latestLookup.current;
+          const anchorPersisted =
+            initial.liveAnchors.has(messageId) && !next.liveAnchors.has(messageId);
+          const unresolvedAfterAppend =
+            sources.length < ids.length &&
+            initial.citationRetryRevision !== next.citationRetryRevision;
+          if (
+            initial.scope !== next.scope ||
+            initial.revision !== next.revision ||
+            (!anchorPersisted && !unresolvedAfterAppend)
+          )
+            return sources;
+          // A first lookup already in flight can finish after the invalidation that raced it.
+          signal.throwIfAborted();
+        }
+      },
       enabled: Boolean(readCitations) && !results.pending,
       staleTime: Infinity,
       gcTime: 0,

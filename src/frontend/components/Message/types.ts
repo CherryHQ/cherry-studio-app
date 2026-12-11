@@ -85,6 +85,8 @@ export type MessageListProps = {
   hasNewerMessages?: boolean;
   /** Omit when the parent resizes the viewport to avoid the keyboard. */
   keyboardOffset?: number;
+  /** Signals a programmatic send-time blur whose native keyboard transition may arrive on the next frame. */
+  isKeyboardDismissPending?: SharedValue<boolean>;
   /** Use 'always' when an outer press target owns background dismissal. */
   keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
   messages: readonly MessageListItem[];

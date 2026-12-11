@@ -51,7 +51,14 @@ jest.mock('@/frontend/components/Composer', () => ({
   }),
   useComposerDocumentPicker: () => mockUpload,
 }));
-const mockUseFileWorkspace = jest.fn((..._args: unknown[]) => ({}));
+const mockUseFileWorkspace = jest.fn<
+  {
+    isDefaultUnavailable?: boolean;
+    isDefaultFolderLoading?: boolean;
+    workspace?: { name: string };
+  },
+  unknown[]
+>(() => ({}));
 const mockUsePluginCatalog = jest.fn(() => ({ data: [] }));
 const mockUsePluginConnections = jest.fn(() => ({ data: [] }));
 const mockUseChatInputMcpPrompts = jest.fn((..._args: unknown[]) => []);
@@ -96,6 +103,7 @@ const trigger = () => renderer.root.findByType('Action' as never).props;
 beforeEach(() => {
   jest.clearAllMocks();
   mockParams = { agentId: 'agent-b' };
+  mockUseFileWorkspace.mockReturnValue({});
   mockReplaceInput.mockImplementation(async (present) => present());
   mockCamera.mockReset();
   mockCamera.mockResolvedValue(null);
@@ -146,6 +154,56 @@ test('keeps workspace selection available in the image-only tools menu', async (
   expect(menu().open).toBe(true);
   expect(renderer.root.findAllByType('WorkspaceSheet' as never)).toHaveLength(0);
 });
+
+test.each([
+  { state: { workspace: { name: 'Reports' } }, expected: 'Reports' },
+  { state: { isDefaultUnavailable: true }, expected: 'workspace.unavailable' },
+  { state: { isDefaultFolderLoading: true }, expected: undefined },
+  { state: {}, expected: 'workspace.none' },
+])('shows the inherited workspace state $expected in a draft', async ({ state, expected }) => {
+  mockUseFileWorkspace.mockReturnValue(state);
+  await act(async () => {
+    renderer = create(<ChatInputMenu enabled media="all" defaultFolderId="reports" />);
+  });
+  await act(async () => trigger().onPress());
+  const row = renderer.root.findByProps({ testID: 'chat-file-workspace' });
+  expect(row.findAllByType('Text' as never).map((node) => node.props.children)).toEqual(
+    expected ? ['library.folders.title', expected] : ['library.folders.title'],
+  );
+  act(() => row.props.onPress());
+  expect(renderer.root.findByType('WorkspaceSheet' as never).props.address).toEqual({
+    workspaceDraftId: expect.any(String),
+    defaultFolderId: 'reports',
+  });
+});
+
+test.each(['minimal', 'standard'] as const)(
+  '%s opens the file picker, with workspace navigation reserved for standard mode',
+  async (mode) => {
+    mockParams = { sessionId: 'chat-session' };
+    mockUpload.mockResolvedValue(undefined);
+    await act(async () => {
+      renderer = create(<ChatInputMenu enabled media="all" mode={mode} skillAgentId="agent-b" />);
+    });
+    await act(async () => trigger().onPress());
+    expect(renderer.root.findAllByProps({ testID: 'chat-file-workspace' }).length > 0).toBe(
+      mode === 'standard',
+    );
+    expect(renderer.root.findAllByProps({ testID: 'chat-composer-skills' }).length > 0).toBe(
+      mode === 'standard',
+    );
+    act(() => renderer.root.findByProps({ accessibilityLabel: 'chat.media.file' }).props.onPress());
+    const picker = renderer.root.findByType('FilePickerSheet' as never).props;
+    expect(picker.open).toBe(true);
+    expect(picker.allowCreateFolder).toBe(mode === 'standard');
+    await act(async () => {
+      picker.onUpload();
+      menu().onClosed();
+      picker.onClosed();
+    });
+    expect(mockUpload).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('closes an active tool panel when disabled and keeps it closed when enabled again', async () => {
   await mount();

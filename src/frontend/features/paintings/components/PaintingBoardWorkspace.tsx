@@ -12,6 +12,8 @@ import {
   useComposerExpansion,
   useToast,
 } from '@cherrystudio/ui/components';
+import { haptics } from '@cherrystudio/ui/haptics';
+import * as Clipboard from 'expo-clipboard';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
@@ -65,6 +67,7 @@ import {
   usePaintingInputSession,
 } from '@/frontend/components/PaintingInput';
 import { useBackendModule, useMutation } from '@/frontend/data';
+import { usePreference } from '@/frontend/data/hooks';
 import { usePaintingBoardUpdate } from '@/frontend/data/paintings/usePaintingBoardUpdate';
 import {
   paintingJobParamValues,
@@ -76,6 +79,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { isUniqueModelId, parseUniqueModelId } from '@/shared/data/types/model';
 import type { CreationAnnotationSnapshot, Painting } from '@/shared/data/types/painting';
 import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 import {
   hydrateImageParamDraft,
   type ImageParamDraft,
@@ -189,13 +193,20 @@ function PaintingBoardContent({
         : undefined,
     sendFailedLabel: t('painting.input.generateFailed'),
   });
-  const { restoreAttachments, setAttachments, setDraft } = useComposerActions();
+  const { getState, restoreAttachments, setAttachments, setDraft } = useComposerActions();
   const { openPhotoLibrary } = useComposerMediaActions();
   const { inputRef } = useComposerMeta();
-  const { applyParameterDraft, selectLocalModel } = usePaintingInputSession();
+  const {
+    applyParameterDraft,
+    localModelId,
+    selectLocalModel,
+    setExplicitMode,
+    setIsSettingsOpen,
+  } = usePaintingInputSession();
   const { dismissInput } = useComposerPresentationActions();
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;
   const models = useModelPickerData({ modelType: 'image' });
+  const [defaultPaintingModelId] = usePreference('feature.paintings.default_model_id');
   // A board opened as a whole lands on its canvas; a specific image opens on that image.
   const [mode, setMode] = useState<'focus' | 'overview'>(() =>
     initialBoardId && !initialFocus ? 'overview' : 'focus',
@@ -203,7 +214,7 @@ function PaintingBoardContent({
   const [isSelectionCleared, setIsSelectionCleared] = useState(false);
   const [focus, setFocus] = useState<Focus | null>(null);
   const [previewNodeId, setPreviewNodeId] = useState<string | null>(null);
-  const [isInfoOpen, setIsInfoOpen] = useState(false);
+  const [inspectedPaintingId, setInspectedPaintingId] = useState<string | null>(null);
   const [editingRetryTarget, setEditingRetryTarget] = useState<Painting | null>(null);
   const pendingAnnotationSnapshotRef = useRef<CreationAnnotationSnapshot | undefined>(undefined);
   const { cancel: cancelRecipeLoad, run: runRecipeLoad } = useAsyncAction({ mode: 'replace' });
@@ -225,6 +236,24 @@ function PaintingBoardContent({
   const previewNode = previewNodeId ? board.nodes.get(previewNodeId) : undefined;
   const shownImage = previewNode?.images[0] ?? focusedImage;
   const focusedPainting = focusedNode?.painting;
+  const activeModelId =
+    localModelId ??
+    (focusedPainting?.modelId && isUniqueModelId(focusedPainting.modelId)
+      ? focusedPainting.modelId
+      : isUniqueModelId(defaultPaintingModelId)
+        ? defaultPaintingModelId
+        : null);
+  const canUpscaleFocused = Boolean(
+    focusedNode?.status.kind === 'ready' &&
+    focusedImage &&
+    !isSvgMediaType(focusedImage.mediaType) &&
+    createPaintingGenerationStrategy(models.getModelItem(activeModelId)?.model).canUpscale,
+  );
+  const handleUpscaleFocused = useCallback(() => {
+    Keyboard.dismiss();
+    setExplicitMode('upscale');
+    setIsSettingsOpen(true);
+  }, [setExplicitMode, setIsSettingsOpen]);
   if (editingRetryTarget && focusedPainting?.id !== editingRetryTarget.id) {
     setEditingRetryTarget(null);
   }
@@ -329,13 +358,18 @@ function PaintingBoardContent({
       if (!source.modelId || !isUniqueModelId(source.modelId)) return;
       selectLocalModel(source.modelId);
       const strategy = createPaintingGenerationStrategy(models.getModelItem(source.modelId)?.model);
-      const resolvedParameters = strategy.resolveParameters(inputCount);
+      const explicitSourceMode =
+        source.mode === 'upscale' && strategy.canUpscale ? 'upscale' : undefined;
+      setExplicitMode(explicitSourceMode);
+      const resolvedParameters = strategy.resolveParameters(inputCount, explicitSourceMode);
       const fallbackMode =
-        source.mode === 'edit' || source.mode === 'generate'
-          ? source.mode
-          : inputCount > 0
-            ? 'edit'
-            : 'generate';
+        explicitSourceMode === 'upscale'
+          ? 'upscale'
+          : source.mode === 'edit' || source.mode === 'generate'
+            ? source.mode
+            : inputCount > 0
+              ? 'edit'
+              : 'generate';
       const targetMode = resolvedParameters?.mode ?? fallbackMode;
       applyParameterDraft(
         source.modelId,
@@ -345,7 +379,7 @@ function PaintingBoardContent({
           : source.params,
       );
     },
-    [applyParameterDraft, models, selectLocalModel],
+    [applyParameterDraft, models, selectLocalModel, setExplicitMode],
   );
 
   const loadRecipeIntoComposer = useCallback(
@@ -508,6 +542,49 @@ function PaintingBoardContent({
   }, [alert, board.paintings.length, boardId, deleteBoardRequest, onClose, t, toast]);
 
   const modelName = paintingModelName(focusedPainting?.modelId, models.getModelItem);
+  const inspectedPainting = inspectedPaintingId
+    ? board.paintings.find((item) => item.id === inspectedPaintingId)
+    : undefined;
+  const inspectedModelName = paintingModelName(inspectedPainting?.modelId, models.getModelItem);
+  const handleCopyPrompt = useCallback(
+    async (prompt: string) => {
+      if (!prompt.trim()) return;
+      try {
+        const result = await Clipboard.setStringAsync(prompt);
+        if (result === false) {
+          toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
+          return;
+        }
+        haptics.success();
+        toast.show({ label: t('painting.focus.info.promptCopied'), variant: 'success' });
+      } catch {
+        toast.show({ label: t('painting.focus.info.copyFailed'), variant: 'danger' });
+      }
+    },
+    [t, toast],
+  );
+  const handleUsePrompt = useCallback(
+    (prompt: string) => {
+      setInspectedPaintingId(null);
+      annotation.selectAnnotation(null);
+      const currentDraft = getState().draft;
+      const applyPrompt = () => {
+        setDraft(prompt);
+        inputRef.current?.focus();
+      };
+      if (!currentDraft.trim() || currentDraft === prompt) {
+        applyPrompt();
+        return;
+      }
+      alert.confirm({
+        confirmLabel: t('painting.focus.info.replaceDraftConfirm'),
+        description: t('painting.focus.info.replaceDraftMessage'),
+        onConfirm: applyPrompt,
+        title: t('painting.focus.info.replaceDraftTitle'),
+      });
+    },
+    [alert, annotation, getState, inputRef, setDraft, t],
+  );
   const lastRatioPrompt = useRef<string | null>(null);
   const prepareRatioChange = useCallback(
     (ratio: string) => {
@@ -593,6 +670,12 @@ function PaintingBoardContent({
         onClearSelection={() => {
           setIsSelectionCleared(true);
           setEditingRetryTarget(null);
+        }}
+        onCopyPrompt={(prompt) => void handleCopyPrompt(prompt)}
+        onInspectPrompt={(node) => {
+          if (!node.painting) return;
+          Keyboard.dismiss();
+          setInspectedPaintingId(node.painting.id);
         }}
         onOpen={focusNode}
         onSelect={selectNode}
@@ -730,6 +813,7 @@ function PaintingBoardContent({
                 onNewImage={() => {
                   setIsSelectionCleared(true);
                   setEditingRetryTarget(null);
+                  setExplicitMode(undefined);
                   inputRef.current?.focus();
                 }}
                 onRename={renameBoard}
@@ -751,7 +835,10 @@ function PaintingBoardContent({
                 onBack={onClose}
                 onDelete={focusedPainting ? confirmDeleteNode : undefined}
                 onOpenOverview={boardId ? openCanvas : undefined}
-                onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+                onShowInfo={
+                  focusedPainting ? () => setInspectedPaintingId(focusedPainting.id) : undefined
+                }
+                onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
               />
             )
           ) : null}
@@ -790,7 +877,10 @@ function PaintingBoardContent({
               onDelete={focusedPainting ? confirmDeleteNode : undefined}
               onOpenOverview={boardId ? openCanvas : undefined}
               onSelectImages={imageIds.length > 1 ? openImageSelection : undefined}
-              onShowInfo={focusedPainting ? () => setIsInfoOpen(true) : undefined}
+              onShowInfo={
+                focusedPainting ? () => setInspectedPaintingId(focusedPainting.id) : undefined
+              }
+              onUpscale={canUpscaleFocused ? handleUpscaleFocused : undefined}
             />
           ) : null}
           {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
@@ -913,15 +1003,17 @@ function PaintingBoardContent({
           </View>
         </View>
       </ScopedTheme>
-      {isInfoOpen && focusedPainting ? (
+      {inspectedPainting ? (
         <PaintingGenerationInfoSheet
-          modelName={modelName}
-          onDismiss={() => setIsInfoOpen(false)}
+          modelName={inspectedModelName}
+          onDismiss={() => setInspectedPaintingId(null)}
           onRemix={() => {
-            setIsInfoOpen(false);
-            void loadRecipeIntoComposer(focusedPainting, { mode: 'remix' });
+            const target = inspectedPainting;
+            setInspectedPaintingId(null);
+            void loadRecipeIntoComposer(target, { mode: 'remix' });
           }}
-          painting={focusedPainting}
+          onUsePrompt={handleUsePrompt}
+          painting={inspectedPainting}
         />
       ) : null}
     </>

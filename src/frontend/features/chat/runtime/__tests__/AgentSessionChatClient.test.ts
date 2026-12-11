@@ -299,12 +299,26 @@ describe('AgentSessionChatClient', () => {
     expect(client.getState('session-1').contextStatus).toBe('compacting');
     publish({ type: 'context.updated', status: 'compaction-failed' });
     expect(client.getState('session-1').contextStatus).toBe('compaction-failed');
-    const messages = client.getState('session-1').liveMessages;
+    const stateBeforeDelta = client.getState('session-1');
+    const text = 'An unfinished reference [cite:source-';
+    publish({
+      type: 'message.delta',
+      messageId: 'assistant-1',
+      delta: { op: 'text.append', partId: 'text-1', text },
+    });
+    expect(client.getState('session-1')).toBe(stateBeforeDelta);
+
     publish({ type: 'runtime.failed' });
     expect(client.getState('session-1')).toMatchObject({
       status: 'error',
       contextStatus: null,
-      liveMessages: messages,
+      liveMessages: [
+        {
+          id: 'assistant-1',
+          status: 'streaming',
+          parts: [{ id: 'text-1', text, state: 'streaming' }],
+        },
+      ],
       error: { view: { code: 'EXECUTION_UNAVAILABLE' } },
     });
     await client.refresh('session-1');
@@ -484,6 +498,55 @@ describe('AgentSessionChatClient', () => {
     }
   });
 
+  test('only refreshes subscribed sessions after observation has been paused', async () => {
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: snapshot(),
+      unsubscribe() {},
+    }));
+    const client = new AgentSessionChatClient(protocol);
+    const refresh = jest.spyOn(client, 'refresh');
+    const subscribeAppState = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
+    const release = client.subscribe('session-1', () => {});
+    let lifecycle: ReactTestRenderer | undefined;
+    function Lifecycle() {
+      useConversationClientLifecycle(client);
+      return null;
+    }
+
+    try {
+      await act(async () => {
+        lifecycle = create(createElement(Lifecycle));
+      });
+      const [, changeAppState] = subscribeAppState.mock.calls[0]!;
+      await client.observe('session-1');
+      const originalRevision = client.getState('session-1').transcriptRevision;
+
+      await client.resumeObservedSessions();
+      await act(async () => {
+        changeAppState('inactive');
+        changeAppState('active');
+      });
+      expect(refresh).not.toHaveBeenCalled();
+      expect(protocol.observeSession).toHaveBeenCalledTimes(1);
+      expect(client.getState('session-1').transcriptRevision).toBe(originalRevision);
+
+      client.pauseObservedSessions();
+      await client.resumeObservedSessions();
+      const resumedRevision = client.getState('session-1').transcriptRevision;
+      expect(resumedRevision).toBe((originalRevision ?? 0) + 1);
+      await client.resumeObservedSessions();
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(protocol.observeSession).toHaveBeenCalledTimes(2);
+      expect(client.getState('session-1').transcriptRevision).toBe(resumedRevision);
+    } finally {
+      release();
+      await act(async () => lifecycle?.unmount());
+      subscribeAppState.mockRestore();
+    }
+  });
+
   test('pauses live observation in background and restores missed text from the next snapshot', async () => {
     let publish!: (event: AgentEvent) => void;
     let snapshotText = 'before';
@@ -511,7 +574,9 @@ describe('AgentSessionChatClient', () => {
       useConversationClientLifecycle(client);
       return null;
     }
-    const subscribeAppState = jest.spyOn(AppState, 'addEventListener');
+    const subscribeAppState = jest
+      .spyOn(AppState, 'addEventListener')
+      .mockReturnValue({ remove: jest.fn() });
     let lifecycle: ReactTestRenderer | undefined;
     const release = client.subscribe('session-1', () => undefined);
     try {
@@ -876,12 +941,14 @@ describe('AgentSessionChatClient', () => {
     });
     expect(onTranscriptChanged).not.toHaveBeenCalled();
     expect(client.getState('session-1').transcriptRevision).toBe(0);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(0);
 
     await client.refresh('session-1');
     expect(onSnapshotInstalled).toHaveBeenLastCalledWith('session-1', firstSnapshot, {
       isRefresh: true,
     });
     expect(client.getState('session-1').transcriptRevision).toBe(1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
   });
 
   test('invalidates Session queries when a user message advances conversation activity', async () => {
@@ -926,6 +993,37 @@ describe('AgentSessionChatClient', () => {
     });
     expect(onTranscriptChanged).toHaveBeenCalledTimes(1);
     expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
+    expect(client.getState('session-1').transcriptRevision).toBe(1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(0);
+
+    listener?.({ type: 'message.edited', message: { ...assistantMessage(), status: 'success' } });
+    expect(client.getState('session-1').transcriptRevision).toBe(2);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
+  });
+
+  test('revises citation history on branch selection and overwrite retries', async () => {
+    const initialSnapshot = snapshot();
+    const protocol = protocolWithObservation(async () => ({
+      snapshot: initialSnapshot,
+      unsubscribe: jest.fn(),
+    }));
+    protocol.selectMessage.mockResolvedValue(initialSnapshot.session);
+    const client = new AgentSessionChatClient(protocol);
+    const unsubscribe = client.subscribe('session-1', () => undefined);
+    await client.observe('session-1');
+
+    await client.selectMessage('session-1', 'assistant-1');
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
+    await client.retryMessage({ sessionId: 'session-1', messageId: 'assistant-1' });
+    expect(client.getState('session-1').citationHistoryRevision).toBe(2);
+
+    await client.retryMessage({
+      sessionId: 'session-1',
+      messageId: 'assistant-1',
+      modelId: createUniqueModelId('provider', 'other'),
+    });
+    expect(client.getState('session-1').citationHistoryRevision).toBe(2);
+    unsubscribe();
   });
 
   test('refreshes the transcript once the last parallel answer settles', async () => {
@@ -985,6 +1083,7 @@ describe('AgentSessionChatClient', () => {
     // only thing left describing the transcript.
     expect(client.getState('session-1').liveMessages).toEqual([]);
     expect(client.getState('session-1').transcriptRevision).toBe(revisionBeforeDelete + 1);
+    expect(client.getState('session-1').citationHistoryRevision).toBe(1);
     expect(onTranscriptChanged).toHaveBeenCalledWith('session-1');
     expect(onSessionChanged).toHaveBeenCalledWith('session-1');
   });

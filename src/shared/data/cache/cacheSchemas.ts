@@ -46,12 +46,14 @@ export type ChatScrollAnchor = Readonly<{
   offset: number;
 }> | null;
 
+export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | null;
+
 /**
  * Frontend memory cache schema (TTL-capable, lost on app restart).
  */
 export type UseCacheSchema = {
-  // Optional selection for one unsent chat; a new draft starts without a token.
-  'chat.draft_workspace.${workspaceDraftId}': string | null;
+  // Null inherits the Agent default; a selection with a null folderId explicitly clears it.
+  'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.
@@ -102,6 +104,7 @@ export type PersistCacheSchema = {
   /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
   'account.sign_in.return_to': string | null;
   'cloud.model_login_return': string | null;
+  'cloud.subscription_login_return': { href: string; request: unknown } | null;
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
@@ -125,6 +128,7 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'chat.artifacts_handle_dock': null,
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,
+  'cloud.subscription_login_return': null,
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},

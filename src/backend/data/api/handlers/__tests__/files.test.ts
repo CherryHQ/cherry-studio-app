@@ -28,6 +28,18 @@ describe('file Data API handlers', () => {
     expect(library.moveFiles).toHaveBeenCalledWith([entryId], null);
   });
 
+  it('exposes trashed folders and returns null for a missing folder by id', async () => {
+    const folder = { id: entryId, name: 'Reports', deletedAt: 1 };
+    const library = { folder: jest.fn().mockResolvedValueOnce(folder).mockResolvedValueOnce(null) };
+    const read = createFileHandlers({} as never, {} as never, library as never)[
+      '/files/folders/:id'
+    ].GET;
+    expect(() => read({ params: { id: 'bad-id' } })).toThrow();
+    expect(library.folder).not.toHaveBeenCalled();
+    await expect(read({ params: { id: entryId } })).resolves.toEqual(folder);
+    await expect(read({ params: { id: entryId } })).resolves.toBeNull();
+  });
+
   it('validates the id before delegating the entry lookup', async () => {
     const entries = { getById: jest.fn(async () => ({ id: entryId })) };
     const handlers = createFileHandlers(entries as never, {} as never);

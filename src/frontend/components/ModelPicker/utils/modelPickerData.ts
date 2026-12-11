@@ -1,3 +1,4 @@
+import type { PaintingModelListItem } from '@/shared/data/api/schemas/models';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
 
@@ -9,6 +10,7 @@ export type ModelPickerModelItem = {
   modelId: UniqueModelId;
   provider: Provider;
   isCloudFree?: boolean;
+  paintingIssue?: PaintingModelListItem['paintingIssue'];
 };
 
 export type ModelPickerGroup = {
@@ -26,12 +28,12 @@ export function getModelPickerModelItem(
     providers,
   }: {
     modelType?: ModelTypeFilter;
-    models: readonly Model[];
+    models: readonly PaintingModelListItem[];
     providers: readonly Provider[];
   },
 ): ModelPickerModelItem | undefined {
   const selectableModels = getSelectableModelPickerModels(models, providers, modelType);
-  const model = selectableModels.find((item) => item.id === modelId);
+  const model = selectableModels.find((item) => item.id === modelId && !item.paintingIssue);
   const provider = model ? providers.find((item) => item.id === model.providerId) : undefined;
 
   if (!model || !provider) {
@@ -48,7 +50,7 @@ export function buildModelPickerGroups({
   searchText,
 }: {
   modelType?: ModelTypeFilter;
-  models: readonly Model[];
+  models: readonly PaintingModelListItem[];
   providers: readonly Provider[];
   searchText: string;
 }): ModelPickerGroup[] {
@@ -91,7 +93,7 @@ function createModelPickerItem({
   provider,
   suffix,
 }: {
-  model: Model;
+  model: PaintingModelListItem;
   provider: Provider;
   suffix: string;
 }): ModelPickerModelItem {
@@ -100,11 +102,12 @@ function createModelPickerItem({
     model,
     modelId: model.id,
     provider,
+    ...(model.paintingIssue && { paintingIssue: model.paintingIssue }),
   };
 }
 
 function getSelectableModelPickerModels(
-  models: readonly Model[],
+  models: readonly PaintingModelListItem[],
   providers: readonly Provider[],
   modelType: ModelTypeFilter,
 ) {

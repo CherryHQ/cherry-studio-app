@@ -4,8 +4,14 @@ import {
   REASONING_FORMAT_PROFILES,
   selectFormatWire,
 } from '@cherrystudio/provider-registry';
-import type { AssistantMessage, FetchFunction, Model as PiModel } from '@earendil-works/pi-ai';
+import type {
+  AssistantMessage,
+  FetchFunction,
+  JsonValue,
+  Model as PiModel,
+} from '@earendil-works/pi-ai';
 import { KIMI_CODING_MODELS } from '@earendil-works/pi-ai/providers/kimi-coding.models';
+import { AssistantMessageEventStream } from '@earendil-works/pi-ai/utils/event-stream';
 import { normalizeContext } from '@earendil-works/pi-ai/utils/transcript';
 
 import { modelService } from '@/backend/data/services/ModelService';
@@ -26,6 +32,7 @@ import {
 import { piModelPayloadAttributes } from '../piModelDiagnostics';
 import { createPiModelResolver } from '../piModelResolver';
 import type { PiStreamFn } from '../piModelTypes';
+import type { PiProviderDocument } from '../piProviderDocument';
 import { emptyAssistantMessage } from '../piStreamEvents';
 import { applyPiWebReplay } from '../PiWebResponse';
 
@@ -51,6 +58,7 @@ const mockAzureResponsesStreamSimple = jest.fn();
 const mockStreamResult = { id: 'stream' };
 const mockFetch = jest.fn() as unknown as FetchFunction;
 const context = normalizeContext({ messages: [] });
+const echoedPdfInput = [{ type: 'input_file', file_data: 'JVBERg==' }];
 
 const CASES: {
   api: SupportedPiApi;
@@ -220,6 +228,339 @@ describe('Pi API adapters', () => {
     expect(wire).toContain('MCP application text');
     expect(wire).toContain('Tool result text');
     expect(wire).toContain('data:image/png;base64,cGl4ZWxz');
+  });
+
+  test.each([
+    ['openai', true],
+    ['openai', false],
+    ['azure-responses', true],
+  ] as const)(
+    'the %s Responses wire payload includes managed PDFs alongside text and images (streaming: %s)',
+    async (family, shouldStream) => {
+      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES, family);
+      const azure = family === 'azure-responses';
+      const { streamSimple } = jest.requireActual<{ streamSimple: PiStreamFn }>(
+        azure
+          ? '@earendil-works/pi-ai/api/azure-openai-responses'
+          : '@earendil-works/pi-ai/api/openai-responses',
+      );
+      jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue(streamSimple);
+      const payloads: Record<string, unknown>[] = [];
+      const fetch = jest.fn(async (_url: unknown, init?: RequestInit) => {
+        payloads.push(JSON.parse(String(init?.body)));
+        return new Response(
+          JSON.stringify({ error: { message: "Invalid value: 'input_file'." } }),
+          {
+            status: 400,
+            headers: { 'Content-Type': 'application/json' },
+          },
+        );
+      });
+      const fileEntryId = '00000000-0000-7000-8000-000000000001';
+      const readResponsesPdf = jest.fn(async ({ fileEntryId: id }: { fileEntryId: string }) =>
+        id === fileEntryId ? 'JVBERg==' : undefined,
+      );
+      const stream = await bindPiStream(adapter, {
+        shouldStream,
+        apiKey: 'test',
+        ...(azure ? { azureApiVersion: '2025-04-01-preview' } : {}),
+        fetch,
+        headers: {},
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf,
+      });
+      const model: PiModel<SupportedPiApi> = {
+        api: adapter.api,
+        provider: azure ? 'azure' : 'openai',
+        id: 'model',
+        name: 'Model',
+        baseUrl: azure ? 'https://resource.openai.azure.com/openai' : 'https://provider.test/v1',
+        input: ['text', 'image'],
+        reasoning: false,
+        contextWindow: 4096,
+        maxTokens: 256,
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      };
+      const pdf = {
+        type: 'text-attachment',
+        inlinePdf: true,
+        fileEntryId,
+        revision: 42,
+        mediaType: 'application/pdf',
+        name: 'scan.pdf',
+        text: 'The PDF requires native input.',
+        truncated: false,
+        trust: 'untrusted-user-content',
+        attachmentReport: {
+          mode: 'provider-document',
+          sourceTruncated: false,
+          requestTruncated: false,
+        },
+      } as const;
+      const conversation = toPiConversation(
+        {
+          instructions: '',
+          input: [
+            { type: 'text', text: 'Compare these' },
+            pdf,
+            { type: 'file', mediaType: 'image/png', uri: 'data:image/png;base64,cGl4ZWxz' },
+          ],
+          history: [
+            {
+              turnId: 'earlier',
+              messages: [
+                {
+                  role: 'user',
+                  parts: [
+                    {
+                      ...pdf,
+                      fileEntryId: '00000000-0000-7000-8000-000000000002',
+                      name: 'earlier.pdf',
+                    },
+                  ],
+                },
+                { role: 'assistant', parts: [{ type: 'text', text: 'Earlier response' }] },
+              ],
+            },
+          ],
+        },
+        model,
+      );
+      const messages = [...conversation.history, conversation.prompt];
+      const result = await stream(model, normalizeContext({ messages }));
+      const rejected = await result.result();
+
+      expect(readResponsesPdf).toHaveBeenNthCalledWith(
+        1,
+        { fileEntryId, revision: 42, name: 'scan.pdf' },
+        expect.any(Number),
+        undefined,
+      );
+      expect(payloads).toHaveLength(1);
+      expect(payloads[0]?.stream).toBe(shouldStream);
+      expect(payloads[0]?.input).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            role: 'user',
+            content: [
+              expect.objectContaining({
+                type: 'input_text',
+                text: expect.stringContaining('earlier.pdf'),
+              }),
+            ],
+          }),
+          expect.objectContaining({
+            role: 'user',
+            content: [
+              { type: 'input_text', text: 'Compare these' },
+              {
+                type: 'input_file',
+                filename: 'scan.pdf',
+                file_data: 'data:application/pdf;base64,JVBERg==',
+              },
+              expect.objectContaining({
+                type: 'input_image',
+                image_url: 'data:image/png;base64,cGl4ZWxz',
+              }),
+            ],
+          }),
+        ]),
+      );
+      expect(payloads[0]?.tools ?? []).toEqual([]);
+      expect(rejected.diagnostics?.at(-1)?.error?.code).toBe('attachment_model_unsupported');
+      expect(JSON.stringify(payloads[0])).not.toContain('[[cherry-pdf:');
+      expect(JSON.stringify(messages)).not.toContain('JVBERg==');
+    },
+  );
+
+  test.each([400, 422])(
+    'redacts echoed PDF bytes from the %s rejection diagnostics',
+    async (status) => {
+      const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+      const uri = 'data:application/pdf;base64,JVBERg==';
+      const bareData = 'ZmlsZS1kYXRh';
+      const message = `Invalid input_file: ${uri}; file_data="${bareData}"`;
+      const body = { error: { message, input: [{ file_data: bareData, echo: uri }] } };
+      const bodyText = JSON.stringify(body);
+      jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue((model) => {
+        const source = new AssistantMessageEventStream();
+        source.push({
+          type: 'error',
+          reason: 'error',
+          error: {
+            ...emptyAssistantMessage(model),
+            stopReason: 'error',
+            errorMessage: message,
+            diagnostics: [
+              {
+                type: 'provider_response_failure',
+                timestamp: 1,
+                error: { message },
+                details: { body: status === 400 ? bodyText : body },
+              },
+              {
+                type: 'provider_response_failure',
+                timestamp: 2,
+                error: { message, stack: `Error: ${message}\n    at provider` },
+                details: { status, body: status === 400 ? body : bodyText },
+              },
+            ],
+          },
+        });
+        source.end();
+        return source;
+      });
+      const stream = await bindPiStream(adapter, {
+        shouldStream: true,
+        headers: {},
+        fetch: mockFetch,
+        maxRetries: 0,
+        maxTokens: 256,
+        readResponsesPdf: async () => 'JVBERg==',
+      });
+      const part: PiProviderDocument = {
+        type: 'text',
+        text: 'Attached PDF',
+        cherryProviderDocument: {
+          fileEntryId: '00000000-0000-7000-8000-000000000001',
+          mediaType: 'application/pdf',
+          inlinePdfName: 'scan.pdf',
+        },
+      };
+      const model = {
+        api: 'openai-responses',
+        input: ['text', 'image'],
+      } as PiModel<SupportedPiApi>;
+      const source = await stream(
+        model,
+        normalizeContext({ messages: [{ role: 'user', content: [part], timestamp: 1 }] }),
+      );
+      const result = await source.result();
+
+      expect(result.errorMessage).toBe('Invalid input_file: [REDACTED]; file_data="[REDACTED]"');
+      expect(result.diagnostics).toHaveLength(3);
+      for (const diagnostic of result.diagnostics ?? []) {
+        expect(JSON.stringify(diagnostic)).not.toContain('data:application/pdf;base64,');
+        expect(JSON.stringify(diagnostic)).not.toContain('JVBERg==');
+        expect(JSON.stringify(diagnostic)).not.toContain(bareData);
+      }
+      const rejection = result.diagnostics?.at(-1);
+      expect(rejection).toMatchObject({
+        error: { code: 'attachment_model_unsupported' },
+        details: { status, retryable: false },
+      });
+      const cleanBody = rejection?.details?.body;
+      expect(typeof cleanBody).toBe(status === 400 ? 'object' : 'string');
+      expect(typeof cleanBody === 'string' ? JSON.parse(cleanBody) : cleanBody).toMatchObject({
+        error: { input: [{ file_data: '[REDACTED]', echo: '[REDACTED]' }] },
+      });
+    },
+  );
+
+  test.each<{
+    status: number;
+    message: string;
+    terminalMessage?: string;
+    body?: JsonValue;
+    shouldStream?: boolean;
+    code?: string;
+  }>([
+    { status: 400, message: 'This model does not accept file input.' },
+    { status: 422, message: 'File inputs are disabled.' },
+    { status: 400, message: 'File-input is disabled.' },
+    { status: 422, message: 'Unexpected parameter: file_data.' },
+    { status: 400, message: 'Expected a text block, got input_file.' },
+    { status: 422, message: 'This model only accepts text, not PDFs.' },
+    { status: 400, message: 'Invalid request', terminalMessage: 'PDF is disabled.' },
+    {
+      status: 400,
+      message: 'Invalid request',
+      body: { error: { message: 'Invalid value', param: 'input[0].content[1].file_data' } },
+    },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: JSON.stringify({ error: { message: 'File input is disabled' } }),
+    },
+    { status: 400, message: 'Invalid request', body: { message: 'No file inputs' } },
+    { status: 422, message: 'Invalid request', body: { param: 'input_file' } },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: { detail: [{ msg: 'Unexpected field', loc: ['body', 'input', 0, 'file_data'] }] },
+    },
+    {
+      status: 422,
+      message: 'Invalid request',
+      body: { detail: [{ msg: 'No PDF support', loc: ['body'] }] },
+    },
+    { status: 400, message: 'Invalid request', body: 'File input unavailable' },
+    {
+      status: 400,
+      message: 'Invalid temperature (data:application/pdf;base64,JVBERg==)',
+      body: { input: echoedPdfInput, param: 'temperature' },
+      code: 'invalid_request',
+    },
+    {
+      status: 422,
+      message: 'This model does not support stream=false.',
+      terminalMessage: `Responses API error (422): ${JSON.stringify({ input: echoedPdfInput })}`,
+      body: JSON.stringify({ input: echoedPdfInput }),
+      shouldStream: false,
+      code: 'non_streaming_mode_unsupported',
+    },
+  ])('classifies $status $message using the provider rejection fields', async (testCase) => {
+    const { status, message, terminalMessage = message, body, shouldStream = true } = testCase;
+    const adapter = resolvePiApiAdapter(ENDPOINT_TYPE.OPENAI_RESPONSES);
+    jest.spyOn(adapter, 'loadStreamSimple').mockResolvedValue((model) => {
+      const source = new AssistantMessageEventStream();
+      source.push({
+        type: 'error',
+        reason: 'error',
+        error: {
+          ...emptyAssistantMessage(model),
+          stopReason: 'error',
+          errorMessage: terminalMessage,
+          diagnostics: [
+            {
+              type: 'provider_response_failure',
+              timestamp: 1,
+              error: { code: 'invalid_request', message },
+              details: { status, ...(body !== undefined && { body }) },
+            },
+          ],
+        },
+      });
+      return source;
+    });
+    const stream = await bindPiStream(adapter, {
+      shouldStream,
+      headers: {},
+      fetch: mockFetch,
+      maxRetries: 0,
+      maxTokens: 256,
+      readResponsesPdf: async () => 'JVBERg==',
+    });
+    const part: PiProviderDocument = {
+      type: 'text',
+      text: 'Attached PDF',
+      cherryProviderDocument: {
+        fileEntryId: '00000000-0000-7000-8000-000000000001',
+        mediaType: 'application/pdf',
+        inlinePdfName: 'scan.pdf',
+      },
+    };
+    const model = { api: adapter.api, input: ['text', 'image'] } as PiModel<SupportedPiApi>;
+    const source = await stream(
+      model,
+      normalizeContext({ messages: [{ role: 'user', content: [part], timestamp: 1 }] }),
+    );
+
+    const result = await source.result();
+    expect(result.diagnostics?.at(-1)?.error?.code).toBe(
+      testCase.code ?? 'attachment_model_unsupported',
+    );
   });
 
   test.each([

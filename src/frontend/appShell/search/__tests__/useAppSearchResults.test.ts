@@ -63,10 +63,12 @@ describe('search route requests', () => {
     await act(async () => pending.resolve({ groups: [{ key: 'old', items: ['stale'] }] }));
     expect(observed.groups).toBe(recents);
     expect(observed.phase).toBe('loading');
+    expect(observed.matchedQuery).toBe('');
     await act(async () => jest.advanceTimersByTime(250));
     expect(search.mock.calls[1][0].query).toBe('新计划');
     expect(observed.phase).toBe('ready');
     expect(observed.groups).toBe(results);
+    expect(observed.matchedQuery).toBe('新计划');
   });
 
   test('keeps the old results while applying filters and drops them when cleared to idle', async () => {
@@ -116,9 +118,11 @@ describe('search route requests', () => {
     expect(search.mock.calls[3][0].signal.aborted).toBe(true);
     expect(observed.phase).toBe('idle');
     expect(observed.groups).toEqual([]);
+    expect(observed.matchedQuery).toBe('');
     await act(async () => clearedSearch.resolve({ groups: original }));
     expect(observed.phase).toBe('idle');
     expect(observed.groups).toEqual([]);
+    expect(observed.matchedQuery).toBe('');
   });
 
   test('loads recents immediately and cancels a pending query when cleared', async () => {
@@ -131,6 +135,43 @@ describe('search route requests', () => {
     expect(search).not.toHaveBeenCalled();
     expect(loadRecent).toHaveBeenCalledTimes(2);
     expect(observed.groups).toEqual([{ key: 'recent', items: ['a'] }]);
+  });
+
+  test('clears the matched query immediately when returning to recent items', async () => {
+    const recents = [{ key: 'recent', items: ['recent'] }];
+    const results = [{ key: 'sessions', items: ['Plan'] }];
+    const pending = deferred<AppSearchPage<unknown>>();
+    const loadRecent = jest
+      .fn()
+      .mockResolvedValueOnce({ groups: recents })
+      .mockReturnValueOnce(pending.promise);
+    search.mockResolvedValueOnce({ groups: results });
+    await render({ loadRecent });
+    expect(observed.matchedQuery).toBe('');
+    await act(async () => observed.changeQuery('plan'));
+    expect(observed.matchedQuery).toBe('plan');
+
+    await act(async () => observed.changeQuery(''));
+    expect(observed.phase).toBe('loading');
+    expect(observed.groups).toBe(results);
+    expect(observed.matchedQuery).toBe('');
+
+    await act(async () => pending.resolve({ groups: recents }));
+    expect(observed.phase).toBe('ready');
+    expect(observed.groups).toBe(recents);
+    expect(observed.matchedQuery).toBe('');
+  });
+
+  test('drops the previous matched query if the replacement search fails', async () => {
+    await render();
+    await act(async () => observed.changeQuery('plan'));
+    expect(observed.matchedQuery).toBe('plan');
+
+    search.mockRejectedValueOnce(new Error('temporary search failure'));
+    await act(async () => observed.changeQuery('a different plan'));
+    expect(observed.phase).toBe('error');
+    expect(observed.groups).toEqual([]);
+    expect(observed.matchedQuery).toBe('');
   });
 
   test('continues one group without moving or advancing its sibling and suppresses duplicate presses', async () => {
@@ -191,16 +232,18 @@ describe('search route requests', () => {
     await act(async () => pending.resolve({ groups: [] }));
   });
 
-  test('increments resultVersion only when a new query settles, not during loading or pagination', async () => {
+  test('updates resultVersion and matchedQuery only when a new query settles', async () => {
     search.mockResolvedValueOnce({
       groups: [{ key: 'messages', items: ['first'], nextCursor: 'next' }],
     });
-    await render();
+    await render({ debounceMs: 250 });
     const initialVersion = observed.resultVersion;
 
     await act(async () => observed.changeQuery('react'));
+    await act(async () => jest.advanceTimersByTime(250));
     const settledVersion = observed.resultVersion;
     expect(settledVersion).toBe(initialVersion + 1);
+    expect(observed.matchedQuery).toBe('react');
 
     // Pagination keeps the same resultVersion so list scroll position is preserved.
     search.mockResolvedValueOnce({
@@ -208,18 +251,28 @@ describe('search route requests', () => {
     });
     await act(async () => observed.loadMore('messages'));
     expect(observed.resultVersion).toBe(settledVersion);
+    expect(observed.matchedQuery).toBe('react');
 
     // Changing query keeps resultVersion stable while debouncing/loading, then increments on settle.
     const nextSearch = deferred<AppSearchPage<unknown>>();
     search.mockReturnValueOnce(nextSearch.promise);
-    await act(async () => observed.changeQuery('react native'));
+    await act(async () => observed.changeQuery('  react native  '));
     expect(observed.phase).toBe('loading');
+    expect(observed.query).toBe('  react native  ');
     expect(observed.resultVersion).toBe(settledVersion);
+    expect(observed.matchedQuery).toBe('react');
+
+    await act(async () => jest.advanceTimersByTime(250));
+    expect(search.mock.lastCall?.[0].query).toBe('react native');
+    expect(observed.phase).toBe('loading');
+    expect(observed.groups[0].items).toEqual(['first', 'second']);
+    expect(observed.matchedQuery).toBe('react');
 
     await act(async () =>
       nextSearch.resolve({ groups: [{ key: 'messages', items: ['refined'] }] }),
     );
     expect(observed.resultVersion).toBe(settledVersion + 1);
+    expect(observed.matchedQuery).toBe('react native');
   });
 });
 

@@ -3,14 +3,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { NavigationShellProvider } from '../NavigationShellProvider';
 import {
-  type TabBarInlineMetrics,
-  useIsTabBarMinimizeLocked,
+  useHasLocalEdgeBack,
   useNavigationDockClearance,
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellLayout,
   useNavigationShellVisibility,
-  useNavigationTabBarInlineMetrics,
   useRootNavigationDockClearance,
 } from '../state';
 
@@ -220,31 +218,25 @@ describe('NavigationShellLayoutContext isolation', () => {
     expect(renderLayout).toHaveBeenCalledTimes(1);
     expect(renderVisibility.mock.calls).toEqual([[true], [false], [true]]);
   });
-
-  it('keeps layout and visibility consumers isolated when minimize lock or inline metrics change', () => {
+  it('keeps layout and visibility consumers isolated when local edge-back registration toggles', () => {
     const renderLayout = jest.fn();
     const renderVisibility = jest.fn();
-    const renderLock = jest.fn();
-    let lockMinimize!: ReturnType<typeof useNavigationShellActions>['registerLockTabBarMinimize'];
-    let reportInlineMetrics!: ReturnType<
+    const renderLocalBack = jest.fn();
+    let registerLocalBack!: ReturnType<
       typeof useNavigationShellActions
-    >['reportTabBarInlineMetrics'];
-    let latestInlineMetrics: TabBarInlineMetrics | undefined;
+    >['registerLocalBackHandler'];
 
     const LayoutConsumer = memo(function LayoutConsumer() {
       renderLayout(useNavigationShellLayout());
-      const actions = useNavigationShellActions();
-      lockMinimize = actions.registerLockTabBarMinimize;
-      reportInlineMetrics = actions.reportTabBarInlineMetrics;
+      registerLocalBack = useNavigationShellActions().registerLocalBackHandler;
       return null;
     });
     const VisibilityConsumer = memo(function VisibilityConsumer() {
       renderVisibility(useNavigationShellVisibility().isShellNavVisible);
       return null;
     });
-    const LockConsumer = memo(function LockConsumer() {
-      renderLock(useIsTabBarMinimizeLocked());
-      latestInlineMetrics = useNavigationTabBarInlineMetrics()?.get();
+    const LocalBackConsumer = memo(function LocalBackConsumer() {
+      renderLocalBack(useHasLocalEdgeBack());
       return null;
     });
 
@@ -253,37 +245,24 @@ describe('NavigationShellLayoutContext isolation', () => {
         <NavigationShellProvider>
           <LayoutConsumer />
           <VisibilityConsumer />
-          <LockConsumer />
+          <LocalBackConsumer />
         </NavigationShellProvider>,
       );
     });
 
     expect(renderLayout).toHaveBeenCalledTimes(1);
     expect(renderVisibility).toHaveBeenCalledTimes(1);
-    expect(renderLock.mock.calls).toEqual([[false]]);
+    expect(renderLocalBack.mock.calls).toEqual([[false]]);
 
-    let unlock!: () => void;
+    let unregister!: () => void;
     act(() => {
-      unlock = lockMinimize();
-      reportInlineMetrics({
-        minimized: true,
-        orbLeadingExtent: 83,
-        orbCenterFromBottom: 52,
-        orbHeight: 62,
-      });
+      unregister = registerLocalBack(jest.fn());
     });
-    expect(renderLock.mock.calls).toEqual([[false], [true]]);
+    expect(renderLocalBack.mock.calls).toEqual([[false], [true]]);
 
-    act(() => unlock());
-
+    act(() => unregister());
     expect(renderLayout).toHaveBeenCalledTimes(1);
     expect(renderVisibility).toHaveBeenCalledTimes(1);
-    expect(renderLock.mock.calls).toEqual([[false], [true], [false]]);
-    expect(latestInlineMetrics).toEqual({
-      minimized: true,
-      orbLeadingExtent: 83,
-      orbCenterFromBottom: 52,
-      orbHeight: 62,
-    });
+    expect(renderLocalBack.mock.calls).toEqual([[false], [true], [false]]);
   });
 });

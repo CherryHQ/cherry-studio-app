@@ -51,6 +51,7 @@ export function MessageDetailSection({
 type MessageDetailTextProps = Pick<MessagePartSectionProps, 'title' | 'tone'> & {
   copyTestID?: string;
   copyValue?: string;
+  copyText?: () => string;
   language?: string;
   /** Persisted and remote parts can omit error text despite their declared type. */
   value: string | undefined;
@@ -59,26 +60,32 @@ type MessageDetailTextProps = Pick<MessagePartSectionProps, 'title' | 'tone'> & 
 
 export function MessageDetailText({
   copyValue,
+  copyText,
   language,
   value,
   variant = 'body',
   ...props
 }: MessageDetailTextProps) {
   if (!value) return null;
+  const preview =
+    value.length > MAX_MESSAGE_DETAIL_PREVIEW_LENGTH
+      ? formatMessagePartValue(value, MAX_MESSAGE_DETAIL_PREVIEW_LENGTH - 64)
+      : value;
+  const fullText = copyText ?? (() => copyValue ?? value);
 
   if (variant === 'code') {
-    return <MessageDetailCode {...props} copyValue={copyValue} language={language} value={value} />;
+    return <MessageDetailCode {...props} copyText={fullText} language={language} value={preview} />;
   }
 
   return (
-    <MessageDetailSection {...props} copyText={() => copyValue ?? value}>
-      <MessagePart.TextBody value={value} />
+    <MessageDetailSection {...props} copyText={fullText}>
+      <MessagePart.TextBody value={preview} />
     </MessageDetailSection>
   );
 }
 
 function MessageDetailCode({
-  copyValue,
+  copyText,
   value,
   ...props
 }: Omit<MessageDetailTextProps, 'value' | 'variant'> & { value: string }) {
@@ -92,7 +99,7 @@ function MessageDetailCode({
       code={value}
       copyLabel={t('chat.tool.copyFullText')}
       fontSizeStep={normalizeFontSizeStep(fontSizeStep)}
-      onCopy={(rendered) => copy(copyValue ?? rendered)}
+      onCopy={() => copy(copyText ?? value)}
     />
   );
 }
@@ -120,17 +127,12 @@ export function MessageDetailValue({
   ...props
 }: Pick<MessageDetailTextProps, 'title'> & { value: unknown }) {
   if (!hasMessagePartValue(value)) return null;
-  const fullValue = formatMessagePartValue(value, Number.POSITIVE_INFINITY);
-  const previewValue =
-    fullValue.length > MAX_MESSAGE_DETAIL_PREVIEW_LENGTH
-      ? formatMessagePartValue(value, MAX_MESSAGE_DETAIL_PREVIEW_LENGTH)
-      : fullValue;
   return (
     <MessageDetailText
       {...props}
-      copyValue={fullValue}
+      copyText={() => formatMessagePartValue(value, Number.POSITIVE_INFINITY)}
       language="json"
-      value={previewValue}
+      value={formatMessagePartValue(value, MAX_MESSAGE_DETAIL_PREVIEW_LENGTH - 64)}
       variant={typeof value === 'string' ? 'body' : 'code'}
     />
   );

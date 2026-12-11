@@ -68,7 +68,6 @@ jest.mock('react-native-gesture-handler', () => ({
 
 jest.mock('react-native-reanimated', () => ({
   Easing: { out: (value: unknown) => value, cubic: 'cubic' },
-  runOnJS: (callback: unknown) => callback,
   useAnimatedReaction: () => {},
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useState(() => ({
@@ -81,6 +80,9 @@ jest.mock('react-native-reanimated', () => ({
       },
     }))[0],
   withTiming: (value: number) => mockWithTiming(value),
+}));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
 
 let renderer: ReactTestRenderer;
@@ -127,6 +129,8 @@ it('commits tapped stop on Android when Pan fails without activating and Tap suc
 
   pan.callbacks.begin?.({ x: 210 });
   pan.callbacks.finalize?.({ x: 210 }, false);
+  expect(result.position.value).toBe(0);
+  expect(onStopChange).not.toHaveBeenCalled();
   expect(onCancel).not.toHaveBeenCalled();
 
   tap.callbacks.end?.({ x: 210 }, true);
@@ -134,34 +138,48 @@ it('commits tapped stop on Android when Pan fails without activating and Tap suc
 
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenCalledWith(2);
+  expect(onStopChange.mock.calls).toEqual([[2]]);
+  expect(onStopChange.mock.invocationCallOrder[0]).toBeLessThan(
+    onCommit.mock.invocationCallOrder[0],
+  );
   expect(onCancel).not.toHaveBeenCalled();
   expect(result.position.value).toBe(1);
 });
 
-it('cancels and reverts to committed stop when both Pan and Tap fail without activating', () => {
-  const { pan, tap } = pair();
+it.each(['pan', 'tap'])(
+  'leaves the slider alone when both gestures fail (%s finalizes first)',
+  (first) => {
+    const { pan, tap } = pair();
 
-  pan.callbacks.begin?.({ x: 210 });
-  pan.callbacks.finalize?.({ x: 210 }, false);
-  tap.callbacks.finalize?.({ x: 210 }, false);
+    pan.callbacks.begin?.({ x: 210 });
+    const failedGestures = first === 'pan' ? [pan, tap] : [tap, pan];
+    for (const gesture of failedGestures) gesture.callbacks.finalize?.({ x: 210 }, false);
 
-  expect(onCommit).not.toHaveBeenCalled();
-  expect(onCancel).toHaveBeenCalledTimes(1);
-  expect(result.position.value).toBe(0);
-});
+    expect(onCommit).not.toHaveBeenCalled();
+    expect(onCancel).not.toHaveBeenCalled();
+    expect(onStopChange).not.toHaveBeenCalled();
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(result.position.value).toBe(0);
+  },
+);
 
 it('commits once on active Pan drag without double-committing on Tap', () => {
   const { pan, tap } = pair();
 
-  pan.callbacks.begin?.({ x: 10 });
-  pan.callbacks.start?.({ x: 10 });
+  pan.callbacks.begin?.({ x: 210 });
+  expect(result.position.value).toBe(0);
+  expect(onStopChange).not.toHaveBeenCalled();
+  pan.callbacks.start?.({ x: 210 });
+  expect(result.position.value).toBe(1);
+  expect(onStopChange.mock.calls).toEqual([[2]]);
   pan.callbacks.update?.({ x: 110 });
-  pan.callbacks.finalize?.({ x: 110 }, true);
   tap.callbacks.end?.({ x: 110 }, true);
+  pan.callbacks.finalize?.({ x: 110 }, true);
   tap.callbacks.finalize?.({ x: 110 }, true);
 
   expect(onCommit).toHaveBeenCalledTimes(1);
   expect(onCommit).toHaveBeenCalledWith(1);
+  expect(onStopChange.mock.calls).toEqual([[2], [1]]);
   expect(onCancel).not.toHaveBeenCalled();
 });
 
@@ -175,5 +193,6 @@ it('reverts when an active drag is cancelled even before Tap finalizes', () => {
 
   expect(onCommit).not.toHaveBeenCalled();
   expect(onCancel).toHaveBeenCalledTimes(1);
+  expect(onStopChange.mock.calls).toEqual([[2]]);
   expect(result.position.value).toBe(0);
 });

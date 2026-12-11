@@ -1,17 +1,12 @@
-import { Button, Image, Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
+import ServerIcon from '@cherrystudio/app-icons/icons/server';
+import { Button, Image, Section, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
-import { useRouter } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, TextInput, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Text, TextInput, View, type TextInputInstance } from 'react-native';
 
-import {
-  accountSignInHref,
-  organizationLabel,
-  rememberAccountReturnTo,
-  useAccount,
-  useAccountErrorReporter,
-} from '@/frontend/appShell/account';
+import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
 import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/Avatar';
 import { useBackendModule } from '@/frontend/data';
@@ -27,23 +22,40 @@ const logger = loggerService.withContext('ProfileSettingsScreen');
 /** Branding follows the active space; the card text names its account kind. */
 function AccountTile() {
   return (
-    <View className="size-10 items-center justify-center overflow-hidden rounded-xl border border-border bg-secondary">
-      <Image accessibilityIgnoresInvertColors className="size-10" source={getAppLogo()} />
+    <View className="size-12 items-center justify-center overflow-hidden rounded-2xl border border-border bg-secondary">
+      <Image accessibilityIgnoresInvertColors className="size-12" source={getAppLogo()} />
     </View>
   );
 }
 
-/** The person's avatar, nickname and account: sign in, switch accounts or sign out. */
+function AccountStatusBadge() {
+  const { t } = useTranslation();
+  return (
+    <View className="flex-row items-center gap-1.5 rounded-full bg-success-subtle px-2.5 py-1">
+      <View className="size-1.5 rounded-full bg-success" />
+      <Text className="font-medium text-xs text-success-subtle-foreground">
+        {t('account.signedIn')}
+      </Text>
+    </View>
+  );
+}
+
+/** Profile identity editor and account management controls. */
 export default function ProfileSettingsScreen() {
   const { t } = useTranslation();
-  const router = useRouter();
   const { toast } = useToast();
-  const { alert } = useAlert();
   const inputRef = useRef<TextInputInstance>(null);
   const [userName, setUserName] = usePreference('app.user.name');
   const profile = useBackendModule('profile');
-  const { account, state } = useAccount();
-  const organization = organizationLabel(state);
+  const {
+    canSwitchOrganization,
+    isSignedIn,
+    openSignIn,
+    organization,
+    requestSignOut,
+    state,
+    switchOrganization,
+  } = useAccountActions({ returnTo: '/settings/profile' });
   const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
     (sourceUri: string) => profile.persistAvatar(sourceUri),
@@ -74,61 +86,72 @@ export default function ProfileSettingsScreen() {
     Keyboard.dismiss();
   }, []);
 
-  const reportAccountError = useAccountErrorReporter('ProfileSettingsScreen');
-  const openSignIn = () => router.push(accountSignInHref('/settings/profile'));
-  const isSignedIn = state.isSignedIn || state.isEnterprise;
-  // A cloud account switches organization through the portal, reusing its browser sign-in.
-  const canSwitchOrganization = isSignedIn && !state.privateAddress;
-  const switchOrganization = () => {
-    rememberAccountReturnTo('/settings/profile');
-    void account.switchSpace().catch(reportAccountError);
-  };
-  /** Resolves whether the sign-out completed; a failure is reported here. */
-  const signOut = () =>
-    account.signOut().then(
-      () => true,
-      (error: unknown) => {
-        reportAccountError(error);
-        return false;
-      },
-    );
-  const requestSignOut = () => {
-    if (!state.isEnterprise) {
-      // A community sign-out changes no visible content, so it needs no confirmation.
-      void signOut().then((signedOut) => {
-        if (signedOut) toast.show({ label: t('account.signedOutToast'), variant: 'success' });
-      });
-      return;
-    }
-    alert.confirm({
-      confirmLabel: t('account.signOut'),
-      description: t('account.signOutConfirm.description'),
-      onConfirm: () => void signOut(),
-      role: 'destructive',
-      title:
-        organization?.kind === 'organization'
-          ? t('account.signOutConfirm.organizationTitle', { organization: organization.label })
-          : t('account.signOutConfirm.title'),
-    });
-  };
   const accountName = state.name || state.maskedIdentifier;
-  // One card for every account: what is signed in, and the way to sign in or switch.
-  const card = !isSignedIn
-    ? {
-        title: t('account.notSignedIn'),
-        detail: t('account.signInDescription'),
-      }
+  const cardTitle = state.privateAddress
+    ? (organization?.label ?? state.privateAddress)
     : state.isEnterprise
-      ? {
-          title: organization?.label ?? t('account.organization'),
-          detail: [
-            accountName,
-            t(state.privateAddress ? 'account.kind.private' : 'account.kind.organization'),
-          ]
-            .filter(Boolean)
-            .join(' · '),
-        }
-      : { title: t('account.cloudAccount'), detail: accountName };
+      ? (organization?.label ?? t('account.enterprise'))
+      : t('account.cloudAccount');
+
+  const cardDescription = state.privateAddress ? (
+    <View className="flex-row items-center gap-1.5">
+      <ServerIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+        {t('account.kind.private')}
+      </Text>
+    </View>
+  ) : state.isEnterprise ? (
+    <View className="flex-row items-center gap-1.5">
+      <Building2Icon className="size-3.5 shrink-0 text-muted-foreground" />
+      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+        {t('account.kind.organization')}
+      </Text>
+    </View>
+  ) : isSignedIn ? (
+    accountName || t('account.signedIn')
+  ) : (
+    t('account.signInDescription')
+  );
+
+  const detailRows: { key: string; label: string; value: string }[] = [];
+  if (state.privateAddress) {
+    if (state.privateUsername) {
+      detailRows.push({
+        key: 'username',
+        label: t('account.username'),
+        value: state.privateUsername,
+      });
+    } else if (state.name) {
+      detailRows.push({
+        key: 'name',
+        label: t('settings.profile.userName'),
+        value: state.name,
+      });
+    }
+    detailRows.push({ key: 'address', label: t('account.address'), value: state.privateAddress });
+  } else if (state.isEnterprise) {
+    if (state.name) {
+      detailRows.push({ key: 'name', label: t('settings.profile.userName'), value: state.name });
+    }
+    if (state.maskedIdentifier && state.maskedIdentifier !== state.name) {
+      detailRows.push({
+        key: 'identifier',
+        label: t('account.title'),
+        value: state.maskedIdentifier,
+      });
+    }
+  } else if (
+    isSignedIn &&
+    state.name &&
+    state.maskedIdentifier &&
+    state.maskedIdentifier !== state.name
+  ) {
+    detailRows.push({
+      key: 'identifier',
+      label: t('account.title'),
+      value: state.maskedIdentifier,
+    });
+  }
 
   return (
     <SettingsScrollPage
@@ -136,7 +159,7 @@ export default function ProfileSettingsScreen() {
       headerProps={{ title: t('settings.profile.title') }}
       keyboardShouldPersistTaps="handled"
     >
-      <View className="items-center gap-3">
+      <View className="items-center gap-3 pt-4">
         <AvatarImagePicker
           accessibilityLabel={t('settings.profile.changeAvatar')}
           onBeforeOpen={blurInput}
@@ -169,26 +192,44 @@ export default function ProfileSettingsScreen() {
       </View>
       <Section title={t('account.title')}>
         <Section.Item
-          description={card.detail || undefined}
-          label={card.title}
+          density="comfortable"
+          description={cardDescription}
+          label={
+            <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+              {cardTitle}
+            </Text>
+          }
           leading={<AccountTile />}
+          testID="profile-account-card"
           trailing={
-            <Button
-              disabled={state.isBusy}
-              onPress={canSwitchOrganization ? switchOrganization : openSignIn}
-              size="sm"
-              variant={isSignedIn ? 'tonal' : 'default'}
-            >
-              {t(
-                canSwitchOrganization
-                  ? 'account.switchOrganization'
-                  : isSignedIn
-                    ? 'account.switch'
-                    : 'account.login.signIn',
-              )}
-            </Button>
+            !isSignedIn ? (
+              <Button
+                disabled={state.isBusy}
+                onPress={() => openSignIn()}
+                size="sm"
+                testID="profile-account-sign-in"
+                variant="default"
+              >
+                {t('account.login.signIn')}
+              </Button>
+            ) : (
+              <AccountStatusBadge />
+            )
           }
         />
+        {detailRows.map((row) => (
+          <Section.Item
+            density="compact"
+            key={row.key}
+            label={row.label}
+            testID={`profile-account-detail-${row.key}`}
+            trailing={
+              <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                {row.value}
+              </Text>
+            }
+          />
+        ))}
       </Section>
       {isSignedIn ? (
         <Section
@@ -198,16 +239,24 @@ export default function ProfileSettingsScreen() {
           {canSwitchOrganization ? (
             <Section.Item
               disabled={state.isBusy}
-              label={t('account.switch')}
-              onPress={openSignIn}
+              label={t('account.switchOrganization')}
+              onPress={() => switchOrganization()}
+              testID="profile-switch-organization"
             />
           ) : null}
+          <Section.Item
+            disabled={state.isBusy}
+            label={t('account.switch')}
+            onPress={() => openSignIn()}
+            testID="profile-switch-account"
+          />
           <Section.Item
             destructive
             disabled={state.isBusy}
             label={t('account.signOut')}
             onPress={requestSignOut}
             showChevron={false}
+            testID="profile-sign-out"
           />
         </Section>
       ) : null}

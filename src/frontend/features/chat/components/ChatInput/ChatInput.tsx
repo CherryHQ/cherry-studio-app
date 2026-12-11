@@ -2,7 +2,7 @@ import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
-import { useFocusEffect, useIsFocused, useLocalSearchParams, useRouter } from 'expo-router';
+import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -14,7 +14,6 @@ import {
   parseChatRoute,
   type ChatRouteParamsInput,
 } from '@/frontend/appShell/navigation/chat';
-import { useLockTabBarMinimize } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerAttachments,
   type ComposerSendPayload,
@@ -22,6 +21,7 @@ import {
   useComposerActions,
   useComposerDraftModelHandoff,
   useComposerDraftSelector,
+  useOptionalComposerFocusSource,
 } from '@/frontend/components/Composer';
 import { getChatInputReasoningEffortSnapshot } from '@/frontend/components/Composer/utils/chatInputReasoning';
 import {
@@ -43,7 +43,8 @@ import {
 import { useModelChoice } from '@/frontend/components/Policy';
 import { useBackendModule } from '@/frontend/data';
 import { useAgentApiById, useAgentSession, useAgentSessionMutations } from '@/frontend/hooks/agent';
-import { formatSshTarget, sshErrorLabel } from '@/frontend/hooks/ssh';
+import { formatSshTarget, sshErrorLabel, useSshTargetCleared } from '@/frontend/hooks/ssh';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { type AgentMode, DEFAULT_AGENT_MODE } from '@/shared/data/types/agent';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -133,7 +134,7 @@ export const ChatInput = memo(function ChatInput({
     previousAgentId.current = agentId;
     setDraft(removeSkillMentions);
   }, [agentId, setDraft]);
-  const { cancel, canSend, editMessage, isBusy, sendMessage } = controls;
+  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
   const edit = useChatEditDraft();
   const { cancelEdit, editing, submitEdit } = edit;
   const editingInitialTrimmed = editing?.initialText.trim();
@@ -144,6 +145,11 @@ export const ChatInput = memo(function ChatInput({
   );
   const latestImageResult = useAgentChatImageResult(sessionId, imageResult);
   const { agent } = useAgentApiById(agentId);
+  const defaultFolderId =
+    !sessionId && agent?.mode === 'standard' ? agent.defaultWorkspaceFolderId : null;
+  const isDraftSshCleared = useSshTargetCleared(
+    !sessionId && sshDraftId ? `draft:${sshDraftId}` : undefined,
+  );
   const mode = agent?.mode ?? DEFAULT_AGENT_MODE;
   const skillAction = useComposerDraftSelector((draft) =>
     mode === 'standard' ? readLastSkillAction(draft) : undefined,
@@ -218,15 +224,11 @@ export const ChatInput = memo(function ChatInput({
   const selectedModelId =
     (session ? sessionModelId : (sessionModelId ?? draftModelId)) ?? agent?.model ?? null;
   const modelOverrideId = pendingModelId === sessionModelId ? pendingModelId : undefined;
-  const selectModel = useCallback(
-    (modelId: UniqueModelId) => {
-      if (modelId === selectedModelId) return;
-      if (sessionId) selectSessionModel(modelId);
-      else if (agentId)
-        setDraftModel({ agentId, modelId, followsDefault: modelId === agent?.model });
-    },
-    [agent?.model, agentId, selectedModelId, selectSessionModel, sessionId],
-  );
+  const selectModel = useCommittedCallback((modelId: UniqueModelId) => {
+    if (isApprovalPending || modelId === selectedModelId) return;
+    if (sessionId) selectSessionModel(modelId);
+    else if (agentId) setDraftModel({ agentId, modelId, followsDefault: modelId === agent?.model });
+  });
   const submitMessage = useComposerDraftModelHandoff({
     agentId,
     sessionId,
@@ -240,12 +242,9 @@ export const ChatInput = memo(function ChatInput({
     const available = replySelection.models.filter((id) => isModelAvailable(id));
     return available.length >= 2 ? available : null;
   }, [agentId, isModelAvailable, replySelection]);
-  const setReplyModels = useCallback(
-    (models: readonly UniqueModelId[] | null) => {
-      setReplySelection(models ? { agentId, models } : null);
-    },
-    [agentId],
-  );
+  const setReplyModels = useCommittedCallback((models: readonly UniqueModelId[] | null) => {
+    if (!isApprovalPending) setReplySelection(models ? { agentId, models } : null);
+  });
   const singleSelectedModel = useSelectedModelItem({
     enabled: !needsFullCatalog,
     modelId: selectedModelId,
@@ -268,11 +267,12 @@ export const ChatInput = memo(function ChatInput({
   );
   const modelSelection = useMemo(
     () => ({
+      disabled: isApprovalPending,
       modelId: selectedModelId,
       onSelect: selectModel,
       providerSetupReturnTo,
     }),
-    [providerSetupReturnTo, selectModel, selectedModelId],
+    [isApprovalPending, providerSetupReturnTo, selectModel, selectedModelId],
   );
   const generateImage = useCallback(
     async (input: PaintingInputSubmission) => {
@@ -340,7 +340,6 @@ export const ChatInput = memo(function ChatInput({
     isImageGenerationModel(selectedModelItem.model) &&
     !skillAction,
   );
-  useLockTabBarMinimize(isPaintingMode);
 
   return (
     <PaintingInputProvider result={latestImageResult}>
@@ -397,12 +396,13 @@ export const ChatInput = memo(function ChatInput({
         {isPaintingMode && selectedModelItem ? (
           <PaintingInput
             onLinkPress={quoteActions?.previewQuote}
-            canSend={editing ? canSendEdit && canSend : canSend}
+            canSend={!controls.isApprovalPending && (!editing || canSendEdit) && canSend}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             menu={
               <ChatInputMenu
                 key={agentId}
                 agentId={agentId}
+                defaultFolderId={defaultFolderId}
                 enabled={!controls.isApprovalPending}
                 media="images"
                 mediaDisabled={Boolean(editing)}
@@ -419,6 +419,10 @@ export const ChatInput = memo(function ChatInput({
         ) : (
           <TextChatInput
             sessionId={sessionId}
+            defaultFolderId={defaultFolderId}
+            canClearDefaultSsh={Boolean(
+              !sessionId && agent?.defaultSshProfileId && !isDraftSshCleared,
+            )}
             draftModelId={draftModelId}
             sshDraftId={sshDraftId}
             mode={mode}
@@ -449,12 +453,14 @@ export const ChatInput = memo(function ChatInput({
 
 const TextChatInput = memo(function TextChatInput({
   sessionId,
+  defaultFolderId,
   draftModelId,
   mode,
   agentId,
   contextUsage,
   sshDraftId,
   canSendEdit,
+  canClearDefaultSsh,
   edit,
   agentModelAnswersInParallel,
   skillAction,
@@ -471,9 +477,11 @@ const TextChatInput = memo(function TextChatInput({
   selectModel,
   setReplyModels,
 }: ChatInputProps & {
+  defaultFolderId: string | null;
   draftModelId?: UniqueModelId;
   mode: AgentMode;
   canSendEdit: boolean;
+  canClearDefaultSsh: boolean;
   /** Edit-session ownership lifted above the text/image presentation switch. */
   edit: ChatEditDraft;
   skillAction?: SkillAction;
@@ -535,12 +543,18 @@ const TextChatInput = memo(function TextChatInput({
   const modelPicker = useChatInputModelPicker({
     agentId,
     agentModelAnswersInParallel,
+    enabled: !isApprovalPending,
     replyModels,
     selectedModelId,
     selectModel,
     setReplyModels,
   });
   const clearReplyModels = useCallback(() => setReplyModels(null), [setReplyModels]);
+  const changeReasoningEffort = useCommittedCallback(
+    (effort: Parameters<typeof selectReasoningEffort>[0]) => {
+      if (!isApprovalPending) selectReasoningEffort(effort);
+    },
+  );
   const { close: closeModelPicker, open: openModelPicker } = modelPicker;
   const routeParams = useLocalSearchParams<
     ChatRouteParamsInput & { cloudModel?: string; cloudAnswerMessage?: string }
@@ -549,10 +563,11 @@ const TextChatInput = memo(function TextChatInput({
   const route = parseChatRoute(routeParams);
   const cloudReturnTo =
     route.status === 'ready' ? chatReturnToHref(route.target) : providerSetupReturnTo;
-  const focused = useIsFocused();
+  const focusSource = useOptionalComposerFocusSource();
   const { prepare: prepareSshTarget, prompt: restoreSshTarget } = useSshTargetRestore(
     sessionId,
-    isSshAvailable && focused && !isParallel,
+    isSshAvailable && !isParallel,
+    focusSource,
   );
   useFocusEffect(
     useCallback(() => {
@@ -613,7 +628,7 @@ const TextChatInput = memo(function TextChatInput({
         if (isParallel && sshMentions.references.length > 0)
           throw new ParallelSshSendError('SSH requires a single reply model.');
         const sshPreparation = prepareSshTarget(sshMentions.references);
-        if (sshPreparation) await sshPreparation;
+        if (sshPreparation?.ready) await sshPreparation.ready;
         const selectedSsh = ssh.getTarget(sshContextId ?? sshPickerContext ?? '');
         if (
           sshMentions.references.some(
@@ -655,6 +670,7 @@ const TextChatInput = memo(function TextChatInput({
         for (const context of appContexts)
           parts.push({ type: 'text', text: toMcpAppContextText(context) });
         const modelId = replyModels?.[0] ?? modelOverrideId;
+        sshPreparation?.signal.throwIfAborted();
         const result = await sendMessage({
           parts,
           ...(!sessionId && draftModelId ? { sessionModelId: draftModelId } : {}),
@@ -716,23 +732,23 @@ const TextChatInput = memo(function TextChatInput({
 
   return (
     <>
-      <View
-        accessibilityElementsHidden={isApprovalPending}
-        importantForAccessibility={isApprovalPending ? 'no-hide-descendants' : 'auto'}
-        pointerEvents={isApprovalPending ? 'none' : 'box-none'}
-      >
+      <View pointerEvents="box-none">
         <ChatInputEffortOverlay
-          onChange={selectReasoningEffort}
+          enabled={!isApprovalPending}
+          onChange={changeReasoningEffort}
           reasoningEffort={reasoningEffort}
           reasoningEfforts={reasoningEfforts}
           selectionScope={JSON.stringify([agentId, sessionId, selectedModelId, isParallel])}
         >
           <ChatInputComposer
             canSend={
-              selectedModelItem &&
-              (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model))
-                ? canSendEdit && canSend
-                : false
+              !isApprovalPending &&
+              canSendEdit &&
+              Boolean(
+                selectedModelItem &&
+                (mode === 'standard' || !isImageGenerationModel(selectedModelItem.model)),
+              ) &&
+              canSend
             }
             dismissKeyboardOnSend={dismissKeyboardOnSend}
             getSendErrorLabel={getSendErrorLabel}
@@ -744,7 +760,7 @@ const TextChatInput = memo(function TextChatInput({
             <ChatInputAccessories>
               <View>
                 <ComposerAttachments />
-                <AudioAttachmentNotice />
+                {mode === 'standard' ? <AudioAttachmentNotice /> : null}
                 {mode === 'standard' ? <McpAppContextNotice /> : null}
               </View>
             </ChatInputAccessories>
@@ -766,20 +782,24 @@ const TextChatInput = memo(function TextChatInput({
               onStop={handleStop}
               leadingAction={
                 <ChatInputMenu
-                  key={agentId}
+                  key={`${agentId}:${mode}`}
                   agentId={agentId}
+                  defaultFolderId={defaultFolderId}
                   enabled={!isApprovalPending}
-                  media={mode === 'minimal' ? 'images' : 'all'}
+                  media="all"
                   mediaDisabled={Boolean(editing)}
+                  mode={mode}
                   onPickSsh={isSshAvailable && !editing ? prepareSshPicker : undefined}
                   promptAgentId={mode === 'standard' ? agentId : undefined}
                   showPlugins={mode === 'standard' && !isParallel && !editing}
                   skillAgentId={mode === 'standard' && !isParallel ? agentId : undefined}
                   sshContextId={sshPickerContext ?? sshContextId}
+                  canClearDefaultSsh={canClearDefaultSsh}
                 />
               }
               secondaryAction={
                 <ChatInputModelPill
+                  disabled={isApprovalPending}
                   model={selectedModelItem}
                   onClearReplyModels={clearReplyModels}
                   onPress={modelPicker.open}

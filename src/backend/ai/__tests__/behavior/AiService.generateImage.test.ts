@@ -2,6 +2,7 @@ import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { APICallError, type ImageModelV3CallOptions, type ProviderV3 } from '@ai-sdk/provider';
 import { ProviderExtension, extensionRegistry } from '@cherrystudio/ai-core/provider';
+import { createCherryIn } from '@cherrystudio/ai-sdk-provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { MockImageModelV3, MockProviderV3 } from 'ai/test';
 import * as Crypto from 'expo-crypto';
@@ -44,6 +45,131 @@ describe('AiService.generateImage AI SDK contract', () => {
     restoreProvider?.();
     restoreProvider = undefined;
     jest.restoreAllMocks();
+  });
+
+  test.each([
+    {
+      id: 'vertex',
+      modelId: 'publishers/google/models/gemini-2-5-flash-image',
+      wireModelId: 'gemini-2.5-flash-image',
+      location: 'global',
+      serviceUrl: 'https://aiplatform.googleapis.com/v1',
+      action: 'generateContent',
+      mode: 'edit',
+    },
+    {
+      id: 'vertexai',
+      modelId: 'imagen-4.0-generate-001',
+      wireModelId: 'imagen-4.0-generate-001',
+      location: 'us-central1',
+      serviceUrl: 'https://relay.example.com/vertex/v1beta1',
+      baseUrl: 'https://relay.example.com/vertex/v1beta1/projects/project-id/locations/us-central1',
+      action: 'predict',
+      mode: 'generate',
+    },
+  ] as const)('generates $modelId through the Vertex project under $id', async (scenario) => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      modelId: scenario.modelId,
+      providerOverrides: {
+        id: scenario.id,
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: {
+          [endpoint]: { baseUrl: 'baseUrl' in scenario ? scenario.baseUrl : undefined },
+        },
+        settings: { extraHeaders: { 'X-Provider': 'vertex-custom', 'X-Goog-Api-Key': 'stale' } },
+      },
+    });
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----';
+    jest.mocked(fixture.services.provider.getAuthConfig).mockResolvedValue({
+      type: 'iam-gcp',
+      project: ' project-id ',
+      location: scenario.location,
+      credentials: { client_email: 'svc@example.com', private_key: privateKey },
+    });
+    const isGemini = scenario.action === 'generateContent';
+    const fetch = isGemini ? nativeFetch : jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(async () =>
+      Response.json(
+        isGemini
+          ? {
+              candidates: [
+                {
+                  content: {
+                    parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+                    role: 'model',
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }
+          : { predictions: [{ bytesBase64Encoded: PNG_BASE64, mimeType: 'image/png' }] },
+      ),
+    );
+    const signal = new AbortController().signal;
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: scenario.mode,
+        inputImages: isGemini ? [`data:image/png;base64,${PNG_BASE64}`] : [],
+        paramValues: {
+          aspectRatio: '16:9',
+          ...(isGemini && { imageResolution: '2K', numImages: 2 }),
+        },
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+        requestOptions: {
+          signal,
+          headers: { Authorization: 'Bearer stale', 'X-Api-Key': 'stale' },
+        },
+      }),
+    ).resolves.toMatchObject({
+      images: Array.from({ length: isGemini ? 2 : 1 }, () => ({
+        base64: PNG_BASE64,
+        mediaType: 'image/png',
+      })),
+    });
+
+    expect(fixture.services.vertexAuth.getAccessToken).toHaveBeenCalledWith(
+      {
+        providerId: scenario.id,
+        projectId: 'project-id',
+        serviceAccount: { clientEmail: 'svc@example.com', privateKey },
+      },
+      signal,
+    );
+    expect(fixture.spies.resolveApiKey).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(isGemini ? 2 : 1);
+    const [url, request] = fetch.mock.calls[0]!;
+    expect(url).toBe(
+      `${scenario.serviceUrl}/projects/project-id/locations/${scenario.location}/publishers/google/models/${scenario.wireModelId}:${scenario.action}`,
+    );
+    const headers = new Headers(request?.headers);
+    expect(headers.get('authorization')).toBe('Bearer vertex-token');
+    expect(headers.get('x-provider')).toBe('vertex-custom');
+    expect(headers.has('x-goog-api-key')).toBe(false);
+    expect(headers.has('x-api-key')).toBe(false);
+    expect(request?.redirect).toBe('error');
+    expect(JSON.parse(request?.body as string)).toMatchObject(
+      isGemini
+        ? {
+            contents: [
+              {
+                parts: expect.arrayContaining([
+                  { inlineData: { mimeType: 'image/png', data: PNG_BASE64 } },
+                ]),
+              },
+            ],
+            generationConfig: {
+              responseModalities: ['IMAGE'],
+              imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+            },
+          }
+        : {
+            instances: [{ prompt: 'A cherry tree.' }],
+            parameters: { aspectRatio: '16:9', sampleCount: 1 },
+          },
+    );
   });
 
   test.each([
@@ -571,6 +697,206 @@ describe('AiService.generateImage AI SDK contract', () => {
     fetch.mockClear().mockRejectedValue(new TypeError('Connection lost'));
     await expect(service.generateImage(request)).rejects.toBeInstanceOf(AiRequestError);
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('uses multipart /images/edits for MiniMax-H3-Image edit requests', async () => {
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'MiniMax-H3-Image',
+      modelOverrides: {
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
+      },
+      providerOverrides: {
+        id: 'minimax',
+        presetProviderId: 'minimax',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://api.minimaxi.com/v1/',
+          },
+        },
+      },
+    });
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2B8AAAAASUVORK5CYII=';
+    nativeFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [{ b64_json: png }] }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'edit',
+        uniqueModelId: fixture.model.id,
+        prompt: 'Turn day into night.',
+        inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+        paramValues: { size: '1024x1024', addWatermark: false },
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: png, mediaType: 'image/png' }],
+    });
+    expect(nativeFetch.mock.calls[0][0]).toBe('https://api.minimax.cn/v1/images/edits');
+    const body = nativeFetch.mock.calls[0][1]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('model')).toBe('MiniMax-H3-Image');
+    expect((body as FormData).get('prompt')).toBe('Turn day into night.');
+    expect((body as FormData).get('size')).toBe('1024x1024');
+    expect((body as FormData).get('aigc_watermark')).toBe('false');
+    expect((body as FormData).get('image')).toBeInstanceOf(Blob);
+  });
+
+  test('routes CherryIN Nano Banana 2.1 on default chat endpoint through Gemini generateContent', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-2.1',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { aspectRatio: '16:9', imageResolution: '2K' },
+        prompt: 'A red apple on a white table.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-2.1:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+    });
+  });
+
+  test('routes CherryIN Nano Banana 3 with 8K, background, svg output, and upscale mode', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-3',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'image/png',
+                    data: Buffer.from(safeSvg, 'utf8').toString('base64'),
+                  },
+                },
+              ],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { imageResolution: '8K', background: 'transparent', outputFormat: 'svg' },
+        prompt: 'Layered badge.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [
+        { base64: Buffer.from(safeSvg, 'utf8').toString('base64'), mediaType: 'image/svg+xml' },
+      ],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-3:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { imageSize: '8K', background: 'TRANSPARENT', task: 'SVG_LAYERING' },
+    });
+
+    nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+    const upscaleBody = JSON.parse(nativeFetch.mock.calls[0][1]!.body as string);
+    expect(upscaleBody.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(upscaleBody.generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { imageSize: '8K', task: 'UPSCALE' },
+    });
+    expect(upscaleBody.generationConfig.imageConfig).not.toHaveProperty('aspectRatio');
   });
 
   test('rejects Seedream 5.5 through a saved DMXAPI instance before resolving credentials', async () => {
@@ -1512,6 +1838,114 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(JSON.stringify(error)).not.toContain('user:pass');
     expect(JSON.stringify(error)).not.toContain('foo=bar');
     expect(JSON.stringify(error)).not.toContain('echoed-secret');
+  });
+
+  test('injects UPSCALE task and omits prompt text and aspectRatio for Nano Banana 3 upscale', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'gemini-nano-banana-3',
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        id: 'google',
+        endpointConfigs: {
+          [endpoint]: {
+            adapterFamily: 'google',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          },
+        },
+      },
+    });
+    restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+    const fetchSpy = nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+
+    const body = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string);
+    expect(body.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(body.generationConfig.imageConfig).toEqual({
+      imageSize: '8K',
+      task: 'UPSCALE',
+    });
+  });
+
+  test('sniffs safe inline SVG payloads even when the AI SDK defaults mediaType to image/png', async () => {
+    const fixture = imageFixture();
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(safeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Vector icon.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([
+      {
+        base64: Buffer.from(safeSvg, 'utf8').toString('base64'),
+        mediaType: 'image/svg+xml',
+      },
+    ]);
+  });
+
+  test('rejects unsafe inline SVG payloads even when labeled image/png', async () => {
+    const fixture = imageFixture();
+    const unsafeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(unsafeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Unsafe vector icon.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/unsafe|unsupported|script/i),
+    });
   });
 });
 

@@ -61,4 +61,18 @@ describe('anchored panel placement', () => {
     expect(layout.left).toBe(46);
     expect(layout.top + layout.visibleHeight).toBeLessThanOrEqual(184);
   });
+
+  it('aligns the left edge with the trigger when preferredAlign is start', () => {
+    const layout = getAnchoredPanelLayout({
+      ...viewport,
+      anchor: { height: 44, pageX: 16, pageY: 700, width: 44 },
+      preferredAlign: 'start',
+      preferredPlacement: 'above',
+      preferredWidth: 244,
+    });
+
+    expect(layout.opensAbove).toBe(true);
+    expect(layout.left).toBe(16);
+    expect(layout.top + layout.visibleHeight).toBe(692);
+  });
 });

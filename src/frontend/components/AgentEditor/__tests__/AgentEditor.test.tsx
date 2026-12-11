@@ -1,17 +1,29 @@
 import type { ReactNode } from 'react';
-import { TextInput } from 'react-native';
+import { Text, TextInput } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { LoginRoute } from '@/frontend/appShell/account';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
+import type { SshProfile } from '@/shared/data/types/ssh';
 
 import { AgentEditor } from '../AgentEditor';
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
+const mockUpdateAgent = jest.fn();
+const mockToast = { show: jest.fn() };
+const mockTranslate = (key: string) => key;
 let mockPathname: string;
 let mockFocused: boolean;
 let mockLoginParams: { returnTo: string; cancelTo: string };
+let mockDefaultSshProfileId: string | null;
+let mockDefaultFolderId: string | null;
+const mockFolderQuery = jest.fn();
+const mockWorkspaceFolders = jest.fn();
+let mockSshProfiles: {
+  data?: Pick<SshProfile, 'id' | 'name' | 'fingerprint' | 'isEnabled'>[];
+  isLoading: boolean;
+};
 
 const mockCloudState: CloudState = {
   phase: 'signed_out',
@@ -41,33 +53,62 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ dismissTo: mockDismissTo, push: mockPush }),
 }));
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => 0 }));
-jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: mockTranslate }) }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 0 }) }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
 jest.mock('@cherrystudio/ui/components', () => {
-  const { Pressable } = jest.requireActual('react-native');
+  const { Pressable, Text } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,
-    OptionPickerBottomSheet: () => null,
+    OptionPickerBottomSheet: ({
+      onValueChange,
+      open,
+      options,
+    }: {
+      onValueChange: (value: string) => void;
+      open: boolean;
+      options: { value: string; label?: string }[];
+    }) =>
+      open
+        ? options.map(({ value, label }) => (
+            <Pressable key={value} testID={value} onPress={() => onValueChange(value)}>
+              <Text>{label}</Text>
+            </Pressable>
+          ))
+        : null,
     SearchField: () => null,
     Section: Object.assign(childrenOnly, {
       Header: childrenOnly,
       Item: () => null,
-      SelectItem: ({ label, onPress }: { label: string; onPress: () => void }) => (
-        <Pressable testID={label} onPress={onPress} />
+      SelectItem: ({
+        label,
+        onPress,
+        value,
+      }: {
+        label: string;
+        onPress: () => void;
+        value?: ReactNode;
+      }) => (
+        <Pressable testID={label} onPress={onPress}>
+          <Text>{value}</Text>
+        </Pressable>
       ),
     }),
     useAlert: () => ({ alert: { show: jest.fn() } }),
     useFieldText: (value: string, onChangeText: (text: string) => void) => [value, onChangeText],
-    useToast: () => ({ toast: { show: jest.fn() } }),
+    useToast: () => ({ toast: mockToast }),
   };
 });
 jest.mock('@/frontend/appShell/header/RouteHeader', () => ({ RouteHeader: () => null }));
 jest.mock('@/frontend/appShell/navigation', () => ({ useOpenProviderSetup: () => jest.fn() }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({}));
+jest.mock('@/frontend/hooks/ssh', () => ({
+  formatSshTarget: () => '',
+  useSshProfiles: () => mockSshProfiles,
+}));
 jest.mock('@/frontend/appShell/account', () => ({
   accountSignInHref: jest.requireActual('@/frontend/appShell/account/accountRoute')
     .accountSignInHref,
@@ -112,6 +153,42 @@ jest.mock('@/frontend/components/EmptyIllustration', () => ({ EmptyIllustration:
 jest.mock('@/frontend/components/ModelRegistry', () => ({
   ModelRegistryGate: ({ children }: { children: ReactNode }) => children,
 }));
+jest.mock('@/frontend/components/FileFolderPicker', () => {
+  const { Pressable, Text } = jest.requireActual('react-native');
+  return {
+    FileWorkspaceFolderSheet: ({
+      allowFilePreview = true,
+      folders,
+      isUnavailable,
+      onSelect,
+      open,
+      selectedFolderId,
+      title,
+    }: {
+      allowFilePreview?: boolean;
+      folders: { id: string; name: string }[];
+      isUnavailable?: boolean;
+      onSelect: (folderId: string | null) => void;
+      open: boolean;
+      selectedFolderId: string | null;
+      title?: string;
+    }) =>
+      open ? (
+        <>
+          <Text testID="workspace-sheet-meta">{`${title ?? ''}:${selectedFolderId ?? 'null'}:${String(allowFilePreview)}`}</Text>
+          {isUnavailable ? <Text>workspace.unavailableHint</Text> : null}
+          <Pressable testID="file-workspace-unlink" onPress={() => onSelect(null)}>
+            <Text>workspace.none</Text>
+          </Pressable>
+          {folders.map((folder) => (
+            <Pressable key={folder.id} testID={folder.id} onPress={() => onSelect(folder.id)}>
+              <Text>{folder.name}</Text>
+            </Pressable>
+          ))}
+        </>
+      ) : null,
+  };
+});
 jest.mock('@/frontend/components/ModelPicker', () => ({
   ModelPickerDrawer: jest.requireActual(
     '@/frontend/components/ModelPicker/components/ModelPickerDrawer',
@@ -146,28 +223,49 @@ jest.mock('@/frontend/components/ModelPicker/components/ModelPickerList', () => 
         )),
   };
 });
-jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [null] }));
+jest.mock('@/frontend/data/hooks', () => ({
+  usePreference: () => [null],
+  useQuery: (path: string, options: { enabled: boolean; params?: { id: string } }) =>
+    options.enabled
+      ? path === '/files/folders'
+        ? mockWorkspaceFolders()
+        : mockFolderQuery(options.params?.id)
+      : { isLoading: false },
+}));
 jest.mock('@/frontend/hooks/agent', () => ({
-  useAgentApiById: (id?: string) => ({ agent: id ? { id, name: 'Existing Agent' } : undefined }),
-  useAgentMutations: () => ({}),
+  useAgentApiById: (id?: string) => ({
+    agent: id
+      ? {
+          id,
+          name: 'Existing Agent',
+          defaultSshProfileId: mockDefaultSshProfileId,
+          defaultWorkspaceFolderId: mockDefaultFolderId,
+        }
+      : undefined,
+  }),
+  useAgentMutations: () => ({ updateAgent: mockUpdateAgent }),
   useAgentToolBindingMutations: () => ({}),
   useAgentToolBindingsApi: () => ({ bindings: [] }),
 }));
 jest.mock('@/frontend/hooks/mcp/useMcpServers', () => ({
   useMcpServersApi: () => ({ servers: [] }),
 }));
-jest.mock('@/frontend/hooks/skill', () => ({ useAgentSkillsApi: () => ({ skills: [] }) }));
+jest.mock('@/frontend/hooks/skill', () => ({
+  useAgentSkillsApi: () => ({ skills: [] }),
+  useSkillMutations: () => ({}),
+}));
 jest.mock('@/frontend/hooks/useCloud', () => ({
   useCloud: () => ({ state: mockCloudState, cloud: mockCloud }),
 }));
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#888' }));
 jest.mock('../components/AgentToolsSection', () => ({ AgentToolsSection: () => null }));
 jest.mock('../components/AgentSkillsSection', () => ({ AgentSkillsSection: () => null }));
-jest.mock('../hooks/useAgentAutoSave', () => ({
-  useAgentAutoSave: () => ({ saveField: jest.fn(), skillBindingUpdates: [] }),
-}));
-
 let renderer: ReactTestRenderer;
+beforeEach(() => {
+  mockUpdateAgent.mockReset().mockResolvedValue(undefined);
+  mockDefaultSshProfileId = null;
+  mockSshProfiles = { data: [], isLoading: false };
+});
 afterEach(() => act(() => renderer?.unmount()));
 
 const agentTemplate = {
@@ -249,3 +347,243 @@ test.each([
     expect(input().props.value).toBe('Unsaved draft');
   },
 );
+
+describe('default SSH profile', () => {
+  const profile = {
+    id: '00000000-0000-4000-8000-000000000001',
+    name: 'Router',
+    fingerprint: 'SHA256:abcdefghijklmnopqrstuvwxyz0123456789ABCDE12',
+    isEnabled: true,
+  };
+  const replacement = {
+    ...profile,
+    id: '00000000-0000-4000-8000-000000000002',
+    name: 'Server',
+  };
+  const editor = <AgentEditor agentId="agent-1" />;
+  const row = () =>
+    renderer.root
+      .findAllByProps({ testID: 'agent.form.defaultSsh' })
+      .find((node) => typeof node.props.onPress === 'function')!;
+  const value = () => row().findByType(Text).props.children;
+  const refresh = () => act(() => renderer.update(<AgentEditor agentId="agent-1" />));
+
+  beforeEach(() => {
+    mockPathname = '/agents/agent-1/edit';
+    mockFocused = true;
+    mockDefaultSshProfileId = profile.id;
+    mockSshProfiles.data = [profile, replacement];
+  });
+
+  test.each([
+    ['disabled', { ...profile, isEnabled: false }],
+    ['untrusted', { ...profile, fingerprint: null }],
+  ] as const)('treats a %s SSH profile as unavailable', (_, unavailable) => {
+    mockSshProfiles.data = [unavailable];
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('agent.form.defaultSshUnavailable');
+  });
+
+  test('shows loading while the configured profile is being fetched', () => {
+    mockSshProfiles = { isLoading: true };
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('ssh.loading');
+
+    mockSshProfiles = { isLoading: false, data: [profile] };
+    refresh();
+    expect(value()).toBe(profile.name);
+  });
+
+  test('keeps the selected SSH profile after saving while the Agent still has no default', async () => {
+    mockDefaultSshProfileId = null;
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe('agent.form.defaultSshNone');
+
+    act(() => row().props.onPress());
+    act(() => renderer.root.findAllByProps({ testID: profile.id })[0]!.props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', { defaultSshProfileId: profile.id });
+    expect(value()).toBe(profile.name);
+
+    await act(async () => save.resolve());
+    expect(value()).toBe(profile.name);
+  });
+
+  test('reflects an external clear without writing back to the Agent', () => {
+    act(() => {
+      renderer = create(editor);
+    });
+    expect(value()).toBe(profile.name);
+
+    mockDefaultSshProfileId = null;
+    refresh();
+    expect(value()).toBe('agent.form.defaultSshNone');
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  test('keeps a local selection through an external clear while its save is in flight or failed', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    act(() => {
+      renderer = create(editor);
+    });
+    act(() => row().props.onPress());
+    act(() => renderer.root.findAllByProps({ testID: replacement.id })[0]!.props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
+      defaultSshProfileId: replacement.id,
+    });
+
+    mockDefaultSshProfileId = null;
+    refresh();
+    expect(value()).toBe(replacement.name);
+
+    await act(async () => save.reject(new Error('Save failed')));
+    expect(value()).toBe(replacement.name);
+  });
+});
+
+describe('default workspace folder', () => {
+  const root = { id: 'folder-root', name: 'Workspace', parentId: null, deletedAt: null };
+  const child = { id: 'folder-child', name: 'Reports', parentId: root.id, deletedAt: null };
+  const renderEditor = () =>
+    act(() => {
+      const editor = <AgentEditor agentId="agent-1" />;
+      if (mounted) renderer.update(editor);
+      else renderer = create(editor);
+      mounted = true;
+    });
+  let mounted: boolean;
+  const pressable = (testID: string) =>
+    renderer.root
+      .findAllByProps({ testID })
+      .find((node) => typeof node.props.onPress === 'function')!;
+  const row = () => pressable('agent.form.defaultWorkspaceFolder');
+  const value = () => row().findByType(Text).props.children;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mounted = false;
+    mockPathname = '/agents/agent-1/edit';
+    mockFocused = true;
+    mockDefaultSshProfileId = null;
+    mockDefaultFolderId = child.id;
+    mockFolderQuery.mockImplementation((id) => ({ data: id === child.id ? child : root }));
+    mockWorkspaceFolders.mockReturnValue({ data: [root, child] });
+  });
+
+  test('opens FileWorkspaceFolderSheet, saves selection/unlink, ignores re-select, and preserves across mode changes', async () => {
+    renderEditor();
+    expect(value()).toBe('Reports');
+    expect(mockWorkspaceFolders).not.toHaveBeenCalled();
+    act(() => row().props.onPress());
+    expect(renderer.root.findByProps({ testID: 'workspace-sheet-meta' }).props.children).toBe(
+      `agent.form.defaultWorkspaceFolder:${child.id}:true`,
+    );
+    expect(pressable(child.id).findByType(Text).props.children).toBe('Reports');
+    await act(async () => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenLastCalledWith('agent-1', {
+      defaultWorkspaceFolderId: root.id,
+    });
+    expect(renderer.root.findAllByProps({ testID: 'workspace-sheet-meta' })).toHaveLength(0);
+
+    act(() => row().props.onPress());
+    await act(async () => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
+    expect(renderer.root.findAllByProps({ testID: 'workspace-sheet-meta' })).toHaveLength(0);
+
+    act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('minimal').props.onPress());
+    expect(row()).toBeUndefined();
+    act(() => pressable('agent.mode.title').props.onPress());
+    await act(async () => pressable('standard').props.onPress());
+    expect(value()).toBe('Workspace');
+
+    act(() => row().props.onPress());
+    await act(async () => pressable('file-workspace-unlink').props.onPress());
+    expect(mockUpdateAgent).toHaveBeenLastCalledWith('agent-1', {
+      defaultWorkspaceFolderId: null,
+    });
+    expect(value()).toBe('workspace.none');
+  });
+
+  test('reflects loading, trash, missing folder, and a committed external clear', () => {
+    mockFolderQuery.mockReturnValue({ isLoading: true });
+    renderEditor();
+    expect(value()).toBe('library.loading');
+    mockFolderQuery.mockReturnValue({ data: { ...child, deletedAt: 2 } });
+    renderEditor();
+    expect(value()).toBe('workspace.unavailable');
+    act(() => row().props.onPress());
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+      'workspace.unavailableHint',
+    );
+    mockFolderQuery.mockReturnValue({ data: null });
+    renderEditor();
+    expect(value()).toBe('workspace.unavailable');
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).toContain(
+      'workspace.unavailableHint',
+    );
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('workspace.none');
+    expect(mockUpdateAgent).not.toHaveBeenCalled();
+  });
+
+  test('preserves a pending local selection when the previous default is purged', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    renderEditor();
+    act(() => row().props.onPress());
+    act(() => pressable(root.id).props.onPress());
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('Workspace');
+    mockDefaultFolderId = root.id;
+    renderEditor();
+    await act(async () => save.resolve());
+    expect(value()).toBe('Workspace');
+  });
+
+  test('applies an external clear after a pending default folder save settles', async () => {
+    const save = Promise.withResolvers<void>();
+    mockUpdateAgent.mockReturnValueOnce(save.promise);
+    renderEditor();
+    act(() => row().props.onPress());
+    act(() => pressable(root.id).props.onPress());
+    expect(mockUpdateAgent).toHaveBeenCalledWith('agent-1', {
+      defaultWorkspaceFolderId: root.id,
+    });
+
+    mockDefaultFolderId = null;
+    renderEditor();
+    expect(value()).toBe('Workspace');
+
+    await act(async () => save.resolve());
+    expect(value()).toBe('workspace.none');
+    expect(mockUpdateAgent).toHaveBeenCalledTimes(1);
+  });
+
+  test('disables file preview in sheet presentation and trusts a live folder over stale folder list cache', () => {
+    act(() => {
+      renderer = create(<AgentEditor agentId="agent-1" onClose={jest.fn()} presentation="sheet" />);
+      mounted = true;
+    });
+    mockWorkspaceFolders.mockReturnValue({ data: [root], isRefreshing: false });
+    act(() => row().props.onPress());
+
+    expect(value()).toBe('Reports');
+    expect(renderer.root.findByProps({ testID: 'workspace-sheet-meta' }).props.children).toBe(
+      `agent.form.defaultWorkspaceFolder:${child.id}:false`,
+    );
+    expect(renderer.root.findAllByType(Text).map((node) => node.props.children)).not.toContain(
+      'workspace.unavailableHint',
+    );
+  });
+});

@@ -196,6 +196,8 @@ export type ConversationMessage = {
 export type ConversationSnapshot = {
   /** A submission or answer retry is being prepared before its execution is reserved. */
   isSubmitting?: boolean;
+  /** Source admission also blocks row actions while queued work waits for execution. */
+  isMessageActionBusy?: boolean;
   agentId?: string;
   workspaceId?: string;
   workspaceKind?: 'registered' | 'system';
@@ -212,6 +214,8 @@ export type ConversationHistoryView = {
   dataKey: string;
   /** Immutable history revision for source reads, independent of the visible window identity. */
   revision?: string;
+  /** Persisted history progress used to retry unresolved citation lookups. */
+  citationRetryRevision?: number;
   messages: readonly ConversationMessage[];
   error?: Error;
   isLoadingInitial: boolean;

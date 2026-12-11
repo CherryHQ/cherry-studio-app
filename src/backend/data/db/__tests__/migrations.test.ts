@@ -2,10 +2,103 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 
 type MigrationJournal = {
-  entries: { idx: number; tag: string }[];
+  entries: { idx: number; tag: string; when: number }[];
 };
 
 describe('bundled SQLite migrations', () => {
+  test('upgrades existing Agents with no workspace and clears the reference on folder deletion', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const { entries } = readMigrationJournal();
+      const index = entries.findIndex(({ tag }) => tag === '0025_agent_default_workspace_folder');
+      expect(entries[index]).toMatchObject({ idx: 25 });
+      expect(entries[index]!.when).toBeGreaterThan(entries[index - 1]!.when);
+      const files = readMigrationSqlFiles();
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO agent (id, name, order_key, created_at, updated_at, default_ssh_profile_id)
+        VALUES ('agent', 'Existing', 'a0', 1, 2, 'ssh');
+        INSERT INTO file_folder (id, name, name_key, created_at, updated_at)
+        VALUES ('folder', 'Reports', 'reports', 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      const settings = database.prepare(
+        'SELECT default_workspace_folder_id, default_ssh_profile_id FROM agent',
+      );
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("UPDATE agent SET default_workspace_folder_id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: 'folder',
+        default_ssh_profile_id: 'ssh',
+      });
+      database.exec("DELETE FROM file_folder WHERE id = 'folder'");
+      expect(settings.get()).toEqual({
+        default_workspace_folder_id: null,
+        default_ssh_profile_id: 'ssh',
+      });
+      expect(database.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
+    } finally {
+      database.close();
+    }
+  });
+
+  test('defaults existing custom model capabilities to implicit without rewriting the array', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0024_user_model_capabilities_explicit',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`
+        INSERT INTO user_provider (provider_id, name, order_key, created_at, updated_at)
+        VALUES ('provider', 'Provider', 'a0', 1, 1);
+        INSERT INTO user_model (id, provider_id, model_id, name, capabilities, supports_streaming,
+          order_key, created_at, updated_at)
+        VALUES ('provider::model', 'provider', 'model', 'Model', '[]', 1, 'a0', 1, 1);
+      `);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(columnNames(database, 'user_model')).toContain('capabilities_explicit');
+      expect(
+        database.prepare('SELECT capabilities, capabilities_explicit FROM user_model').get(),
+      ).toEqual({ capabilities: '[]', capabilities_explicit: 0 });
+    } finally {
+      database.close();
+    }
+  });
+
+  test('upgrades existing Agents with an empty SSH default and preserves their settings', () => {
+    const database = new DatabaseSync(':memory:');
+    try {
+      const files = readMigrationSqlFiles();
+      const index = readMigrationJournal().entries.findIndex(
+        ({ tag }) => tag === '0023_agent_default_ssh_profile',
+      );
+      expect(index).toBeGreaterThan(0);
+      for (const sql of files.slice(0, index)) applyMigrationSql(database, sql);
+      database.exec(`INSERT INTO agent (id, name, instructions, mode, order_key, created_at, updated_at)
+        VALUES ('agent', 'Chat', 'Existing instructions', 'minimal', 'a0', 1, 2)`);
+      for (const sql of files.slice(index)) applyMigrationSql(database, sql);
+      expect(
+        database
+          .prepare('SELECT name, instructions, mode, updated_at, default_ssh_profile_id FROM agent')
+          .get(),
+      ).toEqual({
+        name: 'Chat',
+        instructions: 'Existing instructions',
+        mode: 'minimal',
+        updated_at: 2,
+        default_ssh_profile_id: null,
+      });
+    } finally {
+      database.close();
+    }
+  });
+
   test('adds optional session model overrides without changing existing sessions and resets on model delete', () => {
     const database = new DatabaseSync(':memory:');
     try {
@@ -1105,6 +1198,8 @@ describe('bundled SQLite migrations', () => {
         'managed_remote_id',
         'default_model_id',
         'allowed_model_ids',
+        'default_ssh_profile_id',
+        'default_workspace_folder_id',
       ]);
       expect(columnNames(database, 'agent_session')).toEqual([
         'id',

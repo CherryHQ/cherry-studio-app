@@ -57,12 +57,16 @@ jest.mock('@legendapp/list/react-native', () => {
 
 const result = 'Project plan';
 const groups = [{ key: 'results', items: [result] }];
+type RenderResult = AppSearchRequest<string>['renderItem'];
+const renderResult = jest.fn<ReturnType<RenderResult>, Parameters<RenderResult>>((item) => (
+  <Text>{item}</Text>
+));
 const request: AppSearchRequest<string> = {
   emptyText: 'No matches',
   getAccessibilityLabel: (item) => item,
   keyExtractor: (item) => item,
   placeholder: 'Search',
-  renderItem: (item) => <Text>{item}</Text>,
+  renderItem: renderResult,
   search: () => ({ groups }),
 };
 
@@ -71,7 +75,12 @@ describe('AppSearchPanel', () => {
   const onSelect = jest.fn();
   const onClose = jest.fn();
 
-  function render(phase: 'loading' | 'ready', results = groups, resultVersion = 1) {
+  function render(
+    phase: 'loading' | 'ready',
+    results = groups,
+    resultVersion = 1,
+    { query = 'plan', matchedQuery = 'plan' } = {},
+  ) {
     jest.mocked(useAppSearchResults).mockReturnValue({
       changeFilters: jest.fn(),
       changeQuery: jest.fn(),
@@ -79,8 +88,9 @@ describe('AppSearchPanel', () => {
       groups: results,
       loadingGroupKey: undefined,
       loadMore: jest.fn(),
+      matchedQuery,
       phase,
-      query: 'plan',
+      query,
       resultVersion,
       retry: jest.fn(),
     });
@@ -97,6 +107,7 @@ describe('AppSearchPanel', () => {
     renderer = undefined;
     onSelect.mockClear();
     mockScrollToOffset.mockClear();
+    renderResult.mockClear();
   });
 
   test('dims mounted stale rows and blocks selection until the results are ready', () => {
@@ -153,6 +164,22 @@ describe('AppSearchPanel', () => {
 
     expect(panel.findAllByType(LegendList)).toHaveLength(0);
     expect(panel.findAllByProps({ children: 'appSearch.loading' })).not.toHaveLength(0);
+  });
+
+  test('draws recycled rows with the settled query while input changes', () => {
+    const panel = render('loading', groups, 1, { query: 'pro' });
+    const list = panel.findByType(LegendList);
+    const previousExtraData = list.props.extraData;
+    expect(renderResult).toHaveBeenLastCalledWith(result, { query: 'plan' });
+
+    render('loading', groups, 1, { query: 'project' });
+    expect(list.props.extraData).toBe(previousExtraData);
+    expect(renderResult).toHaveBeenLastCalledWith(result, { query: 'plan' });
+
+    // A result source can reuse the same item data for more than one query.
+    render('loading', groups, 2, { query: 'project plan', matchedQuery: 'project' });
+    expect(list.props.extraData).not.toBe(previousExtraData);
+    expect(renderResult).toHaveBeenLastCalledWith(result, { query: 'project' });
   });
 
   test('resets scroll on a settled result version without remounting the list', () => {

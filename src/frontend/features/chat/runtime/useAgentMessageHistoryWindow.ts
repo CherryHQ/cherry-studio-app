@@ -16,6 +16,7 @@ import {
   type AgentSessionMessagePage,
   type ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 export type AgentMessageHistoryWindow = {
   dataKey: string;
@@ -57,6 +58,46 @@ function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMe
     }
   }
   return messages;
+}
+
+type MessageHistoryData = InfiniteData<
+  AgentSessionMessagePage,
+  ListAgentSessionMessagesQueryParams
+>;
+
+function shareMessageHistory(previous: unknown, incoming: unknown): MessageHistoryData {
+  const next = incoming as MessageHistoryData;
+  const old = previous as MessageHistoryData | undefined;
+  if (!old) return next;
+
+  const oldMessages = new Map<string, AgentMessageView>();
+  for (const page of old.pages) {
+    for (const item of page.items) {
+      oldMessages.set(item.id, item);
+    }
+  }
+  const pages = next.pages.map((page, index) => {
+    const items = page.items.map((item) => {
+      const match = oldMessages.get(item.id);
+      return match && deepEqual(match, item) ? match : item;
+    });
+    const oldPage = old.pages[index];
+    if (
+      oldPage &&
+      items.length === oldPage.items.length &&
+      items.every((item, itemIndex) => item === oldPage.items[itemIndex]) &&
+      oldPage.nextCursor === page.nextCursor &&
+      oldPage.previousCursor === page.previousCursor
+    )
+      return oldPage;
+    return { ...page, items };
+  });
+  const samePages =
+    pages.length === old.pages.length && pages.every((page, index) => page === old.pages[index]);
+  const pageParams = deepEqual(old.pageParams, next.pageParams) ? old.pageParams : next.pageParams;
+  return samePages && pageParams === old.pageParams
+    ? old
+    : { pages: samePages ? old.pages : pages, pageParams };
 }
 
 const pendingHeadResets = new WeakSet<InfiniteData<AgentSessionMessagePage>>();
@@ -263,6 +304,7 @@ export function useAgentMessageHistoryWindow(
       return fetchPage({ ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly });
     },
     queryKey,
+    structuralSharing: shareMessageHistory,
     staleTime: messageWindowPolicy.staleTimeMs,
     // Loaded pages outlive the page only while still fresh; past that a revisit refetches every
     // page anyway, so retaining a long transcript in memory buys nothing.

@@ -1,7 +1,6 @@
 import { loggerService } from '@logger';
 import Constants from 'expo-constants';
 import { Platform } from 'react-native';
-import { z } from 'zod';
 
 import { application } from '@/backend/core/application/Application';
 import {
@@ -15,15 +14,13 @@ import {
 
 import {
   configOrigin,
-  NetworkRegionSchema,
-  requestConfigServiceResolve,
+  resolveConfigServiceRegion,
   type NetworkRegion,
 } from './configServiceResolve';
 
 const logger = loggerService.withContext('RegionService');
 const CACHE_KEY = 'region.egress_region';
 const CACHE_TTL = 10 * 60 * 1_000;
-const ResolveRegionSchema = z.object({ region: NetworkRegionSchema });
 
 /** Shared egress detection via Config Service, independent of data-collection consent. */
 @Injectable('RegionService')
@@ -61,15 +58,11 @@ export class RegionService extends BaseService {
     const cache = application.get('CacheService');
     const { signal } = this.controller;
     try {
-      const { data, status } = await requestConfigServiceResolve(origin, platform, {
+      const { region } = await resolveConfigServiceRegion(origin, platform, {
         signal,
         timeoutMs: 5_000,
       });
-      if (status !== 200) {
-        throw new Error(`Unexpected Config Service status: ${status}`);
-      }
       signal.throwIfAborted();
-      const { region } = ResolveRegionSchema.parse(data);
       cache.set(CACHE_KEY, region, CACHE_TTL);
       return region;
     } catch (error) {

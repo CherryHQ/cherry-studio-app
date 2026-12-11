@@ -18,6 +18,7 @@ import { useShareFile, useShareFiles } from '@/frontend/appShell/sharing';
 import { useResolvedFile } from '@/frontend/components/FileEntryPreview';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 import type { FileEntryId } from '@/shared/data/types/file';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
 
 import type { PaintingBoardImage } from '../hooks/usePaintingBoard';
 
@@ -34,6 +35,7 @@ export function PaintingFocusChrome({
   onDelete,
   onOpenOverview,
   onShowInfo,
+  onUpscale,
   groupFileEntryIds,
   onSelectImages,
 }: {
@@ -44,6 +46,7 @@ export function PaintingFocusChrome({
   onDelete?: () => void;
   onOpenOverview?: () => void;
   onShowInfo?: () => void;
+  onUpscale?: () => void;
   groupFileEntryIds?: readonly string[];
   onSelectImages?: () => void;
 }) {
@@ -59,11 +62,13 @@ export function PaintingFocusChrome({
   const menuItems = useMemo<MenuItem[]>(() => {
     const items: MenuItem[] = [];
     if (image) {
-      items.push({
-        id: 'save',
-        label: t('painting.focus.save'),
-        onPress: () => void save(),
-      });
+      if (!isSvgMediaType(image.mediaType)) {
+        items.push({
+          id: 'save',
+          label: t('painting.focus.save'),
+          onPress: () => void save(),
+        });
+      }
       items.push({
         disabled: !file.data || isSharing,
         id: 'share',
@@ -77,6 +82,13 @@ export function PaintingFocusChrome({
           disabled: isSharing || isSharingGroup,
           onPress: () => void shareGroup(groupFileEntryIds),
         });
+    }
+    if (onUpscale) {
+      items.push({
+        id: 'upscale',
+        label: t('painting.focus.upscale'),
+        onPress: onUpscale,
+      });
     }
     if (onSelectImages)
       items.push({
@@ -112,6 +124,7 @@ export function PaintingFocusChrome({
     onDelete,
     onSelectImages,
     onShowInfo,
+    onUpscale,
     save,
     share,
     t,

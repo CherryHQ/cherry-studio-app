@@ -257,6 +257,29 @@ describe('MessagePart', () => {
     expect(renderer!.root.findByProps({ children: 'Reasoning and tools' })).toBeDefined();
   });
 
+  it('retains an open tool sheet when its expanded process settles', () => {
+    const tool = (
+      <MessagePart.Tool state="complete" testID="open-tool" title="Tool">
+        <Text>Open tool result</Text>
+      </MessagePart.Tool>
+    );
+    const process = (state: 'running' | 'complete') => (
+      <MessagePart.Process state={state} expanded title="Process">
+        {tool}
+      </MessagePart.Process>
+    );
+    act(() => {
+      renderer = create(process('running'));
+    });
+    expect(findRenderedByTestId(renderer!, 'process')).toHaveLength(1);
+    expect(findRenderedByTestId(renderer!, 'process-trigger')).toHaveLength(0);
+    act(() => findPressableByTestId(renderer!, 'open-tool-trigger').props.onPress());
+    const detail = renderer!.root.findByProps({ children: 'Open tool result' });
+    act(() => renderer!.update(process('complete')));
+    expect(renderer!.root.findByProps({ children: 'Open tool result' })).toBe(detail);
+    expect(findPressableByTestId(renderer!, 'process-trigger')).toBeDefined();
+  });
+
   it('keeps a manually reopened completed process open through later renders', () => {
     const onDisclosureToggle = jest.fn();
     const content = (defaultExpanded: boolean, title: string) => (
@@ -617,6 +640,11 @@ describe('MessagePart', () => {
 });
 
 describe('message part values', () => {
+  it('preserves valid and invalid nested dates in the bounded JSON preview', () => {
+    const data = { dates: [new Date('2026-12-09T08:00:00Z'), new Date(NaN)] };
+    expect(formatMessagePartValue(data, 200, 'json')).toBe(JSON.stringify(data, null, 2));
+  });
+
   it('formats structured values and reports empty values', () => {
     expect(formatMessagePartValue({ answer: 42 })).toBe('{\n  "answer": 42\n}');
     expect(formatMessagePartValue('abcdef', 3)).toBe('abc\n... truncated (6 chars)');

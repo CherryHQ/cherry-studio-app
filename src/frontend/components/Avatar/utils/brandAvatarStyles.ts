@@ -3,6 +3,8 @@ import { GENERAL_ICONS } from '@cherrystudio/ui/icons/general';
 import { MODEL_ICONS } from '@cherrystudio/ui/icons/models';
 import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 
+import { CLOUD_SUBSCRIPTION_ICON } from '@/frontend/utils/modelIcons';
+
 export interface BrandAvatarDisplayConfig {
   scale: number;
 }
@@ -43,7 +45,10 @@ let providerCanvasScales: Map<IconSource, number> | undefined;
 // use the layout of the image actually displayed, not the configured provider.
 function getFullFrameProviderIcons(): Set<IconSource> {
   if (!fullFrameProviderIcons) {
-    fullFrameProviderIcons = new Set(FULL_FRAME_PROVIDER_IDS.map((id) => PROVIDER_ICONS[id]));
+    fullFrameProviderIcons = new Set([
+      ...FULL_FRAME_PROVIDER_IDS.map((id) => PROVIDER_ICONS[id]),
+      CLOUD_SUBSCRIPTION_ICON,
+    ]);
   }
   return fullFrameProviderIcons;
 }

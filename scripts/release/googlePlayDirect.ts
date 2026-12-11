@@ -5,6 +5,8 @@ import { fileEvidence, sanitizeSecrets } from './shared';
 
 export const DEFAULT_GOOGLE_PLAY_PACKAGE = 'com.cherryai.cherrystudio_app';
 export const DEFAULT_GOOGLE_PLAY_TRACK = 'production';
+export type GooglePlayReleaseStatus = 'draft' | 'completed';
+export const DEFAULT_GOOGLE_PLAY_RELEASE_STATUS: GooglePlayReleaseStatus = 'draft';
 
 const GOOGLE_OAUTH_TOKEN_URL = 'https://oauth2.googleapis.com/token';
 const ANDROID_PUBLISHER_SCOPE = 'https://www.googleapis.com/auth/androidpublisher';
@@ -729,6 +731,7 @@ export async function uploadGooglePlayBundleDirect({
   expectedSha256,
   packageName = DEFAULT_GOOGLE_PLAY_PACKAGE,
   track = DEFAULT_GOOGLE_PLAY_TRACK,
+  releaseStatus = DEFAULT_GOOGLE_PLAY_RELEASE_STATUS,
   releaseName,
   nativeBuildVersion,
   serviceAccountJson,
@@ -741,6 +744,7 @@ export async function uploadGooglePlayBundleDirect({
   expectedSha256?: string;
   packageName?: string;
   track?: string;
+  releaseStatus?: GooglePlayReleaseStatus;
   releaseName?: string;
   nativeBuildVersion?: string;
   serviceAccountJson: string;
@@ -749,6 +753,11 @@ export async function uploadGooglePlayBundleDirect({
   sleep?: (ms: number) => Promise<void>;
   now?: () => Date;
 }): Promise<UploadGooglePlayBundleResult> {
+  if (releaseStatus !== 'draft' && releaseStatus !== 'completed') {
+    throw new Error(
+      `Invalid Google Play releaseStatus "${String(releaseStatus)}"; expected "draft" or "completed".`,
+    );
+  }
   if (!existsSync(artifactPath) || !statSync(artifactPath).isFile()) {
     throw new Error(`Google Play artifact does not exist: ${artifactPath}`);
   }
@@ -812,14 +821,41 @@ export async function uploadGooglePlayBundleDirect({
         const existingRelease = (trackData.releases ?? []).find((release) =>
           (release.versionCodes ?? []).includes(String(versionCode)),
         );
-        if (existingRelease) {
+        if (
+          existingRelease &&
+          (releaseStatus === 'draft' || existingRelease.status === releaseStatus)
+        ) {
           return {
             commit: false,
             result: {
               action: 'reconciled-succeeded',
               packageName,
               track,
-              releaseStatus: existingRelease.status ?? 'draft',
+              releaseStatus: existingRelease.status ?? releaseStatus,
+              editId,
+              deliveryId: `${packageName}:${editId}:${versionCode}`,
+              versionCode,
+              sha256: resolvedExpectedSha256,
+            },
+          };
+        }
+
+        const newerRelease = (trackData.releases ?? []).find(
+          (release) =>
+            (releaseStatus === 'draft' || release.status === releaseStatus) &&
+            (release.versionCodes ?? []).some((code) => {
+              const parsed = Number.parseInt(code, 10);
+              return Number.isFinite(parsed) && parsed > versionCode;
+            }),
+        );
+        if (newerRelease) {
+          return {
+            commit: false,
+            result: {
+              action: 'reconciled-succeeded',
+              packageName,
+              track,
+              releaseStatus: newerRelease.status ?? releaseStatus,
               editId,
               deliveryId: `${packageName}:${editId}:${versionCode}`,
               versionCode,
@@ -839,7 +875,7 @@ export async function uploadGooglePlayBundleDirect({
               {
                 name: effectiveReleaseName,
                 versionCodes: [String(versionCode)],
-                status: 'draft',
+                status: releaseStatus,
               },
             ],
           },
@@ -855,7 +891,7 @@ export async function uploadGooglePlayBundleDirect({
             action: 'reconciled-succeeded',
             packageName,
             track,
-            releaseStatus: 'draft',
+            releaseStatus,
             editId,
             deliveryId: `${packageName}:${editId}:${versionCode}`,
             versionCode,
@@ -891,7 +927,7 @@ export async function uploadGooglePlayBundleDirect({
             {
               name: effectiveReleaseName,
               versionCodes: [String(versionCode)],
-              status: 'draft',
+              status: releaseStatus,
             },
           ],
         },
@@ -907,7 +943,7 @@ export async function uploadGooglePlayBundleDirect({
           action: 'uploaded',
           packageName,
           track,
-          releaseStatus: 'draft',
+          releaseStatus,
           editId,
           deliveryId: `${packageName}:${editId}:${versionCode}`,
           versionCode,

@@ -259,7 +259,7 @@ function buildPullPreview(
 
 function modelToAddInput(model: Model): AddModelInput {
   return {
-    capabilities: model.capabilities,
+    capabilities: model.capabilities.length > 0 ? model.capabilities : undefined,
     contextWindow: model.contextWindow,
     description: model.description,
     endpointTypes: model.endpointTypes,

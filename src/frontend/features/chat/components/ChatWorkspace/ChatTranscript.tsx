@@ -8,6 +8,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
+import { useOptionalComposerPresentationSignals } from '@/frontend/components/Composer';
 import {
   MessageList,
   type MessageListHandle,
@@ -62,6 +63,7 @@ export function ChatTranscript({
   ...list
 }: ChatTranscriptProps) {
   const composer = useComposerExpansion();
+  const composerPresentation = useOptionalComposerPresentationSignals();
   const listRef = useRef<MessageListHandle>(null);
   const scrollToMessage = useCallback(
     (messageId: string) => listRef.current?.scrollToMessage(messageId) ?? Promise.resolve(false),
@@ -74,9 +76,8 @@ export function ChatTranscript({
   );
   const liveDockHeight = composer?.meta.compactDockHeight;
   const dockLift = composer?.meta.dockLift;
-  const dockDrop = composer?.meta.dockDrop;
   const visualBottomAccessoryHeight = useDerivedValue(() =>
-    Math.max(0, (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0) - (dockDrop?.get() ?? 0)),
+    Math.max(0, (liveDockHeight?.get() ?? 0) + (dockLift?.get() ?? 0)),
   );
   const scrollProgress = useSharedValue(1);
   const reportedHeaderHeight = useHeaderHeight();
@@ -143,6 +144,7 @@ export function ChatTranscript({
           ref={listRef}
           bottomAccessoryHeight={bottomAccessoryHeight}
           contentTopInset={contentTopInset}
+          isKeyboardDismissPending={composerPresentation?.keyboardDismissPending}
           visualBottomAccessoryHeight={
             composer && !isSelecting ? visualBottomAccessoryHeight : undefined
           }

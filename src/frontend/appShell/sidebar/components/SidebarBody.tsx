@@ -41,7 +41,10 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
     endReachedHandlerRef.current = handler;
   }, []);
   const handleEndReached = useCallback(() => endReachedHandlerRef.current?.(), []);
-  const footerHiddenInWide = layout?.shellMode === 'wide-rail' && !isSelecting;
+  const { source, remoteTarget } = useChatSource();
+  const isWideRail = layout?.shellMode === 'wide-rail';
+  const hasFooterInWide = source === 'local' || Boolean(remoteTarget.connectionId);
+  const footerHiddenInWide = isWideRail && !isSelecting && !hasFooterInWide;
   const bodyBottomPadding = footerHiddenInWide
     ? insets.bottom + 12
     : dockBottomPadding + dockHeight + appSidebar.headerGapY;

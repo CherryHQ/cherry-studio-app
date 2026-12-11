@@ -47,21 +47,20 @@ the selected branch into a new Session ([Agent Protocol](./agent-protocol.md#bra
 Out of scope: broader Pi provider coverage. Mobile Skill persistence and
 loading are documented in [Agent Skills](./agent-skills.md).
 The Host projects Agent-specific MCP bindings into each Runtime snapshot.
-Built-in tool availability resolves per turn and needs no per-Agent switches or Session persistence.
+Built-in tool availability resolves per turn from application settings and model support.
 The retired `disabled_capabilities` JSON column remains for storage compatibility; current Data API
 reads project it as an empty array, and create/update inputs no longer accept it.
 
 The Agent's `mode` is either `standard` (the creation and migration default) or
-`minimal`. Minimal mode supports text chat, direct images and provider-native web tools: the Host
-skips application tools, Skills, MCP discovery and plugin guides, rejects new document attachments
-and image generation,
-and uses a compact application prompt. Approval, Skill and MCP binding preferences stay
-stored when modes change, so switching back to standard restores them. Mode changes apply to
-subsequent turns; existing transcript content remains part of the conversation history.
-Provider-native web search and page reading follow the shared web policy in either mode. They
-remain available when the shared web policy and selected provider endpoint support them. Minimal
-mode never falls back to application-owned external web services. Mode selection does not bypass
-the shared web policy.
+`minimal`. Minimal mode supports chat, direct image understanding when the model supports it,
+and built-in web search and page reading by default. Both modes use the same web policy to route
+search and page reads through model-native or application-provided web tools according to the app's
+web settings and the selected model and provider. The Host skips all other application tools,
+Skills, MCP bindings and plugins in minimal mode. Queued input uses the active turn's web
+configuration, and the durable runtime saves the turn configuration for interrupted executions.
+Minimal mode rejects new document attachments and image generation and uses a compact application
+prompt. Approval, Skill and MCP binding preferences stay stored when modes change, so switching
+back to standard restores them. Mode changes apply to subsequent turns and preserve the transcript.
 
 ## Current limitations
 
@@ -223,6 +222,8 @@ external runtime (execution targets, delivery, resume tokens) are deliberately a
 | `instructions` | text | NOT NULL DEFAULT `''` | System instructions |
 | `avatar` | text | NULL | Emoji, bundled avatar key or stable file reference. NULL uses the name fallback. |
 | `model` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | `UniqueModelId` |
+| `defaultSshProfileId` | text | NULL | Device-local [SSH profile](../ssh.md) to bind in new standard Agent drafts |
+| `defaultWorkspaceFolderId` | text | NULL, FK → `file_folder.id` ON DELETE SET NULL | Default folder for new standard Agent drafts. Trashing preserves the preference so it can be restored. |
 | `toolApprovalMode` | text | NOT NULL DEFAULT `auto` | `default` preserves tool policy; `auto` promotes effective `ask` to `auto` and withholds `ask_user_question` |
 | `orderKey` | text | NOT NULL | `orderKeyColumns` fractional index |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` |

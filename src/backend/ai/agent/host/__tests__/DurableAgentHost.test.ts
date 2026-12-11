@@ -7439,11 +7439,26 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         ),
       ).toHaveLength(1);
       // A changed view is still published.
-      state.emit({ ...running[1]!, isRetrying: true });
+      const retryAt = Date.parse('2026-12-11T12:00:00.000Z');
+      state.emit({ ...running[1]!, isRetrying: true, retryAt });
       expect(events.filter((event) => event.type === 'turn.updated')).toHaveLength(3);
       expect(events.at(-1)).toMatchObject({
         type: 'turn.updated',
-        turn: { assistantMessageId: running[1]!.assistantMessageId, isRetrying: true },
+        turn: {
+          assistantMessageId: running[1]!.assistantMessageId,
+          isRetrying: true,
+          retryAt: '2026-12-11T12:00:00.000Z',
+        },
+      });
+      state.emit({ ...running[1]!, isRetrying: true });
+      expect(events.filter((event) => event.type === 'turn.updated')).toHaveLength(4);
+      expect(events.at(-1)).toMatchObject({
+        type: 'turn.updated',
+        turn: {
+          assistantMessageId: running[1]!.assistantMessageId,
+          isRetrying: true,
+          retryAt: null,
+        },
       });
       observation.unsubscribe();
     } finally {

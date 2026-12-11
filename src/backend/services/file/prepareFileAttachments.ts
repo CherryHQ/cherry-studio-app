@@ -42,6 +42,8 @@ export type PrepareFileAttachmentsInput = AttachmentContentReader & {
   signal: AbortSignal;
   target: FileAttachmentTarget;
   documentParserMode?: DocumentParserMode;
+  /** Deferred parser results need a file-reading tool to retrieve the rest. */
+  allowDeferredDocuments?: boolean;
   /** A provider binding may defer an admitted document to its native upload path. */
   deferDocument?: (file: FileAttachmentFact) => boolean;
 };
@@ -164,7 +166,7 @@ export async function prepareFileAttachments(
           takeCodePoints(JSON.stringify({ ...documentContent, assets: undefined }), Infinity)
             .characters;
         let includedCharacters = characterCount();
-        if (includedCharacters > budget) {
+        if (includedCharacters > budget && input.allowDeferredDocuments !== false) {
           documentContent.document = { delivery: 'deferred' };
           includedCharacters = characterCount();
         }

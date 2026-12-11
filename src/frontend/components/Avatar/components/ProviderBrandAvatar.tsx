@@ -1,4 +1,4 @@
-import { resolveProviderIcon } from '@cherrystudio/ui/icons';
+import { resolveAppProviderIcon } from '@/frontend/utils/modelIcons';
 
 import { BrandAvatar, BrandAvatarIcon } from './BrandAvatar';
 
@@ -25,7 +25,7 @@ export function ProviderBrandAvatar({
   testID,
 }: ProviderBrandAvatarProps) {
   const displayIconId = presetProviderId ?? providerId;
-  const iconSource = resolveProviderIcon(displayIconId);
+  const iconSource = resolveAppProviderIcon(displayIconId);
   const frameProps = {
     label: providerName,
     ...(shape !== undefined && { shape }),
