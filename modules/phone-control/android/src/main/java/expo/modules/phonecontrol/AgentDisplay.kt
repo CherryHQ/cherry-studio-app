@@ -104,7 +104,10 @@ internal class AgentDisplay(
     }
     val bitmap = scratch ?: Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).also { scratch = it }
     bitmap.copyPixelsFromBuffer(pixels)
-    if (isBlankFrame(bitmap)) return null
+    if (isBlankFrame(bitmap)) {
+      invalidate()
+      return null
+    }
     val cachedWidth = width.coerceAtMost(960)
     val cachedHeight = (height.toLong() * cachedWidth / width).toInt().coerceAtLeast(1)
     val cached = Bitmap.createBitmap(cachedWidth, cachedHeight, Bitmap.Config.ARGB_8888)

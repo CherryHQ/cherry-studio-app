@@ -1,3 +1,13 @@
 <resources>
   <string name="phone_control_review_confirm">Έλεγχος</string>
+  <string name="phone_control_pairing_channel">Κωδικοί σύζευξης ασύρματου εντοπισμού σφαλμάτων</string>
+  <string name="phone_control_pairing_title">Σύζευξη του Cherry για έλεγχο τηλεφώνου</string>
+  <string name="phone_control_pairing_searching">Άνοιξε τον ασύρματο εντοπισμό σφαλμάτων και επίλεξε σύζευξη με κωδικό.</string>
+  <string name="phone_control_pairing_reply">Εισαγωγή εξαψήφιου κωδικού σύζευξης</string>
+  <string name="phone_control_pairing_working">Σύζευξη και σύνδεση…</string>
+  <string name="phone_control_pairing_success">Έτοιμο για λειτουργία στο παρασκήνιο</string>
+  <string name="phone_control_pairing_invalid">Έλεγξε τον εξαψήφιο κωδικό. Αν έληξε, άνοιξε ξανά το παράθυρο σύζευξης.</string>
+  <string name="phone_control_pairing_not_found">Δεν βρέθηκε υπηρεσία σύζευξης. Άνοιξε το παράθυρο σύζευξης και απάντησε με τον κωδικό.</string>
+  <string name="phone_control_pairing_connect_error">Η σύζευξη έγινε, αλλά η σύνδεση απέτυχε. Έλεγξε τον ασύρματο εντοπισμό σφαλμάτων και δοκίμασε ξανά.</string>
+  <string name="phone_control_pairing_connected">Η ασύρματη σύνδεση εντοπισμού σφαλμάτων είναι ενεργή</string>
 </resources>

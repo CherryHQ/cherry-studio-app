@@ -1,3 +1,13 @@
 <resources>
   <string name="phone_control_review_confirm">Rever</string>
+  <string name="phone_control_pairing_channel">Códigos de pareamento da depuração sem fio</string>
+  <string name="phone_control_pairing_title">Parear o controle do telefone do Cherry</string>
+  <string name="phone_control_pairing_searching">Abra a depuração sem fio e escolha parear o dispositivo com um código.</string>
+  <string name="phone_control_pairing_reply">Inserir código de pareamento de 6 dígitos</string>
+  <string name="phone_control_pairing_working">Pareando e conectando…</string>
+  <string name="phone_control_pairing_success">Pronto para operar em segundo plano</string>
+  <string name="phone_control_pairing_invalid">Confira o código de seis dígitos. Se ele expirou, abra a janela de pareamento novamente.</string>
+  <string name="phone_control_pairing_not_found">Serviço de pareamento não encontrado. Abra a janela de pareamento e responda com o código.</string>
+  <string name="phone_control_pairing_connect_error">Pareado, mas sem conexão. Confira a depuração sem fio e tente novamente.</string>
+  <string name="phone_control_pairing_connected">Depuração sem fio conectada</string>
 </resources>

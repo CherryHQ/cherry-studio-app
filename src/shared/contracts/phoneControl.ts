@@ -172,11 +172,27 @@ export interface PhoneControlTaskStep {
 }
 
 export interface PhoneControlPairingOptions {
-  /** The six-digit code entered by the device owner in Cherry. Preserve leading zeros. */
+  /** The six-digit code entered by the device owner. Preserve leading zeros. */
   pairingCode?: string;
   pairingPort?: number;
   connectPort?: number;
   resetPairing?: boolean;
+}
+
+export type PhoneControlPairingPhase =
+  | 'idle'
+  | 'searching'
+  | 'code_ready'
+  | 'pairing'
+  | 'connecting'
+  | 'connected'
+  | 'failed';
+
+export interface PhoneControlPairingStatus {
+  phase: PhoneControlPairingPhase;
+  message?: string;
+  pairingPort?: number;
+  updatedAt: number;
 }
 
 export interface PhoneControlPairingResult {
@@ -195,6 +211,7 @@ export interface PhoneControlShellGrantResult {
 }
 
 export interface PhoneControlState {
+  pairingStatus?: PhoneControlPairingStatus | null;
   status: PhoneControlTaskStatus;
   mode: PhoneControlMode;
   taskId: string | null;
@@ -237,6 +254,8 @@ export interface PhoneControlModule {
     options?: PhoneControlPairingOptions,
   ): Promise<PhoneControlPairingResult>;
   grantRecommendedPermissions(): Promise<PhoneControlShellGrantResult>;
+  startGuidedPairing?(): Promise<boolean>;
+  stopGuidedPairing?(): Promise<void>;
   pauseTask(): Promise<void>;
   resumeTask(): Promise<boolean>;
   stopTask(): Promise<void>;

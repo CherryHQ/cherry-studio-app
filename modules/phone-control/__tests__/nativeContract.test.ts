@@ -54,11 +54,15 @@ test('declares the Android capabilities and binds the configured accessibility s
       'SYSTEM_ALERT_WINDOW',
       'FOREGROUND_SERVICE',
       'INTERNET',
+      'POST_NOTIFICATIONS',
       'WAKE_LOCK',
       'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     ]),
   );
   expect(permissions).not.toContain('QUERY_ALL_PACKAGES');
+  expect(manifest).toMatch(
+    /<receiver\b[^>]*android:name="\.PairingCodeReceiver"[^>]*android:exported="false"/,
+  );
   const declaration = manifest.match(/<service\b[^>]*>[\s\S]*?<\/service>/)?.[0];
   expect(declaration).toContain('android:name=".PhoneControlAccessibilityService"');
   expect(declaration).toContain(
@@ -145,6 +149,11 @@ test('ships the AIDL protocol and retains all runtime entry points under R8', ()
     'boolean setImePolicy(int displayId, int policy);',
     'boolean pokeDisplay(int displayId);',
     'Bundle grantRecommendedPermissions(String packageName, String accessibilityComponent);',
+    'String topPackage(int displayId);',
+    'String topActivity(int displayId);',
+    'int setClipText(String text);',
+    'boolean restoreClip();',
+    'boolean injectCtrlKey(int displayId, int keyCode);',
   ]);
   for (const name of [
     'IPhoneControlShell',
@@ -153,6 +162,7 @@ test('ships the AIDL protocol and retains all runtime entry points under R8', ()
     'HelperHandoffProvider',
     'PhoneControlModule',
     'PhoneControlAccessibilityService',
+    'PairingCodeReceiver',
   ]) {
     expect(proguard).toContain(`expo.modules.phonecontrol.${name} {`);
   }
@@ -187,6 +197,8 @@ const methods = [
   'destroyVirtualDisplay',
   'getVirtualDisplayStatus',
   'pairAndConnectWirelessShell',
+  'startGuidedPairing',
+  'stopGuidedPairing',
   'startPairingCodeWatch',
   'stopPairingCodeWatch',
   'updateCapsule',
@@ -225,12 +237,46 @@ test('registers the methods and event names used by the JavaScript bridge', () =
       'onUserTouchInterrupt',
       'onWindowStateEvent',
       'onPairingCodeDetected',
+      'onPairingStatusChanged',
     ]),
   );
   expect(service).toMatch(/emit\("onUserTouchInterrupt"/);
   expect(service).toMatch(/emit\("onWindowStateEvent"/);
   expect(bridge).toMatch(/sendEvent\("onPhoneControlCapsuleAction"/);
   expect(bridge).toMatch(/sendEvent\("onPairingCodeDetected"/);
+  expect(bridge).toMatch(/sendEvent\("onPairingStatusChanged"/);
+});
+
+test('scopes direct replies to the current pairing session and releases the broadcast', () => {
+  const notifier = kotlinSource('PhoneControlPairingNotifier');
+  const receiver = kotlinSource('PairingCodeReceiver');
+  expect(notifier).toMatch(/show\(R\.string\.phone_control_pairing_searching\)[\s\S]*?search\(\)/);
+  expect(notifier).toContain('intent.data != session');
+  expect(notifier).toMatch(
+    /Intent\(context, PairingCodeReceiver::class.java\)[\s\S]*?putExtra\(PORT/,
+  );
+  expect(notifier).toContain('RemoteInput.getResultsFromIntent(intent)');
+  expect(notifier).toContain('Manifest.permission.POST_NOTIFICATIONS');
+  expect(notifier).toMatch(/manager.notify\([\s\S]*?catch \(_: SecurityException\)/);
+  expect(notifier).toMatch(/bridge.pairAndConnect\(code, pairingPort, null, resetPairing = false/);
+  expect(notifier).toMatch(
+    /fun stop\([\s\S]*?discovery\?\.cancel\(\)[\s\S]*?manager.cancel\(READY_ID\)/,
+  );
+  expect(notifier).toContain('MAX_ALERTS = 3');
+  expect(receiver).toMatch(
+    /goAsync\(\)[\s\S]*?session.submit\(intent\)[\s\S]*?finally\s*\{\s*pending.finish\(\)/,
+  );
+  const keys = [
+    ...new Set(
+      [...notifier.matchAll(/R\.string\.(phone_control_pairing_\w+)/g)].map(([, key]) => key),
+    ),
+  ];
+  const locales = readdirSync(join(android, 'res')).filter((name) => /^values(?:-|$)/.test(name));
+  expect(locales).toHaveLength(13);
+  for (const locale of locales) {
+    const strings = readFileSync(join(android, 'res', locale, 'strings.xml'), 'utf8');
+    for (const key of keys) expect(strings).toContain(`name="${key}"`);
+  }
 });
 
 test('lists distinct launchable apps and filters protected packages before producing app records', () => {
@@ -315,7 +361,71 @@ test('reports helper connectivity and actual display capabilities independently 
   expect(check).toContain('"canCreateVirtualDisplay" to displaySupported');
   expect(check).toContain('"supportsIndependentFocus" to independentFocus');
   expect(check).toContain('"supportsImeIsolation" to imeIsolation');
+  expect(check).toContain('"canCaptureScreen" to (canCapture || displayReady)');
+  expect(check).toContain('"canDispatchTouch" to (canDispatch || displayReady)');
+  expect(check).toContain('"recommendedMode" to if (displayReady) "virtual_display"');
   expect(check).not.toMatch(/"wirelessShellConnected"|"independentFocusSupported" to/);
+});
+
+test('discovers only on-device ADB endpoints and probes the TLS greeting before connecting', () => {
+  expect(virtualDisplay).toContain('nsd.registerServiceInfoCallback');
+  expect(virtualDisplay).toContain('nsd.unregisterServiceInfoCallback');
+  expect(virtualDisplay).toContain('nsd.resolveService(');
+  expect(virtualDisplay).toContain('it.isLoopbackAddress || it in addresses');
+  expect(virtualDisplay).toMatch(
+    /attempt\(requestedConnectPort[\s\S]*?attempt\(pairingPreferences.getInt\("lastConnectPort"[\s\S]*?attempt\(LocalAdbPortProbe.findConnectPort/,
+  );
+  const probe = kotlinSource('LocalAdbPortProbe');
+  expect(probe).toContain('"/proc/net/tcp", "/proc/net/tcp6"');
+  expect(probe).toContain('SocketChannel.open()');
+  expect(probe.match(/InetSocketAddress\(([^,]+),/g)).toEqual(['InetSocketAddress("127.0.0.1",']);
+  expect(probe).toContain('reply.getInt(0) == stls');
+  expect(probe).toContain('reply.getInt(20) == stls.inv()');
+});
+
+test('uses owned virtual display tasks and guards screenshots and input independently of accessibility', () => {
+  expect(shell).toContain('getAllRootTaskInfosOnDisplay');
+  expect(shell).toMatch(
+    /displays\[displayId\][\s\S]*?rootTasksOnDisplay.invoke\(taskManager, displayId\)/,
+  );
+  for (const method of [
+    'topPackage',
+    'topActivity',
+    'setClipText',
+    'restoreClip',
+    'injectCtrlKey',
+  ]) {
+    expect(shell).toContain(`override fun ${method}(`);
+  }
+  expect(shell).toContain('ClipDescription.EXTRA_IS_SENSITIVE');
+  expect(shell).toContain('keyCode == KeyEvent.KEYCODE_A || keyCode == KeyEvent.KEYCODE_V');
+  expect(shell).toContain('"-f", "0x10000000"');
+  const capture = bridge.split('private suspend fun captureVirtual(')[1]?.split('@Suppress')[0];
+  expect(capture).toMatch(/!hasUnlockedDevice\(\)[\s\S]*?accessibility\?\.readScreen\(id\)/);
+  expect(capture).toMatch(
+    /bridge.topPackage\(id\)[\s\S]*?blocked\("protected_app"\)[\s\S]*?bridge.capture\(id,/,
+  );
+  expect(capture).toContain('includeScreenshot && !sensitive');
+  expect(capture).toContain('currentOwner != shellPackage');
+  expect(bridge).toContain('if (!virtual && accessibility == null)');
+  expect(bridge).toContain('if (virtual) Rect(0, 0, size.x, size.y)');
+  expect(bridge).toContain('displayBridge?.inputTextViaClipboard(id, text, currentPackage)');
+  expect(virtualDisplay).toMatch(
+    /finally\s*\{\s*restored = withContext\(NonCancellable\)[^\n]*restoreClip\(\)/,
+  );
+});
+
+test('blocks focused system dialogs while ignoring system chrome and post-launch touch events', () => {
+  const blockers = service.split('for (blocker in displayWindows)')[1]?.split('val apps =')[0];
+  expect(blockers).toContain('blocker.type != AccessibilityWindowInfo.TYPE_SYSTEM');
+  expect(blockers).toMatch(/isSystemDialogPackage\(owner\)[\s\S]*?"system_dialog"/);
+  expect(blockers).not.toMatch(/owner != packageName|com\.android\.systemui/);
+  expect(service).toContain('time <= suppressUserTouchUntilMs');
+  for (const name of ['launchApp', 'bringCherryToForeground', 'bringAppToForeground']) {
+    expect(bridge.split(`fun ${name}(`)[1]?.split('\n  private ')[0]).toContain(
+      'service?.suppressLaunchTouch()',
+    );
+  }
 });
 
 test('accepts explicit loopback ports and rotates the TLS identity in process', () => {
@@ -347,7 +457,7 @@ test('accepts explicit loopback ports and rotates the TLS identity in process', 
 test('uses the latest valid virtual frame and only waits for an explicit freshness request', () => {
   expect(frames).toContain('HandlerThread("cherry-agent-display")');
   expect(frames).toContain('reader.acquireLatestImage()?.use(::copyFrame)');
-  expect(frames).toContain('if (isBlankFrame(bitmap)) return null');
+  expect(frames).toMatch(/if \(isBlankFrame\(bitmap\)\) \{\s*invalidate\(\)\s*return null/);
   expect(frames).toMatch(/if \(requireFreshAfterMs != null\) \{\s*withTimeoutOrNull/);
   expect(frames).toMatch(/it\.frameTimeMs >= minimumFrameTimeMs/);
 });
@@ -374,8 +484,10 @@ test('reviews a pending action in Cherry and validates one-time approval before 
   expect(bridge).toMatch(
     /if \(action == "open" \|\| action == "review_confirm"\) bringCherryToForeground\(\)/,
   );
-  expect(bridge).toContain('request["expectedPackageName"]?.let { it != current.packageName }');
-  expect(bridge).toContain('request["expectedActivityName"]?.let { it != current.activityName }');
+  expect(bridge).toContain('request["expectedPackageName"]?.let { it != currentPackage }');
+  expect(bridge).toMatch(
+    /request\["expectedActivityName"\]\?\.let[\s\S]*?expected != activity\) return actionResult\(false, "app_conflict"\)/,
+  );
   expect(bridge).toContain('accessibility?.matchesTarget(id, window, bounds');
   expect(bridge).toMatch(
     /synchronized\(consumedTokens\)[\s\S]*?"confirmation_token_reused"[\s\S]*?consumedTokens.add\(token\)/,
@@ -441,6 +553,8 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
   await expect(fallback.openOemDeveloperSecuritySettings()).resolves.toBe(false);
   await expect(fallback.bringCherryToForeground()).resolves.toBe(false);
   await expect(fallback.getHelperLaunchCommand()).resolves.toBeNull();
+  await expect(fallback.startGuidedPairing()).resolves.toBe(false);
+  await expect(fallback.stopGuidedPairing()).resolves.toBeUndefined();
   const listener = jest.fn();
   fallback.addListener('onUserTouchInterrupt', listener).remove();
   expect(listener).not.toHaveBeenCalled();

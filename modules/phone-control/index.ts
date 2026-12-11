@@ -10,6 +10,7 @@ import type {
   PhoneControlBlockedReason,
   PhoneControlPairingOptions,
   PhoneControlPairingResult,
+  PhoneControlPairingStatus,
   PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
   PhoneControlShellGrantResult,
@@ -40,6 +41,7 @@ export type PhoneControlCapsuleUpdate = {
 };
 
 type PhoneControlNativeEvents = {
+  onPairingStatusChanged: (event: PhoneControlPairingStatus) => void;
   onPhoneControlCapsuleAction: (event: {
     action: 'open' | 'review_confirm' | 'stop' | 'user_done';
   }) => void;
@@ -79,6 +81,8 @@ export interface PhoneControlNativeModule extends Pick<
   /** Optional until the linked APK implements permission recovery. */
   grantRecommendedPermissions?(): Promise<PhoneControlShellGrantResult>;
   startPairingCodeWatch(): Promise<boolean>;
+  startGuidedPairing(): Promise<boolean>;
+  stopGuidedPairing(): Promise<void>;
   stopPairingCodeWatch(): Promise<void>;
   updateCapsule(update: PhoneControlCapsuleUpdate): Promise<boolean>;
   hideCapsule(): Promise<void>;
@@ -145,6 +149,8 @@ const fallback: PhoneControlNativeModule = {
     message: 'platform_unsupported',
   }),
   startPairingCodeWatch: unsupported,
+  startGuidedPairing: unsupported,
+  stopGuidedPairing: noOperation,
   stopPairingCodeWatch: noOperation,
   updateCapsule: unsupported,
   hideCapsule: noOperation,

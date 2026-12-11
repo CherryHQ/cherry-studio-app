@@ -1,3 +1,13 @@
 <resources>
   <string name="phone_control_review_confirm">查看確認</string>
+  <string name="phone_control_pairing_channel">無線偵錯配對碼</string>
+  <string name="phone_control_pairing_title">為 Cherry 手機操控配對</string>
+  <string name="phone_control_pairing_searching">開啟「無線偵錯」，選擇使用配對碼配對裝置。</string>
+  <string name="phone_control_pairing_reply">輸入 6 位數配對碼</string>
+  <string name="phone_control_pairing_working">正在配對並連線…</string>
+  <string name="phone_control_pairing_success">背景模式已就緒</string>
+  <string name="phone_control_pairing_invalid">請檢查 6 位數配對碼。若已過期，請重新開啟配對視窗。</string>
+  <string name="phone_control_pairing_not_found">找不到配對服務。請開啟配對視窗，並在此回覆配對碼。</string>
+  <string name="phone_control_pairing_connect_error">已配對，但無法連線。請檢查無線偵錯設定後再試一次。</string>
+  <string name="phone_control_pairing_connected">無線偵錯已連線</string>
 </resources>

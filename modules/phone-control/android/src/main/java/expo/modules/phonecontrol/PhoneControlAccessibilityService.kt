@@ -49,6 +49,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   private var injectedTouchStartedAt = Long.MIN_VALUE
   private var injectedTouchEndsAt = Long.MIN_VALUE
   private var lastTouchAt = Long.MIN_VALUE
+  private var suppressUserTouchUntilMs = Long.MIN_VALUE
   private var lastForegroundPackage: String? = null
   private val settingsPackage by lazy {
     Intent(Settings.ACTION_SETTINGS).resolveActivity(packageManager)?.packageName
@@ -115,6 +116,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   private fun reportUserTouch(time: Long, emit: (String, Map<String, Any>) -> Unit) {
     if (instance !== this || eventListener !== emit ||
+      time <= suppressUserTouchUntilMs ||
       time in injectedTouchStartedAt..injectedTouchEndsAt ||
       (lastCherryOverlayTouchAt != Long.MIN_VALUE &&
         time in (lastCherryOverlayTouchAt - CHERRY_TOUCH_GRACE_MS)..(lastCherryOverlayTouchAt + CHERRY_TOUCH_GRACE_MS)) ||
@@ -122,6 +124,10 @@ class PhoneControlAccessibilityService : AccessibilityService() {
       (lastTouchAt != Long.MIN_VALUE && time - lastTouchAt < 450)) return
     lastTouchAt = time
     emit("onUserTouchInterrupt", mapOf("displayId" to Display.DEFAULT_DISPLAY, "reason" to "user_interrupt"))
+  }
+
+  internal fun suppressLaunchTouch() {
+    suppressUserTouchUntilMs = SystemClock.uptimeMillis() + 800L
   }
 
   internal fun forgetDisplay(displayId: Int) {
@@ -343,14 +349,16 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     val displays = windowsOnAllDisplays
     try {
       val displayWindows = displays[displayId].orEmpty()
-      val blocker = displayWindows.firstOrNull {
-        it.type == AccessibilityWindowInfo.TYPE_SYSTEM && (it.isActive || it.isFocused)
-      }
-      if (blocker != null) {
+      for (blocker in displayWindows) {
+        if (blocker.type != AccessibilityWindowInfo.TYPE_SYSTEM || !(blocker.isActive || blocker.isFocused)) continue
         val root = blocker.root
-        val owner = try { root?.packageName?.toString() } finally { root?.recycle() }
-        if (owner != packageName) {
-          return read(observe(displayId, Window(blocker.id, owner, null, Rect(), "system_dialog")), null)
+        try {
+          val owner = root?.packageName?.toString() ?: continue
+          if (isSystemDialogPackage(owner) || (owner == "android" && isAlertDialog(root))) {
+            return read(observe(displayId, Window(blocker.id, owner, null, Rect(), "system_dialog")), null)
+          }
+        } finally {
+          root?.recycle()
         }
       }
       val apps = displayWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
@@ -379,6 +387,12 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     } finally {
       for (index in 0 until displays.size()) displays.valueAt(index).forEach { it.recycle() }
     }
+  }
+
+  private fun isAlertDialog(root: AccessibilityNodeInfo): Boolean {
+    if (root.className?.toString()?.endsWith("Dialog") == true) return true
+    val panels = root.findAccessibilityNodeInfosByViewId("android:id/parentPanel").orEmpty()
+    return try { panels.any { it.isVisibleToUser } } finally { panels.forEach { it.recycle() } }
   }
 
   private fun observe(displayId: Int, window: Window): Window {

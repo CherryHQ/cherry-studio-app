@@ -92,7 +92,7 @@ internal object HelperHub {
 }
 
 internal object PhoneControlProtocol {
-  const val VERSION = 1
+  const val VERSION = 2
   const val HELPER_CLASS = "expo.modules.phonecontrol.PhoneControlHelperProcess"
   val packagePattern = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
   val componentPattern = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.\$]+")

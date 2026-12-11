@@ -6,4 +6,14 @@
   <string name="phone_control_stop">不做了</string>
   <string name="phone_control_user_done">处理好了</string>
   <string name="phone_control_review_confirm">查看确认</string>
+  <string name="phone_control_pairing_channel">无线调试配对码</string>
+  <string name="phone_control_pairing_title">为 Cherry 手机操控配对</string>
+  <string name="phone_control_pairing_searching">打开「无线调试」，选择「使用配对码配对设备」。</string>
+  <string name="phone_control_pairing_reply">输入 6 位配对码</string>
+  <string name="phone_control_pairing_working">正在配对并连接…</string>
+  <string name="phone_control_pairing_success">后台模式已就绪</string>
+  <string name="phone_control_pairing_invalid">请检查 6 位配对码。如果配对码已过期，请重新打开配对窗口。</string>
+  <string name="phone_control_pairing_not_found">未找到配对服务。请打开配对窗口，并在此回复配对码。</string>
+  <string name="phone_control_pairing_connect_error">已配对，但连接失败。请检查无线调试设置后重试。</string>
+  <string name="phone_control_pairing_connected">无线调试已连接</string>
 </resources>

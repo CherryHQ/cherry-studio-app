@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -52,8 +53,11 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
   private var activeDisplay: AgentDisplay? = null
   private var generation = 0L
   private var freshAfterMs: Long? = null
+  private var framePackage: String? = null
+  private var framesRedacted = false
   private var keepAwake: Job? = null
   private var pairing = false
+  private var guidedPairing: PhoneControlPairingNotifier? = null
   @Volatile private var closed = false
   private var adb: LocalAdbClient? = null // Guarded by adbLock.
   private var helperStream: Pair<String, AdbStream>? = null // Guarded by adbLock.
@@ -138,6 +142,8 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
     val active = activeDisplay
     activeDisplay = null
     freshAfterMs = null
+    framePackage = null
+    framesRedacted = false
     PhoneControlAccessibilityService.watchedVirtualPackage = null
     if (active != null) {
       PhoneControlAccessibilityService.instance?.forgetDisplay(active.id)
@@ -153,7 +159,20 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
   }
 
   fun invalidateFrames(id: Int) {
-    if (activeDisplay?.id == id) activeDisplay?.invalidate()
+    val target = activeDisplay?.takeIf { it.id == id } ?: return
+    framesRedacted = true
+    target.invalidate()
+  }
+
+  fun observeFramePackage(id: Int, owner: String) {
+    val target = activeDisplay?.takeIf { it.id == id } ?: return
+    if (framesRedacted || (framePackage != null && framePackage != owner)) {
+      // Frames may have arrived while the previous owner or password field was still visible.
+      target.invalidate()
+      requestFreshFrame(id, SystemClock.elapsedRealtime())
+    }
+    framePackage = owner
+    framesRedacted = false
   }
 
   fun requestFreshFrame(id: Int, afterMs: Long) {
@@ -195,6 +214,34 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
   suspend fun sendBack(id: Int): Boolean = onDisplay(id) { it.injectKey(id, KeyEvent.KEYCODE_BACK) }
 
   suspend fun sendHome(id: Int): Boolean = onDisplay(id) { it.injectKey(id, KeyEvent.KEYCODE_HOME) }
+
+  suspend fun topPackage(id: Int): String? {
+    val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return null
+    return callHelper<String?>(target.owner, null) { it.topPackage(id) }
+      ?.takeIf { activeDisplay === target && displayId == id }
+  }
+
+  suspend fun topActivity(id: Int): String? {
+    val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return null
+    return callHelper<String?>(target.owner, null) { it.topActivity(id) }
+      ?.takeIf { activeDisplay === target && displayId == id }
+  }
+
+  suspend fun inputTextViaClipboard(id: Int, text: String, expectedPackage: String): Boolean {
+    val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
+    if (text.length > 16_384 || topPackage(id) != expectedPackage) return false
+    var pasted: Boolean
+    var restored: Boolean
+    try {
+      if (callHelper(target.owner, -1) { it.setClipText(text) } != 0) return false
+      delay(80)
+      pasted = topPackage(id) == expectedPackage && onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_V) }
+      if (pasted) delay(150)
+    } finally {
+      restored = withContext(NonCancellable) { callHelper(target.owner, false) { it.restoreClip() } }
+    }
+    return pasted && restored
+  }
 
   private suspend fun onDisplay(id: Int, call: (IPhoneControlShell) -> Boolean): Boolean {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
@@ -248,13 +295,28 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
     return readPermissionGrant(context, packageName, output)
   }
 
-  suspend fun waitForPairingDialog(): Boolean = discoverLocalPort(PAIRING_SERVICE, 90_000) != null
+  fun startGuidedPairing(emit: (Map<String, Any>) -> Unit): Boolean {
+    if (closed || pairing || Build.VERSION.SDK_INT < 30) return false
+    guidedPairing = PhoneControlPairingNotifier(context, this, scope, emit).also { it.start() }
+    return true
+  }
+
+  suspend fun stopGuidedPairing(emitIdle: Boolean = true) {
+    val jobs = guidedPairing?.stop(emitIdle)
+    guidedPairing = null
+    jobs?.joinAll()
+  }
+
+  suspend fun discoverPairingPort(): Int? = discoverLocalPort(PAIRING_SERVICE, 90_000)
+
+  suspend fun waitForPairingDialog(): Boolean = discoverPairingPort() != null
 
   suspend fun pairAndConnect(
     code: String?,
     requestedPairingPort: Int?,
     requestedConnectPort: Int?,
     resetPairing: Boolean,
+    onConnecting: () -> Unit = {},
   ): Map<String, Any> {
     if (Build.VERSION.SDK_INT < 30 || closed) return pairingResult(false, false, "wireless_debugging_unsupported")
     if (pairing) return pairingResult(false, false, "pairing_in_progress")
@@ -289,20 +351,29 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
         pairingPreferences.edit().putBoolean("paired", true).apply()
       }
       val method = if (code == null) "existing_shell" else "manual_code"
-      val port = requestedConnectPort ?: discoverLocalPort(CONNECT_SERVICE, 6_000)
-        ?: pairingPreferences.getInt("lastConnectPort", 0).takeIf { it in 1..65535 }
-        ?: return pairingResult(paired, false, "connect_service_unavailable", method)
-      return when (connectShell(port, paired)) {
-        ShellConnection.CONNECTED -> {
-          pairingPreferences.edit().putBoolean("paired", true).putInt("lastConnectPort", port).apply()
-          afterAdbConnect(method)
+      onConnecting()
+      val attempted = mutableSetOf<Int>()
+      suspend fun attempt(port: Int?): Map<String, Any>? {
+        if (port == null || !attempted.add(port)) return null
+        return when (connectShell(port, paired)) {
+          ShellConnection.CONNECTED -> {
+            pairingPreferences.edit().putBoolean("paired", true).putInt("lastConnectPort", port).apply()
+            afterAdbConnect(method)
+          }
+          ShellConnection.UNAUTHORIZED -> {
+            pairingPreferences.edit().putBoolean("paired", false).apply()
+            pairingResult(false, false, "pairing_unauthorized", method)
+          }
+          ShellConnection.FAILED -> null
         }
-        ShellConnection.UNAUTHORIZED -> {
-          pairingPreferences.edit().putBoolean("paired", false).apply()
-          pairingResult(false, false, "pairing_unauthorized", method)
-        }
-        ShellConnection.FAILED -> pairingResult(paired, false, "shell_connection_failed", method)
       }
+      attempt(requestedConnectPort ?: discoverLocalPort(CONNECT_SERVICE, 6_000))?.let { return it }
+      if (requestedConnectPort == null && paired) {
+        attempt(pairingPreferences.getInt("lastConnectPort", 0).takeIf { it in 1..65535 })?.let { return it }
+        attempt(LocalAdbPortProbe.findConnectPort(attempted))?.let { return it }
+      }
+      val failure = if (attempted.isEmpty()) "connect_service_unavailable" else "shell_connection_failed"
+      return pairingResult(paired, false, failure, method)
     } finally {
       pairing = false
     }
@@ -408,7 +479,7 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
     }
   } ?: fallback
 
-  private suspend fun discoverLocalPort(type: String, timeoutMs: Long, requestedPort: Int? = null): Int? =
+  private suspend fun discoverLocalPort(type: String, timeoutMs: Long): Int? =
     withTimeoutOrNull(timeoutMs) {
       val addresses = withContext(Dispatchers.IO) {
         runCatching {
@@ -417,10 +488,17 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
       }
       val nsd = context.getSystemService(NsdManager::class.java)
       var discovery: NsdManager.DiscoveryListener? = null
+      val watches = mutableMapOf<Pair<String, android.net.Network?>, () -> Unit>()
       try {
         suspendCancellableCoroutine<Int?> { continuation ->
           val queue = ArrayDeque<NsdServiceInfo>()
           var resolving = false
+          fun accept(port: Int, hosts: List<InetAddress>): Boolean {
+            if (!continuation.isActive || port !in 1..65535 ||
+              hosts.none { it.isLoopbackAddress || it in addresses }) return false
+            continuation.resume(port)
+            return true
+          }
           fun resolveNext() {
             if (resolving || !continuation.isActive) return
             val candidate = queue.removeFirstOrNull() ?: return
@@ -437,14 +515,7 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
                 override fun onServiceResolved(service: NsdServiceInfo) {
                   handler.post {
                     resolving = false
-                    val host: InetAddress? = service.host
-                    val local = host != null && (host.isLoopbackAddress || host in addresses)
-                    if (continuation.isActive && local && service.port in 1..65535 &&
-                      (requestedPort == null || requestedPort == service.port)) {
-                      continuation.resume(service.port)
-                    } else {
-                      resolveNext()
-                    }
+                    if (!accept(service.port, listOfNotNull(service.host))) resolveNext()
                   }
                 }
               })
@@ -461,12 +532,24 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
             override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
               handler.post { if (continuation.isActive) continuation.resume(null) }
             }
-            override fun onServiceLost(service: NsdServiceInfo) = Unit
+            override fun onServiceLost(service: NsdServiceInfo) {
+              handler.post {
+                if (Build.VERSION.SDK_INT >= 34) watches.remove(service.serviceName to service.network)?.invoke()
+                else queue.removeAll { it.serviceName == service.serviceName }
+              }
+            }
             override fun onServiceFound(service: NsdServiceInfo) {
               handler.post {
-                if (!continuation.isActive || queue.size >= MAX_DISCOVERY_QUEUE) return@post
-                queue.addLast(service)
-                resolveNext()
+                if (!continuation.isActive) return@post
+                if (Build.VERSION.SDK_INT >= 34) {
+                  val key = service.serviceName to service.network
+                  if (key in watches || watches.size >= MAX_DISCOVERY_QUEUE) return@post
+                  watchService(nsd, service, { info -> accept(info.port, info.hostAddresses) },
+                    { watches.remove(key) })?.let { watches[key] = it }
+                } else if (queue.size < MAX_DISCOVERY_QUEUE) {
+                  queue.addLast(service)
+                  resolveNext()
+                }
               }
             }
           }
@@ -479,11 +562,31 @@ internal class VirtualDisplayShellBridge(private val context: Context, private v
         }
       } finally {
         discovery?.let { runCatching { nsd.stopServiceDiscovery(it) } }
+        watches.values.toList().forEach { it() }
       }
     }
 
+  @android.annotation.TargetApi(34)
+  private fun watchService(nsd: NsdManager, service: NsdServiceInfo, update: (NsdServiceInfo) -> Unit,
+    failed: () -> Unit): (() -> Unit)? {
+    val callback = object : NsdManager.ServiceInfoCallback {
+      override fun onServiceUpdated(info: NsdServiceInfo) = update(info)
+      override fun onServiceInfoCallbackRegistrationFailed(code: Int) = failed()
+      override fun onServiceLost() = Unit
+      override fun onServiceInfoCallbackUnregistered() = Unit
+    }
+    return try {
+      nsd.registerServiceInfoCallback(service, context.mainExecutor, callback)
+      fun stop() { runCatching { nsd.unregisterServiceInfoCallback(callback) } }
+      ::stop
+    } catch (_: RuntimeException) {
+      null
+    }
+  }
+
   suspend fun close() {
     closed = true
+    stopGuidedPairing(emitIdle = false)
     destroy()
     withContext(Dispatchers.IO) {
       synchronized(adbLock) {

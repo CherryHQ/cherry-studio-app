@@ -1,3 +1,13 @@
 <resources>
   <string name="phone_control_review_confirm">İncele</string>
+  <string name="phone_control_pairing_channel">Kablosuz hata ayıklama eşleme kodları</string>
+  <string name="phone_control_pairing_title">Cherry telefon denetimini eşleştir</string>
+  <string name="phone_control_pairing_searching">Kablosuz hata ayıklamayı açın ve cihazı kodla eşleme seçeneğini seçin.</string>
+  <string name="phone_control_pairing_reply">6 haneli eşleme kodunu girin</string>
+  <string name="phone_control_pairing_working">Eşleniyor ve bağlanılıyor…</string>
+  <string name="phone_control_pairing_success">Arka planda kullanıma hazır</string>
+  <string name="phone_control_pairing_invalid">Altı haneli kodu kontrol edin. Süresi dolmuşsa eşleme penceresini yeniden açın.</string>
+  <string name="phone_control_pairing_not_found">Eşleme hizmeti bulunamadı. Eşleme penceresini açıp kodla yanıt verin.</string>
+  <string name="phone_control_pairing_connect_error">Eşleme başarılı ancak bağlantı kurulamadı. Kablosuz hata ayıklamayı kontrol edip yeniden deneyin.</string>
+  <string name="phone_control_pairing_connected">Kablosuz hata ayıklama bağlantısı kuruldu</string>
 </resources>

@@ -1,6 +1,13 @@
 package expo.modules.phonecontrol
 
+import android.app.KeyguardManager
+import android.app.TaskInfo
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
@@ -10,13 +17,16 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PersistableBundle
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
+import android.provider.Settings
 import android.view.Display
 import android.view.KeyEvent
 import android.view.Surface
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
 internal class PhoneControlShellService(
@@ -40,6 +50,8 @@ internal class PhoneControlShellService(
   private val permissionLock = Any()
   private val user = allowedUid / 100_000
   private val runningCommands = mutableSetOf<java.lang.Process>()
+  private data class SavedClip(val token: String, val original: ClipData?, val target: ComponentName)
+  private var savedClip: SavedClip? = null // Guarded by displays.
   @Volatile private var releasing = false
 
   private inline fun <T> asShell(action: () -> T): T {
@@ -127,6 +139,7 @@ internal class PhoneControlShellService(
 
   private fun releaseDisplay(displayId: Int) {
     val owned = displays.remove(displayId) ?: return
+    restoreClipboard()
     runCatching { owned.display.release() }
     owned.surface.release()
   }
@@ -143,14 +156,96 @@ internal class PhoneControlShellService(
     startActivity(Display.DEFAULT_DISPLAY, "-p", packageName)
   }
 
+  private val settingsPackage by lazy {
+    Intent(Settings.ACTION_SETTINGS).resolveActivity(context.packageManager)?.packageName
+  }
+
   private fun allowedPackage(packageName: String?): Boolean =
     packageName != null && PhoneControlProtocol.packagePattern.matches(packageName) &&
-      packageName != ownerPackage && !isProtectedPhoneControlPackage(packageName)
+      packageName != ownerPackage && packageName != settingsPackage && !isProtectedPhoneControlPackage(packageName)
 
   private fun startActivity(displayId: Int, selector: String, target: String): Boolean =
     runProcess(START_TIMEOUT_MS, "/system/bin/am", "start", "--user", user.toString(), "--display",
-      displayId.toString(), "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
+      displayId.toString(), "-f", "0x10000000", "-a", "android.intent.action.MAIN", "-c", "android.intent.category.LAUNCHER",
       selector, target)
+
+  private val taskManager by lazy {
+    Class.forName("android.app.ActivityTaskManager").getMethod("getService").invoke(null)
+  }
+  private val rootTasksOnDisplay by lazy {
+    Class.forName("android.app.IActivityTaskManager")
+      .getMethod("getAllRootTaskInfosOnDisplay", Integer.TYPE)
+  }
+
+  private fun visibleComponent(displayId: Int): ComponentName? = runCatching {
+    if (releasing || displays[displayId]?.display?.display?.isValid != true) return null
+    val tasks = rootTasksOnDisplay.invoke(taskManager, displayId) as? List<*> ?: return null
+    tasks.filterIsInstance<TaskInfo>().firstOrNull { it.javaClass.getField("visible").getBoolean(it) }?.topActivity
+  }.getOrNull()
+
+  override fun topPackage(displayId: Int): String? = asShell {
+    synchronized(displays) { visibleComponent(displayId)?.packageName }
+  }
+
+  override fun topActivity(displayId: Int): String? = asShell {
+    synchronized(displays) { visibleComponent(displayId)?.className }
+  }
+
+  private val clipboard by lazy { context.getSystemService(ClipboardManager::class.java) }
+  private fun clipboardTarget(id: Int): ComponentName? {
+    if (context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
+    return visibleComponent(id)?.takeIf { allowedPackage(it.packageName) }
+  }
+
+  override fun setClipText(text: String?): Int = asShell {
+    synchronized(displays) {
+      val id = displays.keys.singleOrNull() ?: return@synchronized -1
+      // The standalone shell context owns user 0's clipboard.
+      if (user != Process.myUid() / 100_000 || text == null || text.length > 16_384 ||
+        !restoreClipboard()) return@synchronized -1
+      val target = clipboardTarget(id) ?: return@synchronized -1
+      runCatching {
+        val original = clipboard.primaryClip
+        if (original != null && (original.itemCount != 1 ||
+          original.getItemAt(0).text == null || original.getItemAt(0).uri != null ||
+          original.getItemAt(0).intent != null)) return@synchronized -1
+        val token = UUID.randomUUID().toString()
+        val clip = ClipData.newPlainText("", text)
+        clip.description.extras = PersistableBundle().apply {
+          putString(CLIP_OWNER, token)
+          if (Build.VERSION.SDK_INT >= 33) putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+        }
+        clipboard.setPrimaryClip(clip)
+        savedClip = SavedClip(token, original, target)
+        0
+      }.getOrDefault(-1)
+    }
+  }
+
+  override fun restoreClip(): Boolean = asShell { synchronized(displays) { restoreClipboard() } }
+
+  private fun restoreClipboard(): Boolean {
+    val saved = savedClip ?: return true
+    return runCatching {
+      if (clipboard.primaryClipDescription?.extras?.getString(CLIP_OWNER) == saved.token) {
+        if (saved.original == null) clipboard.clearPrimaryClip() else clipboard.setPrimaryClip(saved.original)
+      }
+      savedClip = null
+      true
+    }.getOrDefault(false)
+  }
+
+  override fun injectCtrlKey(displayId: Int, keyCode: Int): Boolean = owned(displayId) {
+    if (!(keyCode == KeyEvent.KEYCODE_A || keyCode == KeyEvent.KEYCODE_V)) return@owned false
+    val target = clipboardTarget(displayId) ?: return@owned false
+    if (keyCode == KeyEvent.KEYCODE_V) {
+      val saved = savedClip ?: return@owned false
+      if (saved.target != target || clipboard.primaryClipDescription?.extras?.getString(CLIP_OWNER) != saved.token) {
+        return@owned false
+      }
+    }
+    input(displayId, 3_000, "keycombination", KeyEvent.KEYCODE_CTRL_LEFT.toString(), keyCode.toString())
+  }
 
   override fun injectTap(displayId: Int, x: Int, y: Int): Boolean = owned(displayId) {
     contains(x, y) && input(displayId, 3_000, "tap", x.toString(), y.toString())
@@ -255,6 +350,7 @@ internal class PhoneControlShellService(
   }.getOrDefault(false)
 
   companion object {
+    private const val CLIP_OWNER = "expo.modules.phonecontrol.clipOwner"
     private const val START_TIMEOUT_MS = 5_000L
     // Platform flags omitted from the public SDK. Display.flags uses a different bit layout.
     private const val VIRTUAL_DISPLAY_FLAG_DESTROY_CONTENT_ON_REMOVAL = 1 shl 8

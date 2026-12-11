@@ -16,4 +16,9 @@ interface IPhoneControlShell {
   boolean setImePolicy(int displayId, int policy);
   boolean pokeDisplay(int displayId);
   Bundle grantRecommendedPermissions(String packageName, String accessibilityComponent);
+  String topPackage(int displayId);
+  String topActivity(int displayId);
+  int setClipText(String text);
+  boolean restoreClip();
+  boolean injectCtrlKey(int displayId, int keyCode);
 }
