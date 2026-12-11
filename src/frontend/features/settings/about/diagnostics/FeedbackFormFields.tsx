@@ -10,6 +10,7 @@ import PaletteIcon from '@cherrystudio/app-icons/icons/palette';
 import {
   BottomSheet,
   Image,
+  Input,
   OptionPickerBottomSheet,
   Section,
   Switch,
@@ -17,7 +18,7 @@ import {
 import type { TFunction } from 'i18next';
 import { useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -145,19 +146,17 @@ export function FeedbackFormFields({
       </View>
       <View className="gap-2">
         <Section title={t('settings.about.feedback.form.description')}>
-          <TextInput
+          <Input
             accessibilityLabel={t('settings.about.feedback.form.description')}
             className="min-h-36 px-4 py-3 text-base text-foreground"
-            cursorColor={mutedForegroundColor}
             multiline
+            multilineMode="autoGrow"
             onChangeText={(description) => onChange({ ...value, description })}
             placeholder={t('settings.about.diagnostics.descriptionPlaceholder')}
-            placeholderTextColor={mutedForegroundColor}
-            scrollEnabled={false}
             selectionColor={mutedForegroundColor}
             testID="feedback-description"
-            textAlignVertical="top"
             value={value.description}
+            variant="bare"
           />
         </Section>
         {isDescriptionInvalid ? (

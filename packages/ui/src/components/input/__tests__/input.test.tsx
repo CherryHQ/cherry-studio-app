@@ -1,5 +1,5 @@
 import { createRef, type ReactElement } from 'react';
-import { Platform, type TextInputProps, type TextInputInstance } from 'react-native';
+import { Platform, TextInput, type TextInputProps, type TextInputInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Input } from '../input';
@@ -100,7 +100,7 @@ describe('Input', () => {
     jest.restoreAllMocks();
   });
 
-  test('renders a HeroUI text field with adaptive defaults', () => {
+  test('uses the HeroUI outline by default', () => {
     act(() => {
       renderer = create(
         <Input accessibilityLabel="Name" onChangeText={jest.fn()} value="Cherry" />,
@@ -122,6 +122,49 @@ describe('Input', () => {
       renderer!.update(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="" />);
     });
     expect(input.props.className).not.toContain('ios:pt-');
+  });
+
+  test('keeps bare fields unframed and forwards the native ref and theme colors', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const ref = createRef<TextInputInstance>();
+    renderInput(
+      <Input
+        ref={ref}
+        accessibilityLabel="Name"
+        className="border-b text-center"
+        invalid
+        value=""
+        variant="bare"
+      />,
+    );
+
+    expect(renderer!.root.findByType(TextInput).props).toMatchObject({
+      className: 'border-b text-center',
+      cursorColor: 'muted-foreground',
+      placeholderTextColor: 'muted-foreground',
+      selectionColor: 'selection-highlight',
+      selectionHandleColor: 'muted-foreground',
+    });
+    expect(ref.current?.focus).toEqual(expect.any(Function));
+  });
+
+  test('respects disabled field state and explicit native overrides on a bare input', () => {
+    mockTextFieldState = { disabled: true, invalid: false, required: false };
+    renderInput(
+      <Input
+        accessibilityLabel="Name"
+        editable
+        placeholderTextColor="gray"
+        selectionColor="blue"
+        value=""
+        variant="bare"
+      />,
+    );
+    expect(renderer!.root.findByType(TextInput).props).toMatchObject({
+      editable: false,
+      placeholderTextColor: 'gray',
+      selectionColor: 'blue',
+    });
   });
 
   test.each([
@@ -162,7 +205,7 @@ describe('Input', () => {
     expect(input.props.className).not.toContain('destructive');
   });
 
-  test('uses a four-line adaptive viewport for multiline input', () => {
+  test('uses a fixed four-line adaptive viewport for multiline input by default', () => {
     act(() => {
       renderer = create(
         <Input
@@ -182,6 +225,27 @@ describe('Input', () => {
     expect(input.props.className).toContain('min-h-10');
     expect(input.props.className).toContain('text-base');
     expect(input.props.style).toEqual([{ height: 112 }, undefined]);
+  });
+
+  test.each([
+    ['autoGrow', false],
+    ['fill', true],
+  ] as const)('lets layout set multiline height in %s mode', (mode, scrollEnabled) => {
+    const style = { minHeight: 48 };
+    renderInput(
+      <Input
+        accessibilityLabel="Description"
+        multiline
+        multilineMode={mode}
+        style={style}
+        value=""
+        variant="bare"
+      />,
+    );
+    const input = renderer!.root.findByType(TextInput);
+    expect(input.props.style).toEqual(style);
+    expect(input.props.scrollEnabled).toBe(scrollEnabled);
+    expect(input.props.textAlignVertical).toBe('top');
   });
 
   test('starts a password hidden and toggles its visibility action', () => {

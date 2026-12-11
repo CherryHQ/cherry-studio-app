@@ -106,6 +106,8 @@ const productUiReplacements = {
   Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
   Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
   ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
+  TextInput:
+    "Use Input (with variant='bare' or multilineMode='autoGrow'|'fill' when needed) or SearchField from '@cherrystudio/ui/components'.",
   Modal:
     "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
 };
