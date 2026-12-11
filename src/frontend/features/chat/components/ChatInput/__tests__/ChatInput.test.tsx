@@ -7,12 +7,14 @@ import type { ChatInputReasoningEffort } from '@/frontend/components/Composer/ut
 import type { PaintingInputSubmission } from '@/frontend/components/PaintingInput';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { AgentProtocolError, type QuoteFields } from '@/shared/contracts/agent';
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import type { AgentSessionEntity } from '@/shared/data/api/schemas/agentSessions';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { AgentMode } from '@/shared/data/types/agent';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import type { ChatSubscriptionModelChoice } from '../../../chatSubscriptionRecovery';
 import { createQuoteMention, readQuoteMentions } from '../../../quotes/quoteMentions';
 import { ChatInput } from '../ChatInput';
 import { ChatInputSshSheet } from '../components/ChatInputSsh';
@@ -48,6 +50,8 @@ let mockAgentModel: UniqueModelId | null | undefined;
 let mockAgentMode: AgentMode = 'standard';
 let mockDefaultWorkspaceFolderId: string | null;
 let mockHasLoadedCatalog = false;
+let mockSubscriptionCloud: CloudState | undefined;
+const mockCloudProviderId = CLOUD_PROVIDER_ID;
 let mockCatalogModels = new Set<string>(['p::m']);
 let mockSession: Pick<AgentSessionEntity, 'model' | 'updatedAt'>;
 const mockUpdateAgentSession = jest.fn(
@@ -189,10 +193,20 @@ const mockUseModelPickerDataCalls: unknown[] = [];
 const mockUseSelectedModelItemCalls: unknown[] = [];
 
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  useModelPickerData: (options: unknown) => {
+  useModelPickerData: (options: { providerId?: string }) => {
     mockUseModelPickerDataCalls.push(options);
     return {
       hasLoadedCatalog: mockHasLoadedCatalog,
+      cloudState: mockSubscriptionCloud,
+      modelItems:
+        options.providerId === mockCloudProviderId
+          ? [
+              {
+                modelId: 'cherryai-subscription::paid',
+                model: { providerId: mockCloudProviderId, modelId: 'paid' },
+              },
+            ]
+          : [],
       getModelItem: (id: string | null) =>
         id && (!mockHasLoadedCatalog || mockCatalogModels.has(id))
           ? { ...mockModelItem, modelId: id, model: { id } }
@@ -276,6 +290,7 @@ beforeEach(() => {
   mockDefaultWorkspaceFolderId = null;
   mockSession = { model: 'p::m', updatedAt: '2026-11-18T00:00:00.000Z' };
   mockHasLoadedCatalog = false;
+  mockSubscriptionCloud = undefined;
   mockCatalogModels = new Set(['p::m']);
   mockEditing = null;
   mockSshTarget = null;
@@ -322,6 +337,52 @@ test.each([
     const input = renderer.root.findByType((image ? 'PaintingInput' : 'TextSurface') as never);
     const menu = image ? input.props.menu : input.props.leadingAction;
     expect(menu.props.defaultFolderId).toBe(inherits ? 'reports' : null);
+  },
+);
+
+test.each(['s', undefined])(
+  'selects a subscription model in the composer (%s) without sending',
+  async (sessionId) => {
+    const paidModelId = 'cherryai-subscription::paid';
+    mockAgentModel = 'p::m';
+    mockSubscriptionCloud = {
+      phase: 'ready',
+      isRefreshing: false,
+      plans: null,
+      models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
+      account: {
+        account: { id: 'a', status: 'active' },
+        device: { id: 'd' },
+        quota_pools: [],
+        measured_at: '2026-01-01T00:00:00Z',
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: ['paid'] }],
+      },
+    };
+    const source = createComposerValue<ChatSubscriptionModelChoice | undefined>(undefined);
+    await act(async () => {
+      renderer = create(
+        <ChatInput
+          agentId="a"
+          controls={mockControls as never}
+          sessionId={sessionId}
+          subscriptionModelSource={source}
+        />,
+      );
+    });
+    expect(source.get()?.modelId).toBe('p::m');
+    act(() => source.get()?.open());
+    const subscriptionDrawer = () =>
+      renderer.root
+        .findAllByType('ModelPickerDrawer' as never)
+        .find((item) => item.props.cloudSubscriptionOnly);
+    expect(subscriptionDrawer()?.props.open).toBe(true);
+    await act(async () => subscriptionDrawer()?.props.onSelect({ modelId: paidModelId }));
+    expect(subscriptionDrawer()?.props.open).toBe(false);
+    expect(source.get()?.modelId).toBe(paidModelId);
+    if (sessionId)
+      expect(mockUpdateAgentSession).toHaveBeenCalledWith(sessionId, { model: paidModelId });
+    else expect(mockUpdateAgentSession).not.toHaveBeenCalled();
+    expect(mockSend).not.toHaveBeenCalled();
   },
 );
 

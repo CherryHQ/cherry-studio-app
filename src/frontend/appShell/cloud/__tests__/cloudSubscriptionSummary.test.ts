@@ -4,7 +4,9 @@ import { CLOUD_PROVIDER_ID, CloudModelSchema } from '@/shared/contracts/cloud';
 import type { CloudPlanEntitlementSummary, CloudPlanSummary } from '../cloudSubscriptionSummary';
 import {
   classifyCloudFailureAction,
+  isFreeCloudModel,
   resolveCloudPlanDisplay,
+  selectCloudPaidModelPlanNames,
   selectCloudSubscriptionSummary,
 } from '../cloudSubscriptionSummary';
 
@@ -327,6 +329,19 @@ test.each<
   [{}, undefined],
 ])('classifies %j as %s', (params, expected) => {
   expect(classifyCloudFailureAction(params)).toBe(expected);
+});
+
+test('identifies free models using the Cloud catalog entry for the failing model', () => {
+  expect(isFreeCloudModel(paidState, freeModel.id)).toBe(true);
+  expect(isFreeCloudModel(paidState, plusModel.id)).toBe(false);
+  expect(isFreeCloudModel(paidState, 'unknown')).toBe(false);
+  expect(isFreeCloudModel(paidState, undefined)).toBe(false);
+});
+
+test('names models covered by confirmed paid entitlements only', () => {
+  expect(selectCloudPaidModelPlanNames(paidState, now)).toEqual(new Map([[proModel.id, 'Plus']]));
+  expect(selectCloudPaidModelPlanNames(freeState, now)).toEqual(new Map());
+  expect(selectCloudPaidModelPlanNames(paidState, Date.parse(expiresAt))).toEqual(new Map());
 });
 
 test('resolves localized plan display with per-field and whole-array highlight fallbacks', () => {

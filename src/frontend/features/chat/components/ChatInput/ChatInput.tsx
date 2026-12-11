@@ -52,6 +52,7 @@ import type { SkillAction } from '@/shared/data/types/skill';
 import { SshError } from '@/shared/data/types/ssh';
 import { isImageGenerationModel, isTextGenerationModel } from '@/shared/utils/modelPurpose';
 
+import type { ChatSubscriptionModelSource } from '../../chatSubscriptionRecovery';
 import { useChatQuoteActions } from '../../quotes/ChatQuoteContext';
 import { attachMessageQuote } from '../../quotes/messageQuoteInput';
 import { readQuoteMentions } from '../../quotes/quoteMentions';
@@ -69,6 +70,7 @@ import {
 import { ChatInputMenu } from './components/ChatInputMenu';
 import { ChatInputModelPill } from './components/ChatInputModelPill';
 import { ChatInputQueue } from './components/ChatInputQueue';
+import { ChatSubscriptionModelPicker } from './components/ChatSubscriptionModelPicker';
 import { type ChatEditDraft, useChatEditDraft } from './hooks/useChatEditDraft';
 import { useChatInputModelPicker } from './hooks/useChatInputModelPicker';
 import { useChatInputReasoningEfforts } from './hooks/useChatInputReasoningEfforts';
@@ -95,6 +97,7 @@ type ChatInputProps = {
   sessionId?: string;
   sshDraftId?: string;
   selectionHandoff?: string;
+  subscriptionModelSource?: ChatSubscriptionModelSource;
 };
 
 const logger = loggerService.withContext('ChatInput');
@@ -109,6 +112,7 @@ export const ChatInput = memo(function ChatInput({
   sessionId,
   sshDraftId,
   selectionHandoff,
+  subscriptionModelSource,
 }: ChatInputProps) {
   const { t } = useTranslation();
   const quoteActions = useChatQuoteActions();
@@ -446,6 +450,20 @@ export const ChatInput = memo(function ChatInput({
             setReplyModels={setReplyModels}
           />
         )}
+        {subscriptionModelSource && agentId && !isApprovalPending ? (
+          <ChatSubscriptionModelPicker
+            source={subscriptionModelSource}
+            cloudState={modelPickerData.cloudState}
+            agentId={agentId}
+            sessionId={sessionId}
+            modelId={selectedModelId}
+            modelType={mode === 'minimal' ? 'text' : 'all'}
+            onSelect={(modelId) => {
+              setReplyModels(null);
+              selectModel(modelId);
+            }}
+          />
+        ) : null}
       </View>
     </PaintingInputProvider>
   );

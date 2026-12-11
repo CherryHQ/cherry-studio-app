@@ -1,1 +1,1 @@
-export { CloudModelLock, getCloudModelLockLabelKey } from './CloudModelLock';
+export { CloudModelLock, CloudModelTag, getCloudModelLockLabelKey } from './CloudModelLock';
