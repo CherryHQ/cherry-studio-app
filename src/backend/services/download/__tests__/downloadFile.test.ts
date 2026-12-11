@@ -131,6 +131,7 @@ test('caller-validated archives bypass hash reuse and still enforce the byte cei
   });
   await expect(downloadFile({ ...base, validation: 'caller' })).rejects.toMatchObject({
     code: 'download',
+    reason: 'oversized',
   });
 });
 
@@ -171,8 +172,60 @@ test('oversized progress aborts a native transfer before it can publish', async 
     callback({ totalBytesWritten: 101, totalBytesExpectedToWrite: -1 });
     return { status: 200 };
   });
-  await expect(downloadFile(options())).rejects.toMatchObject({ code: 'download' });
+  await expect(downloadFile(options())).rejects.toMatchObject({
+    code: 'download',
+    reason: 'oversized',
+  });
   expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+});
+
+test('an exact-length overrun below the cap keeps its existing download error', async () => {
+  task.downloadAsync.mockImplementation(async () => {
+    const callback = jest.mocked(FileSystem.createDownloadResumable).mock.calls[0][3]!;
+    callback({ totalBytesWritten: 101, totalBytesExpectedToWrite: 101 });
+    return { status: 200 };
+  });
+  await expect(downloadFile({ ...options(), maxBytes: 150 })).rejects.toMatchObject({
+    code: 'download',
+    reason: undefined,
+  });
+  expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+});
+
+test('reports oversized when the completed partial file exceeds the cap without progress events', async () => {
+  jest
+    .mocked(FileSystem.getInfoAsync)
+    .mockResolvedValueOnce({
+      exists: false,
+      isDirectory: false,
+      uri: destination,
+    })
+    .mockResolvedValueOnce({
+      exists: true,
+      isDirectory: false,
+      uri: `${destination}.part`,
+      size: 101,
+      modificationTime: 1,
+    });
+  await expect(downloadFile(options())).rejects.toMatchObject({
+    code: 'download',
+    reason: 'oversized',
+  });
+  expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+});
+
+test.each([
+  Object.assign(new Error('IO failure'), { code: 'ENOSPC' }),
+  new Error('No space left on device'),
+  new Error('The disk is full'),
+])('reports disk-space errors from the native transfer (%s)', async (error) => {
+  task.downloadAsync.mockRejectedValueOnce(error);
+  await expect(downloadFile(options())).rejects.toMatchObject({
+    code: 'download',
+    reason: 'disk-space',
+  });
+  expect(FileSystem.moveAsync).not.toHaveBeenCalled();
+  expect(FileSystem.deleteAsync).toHaveBeenCalledWith(`${destination}.part`, { idempotent: true });
 });
 
 test.each(['invalid', 'http://example.com/model', 'https://user:secret@example.com/model'])(
@@ -184,3 +237,23 @@ test.each(['invalid', 'http://example.com/model', 'https://user:secret@example.c
     expect(FileSystem.makeDirectoryAsync).not.toHaveBeenCalled();
   },
 );
+
+test('forwards headers and allows http only when allowHttp is explicitly enabled', async () => {
+  const { sha256: _sha256, ...base } = options();
+  await expect(
+    downloadFile({
+      ...base,
+      url: 'http://nas.local:5005/cherry-mobile/backup.zip',
+      allowHttp: true,
+      headers: { Authorization: 'Basic dXNlcjpwYXNz' },
+      validation: 'caller',
+    }),
+  ).resolves.toBe(destination);
+
+  expect(FileSystem.createDownloadResumable).toHaveBeenCalledWith(
+    'http://nas.local:5005/cherry-mobile/backup.zip',
+    `${destination}.part`,
+    { headers: { Authorization: 'Basic dXNlcjpwYXNz' } },
+    expect.any(Function),
+  );
+});

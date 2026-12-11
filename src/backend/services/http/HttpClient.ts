@@ -2,7 +2,7 @@ import type { HttpError, HttpErrorDetails } from './HttpError';
 
 export type HttpBodylessMethod = 'GET' | 'HEAD';
 
-export type HttpBodyMethod = 'DELETE' | 'OPTIONS' | 'PATCH' | 'POST' | 'PUT';
+export type HttpBodyMethod = 'DELETE' | 'MKCOL' | 'OPTIONS' | 'PATCH' | 'POST' | 'PROPFIND' | 'PUT';
 
 export type HttpMethod = HttpBodylessMethod | HttpBodyMethod;
 

@@ -54,15 +54,19 @@ export function CloudModelLock({ label }: { label?: string }) {
     );
   }
 
+  return <CloudModelTag label={label} locked />;
+}
+
+export function CloudModelTag({ label, locked = false }: { label: string; locked?: boolean }) {
   return (
     <View
       accessibilityElementsHidden
       className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl bg-tag-amber px-2 py-0.5"
       importantForAccessibility="no-hide-descendants"
       style={styles.tag}
-      testID="cloud-model-lock-tag"
+      testID={locked ? 'cloud-model-lock-tag' : 'cloud-model-plan-tag'}
     >
-      <LockIcon className="size-3 shrink-0 text-tag-amber-foreground" />
+      {locked ? <LockIcon className="size-3 shrink-0 text-tag-amber-foreground" /> : null}
       <Text className="shrink font-medium text-xs text-tag-amber-foreground">{label}</Text>
     </View>
   );

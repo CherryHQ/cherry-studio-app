@@ -94,4 +94,31 @@ describe('new provider creation', () => {
       }),
     );
   });
+
+  it('keeps uploaded avatar and built-in logoKey mutually exclusive and persists logoKey', async () => {
+    await fillDraft();
+    expect(configuration.value.avatarUri).toBe('file:///avatar.png');
+
+    await act(async () => {
+      await configuration.value.actions.setLogoKey('icon:openai');
+    });
+    expect(configuration.value.logoKey).toBe('icon:openai');
+    expect(configuration.value.avatarUri).toBeNull();
+
+    await act(async () => {
+      await configuration.create();
+    });
+    expect(mockCreateProvider).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: expect.objectContaining({ logoKey: 'icon:openai' }),
+      }),
+    );
+    expect(mockPersistAvatar).not.toHaveBeenCalled();
+
+    await act(async () => {
+      await configuration.value.actions.setAvatar('file:///override.png');
+    });
+    expect(configuration.value.avatarUri).toBe('file:///override.png');
+    expect(configuration.value.logoKey).toBeNull();
+  });
 });

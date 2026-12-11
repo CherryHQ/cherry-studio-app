@@ -115,6 +115,7 @@ export type HistoryPosition = Readonly<{
 export type RemoteTurnPage = {
   items: readonly { id: string; preview: string; position: HistoryPosition }[];
   next?: HistoryPosition;
+  totalCount?: number;
 };
 export interface HistoryWindow {
   readonly scope: QueryScope;

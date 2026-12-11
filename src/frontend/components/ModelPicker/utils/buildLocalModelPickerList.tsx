@@ -1,7 +1,11 @@
 import type { TFunction } from 'i18next';
 import type { ReactNode } from 'react';
 
-import { CloudModelLock, getCloudModelLockLabelKey } from '@/frontend/components/CloudModelLock';
+import {
+  CloudModelLock,
+  CloudModelTag,
+  getCloudModelLockLabelKey,
+} from '@/frontend/components/CloudModelLock';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
 import { getModelPickerBadges } from './modelPickerBadges';
@@ -15,12 +19,14 @@ export function buildLocalModelPickerList(
     onSelect,
     onCloudOffer,
     cloudHeader,
+    cloudPlanNames,
     showBadges,
     t,
   }: {
     onSelect(item: ModelPickerModelItem): void;
     onCloudOffer?(modelId: string): void;
     cloudHeader?: ReactNode;
+    cloudPlanNames?: ReadonlyMap<string, string>;
     showBadges?: boolean;
     t: TFunction;
   },
@@ -36,7 +42,11 @@ export function buildLocalModelPickerList(
           key: item.key,
           name: item.model.name,
           avatar: { model: item.model, provider: item.provider },
-          badges: showBadges ? getModelPickerBadges(item.model, item.isCloudFree) : undefined,
+          badges: showBadges
+            ? getModelPickerBadges(item.model, item.isCloudFree)
+            : item.isCloudFree
+              ? (['free'] as const)
+              : undefined,
         };
         if ('offer' in item) {
           const { offer } = item;
@@ -60,7 +70,17 @@ export function buildLocalModelPickerList(
             ),
           };
         }
-        return { ...display, selectionId: item.modelId };
+        const planName =
+          item.model.providerId === CLOUD_PROVIDER_ID && !item.isCloudFree
+            ? cloudPlanNames?.get(item.model.modelId)
+            : undefined;
+        return {
+          ...display,
+          selectionId: item.modelId,
+          trailing: planName
+            ? { content: <CloudModelTag label={planName} />, label: planName }
+            : undefined,
+        };
       }),
     })),
   );

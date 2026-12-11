@@ -5,6 +5,7 @@ import { diagnosticIdentifier } from '@/shared/utils/diagnosticIdentifier';
 import { readProviderErrorDiagnostics } from '@/shared/utils/providerDiagnostics';
 
 const gatewayCodeSchema = z.enum([
+  'ACCOUNT_CLOSED',
   'ACCOUNT_DISABLED',
   'ENTITLEMENT_INACTIVE',
   'CONCURRENCY_LIMITED',
@@ -116,5 +117,13 @@ export class CloudGatewayRequestError extends Error {
 
 export function cloudSessionIssue(status: number | undefined, code: string | undefined) {
   if (status !== 401) return undefined;
-  return code === 'ACCOUNT_DISABLED' ? ('account_disabled' as const) : ('reauth_required' as const);
+  return isTerminalCloudAccountCode(code)
+    ? ('account_disabled' as const)
+    : ('reauth_required' as const);
+}
+
+export function isTerminalCloudAccountCode(
+  code: string | undefined,
+): code is 'ACCOUNT_CLOSED' | 'ACCOUNT_DISABLED' {
+  return code === 'ACCOUNT_CLOSED' || code === 'ACCOUNT_DISABLED';
 }

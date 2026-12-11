@@ -7045,6 +7045,267 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('deletes successive turns before retiring both obsolete copies on the next submission', async () => {
+    const state = fixture();
+    const { sessionId } = state;
+    const first = await state.reserve();
+    await state.host.initialize();
+    const releaseDiscard = Promise.withResolvers<void>();
+    const releaseRetryDiscard = Promise.withResolvers<void>();
+    const discard = jest.mocked(state.conversations.discardConversation);
+    const discardCopy = discard.getMockImplementation()!;
+    discard.mockImplementationOnce(async (lane) => {
+      await releaseDiscard.promise;
+      await discardCopy(lane);
+    });
+    discard.mockImplementationOnce(async (lane) => {
+      await releaseRetryDiscard.promise;
+      await discardCopy(lane);
+    });
+    let operation: Promise<unknown> | undefined;
+    try {
+      const events: AgentEvent[] = [];
+      await state.host.observeSession(sessionId, (event) => events.push(event));
+      const turns = [first];
+      for (const text of ['Second question', 'Kept question']) {
+        await state.host.submitMessage({
+          sessionId,
+          userMessageId: uuid(),
+          assistantMessageId: uuid(),
+          parts: [{ type: 'text', text }],
+        });
+        const turn = state.copies.get(sessionId)!.turns.at(-1)!;
+        turns.push(turn);
+        state.emit({
+          ...turn,
+          status: 'completed',
+          answerBoundary: 'pi:3',
+          parts: [{ id: 'answer', type: 'text', text: `Answer to ${text}`, state: 'done' }],
+        });
+        await state.host.quiesce();
+      }
+      const kept = turns[2]!;
+      await state.host.retryMessage({ sessionId, messageId: kept.assistantMessageId });
+      const retryLane = runtimeLane(sessionId, 1);
+      const retryKey = laneKey(retryLane);
+      const retry = state.copies.get(retryKey)!.turns.at(-1)!;
+      const retryParts = [
+        { id: 'retry', type: 'text', text: 'Regenerated answer', state: 'done' },
+      ] as const;
+      state.emit({ ...retry, status: 'completed', answerBoundary: 'pi:2', parts: [...retryParts] });
+      await state.host.quiesce();
+      await expect(
+        state.store.getMessage(sessionId, retry.assistantMessageId),
+      ).resolves.toMatchObject({
+        status: 'success',
+        parts: retryParts,
+      });
+      const lateListener = state.listeners.get(sessionId)!;
+      const lateRetryListener = state.listeners.get(retryKey)!;
+      for (const turn of turns.slice(0, 2)) {
+        let completed = false;
+        operation = state.host
+          .deleteTurn({
+            sessionId,
+            turnId: turn.identity.turnId,
+            messageId: turn.assistantMessageId,
+          })
+          .then(() => {
+            completed = true;
+          });
+        await settle();
+        expect(discard).not.toHaveBeenCalled();
+        expect(completed).toBe(true);
+        await operation;
+        expect(state.listeners.size).toBe(0);
+        expect(events.findLast((event) => event.type === 'turn.deleted')).toEqual({
+          type: 'turn.deleted',
+          turnId: turn.identity.turnId,
+          messageIds: [turn.userMessageId, turn.assistantMessageId],
+        });
+      }
+      expect(events.filter((event) => event.type === 'turn.deleted')).toHaveLength(2);
+      expect(state.copies.has(sessionId)).toBe(true);
+      expect(state.copies.has(retryKey)).toBe(true);
+
+      const status = state.host.getSessionStatus(sessionId);
+      events.length = 0;
+      const finalize = jest.spyOn(state.store, 'finalizeAssistantMessage');
+      lateListener({ type: 'turn.updated', turn: { ...first, status: 'running' } });
+      lateListener({ type: 'context.updated', status: 'compacting' });
+      lateListener({
+        type: 'context.usage.updated',
+        usage: { messageId: first.assistantMessageId, tokens: 987 },
+      });
+      lateRetryListener({ type: 'context.updated', status: 'compacting' });
+      lateRetryListener({
+        type: 'turn.updated',
+        turn: {
+          ...retry,
+          status: 'completed',
+          answerBoundary: 'pi:2',
+          parts: [{ ...retryParts[0], text: 'Late replacement' }],
+        },
+      });
+      expect(events).toEqual([]);
+      expect(state.host.getSessionStatus(sessionId)).toEqual(status);
+      await expect(state.store.getMessage(sessionId, first.assistantMessageId)).resolves.toBeNull();
+
+      const exportTurn = jest.spyOn(state.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: { version: 1, anchorTurnId: kept.identity.turnId, payload: {} },
+      });
+      await state.host.quiesce();
+      expect(events).toEqual([]);
+      expect(finalize).not.toHaveBeenCalled();
+      await expect(
+        state.store.getMessage(sessionId, retry.assistantMessageId),
+      ).resolves.toMatchObject({
+        status: 'success',
+        parts: retryParts,
+      });
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(
+        state.store.getLatestContextCheckpoint(sessionId, undefined, kept.assistantMessageId),
+      ).resolves.toBeNull();
+
+      const ensure = jest.spyOn(state.conversations, 'ensureConversation');
+      operation = state.host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow up after deletion' }],
+      });
+      await settle();
+      expect(discard).toHaveBeenCalledTimes(1);
+      expect(discard).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(state.copies.has(sessionId)).toBe(true);
+      expect(state.copies.has(retryKey)).toBe(true);
+      expect(ensure).not.toHaveBeenCalled();
+
+      releaseDiscard.resolve();
+      await settle();
+      expect(discard.mock.calls).toEqual([[runtimeLane(sessionId)], [retryLane]]);
+      expect(state.copies.has(sessionId)).toBe(false);
+      expect(state.copies.has(retryKey)).toBe(true);
+      expect(ensure).not.toHaveBeenCalled();
+
+      releaseRetryDiscard.resolve();
+      await operation;
+      expect(state.copies.has(retryKey)).toBe(false);
+      expect(ensure.mock.lastCall?.[0].history?.history.map(({ turnId }) => turnId)).toEqual([
+        kept.identity.turnId,
+      ]);
+    } finally {
+      releaseDiscard.resolve();
+      releaseRetryDiscard.resolve();
+      await operation?.catch(() => {});
+      await state.host.close();
+    }
+  });
+
+  test('does not attach a working copy after turn deletion overtakes its revision check', async () => {
+    const state = fixture();
+    const { sessionId } = state;
+    const turn = await state.reserve();
+    await state.host.initialize();
+    const revisionStarted = Promise.withResolvers<void>();
+    const releaseRevision = Promise.withResolvers<void>();
+    const readRevision = state.conversations.revision;
+    jest.spyOn(state.conversations, 'revision').mockImplementationOnce(async (lane) => {
+      const revision = await readRevision(lane);
+      revisionStarted.resolve();
+      await releaseRevision.promise;
+      return revision;
+    });
+    const observe = jest.spyOn(state.conversations, 'observe');
+    const observation = state.host.observeSession(sessionId, jest.fn());
+    try {
+      await revisionStarted.promise;
+      await state.host.deleteTurn({ sessionId, turnId: turn.identity.turnId });
+      await expect(state.store.getMessage(sessionId, turn.assistantMessageId)).resolves.toBeNull();
+      expect(state.copies.has(sessionId)).toBe(true);
+
+      releaseRevision.resolve();
+      const { unsubscribe } = await observation;
+      unsubscribe();
+      expect(observe).not.toHaveBeenCalled();
+      expect(state.listeners.has(sessionId)).toBe(false);
+    } finally {
+      releaseRevision.resolve();
+      await Promise.allSettled([observation]);
+      await state.host.close();
+    }
+  });
+
+  test('turn deletion waits for pending observation and unsubscribe before session deletion retires the copy', async () => {
+    const state = fixture();
+    const { sessionId } = state;
+    const turn = await state.reserve();
+    await state.host.initialize();
+    const attachStarted = Promise.withResolvers<void>();
+    const releaseAttach = Promise.withResolvers<void>();
+    const releaseUnsubscribe = Promise.withResolvers<void>();
+    const observe = state.conversations.observe.bind(state.conversations);
+    const unsubscribe = jest.fn(async () => releaseUnsubscribe.promise);
+    jest.spyOn(state.conversations, 'observe').mockImplementationOnce(async (lane, listener) => {
+      attachStarted.resolve();
+      await releaseAttach.promise;
+      const observation = await observe(lane, listener);
+      return {
+        ...observation,
+        unsubscribe: async () => {
+          await unsubscribe();
+          await observation.unsubscribe();
+        },
+      };
+    });
+    const listener = jest.fn();
+    const observation = state.host.observeSession(sessionId, listener);
+    let deletion: Promise<void> | undefined;
+    try {
+      await attachStarted.promise;
+      let completed = false;
+      deletion = state.host
+        .deleteTurn({ sessionId, turnId: turn.identity.turnId, messageId: turn.assistantMessageId })
+        .then(() => {
+          completed = true;
+        });
+      await settle();
+      await expect(state.store.getMessage(sessionId, turn.assistantMessageId)).resolves.toBeNull();
+      expect(completed).toBe(false);
+      expect(unsubscribe).not.toHaveBeenCalled();
+
+      releaseAttach.resolve();
+      await observation;
+      await settle();
+      expect(unsubscribe).toHaveBeenCalledTimes(1);
+      expect(completed).toBe(false);
+      expect(state.listeners.has(sessionId)).toBe(true);
+      listener.mockClear();
+      state.emitContextUsage(987, turn.assistantMessageId);
+      expect(listener).not.toHaveBeenCalled();
+      const lateListener = state.listeners.get(sessionId)!;
+
+      releaseUnsubscribe.resolve();
+      await deletion;
+      expect(state.listeners.has(sessionId)).toBe(false);
+      expect(state.conversations.discardConversation).not.toHaveBeenCalled();
+      expect(state.copies.has(sessionId)).toBe(true);
+      listener.mockClear();
+      lateListener({ type: 'context.updated', status: 'compacting' });
+      expect(listener).not.toHaveBeenCalled();
+
+      await state.host.deleteSession({ sessionId });
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(state.copies.has(sessionId)).toBe(false);
+    } finally {
+      releaseAttach.resolve();
+      releaseUnsubscribe.resolve();
+      await Promise.allSettled([observation, deletion]);
+      await state.host.close();
+    }
+  });
+
   test('sending and stopping read only the Session own working copies', async () => {
     const state = fixture();
     await state.reserve('completed');

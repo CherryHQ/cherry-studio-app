@@ -10,7 +10,7 @@ type ModelAvatarProps = {
   artwork?: 'model' | 'brand';
   model: Pick<Model, 'modelId' | 'name' | 'providerId'> & { id?: string };
   /** Optional provider metadata refines custom-provider icon resolution. */
-  provider?: Pick<Provider, 'id' | 'presetProviderId'>;
+  provider?: Pick<Provider, 'id' | 'logoKey' | 'presetProviderId'>;
   builtinOnly?: boolean;
   size?: number;
 };
@@ -30,11 +30,11 @@ export function ModelAvatar({
   builtinOnly,
   size,
 }: ModelAvatarProps) {
-  const providerIconId = provider?.presetProviderId ?? provider?.id ?? model.providerId;
   const { iconSource, isProviderFallback, modelIconSource } = resolveModelIconSources(
     model.modelId,
-    providerIconId,
+    provider?.presetProviderId ?? provider?.id ?? model.providerId,
     artwork,
+    provider?.logoKey,
   );
   const providerAvatarUri = useProviderAvatar(
     isProviderFallback && !builtinOnly ? (provider?.id ?? model.providerId) : undefined,
