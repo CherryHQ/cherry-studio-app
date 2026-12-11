@@ -355,7 +355,9 @@ async function main() {
       check,
       // Requesty is supplied by Mobile's provider catalog, not the desktop catalog.
       // Cherry mirrors desktop PR #26737 and is preserved locally until that PR merges upstream.
-      group === 'providers' ? ['light/cherry.svg', 'light/requesty.svg'] : [],
+      group === 'providers'
+        ? [path.join('light', 'cherry.svg'), path.join('light', 'requesty.svg')]
+        : [],
     );
   }
 
