@@ -31,7 +31,10 @@ dependencies include `@google/genai` `3.6.1`, `@anthropic-ai/sdk` `0.129.0`, and
 - **System context.** Durable now appends only the changed sections and tool definitions in one
   `pi.system` update. An order-only change emits nothing, and compaction restores the configured
   order in its fresh baseline. Mobile continues to derive configuration from Cherry and lets Pi
-  assemble the provider request and maintain its working context.
+  assemble the provider request and maintain its working context. Mobile appends a dynamic
+  `<model>` section beside the date for language conversations with a model ID. Switching models
+  updates that section while preserving unchanged prompt prefixes.
+  [coding-agent #12969](https://github.com/earendil-works/pi/pull/12969)
 - **Provider compatibility.** Pi AI adds Google Interactions, Google AI Ultra, and `BaseModel`
   `rank`/`label` metadata. The existing selective native OAuth entry and provider selection stay in
   use. Pi 1.9.1 also provides `FileSystem.openFileSearch` and per-tool Code Mode namespaces.

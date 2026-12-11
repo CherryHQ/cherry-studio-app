@@ -1303,6 +1303,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       });
     }
     this.replaceMcpExtensions(key, mcpExtensions);
+    const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
       // Keep the shared hooks and catalog so authorization and failure groups span both owners.
@@ -1315,6 +1316,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ),
         ...(extension.sections ?? []),
         CURRENT_DATE_SECTION,
+        ...(configuration.kind !== 'image' && modelId
+          ? [section('model', () => `You are powered by the model ${modelId}.`)]
+          : []),
       ],
       hooks: [
         ...(extension.hooks ?? []),
