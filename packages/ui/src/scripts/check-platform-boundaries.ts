@@ -13,7 +13,12 @@ const uiSourceRoot = path.join(repoRoot, 'packages/ui/src');
 
 // Add a package here when it becomes a platform UI implementation dependency. Product source must
 // then use a CherryUI wrapper or a narrow, documented semantic-gateway exemption.
-const platformUiPackages = ['@expo/ui', 'expo-glass-effect', 'heroui-native'];
+const platformUiPackages = [
+  '@expo/ui',
+  '@shopify/react-native-skia',
+  'expo-glass-effect',
+  'heroui-native',
+];
 
 /**
  * App-shell and semantic-gateway imports that intentionally sit outside CherryUI.
@@ -23,6 +28,26 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
   'src/app/_layout.tsx': {
     'heroui-native/provider':
       'app root host: mounts the provider once around the complete application tree',
+  },
+  'src/backend/services/file/renderEditedImage.ts': {
+    '@shopify/react-native-skia':
+      'file editing gateway: renders and encodes the edited image at source resolution',
+  },
+  'src/frontend/appShell/fileExport/prepareImageExport.ts': {
+    '@shopify/react-native-skia':
+      'image export gateway: composites the export signature into an offscreen bitmap',
+  },
+  'src/frontend/appShell/sharing/preview/utils/stitchCapturedPngPages.ts': {
+    '@shopify/react-native-skia':
+      'share export gateway: stitches captured PNG tiles into one offscreen image',
+  },
+  'src/frontend/features/onboarding/components/LogoDraw/components/LogoDrawAnimation.tsx': {
+    '@shopify/react-native-skia':
+      'onboarding artwork: renders the brand logo reveal with path masks',
+  },
+  'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts': {
+    '@shopify/react-native-skia':
+      'onboarding artwork: types the canvas attachment used to start and cancel the timeline',
   },
   'src/frontend/utils/constants.ts': {
     'expo-glass-effect':
