@@ -10,7 +10,7 @@ import {
 } from '@/backend/data/services/providerRegistryTestSnapshot';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { ErrorCode } from '@/shared/data/api/errors';
-import { createUniqueModelId } from '@/shared/data/types/model';
+import { createUniqueModelId, ENDPOINT_TYPE, MODEL_CAPABILITY } from '@/shared/data/types/model';
 
 import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
@@ -55,12 +55,16 @@ function installCatalog(inputPrice = 0.9) {
 describe('ModelService copied provider metadata', () => {
   let sqlite: DatabaseSync;
   let models: ModelService;
+  let getAllAsync: jest.SpyInstance;
 
   beforeEach(async () => {
     installProviderRegistryTestSnapshot();
     installCatalog();
     sqlite = new DatabaseSync(':memory:');
     const db = createTestDb(sqlite);
+    const sqliteReader = db.dbService.getSqlite();
+    getAllAsync = jest.spyOn(sqliteReader, 'getAllAsync');
+    jest.spyOn(db.dbService, 'getSqlite').mockReturnValue(sqliteReader);
     await installTestHost({
       DbService: db.dbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
@@ -94,9 +98,18 @@ describe('ModelService copied provider metadata', () => {
       };
       await expect(models.getByKey(providerId, modelId)).resolves.toMatchObject(expected);
       await expect(models.getById(expected.id)).resolves.toMatchObject(expected);
+      getAllAsync.mockClear();
       await expect(models.list({ providerId })).resolves.toEqual([
         expect.objectContaining(expected),
       ]);
+      expect(getAllAsync).toHaveBeenNthCalledWith(1, expect.stringContaining('FROM "user_model"'), [
+        providerId,
+      ]);
+      expect(getAllAsync).toHaveBeenNthCalledWith(
+        2,
+        expect.stringContaining('FROM "user_provider"'),
+        [providerId],
+      );
       await expect(models.getNamesByUniqueIds([expected.id])).resolves.toEqual(
         new Map([[expected.id, 'Provider model']]),
       );
@@ -120,7 +133,10 @@ describe('ModelService copied provider metadata', () => {
   });
 
   it('uses the preset identity through the model-add lookup endpoint', async () => {
-    const handlers = createModelHandlers(models, { filter: async (candidates) => [...candidates] });
+    const handlers = createModelHandlers(models, {
+      filter: async (candidates) => [...candidates],
+      forPainting: async (candidates) => [...candidates],
+    });
     const discovered = await handlers['/providers/:providerId/models:resolve'].GET({
       params: { providerId },
       query: { ids: [modelId] },
@@ -148,12 +164,100 @@ describe('ModelService copied provider metadata', () => {
     await models.createFromRegistry({ providerId: imageProviderId, modelId: imageModelId });
     const model = await models.getByKey(imageProviderId, imageModelId);
     expect(model.imageGeneration?.modes.edit).toBeDefined();
-    const handlers = createModelHandlers(models, { filter: async (candidates) => [...candidates] });
+    const handlers = createModelHandlers(models, {
+      filter: async (candidates) => [...candidates],
+      forPainting: async (candidates) => [...candidates],
+    });
     await expect(
       handlers['/providers/:providerId/models/:modelId*/image-generation-support'].GET({
         params: { providerId: imageProviderId, modelId: imageModelId },
       }),
     ).resolves.toEqual(model.imageGeneration);
+  });
+});
+
+describe('ModelService historical custom models', () => {
+  const providerId = 'copied-openai-codex';
+  const modelIds = ['gpt-6.2-astra', 'gpt-6.2-sol'];
+  const defaultChatEndpoint = ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS;
+  let sqlite: DatabaseSync;
+  let models: ModelService;
+
+  beforeEach(async () => {
+    installProviderRegistryTestSnapshot();
+    sqlite = new DatabaseSync(':memory:');
+    const db = createTestDb(sqlite);
+    await installTestHost({
+      DbService: db.dbService,
+      PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
+    });
+    await new ProviderService().create({
+      name: 'Codex copy',
+      providerId,
+      presetProviderId: 'openai-codex',
+      defaultChatEndpoint,
+      endpointConfigs: { [defaultChatEndpoint]: { baseUrl: 'https://example.test/v1' } },
+    });
+    await db.database.insert(userModelTable).values(
+      modelIds.map((modelId, index) => ({
+        id: createUniqueModelId(providerId, modelId),
+        providerId,
+        modelId,
+        presetModelId: null,
+        name: modelId,
+        capabilities: [],
+        supportsStreaming: true,
+        orderKey: `a${index}`,
+      })),
+    );
+    models = new ModelService();
+  });
+
+  afterEach(async () => {
+    await uninstallTestHost();
+    sqlite.close();
+  });
+
+  it.each(modelIds)(
+    'recovers capabilities for %s until the user explicitly clears them',
+    async (modelId) => {
+      const id = createUniqueModelId(providerId, modelId);
+      await expect(models.getById(id)).resolves.toMatchObject({
+        presetModelId: null,
+        capabilities: expect.arrayContaining([MODEL_CAPABILITY.FUNCTION_CALL]),
+      });
+
+      await expect(models.update(providerId, modelId, { capabilities: [] })).resolves.toMatchObject(
+        {
+          capabilities: [],
+        },
+      );
+      expect(
+        sqlite
+          .prepare('SELECT capabilities, capabilities_explicit FROM user_model WHERE id = ?')
+          .get(id),
+      ).toEqual({ capabilities: '[]', capabilities_explicit: 1 });
+      await expect(models.getById(id)).resolves.toMatchObject({ capabilities: [] });
+      await expect(models.getByKey(providerId, modelId)).resolves.toMatchObject({
+        capabilities: [],
+      });
+    },
+  );
+
+  it('keeps the copied provider default after clearing the model endpoint override', async () => {
+    const modelId = 'gpt-6.2-astra';
+    const id = createUniqueModelId(providerId, modelId);
+    await models.update(providerId, modelId, { endpointTypes: [defaultChatEndpoint] });
+    await expect(models.update(providerId, modelId, { endpointTypes: [] })).resolves.toMatchObject({
+      endpointTypes: [],
+    });
+    expect(sqlite.prepare('SELECT endpoint_types FROM user_model WHERE id = ?').get(id)).toEqual({
+      endpoint_types: '[]',
+    });
+    await expect(models.getById(id)).resolves.toMatchObject({ endpointTypes: [] });
+    await expect(models.getByKey(providerId, modelId)).resolves.toMatchObject({
+      endpointTypes: [],
+    });
   });
 });
 

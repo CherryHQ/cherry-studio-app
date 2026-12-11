@@ -1,4 +1,9 @@
-import { useInfiniteQuery } from '@tanstack/react-query';
+import {
+  type InfiniteData,
+  type QueryClient,
+  useInfiniteQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 
 import { queryKeys, useApiClient } from '@/frontend/data';
@@ -6,10 +11,12 @@ import { useMessageRenderWindow } from '@/frontend/hooks/chat/useMessageRenderWi
 import { getOlderLoadAction } from '@/frontend/hooks/chat/utils/messageHistoryWindowStrategy';
 import { messageWindowPolicy } from '@/frontend/hooks/chat/utils/messageWindowPolicy';
 import type { AgentMessageView } from '@/shared/contracts/agent';
-import type {
-  AgentSessionMessagePage,
-  ListAgentSessionMessagesQueryParams,
+import {
+  AGENT_SESSION_MESSAGES_MAX_LIMIT,
+  type AgentSessionMessagePage,
+  type ListAgentSessionMessagesQueryParams,
 } from '@/shared/data/api/schemas/agentSessionMessages';
+import { deepEqual } from '@/shared/utils/deepEqual';
 
 export type AgentMessageHistoryWindow = {
   dataKey: string;
@@ -53,6 +60,74 @@ function flattenMessagePages(pages: readonly AgentSessionMessagePage[]): AgentMe
   return messages;
 }
 
+type MessageHistoryData = InfiniteData<
+  AgentSessionMessagePage,
+  ListAgentSessionMessagesQueryParams
+>;
+
+function shareMessageHistory(previous: unknown, incoming: unknown): MessageHistoryData {
+  const next = incoming as MessageHistoryData;
+  const old = previous as MessageHistoryData | undefined;
+  if (!old) return next;
+
+  const oldMessages = new Map<string, AgentMessageView>();
+  for (const page of old.pages) {
+    for (const item of page.items) {
+      oldMessages.set(item.id, item);
+    }
+  }
+  const pages = next.pages.map((page, index) => {
+    const items = page.items.map((item) => {
+      const match = oldMessages.get(item.id);
+      return match && deepEqual(match, item) ? match : item;
+    });
+    const oldPage = old.pages[index];
+    if (
+      oldPage &&
+      items.length === oldPage.items.length &&
+      items.every((item, itemIndex) => item === oldPage.items[itemIndex]) &&
+      oldPage.nextCursor === page.nextCursor &&
+      oldPage.previousCursor === page.previousCursor
+    )
+      return oldPage;
+    return { ...page, items };
+  });
+  const samePages =
+    pages.length === old.pages.length && pages.every((page, index) => page === old.pages[index]);
+  const pageParams = deepEqual(old.pageParams, next.pageParams) ? old.pageParams : next.pageParams;
+  return samePages && pageParams === old.pageParams
+    ? old
+    : { pages: samePages ? old.pages : pages, pageParams };
+}
+
+const pendingHeadResets = new WeakSet<InfiniteData<AgentSessionMessagePage>>();
+
+export function resetAgentMessageHistoryHead(queryClient: QueryClient, sessionId: string) {
+  const prefix = queryKeys.agentSessions.messages(sessionId);
+  for (const query of queryClient.getQueryCache().findAll({ queryKey: prefix })) {
+    const filter = query.queryKey[prefix.length];
+    if (
+      !filter ||
+      typeof filter !== 'object' ||
+      !('settledOnly' in filter) ||
+      ('aroundMessageId' in filter && filter.aroundMessageId)
+    )
+      continue;
+
+    // Infinite Query refetches as many pages as it currently holds. Keep the first page
+    // visible during the branch change, but drop the old cursors before invalidation.
+    const { queryKey } = query;
+    // The first request can still be reading the previous branch before data exists.
+    void queryClient.cancelQueries({ queryKey, exact: true });
+    const head = queryClient.setQueryData<InfiniteData<AgentSessionMessagePage>>(
+      queryKey,
+      (data) => data && { pages: data.pages.slice(0, 1), pageParams: data.pageParams.slice(0, 1) },
+      { updatedAt: query.state.dataUpdatedAt },
+    );
+    if (head) pendingHeadResets.add(head);
+  }
+}
+
 /**
  * One local transcript window, initially at either the live edge or a search result. The Query
  * cache is keyed by Session, so leaving and re-entering the chat shows the loaded pages again;
@@ -71,6 +146,7 @@ export function useAgentMessageHistoryWindow(
   } = {},
 ): AgentMessageHistoryWindow {
   const apiClient = useApiClient();
+  const queryClient = useQueryClient();
   const { messageId, messageRequestId, aroundMode } = navigation;
   const navigationKey = JSON.stringify([
     sessionId,
@@ -94,6 +170,20 @@ export function useAgentMessageHistoryWindow(
     aroundMessageId,
     ...(aroundMessageId && aroundMode ? { aroundMode } : {}),
   };
+  const queryKey = useMemo(
+    () =>
+      [
+        ...queryKeys.agentSessions.messages(sessionId ?? '__missing_session__'),
+        {
+          aroundMessageId,
+          aroundMode,
+          ...(aroundMessageId ? { messageRequestId } : {}),
+          limit: messageWindowPolicy.initialFetchCount,
+          settledOnly,
+        },
+      ] as const,
+    [aroundMessageId, aroundMode, messageRequestId, sessionId, settledOnly],
+  );
   // Preparing changes the transcript, which refetches this window; preparing again on that
   // refetch would loop and undo the reader's later choices.
   const preparedNavigationKey = useRef<string>(undefined);
@@ -121,31 +211,100 @@ export function useAgentMessageHistoryWindow(
         signal.throwIfAborted();
         preparedNavigationKey.current = navigationKey;
       }
-      const page = await apiClient.get(
-        `/agent-sessions/${sessionId ?? '__missing_session__'}/messages`,
-        {
-          query: { ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly },
-          signal,
-        },
+      const fetchPage = async (queryParams: ListAgentSessionMessagesQueryParams) => {
+        const page = await apiClient.get(
+          `/agent-sessions/${sessionId ?? '__missing_session__'}/messages`,
+          { query: queryParams, signal },
+        );
+        if (signal.aborted) throw new Error('Message history request cancelled');
+        if (
+          queryParams.aroundMode === 'exact' &&
+          !page.items.some((item) => item.id === queryParams.aroundMessageId)
+        )
+          throw new Error('Exact message window does not contain its target.');
+        return page;
+      };
+
+      const isLiveEdgeHeadRefetch = !pageParam.aroundMessageId && !pageParam.cursor;
+      const previous = isLiveEdgeHeadRefetch
+        ? queryClient.getQueryData<InfiniteData<AgentSessionMessagePage>>(queryKey)
+        : undefined;
+      const isBranchReset = previous && pendingHeadResets.has(previous);
+      const previousPage0 = previous?.pages[0];
+      const anchorId = previousPage0?.items.at(-1)?.id;
+      if (isBranchReset || !previousPage0 || !anchorId) {
+        const page = await fetchPage({
+          ...pageParam,
+          limit: messageWindowPolicy.initialFetchCount,
+          settledOnly,
+        });
+        if (isBranchReset) pendingHeadResets.delete(previous);
+        return page;
+      }
+
+      // Preserve loaded older messages in page 0 across live-edge refetches so settling turns
+      // append to the tail without evicting older items from the head of the list.
+      const initialLimit = Math.min(
+        AGENT_SESSION_MESSAGES_MAX_LIMIT,
+        previousPage0.items.length + messageWindowPolicy.initialFetchCount,
       );
-      if (signal.aborted) throw new Error('Message history request cancelled');
+      const maxScanItems = previousPage0.items.length + messageWindowPolicy.initialFetchCount * 2;
+      const firstPage = await fetchPage({ ...pageParam, limit: initialLimit, settledOnly });
+      const collected: AgentMessageView[] = [];
+      const seenIds = new Set<string>();
+      const appendUnique = (items: readonly AgentMessageView[]) => {
+        let added = 0;
+        for (const item of items) {
+          if (!seenIds.has(item.id)) {
+            seenIds.add(item.id);
+            collected.push(item);
+            added += 1;
+          }
+        }
+        return added;
+      };
+
+      appendUnique(firstPage.items);
+      let lastPage = firstPage;
+      let anchorIndex = collected.findIndex((item) => item.id === anchorId);
+      while (anchorIndex < 0 && lastPage.nextCursor && collected.length < maxScanItems) {
+        const currentCursor = lastPage.nextCursor;
+        const olderPage = await fetchPage({
+          cursor: currentCursor,
+          direction: 'older',
+          limit: AGENT_SESSION_MESSAGES_MAX_LIMIT,
+          settledOnly,
+        });
+        lastPage = olderPage;
+        const added = appendUnique(olderPage.items);
+        anchorIndex = collected.findIndex((item) => item.id === anchorId);
+        if (added === 0 || olderPage.nextCursor === currentCursor) {
+          break;
+        }
+      }
+
+      if (anchorIndex >= 0) {
+        const preservedItems = collected.slice(0, anchorIndex + 1);
+        const hasOlderAfterAnchor =
+          anchorIndex < collected.length - 1 || Boolean(lastPage.nextCursor);
+        if (!hasOlderAfterAnchor) {
+          return { items: preservedItems };
+        }
+        if (previousPage0.nextCursor) {
+          return { items: preservedItems, nextCursor: previousPage0.nextCursor };
+        }
+      }
+
       if (
-        pageParam.aroundMode === 'exact' &&
-        !page.items.some((item) => item.id === pageParam.aroundMessageId)
-      )
-        throw new Error('Exact message window does not contain its target.');
-      return page;
+        initialLimit === messageWindowPolicy.initialFetchCount ||
+        (!firstPage.nextCursor && firstPage.items.length <= messageWindowPolicy.initialFetchCount)
+      ) {
+        return firstPage;
+      }
+      return fetchPage({ ...pageParam, limit: messageWindowPolicy.initialFetchCount, settledOnly });
     },
-    queryKey: [
-      ...queryKeys.agentSessions.messages(sessionId ?? '__missing_session__'),
-      {
-        aroundMessageId,
-        aroundMode,
-        ...(aroundMessageId ? { messageRequestId } : {}),
-        limit: messageWindowPolicy.initialFetchCount,
-        settledOnly,
-      },
-    ],
+    queryKey,
+    structuralSharing: shareMessageHistory,
     staleTime: messageWindowPolicy.staleTimeMs,
     // Loaded pages outlive the page only while still fresh; past that a revisit refetches every
     // page anyway, so retaining a long transcript in memory buys nothing.

@@ -101,7 +101,11 @@ export class TaskGate {
     signal.throwIfAborted();
   }
 
-  async requestConfirmation(pending: PhoneControlPendingConfirmation, signal: AbortSignal) {
+  async requestConfirmation(
+    pending: PhoneControlPendingConfirmation,
+    signal: AbortSignal,
+    onApproved?: () => Promise<void>,
+  ) {
     signal.throwIfAborted();
     if (this.status !== 'running') throw new Error('Phone Control is not ready for confirmation.');
     const response = new Promise<boolean>((resolve) => {
@@ -115,6 +119,7 @@ export class TaskGate {
     try {
       const approved = await raceAbort(response, signal);
       if (this.isFinished) throw new Error(this.state.errorMessage ?? 'Phone Control task ended.');
+      if (approved && this.confirmation?.id === pending.id) await onApproved?.();
       return approved;
     } finally {
       if (this.confirmation?.id === pending.id) {
@@ -125,11 +130,9 @@ export class TaskGate {
   }
 
   respondToConfirmation(id: string, approved: boolean) {
-    if (this.status === 'confirming' && this.confirmation?.id === id) {
-      const confirmation = this.confirmation;
-      this.confirmation = undefined;
-      this.publish({ status: 'running', ...CLEAR_PAUSE });
-      confirmation.resolve(approved);
+    if (this.status === 'confirming' && this.state.pendingConfirmation?.id === id) {
+      this.confirmation?.resolve(approved);
+      this.publish({ pendingConfirmation: null });
     }
   }
 

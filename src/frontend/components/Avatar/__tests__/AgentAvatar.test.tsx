@@ -1,5 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { AgentEmojiAvatarSchema } from '@/shared/data/types/agent';
+
 import { AgentAvatar } from '../components/AgentAvatar';
 
 jest.mock('@/assets/avatars/deepseek.webp', () => 73);
@@ -13,13 +15,18 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 let tree: ReactTestRenderer;
-afterEach(() => act(() => tree?.unmount()));
+afterEach(() => {
+  act(() => tree?.unmount());
+  jest.restoreAllMocks();
+});
 
 test('renders the full desktop emoji rather than the Agent name initial', () => {
+  const parse = jest.spyOn(AgentEmojiAvatarSchema, 'safeParse');
   act(() => {
-    tree = create(<AgentAvatar name="Developer" emoji=" 🧑🏽‍💻 " size={28} />);
+    tree = create(<AgentAvatar name="Developer" avatar="🍒" emoji=" 🧑🏽‍💻 " size={28} />);
   });
   expect(tree.root.findByType('avatar-fallback' as never).props.children).toBe('🧑🏽‍💻');
+  expect(parse).not.toHaveBeenCalled();
 });
 test.each([
   { expected: 'D', props: { name: 'developer' } },
@@ -42,12 +49,15 @@ test('resolved image takes precedence over emoji while local Cherry emoji still 
     tree = create(<AgentAvatar name="Developer" avatar="🍒" />);
   });
   expect(tree.root.findByType('avatar-fallback' as never).props.children).toBe('🍒');
-  act(() => tree.update(<AgentAvatar name="Developer" emoji="🤖" uri="file:///avatar.png" />));
+  const parse = jest.spyOn(AgentEmojiAvatarSchema, 'safeParse');
+  act(() => tree.update(<AgentAvatar name="Developer" avatar="🍒" uri="file:///avatar.png" />));
   expect(tree.root.findAllByType('avatar-image' as never)).toHaveLength(1);
   expect(tree.root.findAllByType('avatar-fallback' as never)).toHaveLength(0);
+  expect(parse).not.toHaveBeenCalled();
 });
 
 test('renders the bundled DeepSeek avatar until a custom image is selected', () => {
+  const parse = jest.spyOn(AgentEmojiAvatarSchema, 'safeParse');
   act(() => {
     tree = create(<AgentAvatar name="DeepSeek" avatar="builtin:deepseek" />);
   });
@@ -61,4 +71,5 @@ test('renders the bundled DeepSeek avatar until a custom image is selected', () 
   expect(tree.root.findByType('avatar-image' as never).props.source).toEqual({
     uri: 'file:///custom.webp',
   });
+  expect(parse).not.toHaveBeenCalled();
 });

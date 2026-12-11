@@ -54,7 +54,8 @@ export type AppSearchRequest<TItem, TFilters = undefined, TFilterContext = undef
     input: Omit<AppSearchInput<TFilters>, 'query'>,
   ) => AppSearchPage<TItem> | Promise<AppSearchPage<TItem>>;
   placeholder: string;
-  renderItem: (item: TItem) => ReactNode;
+  /** The query that produced the displayed page, or an empty string for recent items. */
+  renderItem: (item: TItem, context?: { query: string }) => ReactNode;
   search: (input: AppSearchInput<TFilters>) => AppSearchPage<TItem> | Promise<AppSearchPage<TItem>>;
 };
 

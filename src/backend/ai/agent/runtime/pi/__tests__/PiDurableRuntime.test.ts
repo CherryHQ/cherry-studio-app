@@ -18,6 +18,7 @@ import {
   GenerationTask,
   MemoryStorage,
   ProviderDoc,
+  ToolResultEntry,
   ToolTask,
   UserEntry,
   type ConversationId,
@@ -28,10 +29,11 @@ import {
   type Tx,
 } from '@earendil-works/pi-durable';
 
+import { estimatePiContextUsage } from '../modelMessages';
 import { hasRunnablePiTasks, PiDurableRuntime } from '../PiDurableRuntime';
 import { emptyAssistantMessage } from '../piStreamEvents';
 import { ToolInstructions } from '../piToolInstructions';
-import { createWorkingPiEntries } from '../piWorkingHistory';
+import { createPiContextCheckpoint, createWorkingPiEntries } from '../piWorkingHistory';
 
 function options() {
   return {
@@ -180,7 +182,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtimeOptions = {
@@ -277,7 +283,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     configuration.registry.install({ name: 'test.idle-steer', tasks: [hold] });
     const runtime = await PiDurableRuntime.open(new MemoryStorage(), {
@@ -323,6 +333,17 @@ describe('PiDurableRuntime identity and handoff', () => {
       });
       const guided = await runtime.inputRecord(seed.sessionId, 'guided:steer');
       expect(guided).toMatchObject({ entry: expect.any(Number) });
+      // Starting a queued input while idle is a fresh turn, not a steer of an earlier turn.
+      expect(await runtime.submissionMetadata(guided!)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      expect(
+        (
+          (await runtime.submissionMetadata(guided!))?.metadata as
+            | Record<string, unknown>
+            | undefined
+        )?.steer,
+      ).toBeUndefined();
       expect(await runtime.inputRecord(seed.sessionId, 'waiting')).toMatchObject({
         status: 'queued',
       });
@@ -343,6 +364,103 @@ describe('PiDurableRuntime identity and handoff', () => {
         id: guided!.id,
         entry: guided!.entry,
       });
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('task-scoped stop keeps pre-upgrade inputs and restores a pending steer in place', async () => {
+    class ReopenableStorage extends MemoryStorage {
+      override async close() {}
+    }
+    const storage = new ReopenableStorage();
+    const configuration = options();
+    const hold = defineTask({
+      name: 'test.stop-keep',
+      version: 1,
+      initial: () => ({ phase: 'wait' as const }),
+      phases: {
+        wait: (_task, taskRuntime, context) =>
+          taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
+      },
+      abort: (_task, taskRuntime, context) =>
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          for (const id of live.run!.inputs)
+            tx.settleSubmission(id, { status: 'unanswered', reason: 'aborted' });
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
+    });
+    configuration.registry.install({ name: 'test.stop-keep', tasks: [hold] });
+    let runtime = await PiDurableRuntime.open(storage, configuration);
+    try {
+      const conversation = await runtime.ensureConversation(seed);
+      await conversation.commit(async (tx) => {
+        const live = await tx.doc(LiveDoc, conversation.id);
+        const taskId = await tx.createTask(
+          hold,
+          {},
+          { ownership: { kind: 'conversation' }, conversationId: conversation.id },
+        );
+        const entry = await tx.appendEntry(UserEntry, conversation.id, {
+          model: [{ role: 'user', content: 'active', timestamp: 1 }],
+        });
+        const active = await tx.createSubmission({
+          conversationId: conversation.id,
+          requestId: 'active',
+          type: 'input',
+          status: 'placed',
+          entry: entry.id,
+        });
+        live.run = { taskId, inputs: [active.id], turns: 0 };
+      }, BACKGROUND_CONTEXT);
+      for (const [id, parent] of [
+        ['older', 'active-answer'],
+        ['guided', 'older-answer'],
+      ]) {
+        await runtime.submit(
+          seed.sessionId,
+          { type: 'input', requestId: id, content: id, whenBusy: 'followUp' },
+          {
+            requestId: id,
+            userMessageId: `${id}-user`,
+            assistantMessageId: `${id}-answer`,
+            metadata: { parentMessageId: parent },
+          },
+          { userMessageId: `${id}-user`, assistantMessageId: `${id}-answer` },
+        );
+      }
+      expect(await runtime.steerInput(seed.sessionId, 'guided')).toMatchObject({
+        status: 'accepted',
+      });
+      const before = (await runtime.snapshotDocument(InboxDoc, conversation.id))!.items;
+      expect(before.map((item) => item.mode)).toEqual(['steer', 'followUp']);
+      expect(before.every((item) => !('onAbort' in item))).toBe(true);
+      await runtime.close();
+      runtime = await PiDurableRuntime.open(storage, configuration);
+
+      await runtime.stop(seed.sessionId, 'active');
+      expect(await runtime.inputRecord(seed.sessionId, 'active')).toMatchObject({
+        status: 'unanswered',
+        reason: 'aborted',
+      });
+      expect((await runtime.snapshotDocument(InboxDoc, conversation.id))?.items).toEqual(
+        before.map((item) => ({ ...item, mode: 'followUp' })),
+      );
+      const guided = (await runtime.inputRecord(seed.sessionId, 'guided:steer'))!;
+      expect(guided).toMatchObject({ id: before[0]!.id, status: 'queued' });
+      expect(await runtime.submissionMetadata(guided)).toMatchObject({
+        metadata: { parentMessageId: 'active-answer' },
+      });
+      expect((await runtime.submissionMetadata(guided))?.metadata).not.toHaveProperty('steer');
+      expect(await runtime.inputRecord(seed.sessionId, 'older')).toMatchObject({
+        id: before[1]!.id,
+        status: 'queued',
+      });
+      expect(await runtime.inputParents(seed.sessionId, ['older-user'])).toMatchObject([
+        { parentMessageId: 'guided-answer' },
+      ]);
     } finally {
       await runtime.close();
     }
@@ -403,7 +521,11 @@ describe('PiDurableRuntime identity and handoff', () => {
           taskRuntime.sleepUntil(Date.now() + 60_000, { phase: 'wait' }, context),
       },
       abort: (_task, taskRuntime, context) =>
-        taskRuntime.commit(() => ({ status: 'terminal', outcome: { status: 'aborted' } }), context),
+        taskRuntime.commit(async (tx) => {
+          const live = await tx.doc(LiveDoc, taskRuntime.conversationId);
+          delete live.run;
+          return { status: 'terminal', outcome: { status: 'aborted' } };
+        }, context),
     });
     const configuration = options();
     configuration.registry.install({ name: 'test.steer', tasks: [hold] });
@@ -510,7 +632,8 @@ describe('PiDurableRuntime identity and handoff', () => {
   });
 
   test('counts measured input, cached input and output, then follows compaction and reset context', async () => {
-    const runtime = await PiDurableRuntime.open(new MemoryStorage(), options());
+    const storage = new MemoryStorage();
+    const runtime = await PiDurableRuntime.open(storage, options());
     try {
       const conversation = await runtime.ensureConversation({ ...seed, resourceFileEntryIds: [] });
       const response = {
@@ -530,11 +653,23 @@ describe('PiDurableRuntime identity and handoff', () => {
           cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
         },
       } satisfies AssistantMessage;
+      await conversation.commit(async (tx) => {
+        for (let index = 0; index < 40; index++) {
+          await tx.appendEntry(conversation.id, {
+            kind: UserEntry.kind,
+            model: [{ role: 'user', content: 'Older context', timestamp: 1 }],
+          });
+        }
+      }, BACKGROUND_CONTEXT);
       const answer = await conversation.commit(
         (tx) => tx.appendEntry(conversation.id, { kind: 'pi.assistant', model: [response] }),
         BACKGROUND_CONTEXT,
       );
+      const scan = jest.spyOn(storage, 'scanEntries');
       expect((await runtime.contextUsageEstimate(seed.sessionId, answer.id)).tokens).toBe(375);
+      expect(scan.mock.calls.map(([query, , cursor]) => [query.order, cursor])).toEqual([
+        ['descending', undefined],
+      ]);
       const tail = await conversation.commit(
         (tx) =>
           tx.appendEntry(conversation.id, {
@@ -544,6 +679,20 @@ describe('PiDurableRuntime identity and handoff', () => {
         BACKGROUND_CONTEXT,
       );
       expect((await runtime.contextUsageEstimate(seed.sessionId, tail.id)).tokens).toBe(377);
+      const later = await conversation.commit(async (tx) => {
+        let last = tail;
+        for (let index = 0; index < 16; index++)
+          last = await tx.appendEntry(conversation.id, { kind: 'test.bookkeeping' });
+        return last;
+      }, BACKGROUND_CONTEXT);
+      scan.mockClear();
+      expect(await runtime.contextUsageEstimate(seed.sessionId, later.id)).toEqual({
+        tokens: 377,
+        estimated: true,
+      });
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(scan.mock.calls.every(([query]) => query.order === 'descending')).toBe(true);
+      expect(scan.mock.calls[1]?.[2]).toEqual({ after: expect.any(Number), order: 'descending' });
       const compacted = await conversation.commit(
         (tx) =>
           tx.appendEntry(conversation.id, {
@@ -563,6 +712,80 @@ describe('PiDurableRuntime identity and handoff', () => {
         BACKGROUND_CONTEXT,
       );
       expect((await runtime.contextUsageEstimate(seed.sessionId, reset.id)).tokens).toBe(0);
+      const toolResult = await conversation.commit(async (tx) => {
+        await tx.appendEntry(conversation.id, {
+          kind: AssistantEntry.kind,
+          model: [
+            {
+              ...response,
+              timestamp: 5,
+              stopReason: 'toolUse',
+              content: [{ type: 'toolCall', id: 'lookup', name: 'search', arguments: {} }],
+            },
+          ],
+        });
+        return tx.appendEntry(conversation.id, {
+          kind: ToolResultEntry.kind,
+          model: [
+            {
+              role: 'toolResult',
+              toolCallId: 'lookup',
+              toolName: 'search',
+              content: [{ type: 'text', text: 'Found.' }],
+              isError: false,
+              timestamp: 6,
+            },
+          ],
+        });
+      }, BACKGROUND_CONTEXT);
+      scan.mockClear();
+      expect(await runtime.contextUsageEstimate(seed.sessionId, toolResult.id)).toEqual({
+        tokens: 377,
+        estimated: true,
+      });
+      expect(scan.mock.calls.map(([query]) => query.order)).toEqual(['descending', 'ascending']);
+
+      const rebuiltSeed = {
+        ...seed,
+        sessionId: 'checkpoint-rebuilt',
+        entries: createWorkingPiEntries(
+          {
+            instructions: '',
+            history: [],
+            input: [],
+            contextCheckpoint: createPiContextCheckpoint('prior-turn', [
+              { role: 'user', content: 'Summary of the older conversation.', timestamp: 4 },
+              response,
+            ]),
+          },
+          { api: 'cherry', id: 'model', provider: 'provider', input: ['text'] },
+        ),
+      };
+      const rebuilt = await runtime.ensureConversation(rebuiltSeed);
+      jest.spyOn(runtime, 'conversation').mockResolvedValue(rebuilt);
+      const view = await rebuilt.context(BACKGROUND_CONTEXT);
+      const at = view.entries.at(-1)!.id;
+      const expected = estimatePiContextUsage(view.messages);
+      const fullContext = jest.spyOn(rebuilt, 'context');
+      expect(await runtime.contextUsageEstimate(rebuiltSeed.sessionId, at)).toEqual({
+        tokens: expected.tokens,
+        estimated: true,
+      });
+      expect(fullContext).toHaveBeenCalledWith(BACKGROUND_CONTEXT, { at });
+
+      fullContext.mockClear();
+      const fresh = await rebuilt.commit(
+        (tx) =>
+          tx.appendEntry(rebuilt.id, {
+            kind: AssistantEntry.kind,
+            model: [{ ...response, timestamp: 5 }],
+          }),
+        BACKGROUND_CONTEXT,
+      );
+      expect(await runtime.contextUsageEstimate(rebuiltSeed.sessionId, fresh.id)).toEqual({
+        tokens: 375,
+      });
+      expect(fullContext).not.toHaveBeenCalled();
     } finally {
       await runtime.close();
     }
@@ -682,7 +905,7 @@ describe('PiDurableRuntime identity and handoff', () => {
       }, BACKGROUND_CONTEXT);
       await first.close(BACKGROUND_CONTEXT);
       if (version === '1.4.0') {
-        // The current Harness initializes pi.live at v3. Replace its checkpoint only after close
+        // The current Harness initializes pi.live at v4. Replace its checkpoint only after close
         // with the published v1.4.0 shape, so no current reader migrates it before reopen.
         // https://github.com/earendil-works/pi/blob/v1.4.0/packages/durable/src/harness/live.ts
         const live = await storage.findDocument(
@@ -737,6 +960,76 @@ describe('PiDurableRuntime identity and handoff', () => {
       }
     },
   );
+
+  test('reopens a v3 live document and persists v4 generation and compaction backoffs', async () => {
+    class ReopenableStorage extends MemoryStorage {
+      override async close() {}
+    }
+    const context = BACKGROUND_CONTEXT;
+    const storage = new ReopenableStorage();
+    const first = await Harness.open(storage, options(), context);
+    const conversation = await first.createConversation(
+      { ownership: { kind: 'ownerless' } },
+      context,
+    );
+    await first.close(context);
+    const address = {
+      kind: 'pi.live',
+      scope: { kind: 'conversation' as const, conversationId: conversation.id },
+    };
+    const live = (await storage.findDocument(address, 'current', context))!;
+    const generationRetry = { at: 1_000, error: 'Generation throttled' };
+    const compactionRetry = { at: 2_000, error: 'Summarizer busy' };
+    const generation = { attempt: 1, retry: generationRetry };
+    const compaction = {
+      taskId: 99,
+      trigger: 'manual',
+      blocking: false,
+      attempt: 1,
+      retry: compactionRetry,
+    };
+    await storage.commit(
+      [
+        [
+          {
+            type: 'document.change',
+            id: live.id,
+            content: { kind: 'base', version: 3, value: { generation, compactions: [compaction] } },
+          },
+        ],
+      ],
+      () => {},
+      context,
+    );
+    const reopened = await Harness.open(storage, options(), context);
+    try {
+      const expectedGeneration = {
+        ...generation,
+        retry: { ...generationRetry, from: generationRetry.at },
+      };
+      const expectedCompaction = {
+        ...compaction,
+        retry: { ...compactionRetry, from: compactionRetry.at },
+      };
+      expect(await reopened.snapshot(LiveDoc, conversation.id, context)).toMatchObject({
+        generation: expectedGeneration,
+        compactions: [expectedCompaction],
+      });
+      await reopened.commit(async (tx) => {
+        const state = await tx.doc(LiveDoc, conversation.id);
+        state.generation!.attempt = 2;
+      }, context);
+      expect(await storage.document(live.id, 'current', context)).toMatchObject({
+        version: 4,
+        value: {
+          generation: { ...expectedGeneration, attempt: 2 },
+          compactions: [expectedCompaction],
+        },
+      });
+    } finally {
+      await reopened.close(context);
+    }
+  });
 
   test('reopens a 1.5.0 tool task at v4 and preserves its unoffered flag', async () => {
     class ReopenableStorage extends MemoryStorage {

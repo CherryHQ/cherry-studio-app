@@ -1,10 +1,14 @@
-import { APICallError, type ImageModelV3CallOptions } from '@ai-sdk/provider';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { APICallError, type ImageModelV3CallOptions, type ProviderV3 } from '@ai-sdk/provider';
 import { ProviderExtension, extensionRegistry } from '@cherrystudio/ai-core/provider';
+import { createCherryIn } from '@cherrystudio/ai-sdk-provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import { MockImageModelV3, MockProviderV3 } from 'ai/test';
 import * as Crypto from 'expo-crypto';
 
 import { AiService } from '@/backend/ai/AiService';
+import { downloadGeneratedImage } from '@/backend/ai/generation/downloadGeneratedImage';
 import * as providerConfig from '@/backend/ai/generation/providerConfig';
 import type { RecordAiInvocationInput } from '@/backend/data/services/AiUsageRecordService';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
@@ -16,17 +20,21 @@ import { installMockProvider } from '../_harness/mockProvider';
 import { createContractFixture } from '../_harness/services';
 
 jest.mock('expo/fetch', () => ({
-  fetch: jest.fn(async () => {
-    throw new Error('Unexpected expo.fetch call in AI SDK contract test');
-  }),
+  fetch: jest.fn(),
 }));
 
 const PNG_BASE64 = 'iVBORw0KGgo=';
+const nativeFetch = jest.requireMock<{ fetch: jest.MockedFunction<typeof globalThis.fetch> }>(
+  'expo/fetch',
+).fetch;
 
 describe('AiService.generateImage AI SDK contract', () => {
   let restoreProvider: (() => void) | undefined;
 
   beforeEach(() => {
+    nativeFetch
+      .mockReset()
+      .mockRejectedValue(new Error('Unexpected expo.fetch call in AI SDK contract test'));
     jest
       .spyOn(globalThis, 'fetch')
       .mockRejectedValue(new Error('Unexpected fetch call in AI SDK contract test'));
@@ -37,6 +45,509 @@ describe('AiService.generateImage AI SDK contract', () => {
     restoreProvider?.();
     restoreProvider = undefined;
     jest.restoreAllMocks();
+  });
+
+  test.each([
+    {
+      id: 'vertex',
+      modelId: 'publishers/google/models/gemini-2-5-flash-image',
+      wireModelId: 'gemini-2.5-flash-image',
+      location: 'global',
+      serviceUrl: 'https://aiplatform.googleapis.com/v1',
+      action: 'generateContent',
+      mode: 'edit',
+    },
+    {
+      id: 'vertexai',
+      modelId: 'imagen-4.0-generate-001',
+      wireModelId: 'imagen-4.0-generate-001',
+      location: 'us-central1',
+      serviceUrl: 'https://relay.example.com/vertex/v1beta1',
+      baseUrl: 'https://relay.example.com/vertex/v1beta1/projects/project-id/locations/us-central1',
+      action: 'predict',
+      mode: 'generate',
+    },
+  ] as const)('generates $modelId through the Vertex project under $id', async (scenario) => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      modelId: scenario.modelId,
+      providerOverrides: {
+        id: scenario.id,
+        authType: 'iam-gcp',
+        defaultChatEndpoint: endpoint,
+        endpointConfigs: {
+          [endpoint]: { baseUrl: 'baseUrl' in scenario ? scenario.baseUrl : undefined },
+        },
+        settings: { extraHeaders: { 'X-Provider': 'vertex-custom', 'X-Goog-Api-Key': 'stale' } },
+      },
+    });
+    const privateKey = '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----';
+    jest.mocked(fixture.services.provider.getAuthConfig).mockResolvedValue({
+      type: 'iam-gcp',
+      project: ' project-id ',
+      location: scenario.location,
+      credentials: { client_email: 'svc@example.com', private_key: privateKey },
+    });
+    const isGemini = scenario.action === 'generateContent';
+    const fetch = isGemini ? nativeFetch : jest.mocked(globalThis.fetch);
+    fetch.mockImplementation(async () =>
+      Response.json(
+        isGemini
+          ? {
+              candidates: [
+                {
+                  content: {
+                    parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+                    role: 'model',
+                  },
+                  finishReason: 'STOP',
+                },
+              ],
+            }
+          : { predictions: [{ bytesBase64Encoded: PNG_BASE64, mimeType: 'image/png' }] },
+      ),
+    );
+    const signal = new AbortController().signal;
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: scenario.mode,
+        inputImages: isGemini ? [`data:image/png;base64,${PNG_BASE64}`] : [],
+        paramValues: {
+          aspectRatio: '16:9',
+          ...(isGemini && { imageResolution: '2K', numImages: 2 }),
+        },
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+        requestOptions: {
+          signal,
+          headers: { Authorization: 'Bearer stale', 'X-Api-Key': 'stale' },
+        },
+      }),
+    ).resolves.toMatchObject({
+      images: Array.from({ length: isGemini ? 2 : 1 }, () => ({
+        base64: PNG_BASE64,
+        mediaType: 'image/png',
+      })),
+    });
+
+    expect(fixture.services.vertexAuth.getAccessToken).toHaveBeenCalledWith(
+      {
+        providerId: scenario.id,
+        projectId: 'project-id',
+        serviceAccount: { clientEmail: 'svc@example.com', privateKey },
+      },
+      signal,
+    );
+    expect(fixture.spies.resolveApiKey).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledTimes(isGemini ? 2 : 1);
+    const [url, request] = fetch.mock.calls[0]!;
+    expect(url).toBe(
+      `${scenario.serviceUrl}/projects/project-id/locations/${scenario.location}/publishers/google/models/${scenario.wireModelId}:${scenario.action}`,
+    );
+    const headers = new Headers(request?.headers);
+    expect(headers.get('authorization')).toBe('Bearer vertex-token');
+    expect(headers.get('x-provider')).toBe('vertex-custom');
+    expect(headers.has('x-goog-api-key')).toBe(false);
+    expect(headers.has('x-api-key')).toBe(false);
+    expect(request?.redirect).toBe('error');
+    expect(JSON.parse(request?.body as string)).toMatchObject(
+      isGemini
+        ? {
+            contents: [
+              {
+                parts: expect.arrayContaining([
+                  { inlineData: { mimeType: 'image/png', data: PNG_BASE64 } },
+                ]),
+              },
+            ],
+            generationConfig: {
+              responseModalities: ['IMAGE'],
+              imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+            },
+          }
+        : {
+            instances: [{ prompt: 'A cherry tree.' }],
+            parameters: { aspectRatio: '16:9', sampleCount: 1 },
+          },
+    );
+  });
+
+  test.each([
+    ['cherryin', 'cherryin', 'gemini-nano-banana-2.1'],
+    ['new-api', 'newapi', 'nano-banana-2'],
+  ])(
+    'uses the configured %s Gemini image endpoint and passes image options',
+    async (id, adapterFamily, modelId) => {
+      restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+      const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+      const fixture = createContractFixture({
+        modelId,
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          id,
+          endpointConfigs: {
+            [endpoint]: { adapterFamily, baseUrl: 'https://relay.example.com/gemini/v1beta' },
+          },
+          settings: { extraHeaders: { 'X-Provider': 'custom' } },
+        },
+      });
+      const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        Response.json({
+          candidates: [
+            {
+              content: {
+                parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+                role: 'model',
+              },
+              finishReason: 'STOP',
+            },
+          ],
+        }),
+      );
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: { aspectRatio: '16:9', imageResolution: '2K', size: '0x1024' },
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+      const [url, request] = fetch.mock.calls[0];
+      expect(url).toBe(`https://relay.example.com/gemini/v1beta/models/${modelId}:generateContent`);
+      const headers = new Headers(request?.headers);
+      expect(headers.get('x-goog-api-key')).toBe('contract-key');
+      expect(headers.get('x-provider')).toBe('custom');
+      if (id === 'new-api') expect(headers.get('authorization')).toBe('Bearer contract-key');
+      expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+        responseModalities: ['IMAGE'],
+        imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+      });
+    },
+  );
+
+  test.each([
+    ['generate', 'generations', []],
+    ['edit', 'edits', [`data:image/png;base64,${PNG_BASE64}`]],
+  ] as const)(
+    'authenticates same-origin NewAPI image downloads after %s',
+    async (mode, path, inputImages) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+      const origin = 'https://relay.example.com';
+      const imageUrl = `${origin}/assets/generated.png?signature=abc`;
+      const fixture = createContractFixture({
+        modelId: 'gpt-image-1',
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          id: 'new-api',
+          endpointConfigs: { [endpoint]: { adapterFamily: 'newapi', baseUrl: `${origin}/v1` } },
+        },
+      });
+      const generationFetch = inputImages.length ? nativeFetch : jest.mocked(globalThis.fetch);
+      generationFetch.mockResolvedValueOnce(Response.json({ data: [{ url: imageUrl }] }));
+      nativeFetch.mockResolvedValueOnce(
+        new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+      );
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode,
+          inputImages: [...inputImages],
+          paramValues: {},
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+          apiKeyOverride: 'output-key',
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+      const generation = new Request(...generationFetch.mock.calls[0]);
+      expect(generation.url).toBe(`${origin}/v1/images/${path}`);
+      expect(generation.headers.get('authorization')).toBe('Bearer output-key');
+      const download = new Request(...nativeFetch.mock.calls.at(-1)!);
+      expect(download.url).toBe(imageUrl);
+      expect(download.headers.get('authorization')).toBe('Bearer output-key');
+    },
+  );
+
+  test.each([
+    ['newapi', 'gemini', undefined],
+    ['newapi', 'gemini', 'Custom gemini-credential'],
+    ['newapi', 'openai', 'Custom newapi-credential'],
+    ['openai-compatible', 'openai', 'Custom compatible-credential'],
+    ['google', 'gemini', undefined],
+  ] as const)(
+    'scopes %s %s image download credentials to the original origin (override %s)',
+    async (adapterFamily, route, authorizationOverride) => {
+      if (adapterFamily === 'google') {
+        restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+      } else if (adapterFamily === 'openai-compatible') {
+        restoreProvider = installProviderFactory('openai-compatible', createOpenAICompatible);
+      }
+      const isGemini = route === 'gemini';
+      const endpoint = isGemini
+        ? ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT
+        : ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+      const origin = 'https://relay.example.com';
+      const imageUrl = `${origin}/assets/generated.png`;
+      const cdnUrl = 'https://cdn.example.com/generated.png';
+      const returnedUrl = `${origin}/assets/redirected.png`;
+      const fixture = createContractFixture({
+        modelId: isGemini ? 'gemini-3-pro-image-preview' : 'gpt-image-1',
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          endpointConfigs: {
+            [endpoint]: { adapterFamily, baseUrl: `${origin}/${isGemini ? 'v1beta' : 'v1'}` },
+          },
+          settings: authorizationOverride
+            ? { extraHeaders: { authorization: authorizationOverride } }
+            : {},
+        },
+      });
+      const generationFetch = jest.mocked(globalThis.fetch);
+      generationFetch.mockResolvedValueOnce(
+        isGemini ? geminiFileResponse(imageUrl) : Response.json({ data: [{ url: imageUrl }] }),
+      );
+      nativeFetch
+        .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: cdnUrl } }))
+        .mockResolvedValueOnce(
+          new Response(null, { status: 302, headers: { location: returnedUrl } }),
+        )
+        .mockResolvedValueOnce(
+          new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+        );
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+          apiKeyOverride: 'output-key',
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+      const generation = new Request(...generationFetch.mock.calls[0]);
+      const downloads = nativeFetch.mock.calls.map(([input, init]) => new Request(input, init));
+      expect(downloads.map(({ url }) => url)).toEqual([imageUrl, cdnUrl, returnedUrl]);
+      const authorization =
+        adapterFamily === 'google' ? null : (authorizationOverride ?? 'Bearer output-key');
+      expect(generation.headers.get('authorization')).toBe(authorization);
+      expect(generation.headers.get('x-goog-api-key')).toBe(isGemini ? 'output-key' : null);
+      expect(downloads.map(({ headers }) => headers.get('authorization'))).toEqual([
+        authorization,
+        null,
+        null,
+      ]);
+      expect(downloads.map(({ headers }) => headers.get('x-goog-api-key'))).toEqual([
+        adapterFamily === 'newapi' && isGemini ? 'output-key' : null,
+        null,
+        null,
+      ]);
+    },
+  );
+
+  test('downloads a public image without credentials when the serving base URL is invalid', async () => {
+    const imageUrl = new URL('https://cdn.example.com/image.png');
+    const data = Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0));
+    nativeFetch.mockResolvedValueOnce(new Response(data));
+
+    await expect(
+      downloadGeneratedImage(imageUrl, {
+        baseURL: 'https://[',
+        headers: { Authorization: 'Bearer output-key' },
+      }),
+    ).resolves.toEqual({ data, mediaType: 'image/png' });
+    expect(new Request(...nativeFetch.mock.calls[0]).headers.get('authorization')).toBeNull();
+  });
+
+  test('discards a generated image when the redirect location is invalid', async () => {
+    const imageUrl = new URL('https://relay.example.com/image.png');
+    nativeFetch.mockResolvedValueOnce(
+      new Response(null, { status: 302, headers: { location: 'https://[' } }),
+    );
+
+    await expect(
+      downloadGeneratedImage(imageUrl, { baseURL: imageUrl.origin }),
+    ).resolves.toBeNull();
+    expect(nativeFetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('uses the serving key for same-origin output downloads and strips it on cross-origin redirects', async () => {
+    const fixture = imageFixture();
+    const providerUrl = 'https://contract.invalid/assets/generated.png?signature=abc';
+    const cdnUrl = 'https://cdn.example.com/generated.png?signature=xyz';
+    nativeFetch
+      .mockResolvedValueOnce(new Response(null, { status: 302, headers: { location: cdnUrl } }))
+      .mockResolvedValueOnce(
+        new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+      );
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({ ...imageResult(1), images: [providerUrl] }),
+      }),
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+        apiKeyOverride: 'output-key',
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+    const urls = nativeFetch.mock.calls.map(([input]) => new Request(input).url);
+    expect(urls).toEqual([providerUrl, cdnUrl]);
+    const headers = nativeFetch.mock.calls.map(([input, init]) => new Request(input, init).headers);
+    expect(headers[0].get('authorization')).toBe('Bearer output-key');
+    expect(headers[1].get('authorization')).toBeNull();
+    expect(nativeFetch.mock.calls[0][1]).toMatchObject({ credentials: 'omit', redirect: 'manual' });
+    expect(fixture.spies.resolveApiKey).toHaveBeenCalledTimes(1);
+  });
+
+  test('preserves the abort reason when a provider output is being downloaded', async () => {
+    const fixture = imageFixture();
+    const controller = new AbortController();
+    const reason = new Error('Cancelled during download');
+    nativeFetch.mockImplementationOnce(async () => {
+      controller.abort(reason);
+      throw reason;
+    });
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: ['https://cdn.example.com/generated.png', PNG_BASE64],
+        }),
+      }),
+    });
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        requestOptions: { signal: controller.signal },
+        uniqueModelId: fixture.model.id,
+      }),
+    ).rejects.toBe(reason);
+    const [input, init] = nativeFetch.mock.calls[0];
+    expect(new Request(input, init).headers.get('authorization')).toBeNull();
+  });
+
+  test('cancels an in-flight AiHubMix Gemini download through its configured primary proxy', async () => {
+    const origin = 'http://127.0.0.1:4242';
+    const imageUrl = `${origin}/assets/generated.png`;
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      modelId: 'gemini-3-pro-image-preview',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        presetProviderId: 'aihubmix',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'aihubmix',
+            baseUrl: `${origin}/relay/v1`,
+          },
+          [endpoint]: { adapterFamily: 'aihubmix', baseUrl: 'https://aihubmix.com/gemini/v1beta' },
+        },
+      },
+    });
+    const generationFetch = jest.mocked(globalThis.fetch);
+    generationFetch.mockResolvedValueOnce(geminiFileResponse(imageUrl));
+    const controller = new AbortController();
+    const reason = new Error('Cancelled AiHubMix download');
+    const downloadStarted = Promise.withResolvers<void>();
+    nativeFetch.mockImplementationOnce((input, init) => {
+      const request = new Request(input, init);
+      downloadStarted.resolve();
+      return new Promise<Response>((_resolve, reject) => {
+        request.signal.addEventListener('abort', () => reject(request.signal.reason), {
+          once: true,
+        });
+      });
+    });
+
+    const result = new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'A cherry tree.',
+      requestOptions: { signal: controller.signal },
+      uniqueModelId: fixture.model.id,
+    });
+    await expect(Promise.race([downloadStarted.promise, result])).resolves.toBeUndefined();
+    try {
+      expect(generationFetch.mock.calls.map(([url]) => url)).toEqual([
+        `${origin}/relay/gemini/v1beta/models/${fixture.model.modelId}:generateContent`,
+      ]);
+      const download = new Request(...nativeFetch.mock.calls[0]);
+      expect(download.url).toBe(imageUrl);
+      expect(download.headers.get('authorization')).toBeNull();
+      expect(download.headers.get('x-goog-api-key')).toBeNull();
+    } finally {
+      controller.abort(reason);
+      await expect(result).rejects.toBe(reason);
+    }
+  });
+
+  test('downloads static SVG output and discards invalid image bodies', async () => {
+    const fixture = imageFixture();
+    const urls = ['https://cdn.example.com/image.svg', 'https://cdn.example.com/error.svg'];
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="3"/></svg>';
+    const headers = { 'content-type': 'image/svg+xml; charset=utf-8' };
+    nativeFetch
+      .mockResolvedValueOnce(new Response(svg, { headers }))
+      .mockResolvedValueOnce(new Response('<html>Expired</html>', { headers }));
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({ ...imageResult(1), images: urls }),
+      }),
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A circle.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: btoa(svg), mediaType: 'image/svg+xml' }] });
+  });
+
+  test('retains static inline SVG and discards active or invalid SVG', async () => {
+    const fixture = imageFixture();
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg"><circle r="3"/></svg>';
+    const withScript = '<svg xmlns="http://www.w3.org/2000/svg"><script/></svg>';
+    const withEvent = '<svg xmlns="http://www.w3.org/2000/svg" onload=""/>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [
+            `data:image/svg+xml;base64,${btoa(svg)}`,
+            `data:image/svg+xml;base64,${btoa(withScript)}`,
+            `data:IMAGE/SVG+XML;base64,${btoa(withEvent)}`,
+            'data:image/svg+xml;base64,%%%%',
+          ],
+        }),
+      }),
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A circle.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({ images: [{ base64: btoa(svg), mediaType: 'image/svg+xml' }] });
   });
 
   test('maps generation parameters into the image model call and records usage', async () => {
@@ -73,6 +584,36 @@ describe('AiService.generateImage AI SDK contract', () => {
         usage: { inputTokens: 3, outputTokens: 5, totalTokens: 8 },
       }),
     );
+  });
+
+  test.each([
+    ['1536×1024', '1536x1024'],
+    ['1536*1024', '1536x1024'],
+    [' 1536X1024 ', '1536x1024'],
+    [' 01536 x 01024 ', '1536x1024'],
+    ['0x1024', undefined],
+    ['1024x-1', undefined],
+    ['9007199254740992x1024', undefined],
+    ['   ', undefined],
+    ['auto', undefined],
+    [' 1K ', '1K'],
+    ['2K', '2K'],
+    ['4K', '4K'],
+  ])('normalizes image request size %j to %j', async (size, expectedSize) => {
+    const fixture = imageFixture();
+    const doGenerate = jest.fn(async (_options: ImageModelV3CallOptions) => imageResult(1));
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({ modelId: fixture.model.modelId, doGenerate }),
+    });
+
+    await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: { size },
+      prompt: 'A cherry tree.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(doGenerate.mock.calls[0][0].size).toBe(expectedSize);
   });
 
   test.each([
@@ -157,6 +698,304 @@ describe('AiService.generateImage AI SDK contract', () => {
     await expect(service.generateImage(request)).rejects.toBeInstanceOf(AiRequestError);
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  test('uses multipart /images/edits for MiniMax-H3-Image edit requests', async () => {
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'MiniMax-H3-Image',
+      modelOverrides: {
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION, ENDPOINT_TYPE.OPENAI_IMAGE_EDIT],
+      },
+      providerOverrides: {
+        id: 'minimax',
+        presetProviderId: 'minimax',
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://api.minimaxi.com/v1/',
+          },
+        },
+      },
+    });
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2B8AAAAASUVORK5CYII=';
+    nativeFetch.mockResolvedValueOnce(
+      new Response(JSON.stringify({ data: [{ b64_json: png }] }), {
+        headers: { 'content-type': 'application/json' },
+        status: 200,
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'edit',
+        uniqueModelId: fixture.model.id,
+        prompt: 'Turn day into night.',
+        inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+        paramValues: { size: '1024x1024', addWatermark: false },
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: png, mediaType: 'image/png' }],
+    });
+    expect(nativeFetch.mock.calls[0][0]).toBe('https://api.minimax.cn/v1/images/edits');
+    const body = nativeFetch.mock.calls[0][1]?.body;
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).get('model')).toBe('MiniMax-H3-Image');
+    expect((body as FormData).get('prompt')).toBe('Turn day into night.');
+    expect((body as FormData).get('size')).toBe('1024x1024');
+    expect((body as FormData).get('aigc_watermark')).toBe('false');
+    expect((body as FormData).get('image')).toBeInstanceOf(Blob);
+  });
+
+  test('routes CherryIN Nano Banana 2.1 on default chat endpoint through Gemini generateContent', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-2.1',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { aspectRatio: '16:9', imageResolution: '2K' },
+        prompt: 'A red apple on a white table.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [{ base64: PNG_BASE64, mediaType: 'image/png' }],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-2.1:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { aspectRatio: '16:9', imageSize: '2K' },
+    });
+  });
+
+  test('routes CherryIN Nano Banana 3 with 8K, background, svg output, and upscale mode', async () => {
+    restoreProvider = installProviderFactory('cherryin', createCherryIn);
+    const fixture = createContractFixture({
+      modelId: 'google/gemini-nano-banana-3',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      providerOverrides: {
+        id: 'cherryin',
+        defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+        endpointConfigs: {
+          [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1',
+          },
+          [ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]: {
+            adapterFamily: 'cherryin',
+            baseUrl: 'https://open.cherryin.ai/v1beta',
+          },
+        },
+      },
+    });
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    const fetch = jest.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [
+                {
+                  inlineData: {
+                    mimeType: 'image/png',
+                    data: Buffer.from(safeSvg, 'utf8').toString('base64'),
+                  },
+                },
+              ],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: { imageResolution: '8K', background: 'transparent', outputFormat: 'svg' },
+        prompt: 'Layered badge.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: [
+        { base64: Buffer.from(safeSvg, 'utf8').toString('base64'), mediaType: 'image/svg+xml' },
+      ],
+    });
+    const [url, request] = fetch.mock.calls[0];
+    expect(url).toBe(
+      'https://open.cherryin.ai/v1beta/models/google/gemini-nano-banana-3:generateContent',
+    );
+    expect(JSON.parse(request?.body as string).generationConfig).toMatchObject({
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { imageSize: '8K', background: 'TRANSPARENT', task: 'SVG_LAYERING' },
+    });
+
+    nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+              role: 'model',
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+    const upscaleBody = JSON.parse(nativeFetch.mock.calls[0][1]!.body as string);
+    expect(upscaleBody.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(upscaleBody.generationConfig).toMatchObject({
+      responseModalities: ['IMAGE'],
+      imageConfig: { imageSize: '8K', task: 'UPSCALE' },
+    });
+    expect(upscaleBody.generationConfig.imageConfig).not.toHaveProperty('aspectRatio');
+  });
+
+  test('rejects Seedream 5.5 through a saved DMXAPI instance before resolving credentials', async () => {
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'ark-private-endpoint',
+      modelOverrides: { presetModelId: 'doubao-seedream-5-5' },
+      providerOverrides: { id: 'custom-dmxapi', presetProviderId: 'dmxapi' },
+    });
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).rejects.toThrow('Seedream 5.5 is not supported through DMXAPI pending protocol verification');
+    expect(fixture.spies.resolveApiKey).not.toHaveBeenCalled();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    [{ size: '512x512' }, /Seedream 5.5 size must be/],
+    [{ size: '1200x800', imageResolution: '1K' }, /use only one size source/i],
+    [{ background: 'transparent', outputFormat: 'jpeg' }, /transparent background requires PNG/],
+  ] as const)(
+    'rejects invalid Seedream 5.5 params %j before sending',
+    async (paramValues, error) => {
+      const fixture = seedreamFixture('doubao-seedream-5.5-2026-07-31');
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues,
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).rejects.toThrow(error);
+      expect(globalThis.fetch).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    {
+      params: {},
+      wire: { size: '1K', background: 'auto', output_format: 'jpeg', watermark: false },
+    },
+    {
+      params: {
+        imageResolution: 'custom',
+        customSize_width: 1200,
+        customSize_height: 800,
+        background: 'transparent',
+        outputFormat: 'png',
+        addWatermark: true,
+      },
+      wire: { size: '1200x800', background: 'transparent', output_format: 'png', watermark: true },
+    },
+  ] as const)(
+    'sends one Seedream 5.5 Ark request with $wire.size and $wire.output_format',
+    async ({ params, wire }) => {
+      const fixture = seedreamFixture();
+      const fetch = jest
+        .mocked(globalThis.fetch)
+        .mockImplementation(async () => Response.json({ data: [{ b64_json: PNG_BASE64 }] }));
+      const unsupportedParams = {
+        webSearch: true,
+        stream: true,
+        tools: [{ type: 'web_search' }],
+      };
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {
+            numImages: 6,
+            sequentialImageGeneration: 'auto',
+            maxImages: 4,
+            ...unsupportedParams,
+            ...params,
+          },
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      ).resolves.toMatchObject({ images: [{ base64: PNG_BASE64, mediaType: 'image/png' }] });
+
+      // The ByteDance SDK sends one image per HTTP call and has no Ark count field.
+      expect(fetch).toHaveBeenCalledTimes(1);
+      const [url, init] = fetch.mock.calls[0];
+      expect(url).toBe('https://ark.cn-beijing.volces.com/api/v3/images/generations');
+      expect(JSON.parse(init!.body as string)).toEqual({
+        model: fixture.model.modelId,
+        prompt: 'A cherry tree.',
+        response_format: 'b64_json',
+        ...wire,
+      });
+    },
+  );
 
   test('maps input data URLs into image-edit files without using HTTP', async () => {
     const fixture = imageFixture();
@@ -694,13 +1533,469 @@ describe('AiService.generateImage AI SDK contract', () => {
     expect(call.abortSignal).toMatchObject({ aborted: true, reason: abortReason });
     expect(error).toBe(abortReason);
   });
+
+  test('accepts OpenAI-compatible base64_json and skips empty base64 in favor of URLs', async () => {
+    restoreProvider = installProviderFactory('openai-compatible', createOpenAICompatible);
+    const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+    const fixture = createContractFixture({
+      modelId: 'custom-image-model',
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        endpointConfigs: {
+          [endpoint]: {
+            adapterFamily: 'openai-compatible',
+            baseUrl: 'https://relay.example.com/v1',
+          },
+        },
+      },
+    });
+    jest.mocked(globalThis.fetch).mockResolvedValueOnce(
+      Response.json({
+        data: [
+          { b64_json: '', base64_json: PNG_BASE64 },
+          { b64_json: '', base64_json: '', url: 'https://cdn.example.com/image.png' },
+        ],
+      }),
+    );
+    nativeFetch.mockResolvedValueOnce(
+      new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0))),
+    );
+
+    await expect(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    ).resolves.toMatchObject({
+      images: Array.from({ length: 2 }, () => ({ base64: PNG_BASE64, mediaType: 'image/png' })),
+    });
+  });
+
+  test.each([
+    'https://aihubmix.com/unused-proxy/v1',
+    'https://unused-provider.example.com/unused-proxy/v1',
+  ])(
+    'scopes AiHubMix result auth to the submit endpoint when the configured image endpoint is %s',
+    async (imageBaseURL) => {
+      const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+      const origin = 'https://aihubmix.com';
+      const serving = `${origin}/serving-proxy`;
+      const contentUrl = `${serving}/ai/v1/images/task_1/content/res_1`;
+      const cdnUrl = 'https://cdn.example.com/generated.png';
+      const otherProxyUrl = `${origin}/unused-proxy/ai/v1/images/task_1/content/res_2`;
+      const fixture = createContractFixture({
+        modelId: 'gpt-image-2.6-sunburst',
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [endpoint] },
+        providerOverrides: {
+          id: 'aihubmix',
+          presetProviderId: 'aihubmix',
+          endpointConfigs: {
+            [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]: {
+              adapterFamily: 'aihubmix',
+              baseUrl: `${serving}/v1`,
+            },
+            [endpoint]: {
+              adapterFamily: 'aihubmix',
+              baseUrl: imageBaseURL,
+            },
+          },
+        },
+      });
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({
+          id: 'task_1',
+          object: 'image',
+          status: 'completed',
+          output: [
+            { index: 0, type: 'file', content_url: contentUrl },
+            { index: 1, type: 'file', content_url: otherProxyUrl },
+          ],
+        }),
+      );
+      nativeFetch.mockImplementation(async (input) => {
+        const url = new Request(input).url;
+        if (url === contentUrl)
+          return new Response(null, { status: 302, headers: { location: cdnUrl } });
+        return new Response(Uint8Array.from(atob(PNG_BASE64), (byte) => byte.charCodeAt(0)));
+      });
+
+      await expect(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+          apiKeyOverride: 'aihubmix-secret',
+          requestOptions: { headers: { authorization: 'Bearer request-credential' } },
+        }),
+      ).resolves.toMatchObject({
+        images: Array.from({ length: 2 }, () => ({ base64: PNG_BASE64, mediaType: 'image/png' })),
+      });
+
+      const submit = new Request(...jest.mocked(globalThis.fetch).mock.calls[0]);
+      expect(submit.url).toBe(`${serving}/ai/v1/images/generations`);
+      expect(submit.headers.get('authorization')).toBe('Bearer request-credential');
+      const downloads = new Map(
+        nativeFetch.mock.calls.map(([input, init]) => {
+          const request = new Request(input, init);
+          return [request.url, request.headers.get('authorization')];
+        }),
+      );
+      expect(downloads).toEqual(
+        new Map([
+          [contentUrl, submit.headers.get('authorization')],
+          [cdnUrl, null],
+          [otherProxyUrl, null],
+        ]),
+      );
+    },
+  );
+
+  test.each([404, 410])(
+    'reports HTTP %d from the actual failing download, with the AiHubMix task ID',
+    async (status) => {
+      const fixture = createContractFixture({
+        modelId: 'gpt-image-2.6-flare',
+        capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+        modelOverrides: { endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION] },
+        providerOverrides: {
+          id: 'aihubmix',
+          presetProviderId: 'aihubmix',
+          endpointConfigs: {
+            [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION]: {
+              adapterFamily: 'aihubmix',
+              baseUrl: 'https://aihubmix.com/v1',
+            },
+          },
+        },
+      });
+      nativeFetch
+        .mockResolvedValueOnce(
+          new Response(null, {
+            status: 302,
+            headers: { location: 'https://cdn.example.com/expired.png?signature=secret' },
+          }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status }));
+      jest.mocked(globalThis.fetch).mockResolvedValueOnce(
+        Response.json({
+          id: 'task_result',
+          status: 'completed',
+          output: [{ content_url: 'https://aihubmix.com/ai/v1/images/task_result/content/res_1' }],
+        }),
+      );
+
+      const error = await captureRejection(
+        new AiService(fixture.services).generateImage({
+          mode: 'generate',
+          paramValues: {},
+          prompt: 'A cherry tree.',
+          uniqueModelId: fixture.model.id,
+        }),
+      );
+
+      expect(error).toBeInstanceOf(AiRequestError);
+      expect(error).toMatchObject({
+        message: expect.stringMatching(new RegExp(`download failed.*${status}`, 'i')),
+        detail: {
+          retryable: false,
+          failure: {
+            reasonCode: 'network',
+            context: {
+              statusCode: status,
+              stage: 'download',
+              requestUrl: 'https://cdn.example.com/expired.png',
+              taskId: 'task_result',
+              providerId: fixture.provider.id,
+              modelId: fixture.model.modelId,
+            },
+          },
+        },
+      });
+      expect(JSON.stringify(error)).not.toContain('signature=secret');
+    },
+  );
+
+  test('reports invalid media type when downloaded image body is HTML instead of an image', async () => {
+    const fixture = imageFixture();
+    nativeFetch.mockResolvedValueOnce(
+      new Response('<html>Expired</html>', {
+        status: 200,
+        headers: { 'content-type': 'text/html; charset=utf-8' },
+      }),
+    );
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: ['https://cdn.example.com/expired.png'],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/not a supported image/i),
+      detail: {
+        retryable: false,
+        failure: {
+          reasonCode: 'parse',
+        },
+      },
+    });
+  });
+
+  test('reports missing image fields when provider returns an empty images array', async () => {
+    const fixture = imageFixture();
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({ ...imageResult(0), images: [] }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'A cherry tree.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/no usable image data/i),
+      detail: {
+        retryable: false,
+        failure: {
+          reasonCode: 'parse',
+        },
+      },
+    });
+  });
+
+  test('records sanitized requestUrl and protocol in failure diagnostics without leaking credentials', async () => {
+    const fixture = imageFixture();
+    const modelError = Object.assign(
+      new APICallError({
+        message:
+          'This model does not support the legacy protocol. https://user:pass@aihubmix.com/v1/images/generations?signature=echoed-secret',
+        url: 'https://user:pass@aihubmix.com/v1/images/generations?api_key=contract-key&foo=bar#frag',
+        requestBodyValues: {},
+        statusCode: 400,
+        responseBody: '{"error":{"message":"legacy protocol"}}',
+      }),
+      { protocol: 'openai-images' },
+    );
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => {
+          throw modelError;
+        },
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Fail.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      detail: {
+        failure: {
+          context: {
+            statusCode: 400,
+            providerId: fixture.provider.id,
+            modelId: fixture.model.modelId,
+            requestUrl: 'https://aihubmix.com/v1/images/generations',
+            protocol: 'openai-images',
+          },
+        },
+      },
+    });
+    expect(JSON.stringify(error)).not.toContain('contract-key');
+    expect(JSON.stringify(error)).not.toContain('user:pass');
+    expect(JSON.stringify(error)).not.toContain('foo=bar');
+    expect(JSON.stringify(error)).not.toContain('echoed-secret');
+  });
+
+  test('injects UPSCALE task and omits prompt text and aspectRatio for Nano Banana 3 upscale', async () => {
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const fixture = createContractFixture({
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+      modelId: 'gemini-nano-banana-3',
+      modelOverrides: { endpointTypes: [endpoint] },
+      providerOverrides: {
+        id: 'google',
+        endpointConfigs: {
+          [endpoint]: {
+            adapterFamily: 'google',
+            baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+          },
+        },
+      },
+    });
+    restoreProvider = installProviderFactory('google', createGoogleGenerativeAI);
+    const fetchSpy = nativeFetch.mockResolvedValueOnce(
+      Response.json({
+        candidates: [
+          {
+            content: {
+              role: 'model',
+              parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+            },
+            finishReason: 'STOP',
+          },
+        ],
+      }),
+    );
+
+    await new AiService(fixture.services).generateImage({
+      inputImages: [`data:image/png;base64,${PNG_BASE64}`],
+      mode: 'upscale',
+      paramValues: { aspectRatio: '16:9', imageResolution: '8K' },
+      prompt: '',
+      uniqueModelId: fixture.model.id,
+    });
+
+    const body = JSON.parse(fetchSpy.mock.calls[0][1]!.body as string);
+    expect(body.contents).toEqual([
+      {
+        role: 'user',
+        parts: [{ inlineData: { mimeType: 'image/png', data: PNG_BASE64 } }],
+      },
+    ]);
+    expect(body.generationConfig.imageConfig).toEqual({
+      imageSize: '8K',
+      task: 'UPSCALE',
+    });
+  });
+
+  test('sniffs safe inline SVG payloads even when the AI SDK defaults mediaType to image/png', async () => {
+    const fixture = imageFixture();
+    const safeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><circle cx="1" cy="1" r="1"/></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(safeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const result = await new AiService(fixture.services).generateImage({
+      mode: 'generate',
+      paramValues: {},
+      prompt: 'Vector icon.',
+      uniqueModelId: fixture.model.id,
+    });
+
+    expect(result.images).toEqual([
+      {
+        base64: Buffer.from(safeSvg, 'utf8').toString('base64'),
+        mediaType: 'image/svg+xml',
+      },
+    ]);
+  });
+
+  test('rejects unsafe inline SVG payloads even when labeled image/png', async () => {
+    const fixture = imageFixture();
+    const unsafeSvg = '<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>';
+    restoreProvider = installMockProvider({
+      image: new MockImageModelV3({
+        modelId: fixture.model.modelId,
+        doGenerate: async () => ({
+          ...imageResult(1),
+          images: [Buffer.from(unsafeSvg, 'utf8').toString('base64')],
+        }),
+      }),
+    });
+
+    const error = await captureRejection(
+      new AiService(fixture.services).generateImage({
+        mode: 'generate',
+        paramValues: {},
+        prompt: 'Unsafe vector icon.',
+        uniqueModelId: fixture.model.id,
+      }),
+    );
+
+    expect(error).toBeInstanceOf(AiRequestError);
+    expect(error).toMatchObject({
+      message: expect.stringMatching(/unsafe|unsupported|script/i),
+    });
+  });
 });
+
+function installProviderFactory<TSettings>(
+  name: string,
+  create: (settings: TSettings) => ProviderV3,
+): () => void {
+  const original = extensionRegistry.get(name)!;
+  extensionRegistry.unregister(name);
+  extensionRegistry.register(ProviderExtension.create({ ...original.config, create }));
+  return () => {
+    extensionRegistry.unregister(name);
+    extensionRegistry.register(original);
+  };
+}
+
+function geminiFileResponse(fileUri: string): Response {
+  return Response.json({
+    candidates: [
+      {
+        content: { role: 'model', parts: [{ fileData: { mimeType: 'image/png', fileUri } }] },
+        finishReason: 'STOP',
+      },
+    ],
+  });
+}
 
 function imageFixture() {
   return createContractFixture({
     capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
     modelId: 'contract-image',
     modelOverrides: { endpointTypes: [ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION] },
+  });
+}
+
+function seedreamFixture(modelId = 'doubao-seedream-5-5') {
+  const endpoint = ENDPOINT_TYPE.OPENAI_IMAGE_GENERATION;
+  return createContractFixture({
+    capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+    modelId,
+    modelOverrides: { endpointTypes: [endpoint] },
+    providerOverrides: {
+      id: 'doubao',
+      endpointConfigs: {
+        [endpoint]: {
+          adapterFamily: 'openai-compatible',
+          baseUrl: 'https://ark.cn-beijing.volces.com/api/v3',
+        },
+      },
+    },
   });
 }
 

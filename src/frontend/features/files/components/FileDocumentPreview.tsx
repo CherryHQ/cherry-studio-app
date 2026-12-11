@@ -1,18 +1,18 @@
 import {
   FILE_PREVIEW_BASE_URL,
-  FILE_PREVIEW_PAGE_GLOBAL,
   type HostMessage,
   type FilePreviewSelection,
   PageMessageSchema,
 } from '@cherrystudio/file-preview-webview/protocol';
 import { ContentState } from '@cherrystudio/ui/components';
-import { useEffect, useRef } from 'react';
+import { useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { WebView, type WebViewMessageEvent } from 'react-native-webview';
 import { useUniwind, withUniwind } from 'uniwind';
 
+import { useFileDocumentPreviewBridge } from '@/frontend/appShell/filePreview';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { FilePreviewSource } from '@/shared/contracts/file';
@@ -23,7 +23,6 @@ import {
   documentPreviewNavigationAction,
   isDocumentPreviewOrigin,
 } from '../utils/documentPreviewNavigation';
-import { FilePreviewBridge } from '../utils/filePreviewBridge';
 
 const logger = loggerService.withContext('FileDocumentPreview');
 const PreviewWebView = withUniwind(WebView);
@@ -31,13 +30,6 @@ const PreviewWebView = withUniwind(WebView);
 const ORIGIN_WHITELIST = ['*'];
 // Touch-sized toolbar controls; the package default is 1.75rem.
 const TOOLBAR_BUTTON_SIZE = '2.75rem';
-
-/** Delivers one serialized {@link HostMessage} to the page. */
-function deliver(webView: WebView | null, serializedMessage: string): void {
-  webView?.injectJavaScript(
-    `window.${FILE_PREVIEW_PAGE_GLOBAL}.receive(${serializedMessage});true;`,
-  );
-}
 
 export function FileDocumentPreview({
   file,
@@ -74,9 +66,6 @@ export function FileDocumentPreview({
       'border-subtle',
       'ring',
     ]);
-  const webViewRef = useRef<WebView>(null);
-  const bridgeRef = useRef<FilePreviewBridge | null>(null);
-  const isReadyRef = useRef(false);
   const { id: entryId, filename, mediaType, updatedAt } = file.entry;
   const renderMessage: HostMessage = {
     type: 'render',
@@ -98,28 +87,13 @@ export function FileDocumentPreview({
       '--file-preview-bottom-inset': `${bottomInset ?? bottom}px`,
     },
   };
-  const serializedRender = JSON.stringify(renderMessage);
-  const serializedRenderRef = useRef(serializedRender);
-
-  useEffect(() => {
-    const bridge = new FilePreviewBridge({
-      fileUri: file.uri,
-      revision: String(updatedAt),
-      pdfResources: page.pdfResources,
-      send: (message) => deliver(webViewRef.current, JSON.stringify(message)),
-    });
-    bridgeRef.current = bridge;
-    return () => {
-      bridge.dispose();
-      if (bridgeRef.current === bridge) bridgeRef.current = null;
-    };
-  }, [file.uri, updatedAt, page.pdfResources]);
-
-  // Theme, locale and inset changes re-render the open document without reopening it.
-  useEffect(() => {
-    serializedRenderRef.current = serializedRender;
-    if (isReadyRef.current) deliver(webViewRef.current, serializedRender);
-  }, [serializedRender]);
+  const webViewRef = useRef<WebView>(null);
+  const preview = useFileDocumentPreviewBridge(webViewRef, {
+    fileUri: file.uri,
+    revision: String(updatedAt),
+    pdfResources: page.pdfResources,
+    render: JSON.stringify(renderMessage),
+  });
 
   const handleMessage = ({ nativeEvent }: WebViewMessageEvent) => {
     if (!isDocumentPreviewOrigin(nativeEvent.url)) return;
@@ -153,8 +127,7 @@ export function FileDocumentPreview({
         return;
       }
       case 'ready':
-        isReadyRef.current = true;
-        deliver(webViewRef.current, serializedRenderRef.current);
+        preview.notifyReady();
         return;
       case 'diagnostic':
         // Oversized or malformed documents are expected outcomes, not app failures.
@@ -179,12 +152,12 @@ export function FileDocumentPreview({
         else onTooLarge();
         return;
       default:
-        bridgeRef.current?.handle(message);
+        preview.handle(message);
     }
   };
 
   const handleFailure = () => {
-    isReadyRef.current = false;
+    preview.resetReady();
     onFailure();
   };
 

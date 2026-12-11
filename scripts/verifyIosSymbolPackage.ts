@@ -26,7 +26,7 @@ import {
   uploadSymbolFiles,
   waitForRemoteDebug,
   VERIFICATION_TIMEOUT_MS,
-  UPLOAD_TIMEOUT_MS,
+  resolveUploadTimeoutMs,
   inspectDsymSlice,
   GateError,
   resolveSentryCli,
@@ -535,7 +535,7 @@ async function verifyPackageArtifacts(
         target,
         uploadPaths,
         true,
-        UPLOAD_TIMEOUT_MS,
+        resolveUploadTimeoutMs(process.env),
       );
       requirePackage(
         result.exitCode === 0 && !result.signal && !result.spawnError && !result.timedOut,

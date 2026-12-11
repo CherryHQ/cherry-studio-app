@@ -1,52 +1,106 @@
 import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
 import BellIcon from '@cherrystudio/app-icons/icons/bell';
+import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CloudIcon from '@cherrystudio/app-icons/icons/cloud';
 import DatabaseIcon from '@cherrystudio/app-icons/icons/database';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
-import NavDevicesIcon from '@cherrystudio/app-icons/icons/nav-devices';
 import PackageIcon from '@cherrystudio/app-icons/icons/package';
+import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
-import { Section } from '@cherrystudio/ui/components';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import { Button, Section } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
+import {
+  canShowCloudUpgradeEntries,
+  CloudAvatarRing,
+  formatQuotaPercent,
+  openSubscriptionSheet,
+  selectCloudSubscriptionSummary,
+} from '@/frontend/appShell/cloud';
 import { RouteHeader } from '@/frontend/appShell/header';
 import { useSpeechPlaybackInset } from '@/frontend/appShell/speechPlayback';
+import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { CapabilityLabel } from '@/frontend/components/Policy';
 import { usePreference } from '@/frontend/data/hooks';
+import { useCloud } from '@/frontend/hooks/useCloud';
 
-import { ProfileHero } from './components/ProfileHero';
 import { useProviderListNavigation } from './provider';
 
+const SETTINGS_BOTTOM_PADDING = 24;
+
 export default function SettingsScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [userName] = usePreference('app.user.name');
   const { state: account } = useAccount();
+  const { state: cloudState } = useCloud();
+  const summary = selectCloudSubscriptionSummary(cloudState, {
+    isEnterprise: account.isEnterprise,
+    includeModels: false,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloudState.distributionChannel,
+    billingState: cloudState.billing,
+  });
   const organization = organizationLabel(account);
-  const accountDetail = organization
-    ? { label: organization.label, icon: organization.kind }
-    : account.isSignedIn
-      ? { label: account.name || account.maskedIdentifier || t('account.signedIn') }
-      : account.isEnterprise
-        ? { label: t('account.enterprise') }
-        : undefined;
+  const DetailIcon =
+    organization?.kind === 'organization'
+      ? Building2Icon
+      : organization?.kind === 'server'
+        ? ServerIcon
+        : null;
+  const displayName = userName.trim() || t('settings.profile.setPrompt');
+  const profileLabel = (
+    <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+      {displayName}
+    </Text>
+  );
+  const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
+  const accountDetail = organization ? (
+    <View className="max-w-full flex-row items-center gap-1.5">
+      {DetailIcon ? <DetailIcon className="size-3.5 text-muted-foreground" /> : null}
+      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+        {organization.label}
+      </Text>
+    </View>
+  ) : account.isSignedIn ? (
+    account.name || account.maskedIdentifier || t('account.signedIn')
+  ) : account.isEnterprise ? (
+    t('account.enterprise')
+  ) : (
+    t('account.notSignedIn')
+  );
   const { openProviderList, prepareProviderList } = useProviderListNavigation();
   const speechInset = useSpeechPlaybackInset();
 
   const openProfileSettings = useCallback(() => {
     router.push('/settings/profile');
   }, [router]);
+  const { isSubscribed } = summary;
+  const planName = summary.activePlan?.display_name;
+  const quotaRatio = summary.primaryQuotaWindow?.ratio;
+  const subscriptionTrailing = useMemo(() => {
+    if (!isSubscribed) return t('cloud.upgrade');
+    const planLabel = planName?.trim() || t('cloud.subscribed');
+    if (quotaRatio === undefined) return planLabel;
+    const remaining = t('cloud.remainingPercent', {
+      percent: formatQuotaPercent(quotaRatio, i18n.language),
+    });
+    return `${planLabel} · ${remaining}`;
+  }, [isSubscribed, planName, quotaRatio, i18n.language, t]);
   const contentContainerStyle = useMemo(
-    () => ({ paddingBottom: insets.bottom, paddingTop: speechInset }),
+    () => ({ paddingBottom: insets.bottom + SETTINGS_BOTTOM_PADDING, paddingTop: speechInset }),
     [insets.bottom, speechInset],
   );
 
@@ -59,17 +113,77 @@ export default function SettingsScreen() {
         contentInsetAdjustmentBehavior="automatic"
         showsVerticalScrollIndicator={false}
       >
-        <ProfileHero
-          detail={accountDetail}
-          onPress={openProfileSettings}
-          onSignIn={
-            account.isSignedIn || account.isEnterprise
-              ? undefined
-              : () => router.push(accountSignInHref('/settings'))
-          }
-          userName={userName}
-        />
-        <View className="gap-6 px-4 pt-2">
+        <View className="gap-6 px-4 pt-3">
+          <Section>
+            {!account.isSignedIn && !account.isEnterprise ? (
+              <View className="flex-row items-center gap-3 px-4 py-3">
+                <Pressable
+                  accessibilityHint={t('settings.profile.edit')}
+                  accessibilityRole="button"
+                  className="min-w-0 flex-1 flex-row items-center gap-3 active:opacity-70"
+                  onPress={openProfileSettings}
+                >
+                  {avatar}
+                  <View className="min-w-0 flex-1">
+                    {profileLabel}
+                    {typeof accountDetail === 'string' ? (
+                      <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                        {accountDetail}
+                      </Text>
+                    ) : (
+                      accountDetail
+                    )}
+                  </View>
+                </Pressable>
+                <Button
+                  onPress={() => router.push(accountSignInHref('/settings'))}
+                  size="sm"
+                  variant="tonal"
+                >
+                  {t('account.login.signIn')}
+                </Button>
+              </View>
+            ) : (
+              <Section.Item
+                accessibilityHint={t('settings.profile.edit')}
+                description={accountDetail}
+                label={profileLabel}
+                leading={
+                  !account.isEnterprise && summary.isSubscribed ? (
+                    <CloudAvatarRing
+                      active={false}
+                      ratio={summary.primaryQuotaWindow?.ratio}
+                      size={48}
+                    >
+                      {avatar}
+                    </CloudAvatarRing>
+                  ) : (
+                    avatar
+                  )
+                }
+                onPress={openProfileSettings}
+                showChevron
+              />
+            )}
+            {!account.isEnterprise && (summary.isSubscribed || canShowUpgrade) ? (
+              <Section.Item
+                label={t('cloud.subscription')}
+                leading={<SparklesIcon className="size-4 text-foreground" />}
+                onPress={() =>
+                  account.isSignedIn && summary.isSubscribed
+                    ? router.push('/settings/usage')
+                    : openSubscriptionSheet({ source: 'settings' })
+                }
+                showChevron
+                testID="settings-cloud-subscription"
+                trailing={
+                  <Text className="text-sm text-muted-foreground tabular-nums">
+                    {subscriptionTrailing}
+                  </Text>
+                }
+              />
+            ) : null}
+          </Section>
           <Section>
             <Section.Item
               accessibilityLabel={t('settings.items.modelService')}
@@ -114,14 +228,6 @@ export default function SettingsScreen() {
               onPress={() => router.push('/settings/voice')}
               testID="settings-voice"
             />
-            {Platform.OS === 'android' ? (
-              <Section.Item
-                label={t('phoneControl.title', 'Phone Control')}
-                leading={<NavDevicesIcon className="size-4 text-foreground" />}
-                onPress={() => router.push('/settings/phone-control')}
-                testID="settings-phone-control"
-              />
-            ) : null}
             {Platform.OS === 'ios' || Platform.OS === 'android' ? (
               <Section.Item
                 label={t('settings.items.notifications')}

@@ -4,6 +4,23 @@ import { cacheService } from '@/frontend/data/CacheService';
 
 import { readAccountReturnTo } from './accountRoute';
 
+type AccountRoute = Readonly<{ pathname: string; returnTo: string }>;
+
+const DEFAULT_ACCOUNT_ROUTE: AccountRoute = { pathname: '/', returnTo: '/' };
+let currentAccountRoute = DEFAULT_ACCOUNT_ROUTE;
+
+export function getCurrentAccountRoute(): AccountRoute {
+  return currentAccountRoute;
+}
+
+export function setCurrentAccountRoute(route: AccountRoute): void {
+  currentAccountRoute = route;
+}
+
+export function resetCurrentAccountRoute(): void {
+  currentAccountRoute = DEFAULT_ACCOUNT_ROUTE;
+}
+
 /** Profile-scoped, non-secret intent survives a cold auth callback, without crossing data spaces. */
 export function rememberAccountReturnTo(returnTo: string): void {
   cacheService.setPersist('account.sign_in.return_to', readAccountReturnTo(returnTo) ?? null);

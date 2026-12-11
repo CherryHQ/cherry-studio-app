@@ -1,4 +1,4 @@
-import { useToast } from '@cherrystudio/ui/components';
+import { useToast } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
 
 import { useFirstUseEligibility } from '@/frontend/appShell/navigation';
@@ -33,6 +33,7 @@ function ExistingPrivacyConsentGate() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const { accept, decline, isPending, isSaving } = usePrivacyConsent();
+  if (!isPending) return null;
 
   const record = (choose: () => Promise<boolean>) => {
     void choose().then((saved) => {

@@ -26,13 +26,25 @@ import {
 } from '@/shared/contracts/providerAccounts';
 import { getPiOAuthProviderId, type PiOAuthProviderId } from '@/shared/data/providerOAuth';
 
-const FLOWS: Record<PiOAuthProviderId, OAuthAuth> = {
-  'github-copilot': githubCopilotOAuth,
-  'kimi-coding': kimiCodingOAuth,
-  xai: xaiOAuth,
-  'openai-codex': openaiCodexOAuth,
-  openrouter: openRouterOAuth,
-};
+let flows: Record<PiOAuthProviderId, OAuthAuth> | undefined;
+
+function getFlows() {
+  if (!flows) {
+    configureOAuthPlatform({
+      fetch: createProviderAccountFetch(),
+      generatePKCE: createPkceChallenge,
+    });
+    flows = {
+      'github-copilot': githubCopilotOAuth,
+      'kimi-coding': kimiCodingOAuth,
+      xai: xaiOAuth,
+      'openai-codex': openaiCodexOAuth,
+      openrouter: openRouterOAuth,
+    };
+  }
+  return flows;
+}
+
 const SIGNED_OUT: ProviderAccountStatus = {
   signedIn: false,
   balance: null,
@@ -41,11 +53,6 @@ const SIGNED_OUT: ProviderAccountStatus = {
   updatedAt: null,
 };
 type AccountProvider = Awaited<ReturnType<ProviderAccountService['get']>>;
-
-configureOAuthPlatform({
-  fetch: createProviderAccountFetch(),
-  generatePKCE: createPkceChallenge,
-});
 
 /** Owned by ProviderAccountRuntime. Credentials and locks belong to concrete app provider instances. */
 export class PiProviderAccountAdapter implements ProviderAccountAdapter {
@@ -91,7 +98,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
       const provider = await this.providers!.get(providerId);
       const id = getPiOAuthProviderId(provider);
       if (!id) throw new ProviderAccountError('unsupported');
-      const attempt = FLOWS[id].login({
+      const attempt = getFlows()[id].login({
         signal,
         prompt: async (prompt) => {
           if (id === 'openai-codex' && prompt.type === 'select') return 'device_code';
@@ -141,7 +148,7 @@ export class PiProviderAccountAdapter implements ProviderAccountAdapter {
       if (getPiOAuthProviderId(identity) !== id) throw new ProviderAccountError('configuration');
       const store = this.credentials(identity, id);
       const result = await resolveProviderAuth(
-        { id, auth: { oauth: FLOWS[id] } },
+        { id, auth: { oauth: getFlows()[id] } },
         store,
         { env: async () => undefined, fileExists: async () => false },
         { signal: operationSignal },

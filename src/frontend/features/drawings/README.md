@@ -12,7 +12,8 @@ a mosaic split in halves — two side by side; three as the newest on the left w
 the right; past three the bottom-right cell splits again and its right half shows `+n` for the rest.
 A running generation holds its place with the shared loader, and receipts that stopped without
 images are skipped. Below the cover sit the title and the generation count with the last-change date.
-Tapping a card opens `/paintings` with its `boardId`. The composer at the bottom is the board's own
+Tapping a card opens `/paintings` with its `boardId`; long-pressing a card enters board multi-selection
+with a header selection bar and bottom Select All / Share footer aligned with chat sharing. The composer at the bottom is the board's own
 painting composer; its first send starts a new board and opens it.
 
 Board summaries come from `GET /painting-boards` (`usePaintingBoards`), and covers from

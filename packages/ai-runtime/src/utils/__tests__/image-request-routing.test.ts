@@ -101,7 +101,11 @@ describe('painting parameters through the image provider to the HTTP request', (
       });
       expect(fetch).toHaveBeenCalledTimes(1);
       const [url, request] = fetch.mock.calls[0]!;
-      expect(url).toBe('https://images.example.com/v1/images/generations');
+      expect(url).toBe(
+        providerId === 'aihubmix'
+          ? 'https://images.example.com/ai/v1/images/generations'
+          : 'https://images.example.com/v1/images/generations',
+      );
       const fields = JSON.parse(request?.body as string);
       expect(fields).toHaveProperty('model', modelId);
       expect(fields).toMatchObject({ output_format: 'gif', complexity: 'medium' });

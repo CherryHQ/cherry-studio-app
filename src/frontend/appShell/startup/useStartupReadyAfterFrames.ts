@@ -2,26 +2,17 @@ import { useCallback, useEffect, useRef } from 'react';
 
 import { useReportStartupContentReady } from './StartupReadinessContext';
 
-type PendingFrames = {
-  first?: number;
-  second?: number;
-};
-
 export function useStartupReadyAfterFrames() {
   const reportContentReady = useReportStartupContentReady();
-  const pendingFramesRef = useRef<PendingFrames>({});
+  const pendingFrameRef = useRef<number | undefined>(undefined);
   const hasScheduledRef = useRef(false);
 
   useEffect(() => {
     return () => {
-      const { first, second } = pendingFramesRef.current;
-      if (first !== undefined) {
-        cancelAnimationFrame(first);
+      if (pendingFrameRef.current !== undefined) {
+        cancelAnimationFrame(pendingFrameRef.current);
+        pendingFrameRef.current = undefined;
       }
-      if (second !== undefined) {
-        cancelAnimationFrame(second);
-      }
-      pendingFramesRef.current = {};
     };
   }, []);
 
@@ -31,12 +22,9 @@ export function useStartupReadyAfterFrames() {
     }
 
     hasScheduledRef.current = true;
-    pendingFramesRef.current.first = requestAnimationFrame(() => {
-      pendingFramesRef.current.first = undefined;
-      pendingFramesRef.current.second = requestAnimationFrame(() => {
-        pendingFramesRef.current.second = undefined;
-        reportContentReady();
-      });
+    pendingFrameRef.current = requestAnimationFrame(() => {
+      pendingFrameRef.current = undefined;
+      reportContentReady();
     });
   }, [reportContentReady]);
 }

@@ -17,7 +17,14 @@ jest.mock('tsx/cjs', () => ({}));
 const eas = JSON.parse(readFileSync('eas.json', 'utf8'));
 
 test.each([
-  ['preview', 'preview', 'preview', undefined, false, { PROFILE: 'preview' }],
+  [
+    'preview',
+    'preview',
+    'preview',
+    undefined,
+    false,
+    { PROFILE: 'preview', PHONE_CONTROL_APK_ENABLED: 'true' },
+  ],
   [
     'apk',
     'production-apk',
@@ -28,6 +35,7 @@ test.each([
       PROFILE: 'production',
       SENTRY_URL: 'https://sentry.io/',
       APK_UPDATES_ENABLED: 'true',
+      PHONE_CONTROL_APK_ENABLED: 'true',
       DOMESTIC_STORES_ENABLED: 'false',
     },
   ],
@@ -42,6 +50,7 @@ test.each([
       SENTRY_URL: 'https://sentry.io/',
       ANDROID_COMPRESS_NATIVE_LIBS: 'false',
       APK_UPDATES_ENABLED: 'false',
+      PHONE_CONTROL_APK_ENABLED: 'false',
       DOMESTIC_STORES_ENABLED: 'false',
     },
   ],
@@ -68,6 +77,7 @@ test.each([
       PROFILE: 'production',
       SENTRY_URL: 'https://sentry.io/',
       APK_UPDATES_ENABLED: 'false',
+      PHONE_CONTROL_APK_ENABLED: 'false',
       DOMESTIC_STORES_ENABLED: 'true',
     },
   ],
@@ -104,6 +114,7 @@ test.each([
     'EAS_BUILD_PROFILE',
     'APK_UPDATES_ENABLED',
     'DOMESTIC_STORES_ENABLED',
+    'PHONE_CONTROL_APK_ENABLED',
     'EXPO_PUBLIC_STORYBOOK_ENABLED',
   ]) {
     delete environment[key];
@@ -117,6 +128,13 @@ test.each([
     const worker = configureApp(context);
 
     expect(worker.plugins).toEqual(local.plugins);
+    const androidPhoneControlEnabled = name === 'apk' || name === 'preview';
+    expect(worker.extra?.androidPhoneControl).toBe(androidPhoneControlEnabled);
+    expect(local.extra?.androidPhoneControl).toBe(androidPhoneControlEnabled);
+    expect(local.plugins).toContainEqual([
+      './scripts/withReportingAutolinking.js',
+      { androidPhoneControlEnabled },
+    ]);
     expect(local.plugins).toContainEqual([
       './scripts/withAppUpdates.js',
       { apkUpdatesEnabled: name === 'apk', domesticStoresEnabled: name === 'domestic-stores' },
@@ -124,6 +142,52 @@ test.each([
   } finally {
     process.env = originalEnv;
   }
+});
+
+test.each([
+  ['development', undefined, undefined, true],
+  ['development', undefined, 'false', false],
+  ['preview', undefined, undefined, false],
+  ['production', undefined, 'TRUE', false],
+  ['production', 'production-test', 'true', true],
+  ['production', 'production-google-play', 'true', false],
+  ['production', 'production-test-google-play', 'true', false],
+  ['production', 'production-domestic-stores', 'true', false],
+])(
+  'resolves Phone Control for PROFILE=%s build=%s setting=%s',
+  (profile, build, setting, enabled) => {
+    const previous = process.env;
+    process.env = { ...previous, PROFILE: profile };
+    try {
+      if (build === undefined) delete process.env.EAS_BUILD_PROFILE;
+      else process.env.EAS_BUILD_PROFILE = build;
+      if (setting === undefined) delete process.env.PHONE_CONTROL_APK_ENABLED;
+      else process.env.PHONE_CONTROL_APK_ENABLED = setting;
+      const config = configureApp({ config: appConfig.expo } as unknown as ConfigContext);
+      expect(config.extra?.androidPhoneControl).toBe(enabled);
+      expect(config.plugins).toContainEqual([
+        './scripts/withReportingAutolinking.js',
+        { androidPhoneControlEnabled: enabled },
+      ]);
+    } finally {
+      process.env = previous;
+    }
+  },
+);
+
+test.each([
+  ['development', 'true'],
+  ['preview', 'true'],
+  ['production', 'true'],
+  ['production-test', 'true'],
+  ['production-google-play', 'false'],
+  ['production-test-google-play', 'false'],
+  ['production-domestic-stores', 'false'],
+])('sets a channel-specific Android phone-control flag for %s', (name, expected) => {
+  const profile = eas.build[name];
+  expect(
+    profile.android?.env?.PHONE_CONTROL_APK_ENABLED ?? profile.env?.PHONE_CONTROL_APK_ENABLED,
+  ).toBe(expected);
 });
 
 test('pins the same EAS CLI as package.json and eas.json', () => {

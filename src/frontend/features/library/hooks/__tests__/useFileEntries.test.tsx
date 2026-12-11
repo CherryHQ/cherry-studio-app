@@ -205,6 +205,7 @@ describe('useFileEntries', () => {
     expect(latestResult?.entries).toEqual([
       {
         entry,
+        isPreviewLoading: true,
         libraryFile: libraryFile(entry),
         previewUri: undefined,
         uri: 'file:///documents/photo.png',
@@ -429,6 +430,7 @@ describe('useFileEntries', () => {
           expect(result.isLoading).toBe(false);
           expect(result.entries.find((item) => item.entry.id === entry.id)).toEqual({
             entry,
+            ...(isPreviewReady ? {} : { isPreviewLoading: true }),
             libraryFile: libraryFile(entry),
             previewUri: isPreviewReady ? `file:///cache/${entry.id}.webp` : undefined,
             uri: 'file:///documents/photo.png',
@@ -488,27 +490,36 @@ describe('useFileEntries', () => {
       }, [detail.data, text.data]);
       return null;
     }
-    queryClient.setQueryData(affectedPage, []);
+    dataApi.get.mockImplementationOnce(async () => ({
+      items: [currentEntry, documentEntry].map(libraryFile),
+    }));
     queryClient.setQueryData(otherTextKey, 'unchanged');
     await act(async () => {
       renderer = create(
         <Providers>
           <DraftProbe />
+          <Probe enabled />
         </Providers>,
       );
     });
     await flushQueryNotifications();
     expect(displayedText).toBe('old content');
+    expect(queryClient.getQueryData(affectedPage)).toBeDefined();
+    expect(resolveUris).toHaveBeenCalledTimes(1);
 
     content = 'rewritten content';
     currentEntry = FileEntrySchema.parse({ ...generatedEntry, size: 1024 });
+    dataApi.get.mockImplementationOnce(async () => ({
+      items: [currentEntry, documentEntry].map(libraryFile),
+    }));
     await act(async () => notifyFileChange(generatedEntry.id));
     await flushFileChange();
 
     expect(displayedText).toBe('rewritten content');
     expect(readText).toHaveBeenCalledTimes(2);
     expect(queryClient.getQueryData(detailKey)).toEqual(currentEntry);
-    expect(queryClient.getQueryState(affectedPage)?.isInvalidated).toBe(true);
+    expect(resolveUris).toHaveBeenCalledTimes(2);
+    expect(latestResult?.entries[0].entry).toEqual(currentEntry);
     expect(queryClient.getQueryState(otherTextKey)?.isInvalidated).toBe(false);
     expect(queryClient.getQueryData(otherTextKey)).toBe('unchanged');
   });
@@ -570,6 +581,34 @@ describe('useFileEntries', () => {
     await act(async () => latestResult?.loadMore());
     await flushQueryNotifications();
     expect(dataApi.get).toHaveBeenCalledTimes(2);
+  });
+
+  test('keeps the original image URI when preview generation returns no thumbnail', async () => {
+    await act(async () => {
+      renderer = create(
+        <Providers>
+          <Probe enabled />
+        </Providers>,
+      );
+    });
+    await flushQueryNotifications();
+    await flushQueryNotifications();
+    expect(generatePreviewUri).toHaveBeenCalledWith(entry);
+    expect(latestResult?.entries[0].isPreviewLoading).toBe(true);
+
+    await act(async () => {
+      completePreview?.(undefined);
+    });
+    await flushQueryNotifications();
+    expect(latestResult?.entries[0].isPreviewLoading).toBeUndefined();
+
+    await act(async () => latestResult?.refresh());
+    await flushQueryNotifications();
+
+    const imageItem = latestResult?.entries.find((item) => item.entry.id === entry.id);
+    expect(imageItem?.previewUri).toBeUndefined();
+    expect(imageItem?.uri).toBe('file:///documents/photo.png');
+    expect(generatePreviewUri).toHaveBeenCalledTimes(1);
   });
 });
 

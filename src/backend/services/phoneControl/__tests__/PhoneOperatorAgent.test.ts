@@ -56,6 +56,7 @@ function setup() {
     .mockImplementation(async (_displayId, includeScreenshot) =>
       observe(currentLabel, includeScreenshot, ++capturedAt),
     );
+  jest.spyOn(driver, 'bringAppToForeground').mockResolvedValue(true);
   const perform = jest.spyOn(driver, 'performAction').mockResolvedValue({ ok: true });
   const onChange = jest.fn<void, Parameters<ConstructorParameters<typeof TaskGate>[0]>>();
   const gate = new TaskGate(onChange);
@@ -64,6 +65,7 @@ function setup() {
     request: { goal: 'Find the notes', model: turnModel, maxSteps: 12 },
     apps: [{ packageName, label: 'Notes' }],
     confirmSensitiveActions: true,
+    isEnabled: () => true,
     gate,
     signal: controller.signal,
     getSurface: () => ({ mode: 'foreground_accessibility', displayId: 0 }),
@@ -80,6 +82,7 @@ function setup() {
   gate.start();
 
   return {
+    driver,
     gate,
     onChange,
     decide,
@@ -216,10 +219,19 @@ test.each([true, false])(
         steps: [{ action: 'tap' }],
       });
       expect(task.perform).toHaveBeenCalledTimes(1);
-      expect(task.perform).toHaveBeenCalledWith(tap, 0, packageName);
+      expect(task.perform).toHaveBeenCalledWith(
+        {
+          ...tap,
+          confirmationToken: confirmation.id,
+          expectedTargetBounds: { left: 0, top: 0, right: 100, bottom: 50 },
+        },
+        0,
+        packageName,
+      );
       expect(task.capture.mock.calls).toEqual([
         [0, true],
-        [0, false],
+        [0, false], // Await the restored foreground package.
+        [0, false], // Verify that the action still targets the approved control.
         [0, false],
         [0, true],
       ]);
@@ -272,3 +284,23 @@ test.each([preferredModel, undefined])(
     );
   },
 );
+
+test('discards approval when Android cannot restore the foreground target', async () => {
+  const task = setup();
+  task.setLabel('Send message');
+  jest.spyOn(task.driver, 'restoreForeground').mockResolvedValue(null);
+  const confirming = Promise.withResolvers<PhoneControlPendingConfirmation>();
+  const paused = Promise.withResolvers<void>();
+  task.onChange.mockImplementation(({ pendingConfirmation, pauseReason }) => {
+    if (pendingConfirmation) confirming.resolve(pendingConfirmation);
+    if (pauseReason === 'app_conflict') paused.resolve();
+  });
+  task.decide.mockResolvedValueOnce({ type: 'action', action: tap, description: 'Send' });
+  const result = task.run();
+  task.gate.respondToConfirmation((await confirming.promise).id, true);
+  await paused.promise;
+  expect(task.perform).not.toHaveBeenCalled();
+  expect(task.capture).toHaveBeenCalledTimes(1);
+  task.gate.stop();
+  await expect(result).resolves.toMatchObject({ status: 'stopped' });
+});

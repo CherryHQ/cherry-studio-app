@@ -122,6 +122,8 @@ export function useQuery<TPath extends ApiPath>(
                   refetchInterval(tanStackQuery.state.data)
               : refetchInterval,
         }),
+    // Committed local changes invalidate these queries through DataApiProvider.
+    refetchOnWindowFocus: false,
     ...callerQueryOverrides(options),
   });
 
@@ -134,36 +136,6 @@ export function useQuery<TPath extends ApiPath>(
     isRefreshing: result.isFetching && !result.isLoading,
     refetch: result.refetch,
   };
-}
-
-export function usePrefetch() {
-  const dataApi = useApiClient();
-  const queryClient = useQueryClient();
-
-  return useCallback(
-    <TPath extends ApiPath>(
-      path: TPath,
-      options?: ParamsOption<TPath, 'GET'> & {
-        query?: QueryParamsForPath<TPath, 'GET'>;
-        staleTime?: number;
-      },
-    ) => {
-      const resolvedPath = resolveTemplate(
-        path,
-        options?.params as Record<string, string | number> | undefined,
-      );
-      const query = options?.query;
-      return queryClient.prefetchQuery({
-        queryFn: () =>
-          dataApi.get(resolvedPath as ConcreteApiPaths, {
-            query: query as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
-          }) as Promise<ResponseForPath<TPath, 'GET'>>,
-        queryKey: buildQueryKey(resolvedPath, query),
-        staleTime: options?.staleTime,
-      });
-    },
-    [dataApi, queryClient],
-  );
 }
 
 export function useMutation<
@@ -283,6 +255,7 @@ export function useInfiniteQuery<TPath extends ApiPath>(
         } as QueryParamsForPath<ConcreteApiPaths, 'GET'>,
       }) as Promise<ResponseForPath<TPath, 'GET'>>,
     queryKey,
+    refetchOnWindowFocus: false,
     ...callerQueryOverrides(options),
   });
   const pages = useMemo(() => result.data?.pages ?? [], [result.data?.pages]);

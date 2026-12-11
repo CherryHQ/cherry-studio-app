@@ -1,5 +1,13 @@
+export { AppStatusBar } from './AppStatusBar';
+export { BackgroundKeyboardDismissBridge } from './BackgroundKeyboardDismissBridge';
 export { FloatingDragOverlay } from './FloatingDragOverlay';
 export { FloatingNavDock } from './FloatingNavDock';
+export { MainTabsNavigator } from './MainTabsNavigator';
+export {
+  mainModuleStackRouterOverride,
+  mainTabsRouterOverride,
+  withCrossTabStackOptions,
+} from './mainTabsRouter';
 export { NavCardBadge } from './NavCardBadge';
 export { NavigationShellProvider } from './NavigationShellProvider';
 export { NavIcon } from './NavIcon';
@@ -9,6 +17,7 @@ export {
   canPinTab,
   canUnpinTab,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   DEFAULT_PINNED_TABS,
   type DockDragPreviewInput,
   type DockDragPreviewState,
@@ -17,11 +26,10 @@ export {
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  FLOATING_DOCK_SAFE_AREA_OFFSET,
+  IOS_FLOATING_DOCK_CLEARANCE_GAP,
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
-  isMoreModuleId,
   isRootNavPathname,
   isUnpinnedModuleRoot,
   type MainNavigatorHandler,
@@ -40,8 +48,10 @@ export {
   type NavigationShellActions,
   type NavigationShellContextValue,
   type NavigationShellInteraction,
+  type NavigationShellLayoutState,
   type NavigationShellMode,
   type NavigationShellState,
+  type NavigationShellVisibilityState,
   type NavPinPopoverState,
   type NavRouteSpec,
   type NavTabId,
@@ -59,13 +69,19 @@ export {
   resolveNavDestination,
   type SidebarNavDestination,
   unpinTab,
+  useHasLocalEdgeBack,
   useHideFloatingDock,
+  useLocalEdgeBack,
   useNavigationDockClearance,
   useNavigationShell,
   useNavigationShellActions,
   useNavigationShellInteraction,
+  useNavigationShellLayout,
+  useNavigationShellVisibility,
   useOptionalNavigationShell,
   useOptionalNavigationShellActions,
+  useOptionalNavigationShellLayout,
+  useOptionalNavigationShellVisibility,
   useReportMiddleColumnWidth,
   useRootNavigationDockClearance,
   VERTICAL_RAIL_WIDTH,
@@ -74,9 +90,10 @@ export {
 } from './state';
 export { usePinDragGesture } from './usePinDragGesture';
 export {
+  type MainDispatchStep,
+  type MainNavigationPlan,
   type MainStackNavigationLike,
-  type MainStackNavigationPlan,
-  planMainStackNavigation,
+  planMainNavigation,
   useRegisterMainNavigator,
 } from './useRegisterMainNavigator';
 export { VerticalNavRail } from './VerticalNavRail';

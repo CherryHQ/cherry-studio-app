@@ -6,9 +6,8 @@ import { getRootHeaderStyle, paintingRouteId } from '@/frontend/appShell/navigat
 import {
   FloatingDragOverlay,
   FloatingNavDock,
-  NAV_ROUTE_MANIFEST,
   NavPinPopover,
-  useNavigationShell,
+  useNavigationShellLayout,
   useRegisterMainNavigator,
   VerticalNavRail,
 } from '@/frontend/appShell/navigationShell';
@@ -18,37 +17,21 @@ import { ChatProvider } from '@/frontend/features/chat/runtime';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
-// Every other destination sits above the chat, so leaving one always lands in a conversation.
-export const unstable_settings = { initialRouteName: '(chat)' };
+// Top-level destinations stay alive inside `(tabs)`; secondary overlays sit above them on this Stack.
+export const unstable_settings = { initialRouteName: '(tabs)' };
 
 /**
  * The content region beside the sidebar and navigation rail.
- * Each nested stack binds its own root leading behavior via `NavRouteHeaderScope`;
- * `(main)` falls back to `back` for direct leaf children such as `trash` and `paintings`.
+ * Top-level module stacks live inside `(tabs)` so visited tabs remain mounted;
+ * `(main)` pushes overlays (`scheduled-tasks`, `trash`, `paintings`) above `(tabs)` and falls
+ * back to `back` for direct leaf children such as `trash` and `paintings`.
  */
 export default function MainStackLayout() {
   const [backgroundColor, foregroundColor] = useThemeColor(['background', 'foreground']);
+  const { shellMode } = useNavigationShellLayout();
+  const isWide = shellMode === 'wide-rail';
   const navigation = useNavigation();
-  const { pinnedTabs, shellMode } = useNavigationShell();
   useRegisterMainNavigator(navigation);
-
-  const isWideRail = shellMode === 'wide-rail';
-  const railOrPinnedDestination = {
-    animation: 'none' as const,
-    gestureEnabled: false,
-    headerShown: false,
-  };
-
-  const moduleDestination = (pinId: (typeof pinnedTabs)[number]) => {
-    const isPinnedOnCompact = !isWideRail && pinnedTabs.includes(pinId);
-    if (isWideRail || isPinnedOnCompact) {
-      return railOrPinnedDestination;
-    }
-    return {
-      gestureEnabled: true,
-      headerShown: false,
-    };
-  };
 
   return (
     <OverlaySidebarPresenceProvider>
@@ -65,39 +48,15 @@ export default function MainStackLayout() {
                   headerTintColor: foregroundColor,
                 }}
               >
+                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                 <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.chat.stackRoute}
-                  options={{ headerShown: false }}
+                  name="scheduled-tasks"
+                  options={
+                    isWide
+                      ? { animation: 'none', gestureEnabled: false, headerShown: false }
+                      : { gestureEnabled: true, headerShown: false }
+                  }
                 />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.agents.stackRoute}
-                  options={moduleDestination('agents')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.drawings.stackRoute}
-                  options={moduleDestination('drawings')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.plugins.stackRoute}
-                  options={moduleDestination('plugins')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.marketplace.stackRoute}
-                  options={moduleDestination('marketplace')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.files.stackRoute}
-                  options={moduleDestination('files')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.devices.stackRoute}
-                  options={moduleDestination('devices')}
-                />
-                <Stack.Screen
-                  name={NAV_ROUTE_MANIFEST.more.stackRoute}
-                  options={railOrPinnedDestination}
-                />
-                <Stack.Screen name="scheduled-tasks" options={railOrPinnedDestination} />
                 <Stack.Screen name="trash" />
                 <Stack.Screen
                   // Task notifications reuse their task; each new draft owns its own page.

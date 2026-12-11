@@ -17,6 +17,7 @@ import {
 import { type FileWorkspaceAddress, useFileWorkspace } from '@/frontend/hooks/file';
 import { useMcpIcon } from '@/frontend/hooks/mcp/useMcpIcon';
 import { usePluginCatalog, usePluginConnections } from '@/frontend/hooks/plugin';
+import type { AgentMode } from '@/shared/data/types/agent';
 
 import { FileWorkspaceSheet } from '../../FileWorkspaceSheet';
 import { useChatInputMcpPrompts } from '../hooks/useChatInputMcpPrompts';
@@ -33,8 +34,12 @@ type ReadyChatTarget = Extract<ReturnType<typeof parseChatRoute>, { status: 'rea
 /** The tool menu stays mounted beneath its independently dismissible child sheet. */
 export function ChatInputMenu({
   agentId,
+  canClearDefaultSsh,
+  defaultFolderId,
   enabled,
   media,
+  mediaDisabled = false,
+  mode = 'standard',
   onPickSsh,
   promptAgentId,
   showPlugins = false,
@@ -42,8 +47,12 @@ export function ChatInputMenu({
   sshContextId,
 }: {
   agentId?: string;
+  canClearDefaultSsh?: boolean;
+  defaultFolderId?: string | null;
   enabled: boolean;
   media: 'all' | 'images';
+  mediaDisabled?: boolean;
+  mode?: AgentMode;
   onPickSsh?: () => void;
   promptAgentId?: string;
   showPlugins?: boolean;
@@ -86,16 +95,30 @@ export function ChatInputMenu({
     openPanel('workspace');
   }
 
+  if (mode === 'minimal') {
+    return (
+      <ChatToolsMenu
+        allowCreateFolder={false}
+        dismissToken={selectionHandoff}
+        enabled={enabled}
+        media={media}
+        mediaDisabled={mediaDisabled}
+      />
+    );
+  }
+
   return (
     <ChatToolsMenu<ToolPanel>
       dismissToken={selectionHandoff}
       enabled={enabled}
       media={media}
+      mediaDisabled={mediaDisabled}
       onAfterClose={() => setWorkspaceAddress(undefined)}
       renderRows={(menu) => (
         <>
           {target ? (
             <ChatInputWorkspaceRow
+              defaultFolderId={defaultFolderId}
               onPress={() => openWorkspace(menu.openPanel)}
               rowRef={workspaceRef}
               target={target}
@@ -144,7 +167,11 @@ export function ChatInputMenu({
         <>
           {menu.panel === 'workspace' && workspaceAddress ? (
             <FileWorkspaceSheet
-              address={workspaceAddress}
+              address={
+                workspaceAddress.sessionId
+                  ? workspaceAddress
+                  : { ...workspaceAddress, defaultFolderId }
+              }
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
               onOpenPreview={() => menu.closeMenu()}
@@ -186,6 +213,7 @@ export function ChatInputMenu({
           {menu.panel === 'prompts' && promptAgentId ? (
             <ChatInputPromptPanel
               agentId={agentId}
+              allowAttachments={!mediaDisabled}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
               onSelect={menu.completeSelection}
@@ -194,8 +222,9 @@ export function ChatInputMenu({
               returnFocusRef={promptRef}
             />
           ) : null}
-          {menu.panel === 'ssh' ? (
+          {menu.panel === 'ssh' && onPickSsh ? (
             <ChatInputSshSheet
+              canClearDefault={canClearDefaultSsh}
               contextId={sshContextId}
               onClose={menu.closePanel}
               onClosed={menu.onPanelClosed}
@@ -211,25 +240,35 @@ export function ChatInputMenu({
 }
 
 function ChatInputWorkspaceRow({
+  defaultFolderId,
   onPress,
   rowRef,
   target,
 }: {
+  defaultFolderId?: string | null;
   onPress: () => void;
   rowRef: RefObject<ViewInstance | null>;
   target: ReadyChatTarget;
 }) {
   const { t } = useTranslation();
   const workspace = useFileWorkspace({
+    defaultFolderId,
     sessionId: target.kind === 'session' ? target.sessionId : undefined,
     workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
   });
+
+  const folderName = workspace.defaultFolderError ? undefined : workspace.workspace?.name;
+  const value = workspace.isDefaultUnavailable
+    ? t('workspace.unavailable')
+    : workspace.isDefaultFolderLoading
+      ? undefined
+      : (folderName ?? t('workspace.none'));
 
   return (
     <ChatToolsMenuRow
       icon={<FolderIcon className="size-5 text-muted-foreground" />}
       label={t('library.folders.title')}
-      value={workspace.workspace?.name ?? t('workspace.none')}
+      value={value}
       onPress={onPress}
       ref={rowRef}
       testID="chat-file-workspace"
@@ -274,7 +313,7 @@ function ChatInputPluginPanel({
   onClose: () => void;
   onClosed: () => void;
   onConnect: () => void;
-  onSelect: () => void;
+  onSelect: () => boolean;
   open: boolean;
   returnFocusRef: RefObject<ViewInstance | null>;
 }) {
@@ -300,6 +339,7 @@ function ChatInputPluginPanel({
 
 function ChatInputPromptPanel({
   agentId,
+  allowAttachments = true,
   onClose,
   onClosed,
   onSelect,
@@ -308,6 +348,7 @@ function ChatInputPromptPanel({
   returnFocusRef,
 }: {
   agentId?: string;
+  allowAttachments?: boolean;
   onClose: () => void;
   onClosed: () => void;
   onSelect: () => void;
@@ -320,6 +361,7 @@ function ChatInputPromptPanel({
   return (
     <ChatInputPromptSheet
       agentId={agentId}
+      allowAttachments={allowAttachments}
       prompts={prompts}
       onClose={onClose}
       onClosed={onClosed}

@@ -1,15 +1,21 @@
 import { v4 as uuidv4, v7 as uuid } from 'uuid';
 
+import { replaceMessageParts } from '@/backend/data/services/__tests__/_testDb';
 import type { BackgroundReplyTurnInput } from '@/backend/services/backgroundReply';
+import { projectDiagnosticLog } from '@/backend/services/diagnostics/diagnosticMetadata';
 import type { KeepAliveLease } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import {
+  AgentEventSchema,
   AgentProtocolError,
   type AgentEvent,
   type AgentInferenceSnapshotV1,
   type AgentMessagePart,
+  type AgentSubmitMessageInput,
 } from '@/shared/contracts/agent';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
+import type { SkillsModule } from '@/shared/contracts/skills';
+import { installLogWriter, loggerService } from '@/shared/core/logger/LoggerService';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { createAiFailure } from '@/shared/utils/createAiFailure';
 
@@ -26,7 +32,7 @@ import {
   type DurableAgentRuntime,
   type RuntimeArtifact,
   type RuntimeConversationEvent,
-  type RuntimeConversationSeed,
+  type RuntimeConversationConfiguration,
   type RuntimeDurableTurn,
   type RuntimeExecutionPorts,
   type RuntimePendingApproval,
@@ -35,6 +41,7 @@ import {
   type RuntimeSqlDatabase,
   type RuntimeTool,
   type RuntimeToolResult,
+  type RuntimeUsageReport,
   type RuntimeWebTools,
 } from '../../runtime';
 import {
@@ -219,9 +226,16 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     drainUsage: async () => {
       steps.push('usage');
     },
+    stop: jest.fn(async (lane, requestId) => {
+      const turn = copies
+        .get(laneKey(lane))
+        ?.turns.find((item) => item.identity.requestId === requestId && item.status === 'running');
+      if (turn) emit({ ...turn, status: 'cancelled' });
+    }),
     abort: jest.fn(async (lane) => {
       for (const turn of copies.get(laneKey(lane))?.turns ?? [])
-        if (['queued', 'running'].includes(turn.status)) emit({ ...turn, status: 'cancelled' });
+        if (turn.status === 'running' || turn.status === 'queued')
+          emit({ ...turn, status: 'cancelled' });
     }),
     discardConversation: jest.fn(async (lane) => {
       copies.delete(laneKey(lane));
@@ -366,6 +380,28 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
 /** Lets settlement and background presentation finish their store round trips. */
 async function settle() {
   for (let round = 0; round < 20; round++) await new Promise((resolve) => setImmediate(resolve));
+}
+
+function queueWithoutObserver(state: ReturnType<typeof fixture>) {
+  return jest.spyOn(state.conversations, 'submit').mockImplementation(async (lane, input) => {
+    const turn: RuntimeDurableTurn = {
+      identity: { ...lane, turnId: input.turnId, requestId: input.requestId },
+      userMessageId: input.userMessageId,
+      assistantMessageId: input.assistantMessageId,
+      inputBoundary: null,
+      answerBoundary: null,
+      metadata: input.metadata,
+      status: 'queued',
+      parts: [],
+      usage: null,
+      error: null,
+      hasAssistant: true,
+      createdAt: input.createdAt,
+      updatedAt: input.createdAt,
+    };
+    state.copies.get(laneKey(lane))!.turns.push(turn);
+    return turn;
+  });
 }
 
 describe.each([true, false])('screen-awake generation demand (port provided: %s)', (provided) => {
@@ -1007,7 +1043,7 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     const state = screenFixture();
     const turn = await state.reserve('running');
     await state.host.initialize();
-    jest.spyOn(state.conversations, 'abort').mockResolvedValue(undefined);
+    jest.spyOn(state.conversations, 'stop').mockResolvedValue(undefined);
     await state.host.cancelTurn({ sessionId: state.sessionId, turnId: turn.identity.turnId });
     state.expectLeases(1, 1);
     state.emit({ ...turn, parts: [] });
@@ -1051,7 +1087,7 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
     const turn = await state.reserve('running');
     await state.host.initialize();
     const stale = state.listeners.get(state.sessionId)!;
-    jest.spyOn(state.conversations, 'abort').mockResolvedValue(undefined);
+    jest.spyOn(state.conversations, 'stop').mockResolvedValue(undefined);
     await state.host.cancelTurn({ sessionId: state.sessionId, turnId: turn.identity.turnId });
     state.execution()!.onFailure!({
       code: 'unknown',
@@ -1177,6 +1213,30 @@ describe.each([true, false])('screen-awake generation demand (port provided: %s)
   });
 });
 
+test('publishes submission readiness as the host initializes, reopens, and closes', async () => {
+  const { host } = fixture();
+  const onAccepting = jest.fn(() => host.isAccepting());
+  const unsubscribe = host.subscribeAccepting(onAccepting);
+  const initializing = host.initialize();
+  expect(host.isAccepting()).toBe(false);
+  expect(onAccepting).not.toHaveBeenCalled();
+
+  await initializing;
+  expect(host.isAccepting()).toBe(true);
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true]);
+
+  await host.suspend(new Error('Suspended'));
+  expect(host.isAccepting()).toBe(true);
+  expect(onAccepting).toHaveBeenCalledTimes(1);
+  await host.resumeSuspended();
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true, false, true]);
+
+  await host.close();
+  expect(host.isAccepting()).toBe(false);
+  expect(onAccepting.mock.results.map(({ value }) => value)).toEqual([true, false, true, false]);
+  unsubscribe();
+});
+
 test('screen-awake port failures do not throw into generation transitions', async () => {
   const release = jest.fn(() => {
     throw new Error('Release failed');
@@ -1198,6 +1258,73 @@ test('screen-awake port failures do not throw into generation transitions', asyn
 });
 
 describe('durable context usage', () => {
+  test('publishes compaction status only on the working copy that owns the answer', async () => {
+    const f = fixture();
+    const answerId = uuid();
+    const siblingId = uuid();
+    await f.host.initialize();
+    await f.host.startSession({
+      sessionId: f.sessionId,
+      agentId: f.agentId,
+      userMessageId: uuid(),
+      assistantMessageId: answerId,
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      additionalReplies: [
+        { modelId: createUniqueModelId('provider', 'second-model'), assistantMessageId: siblingId },
+      ],
+      parts: [{ type: 'text', text: 'Compare' }],
+    });
+    const events: AgentEvent[] = [];
+    const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const answer = { messageId: answerId, tokens: 90_000 };
+      const sibling = { messageId: siblingId, tokens: 4_000 };
+      const firstLane = f.listeners.get(laneKey(runtimeLane(f.sessionId, 0)))!;
+      const siblingLane = laneKey(runtimeLane(f.sessionId, 1));
+      const secondLane = f.listeners.get(siblingLane)!;
+      firstLane({ type: 'context.usage.updated', usage: answer });
+      secondLane({ type: 'context.usage.updated', usage: sibling });
+
+      firstLane({ type: 'context.updated', status: 'compacting' });
+      const compactingAnswer = { ...answer, contextStatus: 'compacting' };
+      expect(events.slice(-2)).toEqual([
+        { type: 'context.updated', status: 'compacting' },
+        { type: 'context.usage.updated', usages: [compactingAnswer, sibling] },
+      ]);
+
+      const failedSibling = { ...sibling, contextStatus: 'compaction-failed' };
+      secondLane({
+        type: 'snapshot',
+        snapshot: {
+          activeTurn: f.copies.get(siblingLane)!.turns.at(-1)!,
+          queue: [],
+          contextUsage: sibling,
+          contextStatus: 'compaction-failed',
+        },
+      });
+      expect(events).toContainEqual({ type: 'context.updated', status: 'compaction-failed' });
+      expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+        type: 'context.usage.updated',
+        usages: [compactingAnswer, failedSibling],
+      });
+
+      firstLane({ type: 'context.updated', status: null });
+      expect(events.slice(-2)).toEqual([
+        { type: 'context.updated', status: null },
+        { type: 'context.usage.updated', usages: [answer, failedSibling] },
+      ]);
+      const reopened = await f.host.observeSession(f.sessionId, () => {});
+      try {
+        expect(reopened.snapshot.contextUsages).toEqual([answer, failedSibling]);
+      } finally {
+        reopened.unsubscribe();
+      }
+    } finally {
+      observed.unsubscribe();
+      await f.host.close();
+    }
+  });
+
   test('publishes idle context changes and includes the latest count when observing again', async () => {
     const f = fixture();
     const turn = await f.reserve();
@@ -1233,7 +1360,7 @@ describe('durable context usage', () => {
   });
 
   test.each([false, true])(
-    'estimates a missing copy from saved context (checkpoint: %s)',
+    'estimates a missing copy from saved context without blocking observeSession and caches reopens (checkpoint: %s)',
     async (compacted) => {
       const f = fixture();
       const turn = await f.reserve();
@@ -1254,11 +1381,35 @@ describe('durable context usage', () => {
         );
       f.copies.clear();
       const createCopy = jest.spyOn(f.conversations, 'ensureConversation');
-      const observed = await f.host.observeSession(f.sessionId, () => {});
+      const loadContext = jest.spyOn(f.store, 'loadRuntimeTurnContext');
+      const listFiles = jest.spyOn(f.store, 'listReferencedFileEntryIds');
+      const events: AgentEvent[] = [];
+      let releaseEstimate!: () => void;
+      const estimateStarted = new Promise<void>((resolve) => {
+        const original = f.store.loadRuntimeTurnContext.bind(f.store);
+        loadContext.mockImplementationOnce(async (...args) => {
+          resolve();
+          await new Promise<void>((next) => {
+            releaseEstimate = next;
+          });
+          return original(...args);
+        });
+      });
+      const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
       try {
-        expect(observed.snapshot.contextUsages).toEqual([
-          { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
-        ]);
+        // Initial observe returns immediately before stored-history estimation completes.
+        expect(observed.snapshot.contextUsages).toEqual([]);
+        await estimateStarted;
+        releaseEstimate();
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          if (events.some((event) => event.type === 'context.usage.updated')) break;
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        }
+        expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+          type: 'context.usage.updated',
+          usages: [{ messageId: turn.assistantMessageId, tokens: 100, estimated: true }],
+        });
+        expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(1);
         expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledWith(
           expect.objectContaining({
             contextCheckpoint: compacted ? checkpoint : null,
@@ -1267,14 +1418,114 @@ describe('durable context usage', () => {
               : expect.arrayContaining([expect.objectContaining({ turnId: turn.identity.turnId })]),
           }),
         );
+        expect(listFiles).not.toHaveBeenCalled();
         expect(createCopy).not.toHaveBeenCalled();
         expect(f.conversations.submit).not.toHaveBeenCalled();
+
+        // Leaving and reopening hits the cached stored estimate immediately with no history reload.
+        observed.unsubscribe();
+        const reopened = await f.host.observeSession(f.sessionId, () => {});
+        try {
+          expect(reopened.snapshot.contextUsages).toEqual([
+            { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
+          ]);
+          expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(1);
+        } finally {
+          reopened.unsubscribe();
+        }
       } finally {
         observed.unsubscribe();
         await f.host.close();
       }
     },
   );
+
+  test('cancels in-flight stored context estimation when the last observer unsubscribes', async () => {
+    const f = fixture();
+    await f.reserve();
+    await f.host.initialize();
+    f.copies.clear();
+    let capturedSignal: AbortSignal | undefined;
+    const loadStarted = new Promise<void>((resolve) => {
+      jest
+        .spyOn(f.store, 'loadRuntimeTurnContext')
+        .mockImplementationOnce(async (_sessionId, _afterTurnId, _through, options) => {
+          capturedSignal = options?.signal;
+          resolve();
+          return new Promise((_res, reject) => {
+            options?.signal?.addEventListener(
+              'abort',
+              () => reject(Object.assign(new Error('Aborted'), { name: 'AbortError' })),
+              { once: true },
+            );
+          });
+        });
+    });
+    const events: AgentEvent[] = [];
+    const observed = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      await loadStarted;
+      observed.unsubscribe();
+      expect(capturedSignal?.aborted).toBe(true);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(events.filter((event) => event.type === 'context.usage.updated')).toEqual([]);
+      expect(f.conversations.estimateStoredContextUsage).not.toHaveBeenCalled();
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('ignores out-of-order stored context checks so stale observations cannot abort newer refreshes', async () => {
+    const f = fixture();
+    const turn = await f.reserve();
+    await f.host.initialize();
+    f.copies.clear();
+    const events: AgentEvent[] = [];
+    const originalGetMessage = f.store.getMessage.bind(f.store);
+    let releaseFirstGetMessage!: () => void;
+    const firstGetMessageStarted = new Promise<void>((resolve) => {
+      jest.spyOn(f.store, 'getMessage').mockImplementationOnce(async (...args) => {
+        resolve();
+        await new Promise<void>((next) => {
+          releaseFirstGetMessage = next;
+        });
+        return originalGetMessage(...args);
+      });
+    });
+
+    const staleObservePromise = f.host.observeSession(f.sessionId, (event) => events.push(event));
+    await firstGetMessageStarted;
+
+    // A newer selectMessage advances updatedAt and schedules a refresh before the first observe resumes.
+    await f.host.selectMessage({ sessionId: f.sessionId, messageId: turn.assistantMessageId });
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (events.some((event) => event.type === 'context.usage.updated' && event.usages.length > 0))
+        break;
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    expect(events.findLast((event) => event.type === 'context.usage.updated')).toEqual({
+      type: 'context.usage.updated',
+      usages: [{ messageId: turn.assistantMessageId, tokens: 100, estimated: true }],
+    });
+    const estimateCallsBeforeResume = (f.conversations.estimateStoredContextUsage as jest.Mock).mock
+      .calls.length;
+
+    // Resuming the older observe must not wipe or re-trigger stored context usage estimation.
+    releaseFirstGetMessage();
+    const observed = await staleObservePromise;
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      expect(observed.snapshot.contextUsages).toEqual([
+        { messageId: turn.assistantMessageId, tokens: 100, estimated: true },
+      ]);
+      expect(f.conversations.estimateStoredContextUsage).toHaveBeenCalledTimes(
+        estimateCallsBeforeResume,
+      );
+    } finally {
+      observed.unsubscribe();
+      await f.host.close();
+    }
+  });
 
   test('replaces an already observed count with a stored estimate after clearing the working file', async () => {
     const discard = jest.fn();
@@ -1309,6 +1560,64 @@ describe('durable context usage', () => {
 });
 
 describe('durable tool diagnostics', () => {
+  test.each(['completed', 'running'] as const)(
+    'reads full tool output from the authoritative %s turn',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      const output = { value: { stdout: 'result'.repeat(6_000), exitCode: 0 }, artifacts: [] };
+      turn.parts = [
+        {
+          id: 'tool',
+          type: 'tool',
+          toolCallId: 'call',
+          providerName: 'ssh_execute',
+          displayName: 'SSH',
+          toolRef: { source: 'builtin', capabilityId: 'ssh_execute' },
+          state: 'output-available',
+          output,
+        },
+      ];
+      await f.host.initialize();
+      const observation = await f.host.observeSession(f.sessionId, () => {});
+      try {
+        const lookup = {
+          sessionId: f.sessionId,
+          messageId: turn.assistantMessageId,
+          toolCallId: 'call',
+        };
+        if (status === 'running') {
+          await settle();
+          expect(
+            f.raw.prepare('SELECT count(*) AS count FROM agent_session_tool_output').get(),
+          ).toEqual({ count: 1 });
+          await expect(f.host.readToolOutput({ ...lookup, partId: 'tool' })).resolves.toEqual({
+            output,
+          });
+          await expect(f.host.readToolOutput({ ...lookup, partId: 'storage-id' })).resolves.toEqual(
+            { output },
+          );
+        } else {
+          f.copies.clear();
+          const stored = f.raw
+            .prepare('SELECT part_id AS partId FROM agent_session_tool_output')
+            .get() as { partId: string };
+          await expect(
+            f.host.readToolOutput({ ...lookup, partId: stored.partId }),
+          ).resolves.toEqual({ output });
+        }
+        await expect(
+          f.host.readToolOutput({ ...lookup, toolCallId: 'missing' }),
+        ).rejects.toMatchObject({
+          view: { code: 'MESSAGE_NOT_FOUND', message: 'The tool output no longer exists.' },
+        });
+      } finally {
+        observation.unsubscribe();
+        await f.host.close();
+      }
+    },
+  );
+
   test('reads valid saved reasoning around an unsupported part without relaxing execution reads', async () => {
     const f = fixture();
     const turn = await f.reserve();
@@ -1316,17 +1625,19 @@ describe('durable tool diagnostics', () => {
     try {
       f.copies.clear();
       const text = 'Full saved reasoning.\n'.repeat(500);
-      const data = JSON.stringify({
-        parts: [
-          { id: 'first', type: 'reasoning', text, state: 'done' },
-          { id: 'future', type: 'future' },
-          { id: 'later', type: 'reasoning', text: 'A separate phase.', state: 'done' },
-        ],
-      });
-      f.raw
-        .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
-        .run(data, turn.assistantMessageId);
+      replaceMessageParts(f.raw, turn.assistantMessageId, [
+        { id: 'first', type: 'reasoning', text, state: 'done' },
+        { id: 'future', type: 'future' },
+        { id: 'later', type: 'reasoning', text: 'A separate phase.', state: 'done' },
+      ]);
 
+      const readParts = () =>
+        f.raw
+          .prepare(
+            'SELECT payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+          )
+          .all(turn.assistantMessageId);
+      const storedParts = readParts();
       for (const [partId, expected] of [
         ['first', text],
         ['later', 'A separate phase.'],
@@ -1347,11 +1658,7 @@ describe('durable tool diagnostics', () => {
         }),
       ).rejects.toMatchObject({ view: { code: 'MESSAGE_NOT_FOUND' } });
       await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).rejects.toThrow();
-      expect(
-        f.raw
-          .prepare('SELECT data FROM agent_session_message WHERE id = ?')
-          .get(turn.assistantMessageId),
-      ).toEqual({ data });
+      expect(readParts()).toEqual(storedParts);
     } finally {
       await f.host.close();
     }
@@ -1422,6 +1729,43 @@ describe('durable tool diagnostics', () => {
       });
     } finally {
       observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test.each(['completed', 'cancelled', 'failed', 'interrupted'] as const)(
+    'quiesce captures the current checkpoint on a %s turn that entered context',
+    async (status) => {
+      const f = fixture();
+      const turn = await f.reserve(status);
+      await f.host.initialize();
+      const checkpoint = { version: 1 as const, anchorTurnId: turn.identity.turnId, payload: {} };
+      jest
+        .spyOn(f.conversations, 'exportTurn')
+        .mockResolvedValue({ contextCheckpoint: checkpoint });
+      try {
+        await f.host.quiesce();
+        await expect(f.store.getLatestContextCheckpoint(f.sessionId)).resolves.toEqual({
+          assistantMessageId: turn.assistantMessageId,
+          checkpoint,
+        });
+      } finally {
+        await f.host.close();
+      }
+    },
+  );
+
+  test('quiesce skips a withdrawn turn that never entered context', async () => {
+    const f = fixture();
+    const turn = await f.reserve('cancelled');
+    turn.inputBoundary = null;
+    await f.host.initialize();
+    const exportTurn = jest.spyOn(f.conversations, 'exportTurn');
+    try {
+      await f.host.quiesce();
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(f.store.getMessage(f.sessionId, turn.assistantMessageId)).resolves.toBeNull();
+    } finally {
       await f.host.close();
     }
   });
@@ -1558,246 +1902,453 @@ describe('durable tool diagnostics', () => {
       await f.host.close();
     }
   });
-  test('refuses queueing with a changed tool return contract during an active turn', async () => {
-    const tool: RuntimeTool = {
-      ref: { source: 'builtin', capabilityId: 'create_document' },
-      providerName: 'create_document',
-      displayName: 'Create document',
-      description: '',
-      inputSchema: { type: 'object' },
-      outputSchema: { type: 'object', required: ['fileEntryId'] },
-      approval: 'auto',
-      execute: async () => ({ value: null, artifacts: [] }),
+  test('a follow-up can queue during a skill load and use the skill once the turn settles', async () => {
+    const skill = {
+      id: uuidv4(),
+      name: 'outline',
+      description: 'Outline a document.',
+      invocation: { modelInvocable: true, userInvocable: true },
+      contentHash: 'directory-sha256:abc',
+      folderName: 'outline',
+      files: ['SKILL.md', 'reference.md'],
+      limitations: { scripts: [], unavailableTools: [] },
     };
-    const f = fixture({
-      runtimeTools: { resolve: async () => ({ tools: [tool], pluginGuides: [] }) },
+    const scope: SkillTurnScope = {
+      entries: [skill],
+      readInstructions: async () => 'Use a concise outline.',
+      readFile: async () => new TextEncoder().encode('Heading template'),
+    };
+    const resolveSkills = jest.fn(async () => scope);
+    const f = fixture({ skills: { resolve: resolveSkills } });
+    const ensure = jest.spyOn(f.conversations, 'ensureConversation');
+    const settlementStarted = Promise.withResolvers<void>();
+    const releaseSettlement = Promise.withResolvers<void>();
+    const finalize = f.store.finalizeAssistantMessage.bind(f.store);
+    jest.spyOn(f.store, 'finalizeAssistantMessage').mockImplementationOnce(async (input) => {
+      settlementStarted.resolve();
+      await releaseSettlement.promise;
+      return finalize(input);
     });
-    await f.reserve('running');
+    await f.host.initialize();
+    try {
+      await f.host.startSession({
+        sessionId: f.sessionId,
+        agentId: f.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Load the outline skill.' }],
+      });
+      const [running] = f.copies.get(f.sessionId)!.turns;
+      jest
+        .spyOn(f.conversations, 'configuration')
+        .mockResolvedValue(ensure.mock.lastCall![0].configuration);
+      const signal = new AbortController().signal;
+      const toolRef = { source: 'builtin', capabilityId: 'load_skill' } as const;
+      const loadSkill = await f.execution()!.resolveTool(running.identity, toolRef, signal);
+      const input = { skill_id: skill.id };
+      const output = await loadSkill.execute({
+        input,
+        signal,
+        toolCallId: 'load',
+        turnId: running.identity.turnId,
+      });
+      const withSkill: RuntimeDurableTurn = {
+        ...running,
+        parts: [
+          {
+            id: 'load',
+            type: 'tool',
+            toolCallId: 'load',
+            toolRef,
+            providerName: 'load_skill',
+            displayName: 'Read Skill',
+            state: 'output-available',
+            input,
+            output,
+          },
+        ],
+      };
+      f.emit(withSkill);
+      await settle();
+      await expect(
+        f.store.getMessage(f.sessionId, running.assistantMessageId),
+      ).resolves.toMatchObject({
+        status: 'pending',
+        parts: [{ type: 'dynamic-tool', toolRef, state: 'output-available' }],
+      });
+
+      resolveSkills.mockClear();
+      const loadActivations = jest.spyOn(f.store, 'loadSkillActivations');
+      queueWithoutObserver(f);
+      const followUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Read the skill reference.' }],
+      });
+      const secondFollowUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Read the skill reference again.' }],
+      });
+      const queued = f.copies.get(f.sessionId)!.turns[1];
+      const secondQueued = f.copies.get(f.sessionId)!.turns[2];
+      expect(queued).toMatchObject({ status: 'queued', identity: { turnId: followUp.turnId } });
+      expect(secondQueued).toMatchObject({
+        status: 'queued',
+        identity: { turnId: secondFollowUp.turnId },
+      });
+      f.listeners.get(f.sessionId)!({ type: 'queue.updated', queue: [queued, secondQueued] });
+
+      f.emit({ ...withSkill, status: 'completed', answerBoundary: 'pi:2' });
+      f.emit({ ...queued, status: 'running', inputBoundary: 'pi:3' });
+      await settlementStarted.promise;
+      const readFilePromise = f
+        .execution()!
+        .resolveTool(
+          queued.identity,
+          { source: 'builtin', capabilityId: 'read_skill_file' },
+          signal,
+        );
+      void readFilePromise.catch(() => {});
+      await settle();
+      expect(loadActivations).not.toHaveBeenCalled();
+      expect(resolveSkills).not.toHaveBeenCalled();
+      releaseSettlement.resolve();
+      const readFile = await readFilePromise;
+      expect(loadActivations).toHaveBeenCalledWith(f.sessionId, running.assistantMessageId);
+      expect(resolveSkills).toHaveBeenCalledTimes(1);
+      await expect(f.store.loadSkillActivations(f.sessionId)).resolves.toEqual([
+        {
+          messageId: running.assistantMessageId,
+          activation: expect.objectContaining({ skillId: skill.id }),
+        },
+      ]);
+      await expect(
+        readFile.execute({
+          input: { skill_id: skill.id, path: 'reference.md' },
+          signal,
+          toolCallId: 'read',
+          turnId: followUp.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'ok', text: 'Heading template' } });
+
+      f.emit({ ...queued, status: 'completed', inputBoundary: 'pi:3', answerBoundary: 'pi:4' });
+      f.emit({ ...secondQueued, status: 'running', inputBoundary: 'pi:5' });
+      await settle();
+      const readFileSecond = await f
+        .execution()!
+        .resolveTool(
+          secondQueued.identity,
+          { source: 'builtin', capabilityId: 'read_skill_file' },
+          signal,
+        );
+      await expect(
+        readFileSecond.execute({
+          input: { skill_id: skill.id, path: 'reference.md' },
+          signal,
+          toolCallId: 'read-second',
+          turnId: secondFollowUp.turnId,
+        }),
+      ).resolves.toMatchObject({ value: { status: 'ok', text: 'Heading template' } });
+    } finally {
+      releaseSettlement.resolve();
+      await f.host.close();
+    }
+  });
+
+  test('registers consecutive queued submissions before the observer publishes them', async () => {
+    const { traces, records } = createTraceRecorder();
+    const f = fixture({ traces });
+    const running = await f.reserve('running');
     jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
       ...configuration,
       instructions: buildAgentSystemPrompt({
         agentInstructions: '',
         appLanguage: 'zh-CN',
-        tools: [tool],
+        tools: [],
       }),
-      tools: [{ ...tool, outputSchema: undefined }],
     });
+    const submit = queueWithoutObserver(f);
     await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
     try {
-      await expect(
-        f.host.submitMessage({
+      const assistantIds: string[] = [];
+      for (const text of ['First follow-up', 'Second follow-up']) {
+        const assistantMessageId = uuid();
+        await f.host.submitMessage({
           sessionId: f.sessionId,
           userMessageId: uuid(),
-          assistantMessageId: uuid(),
-          parts: [{ type: 'text', text: 'Create another document.' }],
-        }),
-      ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).not.toHaveBeenCalled();
+          assistantMessageId,
+          parts: [{ type: 'text', text }],
+        });
+        assistantIds.push(assistantMessageId);
+        expect(f.host.pendingTurns(f.sessionId).map((turn) => turn.assistantMessageId)).toEqual(
+          assistantIds,
+        );
+      }
+      const queue = f.copies.get(f.sessionId)!.turns.filter((turn) => turn.status === 'queued');
+      expect(submit.mock.calls.map(([lane]) => lane)).toEqual([
+        runtimeLane(f.sessionId),
+        runtimeLane(f.sessionId),
+      ]);
+      expect(queue.map((turn) => turn.metadata.parentMessageId)).toEqual([
+        running.assistantMessageId,
+        assistantIds[0],
+      ]);
+      f.listeners.get(f.sessionId)!({
+        type: 'queue.updated',
+        queue: queue.map((turn) => ({ ...turn, metadata: { ...turn.metadata } })),
+      });
+      expect(
+        events
+          .filter((event) => event.type === 'queue.updated')
+          .map((event) => event.inputs.map((input) => input.assistantMessageId)),
+      ).toEqual([[assistantIds[0]], assistantIds]);
+      expect(
+        records.filter((record) => record.name === 'ai.queue' && record.status === 'ok'),
+      ).toHaveLength(2);
     } finally {
+      await observation.unsubscribe();
       await f.host.close();
     }
   });
 
-  test.each([
-    [true, 'preferred'],
-    [false, 'fallback'],
-    [undefined, 'disabled'],
-  ] as const)(
-    'equal normalized web policies keep a queued turn admissible (%s/%s)',
-    async (legacy, policy) => {
-      // Pi projection tests cover legacy row parsing; the host receives normalized configuration.
-      const modelTools = legacy === undefined ? policy : legacy ? 'preferred' : 'fallback';
-      const readiness = { clientSearchAvailable: true, clientFetchAvailable: false };
-      let currentPolicy: RuntimeWebTools = { ...readiness, modelTools };
-      const f = fixture({ webTools: async () => currentPolicy });
-      await f.reserve('running');
-      const stored: RuntimeConversationSeed['configuration'] & { version: 2 } = {
-        ...configuration,
-        version: 2,
-        instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
-          appLanguage: 'zh-CN',
-          tools: [],
-        }),
-        webTools: { ...readiness, modelTools },
+  test('does not register a queued response when the turn already completed during submission', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    const submit = queueWithoutObserver(f);
+    const queue = submit.getMockImplementation()!;
+    submit.mockImplementationOnce(async (lane, input) => {
+      const queued = await queue(lane, input);
+      f.emit({ ...running, status: 'completed' });
+      f.emit({ ...queued, status: 'running', inputBoundary: 'pi:3' });
+      f.emit({
+        ...queued,
+        status: 'completed',
+        inputBoundary: 'pi:3',
+        answerBoundary: 'pi:4',
+        parts: [{ id: 'quick', type: 'text', text: 'Quick answer', state: 'done' }],
+      });
+      return queued;
+    });
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const assistantMessageId = uuid();
+      await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text', text: 'Quick follow-up' }],
+      });
+      expect(f.host.pendingTurns(f.sessionId)).toEqual([]);
+      expect(events.filter((event) => event.type === 'queue.updated')).toEqual([]);
+      await settle();
+      await expect(f.store.getMessage(f.sessionId, assistantMessageId)).resolves.toMatchObject({
+        status: 'success',
+      });
+    } finally {
+      await observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  describe('busy follow-ups', () => {
+    const mcpTool: RuntimeTool = {
+      ref: { source: 'mcp', serverId: 'srv-1', rawToolName: 'search' },
+      providerName: 'mcp_search',
+      displayName: 'Search',
+      description: 'Search records.',
+      inputSchema: { type: 'object' },
+      outputSchema: { type: 'object', required: ['fileEntryId'] },
+      executionSettingsKey: 'remote:conn-a',
+      approval: 'auto',
+      effect: 'read',
+      execute: async () => ({ value: null, artifacts: [] }),
+    };
+    const namespace = { serverId: 'srv-1', name: 'srv_1', description: 'Search server' };
+    const webPolicy: RuntimeWebTools = {
+      modelTools: 'preferred',
+      clientSearchAvailable: true,
+      clientFetchAvailable: false,
+    };
+    const active: RuntimeConversationConfiguration = {
+      ...configuration,
+      instructions: 'Earlier prompt and tool guidance.',
+      options: { temperature: 0.7 },
+      tools: [mcpTool],
+      mcpNamespaces: [namespace],
+      webTools: webPolicy,
+    };
+
+    test.each<{
+      drift: string;
+      current?: RuntimeConversationConfiguration;
+      offered?: Partial<RuntimeConversationConfiguration>;
+    }>([
+      { drift: 'output schema', offered: { tools: [{ ...mcpTool, outputSchema: undefined }] } },
+      { drift: 'web policy', offered: { webTools: { ...webPolicy, modelTools: 'disabled' } } },
+      {
+        drift: 'MCP approval and binding',
+        offered: {
+          tools: [{ ...mcpTool, approval: 'ask', executionSettingsKey: 'remote:conn-b' }],
+        },
+      },
+      { drift: 'MCP namespaces', offered: { mcpNamespaces: [] } },
+      {
+        drift: 'an older MCP configuration without namespaces',
+        current: { ...active, mcpNamespaces: undefined },
+        offered: { mcpNamespaces: [namespace] },
+      },
+      { drift: 'tool effect', offered: { tools: [{ ...mcpTool, effect: 'write' }] } },
+      { drift: 'a transient discovery failure' },
+    ])(
+      'queues despite $drift and ambient prompt drift without rediscovery',
+      async ({ current = active, offered }) => {
+        const resolve = jest.fn(async () => {
+          if (!offered) throw new Error('Temporary discovery failure');
+          return {
+            tools: [...(offered.tools ?? active.tools)],
+            mcpNamespaces: offered.mcpNamespaces ?? active.mcpNamespaces,
+            pluginGuides: [],
+          };
+        });
+        const getTools = jest.fn(async () => []);
+        const webTools = jest.fn(async () => offered?.webTools ?? webPolicy);
+        const f = fixture({ runtimeTools: { resolve }, tools: { getTools }, webTools });
+        await f.reserve('running');
+        jest.spyOn(f.conversations, 'configuration').mockResolvedValue(current);
+        const configure = jest.spyOn(f.conversations, 'configure');
+        const submit = queueWithoutObserver(f);
+        await f.host.initialize();
+        try {
+          const result = await f.host.submitMessage({
+            sessionId: f.sessionId,
+            userMessageId: uuid(),
+            assistantMessageId: uuid(),
+            parts: [{ type: 'text', text: 'Next.' }],
+          });
+          expect(f.host.pendingTurns(f.sessionId)).toMatchObject([
+            { identity: { turnId: result.turnId } },
+          ]);
+          expect(submit).toHaveBeenCalledTimes(1);
+          expect(submit.mock.lastCall?.[1].metadata.inferenceSnapshot).toMatchObject({
+            parameters: { temperature: 0.7 },
+            tools: [{ ref: mcpTool.ref, approval: 'auto' }],
+          });
+          expect(configure).not.toHaveBeenCalled();
+          expect(resolve).not.toHaveBeenCalled();
+          expect(getTools).not.toHaveBeenCalled();
+          expect(webTools).not.toHaveBeenCalled();
+        } finally {
+          await f.host.close();
+        }
+      },
+    );
+
+    test.each<{ change: string; input: Partial<AgentSubmitMessageInput> }>([
+      { change: 'model', input: { modelId: createUniqueModelId('provider', 'second-model') } },
+      { change: 'reasoning effort', input: { reasoningEffort: 'high' } },
+      { change: 'Skill action', input: { skillAction: 'create' } },
+      { change: 'unloaded Skill', input: { skillIds: ['00000000-0000-4000-8000-000000000124'] } },
+      { change: 'image mode', input: { imageGeneration: { mode: 'generate', paramValues: {} } } },
+    ])(
+      'rejects an explicit $change change before submitting or configuring Pi',
+      async ({ input }) => {
+        const f = fixture({ skills: { resolve: jest.fn() } });
+        f.host.configureSkills({ create: jest.fn() } as unknown as SkillsModule);
+        await f.reserve('running');
+        const configure = jest.spyOn(f.conversations, 'configure');
+        const reserve = jest.spyOn(f.store, 'reserveSubmission');
+        await f.host.initialize();
+        try {
+          await expect(
+            f.host.submitMessage({
+              sessionId: f.sessionId,
+              userMessageId: uuid(),
+              assistantMessageId: uuid(),
+              parts: [{ type: 'text', text: 'Next.' }],
+              ...input,
+            }),
+          ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY', retryable: true } });
+          expect(reserve).not.toHaveBeenCalled();
+          expect(f.conversations.submit).not.toHaveBeenCalled();
+          expect(configure).not.toHaveBeenCalled();
+        } finally {
+          await f.host.close();
+        }
+      },
+    );
+
+    test('resolves fresh tools when a queued turn executes and rejects a revoked MCP binding', async () => {
+      const builtin: RuntimeTool = {
+        ...mcpTool,
+        ref: { source: 'builtin', capabilityId: 'read_file' },
+        providerName: 'read_file',
+        execute: async () => ({ value: 'Current result', artifacts: [] }),
       };
-      jest.spyOn(f.conversations, 'configuration').mockResolvedValue(stored);
+      const getTools = jest.fn(async () => [{ ...builtin, execute: mcpTool.execute }]);
+      const resolve = jest.fn(
+        async (): Promise<{ tools: RuntimeTool[]; pluginGuides: [] }> => ({
+          tools: [mcpTool],
+          pluginGuides: [],
+        }),
+      );
+      const f = fixture({ runtimeTools: { resolve }, tools: { getTools } });
+      const first = await f.reserve('running');
+      jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+        ...active,
+        tools: [mcpTool, builtin],
+      });
+      queueWithoutObserver(f);
       await f.host.initialize();
-      const submit = () =>
-        f.host.submitMessage({
+      try {
+        await f.host.submitMessage({
           sessionId: f.sessionId,
           userMessageId: uuid(),
           assistantMessageId: uuid(),
           parts: [{ type: 'text', text: 'Next.' }],
         });
-      try {
-        await expect(submit()).resolves.toMatchObject({ turnId: expect.any(String) });
-        expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-        currentPolicy = {
-          ...readiness,
-          modelTools: modelTools === 'disabled' ? 'preferred' : 'disabled',
-        };
-        await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-        expect(f.conversations.submit).toHaveBeenCalledTimes(1);
+        const queued = f.copies.get(f.sessionId)!.turns[1];
+        expect(queued.status).toBe('queued');
+        expect(resolve).not.toHaveBeenCalled();
+        expect(getTools).not.toHaveBeenCalled();
+
+        getTools.mockResolvedValue([builtin]);
+        resolve.mockResolvedValue({ tools: [], pluginGuides: [] });
+        f.emit({ ...first, status: 'completed' });
+        f.emit({ ...queued, status: 'running', inputBoundary: 'pi:3' });
+        const signal = new AbortController().signal;
+        const tool = await f.execution()!.resolveTool(queued.identity, builtin.ref, signal);
+        await expect(
+          tool.execute({
+            input: {},
+            signal,
+            toolCallId: 'read',
+            turnId: queued.identity.turnId,
+          }),
+        ).resolves.toMatchObject({ value: 'Current result' });
+        await expect(
+          f.execution()!.resolveTool(queued.identity, mcpTool.ref, signal),
+        ).rejects.toBeInstanceOf(RuntimeToolUnavailableError);
+        expect(resolve).toHaveBeenCalledTimes(1);
+        expect(getTools).toHaveBeenCalledTimes(1);
       } finally {
         await f.host.close();
       }
-    },
-  );
-
-  test('keeps unchanged follow-ups admissible on legacy pre-1.6 busy MCP sessions', async () => {
-    let mcpTool: RuntimeTool = {
-      ref: { source: 'mcp', serverId: 'srv-legacy', rawToolName: 'search' },
-      providerName: 'mcp_search',
-      displayName: 'Search',
-      description: 'Search records',
-      inputSchema: { type: 'object' },
-      executionSettingsKey: 'remote:conn-a',
-      approval: 'auto',
-      effect: 'read',
-      execute: async () => ({ value: null, artifacts: [] }),
-    };
-    let mcpNamespaces = [
-      { serverId: 'srv-legacy', name: 'srv_legacy', description: 'Legacy MCP server' },
-      { serverId: 'srv-empty', name: 'srv_empty', description: 'Enabled server with zero tools' },
-    ];
-    let tools: RuntimeTool[] = [mcpTool];
-    const f = fixture({
-      runtimeTools: {
-        resolve: async () => ({ tools, pluginGuides: [], mcpNamespaces }),
-      },
     });
-    await f.reserve('running');
-    const storedConfig: RuntimeConversationSeed['configuration'] = {
-      ...configuration,
-      instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
-        appLanguage: 'zh-CN',
-        tools: [mcpTool],
-      }),
-      mcpNamespaces: undefined,
-      tools: [mcpTool],
-    };
-    const configSpy = jest.spyOn(f.conversations, 'configuration').mockResolvedValue(storedConfig);
-    await f.host.initialize();
-    const submit = () =>
-      f.host.submitMessage({
-        sessionId: f.sessionId,
-        userMessageId: uuid(),
-        assistantMessageId: uuid(),
-        parts: [{ type: 'text', text: 'Next.' }],
-      });
-    try {
-      await expect(submit()).resolves.toMatchObject({ turnId: expect.any(String) });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      // Genuine configuration changes still trigger SESSION_BUSY on legacy sessions.
-      mcpTool = { ...mcpTool, approval: 'ask' };
-      tools = [mcpTool];
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      // New 1.6 sessions persist mcpNamespaces ([] or populated) and compare namespaces strictly.
-      mcpTool = { ...mcpTool, approval: 'auto' };
-      tools = [];
-      mcpNamespaces = [{ serverId: 'srv-added', name: 'srv_added', description: 'Added server' }];
-      configSpy.mockResolvedValue({
-        ...configuration,
-        instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
-          appLanguage: 'zh-CN',
-          tools: [],
-        }),
-        mcpNamespaces: [],
-        tools: [],
-      });
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      tools = [mcpTool];
-      mcpNamespaces = [
-        { serverId: 'srv-legacy', name: 'srv_legacy', description: 'Legacy MCP server' },
-      ];
-      configSpy.mockResolvedValue({
-        ...configuration,
-        instructions: buildAgentSystemPrompt({
-          agentInstructions: '',
-          appLanguage: 'zh-CN',
-          tools: [mcpTool],
-        }),
-        mcpNamespaces,
-        tools: [{ ...mcpTool, executionSettingsKey: 'remote:conn-old' }],
-      });
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-    } finally {
-      await f.host.close();
-    }
-  });
-
-  test('refuses queueing a follow-up when a tool effect changes during an active turn', async () => {
-    const mcpTool: RuntimeTool = {
-      ref: { source: 'mcp', serverId: 'srv-effect', rawToolName: 'query_or_mutate' },
-      providerName: 'mcp_query_or_mutate',
-      displayName: 'Query Or Mutate',
-      description: 'Remote tool.',
-      inputSchema: { type: 'object' },
-      executionSettingsKey: 'remote:conn-a',
-      approval: 'auto',
-      effect: 'read',
-      execute: async () => ({ value: null, artifacts: [] }),
-    };
-    const mcpNamespaces = [
-      { serverId: 'srv-effect', name: 'srv_effect', description: 'Effect MCP server' },
-    ];
-    let liveTools: RuntimeTool[] = [mcpTool];
-    const f = fixture({
-      runtimeTools: {
-        resolve: async () => ({ tools: liveTools, pluginGuides: [], mcpNamespaces }),
-      },
-    });
-    await f.reserve('running');
-    const storedConfig: RuntimeConversationSeed['configuration'] = {
-      ...configuration,
-      instructions: buildAgentSystemPrompt({
-        agentInstructions: '',
-        appLanguage: 'zh-CN',
-        tools: [mcpTool],
-      }),
-      mcpNamespaces,
-      tools: [mcpTool],
-    };
-    const configSpy = jest.spyOn(f.conversations, 'configuration').mockResolvedValue(storedConfig);
-    await f.host.initialize();
-    const submit = () =>
-      f.host.submitMessage({
-        sessionId: f.sessionId,
-        userMessageId: uuid(),
-        assistantMessageId: uuid(),
-        parts: [{ type: 'text', text: 'Continue.' }],
-      });
-    try {
-      await expect(submit()).resolves.toMatchObject({ turnId: expect.any(String) });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      liveTools = [{ ...mcpTool, effect: undefined }];
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      liveTools = [{ ...mcpTool, effect: 'write' }];
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-
-      liveTools = [mcpTool];
-      configSpy.mockResolvedValue({
-        ...storedConfig,
-        tools: [{ ...mcpTool, effect: undefined }],
-      });
-      await expect(submit()).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
-      expect(f.conversations.submit).toHaveBeenCalledTimes(1);
-    } finally {
-      await f.host.close();
-    }
   });
 
   test('refreshes cached turn preparation on respondApproval so in-process MCP binding revocation blocks wakeup while keeping admitted files', async () => {
@@ -2947,6 +3498,308 @@ describe('durable tool diagnostics', () => {
 });
 
 describe('Cherry-owned transcript and disposable execution recovery', () => {
+  const runJs = {
+    id: 'pi:41:block:0',
+    type: 'tool',
+    toolCallId: 'call_00_run|fc_run',
+    toolRef: { source: 'builtin', capabilityId: 'run_js' },
+    providerName: 'run_js',
+    displayName: 'Run JavaScript',
+    state: 'output-available',
+    input: { code: 'return "found";' },
+    output: { value: 'found', artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+  const nestedSearch = {
+    id: 'pi:42:mcp-result',
+    type: 'tool',
+    toolCallId: `${runJs.toolCallId}/c1`,
+    toolRef: { source: 'mcp', serverId: 'server-1', rawToolName: 'search' },
+    providerName: 'search',
+    displayName: 'Search',
+    state: 'output-available',
+    input: { query: 'example' },
+    output: { value: { items: ['found'] }, artifacts: [] },
+  } satisfies RuntimeDurableTurn['parts'][number];
+
+  const usageReceipt = {
+    requestId: 'usage-receipt',
+    usage: { inputTokens: 1 },
+    completedAt: 30,
+    context: {
+      providerId: 'provider',
+      providerName: null,
+      modelId: 'model',
+      modelName: null,
+      pricingSnapshot: null,
+      trustProviderReportedCost: false,
+      reportedCostCurrency: null,
+      credentialReceipt: { attribution: 'unknown' },
+    },
+  } satisfies RuntimeUsageReport;
+
+  test('keeps an oversized admission reservation and blocks further reads of that Session', async () => {
+    const state = fixture();
+    await state.reserve();
+    await state.host.initialize();
+    const assistantMessageId = uuid();
+    const input = {
+      sessionId: state.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId,
+      parts: [{ type: 'text' as const, text: 'Continue' }],
+    };
+    const error = new AggregateError(
+      [new Error('Error code 7: out of memory'), new Error('Rollback failed')],
+      'Transaction failed',
+    );
+    const submit = jest.spyOn(state.conversations, 'submit').mockRejectedValueOnce(error);
+    const read = jest.spyOn(state.conversations, 'message');
+    try {
+      await expect(state.host.submitMessage(input)).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect(await state.store.getMessage(state.sessionId, assistantMessageId)).toMatchObject({
+        status: 'pending',
+      });
+      const reads = read.mock.calls.length;
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await expect(async () => state.host.submitMessage(input)).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(submit).toHaveBeenCalledTimes(1);
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('skips an oversized session on startup and keeps healthy sessions available', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    const observe = jest
+      .spyOn(state.conversations, 'observe')
+      .mockRejectedValueOnce(new Error('Row too big to fit into CursorWindow'));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await state.host.suspend(new Error('Backgrounded'));
+      await state.host.resumeSuspended();
+      expect(state.execution()!.shouldRestoreLane!(runtimeLane(state.sessionId))).toBe(false);
+      expect(observe).toHaveBeenCalledTimes(1);
+      expect(await state.store.getMessage(state.sessionId, turn.assistantMessageId)).toMatchObject({
+        status: 'pending',
+      });
+      await state.host.startSession({
+        sessionId: uuid(),
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'New conversation' }],
+      });
+      expect(state.conversations.submit).toHaveBeenCalledTimes(1);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('isolates a stale copy whose retirement runs out of memory and keeps cleaning up', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    state.copies.get(state.sessionId)!.revision = 1;
+    const otherStaleSessionId = uuid();
+    state.copies.set(otherStaleSessionId, { revision: 0, turns: [] });
+    jest
+      .mocked(state.conversations.discardConversation)
+      .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      expect(state.copies.has(state.sessionId)).toBe(true);
+      expect(state.copies.has(otherStaleSessionId)).toBe(false);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'pending',
+      );
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      await state.host.suspend(new Error('Backgrounded'));
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('reopens after Cherry transcript reconciliation temporarily runs out of memory', async () => {
+    const state = fixture();
+    const turn = await state.reserve('completed');
+    const error = new Error('SQLITE_NOMEM');
+    jest.spyOn(state.store, 'listUnsettledAssistantMessages').mockRejectedValueOnce(error);
+    try {
+      await expect(state.host.initialize()).rejects.toBe(error);
+      expect(state.host.isReady).toBe(false);
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('reopens after Cherry usage delivery temporarily runs out of memory during the Pi drain', async () => {
+    const error = new Error('SQLITE_NOMEM');
+    const recordDurableUsage = jest.fn(async () => {}).mockRejectedValueOnce(error);
+    const state = fixture({ recordDurableUsage });
+    const turn = await state.reserve('completed');
+    jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    try {
+      await expect(state.host.initialize()).rejects.toBe(error);
+      await state.host.resumeSuspended();
+      expect(state.host.isReady).toBe(true);
+      expect(recordDurableUsage).toHaveBeenCalledTimes(2);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('delivers startup usage with session attribution when the answer lookup runs out of memory', async () => {
+    const recordDurableUsage = jest.fn(async () => {});
+    const state = fixture({ recordDurableUsage });
+    const turn = await state.reserve('completed');
+    state.conversations.assistantMessageIdForRequest = jest
+      .fn()
+      .mockRejectedValue(new Error('Read failed', { cause: new Error('SQLITE_NOMEM') }));
+    jest
+      .spyOn(state.conversations, 'drainUsage')
+      .mockImplementation(() => state.execution()!.recordUsage(turn.identity, usageReceipt));
+    try {
+      await state.host.initialize();
+      expect(state.host.isReady).toBe(true);
+      expect(state.conversations.assistantMessageIdForRequest).toHaveBeenCalledWith(
+        turn.identity,
+        turn.identity.requestId,
+      );
+      expect(recordDurableUsage).toHaveBeenCalledWith(turn.identity, usageReceipt, {
+        agentId: state.agentId,
+        agentName: null,
+        assistantMessageId: null,
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('does not cache a tool plan that finishes preparing after its session was isolated', async () => {
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const state = fixture({
+      runtimeTools: {
+        resolve: async () => {
+          entered.resolve();
+          await release.promise;
+          return { tools: [], pluginGuides: [] };
+        },
+      },
+    });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const preparing = state
+        .execution()!
+        .resolveTool(
+          turn.identity,
+          { source: 'builtin', capabilityId: 'missing' },
+          new AbortController().signal,
+        );
+      await entered.promise;
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      release.resolve();
+      await expect(preparing).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+      expect(state.host['prepared'].size).toBe(0);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('rejects a previously resolved tool after session isolation before invoking it', async () => {
+    const execute = jest.fn(async () => ({ value: 'done', artifacts: [] }));
+    const tool: RuntimeTool = {
+      ref: { source: 'builtin', capabilityId: 'test-tool' },
+      providerName: 'test_tool',
+      displayName: 'Test tool',
+      description: '',
+      inputSchema: { type: 'object' },
+      approval: 'auto',
+      execute,
+    };
+    const state = fixture({ tools: { getTools: async () => [tool] } });
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      const signal = new AbortController().signal;
+      const resolved = await state.execution()!.resolveTool(turn.identity, tool.ref, signal);
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      await expect(
+        resolved.execute({
+          input: {},
+          signal,
+          toolCallId: 'call-1',
+          turnId: turn.identity.turnId,
+        }),
+      ).rejects.toMatchObject({ view: { code: 'SESSION_RECOVERY_FAILED' } });
+      expect(execute).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('detaches an exhausted projection and publishes a terminal failure for that Session', async () => {
+    const state = fixture();
+    await state.reserve('running');
+    await state.host.initialize();
+    let reportFailure!: (event: AgentEvent) => void;
+    const failed = new Promise<AgentEvent>((resolve) => {
+      reportFailure = resolve;
+    });
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type === 'runtime.failed') reportFailure(event);
+    });
+    try {
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('Native read failed', {
+          cause: new Error('CursorWindowAllocationException'),
+        }),
+      });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed', reason: 'session-isolated' });
+      expect(state.listeners.has(state.sessionId)).toBe(false);
+      expect(state.host.getSessionStatus(state.sessionId)).toBeNull();
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('isolates configuration restore failures reported before startup observation', async () => {
     const state = fixture();
     const unreadable = await state.reserve('running');
@@ -3440,12 +4293,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       if (source === 'runtime-metadata') unreadable.metadata = {};
       else if (source === 'stored-parts') {
         state.copies.clear();
-        state.raw
-          .prepare('UPDATE agent_session_message SET data = ? WHERE id = ?')
-          .run(
-            JSON.stringify({ parts: [{ id: 'future', type: 'unsupported-part' }] }),
-            unreadable.assistantMessageId,
-          );
+        replaceMessageParts(state.raw, unreadable.assistantMessageId, [
+          { id: 'future', type: 'unsupported-part' },
+        ]);
       } else {
         state.raw
           .prepare('UPDATE agent_session_message SET stats = ? WHERE id = ?')
@@ -3672,7 +4522,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     expect(state.conversations.resume).not.toHaveBeenCalled();
   });
 
-  test('storage failure preserves pending turns and concurrent retries share one reopen', async () => {
+  test('foreground reopen and re-observation share one recovery and resume the same Session', async () => {
     const release = jest.fn();
     const state = fixture({ executionLease: () => ({ release }) });
     jest
@@ -3681,15 +4531,18 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const turn = await state.reserve('running');
     await state.host.initialize();
     const events: AgentEvent[] = [];
-    await state.host.observeSession(state.sessionId, (event) => events.push(event));
+    const original = await state.host.observeSession(state.sessionId, (event) =>
+      events.push(event),
+    );
     state.execution()!.onFailure!({
       code: 'unknown',
       message: 'Storage unavailable',
       retryable: false,
     });
     expect(events).toContainEqual({ type: 'runtime.failed' });
-    const observations = await Promise.all([
-      state.host.observeSession(state.sessionId, () => {}),
+    original.unsubscribe();
+    const [, observation] = await Promise.all([
+      state.host.resumeSuspended(),
       state.host.observeSession(state.sessionId, () => {}),
     ]);
     expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
@@ -3700,10 +4553,16 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         (message) => message.id === turn.assistantMessageId,
       )?.status,
     ).toBe('pending');
-    for (const observation of observations) {
-      expect(observation.snapshot.activeTurn?.id).toBe(turn.identity.turnId);
-      observation.unsubscribe();
-    }
+    expect(observation.snapshot.activeTurn?.id).toBe(turn.identity.turnId);
+    const userMessageId = uuid();
+    await state.host.submitMessage({
+      sessionId: state.sessionId,
+      userMessageId,
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text', text: 'Continue after foregrounding' }],
+    });
+    expect(await state.store.getMessage(state.sessionId, userMessageId)).toBeDefined();
+    observation.unsubscribe();
     await state.host.close();
   });
 
@@ -3764,7 +4623,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ).toBe('pending');
 
       state.execution()!.onFailure!(failure);
-      expect(events).toContainEqual({ type: 'runtime.failed', retryable: false });
+      expect(events).toContainEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
     } finally {
@@ -3773,13 +4632,12 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
-  test('publishes a terminal error when the automatic storage reopen fails', async () => {
+  test('offers a manual retry when the automatic storage reopen fails', async () => {
     const state = fixture({ shouldRecoverStorage: () => true });
     await state.reserve('running');
     await state.host.initialize();
-    jest
-      .spyOn(state.conversations, 'initialize')
-      .mockRejectedValueOnce(new Error('Storage unavailable'));
+    const error = new Error('Storage unavailable');
+    jest.spyOn(state.conversations, 'initialize').mockRejectedValueOnce(error);
     let reportFailure!: (event: AgentEvent) => void;
     const failed = new Promise<AgentEvent>((resolve) => {
       reportFailure = resolve;
@@ -3787,20 +4645,80 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const observation = await state.host.observeSession(state.sessionId, (event) => {
       if (event.type === 'runtime.failed') reportFailure(event);
     });
+    const reporter = jest.fn();
+    const writer = jest.fn(projectDiagnosticLog);
+    const removeReporter = loggerService.setErrorReporter(reporter);
+    const removeWriter = installLogWriter(writer);
     try {
       state.execution()!.onFailure!({
         code: 'runtime_storage_failed',
         message: 'Storage unavailable',
         retryable: true,
       });
-      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
       expect(state.host.isReady).toBe(false);
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
+      expect(reporter).toHaveBeenCalledWith(error, {
+        module: 'DurableAgentHost',
+        operation: 'ai.storage_recovery',
+      });
+      expect(writer).toHaveReturnedWith(
+        expect.objectContaining({
+          module: 'DurableAgentHost',
+          facts: expect.objectContaining({
+            operation: 'ai.storage_recovery',
+            'error.type': 'Error',
+          }),
+        }),
+      );
     } finally {
+      removeWriter();
+      removeReporter();
       observation.unsubscribe();
       await state.host.close();
     }
   });
+
+  test.each(['runtime closure', 'automatic reopen'] as const)(
+    'blocks further reopens after storage exhaustion during %s',
+    async (path) => {
+      const state = fixture({ shouldRecoverStorage: () => true });
+      await state.reserve('running');
+      await state.host.initialize();
+      const memoryError = new Error('NativeDatabase rejected the read: SQLITE_NOMEM');
+      const initialize = jest.spyOn(state.conversations, 'initialize');
+      if (path === 'automatic reopen') initialize.mockRejectedValueOnce(memoryError);
+      let reportFailure!: (event: AgentEvent) => void;
+      const failed = new Promise<AgentEvent>((resolve) => {
+        reportFailure = resolve;
+      });
+      const observation = await state.host.observeSession(state.sessionId, (event) => {
+        if (event.type === 'runtime.failed') reportFailure(event);
+      });
+      try {
+        state.execution()!.onFailure!(
+          { code: 'runtime_storage_failed', message: 'Storage unavailable', retryable: true },
+          path === 'runtime closure' ? memoryError : undefined,
+        );
+        await expect(failed).resolves.toEqual({
+          type: 'runtime.failed',
+          reason: 'storage-unavailable',
+        });
+        await expect(state.host.resumeSuspended()).rejects.toMatchObject({
+          view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
+        });
+        await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+          view: { code: 'EXECUTION_UNAVAILABLE', retryable: false },
+        });
+        expect(state.host.isAccepting()).toBe(false);
+        expect(initialize).toHaveBeenCalledTimes(path === 'runtime closure' ? 1 : 2);
+        expect(state.conversations.submit).not.toHaveBeenCalled();
+      } finally {
+        observation.unsubscribe();
+        await state.host.close();
+      }
+    },
+  );
 
   test('keeps non-foreground failures retryable after an earlier foreground reopen', async () => {
     let foreground = true;
@@ -3829,8 +4747,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       foreground = false;
       state.execution()!.onFailure!(failure);
 
-      expect(events).toContainEqual({ type: 'runtime.failed' });
-      expect(events).not.toContainEqual({ type: 'runtime.failed', retryable: false });
+      expect(events.filter((event) => event.type === 'runtime.failed')).toEqual([
+        { type: 'runtime.failed' },
+      ]);
     } finally {
       observation.unsubscribe();
       await state.host.close();
@@ -3866,7 +4785,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
     try {
       state.execution()!.onFailure!(failure);
-      await expect(failed).resolves.toEqual({ type: 'runtime.failed', retryable: false });
+      await expect(failed).resolves.toEqual({ type: 'runtime.failed' });
 
       await state.host.resumeSuspended();
       expect(state.host.isReady).toBe(true);
@@ -4034,6 +4953,189 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('starts the background preview immediately and defers subsequent streaming frames', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      await settle();
+      expect(state.reply.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: turn.assistantMessageId }),
+      );
+      state.reply.update.mockClear();
+      state.emit({ ...turn, updatedAt: turn.updatedAt + 1 });
+      expect(state.reply.update).toHaveBeenCalledWith(
+        expect.objectContaining({ id: turn.assistantMessageId }),
+        { deferPreview: true },
+      );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('shares a pending session read across frames starting the background reply', async () => {
+    const state = fixture();
+    const queued = await state.reserve('queued');
+    await state.host.initialize();
+    const observation = await state.host.observeSession(state.sessionId, () => {});
+    const session = await state.store.getSession(state.sessionId);
+    const read = Promise.withResolvers<typeof session>();
+    const getSession = jest.spyOn(state.store, 'getSession').mockReturnValue(read.promise);
+    try {
+      const running = { ...queued, status: 'running' as const, parts: [] };
+      state.emit(running);
+      state.emit({ ...running, updatedAt: running.updatedAt + 1 });
+      state.emit({ ...running, updatedAt: running.updatedAt + 2 });
+      expect(getSession).toHaveBeenCalledTimes(1);
+      expect(state.background.startTurn).not.toHaveBeenCalled();
+
+      read.resolve(session);
+      await settle();
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      read.resolve(session);
+      getSession.mockRestore();
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('publishes trusted streaming deltas without reparsing or exposing the active message', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const deltas: Extract<AgentEvent, { type: 'message.delta' }>['delta'][] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type !== 'message.delta') return;
+      deltas.push(structuredClone(event.delta));
+      if (event.delta.op === 'text.append') event.delta.text = 'listener mutation';
+      else if (
+        event.delta.op !== 'tool.input.preview' &&
+        event.delta.part.type === 'dynamic-tool'
+      ) {
+        const input = event.delta.part.input as { items: string[] };
+        input.items.push('listener mutation');
+      }
+    });
+    const parse = jest.spyOn(AgentEventSchema, 'parse');
+    try {
+      const reasoning = turn.parts[0]!;
+      const text = { id: 'answer', type: 'text', text: 'Answer plus', state: 'done' } as const;
+      const tool = {
+        id: 'tool',
+        type: 'tool',
+        toolCallId: 'tool-1',
+        toolRef: { source: 'builtin', capabilityId: 'test' },
+        providerName: 'test',
+        displayName: 'Test',
+        state: 'input-available',
+        input: { items: ['first'], count: 1 },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      state.emit({ ...turn, parts: [reasoning, text, tool] });
+      // Property insertion order in projected JSON does not constitute a replacement.
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { count: 1, items: ['first'] } }],
+      });
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { items: ['second'], count: 1 } }],
+      });
+      state.emit({
+        ...turn,
+        parts: [reasoning, text, { ...tool, input: { items: ['second'], count: 1 } }],
+      });
+      expect(deltas).toEqual([
+        { op: 'text.append', partId: 'answer', text: ' plus' },
+        expect.objectContaining({ op: 'part.add', index: 2 }),
+        expect.objectContaining({
+          op: 'part.replace',
+          part: expect.objectContaining({ input: { items: ['second'], count: 1 } }),
+        }),
+      ]);
+      expect(
+        parse.mock.calls.filter(([event]) => (event as AgentEvent).type === 'message.delta'),
+      ).toEqual([]);
+
+      const untrusted: AgentEvent = {
+        type: 'message.delta',
+        messageId: turn.assistantMessageId,
+        delta: { op: 'text.append', partId: '', text: 'invalid' },
+      };
+      expect(() => state.host['publish'](state.sessionId, untrusted)).toThrow();
+      expect(parse).toHaveBeenLastCalledWith(untrusted);
+    } finally {
+      parse.mockRestore();
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('publishes preview-only tool updates and exposes the latest preview to new observers', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    const deltas: Extract<AgentEvent, { type: 'message.delta' }>['delta'][] = [];
+    const observation = await state.host.observeSession(state.sessionId, (event) => {
+      if (event.type !== 'message.delta') return;
+      deltas.push(structuredClone(event.delta));
+      if (event.delta.op === 'tool.input.preview') event.delta.preview.text = 'listener mutation';
+    });
+    const tool = {
+      id: 'tool-preview',
+      type: 'tool',
+      toolCallId: 'call-preview',
+      toolRef: { source: 'builtin', capabilityId: 'write_file' },
+      providerName: 'write_file',
+      displayName: 'Write file',
+      state: 'input-streaming',
+    } satisfies RuntimeDurableTurn['parts'][number];
+    const emitTool = (part: RuntimeDurableTurn['parts'][number]) =>
+      state.emit({ ...turn, parts: [...turn.parts, part] });
+    try {
+      const named = { text: '', truncated: false, name: 'notes.md' };
+      const latest = { ...named, text: '# Notes' };
+      emitTool({ ...tool, inputPreview: { text: '', truncated: false } });
+      emitTool({ ...tool, inputPreview: named });
+      emitTool({ ...tool, inputPreview: latest });
+      emitTool({ ...tool, inputPreview: { ...latest } });
+      expect(deltas).toEqual([
+        expect.objectContaining({ op: 'part.add', index: turn.parts.length }),
+        { op: 'tool.input.preview', partId: tool.id, preview: named },
+        { op: 'tool.input.preview', partId: tool.id, preview: latest },
+      ]);
+
+      const attached = await state.host.observeSession(state.sessionId, () => {});
+      try {
+        expect(attached.snapshot.streamingMessage?.parts.at(-1)).toMatchObject({
+          id: tool.id,
+          inputPreview: latest,
+        });
+      } finally {
+        attached.unsubscribe();
+      }
+
+      deltas.length = 0;
+      const empty = { text: '', truncated: false };
+      emitTool({ ...tool, inputPreview: empty });
+      emitTool(tool);
+      emitTool({ ...tool, inputPreview: latest, input: { path: 'notes.md' } });
+      emitTool({ ...tool, inputPreview: latest, state: 'input-available' });
+      expect(deltas).toEqual([
+        { op: 'part.replace', part: expect.objectContaining({ inputPreview: empty }) },
+        {
+          op: 'part.replace',
+          part: expect.not.objectContaining({ inputPreview: expect.anything() }),
+        },
+        { op: 'part.replace', part: expect.objectContaining({ input: { path: 'notes.md' } }) },
+        { op: 'part.replace', part: expect.objectContaining({ state: 'input-available' }) },
+      ]);
+    } finally {
+      observation.unsubscribe();
+      await state.host.close();
+    }
+  });
+
   test('settles a live local reply after a transient transcript write failure', async () => {
     const state = fixture();
     const turn = await state.reserve('running');
@@ -4043,6 +5145,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const events: AgentEvent[] = [];
     const onEvent = (event: AgentEvent) => events.push(event);
     const observed = await state.host.observeSession(state.sessionId, onEvent);
+    const parse = jest.spyOn(AgentEventSchema, 'parse');
     try {
       expect(observed.snapshot.activeTurn?.status).toBe('running');
       state.emit({ ...turn, status: 'completed' });
@@ -4055,8 +5158,555 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(events.findLast((event) => event.type === 'turn.updated')).toMatchObject({
         turn: { status: 'completed' },
       });
+      expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
+      expect(
+        parse.mock.calls.some(([event]) => (event as AgentEvent).type === 'message.finalized'),
+      ).toBe(false);
+      expect(() =>
+        state.host['publish'](state.sessionId, {
+          type: 'message.finalized',
+          message: { ...persisted!, id: '' },
+        }),
+      ).toThrow();
     } finally {
+      parse.mockRestore();
       observed.unsubscribe();
+      await state.host.close();
+    }
+  });
+
+  test('saves only changed completed snapshots and drains them in order before settlement', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const { assistantMessageId: messageId } = running;
+    const reasoning = {
+      id: 'reasoning-0',
+      type: 'reasoning',
+      text: 'Thinking',
+      state: 'streaming',
+    } as const;
+    const text = { id: 'text-1', type: 'text', text: 'Answer', state: 'streaming' } as const;
+    const tool = {
+      id: 'tool-1',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'running',
+    } as const;
+    const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const rows = state.raw.prepare(
+      'SELECT id, seq, created_at, updated_at FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const finalize = state.store.finalizeAssistantMessage.bind(state.store);
+    const settleMessage = jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockImplementationOnce(async (input) => {
+        const before = rows.all(messageId);
+        expect(before).toMatchObject([
+          { seq: 0, created_at: 31, updated_at: 31 },
+          { seq: 1, created_at: 33, updated_at: 33 },
+          { seq: 2, created_at: 32, updated_at: 32 },
+        ]);
+        const result = await finalize(input);
+        expect(rows.all(messageId)).toEqual(before);
+        return result;
+      });
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+    state.emit({ ...running, parts: [reasoning, text, tool] });
+    await state.host.initialize();
+    try {
+      state.emit({ ...running, parts: [{ ...reasoning, text: 'Thinking more' }, text, tool] });
+      state.emit({ ...running, parts: [reasoning, { ...text, text: 'Answer so' }, tool] });
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+
+      const doneReasoning = { ...reasoning, state: 'done' } as const;
+      state.emit({ ...running, updatedAt: 31, parts: [doneReasoning, text, tool] });
+      await entered.promise;
+      state.emit({
+        ...running,
+        updatedAt: 31,
+        parts: [doneReasoning, { ...text, text: 'Answer so far' }, tool],
+      });
+      const doneTool = {
+        ...tool,
+        state: 'output-available',
+        output: { value: 'Result', artifacts: [] },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      state.emit({ ...running, updatedAt: 32, parts: [doneReasoning, text, doneTool] });
+      const doneText = { ...text, state: 'done' } as const;
+      const completed = { ...running, updatedAt: 33, parts: [doneReasoning, doneText, doneTool] };
+      state.emit(completed);
+      state.emit(completed);
+      state.emit({ ...completed, status: 'completed' });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(settleMessage).not.toHaveBeenCalled();
+      expect(state.steps).not.toContain('persisted');
+      expect(state.host.hasPendingStorageWork()).toBe(true);
+
+      release.resolve();
+      await state.host.quiesce();
+      expect(save.mock.calls.map(([input]) => input.entries.map(({ seq }) => seq))).toEqual([
+        [0],
+        [2],
+        [1],
+      ]);
+      expect(settleMessage).toHaveBeenCalledTimes(1);
+      expect(
+        state.raw
+          .prepare('SELECT status, searchable_text FROM agent_session_message WHERE id = ?')
+          .get(messageId),
+      ).toEqual({ status: 'success', searchable_text: 'Answer' });
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('clears cached completed parts on session isolation and drains an in-flight write', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const tool = {
+      id: 'tool-1',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'output-available',
+      output: { value: 'Result', artifacts: [] },
+    } satisfies RuntimeDurableTurn['parts'][number];
+    const parts = [...running.parts, tool];
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const completedPartWrites = state.host['completedPartWrites'];
+    const pendingWrites = state.host['pendingWrites'];
+    state.emit({ ...running, parts });
+    try {
+      await state.host.initialize();
+      const [key, saved] = completedPartWrites.entries().next().value!;
+      await saved.writeChain;
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toContainEqual(expect.objectContaining({ id: tool.id, state: 'output-available' }));
+
+      const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+      jest.spyOn(state.store, 'saveCompletedMessageParts').mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+      const text = { id: 'followup', type: 'text', text: 'After the tool', state: 'done' } as const;
+      state.emit({ ...running, updatedAt: running.updatedAt + 1, parts: [...parts, text] });
+      await entered.promise;
+      const entry = completedPartWrites.get(key)!;
+      const { committedParts, writeChain } = entry;
+      expect(committedParts.has(tool.id)).toBe(true);
+      expect(pendingWrites.has(writeChain)).toBe(true);
+
+      state.listeners.get(state.sessionId)!({
+        type: 'projection.failed',
+        error: new Error('SQLITE_NOMEM'),
+      });
+      expect(completedPartWrites.get(key)).toBe(entry);
+      expect(committedParts.size).toBe(0);
+      expect(entry.writeChain).toBe(writeChain);
+      expect(pendingWrites.has(writeChain)).toBe(true);
+
+      release.resolve();
+      await expect(writeChain).resolves.toBeUndefined();
+      expect(pendingWrites.has(writeChain)).toBe(false);
+      expect(committedParts.size).toBe(0);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toContainEqual(text);
+    } finally {
+      release.resolve();
+      await state.host.close();
+    }
+  });
+
+  test('saves completed parts in the unselected sibling reply with a separate storage identity', async () => {
+    const state = fixture();
+    const firstId = uuid();
+    const secondId = uuid();
+    await state.host.initialize();
+    try {
+      await state.host.startSession({
+        sessionId: state.sessionId,
+        agentId: state.agentId,
+        userMessageId: uuid(),
+        assistantMessageId: firstId,
+        modelId: inferenceSnapshot.model.uniqueModelId,
+        additionalReplies: [
+          {
+            modelId: createUniqueModelId('provider', 'second-model'),
+            assistantMessageId: secondId,
+          },
+        ],
+        parts: [{ type: 'text', text: 'Compare' }],
+      });
+      expect((await state.store.getSession(state.sessionId))?.activeNodeId).toBe(firstId);
+      const [first, second] = [...state.copies.values()].map((copy) => copy.turns.at(-1)!);
+      const part = { id: 'text-0', type: 'text', text: 'Complete', state: 'done' } as const;
+      state.emit({ ...first!, parts: [part] });
+      state.emit({ ...second!, parts: [part] });
+      await settle();
+      const stored = state.raw
+        .prepare(
+          'SELECT id, message_id, payload FROM agent_session_message_part WHERE message_id IN (?, ?)',
+        )
+        .all(firstId, secondId) as { id: string; message_id: string; payload: string }[];
+      expect(new Set(stored.map(({ id }) => id)).size).toBe(2);
+      expect(new Set(stored.map(({ message_id }) => message_id))).toEqual(
+        new Set([firstId, secondId]),
+      );
+      expect(stored.map(({ payload }) => JSON.parse(payload))).toEqual([part, part]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('retries a failed completed-part write on a later running snapshot', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockRejectedValueOnce(new Error('Transient write failure'));
+    await state.host.initialize();
+    try {
+      state.emit(running);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual([]);
+      state.emit(running);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual(running.parts);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('retries only unconfirmed completed parts after a failed move and change', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const completed = (id: string, text: string) =>
+      ({ id, type: 'text', text, state: 'done' }) as const;
+    const first = completed('first', 'Original');
+    const second = completed('second', 'Move me');
+    const third = completed('third', 'Keep me');
+    state.emit({ ...running, updatedAt: 31, parts: [first, second, third] });
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    await state.host.initialize();
+    try {
+      await settle();
+      const write = [...state.host['completedPartWrites'].values()][0]!;
+      const updated = { ...first, text: 'Updated' };
+      const next = { ...running, updatedAt: 32, parts: [second, updated, third] };
+      save.mockRejectedValueOnce(new Error('Transient write failure'));
+      state.emit(next);
+      await settle();
+      expect(write.committedParts.get(first.id)).toEqual({ seq: 0, part: first });
+      expect(write.committedParts.get(second.id)).toEqual({ seq: 1, part: second });
+
+      state.emit(next);
+      await settle();
+      const sparse = [
+        { seq: 0, part: second },
+        { seq: 1, part: updated },
+      ];
+      expect(save.mock.calls.map(([input]) => input.entries)).toEqual([
+        [
+          { seq: 0, part: first },
+          { seq: 1, part: second },
+          { seq: 2, part: third },
+        ],
+        sparse,
+        sparse,
+      ]);
+      expect(write.committedParts.get(first.id)).toEqual(sparse[1]);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual(next.parts);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('skips serialization for unchanged completed parts and saves later updates', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const messageId = running.assistantMessageId;
+    const reasoning = {
+      id: 'reasoning',
+      type: 'reasoning',
+      text: 'Thinking',
+      state: 'done',
+    } as const;
+    const text = { id: 'answer', type: 'text', text: 'Answer', state: 'done' } as const;
+    const trailing = {
+      id: 'trailing',
+      type: 'reasoning' as const,
+      text: 'Still thinking',
+      state: 'streaming' as const,
+    };
+    const tool = {
+      id: 'tool',
+      type: 'tool',
+      toolCallId: 'call-1',
+      providerName: 'run_js',
+      displayName: 'Run JS',
+      toolRef: { source: 'builtin', capabilityId: 'run_js' },
+      state: 'running',
+    } as const;
+    const rows = state.raw.prepare(
+      'SELECT seq, payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const storedParts = () =>
+      (rows.all(messageId) as { seq: number; payload: string }[]).map(({ seq, payload }) => ({
+        seq,
+        part: JSON.parse(payload) as AgentMessagePart,
+      }));
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    try {
+      state.emit({ ...running, parts: [reasoning, text, trailing] });
+      await state.host.initialize();
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(storedParts()).toEqual([
+        { seq: 0, part: reasoning },
+        { seq: 1, part: text },
+      ]);
+
+      // Live display exposes reasoning status, so growing its text does not publish a delta.
+      const stringify = jest.spyOn(JSON, 'stringify');
+      try {
+        for (const chunk of [' about', ' the', ' answer']) {
+          trailing.text += chunk;
+          state.emit({ ...running, parts: [reasoning, text, trailing] });
+        }
+        expect(stringify).not.toHaveBeenCalled();
+      } finally {
+        stringify.mockRestore();
+      }
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+
+      state.emit({ ...running, updatedAt: 31, parts: [reasoning, text, tool, trailing] });
+      const doneTool = {
+        ...tool,
+        state: 'output-available',
+        output: { value: { result: 'Original result' }, artifacts: [] },
+      } satisfies RuntimeDurableTurn['parts'][number];
+      const withTool = { ...running, updatedAt: 32, parts: [reasoning, text, doneTool, trailing] };
+      state.emit(withTool);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+      const persistedTool = { id: tool.id, type: 'dynamic-tool', state: 'output-available' };
+      expect(storedParts()[2]).toMatchObject({
+        seq: 2,
+        part: { ...persistedTool, output: { value: { result: 'Original result' } } },
+      });
+
+      state.emit(withTool);
+      state.emit(withTool);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(2);
+
+      doneTool.output.value.result = 'Updated result';
+      state.emit({ ...withTool, updatedAt: 33 });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(3);
+      const updatedTool = { ...persistedTool, output: { value: { result: 'Updated result' } } };
+      expect(storedParts()[2]).toMatchObject({ seq: 2, part: updatedTool });
+
+      const updatedText = { ...text, text: 'Revised answer' };
+      state.emit({
+        ...withTool,
+        updatedAt: 34,
+        parts: [reasoning, updatedText, doneTool, trailing],
+      });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(4);
+      expect(storedParts()[1]).toEqual({ seq: 1, part: updatedText });
+
+      state.emit({
+        ...withTool,
+        updatedAt: 35,
+        parts: [reasoning, updatedText, trailing, doneTool],
+      });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(5);
+      expect(storedParts()).toMatchObject([
+        { seq: 0, part: reasoning },
+        { seq: 1, part: updatedText },
+        { seq: 3, part: updatedTool },
+      ]);
+    } finally {
+      save.mockRestore();
+      await state.host.close();
+    }
+  });
+
+  test('close() drains already-enqueued incremental part writes before stopping', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+
+    const entered = Promise.withResolvers<void>();
+    const release = Promise.withResolvers<void>();
+    const saveCompleted = state.store.saveCompletedMessageParts.bind(state.store);
+    const save = jest
+      .spyOn(state.store, 'saveCompletedMessageParts')
+      .mockImplementationOnce(async (input) => {
+        entered.resolve();
+        await release.promise;
+        await saveCompleted(input);
+      });
+    const first = { id: 'first', type: 'text', text: 'First', state: 'done' } as const;
+    const second = { id: 'second', type: 'text', text: 'Second', state: 'done' } as const;
+
+    state.emit({ ...running, updatedAt: 31, parts: [first] });
+    await entered.promise;
+    state.emit({ ...running, updatedAt: 32, parts: [first, second] });
+
+    const closing = state.host.close();
+    release.resolve();
+    await closing;
+
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(
+      (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+    ).toEqual([first, second]);
+  });
+
+  test('skips ephemeral pi:live part IDs until committed entry IDs arrive', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    try {
+      const liveReasoning = {
+        id: 'pi:live:entry-1:0:block:0',
+        type: 'reasoning',
+        text: 'Thinking',
+        state: 'done',
+      } as const;
+      const runningTool = {
+        id: 'pi:live:entry-1:0:block:1',
+        type: 'tool',
+        toolCallId: 'call-1',
+        providerName: 'run_js',
+        displayName: 'Run JS',
+        toolRef: { source: 'builtin', capabilityId: 'run_js' },
+        state: 'running',
+      } as const;
+      state.emit({ ...running, updatedAt: 31, parts: [liveReasoning, runningTool] });
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+
+      const committedReasoning = { ...liveReasoning, id: 'pi:12:block:0' };
+      const doneTool = {
+        ...runningTool,
+        id: 'pi:12:block:1',
+        state: 'output-available' as const,
+        output: { value: 'ok', artifacts: [] },
+      };
+      state.emit({ ...running, updatedAt: 32, parts: [committedReasoning, doneTool] });
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toMatchObject([
+        { id: 'pi:12:block:0', type: 'reasoning', text: 'Thinking', state: 'done' },
+        { id: 'pi:12:block:1', type: 'dynamic-tool', state: 'output-available' },
+      ]);
+    } finally {
+      save.mockRestore();
+      await state.host.close();
+    }
+  });
+
+  test('hydrates redacted active reasoning parts before incremental persistence', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    await settle();
+
+    const fullTurn: RuntimeDurableTurn = {
+      ...running,
+      updatedAt: 31,
+      parts: [{ id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' }],
+    };
+    const messageSpy = jest.spyOn(state.conversations, 'message');
+    const save = jest.spyOn(state.store, 'saveCompletedMessageParts');
+    try {
+      const redacted: RuntimeDurableTurn = {
+        ...running,
+        updatedAt: 31,
+        parts: [{ id: 'reasoning-2', type: 'reasoning', text: '', hasText: true, state: 'done' }],
+      };
+      state.emit(redacted);
+      await settle();
+      expect(save).not.toHaveBeenCalled();
+      state.emit(redacted);
+      state.copies.get(laneKey(runtimeLane(state.sessionId)))!.turns = [fullTurn];
+      await settle();
+      expect(messageSpy).toHaveBeenCalledWith(running.identity, running.assistantMessageId, {
+        fullReasoning: true,
+      });
+      expect(
+        (await state.store.getMessage(state.sessionId, running.assistantMessageId))?.parts,
+      ).toEqual([
+        { id: 'reasoning-2', type: 'reasoning', text: 'Full reasoning text', state: 'done' },
+      ]);
+      state.emit(redacted);
+      await settle();
+      expect(save).toHaveBeenCalledTimes(1);
+      expect(messageSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('deleteSession() drains and releases completedPartWrites without settlement', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    await state.host.initialize();
+    try {
+      state.emit({
+        ...running,
+        updatedAt: 31,
+        parts: [{ id: 'text-0', type: 'text', text: 'Partial output', state: 'done' }],
+      });
+      await settle();
+      expect(state.host['completedPartWrites'].size).toBe(1);
+
+      await state.host.deleteSession({ sessionId: state.sessionId });
+      expect(state.host['completedPartWrites'].size).toBe(0);
+    } finally {
       await state.host.close();
     }
   });
@@ -4379,6 +6029,167 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
           hasRetainedOutput: true,
         }),
       );
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each([
+    { parentStatus: 'interrupted', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: true },
+    { parentStatus: 'completed', explicitParent: false },
+  ])(
+    'retries a failed answer with a $parentStatus run_js (explicit receipt parent: $explicitParent)',
+    async ({ parentStatus, explicitParent }) => {
+      const state = fixture();
+      const original = await state.reserve('failed');
+      const parent =
+        parentStatus === 'completed'
+          ? runJs
+          : {
+              ...runJs,
+              state: 'interrupted' as const,
+              input: undefined,
+              output: {
+                value: { status: 'interrupted', reason: 'The app stopped.' },
+                artifacts: [],
+              },
+            };
+      const nested = explicitParent
+        ? { ...nestedSearch, parentToolCallId: runJs.toolCallId }
+        : nestedSearch;
+      state.emit({
+        ...original,
+        parts: [
+          parent,
+          { id: 'partial-answer', type: 'text', text: 'Unfinished answer', state: 'done' },
+          nested,
+        ],
+        error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+      });
+      const submit = jest.spyOn(state.conversations, 'submit');
+      await state.host.initialize();
+      try {
+        const saved = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        expect(saved?.parts).toEqual(
+          expect.arrayContaining([
+            expect.objectContaining({ id: nested.id, type: 'dynamic-tool' }),
+          ]),
+        );
+
+        await state.host.retryMessage({
+          sessionId: state.sessionId,
+          messageId: original.assistantMessageId,
+        });
+
+        const request = submit.mock.lastCall![1];
+        const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+        if (parentStatus === 'completed') {
+          expect(retried?.parts).toMatchObject([
+            { toolCallId: parent.toolCallId, type: 'dynamic-tool' },
+            {
+              toolCallId: nested.toolCallId,
+              type: 'dynamic-tool',
+              ...(explicitParent ? { parentToolCallId: parent.toolCallId } : {}),
+            },
+          ]);
+          expect(request.metadata.retainedParts).toEqual(retried?.parts);
+          expect(request.resume).toMatchObject([
+            { type: 'tool-call', toolCallId: parent.toolCallId, providerName: 'run_js' },
+            { type: 'tool-result', toolCallId: parent.toolCallId },
+          ]);
+        } else {
+          expect(retried?.parts).toEqual([]);
+          expect(request.metadata.retainedParts).toBeUndefined();
+          expect(request.resume).toBeUndefined();
+        }
+      } finally {
+        await state.host.close();
+      }
+    },
+  );
+
+  test('retry keeps late file parts for retained tools and nested receipts', async () => {
+    const state = fixture();
+    const original = await state.reserve('failed');
+    const written: RuntimeArtifact = {
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      mediaType: 'text/plain',
+      name: 'notes.txt',
+      kind: 'created',
+    };
+    const nestedArtifact: RuntimeArtifact = {
+      ...written,
+      ref: { kind: 'managed-file', fileEntryId: uuid() },
+      name: 'receipt.txt',
+    };
+    const writtenFile = {
+      id: 'written-file',
+      type: 'file',
+      purpose: 'artifact',
+      name: written.name,
+      mediaType: written.mediaType,
+      ref: written.ref,
+    } as const;
+    const nestedFile = {
+      ...writtenFile,
+      id: 'nested-file',
+      name: nestedArtifact.name,
+      ref: nestedArtifact.ref,
+    };
+    state.emit({
+      ...original,
+      parts: [
+        {
+          ...runJs,
+          id: 'write-part',
+          toolCallId: 'write-call',
+          toolRef: { source: 'builtin', capabilityId: 'write_file' },
+          providerName: 'write_file',
+          displayName: 'Write file',
+          input: { filename: written.name, content: 'Notes' },
+          output: { value: 'Saved notes', artifacts: [written] },
+        },
+        runJs,
+        {
+          ...nestedSearch,
+          parentToolCallId: runJs.toolCallId,
+          output: { ...nestedSearch.output, artifacts: [nestedArtifact] },
+        },
+        writtenFile,
+        nestedFile,
+        {
+          ...writtenFile,
+          id: 'unrelated-file',
+          ref: { kind: 'managed-file', fileEntryId: uuid() },
+        },
+      ],
+      error: { code: 'interrupted', message: 'The app stopped.', retryable: true },
+    });
+    const submit = jest.spyOn(state.conversations, 'submit');
+    await state.host.initialize();
+    try {
+      await state.host.retryMessage({
+        sessionId: state.sessionId,
+        messageId: original.assistantMessageId,
+      });
+
+      const retried = await state.store.getMessage(state.sessionId, original.assistantMessageId);
+      expect(retried?.parts).toMatchObject([
+        { type: 'dynamic-tool', toolCallId: 'write-call' },
+        { type: 'dynamic-tool', toolCallId: runJs.toolCallId },
+        { type: 'dynamic-tool', toolCallId: nestedSearch.toolCallId },
+        { type: 'file', fileEntryId: written.ref.fileEntryId },
+        { type: 'file', fileEntryId: nestedArtifact.ref.fileEntryId },
+      ]);
+      const request = submit.mock.lastCall![1];
+      expect(request.metadata.retainedParts).toEqual(retried?.parts);
+      expect(request.resume).toMatchObject([
+        { type: 'tool-call', toolCallId: 'write-call' },
+        { type: 'tool-result', toolCallId: 'write-call' },
+        { type: 'tool-call', toolCallId: runJs.toolCallId },
+        { type: 'tool-result', toolCallId: runJs.toolCallId },
+      ]);
     } finally {
       await state.host.close();
     }
@@ -5017,6 +6828,46 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('editing a legacy question without a turn ID creates a new exchange', async () => {
+    const state = fixture();
+    const original = await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      await state.store.finalizeAssistantMessage({
+        assistantMessageId: original.assistantMessageId,
+        status: 'success',
+        parts: [],
+        usage: null,
+        error: null,
+        contextCheckpoint: null,
+        runtimeStats: { runtimeTiming: { startedAt: 1, completedAt: 2, spans: [] } },
+      });
+      state.raw
+        .prepare('UPDATE agent_session_message SET turn_id = NULL WHERE id = ?')
+        .run(original.userMessageId);
+
+      await state.host.editUserMessage({
+        sessionId: state.sessionId,
+        messageId: original.userMessageId,
+        text: 'Edited legacy question',
+      });
+
+      const [question, answer] = await state.store.listMessages(state.sessionId);
+      expect(question).toMatchObject({
+        parentId: null,
+        parts: [expect.objectContaining({ type: 'text', text: 'Edited legacy question' })],
+      });
+      expect(answer).toMatchObject({ parentId: question.id, turnId: expect.any(String) });
+      expect(answer.turnId).toBe(question.turnId);
+      expect(await state.store.getMessage(state.sessionId, original.userMessageId)).toMatchObject({
+        turnId: null,
+        parts: [expect.objectContaining({ type: 'text', text: 'Question' })],
+      });
+    } finally {
+      await state.host.close();
+    }
+  });
+
   test('refuses to edit a question whose answer has not settled', async () => {
     const state = fixture();
     const original = await state.reserve('running');
@@ -5110,8 +6961,33 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     const state = fixture();
     const original = await state.reserve('completed');
     await state.host.initialize();
+    const checkpoint = { version: 1 as const, anchorTurnId: original.identity.turnId, payload: {} };
+    const discard = jest.mocked(state.conversations.discardConversation);
+    const discardCopy = discard.getMockImplementation()!;
     try {
       for (let index = 0; index < LANES_PER_SESSION + 1; index++) {
+        if (index === LANES_PER_SESSION - 1) {
+          jest
+            .spyOn(state.conversations, 'exportTurn')
+            .mockImplementation(async (lane, requestId, options) => ({
+              contextCheckpoint:
+                lane.slot === 0 &&
+                requestId === original.identity.requestId &&
+                options?.currentContext
+                  ? checkpoint
+                  : null,
+            }));
+          discard.mockImplementationOnce(async (lane) => {
+            await expect(
+              state.store.getLatestContextCheckpoint(
+                state.sessionId,
+                undefined,
+                original.assistantMessageId,
+              ),
+            ).resolves.toEqual({ assistantMessageId: original.assistantMessageId, checkpoint });
+            await discardCopy(lane);
+          });
+        }
         await state.host.retryMessage({
           sessionId: state.sessionId,
           messageId: original.assistantMessageId,
@@ -5131,6 +7007,39 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       expect(
         (state.conversations.discardConversation as jest.Mock).mock.calls.map(([lane]) => lane),
       ).toEqual([runtimeLane(state.sessionId, 0), runtimeLane(state.sessionId, 1)]);
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('syncing an obsolete working copy retires it without saving its checkpoint', async () => {
+    const state = fixture();
+    const turn = await state.reserve();
+    const { sessionId } = state;
+    const { assistantMessageId } = turn;
+    await state.host.initialize();
+    try {
+      await state.store.editMessage({
+        sessionId,
+        messageId: assistantMessageId,
+        expectedRevision: 0,
+        parts: [{ id: 'answer', expectedText: 'Answer', text: 'Corrected' }],
+        contextCheckpoints: [],
+      });
+      const exportTurn = jest.spyOn(state.conversations, 'exportTurn').mockResolvedValue({
+        contextCheckpoint: { version: 1, anchorTurnId: turn.identity.turnId, payload: {} },
+      });
+      await state.host.submitMessage({
+        sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Follow up' }],
+      });
+      expect(state.conversations.discardConversation).toHaveBeenCalledWith(runtimeLane(sessionId));
+      expect(exportTurn).not.toHaveBeenCalled();
+      await expect(
+        state.store.getLatestContextCheckpoint(sessionId, undefined, assistantMessageId),
+      ).resolves.toBeNull();
     } finally {
       await state.host.close();
     }
@@ -5191,6 +7100,58 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       const history = JSON.stringify(seed.history?.history);
       expect(history).toContain('Sibling');
       expect(history).not.toContain('"Answer"');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('rebuilds after deleting a turn without replaying saved Code Mode receipts', async () => {
+    const state = fixture();
+    const codeMode = await state.reserve('completed');
+    state.emit({ ...codeMode, parts: [runJs, nestedSearch] });
+    const ensure = jest.spyOn(state.conversations, 'ensureConversation');
+    await state.host.initialize();
+    try {
+      const next = await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Delete this question' }],
+      });
+      const nextTurn = state.copies.get(state.sessionId)!.turns.at(-1)!;
+      state.emit({ ...nextTurn, status: 'completed', answerBoundary: 'pi:3' });
+      await state.host.quiesce();
+
+      await state.host.deleteTurn({ sessionId: state.sessionId, turnId: next.turnId });
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Continue using the saved result' }],
+      });
+
+      const saved = await state.store.getMessage(state.sessionId, codeMode.assistantMessageId);
+      expect(saved?.parts).toMatchObject([
+        { id: runJs.id, type: 'dynamic-tool', state: 'output-available' },
+        { id: nestedSearch.id, type: 'dynamic-tool', state: 'output-available' },
+      ]);
+      expect(await state.store.getMessage(state.sessionId, nextTurn.assistantMessageId)).toBeNull();
+      const seed = ensure.mock.lastCall![0];
+      expect(seed.history?.history).toMatchObject([
+        {
+          turnId: codeMode.identity.turnId,
+          messages: [
+            { role: 'user', parts: [{ type: 'text', text: 'Question' }] },
+            {
+              role: 'assistant',
+              parts: [
+                { type: 'tool-call', toolCallId: runJs.toolCallId, providerName: 'run_js' },
+                { type: 'tool-result', toolCallId: runJs.toolCallId },
+              ],
+            },
+          ],
+        },
+      ]);
     } finally {
       await state.host.close();
     }
@@ -5478,14 +7439,247 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         ),
       ).toHaveLength(1);
       // A changed view is still published.
-      state.emit({ ...running[1]!, isRetrying: true });
+      const retryAt = Date.parse('2026-12-11T12:00:00.000Z');
+      state.emit({ ...running[1]!, isRetrying: true, retryAt });
       expect(events.filter((event) => event.type === 'turn.updated')).toHaveLength(3);
       expect(events.at(-1)).toMatchObject({
         type: 'turn.updated',
-        turn: { assistantMessageId: running[1]!.assistantMessageId, isRetrying: true },
+        turn: {
+          assistantMessageId: running[1]!.assistantMessageId,
+          isRetrying: true,
+          retryAt: '2026-12-11T12:00:00.000Z',
+        },
+      });
+      state.emit({ ...running[1]!, isRetrying: true });
+      expect(events.filter((event) => event.type === 'turn.updated')).toHaveLength(4);
+      expect(events.at(-1)).toMatchObject({
+        type: 'turn.updated',
+        turn: {
+          assistantMessageId: running[1]!.assistantMessageId,
+          isRetrying: true,
+          retryAt: null,
+        },
       });
       observation.unsubscribe();
     } finally {
+      await state.host.close();
+    }
+  });
+
+  test('forking a settled turn does not prepare a reply or acquire its execution lease', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    const turn = await state.reserve('completed');
+    await state.host.initialize();
+    const prepare = jest.spyOn(state.background, 'prepareSession');
+    try {
+      const fork = await state.host.forkSession({
+        sessionId: state.sessionId,
+        fromMessageId: turn.assistantMessageId,
+        name: 'Fork',
+      });
+      expect(fork.id).not.toBe(state.sessionId);
+      expect(protection.acquire).not.toHaveBeenCalled();
+      expect(prepare).not.toHaveBeenCalled();
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each(['success', 'failure'] as const)(
+    'protects manual compaction without preparing a background reply and releases on %s',
+    async (outcome) => {
+      const protection = executionProtection();
+      const state = fixture({ executionLease: protection.acquire });
+      const turn = await state.reserve('completed');
+      await state.host.initialize();
+      const observation = await state.host.observeSession(state.sessionId, () => {});
+      const prepare = jest.spyOn(state.background, 'prepareSession');
+      jest.spyOn(state.conversations, 'configuration').mockResolvedValue({
+        ...configuration,
+        kind: 'language',
+      });
+      const started = Promise.withResolvers<void>();
+      const result = Promise.withResolvers<'compacted'>();
+      const compact = jest.mocked(state.conversations.compactContext);
+      compact.mockImplementationOnce((lane) => {
+        state.listeners.get(laneKey(lane))!({ type: 'context.updated', status: 'compacting' });
+        started.resolve();
+        return result.promise;
+      });
+      try {
+        const compaction = state.host.compactContext({
+          sessionId: state.sessionId,
+          messageId: turn.assistantMessageId,
+        });
+        await Promise.race([started.promise, compaction]);
+        expect(compact).toHaveBeenCalledTimes(1);
+        expect(protection.acquire).toHaveBeenCalledTimes(1);
+        expect(protection.acquire).toHaveBeenCalledWith(expect.any(Function), state.sessionId);
+        expect(protection.lease.release).not.toHaveBeenCalled();
+        expect(prepare).not.toHaveBeenCalled();
+
+        if (outcome === 'success') {
+          result.resolve('compacted');
+          await expect(compaction).resolves.toBe('compacted');
+        } else {
+          const error = new Error('Compaction failed');
+          result.reject(error);
+          await expect(compaction).rejects.toBe(error);
+        }
+        expect(protection.lease.release).toHaveBeenCalledTimes(1);
+        expect(prepare).not.toHaveBeenCalled();
+      } finally {
+        result.resolve('compacted');
+        observation.unsubscribe();
+        await state.host.close();
+      }
+    },
+  );
+
+  test('releases preparation and execution after both settlement writes fail', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    const cancelPreparation = jest.fn(() => {
+      throw new Error('Preparation cleanup failed');
+    });
+    jest.spyOn(state.background, 'prepareSession').mockReturnValue(cancelPreparation);
+    const finalize = jest
+      .spyOn(state.store, 'finalizeAssistantMessage')
+      .mockRejectedValueOnce(new Error('Write failed'))
+      .mockRejectedValueOnce(new Error('Retry failed'));
+    try {
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Start' }],
+      });
+      await settle();
+      const [turn] = runningTurns(state);
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+      state.emit({ ...turn!, status: 'completed' });
+      await settle();
+      expect(finalize).toHaveBeenCalledTimes(2);
+      expect(state.reply.retire).toHaveBeenCalledTimes(1);
+      expect(cancelPreparation).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).not.toHaveBeenCalledWith('completed');
+      expect(
+        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
+      ).toBe('pending');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test('releases the execution lease even when final delivery and retirement both fail', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    state.reply.finish.mockRejectedValueOnce(new Error('Delivery failed'));
+    state.reply.retire.mockImplementationOnce(() => {
+      throw new Error('Retirement failed');
+    });
+    try {
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Start' }],
+      });
+      await settle();
+      const [turn] = runningTurns(state);
+      state.emit({ ...turn!, status: 'completed' });
+      await settle();
+
+      expect(state.reply.finish).toHaveBeenCalledTimes(1);
+      expect(state.reply.retire).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledWith('completed');
+      expect(
+        (await state.store.getMessage(state.sessionId, turn!.assistantMessageId))?.status,
+      ).toBe('success');
+    } finally {
+      await state.host.close();
+    }
+  });
+
+  test.each(['settled', 'suspended'] as const)(
+    'a pending presentation cannot start after its work is %s',
+    async (outcome) => {
+      const state = fixture();
+      const turn = await state.reserve('running');
+      const entered = Promise.withResolvers<void>();
+      const lookup = Promise.withResolvers<void>();
+      const getSession = state.store.getSession.bind(state.store);
+      jest.spyOn(state.store, 'getSession').mockImplementationOnce(async (sessionId) => {
+        const session = await getSession(sessionId);
+        entered.resolve();
+        await lookup.promise;
+        return session;
+      });
+      try {
+        await state.host.initialize();
+        await entered.promise;
+        if (outcome === 'settled') {
+          state.emit({ ...turn, status: 'completed' });
+          lookup.resolve();
+          await settle();
+        } else {
+          const suspended = state.host.suspend();
+          lookup.resolve();
+          await suspended;
+        }
+        expect(state.background.startTurn).not.toHaveBeenCalled();
+      } finally {
+        lookup.resolve();
+        await state.host.close();
+      }
+    },
+  );
+
+  test('waits for terminal background delivery when an in-flight settlement persists during suspension', async () => {
+    const state = fixture();
+    const turn = await state.reserve('running');
+    await state.host.initialize();
+    await settle();
+    const entered = Promise.withResolvers<void>();
+    const write = Promise.withResolvers<void>();
+    const delivery = Promise.withResolvers<void>();
+    state.reply.finish.mockReturnValueOnce(delivery.promise);
+    const finalize = state.store.finalizeAssistantMessage.bind(state.store);
+    jest.spyOn(state.store, 'finalizeAssistantMessage').mockImplementationOnce(async (input) => {
+      entered.resolve();
+      await write.promise;
+      return finalize(input);
+    });
+    try {
+      expect(state.background.startTurn).toHaveBeenCalledTimes(1);
+      state.emit({ ...turn, status: 'completed' });
+      await entered.promise;
+      const suspended = state.host.suspend();
+      await settle();
+      expect(state.listeners.size).toBe(0);
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      write.resolve();
+      await settle();
+      expect((await state.store.getMessage(state.sessionId, turn.assistantMessageId))?.status).toBe(
+        'success',
+      );
+      expect(state.reply.finish).toHaveBeenCalledTimes(1);
+      expect(state.reply.finish).toHaveBeenCalledWith('completed');
+      expect(state.conversations.close).not.toHaveBeenCalled();
+      delivery.resolve();
+      await suspended;
+      expect(state.reply.retire).not.toHaveBeenCalled();
+      expect(state.conversations.close).toHaveBeenCalledTimes(1);
+    } finally {
+      write.resolve();
+      delivery.resolve();
       await state.host.close();
     }
   });
@@ -5798,7 +7992,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         sessionId: state.sessionId,
         turnId: running[0]!.identity.turnId,
       });
-      expect(state.conversations.abort).toHaveBeenCalledTimes(running.length);
+      expect(state.conversations.stop).toHaveBeenCalledTimes(running.length);
       for (const turn of running)
         state.emit({ ...turn, status: 'cancelled', answerBoundary: null });
       await settle();
@@ -5958,10 +8152,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         expect(runtimeEvents).toEqual([{ type: 'runtime.recovered' }]);
 
         state.execution()!.onFailure!(failure);
-        expect(runtimeEvents).toEqual([
-          { type: 'runtime.recovered' },
-          { type: 'runtime.failed', retryable: false },
-        ]);
+        expect(runtimeEvents).toEqual([{ type: 'runtime.recovered' }, { type: 'runtime.failed' }]);
         expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
       } finally {
         observation.unsubscribe();
@@ -5971,7 +8162,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
   );
 
   test.each(['storage-first', 'lease-first'] as const)(
-    'does not reopen behind a terminal storage failure when foreground lease expiry overlaps (%s)',
+    'keeps the automatic storage retry budget exhausted when foreground lease expiry overlaps (%s)',
     async (order) => {
       const protection = executionProtection();
       const state = fixture({
@@ -6035,7 +8226,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
         expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
         expect(state.host.isReady).toBe(false);
-        expect(runtimeEvents).toEqual([{ type: 'runtime.failed', retryable: false }]);
+        expect(runtimeEvents).toEqual([{ type: 'runtime.failed' }]);
       } finally {
         observation.unsubscribe();
         await state.host.close();
@@ -6071,7 +8262,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
 
       expect(state.conversations.initialize).toHaveBeenCalledTimes(2);
       expect(state.host.isReady).toBe(false);
-      expect(runtimeEvents).toEqual([{ type: 'runtime.failed', retryable: false }]);
+      expect(runtimeEvents).toEqual([{ type: 'runtime.failed' }]);
     } finally {
       observation.unsubscribe();
       await state.host.close();
@@ -6145,7 +8336,7 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
         if (mode === 'storage') {
           state.execution()!.onFailure!(failure);
           await settle();
-          expect(runtimeEvents.at(-1)).toEqual({ type: 'runtime.failed', retryable: false });
+          expect(runtimeEvents.at(-1)).toEqual({ type: 'runtime.failed' });
           expect(state.conversations.initialize).toHaveBeenCalledTimes(3);
         }
       } finally {
@@ -6646,6 +8837,92 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     expect(state.conversations.abort).not.toHaveBeenCalled();
   });
 
+  test('recovers completed parts and a deferred tool result when the native turn is lost', async () => {
+    const state = fixture();
+    const running = await state.reserve('running');
+    const { assistantMessageId: messageId } = running;
+    const { sessionId } = state;
+    const output = { value: 'result'.repeat(6_000), artifacts: [] };
+    const toolCallId = 'call-1';
+    const text = 'Recoverable answer';
+    const storedParts = state.raw.prepare(
+      'SELECT id, seq, type, payload FROM agent_session_message_part WHERE message_id = ? ORDER BY seq',
+    );
+    const search = state.raw.prepare(
+      `SELECT message.id, message.searchable_text FROM agent_session_message AS message
+       JOIN agent_session_message_fts ON message.fts_rowid = agent_session_message_fts.rowid
+       WHERE agent_session_message_fts MATCH ?`,
+    );
+    const activity = state.raw.prepare('SELECT last_activity_at FROM agent_session WHERE id = ?');
+    const reservedActivity = activity.get(sessionId);
+
+    state.emit({ ...running, parts: [] });
+    await state.host.initialize();
+    try {
+      state.emit({
+        ...running,
+        parts: [
+          { id: 'reasoning-0', type: 'reasoning', text: 'Completed reasoning', state: 'done' },
+          { id: 'text-1', type: 'text', text, state: 'done' },
+          {
+            id: 'tool-1',
+            type: 'tool',
+            toolCallId,
+            providerName: 'run_js',
+            displayName: 'Run JS',
+            toolRef: { source: 'builtin', capabilityId: 'run_js' },
+            state: 'output-available',
+            output,
+          },
+          { id: 'text-2', type: 'text', text: 'Draft token', state: 'streaming' },
+        ],
+      });
+      await settle();
+      expect(search.all('recoverable')).toEqual([]);
+      expect(state.steps).not.toContain('persisted');
+    } finally {
+      await state.host.close();
+    }
+
+    const saved = storedParts.all(messageId) as { id: string; payload: string }[];
+    state.copies.clear();
+    const restarted = new DurableAgentHost(
+      state.store,
+      state.ports,
+      state.background,
+      state.conversations,
+    );
+    try {
+      await restarted.initialize();
+      expect(await state.store.getMessage(sessionId, messageId)).toMatchObject({
+        status: 'interrupted',
+        parts: [
+          { id: 'reasoning-0', type: 'reasoning', text: 'Completed reasoning', state: 'done' },
+          { id: 'text-1', type: 'text', text, state: 'done' },
+          { id: 'tool-1', type: 'dynamic-tool', state: 'output-available' },
+          { type: 'data-error', data: { code: 'INTERRUPTED' } },
+        ],
+      });
+      expect(saved).toHaveLength(3);
+      const storedTool = saved[2]!;
+      expect(JSON.parse(storedTool.payload)).toMatchObject({
+        id: 'tool-1',
+        output: {
+          $deferredToolResult: { sessionId, messageId, toolCallId, partId: storedTool.id },
+        },
+      });
+      expect(storedParts.all(messageId).slice(0, saved.length)).toEqual(saved);
+      await expect(
+        restarted.readToolOutput({ sessionId, messageId, toolCallId, partId: storedTool.id }),
+      ).resolves.toEqual({ output });
+      expect(search.all('recoverable')).toEqual([{ id: messageId, searchable_text: text }]);
+      expect(activity.get(sessionId)).toEqual(reservedActivity);
+      expect(state.steps.filter((step) => step === 'persisted')).toHaveLength(1);
+    } finally {
+      await restarted.close();
+    }
+  });
+
   test('an unadmitted reservation becomes interrupted and a missing Cherry owner never reappears', async () => {
     const state = fixture();
     const { assistantMessageId } = await state.reserve();
@@ -6717,6 +8994,46 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       ),
     ).toHaveLength(1);
     await state.host.close();
+  });
+
+  test('a settlement OOM clears the prepared request and releases its execution lease', async () => {
+    const protection = executionProtection();
+    const state = fixture({ executionLease: protection.acquire });
+    await state.reserve('completed');
+    await state.host.initialize();
+    try {
+      const assistantMessageId = uuid();
+      await state.host.submitMessage({
+        sessionId: state.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text', text: 'Continue' }],
+      });
+      const turn = state.copies.get(state.sessionId)!.turns.at(-1)!;
+      const prepared = state.host['prepared'];
+      expect([...prepared.values()].map(({ sessionId }) => sessionId)).toContain(state.sessionId);
+      expect(protection.lease.release).not.toHaveBeenCalled();
+
+      jest
+        .spyOn(state.store, 'finalizeAssistantMessage')
+        .mockRejectedValueOnce(new Error('SQLITE_NOMEM'));
+      state.emit({ ...turn, status: 'completed', answerBoundary: 'pi:3' });
+      await settle();
+
+      await expect(state.host.observeSession(state.sessionId, () => {})).rejects.toMatchObject({
+        view: { code: 'SESSION_RECOVERY_FAILED', retryable: false },
+      });
+      expect([...prepared.values()].map(({ sessionId }) => sessionId)).not.toContain(
+        state.sessionId,
+      );
+      expect(protection.lease.release).toHaveBeenCalledTimes(1);
+      expect(protection.lease.release).toHaveBeenCalledWith();
+      expect((await state.store.getMessage(state.sessionId, assistantMessageId))?.status).toBe(
+        'pending',
+      );
+    } finally {
+      await state.host.close();
+    }
   });
 
   test('a failed terminal write leaves a recoverable pending row and blocks premature completion', async () => {
@@ -6939,7 +9256,9 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
       await state.host.deleteSession({ sessionId: state.sessionId });
       expect(await state.store.getSession(state.sessionId)).toBeNull();
       expect(await state.store.listMessages(state.sessionId)).toEqual([]);
-      expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(turn.parts);
+      expect((await state.store.listMessages(fork.id)).at(-1)?.parts).toEqual(
+        turn.parts.map((part) => ({ ...part, id: expect.any(String) })),
+      );
     } finally {
       await state.host.close();
     }
@@ -7353,5 +9672,216 @@ describe('quoted requests through durable execution', () => {
       await restartedObs?.unsubscribe();
       await restartedHost.close();
     }
+  });
+
+  test('deduplicates steered queued assistant message.created across repeated queued frames and emits once promoted', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    const reserved = await f.store.reserveSubmission({
+      sessionId: f.sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      userParts: [{ id: 'guided', type: 'text', text: 'Guided', state: 'done' }],
+      modelId: inferenceSnapshot.model.uniqueModelId,
+      inferenceSnapshot,
+    });
+    const guided: RuntimeDurableTurn = {
+      ...running,
+      identity: {
+        ...running.identity,
+        turnId: reserved.turnId,
+        requestId: `${reserved.turnId}:steer`,
+      },
+      userMessageId: reserved.userMessage.id,
+      assistantMessageId: reserved.assistantMessage.id,
+      inputBoundary: null,
+      answerBoundary: null,
+      status: 'queued',
+      parts: [],
+      metadata: {
+        ...running.metadata,
+        steer: true,
+        userParts: reserved.userMessage.parts as never,
+        parentMessageId: running.assistantMessageId,
+      },
+    };
+    f.copies.get(f.sessionId)!.turns = [running, guided];
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      f.emit(guided);
+      f.emit(guided);
+      f.emit(guided);
+      const queuedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(queuedCreates).toHaveLength(1);
+      expect(queuedCreates[0]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'pending' },
+      });
+
+      f.emit({ ...guided, status: 'running', inputBoundary: 'pi:3' });
+      const promotedCreates = events.filter(
+        (event) =>
+          event.type === 'message.created' && event.message.id === guided.assistantMessageId,
+      );
+      expect(promotedCreates).toHaveLength(2);
+      expect(promotedCreates[1]).toMatchObject({
+        type: 'message.created',
+        message: { id: guided.assistantMessageId, status: 'streaming' },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('normal busy follow-up submission emits a single session.updated without no-op parent sync churn', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    jest.spyOn(f.conversations, 'configuration').mockResolvedValue({
+      ...configuration,
+      instructions: buildAgentSystemPrompt({
+        agentInstructions: '',
+        appLanguage: 'zh-CN',
+        tools: [],
+      }),
+    });
+    await f.host.initialize();
+    const events: AgentEvent[] = [];
+    const observation = await f.host.observeSession(f.sessionId, (event) => events.push(event));
+    try {
+      const followUp = await f.host.submitMessage({
+        sessionId: f.sessionId,
+        userMessageId: uuid(),
+        assistantMessageId: uuid(),
+        parts: [{ type: 'text', text: 'Queued follow-up' }],
+      });
+      const queuedTurn: RuntimeDurableTurn = {
+        ...running,
+        identity: {
+          ...running.identity,
+          turnId: followUp.turnId,
+          requestId: followUp.assistantMessageId,
+        },
+        userMessageId: followUp.userMessageId,
+        assistantMessageId: followUp.assistantMessageId,
+        inputBoundary: null,
+        answerBoundary: null,
+        status: 'queued',
+        parts: [],
+        metadata: {
+          ...running.metadata,
+          parentMessageId: running.assistantMessageId,
+        },
+      };
+      f.copies.get(f.sessionId)!.turns = [running, queuedTurn];
+      f.listeners.get(f.sessionId)!({ type: 'queue.updated', queue: [queuedTurn] });
+      await settle();
+
+      const sessionUpdates = events.filter((event) => event.type === 'session.updated');
+      expect(sessionUpdates).toHaveLength(1);
+      expect(sessionUpdates[0]).toMatchObject({
+        type: 'session.updated',
+        session: { activeNodeId: followUp.assistantMessageId },
+      });
+    } finally {
+      observation.unsubscribe();
+      await f.host.close();
+    }
+  });
+
+  test('manual send from a paused inbox holds session execution protection through settlement', async () => {
+    const protection = executionProtection();
+    const f = fixture({ executionLease: protection.acquire });
+    const queued = await f.reserve('queued');
+    const requestId = `${queued.identity.requestId}:steer`;
+    jest
+      .spyOn(f.conversations, 'steer')
+      .mockImplementation(async (_lane, _requestId, onStarting) => {
+        onStarting?.(requestId);
+        return { status: 'accepted' };
+      });
+    await f.host.initialize();
+    try {
+      expect(protection.acquire.mock.calls.some(([, sessionId]) => sessionId === f.sessionId)).toBe(
+        false,
+      );
+      await expect(
+        f.host.steerQueuedInput({ sessionId: f.sessionId, turnId: queued.identity.turnId }),
+      ).resolves.toBe('accepted');
+      expect(protection.acquire).toHaveBeenCalledWith(expect.any(Function), f.sessionId);
+      expect(protection.lease.release).not.toHaveBeenCalled();
+
+      const running = {
+        ...queued,
+        status: 'running' as const,
+        identity: { ...queued.identity, requestId },
+      };
+      f.emit(running);
+      expect(protection.lease.release).not.toHaveBeenCalled();
+      f.emit({ ...running, status: 'completed' });
+      await settle();
+      expect(protection.lease.release.mock.calls).toEqual([['completed']]);
+    } finally {
+      await f.host.close();
+    }
+  });
+
+  test('close clears per-generation status, listener, and tracking containers', async () => {
+    const f = fixture();
+    const running = await f.reserve('running');
+    await f.host.initialize();
+    const onAccepting = jest.fn();
+    const onStatus = jest.fn();
+    const onAllStatuses = jest.fn();
+    f.host.subscribeAccepting(onAccepting);
+    f.host.subscribeSessionStatus(f.sessionId, onStatus);
+    f.host.subscribeSessionStatuses(onAllStatuses);
+    const observation = await f.host.observeSession(f.sessionId, () => {});
+    f.listeners.get(f.sessionId)?.({
+      type: 'approvals.updated',
+      approvals: [
+        {
+          id: 'approval-close-cleanup',
+          turnId: running.identity.turnId,
+          requestId: running.identity.requestId,
+          toolCallId: 'tool-close-cleanup',
+          toolRef: { source: 'mcp', serverId: 's', rawToolName: 'read' },
+          providerName: 'read',
+          displayName: 'Read',
+          input: {},
+          requestedAt: Date.now(),
+        },
+      ],
+    });
+    await settle();
+    expect(f.host.getSessionStatus(f.sessionId)).not.toBeNull();
+    expect(f.host.getSessionStatusIds()).toContain(f.sessionId);
+
+    observation.unsubscribe();
+    await f.host.close();
+
+    // Last observed session status remains readable, while leaked per-generation containers clear.
+    expect(f.host.getSessionStatus(f.sessionId)).not.toBeNull();
+    const internals = f.host as unknown as {
+      acceptingListeners: Set<unknown>;
+      allStatusListeners: Set<unknown>;
+      approvalWaits: Map<string, unknown>;
+      branchSiblings: Map<string, unknown>;
+      forksToName: Map<string, unknown>;
+      screenSuppressedRequests: Set<string>;
+      statusListeners: Map<string, unknown>;
+    };
+    expect(internals.acceptingListeners.size).toBe(0);
+    expect(internals.allStatusListeners.size).toBe(0);
+    expect(internals.approvalWaits.size).toBe(0);
+    expect(internals.branchSiblings.size).toBe(0);
+    expect(internals.forksToName.size).toBe(0);
+    expect(internals.screenSuppressedRequests.size).toBe(0);
+    expect(internals.statusListeners.size).toBe(0);
   });
 });

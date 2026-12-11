@@ -6,9 +6,18 @@ import {
   MessagePart,
 } from '@cherrystudio/ui/components';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
+import {
+  createContext,
+  type PropsWithChildren,
+  use,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useCopyDetailText } from '@/frontend/components/MessageDetail';
@@ -22,6 +31,8 @@ import type { MessageListItem } from '../types';
 import { findLatestActivityPart } from './partitionMessageParts';
 
 const ReasoningDetailContext = createContext<((partId: string) => void) | null>(null);
+const SHORT_SETTLED_PREVIEW_MAX_CHARS = 280;
+const SHORT_SETTLED_PREVIEW_MAX_LINES = 5;
 
 /** Own the sheet above process folding, so settlement cannot interrupt an open reader. */
 export function ReasoningDetailProvider({
@@ -35,13 +46,14 @@ export function ReasoningDetailProvider({
   const { t } = useTranslation();
   const [openedPhase, setOpenedPhase] = useState<number>();
   const phases = useMemo(() => items.filter((item) => item.part.type === 'reasoning'), [items]);
-  const openDetail = useCallback(
-    (partId: string) => {
-      const index = phases.findIndex((item) => item.key === partId);
-      if (index >= 0) setOpenedPhase(index);
-    },
-    [phases],
-  );
+  const latestPhases = useRef(phases);
+  useLayoutEffect(() => {
+    latestPhases.current = phases;
+  }, [phases]);
+  const openDetail = useCallback((partId: string) => {
+    const index = latestPhases.current.findIndex((item) => item.key === partId);
+    if (index >= 0) setOpenedPhase(index);
+  }, []);
   // A streamed part receives its committed ID on settlement; its phase position stays the same.
   const selected = openedPhase === undefined ? undefined : phases[openedPhase];
   const part = selected?.part.type === 'reasoning' ? selected.part : undefined;
@@ -256,10 +268,21 @@ function ReasoningText({
 }) {
   const { t } = useTranslation();
   if (!text) return <ContentState.Loading title={t('chat.reasoningStatus.thinking')} />;
-  // Inline text uses bounded native blocks; only the full reader mounts Markdown.
-  return variant === 'preview' ? (
-    <MessagePart.TextBody value={text} variant="preview" />
-  ) : (
-    <MarkdownText isStreaming={isStreaming} markdown={text} />
-  );
+  if (variant === 'full') return <MarkdownText isStreaming={isStreaming} markdown={text} />;
+
+  if (
+    !isStreaming &&
+    text.length <= SHORT_SETTLED_PREVIEW_MAX_CHARS &&
+    text.split(/\r\n|[\n\r\u2028\u2029]/u).length <= SHORT_SETTLED_PREVIEW_MAX_LINES
+  ) {
+    return (
+      <MessagePart.SectionBody>
+        <Text className="text-base text-foreground" numberOfLines={SHORT_SETTLED_PREVIEW_MAX_LINES}>
+          {text}
+        </Text>
+      </MessagePart.SectionBody>
+    );
+  }
+
+  return <MessagePart.TextBody value={text} variant="preview" />;
 }

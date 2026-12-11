@@ -97,6 +97,38 @@ describe('provider-registry-service', () => {
     }
   });
 
+  test('materializes Nano Banana 3 with generate, edit, upscale, 8K, background, and SVG format from 0.10.2', () => {
+    const [model] = providerRegistryService.resolveModels('google', ['gemini-nano-banana-3']);
+    const modes = model.imageGeneration?.modes;
+    expect(modes?.generate).toMatchObject({
+      supports: {
+        imageResolution: {
+          type: 'enum',
+          options: expect.arrayContaining(['1K', '2K', '4K', '8K']),
+        },
+        background: {
+          type: 'enum',
+          options: expect.arrayContaining(['auto', 'transparent', 'opaque']),
+        },
+        outputFormat: {
+          type: 'enum',
+          options: expect.arrayContaining(['auto', 'svg']),
+        },
+      },
+    });
+    expect(modes?.edit).toBeDefined();
+    expect(modes?.upscale).toMatchObject({
+      requirePrompt: false,
+      maxInputImages: 14,
+      supports: {
+        imageResolution: {
+          type: 'enum',
+          options: expect.arrayContaining(['2K', '4K', '8K']),
+        },
+      },
+    });
+  });
+
   test('materializes downloaded GPT-6.1 Terra with its Codex limits and reasoning defaults', () => {
     const [model] = providerRegistryService.resolveModels('openai-codex', ['gpt-6.1-terra']);
     expect(model).toMatchObject({
@@ -254,20 +286,57 @@ describe('provider-registry-service', () => {
     ).toBeDefined();
   });
 
-  test('lists the seven Radeon Cloud provider-registry models', () => {
+  test('lists the thirteen Radeon Cloud provider-registry models', () => {
     const models = providerRegistryService.listProviderRegistryModels({
       providerId: 'radeon-cloud',
     });
 
     expect(models.map(({ presetModelId, apiModelId }) => [presetModelId, apiModelId])).toEqual([
+      ['deepseek-v4-1-flash', 'DeepSeek-V4.1-Flash'],
       ['deepseek-v4-flash', 'DeepSeek-V4-Flash'],
-      ['deepseek-v4-pro', 'DeepSeek-V4-Pro'],
-      ['glm-5-1', 'GLM-5.1'],
-      ['glm-5-2', 'GLM-5.2'],
-      ['gpt-oss-120b', 'gpt-oss-120b'],
-      ['kimi-k2-6', 'Kimi-K2.6'],
-      ['qwen3-6-35b-a3b', 'Qwen3.6-35B-A3B'],
+      ['gemma-4-31b-it', 'Gemma-4-31B-IT'],
+      ['glm-5-3-flash', 'GLM-5.3-Flash'],
+      ['hy4-flash', 'Hy4-flash'],
+      ['inkling-2-mini', 'Inkling-2-Mini'],
+      ['mimo-v2-6-flash', 'MiMo-V2.6-Flash'],
+      ['minicpm-v-4-7-1b', 'MiniCPM-V-4.7-1B'],
+      ['minicpm-v-4-7-35b-a3b', 'MiniCPM-V-4.7-35B-A3B'],
+      ['minicpm5-2b', 'MiniCPM5-2B'],
+      ['qwen3-8-27b', 'Qwen3.8-27B'],
+      ['qwen3-8-flash-next', 'Qwen3.8-Flash-Next'],
+      ['qwen4-35b-a3b', 'Qwen4-35B-A3B'],
     ]);
+  });
+
+  test('exposes Radeon Cloud sign-in attribution links, GLM-5.4 web search, and Seedream 5.5 watermark default', () => {
+    const attributionUrl =
+      'https://developer.amd.com.cn/login?source=pJDtMPfnY&returnUrl=https%3A%2F%2Fdeveloper.amd.com.cn%2Fradeon%2Ftokenfactory';
+    expect(
+      providerRegistryService.getProviderDisplayMetadata('radeon-cloud')?.websites,
+    ).toMatchObject({
+      apiKey: attributionUrl,
+      models: attributionUrl,
+    });
+    expect(
+      providerRegistryService.resolveServerTools(
+        { id: 'zhipu', presetProviderId: 'zhipu' },
+        'glm-5.4',
+        ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
+      ),
+    ).toContain('web-search');
+
+    const seedreamSupport = providerRegistryService.getImageGenerationSupport(
+      'doubao',
+      'doubao-seedream-5-5',
+    );
+    expect(seedreamSupport?.modes.generate?.supports.addWatermark).toMatchObject({
+      default: false,
+      type: 'switch',
+    });
+    expect(seedreamSupport?.modes.edit?.supports.addWatermark).toMatchObject({
+      default: false,
+      type: 'switch',
+    });
   });
 
   test('projects a preset provider catalog onto a copied provider id', () => {
@@ -448,11 +517,17 @@ describe('provider-registry-service', () => {
   });
 });
 
-test('keeps unsupported ultra effort out of Mobile defaults and selections', () => {
-  const reasoning = projectRuntimeReasoning(
-    { defaultEffort: 'ultra', controls: [{ kind: 'effort', values: ['high', 'ultra'] }] },
-    REASONING_FORMAT_PROFILES['openai-chat'].wire,
-  );
-  expect(reasoning.selectableEfforts).toEqual(['high']);
-  expect(reasoning.defaultEffort).toBeUndefined();
-});
+test.each([
+  { supportedEfforts: ['high', 'ultra'] },
+  { controls: [{ kind: 'effort', values: ['high', 'ultra'] }] },
+] satisfies Pick<Parameters<typeof projectRuntimeReasoning>[0], 'supportedEfforts' | 'controls'>[])(
+  'keeps ultra in default and selectable efforts declared by %j',
+  (support) => {
+    const reasoning = projectRuntimeReasoning(
+      { ...support, defaultEffort: 'ultra' },
+      REASONING_FORMAT_PROFILES['openai-chat'].wire,
+    );
+    expect(reasoning.selectableEfforts).toEqual(['high', 'ultra']);
+    expect(reasoning.defaultEffort).toBe('ultra');
+  },
+);

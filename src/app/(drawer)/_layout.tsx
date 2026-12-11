@@ -1,5 +1,6 @@
-import { BottomSheetBoundsProvider } from '@cherrystudio/ui/components';
+import { BottomSheetBoundsProvider } from '@cherrystudio/ui/shell';
 import { Stack } from 'expo-router';
+import { useMemo } from 'react';
 import { View } from 'react-native';
 import { SafeAreaInsetsContext, useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -14,7 +15,7 @@ import { ChatSourceProvider } from '@/frontend/appShell/navigation/chat';
 import {
   NAV_ROUTE_MANIFEST,
   NavigationShellProvider,
-  useNavigationShell,
+  useNavigationShellLayout,
   WIDE_RAIL_WIDTH,
   WideNavRail,
 } from '@/frontend/appShell/navigationShell';
@@ -27,7 +28,7 @@ import {
   SpeechPlaybackInsetProvider,
   SpeechPlaybackOverlay,
 } from '@/frontend/appShell/speechPlayback';
-import { AppSearchPanel } from '@/frontend/features/search';
+import { SidebarSearchPanel } from '@/frontend/features/search/SidebarSearchPanel';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 export const unstable_settings = { initialRouteName: '(content)' };
@@ -50,16 +51,19 @@ export default function DrawerLayout() {
 
 function DrawerShell() {
   const outerInsets = useSafeAreaInsets();
-  const { middleColumnWidth, shellMode } = useNavigationShell();
+  const { middleColumnWidth, shellMode } = useNavigationShellLayout();
   const canDock = useCanDockSidebar();
   const isWide = shellMode === 'wide-rail';
   const backgroundColor = useThemeColor('background');
 
-  const contentInsets = {
-    ...outerInsets,
-    left: shellMode === 'wide-rail' ? 0 : outerInsets.left,
-    right: outerInsets.right,
-  };
+  const contentInsets = useMemo(
+    () => ({
+      ...outerInsets,
+      left: shellMode === 'wide-rail' ? 0 : outerInsets.left,
+      right: outerInsets.right,
+    }),
+    [outerInsets, shellMode],
+  );
   const sheetInsetLeft =
     shellMode === 'wide-rail'
       ? outerInsets.left + WIDE_RAIL_WIDTH + middleColumnWidth
@@ -76,7 +80,7 @@ function DrawerShell() {
               <ChatDockLayoutProvider>
                 <SidebarToggleProvider>
                   <View className="flex-1 flex-row">
-                    {canDock ? <DockedSidebar searchPanel={AppSearchPanel} /> : null}
+                    {canDock ? <DockedSidebar searchPanel={SidebarSearchPanel} /> : null}
                     <SpeechPlaybackInsetProvider>
                       <View className="min-w-0 flex-1">
                         <Stack

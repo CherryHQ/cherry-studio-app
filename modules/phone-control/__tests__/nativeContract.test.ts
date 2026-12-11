@@ -2,10 +2,23 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { requireOptionalNativeModule } from 'expo';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
-import { getPhoneControl, type PhoneControlNativeModule } from '..';
+import { getPhoneControl, isPhoneControlAvailable, type PhoneControlNativeModule } from '..';
 
 jest.mock('expo', () => ({ requireOptionalNativeModule: jest.fn() }));
+jest.mock('expo-constants', () => ({
+  __esModule: true,
+  default: { expoConfig: { extra: { androidPhoneControl: true } } },
+}));
+
+beforeEach(() => {
+  jest.replaceProperty(Platform, 'OS', 'android');
+  Constants.expoConfig!.extra!.androidPhoneControl = true;
+  jest.mocked(requireOptionalNativeModule).mockReset();
+});
+afterEach(() => jest.restoreAllMocks());
 
 const android = join(__dirname, '../android/src/main');
 const manifest = readFileSync(join(android, 'AndroidManifest.xml'), 'utf8');
@@ -69,6 +82,7 @@ test('keeps touch exploration disabled in XML and all phone-control Kotlin sourc
   }
 });
 
+// Methods implemented by the current Kotlin bridge. Phase B adds the two methods below.
 const methods = [
   'getSelfCheck',
   'listInstalledApps',
@@ -220,6 +234,7 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
   const fallback = getPhoneControl();
   expect(requireOptionalNativeModule).toHaveBeenCalledWith('PhoneControl');
   expect(getPhoneControl()).toBe(fallback);
+  expect(isPhoneControlAvailable()).toBe(false);
   for (const method of methods) expect(fallback[method]).toEqual(expect.any(Function));
 
   await expect(fallback.getSelfCheck()).resolves.toMatchObject({
@@ -230,7 +245,10 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
     batteryOptimizationIgnored: false,
     supportsRestrictedSettingsUnlock: false,
     wirelessDebuggingSettingsAvailable: false,
-    wirelessShellConnected: false,
+    helperConnected: false,
+    helperStatus: 'unavailable',
+    supportsIndependentFocus: null,
+    supportsImeIsolation: null,
     canCaptureScreen: false,
     canDispatchTouch: false,
     needsOemShellSecuritySetting: false,
@@ -260,7 +278,28 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
   await expect(fallback.openBatteryOptimizationSettings()).resolves.toBe(false);
   await expect(fallback.openOemBackgroundSettings()).resolves.toBe(false);
   await expect(fallback.openOemDeveloperSecuritySettings()).resolves.toBe(false);
+  await expect(fallback.bringCherryToForeground()).resolves.toBe(false);
+  await expect(fallback.getHelperLaunchCommand()).resolves.toBeNull();
   const listener = jest.fn();
   fallback.addListener('onUserTouchInterrupt', listener).remove();
   expect(listener).not.toHaveBeenCalled();
 });
+
+test.each([
+  ['android', true, true],
+  ['android', false, false],
+  ['android', 'true', false],
+  ['ios', true, false],
+  ['web', true, false],
+] as const)(
+  'uses the native bridge only for an enabled Android APK (%s, %s)',
+  (os, flag, expected) => {
+    jest.replaceProperty(Platform, 'OS', os);
+    Constants.expoConfig!.extra!.androidPhoneControl = flag;
+    const native = { getSelfCheck: jest.fn() };
+    jest.mocked(requireOptionalNativeModule).mockReturnValue(native);
+    expect(isPhoneControlAvailable()).toBe(expected);
+    if (expected) expect(getPhoneControl()).toBe(native);
+    else expect(requireOptionalNativeModule).not.toHaveBeenCalled();
+  },
+);

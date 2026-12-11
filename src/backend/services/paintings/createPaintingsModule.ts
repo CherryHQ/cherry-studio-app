@@ -1,18 +1,26 @@
+import type { ImageGenerationMode, ParamValues } from '@cherrystudio/provider-registry';
+
 import type { ResourceScopeCoordinator } from '@/backend/core/resources/ResourceScopeCoordinator';
 import type { OperationHandle } from '@/backend/core/resources/types';
 import type { Database } from '@/backend/data/db/DbService';
 import type {
+  FileModule,
   PaintingGenerationInput,
   PaintingGenerationStart,
   PaintingsModule,
   ResolvedFile,
-  FileModule,
   ResolvedPaintingFiles,
 } from '@/shared/contracts';
+import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import type { FileEntryId } from '@/shared/data/types/file';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import { parseUniqueModelId } from '@/shared/data/types/model';
-import type { Painting } from '@/shared/data/types/painting';
+import type {
+  CreationAnnotationSnapshot,
+  CreationKind,
+  CreationMediaSlots,
+  Painting,
+} from '@/shared/data/types/painting';
 import { createPaintingGenerationStrategy } from '@/shared/utils/paintingGenerationStrategy';
 
 import type {
@@ -21,12 +29,17 @@ import type {
 } from './tasks/paintingGenerateJobHandler';
 
 type PaintingReceiptInput = {
+  annotations?: CreationAnnotationSnapshot;
   boardId?: string;
   brief?: string;
   inputFileIds: readonly FileEntryId[];
+  kind?: CreationKind;
+  mode: ImageGenerationMode;
   modelId: string;
+  params: ParamValues;
   prompt: string;
   providerId: string;
+  slots?: CreationMediaSlots;
 };
 
 type PaintingGenerationPersistence = {
@@ -49,6 +62,10 @@ type PaintingJobsPort = {
     input: PaintingGenerateJobInput,
     opts: { idempotencyKey: string },
   ): Promise<{ id: string }>;
+  findActiveForPaintingTx(
+    tx: Database,
+    paintingId: string,
+  ): Promise<{ id: string; input: unknown } | null>;
   findActiveGenerateTx(
     tx: Database,
     idempotencyKey: string,
@@ -88,7 +105,7 @@ async function startGeneration(
   const strategy = createPaintingGenerationStrategy(model ?? undefined);
   const prepared = await dependencies.files.prepareAttachments({
     fileEntryIds: [...new Set(input.fileEntryIds)],
-    target: strategy.attachmentTarget,
+    target: strategy.resolveAttachmentTarget(input.mode),
   });
   const request = strategy.prepare({
     images: prepared.map(({ entry }) => ({
@@ -126,13 +143,30 @@ async function startGeneration(
           paintingId: activeJobPaintingId(existing.input),
         };
       }
+      if (input.paintingId) {
+        const activeForPainting = await dependencies.jobs.findActiveForPaintingTx(
+          tx,
+          input.paintingId,
+        );
+        if (activeForPainting) {
+          throw DataApiErrorFactory.conflict(
+            'Painting already has an active generation job',
+            'Painting',
+          );
+        }
+      }
       const receiptInput = {
+        ...(input.annotations ? { annotations: input.annotations } : {}),
         ...(input.boardId ? { boardId: input.boardId } : {}),
         ...(input.brief ? { brief: input.brief } : {}),
         inputFileIds: images.map((image) => image.fileEntryId),
+        ...(input.kind ? { kind: input.kind } : {}),
+        mode: request.mode,
         modelId: input.modelId,
+        params: request.paramValues,
         prompt,
         providerId,
+        ...(input.slots ? { slots: input.slots } : {}),
       };
       const receipt = input.paintingId
         ? await dependencies.paintings.resetForRetryTx(tx, input.paintingId, receiptInput)
@@ -159,6 +193,7 @@ async function startGeneration(
           paintingId: receipt.id,
           paramValues: request.paramValues,
           prompt,
+          receiptUpdatedAt: receipt.updatedAt,
         },
         { idempotencyKey: signature },
       );
@@ -204,19 +239,25 @@ function activeJobBoardId(jobInput: unknown): string {
  * inputs, different intent, and the idempotency hit would silently hand the
  * caller back the wrong receipt.
  */
-function generationSignature(input: PaintingGenerationInput): string {
+function generationSignature(
+  input: PaintingGenerationInput & { mode: ImageGenerationMode },
+): string {
   return JSON.stringify({
+    annotations: input.annotations ?? null,
     boardId: input.boardId ?? null,
+    brief: input.brief?.trim() || null,
     images: input.fileEntryIds,
+    kind: input.kind ?? 'image',
     mode: input.mode,
     modelId: input.modelId,
     paintingId: input.paintingId ?? null,
     paramValues: sortRecord(input.paramValues),
     prompt: input.prompt,
+    slots: input.slots ? sortRecord(input.slots) : null,
   });
 }
 
-function sortRecord(values: Record<string, unknown>): Record<string, unknown> {
+function sortRecord(values: Readonly<Record<string, unknown>>): Record<string, unknown> {
   return Object.fromEntries(
     Object.entries(values).sort(([left], [right]) => left.localeCompare(right)),
   );

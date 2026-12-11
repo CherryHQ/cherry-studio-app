@@ -18,7 +18,7 @@ const mockUuRemote: jest.Mocked<Pick<UuRemoteModule, 'open' | 'bind'>> = {
   open: jest.fn(),
   bind: jest.fn(),
 };
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: { show: mockToast } }),
 }));

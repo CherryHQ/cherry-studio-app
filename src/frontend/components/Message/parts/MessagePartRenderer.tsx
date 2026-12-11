@@ -39,7 +39,15 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   resolvedText,
 }: MessagePartRendererProps) {
   if (isToolMessagePart(part)) {
-    return <ToolPartRenderer messageId={messageId} messageParts={messageParts} part={part} />;
+    return (
+      <ToolPartRenderer
+        messageId={messageId}
+        messageParts={messageParts}
+        part={part}
+        partId={partId}
+        sessionId={sessionId}
+      />
+    );
   }
 
   switch (part.type) {
@@ -58,7 +66,7 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
     case 'reasoning':
       return (
         <ReasoningPart
-          isStreaming={isStreaming && part.state !== 'done'}
+          isStreaming={isStreaming && part.state === 'streaming'}
           part={part}
           partId={partId}
           source={sessionId && messageId && partId ? { sessionId, messageId, partId } : undefined}
@@ -87,26 +95,40 @@ export const MessagePartRenderer = memo(function MessagePartRenderer({
   }
 }, areMessagePartRendererPropsEqual);
 
+function usesMessageStreaming(part: CherryMessagePart, mode?: MessagePartRenderMode) {
+  switch (part.type) {
+    case 'text':
+      return mode !== 'plainText' && part.state !== 'done';
+    case 'reasoning':
+      return part.state === 'streaming';
+    case 'data-code':
+    case 'data-compact':
+    case 'data-translation':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function areMessagePartRendererPropsEqual(
   previous: MessagePartRendererProps,
   next: MessagePartRendererProps,
 ) {
   if (
-    previous.isStreaming !== next.isStreaming ||
     previous.sessionId !== next.sessionId ||
     previous.partId !== next.partId ||
     previous.messageId !== next.messageId ||
     previous.part !== next.part ||
     previous.renderMode !== next.renderMode ||
-    previous.resolvedText?.markdown !== next.resolvedText?.markdown ||
-    previous.resolvedText?.plainText !== next.resolvedText?.plainText
+    (previous.messageParts !== next.messageParts &&
+      isToolMessagePart(next.part) &&
+      isWebSearchToolPart(next.part)) ||
+    (previous.isStreaming !== next.isStreaming && usesMessageStreaming(next.part, next.renderMode))
   ) {
     return false;
   }
 
-  return (
-    !isToolMessagePart(next.part) ||
-    !isWebSearchToolPart(next.part) ||
-    previous.messageParts === next.messageParts
-  );
+  return next.renderMode === 'plainText'
+    ? previous.resolvedText?.plainText === next.resolvedText?.plainText
+    : previous.resolvedText?.markdown === next.resolvedText?.markdown;
 }

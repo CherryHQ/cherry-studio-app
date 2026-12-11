@@ -33,7 +33,7 @@ import type { PiRuntimeDependencies } from './piModelTypes';
 import { resolvePiConversationOutputBudget } from './piOutputReservation';
 import { providerErrorEvent } from './piStreamEvents';
 import { applyPiWebReplay, PiWebResponse } from './PiWebResponse';
-import { applyPiWebTools, type PiWebToolRoutes } from './piWebTools';
+import { applyPiWebTools, PI_WEB_FAILURE_GROUP, type PiWebToolRoutes } from './piWebTools';
 
 /** Options are resolved per invocation, including compaction and recovered requests. */
 type PiRequestConfiguration = (
@@ -63,6 +63,8 @@ export function createPiDurableModels(
   ) => Promise<TraceSpan | undefined>,
   /** Routes of a conversation request that may still use the web; absent for every other call. */
   webRoutes?: (signal: AbortSignal | undefined) => PiWebToolRoutes | undefined,
+  /** Optional serialized request payload guard that triggers auto-compaction before sending. */
+  maxPayloadBytes?: number,
 ) {
   const models = createModels({
     authContext: { env: async () => undefined, fileExists: async () => false },
@@ -155,10 +157,15 @@ export function createPiDurableModels(
           // The stored route is intersected with the credentials this request actually resolved.
           const configured = webRoutes?.(options?.signal);
           const native = resolved.nativeWebTools;
-          const routes: PiWebToolRoutes = {
-            search: configured?.search === 'server' && native?.search ? 'server' : 'none',
-            fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
-          };
+          const nativeDrifted =
+            configured?.nativeFailureGroup !== undefined &&
+            (native?.failureGroup ?? PI_WEB_FAILURE_GROUP) !== configured.nativeFailureGroup;
+          const routes: PiWebToolRoutes = nativeDrifted
+            ? { search: 'none', fetch: 'none' }
+            : {
+                search: configured?.search === 'server' && native?.search ? 'server' : 'none',
+                fetch: configured?.fetch === 'server' && native?.fetch ? 'server' : 'none',
+              };
           const safetyDialect = resolved.deepseekSafetyCheck
             ? resolved.model.api === 'anthropic-messages'
               ? 'deepseek-messages'
@@ -175,6 +182,7 @@ export function createPiDurableModels(
               ? new PiWebResponse(
                   newCitePrefix(() => globalThis.crypto.randomUUID()),
                   observationDialect,
+                  native?.failureGroup,
                 )
               : undefined;
           const createStream = async (continuedContent?: JsonObject[]) => {
@@ -194,6 +202,7 @@ export function createPiDurableModels(
             const stream = await resolved.streamFn(resolved.model, requestContext, {
               ...options,
               trace,
+              maxPayloadBytes,
               onPayload: async (payload: unknown, wire: Model<Api>) => {
                 // A credential retry sends the request again; its metadata starts over.
                 if (!continuedContent) web?.reset();
@@ -217,12 +226,15 @@ export function createPiDurableModels(
                   wire,
                   requestContext.messages,
                 );
-                if (!continuedContent) return prepared;
-                const body = prepared as { messages: unknown[] };
-                return {
-                  ...body,
-                  messages: [...body.messages, { role: 'assistant', content: continuedContent }],
-                };
+                return continuedContent
+                  ? {
+                      ...(prepared as { messages: unknown[] }),
+                      messages: [
+                        ...(prepared as { messages: unknown[] }).messages,
+                        { role: 'assistant', content: continuedContent },
+                      ],
+                    }
+                  : prepared;
               },
               ...(web
                 ? {

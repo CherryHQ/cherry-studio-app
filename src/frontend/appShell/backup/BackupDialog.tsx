@@ -1,4 +1,4 @@
-import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/components';
+import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/shell';
 import { Directory, File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { TFunction } from 'i18next';

@@ -1,14 +1,11 @@
-import { usePathname } from 'expo-router';
 import { createContext, type PropsWithChildren, use, useCallback, useMemo, useState } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useCanDockSidebar, useWindowFoldRegion } from '@/frontend/appShell/layout';
-import { useChatSource } from '@/frontend/appShell/navigation/chat';
+import { useIsChatFocused } from '@/frontend/appShell/navigation/chat';
 import {
-  getNavHref,
-  resolveCompactLeadingAction,
-  useOptionalNavigationShell,
+  useOptionalNavigationShellLayout,
   useReportMiddleColumnWidth,
   WIDE_RAIL_WIDTH,
 } from '@/frontend/appShell/navigationShell/state';
@@ -18,20 +15,27 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   resolveSidebarColumn,
   resolveSidebarToggleAction,
+  type SidebarColumn,
   type SidebarColumnContent,
 } from './resolveSidebarColumn';
 import { SidebarToggleContext } from './toggle';
 
 type SidebarColumnState = {
-  content: SidebarColumnContent;
+  column: SidebarColumn;
   setContent: (content: SidebarColumnContent) => void;
-  isCollapsed: boolean;
   setCollapsed: (isCollapsed: boolean) => void;
 };
 
 const logger = loggerService.withContext('SidebarColumn');
 
 const SidebarColumnContext = createContext<SidebarColumnState | null>(null);
+
+function sameSidebarColumn(a: SidebarColumn, b: SidebarColumn) {
+  if (a.kind === 'permanent' && b.kind === 'permanent') {
+    return a.content === b.content && a.width === b.width && a.foldGap === b.foldGap;
+  }
+  return a.kind === b.kind;
+}
 
 /** Owns what the left column shows, for both the drawer that sizes it and the sidebar inside it. */
 export function SidebarColumnProvider({ children }: PropsWithChildren) {
@@ -50,10 +54,31 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
   );
   // Search sits in the column only while there is one; a compact window searches on its own page.
   if (!canDock && content === 'search') setContent('sidebar');
-  const value = useMemo(
-    () => ({ content, isCollapsed, setCollapsed, setContent }),
-    [content, isCollapsed, setCollapsed],
-  );
+  const isChatFocused = useIsChatFocused();
+  const layout = useOptionalNavigationShellLayout();
+  const fold = useWindowFoldRegion();
+  const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const railOffset = layout?.shellMode === 'wide-rail' ? WIDE_RAIL_WIDTH : 0;
+  const isOnSettings = layout?.isSettingsRoute ?? false;
+  const canOpenCompactDrawer = layout ? layout.isDrawerOverlayEligible : isChatFocused;
+  const adjustedFold =
+    fold && railOffset > 0 ? { ...fold, x: Math.max(0, fold.x - railOffset) } : fold;
+  const resolvedColumn = resolveSidebarColumn({
+    canOpenCompactDrawer,
+    content,
+    fold: adjustedFold,
+    insetLeft: insets.left,
+    insetRight: insets.right,
+    isChatFocused: isChatFocused || isOnSettings,
+    isCollapsed,
+    isPaneInColumn: false,
+    isWide: canDock,
+    windowWidth: Math.max(0, width - railOffset),
+  });
+  const [column, setColumn] = useState(resolvedColumn);
+  if (!sameSidebarColumn(column, resolvedColumn)) setColumn(resolvedColumn);
+  const value = useMemo(() => ({ column, setCollapsed, setContent }), [column, setCollapsed]);
 
   return <SidebarColumnContext value={value}>{children}</SidebarColumnContext>;
 }
@@ -62,39 +87,7 @@ export function SidebarColumnProvider({ children }: PropsWithChildren) {
 export function useSidebarColumn() {
   const state = use(SidebarColumnContext);
   if (!state) throw new Error('useSidebarColumn requires SidebarColumnProvider');
-  const canDock = useCanDockSidebar();
-  const { isChatFocused } = useChatSource();
-  const pathname = usePathname();
-  const shell = useOptionalNavigationShell();
-  const fold = useWindowFoldRegion();
-  const { width } = useWindowDimensions();
-  const insets = useSafeAreaInsets();
-  const railOffset = shell?.shellMode === 'wide-rail' ? WIDE_RAIL_WIDTH : 0;
-  const isOnSettings = pathname === '/settings' || pathname.startsWith('/settings/');
-  const canOpenCompactDrawer = shell
-    ? (shell.activeDestination === 'chat' && shell.isAtRoot) ||
-      (shell.isAtRoot &&
-        resolveCompactLeadingAction(
-          shell.activeDestination ? getNavHref(shell.activeDestination) : '',
-          shell.pinnedTabs,
-        ) === 'drawer')
-    : isChatFocused;
-  const adjustedFold =
-    fold && railOffset > 0 ? { ...fold, x: Math.max(0, fold.x - railOffset) } : fold;
-  const column = resolveSidebarColumn({
-    canOpenCompactDrawer: canOpenCompactDrawer || isOnSettings || pathname === '/search',
-    content: state.content,
-    fold: adjustedFold,
-    insetLeft: insets.left,
-    insetRight: insets.right,
-    isChatFocused: isChatFocused || isOnSettings,
-    isCollapsed: state.isCollapsed,
-    isPaneInColumn: false,
-    isWide: canDock,
-    windowWidth: Math.max(0, width - railOffset),
-  });
-
-  return { column, setCollapsed: state.setCollapsed, setContent: state.setContent };
+  return state;
 }
 
 /**

@@ -155,8 +155,8 @@ export function ComposerDock({
 
   const stickyTranslation = useDerivedValue(() => {
     const isTracking = keyboardTracking?.get() ?? true;
-    if (!isTracking) return 0;
     const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
+    if (!isTracking) return 0;
     const baseTranslation = keyboardHeight.get() + keyboardProgress.get() * keyboardOffset;
     const collapsedExtraOffset =
       Math.min(restingExtraOffset, Math.max(0, -baseTranslation)) * (1 - expandProgress);
@@ -186,18 +186,20 @@ export function ComposerDock({
   const dockStyle = useAnimatedStyle(() => {
     const expandProgress = isExpandable ? (progress?.get() ?? 0) : 0;
     const restingOffset = restingExtraOffset * (1 - expandProgress);
+    const baseHorizontal = composerHorizontalScreenInset * (1 - expandProgress);
     return {
       paddingBottom: bottomPadding + restingOffset,
-      paddingHorizontal: composerHorizontalScreenInset * (1 - expandProgress),
+      paddingHorizontal: baseHorizontal,
     };
   });
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
+      const measuredHeight = event.nativeEvent.layout.height;
       if (isExpandable && !isPresented) {
-        recordCompactHeight(event.nativeEvent.layout.height);
+        recordCompactHeight(measuredHeight);
       }
-      onHeightChange?.(event.nativeEvent.layout.height);
+      onHeightChange?.(measuredHeight);
       onLayout?.(event);
     },
     [isExpandable, isPresented, onHeightChange, onLayout, recordCompactHeight],

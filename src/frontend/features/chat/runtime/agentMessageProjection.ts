@@ -5,18 +5,24 @@ import {
 } from '@cherrystudio/universal/ai/builtinTools';
 
 import type { MessageListItem, ToolMessagePart } from '@/frontend/components/Message';
+import { readToolResult, unwrapToolOutput } from '@/frontend/utils/agentToolOutput';
 import {
   type AgentErrorView,
   type AgentMessagePart,
   type AgentMessageView,
   type AgentSubmitMessageInput,
-  AgentToolResultSchema,
+  type DeferredToolOutput,
+  isDeferredToolOutput,
 } from '@/shared/contracts/agent';
 import { type FileEntryId, fileEntryUrl } from '@/shared/data/types/file';
 import type { CherryMessagePart, MessageStatus } from '@/shared/data/types/message';
 import { withCherryMeta } from '@/shared/data/types/uiParts';
 import { classifyAgentFailureReason } from '@/shared/utils/agentFailure';
 import { projectAgentMessageDisplay } from '@/shared/utils/agentMessageDisplay';
+
+import { indexMessageNodes } from './messageTreeView';
+
+export { hydrateDeferredToolPart } from '@/frontend/utils/agentToolOutput';
 
 type SourceUrlPart = Extract<CherryMessagePart, { type: 'source-url' }>;
 
@@ -79,8 +85,12 @@ function toErrorPart(error: AgentErrorView): CherryMessagePart {
   } as CherryMessagePart;
 }
 
-function toToolPart(part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>): CherryMessagePart {
-  const result = AgentToolResultSchema.safeParse(part.output);
+function toToolPart(
+  part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>,
+  deferred: DeferredToolOutput | undefined,
+  result: ReturnType<typeof readToolResult>,
+): CherryMessagePart {
+  const metadata = deferred ?? result;
   const base = {
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
@@ -92,12 +102,11 @@ function toToolPart(part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>): 
           },
         }
       : {}),
-    ...(part.toolRef.source === 'mcp' && result.success && result.data.mcpSource
-      ? { mcpSource: result.data.mcpSource }
+    ...(part.toolRef.source === 'mcp' && metadata?.mcpSource
+      ? { mcpSource: metadata.mcpSource }
       : {}),
-    ...(part.toolRef.source === 'mcp' && result.success && result.data.mcpApp
-      ? { mcpApp: result.data.mcpApp }
-      : {}),
+    ...(part.toolRef.source === 'mcp' && metadata?.mcpApp ? { mcpApp: metadata.mcpApp } : {}),
+    ...(deferred ? { deferredToolResult: deferred.$deferredToolResult } : {}),
     input: part.input,
     ...(part.inputPreview ? { inputPreview: part.inputPreview } : {}),
     ...(part.progress ? { progress: part.progress } : {}),
@@ -129,7 +138,7 @@ function toToolPart(part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>): 
     case 'output-available':
       return {
         ...base,
-        output: unwrapToolOutput(part.output),
+        output: deferred ? { ...deferred.summary } : unwrapToolOutput(part.output, result),
         state: 'output-available',
       } as CherryMessagePart;
     case 'denied':
@@ -146,6 +155,8 @@ function toToolPart(part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>): 
         errorText: part.error?.message ?? '',
         state: 'output-error',
       } satisfies ToolMessagePart;
+      // Keep the app's error receipt alongside the SDK's output-error state.
+      if (deferred) Object.assign(failedPart, { output: { ...deferred.summary } });
       return failedPart;
     }
     case 'interrupted':
@@ -159,13 +170,9 @@ function toToolPart(part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>): 
   }
 }
 
-/** Shared tool renderers consume the capability value, not the Runtime envelope. */
-function unwrapToolOutput(output: Extract<AgentMessagePart, { type: 'dynamic-tool' }>['output']) {
-  const parsed = AgentToolResultSchema.safeParse(output);
-  return parsed.success ? parsed.data.value : output;
-}
-
-function toDisplayPart(part: AgentMessagePart): CherryMessagePart {
+function toDisplayPart(
+  part: Exclude<AgentMessagePart, { type: 'dynamic-tool' }>,
+): CherryMessagePart {
   switch (part.type) {
     case 'source-url':
       return {
@@ -223,15 +230,14 @@ function toDisplayPart(part: AgentMessagePart): CherryMessagePart {
         } as Extract<CherryMessagePart, { type: 'file' }>,
         { fileEntryId: part.fileEntryId },
       );
-    case 'dynamic-tool':
-      return toToolPart(part);
     case 'data-error':
       return toErrorPart(part.data);
   }
 }
 
-function toSourceUrlParts(
+export function toSourceUrlParts(
   part: Extract<AgentMessagePart, { type: 'dynamic-tool' }>,
+  result: ReturnType<typeof readToolResult>,
 ): SourceUrlPart[] {
   if (
     (part.state !== 'output-available' && part.state !== 'error') ||
@@ -245,12 +251,11 @@ function toSourceUrlParts(
     return [];
   }
 
-  const result = AgentToolResultSchema.safeParse(part.output);
-  if (!result.success) {
+  if (!result) {
     return [];
   }
 
-  const value = result.data.value;
+  const value = result.value;
   const details =
     part.state === 'error' && value !== null && typeof value === 'object' && !Array.isArray(value)
       ? value.details
@@ -281,10 +286,17 @@ function projectAgentPart(
     return cached;
   }
 
-  const projection = {
-    part: toDisplayPart(part),
-    sourceParts: part.type === 'dynamic-tool' ? toSourceUrlParts(part) : [],
-  } satisfies AgentPartProjection;
+  let projection: AgentPartProjection;
+  if (part.type === 'dynamic-tool') {
+    const deferred = isDeferredToolOutput(part.output) ? part.output : undefined;
+    const result = deferred ? undefined : readToolResult(part.output);
+    projection = {
+      part: toToolPart(part, deferred, result),
+      sourceParts: toSourceUrlParts(part, result),
+    };
+  } else {
+    projection = { part: toDisplayPart(part), sourceParts: [] };
+  }
   cache?.partsBySource.set(part, projection);
   return projection;
 }
@@ -456,13 +468,13 @@ export function mergeAgentMessageViews(
   }
 
   const liveById = new Map(live.map((message) => [message.id, message]));
-  const persistedIds = new Set(persisted.map((message) => message.id));
+  const persistedById = indexMessageNodes(persisted);
   const compareMessages = (left: AgentMessageView, right: AgentMessageView) =>
     Date.parse(left.createdAt) - Date.parse(right.createdAt) ||
     // Use reservation order only to place detached live rows around a bounded history window.
     (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
   // Arrival order also orders accepted steer questions whose intervening assistant has no output yet.
-  const newLive = live.filter((message) => !persistedIds.has(message.id));
+  const newLive = live.filter((message) => !persistedById.has(message.id));
   const merged: AgentMessageView[] = [];
   let liveIndex = 0;
 
@@ -473,27 +485,33 @@ export function mergeAgentMessageViews(
       merged.push(newLive[liveIndex++]);
     }
     const active = liveById.get(message.id);
-    merged.push(
+    if (
       active &&
-        message.translations &&
-        active.translations !== message.translations &&
-        (!active.translations || message.updatedAt >= active.updatedAt)
-        ? { ...active, translations: message.translations }
-        : (active ?? message),
-    );
+      message.translations &&
+      active.translations !== message.translations &&
+      (!active.translations || message.updatedAt >= active.updatedAt)
+    ) {
+      const translated = { ...active, translations: message.translations };
+      liveById.set(message.id, translated);
+      merged.push(translated);
+    } else {
+      merged.push(active ?? message);
+    }
   }
   merged.push(...newLive.slice(liveIndex));
-  return orderMessageParents(merged);
+  return orderMessageParents(merged, (id) => liveById.get(id) ?? persistedById.get(id));
 }
 
-function orderMessageParents(messages: readonly AgentMessageView[]): readonly AgentMessageView[] {
-  const byId = new Map(messages.map((message) => [message.id, message]));
+function orderMessageParents(
+  messages: readonly AgentMessageView[],
+  getMessage = (id: string) => indexMessageNodes(messages).get(id),
+): readonly AgentMessageView[] {
   const visited = new Set<string>();
   const ordered: AgentMessageView[] = [];
   function visit(message: AgentMessageView) {
     if (visited.has(message.id)) return;
     visited.add(message.id);
-    const parent = message.parentId ? byId.get(message.parentId) : undefined;
+    const parent = message.parentId ? getMessage(message.parentId) : undefined;
     if (parent) visit(parent);
     ordered.push(message);
   }

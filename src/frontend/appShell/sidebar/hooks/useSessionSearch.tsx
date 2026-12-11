@@ -9,6 +9,7 @@ import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search'
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
 import { useApiClient } from '@/frontend/data';
 
+import { HighlightedText } from '../components/HighlightedText';
 import { searchSessions, type SessionSearchResult } from './sessionSearch';
 
 /** The conversation search shared by the `/search` page and the wide sidebar's search column. */
@@ -43,7 +44,9 @@ export function useSessionSearchRequest(): AppSearchRequest<SessionSearchResult>
         };
       },
       placeholder: t('session.search.placeholder'),
-      renderItem: (result) => <SessionSearchResultRow result={result} />,
+      renderItem: (result, context) => (
+        <SessionSearchResultRow query={context?.query} result={result} />
+      ),
       search: (input) =>
         searchSessions(apiClient, input, {
           sessions: t('session.search.sessions'),
@@ -71,16 +74,23 @@ export function sessionSearchResultHref(result: SessionSearchResult) {
 export function useSessionSearch(
   request: AppSearchRequest<SessionSearchResult>,
   onSelect: (result: SessionSearchResult) => void,
+  onSelectionStart: () => void,
 ) {
   const { open } = useAppSearch();
   return useCallback(() => {
-    void open(request).then((outcome) => {
+    void open(request, onSelectionStart).then((outcome) => {
       if (outcome.type === 'selected') onSelect(outcome.item);
     });
-  }, [onSelect, open, request]);
+  }, [onSelect, onSelectionStart, open, request]);
 }
 
-function SessionSearchResultRow({ result }: { result: SessionSearchResult }) {
+function SessionSearchResultRow({
+  query,
+  result,
+}: {
+  query?: string;
+  result: SessionSearchResult;
+}) {
   const { t, i18n } = useTranslation();
   const title =
     (result.kind === 'session' ? result.item.name : result.item.sessionTitle) ||
@@ -96,12 +106,25 @@ function SessionSearchResultRow({ result }: { result: SessionSearchResult }) {
         <MessageCircleIcon className="size-6 text-foreground" />
       </View>
       <View className="flex-1 gap-0.5">
-        <Text className="text-base text-foreground" numberOfLines={1}>
-          {title}
-        </Text>
-        <Text className="text-muted-foreground text-sm" numberOfLines={2}>
-          {subtitle}
-        </Text>
+        <HighlightedText
+          className="text-base text-foreground"
+          mode={result.kind === 'session' ? 'literal' : undefined}
+          numberOfLines={1}
+          query={query}
+          text={title}
+        />
+        {result.kind === 'message' ? (
+          <HighlightedText
+            className="text-muted-foreground text-sm"
+            numberOfLines={2}
+            query={query}
+            text={subtitle}
+          />
+        ) : (
+          <Text className="text-muted-foreground text-sm" numberOfLines={2}>
+            {subtitle}
+          </Text>
+        )}
       </View>
     </View>
   );

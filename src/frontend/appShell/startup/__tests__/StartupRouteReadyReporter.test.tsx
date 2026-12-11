@@ -1,7 +1,8 @@
-import { type ReactNode } from 'react';
+import { createContext, type ReactNode } from 'react';
 import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { useFirstUseAdmission } from '@/frontend/appShell/navigation';
 import type { PreferenceSchema } from '@/shared/data/preference';
 
 import { StartupReadinessProvider } from '../StartupReadinessContext';
@@ -10,6 +11,8 @@ import { StartupRouteReadyReporter } from '../StartupRouteReadyReporter';
 let mockSegments: string[] = [];
 let mockStatus: PreferenceSchema['app.onboarding.status'];
 const mockEligibility = jest.fn();
+const mockReadSegments = jest.fn();
+const mockSegmentsContext = createContext<string[]>([]);
 jest.mock('@/frontend/data', () => ({ usePreference: () => [mockStatus] }));
 jest.mock('@/frontend/appShell/navigation/useFirstUseEligibility', () => ({
   useFirstUseEligibility: () => mockEligibility(),
@@ -18,31 +21,32 @@ jest.mock('@/frontend/appShell/navigation', () =>
   jest.requireActual('@/frontend/appShell/navigation/FirstUseAdmission'),
 );
 
-jest.mock('expo-router', () => ({
-  useSegments: () => mockSegments,
-}));
+jest.mock('expo-router', () => {
+  const { use } = jest.requireActual<typeof import('react')>('react');
+  return {
+    useSegments: () => {
+      mockReadSegments();
+      return use(mockSegmentsContext);
+    },
+  };
+});
 
-function renderReporter(reportContentReady: () => void) {
+function renderReporter(
+  reportContentReady: () => void,
+  routeContent: ReactNode = <View testID="route-content" />,
+) {
   let renderer: ReactTestRenderer | undefined;
 
-  function Harness({ children }: { children: ReactNode }) {
-    return (
-      <StartupReadinessProvider reportContentReady={reportContentReady}>
-        {children}
-      </StartupReadinessProvider>
-    );
-  }
-
-  const makeElement = () => (
-    <Harness>
-      <StartupRouteReadyReporter>
-        <View testID="route-content" />
-      </StartupRouteReadyReporter>
-    </Harness>
+  const makeReporter = () => <StartupRouteReadyReporter>{routeContent}</StartupRouteReadyReporter>;
+  const reporter = makeReporter();
+  const atRoute = (segments: string[], content = reporter) => (
+    <StartupReadinessProvider reportContentReady={reportContentReady}>
+      <mockSegmentsContext.Provider value={segments}>{content}</mockSegmentsContext.Provider>
+    </StartupReadinessProvider>
   );
 
   act(() => {
-    renderer = create(makeElement());
+    renderer = create(atRoute(mockSegments));
   });
 
   return {
@@ -50,7 +54,10 @@ function renderReporter(reportContentReady: () => void) {
       act(() => renderer?.root.findByProps({ collapsable: false }).props.onLayout());
     },
     rerender() {
-      act(() => renderer?.update(makeElement()));
+      act(() => renderer?.update(atRoute(mockSegments, makeReporter())));
+    },
+    navigate(segments: string[]) {
+      act(() => renderer?.update(atRoute(segments)));
     },
     unmount() {
       act(() => renderer?.unmount());
@@ -76,17 +83,60 @@ describe('StartupRouteReadyReporter', () => {
     jest.restoreAllMocks();
   });
 
-  test('reports the default chat route two frames after its root layout', () => {
+  test('reports the default chat route on the next frame after its root layout', () => {
     const reportContentReady = jest.fn();
     mockSegments = ['(drawer)', '(content)', '(main)', '(chat)'];
     const reporter = renderReporter(reportContentReady);
 
     reporter.layout();
-    act(() => frames.shift()?.());
+    expect(reportContentReady).not.toHaveBeenCalled();
     act(() => frames.shift()?.());
 
     expect(reportContentReady).toHaveBeenCalledTimes(1);
     expect(mockEligibility).not.toHaveBeenCalled();
+    reporter.unmount();
+  });
+
+  test('stops observing segments and leaves children alone after startup readiness', () => {
+    mockSegments = ['(drawer)', '(content)', '(main)', '(chat)'];
+    const Child = jest.fn(() => <View testID="route-content" />);
+    const ready = jest.fn();
+    const reporter = renderReporter(ready, <Child />);
+
+    reporter.layout();
+    act(() => frames.shift()?.());
+    expect(ready).toHaveBeenCalledTimes(1);
+    const renderCount = Child.mock.calls.length;
+    mockReadSegments.mockClear();
+
+    reporter.navigate(['(drawer)', 'settings']);
+    reporter.navigate(['search']);
+
+    expect(mockReadSegments).not.toHaveBeenCalled();
+    expect(Child).toHaveBeenCalledTimes(renderCount);
+    expect(frames).toHaveLength(0);
+    reporter.unmount();
+  });
+
+  test('keeps drawer admission available after startup settles on a standalone route', () => {
+    mockStatus = 'unseen';
+    mockSegments = ['sessions'];
+    mockEligibility.mockReturnValue('existing');
+    const admission = jest.fn();
+    function AdmissionProbe() {
+      admission(useFirstUseAdmission());
+      return null;
+    }
+    const ready = jest.fn();
+    const reporter = renderReporter(ready, <AdmissionProbe />);
+
+    expect(mockEligibility).not.toHaveBeenCalled();
+    reporter.layout();
+    act(() => frames.shift()?.());
+    reporter.navigate(['(drawer)', '(chat)']);
+
+    expect(ready).toHaveBeenCalledTimes(1);
+    expect(admission).toHaveBeenLastCalledWith('admitted');
     reporter.unmount();
   });
 
@@ -106,7 +156,6 @@ describe('StartupRouteReadyReporter', () => {
 
       mockSegments = ['onboarding'];
       reporter.rerender();
-      act(() => frames.shift()?.());
       expect(ready).not.toHaveBeenCalled();
       act(() => frames.shift()?.());
       expect(ready).toHaveBeenCalledTimes(1);
@@ -126,18 +175,16 @@ describe('StartupRouteReadyReporter', () => {
     mockEligibility.mockReturnValue('existing');
     reporter.rerender();
     act(() => frames.shift()?.());
-    act(() => frames.shift()?.());
     expect(ready).toHaveBeenCalledTimes(1);
     reporter.unmount();
   });
 
-  test('reports a deep-linked route two frames after its root layout', () => {
+  test('reports a deep-linked route on the next frame after its root layout', () => {
     const reportContentReady = jest.fn();
     mockSegments = ['(drawer)', 'settings', 'appearance'];
     const reporter = renderReporter(reportContentReady);
 
     reporter.layout();
-    act(() => frames.shift()?.());
     expect(reportContentReady).not.toHaveBeenCalled();
 
     act(() => frames.shift()?.());
@@ -154,7 +201,6 @@ describe('StartupRouteReadyReporter', () => {
     mockSegments = ['sessions'];
     reporter.rerender();
     act(() => frames.shift()?.());
-    act(() => frames.shift()?.());
 
     expect(reportContentReady).toHaveBeenCalledTimes(1);
     reporter.unmount();
@@ -170,7 +216,6 @@ describe('StartupRouteReadyReporter', () => {
 
     mockSegments = ['(drawer)', '(content)', '(main)', '(chat)', 'remote'];
     reporter.rerender();
-    act(() => frames.shift()?.());
     act(() => frames.shift()?.());
     expect(reportContentReady).toHaveBeenCalledTimes(1);
     reporter.unmount();

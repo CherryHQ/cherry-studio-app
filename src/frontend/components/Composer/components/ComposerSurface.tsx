@@ -1,5 +1,6 @@
 import { Composer, useComposerExpansion, useToast } from '@cherrystudio/ui/components';
 import {
+  type ComponentProps,
   createContext,
   type PropsWithChildren,
   use,
@@ -12,11 +13,16 @@ import { useTranslation } from 'react-i18next';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
+import type { ComposerDraft } from '../ComposerDraft';
 import {
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerHasSendableContent,
+  useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
-  useComposerState,
+  useOptionalComposerFocusSource,
 } from '../context/ComposerProvider';
 import { useComposerSendError } from '../hooks/useComposerSendError';
 import {
@@ -60,6 +66,42 @@ type ComposerSurfaceProps = PropsWithChildren<{
   testID?: string;
 }>;
 
+function selectDraft(draft: string) {
+  return draft;
+}
+
+function ComposerValueBridge(props: Omit<ComponentProps<typeof Composer>, 'value'>) {
+  const draft = useComposerDraftSelector(selectDraft);
+  return <Composer {...props} value={draft} />;
+}
+
+function ComposerFailedSendObserver({
+  failedSend,
+  reportSendError,
+}: {
+  failedSend: ComposerDraft['failedSend'];
+  reportSendError: ReturnType<typeof useComposerSendError>;
+}) {
+  const focus = useOptionalComposerFocusSource();
+  useLayoutEffect(() => {
+    const report = () => {
+      if (focus?.get() === false) return;
+      const failure = failedSend.get();
+      if (!failure) return;
+      failedSend.set(undefined);
+      reportSendError(failure.error, failure.attemptId);
+    };
+    const unsubscribe = failedSend.subscribe(report);
+    const unsubscribeFocus = focus?.subscribe(report);
+    report();
+    return () => {
+      unsubscribe();
+      unsubscribeFocus?.();
+    };
+  }, [failedSend, focus, reportSendError]);
+  return null;
+}
+
 /**
  * The composer root, and the one piece of it that is not pluggable. Everything
  * inside is the caller's to arrange, but sending is a protocol rather than a
@@ -88,43 +130,34 @@ export function ComposerSurface({
     getSendErrorLabel,
     sendFailedLabel: labels?.sendFailed,
   });
-  const { failedSend, isFocused } = useComposerMeta();
-  useLayoutEffect(() => {
-    if (!failedSend || !isFocused) return;
-    const report = () => {
-      const failure = failedSend.get();
-      if (!failure) return;
-      failedSend.set(undefined);
-      reportSendError(failure.error, failure.attemptId);
-    };
-    const unsubscribe = failedSend.subscribe(report);
-    report();
-    return unsubscribe;
-  }, [failedSend, isFocused, reportSendError]);
-  const { attachments, draft, isSubmitting } = useComposerState();
+  const { failedSend } = useComposerMeta();
+  const attachments = useComposerAttachments();
+  const isSubmitting = useComposerIsSubmitting();
+  const hasContent = useComposerHasSendableContent();
   const {
     restoreAttachments,
     beginSendAttempt,
     clearAttachments,
     editDraft,
     endSendAttempt,
+    getState,
     setDraft,
   } = useComposerActions();
   const { dismissInput } = useComposerPresentationActions();
-  const hasContent = hasComposerSendableContent(draft, attachments);
   const isStopOnly = streaming && !allowFollowUp;
   const isSendable =
     !isSubmitting && !hasImportingComposerAttachments(attachments) && (canSend ?? hasContent);
   // The composer's actions must not change with what was typed (see CherryUI's `Composer`), and
   // callers rebuild their handlers on every update, so the handlers read these when invoked.
-  const latest = useRef({ attachments, canSend, draft, isSubmitting, isStopOnly, onSend, onStop });
+  const latest = useRef({ canSend, isStopOnly, onSend, onStop });
   useLayoutEffect(() => {
-    latest.current = { attachments, canSend, draft, isSubmitting, isStopOnly, onSend, onStop };
+    latest.current = { canSend, isStopOnly, onSend, onStop };
   });
 
   const handleSend = useCallback(
     async (nativeDraft?: string) => {
-      const { attachments, draft, onSend } = latest.current;
+      const { attachments, draft } = getState();
+      const { onSend } = latest.current;
       const attachmentSnapshot = attachments.filter(isComposerAttachmentReady);
       if (attachmentSnapshot.length !== attachments.length) {
         logger.warn('Ignored message send with attachments that are not ready');
@@ -169,6 +202,7 @@ export function ComposerSurface({
       dismissKeyboardOnSend,
       endSendAttempt,
       failedSend,
+      getState,
       reportSendError,
       labels?.sendFailed,
       restoreAttachments,
@@ -179,7 +213,8 @@ export function ComposerSurface({
   );
   const handleReturnSubmit = useCallback(
     async (markdown: string) => {
-      const { attachments, canSend, isSubmitting, isStopOnly } = latest.current;
+      const { attachments, isSubmitting } = getState();
+      const { canSend, isStopOnly } = latest.current;
       if (
         !isStopOnly &&
         !isSubmitting &&
@@ -189,7 +224,7 @@ export function ComposerSurface({
         await handleSend(markdown);
       }
     },
-    [handleSend],
+    [getState, handleSend],
   );
   const handleStop = useCallback(() => latest.current.onStop(), []);
   const sendLabel = labels?.send ?? t('chat.input.action.sendMessage');
@@ -201,7 +236,10 @@ export function ComposerSurface({
 
   return (
     <ComposerSubmitContext value={handleReturnSubmit}>
-      <Composer
+      {failedSend ? (
+        <ComposerFailedSendObserver failedSend={failedSend} reportSendError={reportSendError} />
+      ) : null}
+      <ComposerValueBridge
         canSend={isSendable}
         labels={composerLabels}
         onChangeText={editDraft}
@@ -209,10 +247,9 @@ export function ComposerSurface({
         onStop={handleStop}
         streaming={isStopOnly || (streaming && !hasContent)}
         testID={testID}
-        value={draft}
       >
         {children}
-      </Composer>
+      </ComposerValueBridge>
     </ComposerSubmitContext>
   );
 }

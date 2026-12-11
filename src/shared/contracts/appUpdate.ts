@@ -16,7 +16,7 @@ export type AppUpdateRelease = {
       channel: 'domestic-stores';
       store: DomesticAppStore;
       latestVersion: string | null;
-      notesSource: 'gitcode' | 'store';
+      notesSource: 'gitcode' | 'github' | 'store';
     }
 );
 

@@ -167,7 +167,14 @@ function InfoPopoverPanel({
     preferredWidth,
     width,
   });
-  const style = useAnimatedStyle(() => ({ opacity: progress.value }));
+  const lift = layout.opensAbove ? 6 : -6;
+  const style = useAnimatedStyle(() => {
+    const value = progress.value;
+    return {
+      opacity: Math.min(1, Math.max(0, value)),
+      transform: [{ translateY: lift * (1 - value) }, { scale: 0.94 + 0.06 * value }],
+    };
+  });
 
   return (
     <Overlay

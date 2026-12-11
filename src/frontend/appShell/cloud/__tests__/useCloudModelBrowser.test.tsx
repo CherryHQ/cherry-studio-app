@@ -1,13 +1,22 @@
-import { Pressable } from 'react-native';
+import { Platform, Pressable } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { CloudModel, CloudModule, CloudState } from '@/shared/contracts/cloud';
+import {
+  CloudModelSchema,
+  type CloudModel,
+  type CloudModule,
+  type CloudState,
+} from '@/shared/contracts/cloud';
 
+import type { SubscriptionSheetSource } from '../subscriptionSheetStore';
 import { useCloudModelBrowser } from '../useCloudModelBrowser';
 
 const mockRefresh = jest.fn(async () => undefined);
 const mockRefreshProvider = jest.fn(async () => undefined);
 const mockRefreshAmd = jest.fn(async () => undefined);
+const mockShowAlert = jest.fn();
+const mockPush = jest.fn();
+const mockOpenSubscriptionSheet = jest.fn();
 
 const signedOutState: CloudState = {
   phase: 'signed_out',
@@ -30,11 +39,11 @@ const mockCloud: CloudModule = {
 };
 
 jest.mock('@cherrystudio/ui/components', () => ({
-  useAlert: () => ({ alert: { show: jest.fn() } }),
+  useAlert: () => ({ alert: { show: mockShowAlert } }),
 }));
 
 jest.mock('expo-router', () => ({
-  useRouter: () => ({ push: jest.fn() }),
+  useRouter: () => ({ push: mockPush }),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -57,6 +66,9 @@ jest.mock('@/frontend/hooks/useCloud', () => ({
 jest.mock('../useCloudModelActivation', () => ({
   useCloudModelActivation: () => jest.fn(),
 }));
+jest.mock('../subscriptionSheetStore', () => ({
+  openSubscriptionSheet: (...args: unknown[]) => mockOpenSubscriptionSheet(...args),
+}));
 
 const lockedAmdModel: CloudModel = {
   id: 'amd/gpt-oss',
@@ -69,6 +81,7 @@ const lockedAmdModel: CloudModel = {
   requires_login: true,
   requires_plan: false,
   is_free: true,
+  is_default: false,
   standalone: false,
   provider: 'amd',
   activation_required: true,
@@ -89,9 +102,25 @@ const readyAccountState: CloudState = {
   models: [lockedAmdModel],
 };
 
-function Probe({ autoRefresh, enabled }: { autoRefresh?: boolean; enabled: boolean }) {
-  const { refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh });
-  return <Pressable onPress={refresh} testID="manual-refresh" />;
+function Probe({
+  autoRefresh,
+  close,
+  enabled,
+  modelId,
+  source,
+}: {
+  autoRefresh?: boolean;
+  close?: () => void;
+  enabled: boolean;
+  modelId?: string;
+  source?: SubscriptionSheetSource;
+}) {
+  const { press, refresh } = useCloudModelBrowser(enabled, 'agent', { autoRefresh, source });
+  return modelId ? (
+    <Pressable onPress={() => press(modelId, '/settings/model', close)} testID="cloud-offer" />
+  ) : (
+    <Pressable onPress={refresh} testID="manual-refresh" />
+  );
 }
 
 describe('useCloudModelBrowser', () => {
@@ -105,6 +134,74 @@ describe('useCloudModelBrowser', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    { source: undefined, expectedSource: 'model_picker' },
+    { source: 'provider_detail', expectedSource: 'provider_detail' },
+  ] as const)(
+    'opens sign-in or the subscription sheet for a paid chat-only offer from $expectedSource',
+    ({ source, expectedSource }) => {
+      const paid = CloudModelSchema.parse({
+        id: 'paid',
+        display_name: 'Paid Chat Model',
+        available_features: ['chat'],
+      });
+      const close = jest.fn();
+      mockCloudState = { ...signedOutState, models: [paid] };
+      act(() => {
+        renderer = create(<Probe close={close} enabled modelId={paid.id} source={source} />);
+      });
+      const pressOffer = () =>
+        renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress();
+      act(pressOffer);
+      expect(mockPush).toHaveBeenCalledWith('/login');
+      expect(mockShowAlert).not.toHaveBeenCalled();
+      expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+
+      close.mockClear();
+      mockCloudState = { ...readyAccountState, models: [paid] };
+      act(pressOffer);
+      expect(mockPush).toHaveBeenCalledTimes(1);
+      expect(mockShowAlert).not.toHaveBeenCalled();
+      expect(mockOpenSubscriptionSheet).toHaveBeenCalledWith({
+        source: expectedSource,
+        modelId: paid.id,
+        modelName: paid.display_name,
+      });
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(close.mock.invocationCallOrder[0]).toBeLessThan(
+        mockOpenSubscriptionSheet.mock.invocationCallOrder[0]!,
+      );
+    },
+  );
+
+  it('shows a plan-required notice without closing the picker when Play becomes unpurchasable', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    const paid = CloudModelSchema.parse({
+      id: 'paid',
+      display_name: 'Paid Chat Model',
+      available_features: ['chat'],
+    });
+    const close = jest.fn();
+    mockCloudState = { ...readyAccountState, models: [paid] };
+    act(() => {
+      renderer = create(<Probe close={close} enabled modelId={paid.id} />);
+    });
+    mockCloudState = {
+      ...mockCloudState,
+      distributionChannel: 'production-google-play',
+      billing: { phase: 'unsupported' },
+    };
+
+    act(() => renderer!.root.findByProps({ testID: 'cloud-offer' }).props.onPress());
+    expect(close).not.toHaveBeenCalled();
+    expect(mockOpenSubscriptionSheet).not.toHaveBeenCalled();
+    expect(mockShowAlert).toHaveBeenCalledWith({
+      title: paid.display_name,
+      description: 'cloud.planRequired',
+    });
   });
 
   it('refreshes AMD status when signed in and browsing locked AMD offers', () => {

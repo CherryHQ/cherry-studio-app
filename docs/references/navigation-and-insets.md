@@ -93,8 +93,21 @@ Before enabling it, verify:
   [content group](../../src/app/%28drawer%29/%28content%29/_layout.tsx) as its initial route and
   [Settings](../../src/app/%28drawer%29/settings/_layout.tsx) above it. The content group owns the
   Drawer navigator. Its single scene, [(main)](../../src/app/%28drawer%29/%28content%29/%28main%29/_layout.tsx),
-  is a Stack starting at `(chat)`, with `agents`, `drawings`, `paintings`, `plugins`, `skills`,
-  `library`, and `trash` above it. Route groups are omitted from public URLs.
+  is a Stack starting at the keep-alive [(tabs)](../../src/app/%28drawer%29/%28content%29/%28main%29/%28tabs%29/_layout.tsx)
+  group (`(chat)`, `agents`, `drawings`, `plugins`, `skills`, `library`, `devices`, and `more`),
+  with secondary overlays (`scheduled-tasks`, `trash`, and `paintings`) pushed above it. Route
+  groups are omitted from public URLs. [MainTabsNavigator](../../src/frontend/appShell/navigationShell/MainTabsNavigator/MainTabsNavigator.tsx)
+  renders a hidden keep-alive tab navigator while `FloatingNavDock` shows the bottom navigation
+  dock in compact posture (using CherryUI's borderless `BottomTabBar` with a transient Liquid Glass
+  switching lens on iOS, and `NavTabStrip` on Android and Web). Wide and foldable postures hide it
+  and show `WideNavRail` or `VerticalNavRail`.
+- Opening an unpinned module from More (「更多」) switches keep-alive tabs. The module root returns
+  to More via the header Back action, Android system Back, or iOS leading-edge swipe-back (which
+  reveals More underneath during the drag). Cross-tab pushed screens, compact `/scheduled-tasks`,
+  and focused local back layers registered with `useLocalEdgeBack` also support iOS leading-edge
+  swipe-back, while top-level pinned tabs and More retain their iOS drawer swipe. Child screens
+  inside each module and overlays in `(main)` retain native Stack swipe-back where the platform
+  supports it.
 - In a compact window, ordinary sidebar destinations close the drawer. Settings pushes a card
   above the drawer, and Search pushes above the drawer shell. Back or a cancelled search reveals
   the same open drawer. A changed destination after Settings, or selecting a search result,

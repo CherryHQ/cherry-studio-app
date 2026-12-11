@@ -1,27 +1,33 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, ContentState, SearchField, Spinner, Surface } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
-import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
+import {
+  LegendList,
+  type LegendListRef,
+  type LegendListRenderItemProps,
+} from '@legendapp/list/react-native';
 import { createContext, use, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, View, Text } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import type {
-  AppSearchGroup,
-  AppSearchPanelProps,
-  AppSearchRequest,
+import {
+  type AppSearchGroup,
+  type AppSearchPanelProps,
+  type AppSearchRequest,
+  useAppSearchResults,
 } from '@/frontend/appShell/search';
-
-import { useAppSearchResults } from './useAppSearchResults';
+import { useResetScrollOnChange } from '@/frontend/hooks/useResetScrollOnChange';
 
 const SEARCH_RESULT_ESTIMATED_HEIGHT = 72;
 
-const SearchPaginationContext = createContext<Pick<
-  ReturnType<typeof useAppSearchResults>,
-  'loadingGroupKey' | 'loadMore'
-> | null>(null);
+const SearchPaginationContext = createContext<
+  | (Pick<ReturnType<typeof useAppSearchResults>, 'loadingGroupKey' | 'loadMore'> & {
+      canLoadMore: boolean;
+    })
+  | null
+>(null);
 
 type StoredSearchRequest = AppSearchRequest<unknown, unknown, unknown>;
 
@@ -50,15 +56,33 @@ export function AppSearchPanel<TItem>({
     groups,
     loadingGroupKey,
     loadMore,
+    matchedQuery,
     phase,
     query,
+    resultVersion,
     retry,
   } = useAppSearchResults(request);
-  const pagination = useMemo(() => ({ loadingGroupKey, loadMore }), [loadingGroupKey, loadMore]);
+  const listRef = useResetScrollOnChange<LegendListRef>(resultVersion);
+  const canLoadMore = phase === 'ready';
+  const pagination = useMemo(
+    () => ({ canLoadMore, loadingGroupKey, loadMore }),
+    [canLoadMore, loadingGroupKey, loadMore],
+  );
   const listItems = useMemo(() => buildListItems(groups, request), [groups, request]);
+  const isRefreshing = phase === 'loading' && listItems.length > 0;
+  const listExtraData = useMemo(
+    () => ({ isRefreshing, isSelected, matchedQuery }),
+    [isRefreshing, isSelected, matchedQuery],
+  );
   const clearQuery = useCallback(() => handleQueryChange(''), [handleQueryChange]);
   const handleEndReached = useCallback(() => loadMore(), [loadMore]);
-  const handleSelect = useCallback((item: unknown) => onSelect(item as TItem), [onSelect]);
+  const handleSelect = useCallback(
+    (item: unknown) => {
+      if (isRefreshing) return;
+      onSelect(item as TItem);
+    },
+    [isRefreshing, onSelect],
+  );
   const renderItem = useCallback(
     ({ item }: LegendListRenderItemProps<AppSearchListItem>) => {
       if (item.type === 'header') {
@@ -82,6 +106,7 @@ export function AppSearchPanel<TItem>({
           accessibilityRole="button"
           accessibilityState={{ ...request.getAccessibilityState?.(item.item), selected }}
           className="min-h-12 justify-center px-2"
+          disabled={isRefreshing || undefined}
           onPress={() => handleSelect(item.item)}
         >
           {({ pressed }) => (
@@ -92,13 +117,13 @@ export function AppSearchPanel<TItem>({
                 pressed && 'bg-foreground/5',
               )}
             >
-              {request.renderItem(item.item)}
+              {request.renderItem(item.item, { query: matchedQuery })}
             </View>
           )}
         </Pressable>
       );
     },
-    [handleSelect, isSelected, request],
+    [handleSelect, isRefreshing, isSelected, matchedQuery, request],
   );
   const FilterComponent = request.filter?.component;
 
@@ -135,38 +160,60 @@ export function AppSearchPanel<TItem>({
               />
             </View>
           ) : (
-            <LegendList
-              contentContainerStyle={styles.listContent}
-              data={listItems}
-              estimatedItemSize={SEARCH_RESULT_ESTIMATED_HEIGHT}
-              // Rows redraw when the result opened beside the panel changes.
-              extraData={isSelected}
-              getItemType={getListItemType}
-              keyboardDismissMode="on-drag"
-              keyboardShouldPersistTaps="handled"
-              keyExtractor={listKeyExtractor}
-              ListEmptyComponent={
-                query.trim() ? (
-                  <View className={cn('px-6', request.emptyIcon ? 'py-6' : 'py-12')}>
-                    <ContentState.Empty description={request.emptyText} icon={request.emptyIcon} />
-                  </View>
-                ) : null
-              }
-              ListFooterComponent={
-                loadingGroupKey === null ? (
-                  <View className="items-center py-4">
-                    <Spinner accessibilityLabel={t('appSearch.loading')} />
-                  </View>
-                ) : null
-              }
-              maintainVisibleContentPosition
-              onEndReached={handleEndReached}
-              onEndReachedThreshold={0.7}
-              recycleItems
-              renderItem={renderItem}
-              showsVerticalScrollIndicator={false}
-              style={styles.list}
-            />
+            <View
+              accessibilityState={{ busy: isRefreshing }}
+              className="flex-1"
+              pointerEvents={isRefreshing ? 'none' : 'auto'}
+            >
+              <LegendList
+                accessibilityElementsHidden={isRefreshing}
+                contentContainerStyle={styles.listContent}
+                data={listItems}
+                estimatedItemSize={SEARCH_RESULT_ESTIMATED_HEIGHT}
+                extraData={listExtraData}
+                getItemType={getListItemType}
+                importantForAccessibility={isRefreshing ? 'no-hide-descendants' : 'auto'}
+                ref={listRef}
+                keyboardDismissMode="on-drag"
+                keyboardShouldPersistTaps="handled"
+                keyExtractor={listKeyExtractor}
+                ListEmptyComponent={
+                  query.trim() ? (
+                    <View className={cn('px-6', request.emptyIcon ? 'py-6' : 'py-12')}>
+                      <ContentState.Empty
+                        description={request.emptyText}
+                        icon={request.emptyIcon}
+                      />
+                    </View>
+                  ) : null
+                }
+                ListFooterComponent={
+                  loadingGroupKey === null ? (
+                    <View className="items-center py-4">
+                      <Spinner accessibilityLabel={t('appSearch.loading')} />
+                    </View>
+                  ) : null
+                }
+                maintainVisibleContentPosition
+                onEndReached={handleEndReached}
+                onEndReachedThreshold={0.7}
+                recycleItems
+                renderItem={renderItem}
+                showsVerticalScrollIndicator={false}
+                style={[styles.list, isRefreshing && styles.dimmedList]}
+              />
+              {isRefreshing ? (
+                <Spinner
+                  accessible
+                  accessibilityLabel={t('appSearch.loading')}
+                  accessibilityLiveRegion="polite"
+                  accessibilityRole="progressbar"
+                  accessibilityState={{ busy: true }}
+                  className="absolute right-5 bottom-4"
+                  size="sm"
+                />
+              ) : null}
+            </View>
           )}
           <View
             className="flex-row items-center gap-3 px-4 pt-3"
@@ -215,7 +262,7 @@ function SearchGroupContinuation({
   return (
     <View className="items-start px-5 py-3">
       <Button
-        disabled={pagination.loadingGroupKey !== undefined}
+        disabled={!pagination.canLoadMore || pagination.loadingGroupKey !== undefined}
         loading={pagination.loadingGroupKey === groupKey}
         onPress={() => pagination.loadMore(groupKey)}
         variant="ghost"
@@ -265,6 +312,7 @@ function getListItemType(item: AppSearchListItem) {
 const styles = StyleSheet.create({
   page: { flex: 1 },
   list: { flex: 1 },
+  dimmedList: { opacity: 0.6 },
   listContent: { flexGrow: 1, paddingBottom: 12 },
   searchField: { flex: 1 },
 });

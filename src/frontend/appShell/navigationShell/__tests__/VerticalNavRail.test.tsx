@@ -1,7 +1,9 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { navPreviewEnter } from '../NavTabStrip';
 import type { NavDragState } from '../state';
 import { VerticalNavRail } from '../VerticalNavRail';
 
@@ -22,11 +24,13 @@ const createMockSharedValue = <T,>(initialValue: T) => {
 };
 
 let mockInsets = { bottom: 0, left: 0, right: 86, top: 0 };
+const mockUseSafeAreaInsets = jest.fn(() => mockInsets);
 let mockShellState = {
   activeDestination: 'chat' as const,
   activeDockTab: 'chat' as const,
   dragState: null as NavDragState | null,
   isAtRoot: true,
+  isOnboardingBlocking: false,
   isVerticalRailVisible: true,
   navigateToDestination: jest.fn(),
   pinnedTabs: ['agents'] as (
@@ -87,7 +91,7 @@ jest.mock('react-native-reanimated', () => {
 });
 
 jest.mock('react-native-safe-area-context', () => ({
-  useSafeAreaInsets: () => mockInsets,
+  useSafeAreaInsets: () => mockUseSafeAreaInsets(),
 }));
 
 jest.mock('react-i18next', () => ({
@@ -141,6 +145,7 @@ describe('VerticalNavRail', () => {
       activeDockTab: 'chat',
       dragState: null,
       isAtRoot: true,
+      isOnboardingBlocking: false,
       isVerticalRailVisible: true,
       navigateToDestination: jest.fn(),
       pinnedTabs: ['agents'],
@@ -153,6 +158,23 @@ describe('VerticalNavRail', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
   });
+
+  it.each([
+    { shellMode: 'compact-dock', isOnboardingBlocking: false },
+    { shellMode: 'wide-rail', isOnboardingBlocking: false },
+    { shellMode: 'vertical-rail', isOnboardingBlocking: true },
+  ] as const)(
+    'skips rail hooks in $shellMode when onboarding blocking is $isOnboardingBlocking',
+    (gate) => {
+      mockShellState = { ...mockShellState, ...gate };
+      act(() => {
+        renderer = create(<VerticalNavRail />);
+      });
+
+      expect(renderer!.toJSON()).toBeNull();
+      expect(mockUseSafeAreaInsets).not.toHaveBeenCalled();
+    },
+  );
 
   it('overlays only the OS trailing bar width with hairline divider and Liquid Glass capsule', () => {
     act(() => {
@@ -168,7 +190,7 @@ describe('VerticalNavRail', () => {
     expect(divider.props.style).toEqual({ width: StyleSheet.hairlineWidth });
 
     const surface = renderer!.root.findByType('Surface' as never);
-    expect(surface.props.shape).toBe('pill');
+    expect(surface.props).toMatchObject({ interactive: true, shape: 'pill', tone: 'chrome' });
     expect(renderedRailOrder(renderer!)).toEqual([
       'vertical-rail-tab-chat',
       'vertical-rail-tab-agents',
@@ -215,6 +237,39 @@ describe('VerticalNavRail', () => {
       'vertical-rail-tab-more',
     ]);
     expect(renderer!.root.findByProps({ testID: 'vertical-rail-status-pill' })).toBeTruthy();
+
+    const previewMotion = navPreviewEnter({} as never);
+    expect(previewMotion.initialValues).toEqual({
+      opacity: 0,
+      transform: [{ scale: 0.94 }],
+    });
+  });
+
+  it('triggers selection haptics on inactive tab switches and includes tactile press feedback', () => {
+    act(() => {
+      renderer = create(<VerticalNavRail />);
+    });
+
+    const activeChatTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-chat' });
+    const inactiveAgentsTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-agents' });
+    const inactiveMoreTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-more' });
+
+    expect(inactiveAgentsTab.props.className).toContain('active:scale-[0.97]');
+    expect(inactiveMoreTab.props.className).toContain('active:scale-[0.97]');
+
+    act(() => {
+      activeChatTab.props.onPress();
+    });
+    expect(haptics.selection).not.toHaveBeenCalled();
+
+    act(() => {
+      inactiveAgentsTab.props.onPress();
+      inactiveMoreTab.props.onPress();
+    });
+    expect(haptics.selection).toHaveBeenCalledTimes(2);
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(1, 'chat');
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(2, 'agents');
+    expect(mockShellState.navigateToDestination).toHaveBeenNthCalledWith(3, 'more');
   });
 
   it('keeps rail mounted while fading on child screens and unmounts outside vertical-rail mode', () => {

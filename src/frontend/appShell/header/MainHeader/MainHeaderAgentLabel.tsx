@@ -7,12 +7,13 @@ import { Keyboard, Pressable, Text, View } from 'react-native';
 
 import {
   type ChatRouteParamsInput,
-  chatRouteParams,
   createChatComposerHandoff,
+  createNewConversationHref,
   parseChatRoute,
   useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar } from '@/frontend/components/Avatar';
+import { usePersistCache } from '@/frontend/data';
 import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
 import type { Agent } from '@/shared/data/types/agent';
 
@@ -20,8 +21,14 @@ export function useMainHeaderAgent() {
   const router = useRouter();
   const params = useLocalSearchParams<ChatRouteParamsInput>();
   const route = parseChatRoute(params);
+  const [lastAgentId] = usePersistCache('chat.last_agent_id');
   const routeTarget = route.status === 'ready' ? route.target : undefined;
-  const routeAgentId = routeTarget?.kind === 'draft' ? routeTarget.agentId : undefined;
+  const routeAgentId =
+    routeTarget?.kind === 'draft'
+      ? routeTarget.agentId
+      : route.status === 'empty'
+        ? (lastAgentId ?? undefined)
+        : undefined;
   const sessionId = routeTarget?.kind === 'session' ? routeTarget.sessionId : undefined;
   const session = useAgentSession(sessionId);
   const currentAgentId = session.data?.agentId ?? routeAgentId;
@@ -31,13 +38,14 @@ export function useMainHeaderAgent() {
   const openNewSession = useCallback(() => {
     Keyboard.dismiss();
     if (agent) {
-      router.setParams(
-        chatRouteParams({
-          agentId: agent.id,
-          kind: 'draft',
-          composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
-        }),
-      );
+      const { params } = createNewConversationHref({
+        agentId: agent.id,
+        source: { kind: 'local' },
+      });
+      router.setParams({
+        ...params,
+        composerHandoff: createChatComposerHandoff({ attachments: [], draft: '' }),
+      });
       return;
     }
 

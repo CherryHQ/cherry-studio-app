@@ -85,6 +85,67 @@ test('a legacy empty catalog starts enabled and a later opt-out survives sync an
   ]);
 });
 
+test('an empty catalog revokes only available Cloud rows through one conditional update', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  await db.database
+    .insert(userProviderTable)
+    .values({ providerId: 'personal', name: 'My provider', orderKey: 'a0' });
+  await db.database.insert(userModelTable).values(
+    [
+      {
+        id: 'active',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'active',
+        orderKey: 'a0',
+        isHidden: true,
+      },
+      {
+        id: 'visible',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'visible',
+        orderKey: 'a1',
+        isEnabled: false,
+      },
+      {
+        id: 'revoked',
+        providerId: CLOUD_PROVIDER_ID,
+        modelId: 'revoked',
+        orderKey: 'a2',
+        isEnabled: false,
+        isHidden: true,
+      },
+      { id: 'personal', providerId: 'personal', modelId: 'personal', orderKey: 'a0' },
+    ].map((row) => ({ ...row, name: row.modelId, capabilities: [], supportsStreaming: true })),
+  );
+  const prepare = jest.spyOn(db.sqlite, 'prepare');
+  const modelStatements = () =>
+    prepare.mock.calls.map(([sql]) => sql).filter((sql) => sql.includes('"user_model"'));
+  const revoke = () =>
+    db.dbService.withWriteTx((tx) => projectCloudModels(tx, 'https://cloud.example', [], () => {}));
+
+  expect((await revoke()).sort()).toEqual(['active', 'visible']);
+  expect(modelStatements()).toEqual([
+    expect.stringMatching(
+      /^update "user_model" .* where .*"is_enabled".* or .*"is_hidden".* returning "id"$/,
+    ),
+  ]);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, 'personal')),
+  ).toMatchObject([{ isEnabled: true, isHidden: false }]);
+  expect(
+    await db.database
+      .select()
+      .from(userProviderTable)
+      .where(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID)),
+  ).toMatchObject([
+    { endpointConfigs: { 'openai-chat-completions': { baseUrl: 'https://cloud.example' } } },
+  ]);
+
+  prepare.mockClear();
+  await expect(revoke()).resolves.toEqual([]);
+  expect(modelStatements()).toHaveLength(1);
+});
+
 test('a revoked generation rolls back its catalog writes', async () => {
   await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
   let checks = 0;
@@ -99,4 +160,49 @@ test('a revoked generation rolls back its catalog writes', async () => {
     { endpointConfigs: null },
   ]);
   expect(await db.database.select().from(userModelTable)).toEqual([]);
+});
+
+test('batches new models and writes only changed or newly withdrawn catalog rows', async () => {
+  await new SeedRunner(db.dbService).runAll([cloudProviderSeed]);
+  const origin = 'https://cloud.example';
+  const [template] = cloudSnapshot().models;
+  const models = Array.from({ length: 33 }, (_, index) => ({ ...template, id: `model-${index}` }));
+  models[0] = { ...template, id: 'o3', capabilities: ['reasoning'] };
+  const insert = jest.spyOn(db.database, 'insert');
+  const update = jest.spyOn(db.database, 'update');
+  const project = (catalog: typeof models) =>
+    db.dbService.withWriteTx((tx) => projectCloudModels(tx, origin, catalog, () => {}));
+
+  const ids = await project(models);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, ids[0]!)),
+  ).toMatchObject([{ reasoning: expect.any(Object) }]);
+  expect(insert.mock.calls.filter(([table]) => table === userModelTable)).toHaveLength(2);
+  expect(
+    (await db.database.select().from(userModelTable).orderBy(userModelTable.orderKey)).map(
+      (row) => row.id,
+    ),
+  ).toEqual(ids);
+  insert.mockClear();
+  update.mockClear();
+
+  await project(models);
+  expect(insert).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
+
+  const changed = { ...models[2]!, display_name: 'Updated model' };
+  const next = [changed, ...models.slice(3)];
+  await project(next);
+  expect(update.mock.calls).toEqual([[userModelTable], [userModelTable]]);
+  expect(
+    await db.database.select().from(userModelTable).where(eq(userModelTable.id, ids[2]!)),
+  ).toMatchObject([{ name: 'Updated model', isEnabled: true, isHidden: false }]);
+  for (const id of ids.slice(0, 2)) {
+    expect(
+      await db.database.select().from(userModelTable).where(eq(userModelTable.id, id)),
+    ).toMatchObject([{ isEnabled: false, isHidden: true }]);
+  }
+  update.mockClear();
+  await project(next);
+  expect(update).not.toHaveBeenCalled();
 });

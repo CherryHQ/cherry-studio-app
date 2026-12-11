@@ -1,8 +1,12 @@
-import { createRef, type Ref, useImperativeHandle } from 'react';
+import { createRef, type ReactNode, type Ref, useImperativeHandle } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { OperationOutcome } from '@/frontend/appShell/conversation';
+import type {
+  ConversationMessage,
+  ConversationSnapshot,
+  OperationOutcome,
+} from '@/frontend/appShell/conversation';
 import { localConversationFailure } from '@/frontend/appShell/conversation/local/localConversationFailure';
 import { AgentProtocolError, type AgentErrorView } from '@/shared/contracts/agent';
 import {
@@ -19,7 +23,10 @@ import {
   ChatMessageActionsProvider,
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
+  useMessageActionsBusy,
 } from '../AssistantMessageActionsProvider';
+import { ChatMessageRowProvider, useChatMessageRow } from '../ChatMessageRowContext';
 
 let mockRetryOutcome: OperationOutcome<void>;
 let mockEditOutcome: OperationOutcome<void>;
@@ -94,103 +101,140 @@ function createDeferred<T>() {
 type ContextProbeHandle = {
   actions: ReturnType<typeof useAssistantMessageActions>;
   state: ReturnType<typeof useAssistantMessageActionsState>;
+  isBusy: boolean;
+  answer: ReturnType<typeof useChatMessageRow>;
+  question: ReturnType<typeof useChatMessageRow>;
+  isCopied: boolean;
+  isSecondAnswerCopied: boolean;
 };
 
-function ContextProbe({ ref }: { ref: Ref<ContextProbeHandle> }) {
+function ContextProbe({
+  ref,
+  messageId = 'assistant-1',
+}: {
+  ref: Ref<ContextProbeHandle>;
+  messageId?: string;
+}) {
   const actions = useAssistantMessageActions();
   const state = useAssistantMessageActionsState();
-  useImperativeHandle(ref, () => ({ actions, state }), [actions, state]);
+  const isBusy = useMessageActionsBusy();
+  const answer = useChatMessageRow(messageId);
+  const question = useChatMessageRow('user-1');
+  const isCopied = useIsMessageCopied(messageId);
+  const isSecondAnswerCopied = useIsMessageCopied('assistant-2');
+  useImperativeHandle(
+    ref,
+    () => ({ actions, state, isBusy, answer, question, isCopied, isSecondAnswerCopied }),
+    [answer, question, isBusy, actions, state, isCopied, isSecondAnswerCopied],
+  );
   return null;
 }
 
 const sessionRef = { source: { kind: 'local' as const }, sessionId: 'session-1' };
 
+function createMessages(): ConversationMessage[] {
+  return [
+    {
+      key: 'user-1',
+      state: 'success',
+      completeness: 'complete',
+      display: {
+        id: 'user-1',
+        role: 'user',
+        status: 'success',
+        turnId: 'turn-1',
+        data: {
+          parts: [{ type: 'text', text: 'Question' }],
+        },
+      },
+      actions: {
+        editQuestion: {
+          availability: mockQuestionEnabled
+            ? { state: 'enabled' }
+            : { state: 'disabled', reason: 'synchronizing' },
+          execute: async ({ text }) => {
+            await mockEditMessage({ messageId: 'user-1', text });
+            return mockEditOutcome;
+          },
+        },
+      },
+    },
+    {
+      key: 'assistant-1',
+      state: 'success',
+      completeness: 'complete',
+      display: {
+        id: 'assistant-1',
+        role: 'assistant',
+        status: 'success',
+        turnId: 'turn-1',
+        data: {},
+      },
+      actions: {
+        editAnswer: {
+          availability: mockAnswerEnabled
+            ? { state: 'enabled' }
+            : { state: 'disabled', reason: 'synchronizing' },
+        },
+        retry: { availability: { state: 'enabled' }, execute: async () => mockRetryOutcome },
+        remove: {
+          availability: { state: 'enabled' },
+          execute: async () => {
+            await mockDeleteTurn({ sessionId: 'session-1', turnId: 'turn-1' });
+            return { state: 'applied', value: undefined };
+          },
+        },
+        fork: {
+          availability: { state: 'enabled' },
+          execute: async ({ title }) => {
+            await mockForkSession({
+              fromMessageId: 'assistant-1',
+              sessionId: 'session-1',
+              title,
+            });
+            return { state: 'applied', value: sessionRef };
+          },
+        },
+      },
+    },
+  ];
+}
+
+const currentFreshness = { state: 'current' } as const;
+
 function ProviderHarness({
   probeRef,
   isSubmitting = false,
+  freshness = currentFreshness,
+  messages = createMessages(),
+  rows,
 }: {
   probeRef: Ref<ContextProbeHandle>;
   isSubmitting?: boolean;
+  freshness?: ConversationSnapshot['freshness'];
+  messages?: readonly ConversationMessage[];
+  rows?: ReactNode;
 }) {
   return (
     <AssistantMessageActionsProvider
       isAssistantToolbarEnabled
       onShare={mockShare}
+      sessionId={sessionRef.sessionId}
       snapshot={{
         isSubmitting,
         title: mockSourceTitle ?? '',
-        freshness: { state: 'current' },
+        freshness,
         liveMessages: [],
         interactions: [],
         executions: [],
       }}
-      messages={[
-        {
-          key: 'user-1',
-          state: 'success',
-          completeness: 'complete',
-          display: {
-            id: 'user-1',
-            role: 'user',
-            status: 'success',
-            turnId: 'turn-1',
-            data: {
-              parts: [{ type: 'text', text: 'Question' }],
-            },
-          },
-          actions: {
-            editQuestion: {
-              availability: mockQuestionEnabled
-                ? { state: 'enabled' }
-                : { state: 'disabled', reason: 'busy' },
-              execute: async ({ text }) => {
-                await mockEditMessage({ messageId: 'user-1', text });
-                return mockEditOutcome;
-              },
-            },
-          },
-        },
-        {
-          key: 'assistant-1',
-          state: 'success',
-          completeness: 'complete',
-          display: {
-            id: 'assistant-1',
-            role: 'assistant',
-            status: 'success',
-            turnId: 'turn-1',
-            data: {},
-          },
-          actions: {
-            editAnswer: {
-              availability: mockAnswerEnabled
-                ? { state: 'enabled' }
-                : { state: 'disabled', reason: 'busy' },
-            },
-            retry: { availability: { state: 'enabled' }, execute: async () => mockRetryOutcome },
-            remove: {
-              availability: { state: 'enabled' },
-              execute: async () => {
-                await mockDeleteTurn({ sessionId: 'session-1', turnId: 'turn-1' });
-                return { state: 'applied', value: undefined };
-              },
-            },
-            fork: {
-              availability: { state: 'enabled' },
-              execute: async ({ title }) => {
-                await mockForkSession({
-                  fromMessageId: 'assistant-1',
-                  sessionId: 'session-1',
-                  title,
-                });
-                return { state: 'applied', value: sessionRef };
-              },
-            },
-          },
-        },
-      ]}
+      messages={messages}
     >
-      <ContextProbe ref={probeRef} />
+      {rows ?? (
+        <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+          <ContextProbe ref={probeRef} />
+        </ChatMessageRowProvider>
+      )}
     </AssistantMessageActionsProvider>
   );
 }
@@ -279,15 +323,49 @@ describe('AssistantMessageActionsProvider', () => {
   it('keeps question and answer editability separate', () => {
     mockQuestionEnabled = false;
     renderProvider();
-    expect([...probeRef.current!.state.editableQuestionIds]).toEqual(['user-1']);
-    expect([...probeRef.current!.state.editableAnswerIds]).toEqual(['assistant-1']);
-    expect(probeRef.current!.state.isEditQuestionDisabled).toBe(true);
-    expect(probeRef.current!.state.isEditAnswerDisabled).toBe(false);
+    expect(probeRef.current!.question.canEditQuestion).toBe(true);
+    expect(probeRef.current!.answer.canEditQuestion).toBe(false);
+    expect(probeRef.current!.answer.canEditAnswer).toBe(true);
+    expect(probeRef.current!.question.canEditAnswer).toBe(false);
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(true);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(false);
     mockQuestionEnabled = true;
     mockAnswerEnabled = false;
     act(() => renderer!.update(<ProviderHarness probeRef={probeRef} />));
-    expect(probeRef.current!.state.isEditQuestionDisabled).toBe(false);
-    expect(probeRef.current!.state.isEditAnswerDisabled).toBe(true);
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(true);
+  });
+
+  it('updates mounted edit actions when observation fails on a pinned history page', () => {
+    const messages = createMessages();
+    const rows = (
+      <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+        <ContextProbe ref={probeRef} />
+      </ChatMessageRowProvider>
+    );
+    const draw = (freshness: ConversationSnapshot['freshness']) => (
+      <ProviderHarness freshness={freshness} messages={messages} probeRef={probeRef} rows={rows} />
+    );
+    act(() => {
+      renderer = create(draw({ state: 'current' }));
+    });
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(false);
+
+    act(() =>
+      renderer!.update(
+        draw({
+          state: 'unavailable',
+          failure: { code: 'resource-unavailable', retry: 'read-again' },
+        }),
+      ),
+    );
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(true);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(true);
+
+    act(() => renderer!.update(draw({ state: 'current' })));
+    expect(probeRef.current!.question.isEditQuestionUnavailable).toBe(false);
+    expect(probeRef.current!.answer.isEditAnswerUnavailable).toBe(false);
   });
 
   function startCopy(messageId: string, text: string, notifySuccess?: boolean) {
@@ -308,12 +386,16 @@ describe('AssistantMessageActionsProvider', () => {
 
   test('disables message mutations while a retry is being prepared without an active execution', () => {
     renderProvider();
-    expect(probeRef.current!.state.isRetryDisabled).toBe(false);
+    expect(probeRef.current!.isBusy).toBe(false);
+    const { actions, state, answer, question } = probeRef.current!;
     act(() => renderer!.update(<ProviderHarness probeRef={probeRef} isSubmitting />));
-    expect(probeRef.current!.state.isRetryDisabled).toBe(true);
-    expect(probeRef.current!.state.isDeleteDisabled).toBe(true);
+    expect(probeRef.current!.isBusy).toBe(true);
+    expect(probeRef.current!.state).toBe(state);
+    expect(probeRef.current!.actions).toBe(actions);
+    expect(probeRef.current!.answer).toBe(answer);
+    expect(probeRef.current!.question).toBe(question);
     act(() => renderer!.update(<ProviderHarness probeRef={probeRef} />));
-    expect(probeRef.current!.state.isRetryDisabled).toBe(false);
+    expect(probeRef.current!.isBusy).toBe(false);
   });
 
   test('remote presentation exposes copy and share without local transcript mutations', async () => {
@@ -321,19 +403,18 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => {
       renderer = create(
         <ChatMessageActionsProvider isAssistantToolbarEnabled onShare={share}>
-          <ContextProbe ref={probeRef} />
+          <ContextProbe ref={probeRef} messageId="pc-answer" />
         </ChatMessageActionsProvider>,
       );
     });
-    const { actions, state } = probeRef.current!;
+    const { actions } = probeRef.current!;
     expect(actions.deleteMessageTurn).toBeUndefined();
     expect(actions.retryAssistantMessage).toBeUndefined();
     expect(actions.forkFromAssistantMessage).toBeUndefined();
-    expect(state.isDeleteDisabled).toBe(true);
-    expect(state.isRetryDisabled).toBe(true);
+    expect(probeRef.current!.isBusy).toBe(true);
     await copyAndFlush('pc-answer', 'PC answer');
     expect(mockSetStringAsync).toHaveBeenCalledWith('PC answer');
-    expect(probeRef.current!.state.copiedMessageId).toBe('pc-answer');
+    expect(probeRef.current!.isCopied).toBe(true);
     act(() => actions.shareAssistantMessage({ messageId: 'pc-answer' }));
     expect(share).toHaveBeenCalledWith({ messageId: 'pc-answer' });
     expect(mockDeleteTurn).not.toHaveBeenCalled();
@@ -433,8 +514,6 @@ describe('AssistantMessageActionsProvider', () => {
     expect(renderer!.root.findAllByType('AssistantToolbarManageSheet')).toHaveLength(0);
     expect(probeRef.current!.state).toMatchObject({
       isAssistantToolbarEnabled: false,
-      isDeleteDisabled: true,
-      isRetryDisabled: true,
     });
     act(() =>
       probeRef.current!.actions.deleteMessageTurn!({ turnId: 'turn-1', messageId: 'assistant-1' }),
@@ -444,8 +523,6 @@ describe('AssistantMessageActionsProvider', () => {
     act(() => store.cancelSelection());
     expect(probeRef.current!.state).toMatchObject({
       isAssistantToolbarEnabled: true,
-      isDeleteDisabled: false,
-      isRetryDisabled: false,
     });
     expect(renderer!.root.findAllByType('AssistantToolbarManageSheet')).toHaveLength(0);
 
@@ -457,16 +534,21 @@ describe('AssistantMessageActionsProvider', () => {
 
   test('shows copied feedback until it expires', async () => {
     renderProvider();
+    const state = probeRef.current!.state;
+    expect(probeRef.current!.isCopied).toBe(false);
 
     await copyAndFlush('assistant-1', 'Answer');
 
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
-    expect(probeRef.current?.state.copiedMessageId).toBe('assistant-1');
+    expect(probeRef.current!.isCopied).toBe(true);
+    expect(probeRef.current!.state).toBe(state);
     expect(mockToastShow).not.toHaveBeenCalled();
 
-    act(() => jest.advanceTimersByTime(1_200));
+    act(() => jest.advanceTimersByTime(1_199));
+    expect(probeRef.current!.isCopied).toBe(true);
+    act(() => jest.advanceTimersByTime(1));
 
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
   });
 
   test('confirms overflow copy only after the clipboard write succeeds', async () => {
@@ -476,10 +558,10 @@ describe('AssistantMessageActionsProvider', () => {
 
     startCopy('assistant-1', 'Answer', true);
     expect(mockToastShow).not.toHaveBeenCalled();
-    expect(probeRef.current!.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
     await act(async () => clipboardWrite.resolve());
 
-    expect(probeRef.current!.state.copiedMessageId).toBe('assistant-1');
+    expect(probeRef.current!.isCopied).toBe(true);
     expect(mockToastShow).toHaveBeenCalledTimes(1);
     expect(mockToastShow).toHaveBeenCalledWith({
       label: 'chat.messageActions.copied',
@@ -496,7 +578,8 @@ describe('AssistantMessageActionsProvider', () => {
     await copyAndFlush('assistant-2', 'Second');
     await act(async () => clipboardWrite.resolve());
 
-    expect(probeRef.current!.state.copiedMessageId).toBe('assistant-2');
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
     expect(mockToastShow).not.toHaveBeenCalled();
   });
 
@@ -640,12 +723,29 @@ describe('AssistantMessageActionsProvider', () => {
     await copyAndFlush('assistant-1', 'First');
     act(() => jest.advanceTimersByTime(600));
     await copyAndFlush('assistant-2', 'Second');
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
 
     act(() => jest.advanceTimersByTime(600));
-    expect(probeRef.current?.state.copiedMessageId).toBe('assistant-2');
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(true);
 
     act(() => jest.advanceTimersByTime(600));
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(false);
+  });
+
+  test('refreshes feedback when copying the same message and cancels expiry on unmount', async () => {
+    renderProvider();
+    const initialTimerCount = jest.getTimerCount();
+
+    await copyAndFlush('assistant-1', 'First copy');
+    act(() => jest.advanceTimersByTime(600));
+    await copyAndFlush('assistant-1', 'Second copy');
+    act(() => jest.advanceTimersByTime(600));
+
+    expect(probeRef.current!.isCopied).toBe(true);
+    expect(jest.getTimerCount()).toBe(initialTimerCount + 1);
+    unmountProvider();
+    expect(jest.getTimerCount()).toBe(initialTimerCount);
   });
 
   test('expires existing feedback while a newer copy is pending', async () => {
@@ -657,7 +757,8 @@ describe('AssistantMessageActionsProvider', () => {
     startCopy('assistant-2', 'Second');
     act(() => jest.advanceTimersByTime(1_200));
 
-    expect(probeRef.current?.state.copiedMessageId).toBeUndefined();
+    expect(probeRef.current!.isCopied).toBe(false);
+    expect(probeRef.current!.isSecondAnswerCopied).toBe(false);
   });
 });
 

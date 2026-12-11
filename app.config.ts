@@ -2,12 +2,20 @@ import 'tsx/cjs';
 import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import reportingServices from './src/frontend/appShell/observability/reportingServices.json';
+import { isCloudDistributionChannel } from './src/shared/contracts/cloudDistributionChannel';
 import { APP_LANGUAGES } from './src/shared/utils/languages';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
   const profile = process.env.PROFILE ?? 'production';
   if (!['development', 'preview', 'production'].includes(profile)) {
     throw new Error(`Unknown PROFILE: ${profile}. Expected development, preview, or production.`);
+  }
+  const cloudDistributionChannel =
+    profile === 'production' ? undefined : process.env.CLOUD_DISTRIBUTION_CHANNEL || undefined;
+  if (cloudDistributionChannel && !isCloudDistributionChannel(cloudDistributionChannel)) {
+    throw new Error(
+      'CLOUD_DISTRIBUTION_CHANNEL must be empty or a production distribution channel.',
+    );
   }
   const apkUpdatesSetting = process.env.APK_UPDATES_ENABLED ?? 'false';
   if (!['true', 'false'].includes(apkUpdatesSetting)) {
@@ -19,18 +27,37 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       `Invalid DOMESTIC_STORES_ENABLED: ${domesticStoresSetting}. Expected true or false.`,
     );
   }
+  const reportingSetting = process.env.REPORTING_ENABLED ?? 'true';
+  if (!['true', 'false'].includes(reportingSetting)) {
+    throw new Error(`Invalid REPORTING_ENABLED: ${reportingSetting}. Expected true or false.`);
+  }
+
+  const buildProfile = process.env.EAS_BUILD_PROFILE;
+  const storeProfile = [
+    'production-google-play',
+    'production-test-google-play',
+    'production-domestic-stores',
+  ].includes(buildProfile ?? '');
+  const phoneControlSetting = process.env.PHONE_CONTROL_APK_ENABLED;
+  const androidPhoneControlEnabled =
+    !storeProfile &&
+    (phoneControlSetting === 'true' ||
+      (!buildProfile && profile === 'development' && phoneControlSetting !== 'false'));
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
   const groupIdentifier = `group.${bundleIdentifier}`;
   const widgetBundleIdentifier = `${bundleIdentifier}.ExpoWidgetsTarget`;
-  const eas = config.extra?.eas;
+  const extra = { ...config.extra };
+  delete extra.cloudDistributionChannel;
+  const eas = extra.eas;
   const reporting = {
     environment: profile,
     services: Object.fromEntries(
       Object.entries(reportingServices).map(([name, service]) => [
         name,
         profile === 'production' &&
+          reportingSetting === 'true' &&
           process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true' &&
           service.enabled,
       ]),
@@ -91,8 +118,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       '@siteed/sherpa-onnx.rn',
       './plugins/withDiagnostics',
       './plugins/withCloudSigning',
+      ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
-      './scripts/withReportingAutolinking.js',
+      ['./scripts/withReportingAutolinking.js', { androidPhoneControlEnabled }] as [
+        string,
+        { androidPhoneControlEnabled: boolean },
+      ],
     ]
       .filter((plugin) => {
         const name = Array.isArray(plugin) ? plugin[0] : plugin;
@@ -140,7 +171,9 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         return plugin;
       }),
     extra: {
-      ...config.extra,
+      ...extra,
+      ...(cloudDistributionChannel && { cloudDistributionChannel }),
+      androidPhoneControl: androidPhoneControlEnabled,
       configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.

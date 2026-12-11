@@ -14,8 +14,36 @@ const mockReactions: (() => void)[] = [];
 let mockExpansion: ReturnType<typeof useComposerExpansion> = null;
 
 jest.mock('../components/composer-expansion', () => ({
+  ComposerExpansionBackground: () => null,
+  ComposerExpansionMeasure: ({ children }: { children?: unknown }) => children,
   useComposerExpansion: () => mockExpansion,
 }));
+
+jest.mock('../../button/use-button-reduced-motion', () => ({
+  useButtonReducedMotion: () => false,
+}));
+
+jest.mock('heroui-native/utils', () => ({
+  cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
+}));
+
+jest.mock('heroui-native/portal', () => {
+  const React = jest.requireActual('react');
+  const { View: MockView } = jest.requireActual('react-native');
+  return {
+    Portal: ({ children }: { children?: unknown }) => React.createElement(MockView, null, children),
+  };
+});
+
+jest.mock('expo-glass-effect', () => {
+  const React = jest.requireActual('react');
+  return {
+    GlassView: ({ children, ...props }: { children?: unknown }) =>
+      React.createElement('GlassView', props, children),
+    isGlassEffectAPIAvailable: () => false,
+    isLiquidGlassAvailable: () => false,
+  };
+});
 
 jest.mock('expo-linear-gradient', () => {
   const { createElement } = jest.requireActual('react');
@@ -33,7 +61,9 @@ const createDefaultResolvedClasses = (): Record<string, { backgroundColor?: stri
 let mockResolvedClasses = createDefaultResolvedClasses();
 
 jest.mock('uniwind', () => ({
+  useCSSVariable: (names: string[]) => names.map(() => '#000000'),
   useResolveClassNames: (className: string) => mockResolvedClasses[className] ?? {},
+  useUniwind: () => ({ theme: 'light' }),
   withUniwind: (component: unknown) => component,
 }));
 
@@ -52,7 +82,12 @@ jest.mock('react-native-keyboard-controller', () => ({
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
-  Easing: { bezier: () => 'settle' },
+  Easing: { bezier: () => 'settle', ease: 'ease', inOut: (easing: unknown) => easing },
+  Extrapolation: { CLAMP: 'clamp' },
+  ReduceMotion: { Never: 'never', System: 'system' },
+  interpolate: (value: number, _input: number[], output: number[]) =>
+    output[0]! + (output[1]! - output[0]!) * value,
+  runOnJS: (fn: (...args: unknown[]) => unknown) => fn,
   useAnimatedReaction: <T,>(prepare: () => T, react: (value: T, previous: T | null) => void) => {
     const { useRef } = jest.requireActual<typeof import('react')>('react');
     const index = useRef<number | undefined>(undefined);
@@ -63,15 +98,21 @@ jest.mock('react-native-reanimated', () => ({
   },
   useDerivedValue: (factory: () => unknown) => ({ get: factory }),
   useAnimatedStyle: (factory: () => object) => factory(),
-  useSharedValue: (initialValue: number) => {
+  useReducedMotion: () => false,
+  useSharedValue: <T,>(initialValue: T) => {
     const { useRef } = jest.requireActual('react');
     return useRef({
-      set(nextValue: number) {
+      get() {
+        return this.value;
+      },
+      set(nextValue: T) {
         this.value = nextValue;
       },
       value: initialValue,
     }).current;
   },
+  withSpring: (value: number) => value,
+  withTiming: (value: number) => value,
 }));
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));

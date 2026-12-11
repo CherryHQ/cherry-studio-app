@@ -11,13 +11,15 @@ import {
 import { hashObject } from '../hashObject';
 import type { DatabaseSeeder } from '../types';
 
+let preferenceDefaultsVersion: string | undefined;
+
 export class PreferenceSeeder implements DatabaseSeeder {
   readonly name = 'preference';
   readonly description = 'Insert default preference values';
   readonly version: string;
 
   constructor() {
-    this.version = hashObject(PreferenceDefaults);
+    this.version = preferenceDefaultsVersion ??= hashObject(PreferenceDefaults);
   }
 
   async run(dbService: Parameters<DatabaseSeeder['run']>[0]) {

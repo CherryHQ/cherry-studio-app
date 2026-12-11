@@ -25,13 +25,28 @@ export { useComposerDocumentPicker } from './hooks/useComposerDocumentPicker';
 export {
   type ComposerAttachmentStore,
   useComposerActions,
+  useComposerAttachments,
+  useComposerDraftSelector,
+  useComposerHasSendableContent,
+  useComposerIsSubmitting,
   useComposerMeta,
   useComposerPresentationActions,
+  useComposerPresentationSignals,
   useComposerPresentationState,
   useComposerState,
+  useOptionalComposerFocusSource,
+  useOptionalComposerPresentationSignals,
+  useOptionalComposerPresentationState,
 } from './context/ComposerProvider';
 
 export { useComposerSendError } from './hooks/useComposerSendError';
 export { ComposerDismissArea } from './components/ComposerDismissArea';
 
 export { getComposerExtraBottomOffset } from './utils/composerDockOffset';
+export { useComposerHandoffAppend } from './hooks/useComposerHandoffAppend';
+export { useComposerEvents } from './hooks/useComposerEvents';
+export { useComposerKeyboardInterruption } from './hooks/useComposerKeyboardInterruption';
+export { useComposerPickerSession } from './hooks/useComposerPickerSession';
+export { useComposerDraftModelHandoff } from './hooks/useComposerDraftModelHandoff';
+export { useComposerDeliveryReceipt } from './hooks/useComposerDeliveryReceipt';
+export { useChatInputReasoningEffortSelection } from './hooks/useChatInputReasoningEffortSelection';

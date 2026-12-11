@@ -1,3 +1,4 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { VoiceError, type DictationOptions } from '@/shared/contracts/voice';
@@ -22,6 +23,24 @@ const mockSubscribeDraftEdits = (listener: () => void) => {
 let mockDraft = '';
 let mockFocused = true;
 
+jest.mock('@cherrystudio/ui/haptics', () => ({
+  haptics: { light: jest.fn() },
+}));
+
+jest.mock('react-native-reanimated', () => ({
+  useSharedValue: (initial: number) => {
+    const { useRef } = jest.requireActual<typeof import('react')>('react');
+    const ref = useRef({
+      value: initial,
+      get: () => ref.current.value,
+      set: (value: number) => {
+        ref.current.value = value;
+      },
+    });
+    return ref.current;
+  },
+}));
+
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react');
@@ -38,6 +57,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({
+    getState: () => ({ draft: mockDraft, attachments: [], isSubmitting: false }),
     setDraft: mockSetDraft,
     subscribeDraftEdits: mockSubscribeDraftEdits,
   }),
@@ -64,9 +84,11 @@ describe('dictation into the composer draft', () => {
   let dictation: ReturnType<typeof useDictation>;
   let options: DictationOptions;
   let result: ReturnType<typeof deferred<string>>;
+  const renderProbe = jest.fn();
 
   function Probe() {
     dictation = useDictation();
+    renderProbe();
     return null;
   }
 
@@ -99,11 +121,33 @@ describe('dictation into the composer draft', () => {
       void dictation.start();
     });
     expect(dictation.state).toBe('listening');
+    expect(haptics.light).toHaveBeenCalledTimes(1);
     act(() => options.onText?.('first draft'));
     expect(mockDraft).toBe('Meeting notes: first draft');
     await act(async () => result.resolve('final words'));
     expect(mockDraft).toBe('Meeting notes: final words');
     expect(dictation.state).toBe('idle');
+  });
+
+  test('audio samples update the shared level without rendering the composer consumer', async () => {
+    await act(async () => {
+      void dictation.start();
+    });
+    const listening = dictation;
+    const renders = renderProbe.mock.calls.length;
+    for (const sample of [0.2, 0.6, 1]) {
+      act(() => options.onLevel?.(sample));
+      expect(listening.level.get()).toBe(sample);
+    }
+    expect(renderProbe).toHaveBeenCalledTimes(renders);
+    expect(dictation).toBe(listening);
+
+    await act(async () => result.resolve(''));
+    expect(dictation.state).toBe('idle');
+    expect(dictation.level).toBe(listening.level);
+    expect(dictation.level.get()).toBe(0);
+    act(() => options.onLevel?.(0.8));
+    expect(dictation.level.get()).toBe(0);
   });
 
   test.each([
@@ -154,7 +198,7 @@ describe('dictation into the composer draft', () => {
     },
   );
 
-  test('leaving the route cancels capture even while the composer stays mounted', async () => {
+  test('leaving the route stops capture while keeping already-transcribed text in the draft', async () => {
     await act(async () => {
       void dictation.start();
     });
@@ -165,7 +209,7 @@ describe('dictation into the composer draft', () => {
       renderer.update(<Probe />);
     });
     expect(options.signal?.aborted).toBe(true);
-    expect(mockDraft).toBe('Meeting notes:');
+    expect(mockDraft).toBe('Meeting notes: partial words');
     expect(dictation.state).toBe('idle');
     expect(mockToast).not.toHaveBeenCalled();
 
@@ -200,15 +244,33 @@ describe('dictation into the composer draft', () => {
     expect(mockToast).not.toHaveBeenCalled();
   });
 
-  test('a failure, including the app ending dictation, restores the draft and reports it', async () => {
+  test.each([
+    ['backgrounding', new DOMException('backgrounded', 'AbortError')],
+    ['network drop', new VoiceError('failed', 'network lost')],
+  ])(
+    'non-user interruption (%s) preserves already-transcribed text and shows a gentle notice',
+    async (_reason, error) => {
+      await act(async () => {
+        void dictation.start();
+      });
+      act(() => options.onText?.('half a sentence'));
+      await act(async () => result.reject(error));
+      expect(mockDraft).toBe('Meeting notes: half a sentence');
+      expect(mockToast).toHaveBeenCalledWith({
+        label: 'voice.dictation.interruptedKeptDraft',
+      });
+      expect(dictation.state).toBe('idle');
+    },
+  );
+
+  test('a failure before any speech is transcribed keeps the draft unchanged and reports the error', async () => {
     await act(async () => {
       void dictation.start();
     });
-    act(() => options.onText?.('half a sentence'));
-    await act(async () => result.reject(new DOMException('backgrounded', 'AbortError')));
+    await act(async () => result.reject(new DOMException('timeout', 'AbortError')));
     expect(mockDraft).toBe('Meeting notes:');
     expect(mockToast).toHaveBeenCalledWith(
-      expect.objectContaining({ label: 'voice.error.failed' }),
+      expect.objectContaining({ label: 'voice.error.failed', variant: 'danger' }),
     );
     expect(dictation.state).toBe('idle');
   });
@@ -240,13 +302,10 @@ describe('dictation into the composer draft', () => {
     expect(dictation.state).toBe('idle');
   });
 
-  test('a missing cloud credential opens the DeepSeek model provider without a toast', async () => {
+  test('a missing cloud credential opens voice settings without a toast', async () => {
     mockStartDictation.mockRejectedValueOnce(new VoiceError('service-not-configured', 'missing'));
     await act(async () => dictation.start());
-    expect(mockRouterPush).toHaveBeenCalledWith({
-      pathname: '/settings/provider/[providerId]',
-      params: { providerId: 'deepseek', providerName: 'DeepSeek' },
-    });
+    expect(mockRouterPush).toHaveBeenCalledWith('/settings/voice');
     expect(mockToast).not.toHaveBeenCalled();
     expect(mockDraft).toBe('Meeting notes:');
   });

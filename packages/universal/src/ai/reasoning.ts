@@ -1,4 +1,4 @@
-/** Provider-neutral reasoning vocabulary and budget policy shared by Main and Renderer. */
+/** Shared reasoning options and token budgets. */
 import { REASONING_EFFORT_ORDER } from '@cherrystudio/provider-registry';
 import type { Model, RuntimeReasoning } from '@shared/data/types/model';
 import type { ReasoningEffortOption } from '@shared/types/aiSdk';
@@ -13,14 +13,11 @@ const EFFORT_RATIO: Record<BudgetEffort, number> = {
   high: 0.8,
   xhigh: 0.9,
   max: 1,
+  ultra: 1,
 };
 
-const BUDGET_EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'] as const;
 const EFFORT_ORDER_INDEX = new Map<ReasoningEffortOption, number>(
-  REASONING_EFFORT_ORDER.filter((effort) => effort !== 'ultra').map((effort, index) => [
-    effort,
-    index,
-  ]),
+  REASONING_EFFORT_ORDER.map((effort, index) => [effort, index]),
 );
 
 export function deriveThinkingOptions(model: Model): ReasoningEffortOption[] | undefined {
@@ -28,7 +25,7 @@ export function deriveThinkingOptions(model: Model): ReasoningEffortOption[] | u
   const vocabulary = model.reasoning?.selectableEfforts;
   if (!vocabulary?.length) return undefined;
 
-  const rest = vocabulary.filter((effort) => effort !== 'none' && effort !== 'ultra');
+  const rest = vocabulary.filter((effort) => effort !== 'none');
   return ['default', ...(vocabulary.includes('none') ? (['none'] as const) : []), ...rest];
 }
 
@@ -42,13 +39,19 @@ export function nearestThinkingOption(
   );
   if (selectable.includes(target)) return target;
 
+  const hasConcreteIntensity = selectable.some((option) => option !== 'auto' && option !== 'none');
+  const candidates =
+    target !== 'auto' && hasConcreteIntensity
+      ? selectable.filter((option) => option !== 'auto')
+      : selectable;
+
   const targetIndex = EFFORT_ORDER_INDEX.get(target);
-  if (targetIndex === undefined) return selectable[0];
+  if (targetIndex === undefined) return candidates[0] ?? selectable[0];
 
   let best: ReasoningEffortOption | undefined;
   let bestIndex = -1;
   let bestDistance = Number.POSITIVE_INFINITY;
-  for (const option of selectable) {
+  for (const option of candidates) {
     const index = EFFORT_ORDER_INDEX.get(option);
     if (index === undefined) continue;
     const distance = Math.abs(index - targetIndex);
@@ -58,20 +61,7 @@ export function nearestThinkingOption(
       bestDistance = distance;
     }
   }
-  return best ?? selectable[0];
-}
-
-/** Project a persisted selection onto a model's renderer/runtime vocabulary. */
-export function resolveReasoningEffortForModel(
-  model: Model,
-  currentEffort: ReasoningEffortOption | undefined,
-): ReasoningEffortOption | undefined {
-  const supportedOptions = deriveThinkingOptions(model);
-  if (!supportedOptions?.some((option) => option !== 'default')) return undefined;
-  if (currentEffort && supportedOptions.includes(currentEffort)) return currentEffort;
-  if (currentEffort !== undefined)
-    return nearestThinkingOption(currentEffort, supportedOptions) ?? supportedOptions[0];
-  return supportedOptions[0];
+  return best ?? candidates[0] ?? selectable[0];
 }
 
 export function computeBudgetTokens(
@@ -92,7 +82,6 @@ function resolveBudgetEffort(
 ): BudgetEffort | undefined {
   if (selection === 'default' || selection === 'none') return undefined;
   const effort = selection === 'auto' ? (reasoning?.defaultEffort ?? 'high') : selection;
-  if (effort === 'ultra') return undefined;
   if (effort === 'none' || effort === 'auto') return effort === 'auto' ? 'high' : undefined;
   return effort;
 }
@@ -107,35 +96,4 @@ export function resolveBudgetTokens(
   const effort = resolveBudgetEffort(selection, reasoning);
   if (limits?.min == null || limits.max == null || effort === undefined) return undefined;
   return computeBudgetTokens({ min: limits.min, max: limits.max }, EFFORT_RATIO[effort], maxTokens);
-}
-
-/** Reverse a fixed thinking budget to the closest shared effort tier. */
-export function nearestEffortForBudget(
-  budget: number,
-  tokenLimit: { min?: number; max?: number } | undefined,
-): ReasoningEffortOption | undefined {
-  if (!Number.isFinite(budget) || tokenLimit?.min == null || tokenLimit.max == null)
-    return undefined;
-
-  const limits = { min: tokenLimit.min, max: tokenLimit.max };
-  let nearest: (typeof BUDGET_EFFORTS)[number] = BUDGET_EFFORTS[0];
-  let nearestDistance = Number.POSITIVE_INFINITY;
-
-  for (const effort of BUDGET_EFFORTS) {
-    const distance = Math.abs(budget - computeBudgetTokens(limits, EFFORT_RATIO[effort]));
-    if (distance <= nearestDistance) {
-      nearest = effort;
-      nearestDistance = distance;
-    }
-  }
-
-  return nearest;
-}
-
-export function getThinkingBudget(
-  maxTokens: number | undefined,
-  selection: ReasoningEffortOption | undefined,
-  reasoning: RuntimeReasoning | undefined,
-): number | undefined {
-  return selection === undefined ? undefined : resolveBudgetTokens(selection, reasoning, maxTokens);
 }

@@ -1,10 +1,19 @@
-import { AgentMessageViewSchema, type AgentMessageView } from '@/shared/contracts/agent';
+import {
+  deriveToolGroupSummary,
+  type ToolMessagePart,
+} from '@/frontend/components/Message/parts/tools/toolPartState';
+import {
+  AgentMessageViewSchema,
+  AgentToolResultSchema,
+  type AgentMessageView,
+} from '@/shared/contracts/agent';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import { readCherryMeta } from '@/shared/data/types/uiParts';
 
 import {
   createAgentMessageListProjectionCache,
   createPendingChatMessages,
+  hydrateDeferredToolPart,
   mergeAgentMessageViews,
   toAgentMessageListItem,
   toAgentMessageListItems,
@@ -28,6 +37,40 @@ function message(id: string, overrides: Partial<AgentMessageView> = {}): AgentMe
 }
 
 describe('agentMessageProjection', () => {
+  test('parses the web tool envelope once when projecting the tool and its links', () => {
+    const output = {
+      artifacts: [],
+      value: [
+        { id: 'a1b2c3d4-1', title: 'First source', url: 'https://example.com', content: 'Result' },
+      ],
+    };
+    const row = message('web', {
+      parts: [
+        {
+          id: 'web-tool',
+          type: 'dynamic-tool',
+          toolRef: { source: 'builtin', capabilityId: 'web_search' },
+          toolCallId: 'call',
+          toolName: 'web_search',
+          title: 'Web search',
+          state: 'output-available',
+          output,
+        },
+      ],
+    });
+    const parse = jest.spyOn(AgentToolResultSchema, 'safeParse');
+    try {
+      expect(toAgentMessageListItem(row)?.data.parts).toMatchObject([
+        { type: 'dynamic-tool', output: output.value },
+        { type: 'source-url', sourceId: 'a1b2c3d4-1' },
+      ]);
+      expect(parse).toHaveBeenCalledTimes(1);
+      expect(parse).toHaveBeenCalledWith(output);
+    } finally {
+      parse.mockRestore();
+    }
+  });
+
   test('projects sibling questions as question versions, not answer branches', () => {
     const item = toAgentMessageListItem(
       message('q2', {
@@ -107,6 +150,74 @@ describe('agentMessageProjection', () => {
         toolMetadata: { cherry: { tool: { type: 'mcp', serverId: 'server-1' } } },
         state: state === 'denied' ? 'output-denied' : state,
         ...(state === 'output-available' ? { output: value, mcpSource: source, mcpApp: app } : {}),
+      });
+    },
+  );
+
+  test.each(['output-available', 'error'] as const)(
+    'projects deferred %s summaries and hydrates detail without replacing canonical MCP metadata',
+    (state) => {
+      const sessionId = 'session-1';
+      const messageId = 'assistant-mcp';
+      const partId = 'tool-1';
+      const toolCallId = 'call-1';
+      const mcpSource = { serverId: 'server-1', connectionKey: `remote:${'a'.repeat(64)}` };
+      const mcpApp = { ...mcpSource, toolName: 'report', resourceUri: 'ui://report' };
+      const summary = {
+        status: 'error',
+        isError: true,
+        exitCode: 7,
+        filename: 'report.txt',
+        lineCount: 12,
+      };
+      const ref = { sessionId, messageId, partId, toolCallId, byteLength: 40000 };
+      const item = toAgentMessageListItem(
+        message(messageId, {
+          status: 'success',
+          parts: [
+            {
+              id: partId,
+              type: 'dynamic-tool',
+              toolCallId,
+              toolName: 'report',
+              title: 'Report',
+              toolRef: { source: 'mcp', serverId: mcpSource.serverId, rawToolName: 'report' },
+              state,
+              output: { $deferredToolResult: ref, artifacts: [], summary, mcpSource, mcpApp },
+            },
+          ],
+        }),
+      );
+      const part = item?.data.parts?.[0] as ToolMessagePart;
+      expect(part).toMatchObject({
+        state: state === 'error' ? 'output-error' : state,
+        deferredToolResult: ref,
+        output: summary,
+        mcpSource,
+        mcpApp,
+      });
+      expect(deriveToolGroupSummary([part]).dangerCount).toBe(1);
+
+      const value = { content: [{ type: 'text', text: 'full report' }], isError: true };
+      const confirmedApp = { ...mcpApp, resourceUri: 'ui://confirmed' };
+      const confirmedSource = { ...mcpSource, connectionKey: `remote:${'b'.repeat(64)}` };
+      const hydrated = hydrateDeferredToolPart(part, {
+        value,
+        artifacts: [],
+        mcpSource: confirmedSource,
+        mcpApp: confirmedApp,
+      });
+      expect(hydrated).toMatchObject({
+        output: value,
+        mcpSource: confirmedSource,
+        mcpApp: confirmedApp,
+      });
+      expect(hydrated.deferredToolResult).toBeUndefined();
+      expect(part.output).toEqual(summary);
+      expect(hydrateDeferredToolPart(part, null)).toMatchObject({
+        output: null,
+        mcpSource,
+        mcpApp,
       });
     },
   );

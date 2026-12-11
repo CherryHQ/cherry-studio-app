@@ -20,6 +20,7 @@ const ENDPOINT_FALLBACK_ORDER: readonly EndpointType[] = [
  */
 export function getBaseUrl(
   provider: {
+    authType?: string | null;
     endpointConfigs?: Partial<Record<EndpointType, PersistedEndpointConfig>> | null;
     defaultChatEndpoint?: EndpointType | null;
   },
@@ -27,6 +28,11 @@ export function getBaseUrl(
 ): string {
   const configs = provider.endpointConfigs;
   if (!configs) return '';
+
+  const targetEndpoint = preferredEndpoint ?? provider.defaultChatEndpoint;
+  if (provider.authType === 'iam-gcp' && targetEndpoint === ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT) {
+    return configs[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl?.trim() || '';
+  }
 
   if (preferredEndpoint && configs[preferredEndpoint]?.baseUrl) {
     return configs[preferredEndpoint].baseUrl;

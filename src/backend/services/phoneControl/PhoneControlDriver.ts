@@ -1,8 +1,10 @@
+import { raceAbort } from '@/backend/utils/raceAbort';
 import type {
   PhoneControlActionRequest,
   PhoneControlMode,
   PhoneControlPairingOptions,
   PhoneControlScreenSnapshot,
+  PhoneControlSelfCheck,
 } from '@/shared/contracts/phoneControl';
 
 import {
@@ -26,7 +28,24 @@ export class PhoneControlDriver {
     return this.override ?? getPhoneControl();
   }
 
-  runSelfCheck = () => this.native.getSelfCheck();
+  runSelfCheck = async (): Promise<PhoneControlSelfCheck> => {
+    const check = await this.native.getSelfCheck();
+    // Older clients report focus/IME for the active display only.
+    const legacy = check as PhoneControlSelfCheck & { wirelessShellConnected?: boolean };
+    return {
+      ...check,
+      helperConnected: check.helperConnected ?? legacy.wirelessShellConnected === true,
+      helperStatus:
+        check.helperStatus ??
+        (legacy.wirelessShellConnected
+          ? 'connected'
+          : check.canCreateVirtualDisplay
+            ? 'disconnected'
+            : 'unavailable'),
+      supportsIndependentFocus: check.supportsIndependentFocus ?? null,
+      supportsImeIsolation: check.supportsImeIsolation ?? null,
+    };
+  };
   listInstalledApps = () => this.native.listInstalledApps();
 
   async prepareExecutionSurface({
@@ -41,7 +60,7 @@ export class PhoneControlDriver {
 
     const check = await this.runSelfCheck().catch(() => null);
     if (!check) return { ...foreground, degradedReason: 'self_check_failed' };
-    if (!check.wirelessShellConnected) {
+    if (!check.helperConnected) {
       return { ...foreground, degradedReason: 'wireless_shell_disconnected' };
     }
     if (!check.canCreateVirtualDisplay || !check.accessibilityEnabled || !check.canDispatchTouch) {
@@ -62,7 +81,7 @@ export class PhoneControlDriver {
       this.runSelfCheck(),
       this.native.getVirtualDisplayStatus(),
     ]);
-    return check.wirelessShellConnected && surface.displayId === display.displayId;
+    return check.helperConnected && surface.displayId === display.displayId;
   }
 
   launchApp = (packageName: string, displayId: number) =>
@@ -97,6 +116,35 @@ export class PhoneControlDriver {
   pairAndConnectWirelessShell = (options: PhoneControlPairingOptions = {}) =>
     this.native.pairAndConnectWirelessShell(options);
   bringAppToForeground = (packageName: string) => this.native.bringAppToForeground(packageName);
+  bringCherryToForeground = (ownPackageName?: string) =>
+    this.native.bringCherryToForeground?.() ??
+    (ownPackageName ? this.bringAppToForeground(ownPackageName) : Promise.resolve(false));
+
+  getHelperLaunchCommand = () => this.native.getHelperLaunchCommand?.() ?? Promise.resolve(null);
+
+  async restoreForeground(packageName: string, signal: AbortSignal) {
+    const budget = AbortSignal.any([signal, AbortSignal.timeout(2_500)]);
+    try {
+      budget.throwIfAborted();
+      if (!(await raceAbort(this.bringAppToForeground(packageName), budget))) return null;
+      while (!budget.aborted) {
+        const screen = await raceAbort(this.captureState(0, false), budget);
+        if (
+          screen?.displayId === 0 &&
+          (screen.blockedReason === 'system_dialog' ||
+            screen.blockedReason === 'keyguard' ||
+            (!screen.blockedReason && screen.packageName === packageName))
+        ) {
+          return screen;
+        }
+        await raceAbort(new Promise<void>((resolve) => setTimeout(resolve, 100)), budget);
+      }
+    } catch {
+      return null;
+    }
+    return null;
+  }
+
   addListener: PhoneControlNativeModule['addListener'] = (event, listener) =>
     this.native.addListener(event, listener);
 }

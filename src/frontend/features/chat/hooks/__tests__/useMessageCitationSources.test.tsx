@@ -32,13 +32,15 @@ function Probe({
   scope = 'desktop/session',
   revision = '1',
   reader,
+  citationRetryRevision,
 }: {
   messages: readonly ConversationMessage[];
   scope?: string;
   revision?: string;
   reader?: ConversationCitationReader;
+  citationRetryRevision?: number;
 }) {
-  const value = useMessageCitationSources(messages, scope, reader, revision);
+  const value = useMessageCitationSources(messages, scope, reader, revision, citationRetryRevision);
   useLayoutEffect(() => {
     current = value;
   }, [value]);
@@ -48,6 +50,43 @@ const settle = async () => {
   await new Promise((resolve) => setTimeout(resolve, 0));
   await new Promise((resolve) => setTimeout(resolve, 0));
 };
+
+it('does not inspect native source IDs or query history for prose without citation markers', async () => {
+  const readSourceId = jest.fn(() => 'native-1');
+  const reader = jest.fn();
+  const message: ConversationMessage = {
+    ...answer,
+    display: {
+      ...answer.display,
+      data: {
+        parts: [
+          { type: 'text', text: 'Ordinary answer' },
+          {
+            type: 'source-url',
+            url: 'https://example.com',
+            get sourceId() {
+              return readSourceId();
+            },
+          },
+        ],
+      },
+    },
+  };
+  const client = new QueryClient();
+  let row!: ReactTestRenderer;
+  await act(async () => {
+    row = create(
+      <QueryClientProvider client={client}>
+        <Probe messages={[message]} reader={reader} />
+      </QueryClientProvider>,
+    );
+  });
+  expect(current[0]).toBe(message);
+  expect(readSourceId).not.toHaveBeenCalled();
+  expect(reader).not.toHaveBeenCalled();
+  await act(async () => row.unmount());
+  client.clear();
+});
 
 it('admits prose before deferred tool sources finish and resolves without opening a detail', async () => {
   let resolve!: (value: ResourceValue) => void;
@@ -94,6 +133,63 @@ it('admits prose before deferred tool sources finish and resolves without openin
   client.clear();
 });
 
+it('keeps resolved citation markers visible as more IDs arrive during streaming', async () => {
+  const client = new QueryClient();
+  const first = { id: 'lookup-1', title: 'First source' };
+  const second = { id: 'lookup-2', title: 'Second source' };
+  let resolve!: (sources: (typeof second)[]) => void;
+  const reader = jest
+    .fn<ReturnType<ConversationCitationReader>, Parameters<ConversationCitationReader>>()
+    .mockResolvedValueOnce([first])
+    .mockImplementationOnce(
+      () =>
+        new Promise((done) => {
+          resolve = done;
+        }),
+    );
+  const render = (text: string) => (
+    <QueryClientProvider client={client}>
+      <Probe
+        messages={[
+          {
+            ...answer,
+            state: 'pending',
+            display: {
+              ...answer.display,
+              data: { parts: [{ type: 'text', text }] },
+            },
+          },
+        ]}
+        reader={reader}
+      />
+    </QueryClientProvider>
+  );
+  let row!: ReactTestRenderer;
+  try {
+    await act(async () => {
+      row = create(render('First [cite:lookup-1]'));
+    });
+    await act(settle);
+    expect(current[0].display.data.citationSources).toEqual([first]);
+
+    await act(async () => row.update(render('First [cite:lookup-1] then [cite:lookup-2]')));
+    expect(current[0].display.data.citationSources).toEqual([first]);
+    expect(reader.mock.calls.map(([, ids]) => ids)).toEqual([['lookup-1'], ['lookup-2']]);
+
+    await act(async () => {
+      resolve([second]);
+      await settle();
+    });
+    expect(current[0].display.data.citationSources).toEqual([first, second]);
+
+    await act(async () => row.update(render('Only [cite:lookup-2]')));
+    expect(current[0].display.data.citationSources).toEqual([second]);
+  } finally {
+    await act(async () => row?.unmount());
+    client.clear();
+  }
+});
+
 it('does not reuse earlier lookup facts across a history revision or desktop scope', async () => {
   const client = new QueryClient();
   let count = 0;
@@ -127,11 +223,7 @@ it('does not reuse earlier lookup facts across a history revision or desktop sco
 });
 
 it('keeps settled rows referentially stable and avoids re-scanning unchanged parts during streaming', async () => {
-  const messageCitations = jest.requireActual<typeof import('@/frontend/utils/messageCitations')>(
-    '@/frontend/utils/messageCitations',
-  );
-  const citationIdsSpy = jest.spyOn(messageCitations, 'citationIds');
-  const settledParts = [{ type: 'text' as const, text: 'Settled [cite:lookup-1]' }];
+  const readSettledText = jest.fn(() => 'Settled [cite:lookup-1]');
   const settled: ConversationMessage = {
     key: 'settled',
     state: 'success',
@@ -141,7 +233,16 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
       id: 'settled',
       role: 'assistant',
       status: 'success',
-      data: { parts: settledParts },
+      data: {
+        parts: [
+          {
+            type: 'text',
+            get text() {
+              return readSettledText();
+            },
+          },
+        ],
+      },
     },
     tools: [
       {
@@ -190,7 +291,8 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
   await act(settle);
   const firstSettledRow = current[0];
   expect(firstSettledRow.display.data.citationSources).toHaveLength(1);
-  citationIdsSpy.mockClear();
+  expect(readSettledText).toHaveBeenCalledTimes(1);
+  readSettledText.mockClear();
 
   await act(async () => {
     row.update(
@@ -201,10 +303,55 @@ it('keeps settled rows referentially stable and avoids re-scanning unchanged par
   });
   await act(settle);
   expect(current[0]).toBe(firstSettledRow);
-  const settledPartCalls = citationIdsSpy.mock.calls.filter(([parts]) => parts === settledParts);
-  expect(settledPartCalls).toHaveLength(0);
+  expect(current[1]).toBe(streaming2);
+  expect(readSettledText).not.toHaveBeenCalled();
 
-  citationIdsSpy.mockRestore();
   await act(async () => row.unmount());
+  client.clear();
+});
+
+it('retries only unresolved and newly persisted anchors when history appends', async () => {
+  const byKey = (key: string, state: ConversationMessage['state']): ConversationMessage => ({
+    ...answer,
+    key,
+    state,
+    display: { ...answer.display, id: key, status: state === 'streaming' ? 'pending' : 'success' },
+  });
+  const settled = byKey('settled', 'success');
+  const unresolved = byKey('unresolved', 'success');
+  const live = byKey('live', 'streaming');
+  const originalSource = { id: 'lookup-1', title: 'Original' };
+  const persistedSource = { id: 'lookup-1', title: 'After persistence' };
+  let isPersisted = false;
+  const reader = jest.fn(async (id: string) => {
+    if (id === 'settled') return [originalSource];
+    if (id === 'live') return [isPersisted ? persistedSource : originalSource];
+    return isPersisted ? [persistedSource] : [];
+  });
+  const client = new QueryClient();
+  const draw = (append: number, messages: readonly ConversationMessage[]) => (
+    <QueryClientProvider client={client}>
+      <Probe messages={messages} reader={reader} citationRetryRevision={append} />
+    </QueryClientProvider>
+  );
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(draw(0, [settled, unresolved, live]));
+  });
+  await act(settle);
+  const settledRow = current[0];
+  expect(settledRow.display.data.citationSources).toEqual([originalSource]);
+  expect(current[1]).toBe(unresolved);
+
+  reader.mockClear();
+  isPersisted = true;
+  await act(async () => renderer.update(draw(1, [settled, unresolved, byKey('live', 'success')])));
+  await act(settle);
+  expect(reader.mock.calls.map(([id]) => id).sort()).toEqual(['live', 'unresolved']);
+  expect(current[0]).toBe(settledRow);
+  expect(current[1].display.data.citationSources).toEqual([persistedSource]);
+  expect(current[2].display.data.citationSources).toEqual([persistedSource]);
+
+  await act(async () => renderer.unmount());
   client.clear();
 });

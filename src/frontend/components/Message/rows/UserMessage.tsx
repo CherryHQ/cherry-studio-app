@@ -46,7 +46,10 @@ export const UserMessage = memo(function UserMessage({
         {attachments || fileParts.length > 0 ? (
           <View className="w-full items-end gap-1">
             <UserMessageAttachments>
-              {attachments ?? fileParts.map(({ part }) => <FilePart key={part.url} part={part} />)}
+              {attachments ??
+                fileParts.map(({ part }) => (
+                  <FilePart excludeBackgroundPress={false} key={part.url} part={part} />
+                ))}
             </UserMessageAttachments>
             {notices.length > 0 ? (
               <View className="w-full items-end gap-1">
@@ -57,8 +60,10 @@ export const UserMessage = memo(function UserMessage({
                     </Text>
                   ) : (
                     <View className="flex-row items-start gap-1.5" key={notice.key}>
-                      <TriangleAlertIcon className="mt-0.5 size-3.5 text-warning" />
-                      <Text className="shrink text-muted-foreground text-xs">{notice.text}</Text>
+                      <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
+                      <Text className="min-w-0 shrink text-muted-foreground text-xs">
+                        {notice.text}
+                      </Text>
                     </View>
                   ),
                 )}

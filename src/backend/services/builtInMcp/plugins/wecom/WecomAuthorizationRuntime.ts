@@ -3,9 +3,11 @@ import { randomUUID } from 'expo-crypto';
 import { PluginError, type PluginAuthorizationState } from '@/shared/contracts/plugins';
 import type { PluginConnectionStatus } from '@/shared/data/types/plugin';
 
-import type {
-  PluginAuthorizationRuntime,
-  PluginAuthorizationStore,
+import {
+  createPluginAuthorizationLifetime,
+  isPluginAuthorizationAbort,
+  type PluginAuthorizationRuntime,
+  type PluginAuthorizationStore,
 } from '../../authorization/pluginAuthorization';
 import type { PluginCredential } from '../../authorization/pluginCredential';
 import { wecomBotApi } from './wecomBotApi';
@@ -20,9 +22,7 @@ type Pending =
 export class WecomAuthorizationRuntime implements PluginAuthorizationRuntime {
   private pending?: Pending;
   private operations: Promise<unknown> = Promise.resolve();
-  private readonly lifetime = new AbortController();
-  private attempt = new AbortController();
-  private renewal = new AbortController();
+  private readonly lifecycle = createPluginAuthorizationLifetime();
 
   constructor(private readonly store: PluginAuthorizationStore) {}
 
@@ -30,18 +30,12 @@ export class WecomAuthorizationRuntime implements PluginAuthorizationRuntime {
     const result = this.operations
       .catch(() => {})
       .then(async () => {
-        if (this.lifetime.signal.aborted)
+        if (this.lifecycle.signal.aborted)
           throw new PluginError('cancelled', 'Wecom authorization stopped.');
         return operation();
       })
       .catch((error: unknown) => {
-        if (
-          this.lifetime.signal.aborted ||
-          (typeof error === 'object' &&
-            error !== null &&
-            'name' in error &&
-            error.name === 'AbortError')
-        )
+        if (this.lifecycle.signal.aborted || isPluginAuthorizationAbort(error))
           throw new PluginError('cancelled', 'Wecom authorization cancelled.');
         throw error;
       });
@@ -144,18 +138,18 @@ export class WecomAuthorizationRuntime implements PluginAuthorizationRuntime {
     signal?: AbortSignal,
   ): Promise<PluginCredential> {
     signal?.throwIfAborted();
-    this.lifetime.signal.throwIfAborted();
+    this.lifecycle.signal.throwIfAborted();
     const current = await this.store.getGrant(authorizationId);
     const parsed = WecomCredentialSchema.safeParse(current?.credential);
     if (!parsed.success)
       throw new PluginError('authorization', 'Wecom bot credentials are unavailable.');
     signal?.throwIfAborted();
-    this.lifetime.signal.throwIfAborted();
+    this.lifecycle.signal.throwIfAborted();
     return parsed.data;
   }
 
   rejectCredential(authorizationId: string, rejected: PluginCredential) {
-    const signal = this.renewal.signal;
+    const signal = this.lifecycle.renewalSignal;
     return this.serialize(async () => {
       signal.throwIfAborted();
       const sent = WecomCredentialSchema.safeParse(rejected);
@@ -181,7 +175,7 @@ export class WecomAuthorizationRuntime implements PluginAuthorizationRuntime {
   }
 
   get attemptSignal() {
-    return this.attempt.signal;
+    return this.lifecycle.attemptSignal;
   }
 
   cancel() {
@@ -192,27 +186,16 @@ export class WecomAuthorizationRuntime implements PluginAuthorizationRuntime {
     });
   }
 
-  /** stop() aborts the current attempt and renewal; generations replaced afterwards start aborted. */
-  private nextGeneration() {
-    const controller = new AbortController();
-    if (this.lifetime.signal.aborted) controller.abort(this.lifetime.signal.reason);
-    return controller;
-  }
-
   interrupt() {
-    this.attempt.abort();
-    this.attempt = this.nextGeneration();
+    this.lifecycle.interruptAttempt();
   }
 
   invalidateGrant() {
-    this.renewal.abort();
-    this.renewal = this.nextGeneration();
+    this.lifecycle.interruptRenewal();
   }
 
   async stop() {
-    this.lifetime.abort();
-    this.attempt.abort();
-    this.renewal.abort();
+    this.lifecycle.stop('lifetime-first');
     await this.operations.catch(() => {});
     this.pending = undefined;
   }

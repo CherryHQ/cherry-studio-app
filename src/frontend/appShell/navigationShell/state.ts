@@ -1,6 +1,14 @@
 import type { Href } from 'expo-router';
 import { NavigationContext } from 'expo-router/react-navigation';
-import { type ContextType, createContext, use, useEffect, useMemo } from 'react';
+import {
+  type ContextType,
+  createContext,
+  use,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+} from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
@@ -15,7 +23,6 @@ export {
   getNavHref,
   getNavStackRoute,
   getNavTitleKey,
-  isMoreModuleId,
   isRootNavPathname,
   isUnpinnedModuleRoot,
   MAX_DOCK_TABS,
@@ -43,11 +50,12 @@ export {
 } from './dockTabs';
 export {
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   FILES_MASTER_WIDTH,
   FLOATING_DOCK_ANDROID_BOTTOM_GAP,
   FLOATING_DOCK_CLEARANCE_GAP,
   FLOATING_DOCK_MIN_BOTTOM_PADDING,
-  FLOATING_DOCK_SAFE_AREA_OFFSET,
+  IOS_FLOATING_DOCK_CLEARANCE_GAP,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
@@ -71,12 +79,15 @@ export type NavPinPopoverState = {
   y: number;
 };
 
-/** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
-export type NavDragState = {
+export type NavDragMetrics = {
   draggingOut: boolean;
-  id: NavigationPinTabId;
   insertIndex: number;
   overDock: boolean;
+};
+
+/** Discrete drag metadata kept in React state; continuous coordinates live in SharedValues. */
+export type NavDragState = NavDragMetrics & {
+  id: NavigationPinTabId;
   source: 'dock' | 'more';
 };
 
@@ -84,6 +95,22 @@ export type NavDragPosition = {
   x: SharedValue<number>;
   y: SharedValue<number>;
 };
+
+export type NavDragLayout = {
+  pinnedCount: number;
+  orientation: 'horizontal' | 'vertical';
+  removableTabs: NavigationPinTabId[];
+};
+
+type NavigationShellDragController = {
+  activateDrag: (id: NavigationPinTabId, source: 'dock' | 'more', metrics: NavDragMetrics) => void;
+  dragDockRect: SharedValue<DockRect | null>;
+  dragLayout: SharedValue<NavDragLayout>;
+  dragPosition: NavDragPosition;
+  updateDragMetrics: (metrics: NavDragMetrics) => void;
+};
+
+export const NavigationShellDragContext = createContext<NavigationShellDragController | null>(null);
 
 export type NavigationNavigateOptions = {
   push?: boolean;
@@ -104,15 +131,12 @@ export type MainNavigatorHandler = (
   href: Href,
 ) => boolean;
 
-export type NavigationShellState = {
-  activeDestination: NavDestinationId | undefined;
-  activeDockTab: NavTabId | undefined;
-  dockClearance: number;
-  isAtRoot: boolean;
-  isDockVisible: boolean;
-  isOnboardingBlocking: boolean;
+export type NavigationShellLayoutState = {
+  isCompactDrawerLeading: boolean;
+  isDrawerOverlayEligible: boolean;
   isFileListCollapsed: boolean;
-  isVerticalRailVisible: boolean;
+  isOnboardingBlocking: boolean;
+  isSettingsRoute: boolean;
   middleColumnWidth: number;
   pinnedTabs: NavigationPinTabId[];
   restingDockClearance: number;
@@ -120,28 +144,38 @@ export type NavigationShellState = {
   shellMode: NavigationShellMode;
 };
 
+export type NavigationShellVisibilityState = {
+  dockClearance: number;
+  isDockVisible: boolean;
+  isShellNavVisible: boolean;
+  isVerticalRailVisible: boolean;
+};
+
+export type NavigationShellState = NavigationShellLayoutState &
+  NavigationShellVisibilityState & {
+    activeDestination: NavDestinationId | undefined;
+    activeDockTab: NavTabId | undefined;
+    isAtRoot: boolean;
+  };
+
 export type NavigationShellActions = {
   closePinPopover: () => void;
-  endDrag: () => void;
+  endDrag: (commit: boolean) => void;
+  getBackFallbackHref: () => Href;
+  invokeLocalBackHandler: () => boolean;
   navigateToDestination: (id: NavDestinationId, options?: NavigationNavigateOptions) => void;
   openPinPopover: (popover: NavPinPopoverState) => void;
   pinTabToDock: (id: NavigationPinTabId, insertIndex?: number) => boolean;
   registerDockRect: (rect: DockRect | null) => void;
   registerHideDock: () => () => void;
+  registerLocalBackHandler: (handler: () => void) => () => void;
   registerMainNavigator: (handler: MainNavigatorHandler | null) => void;
   reorderMiddleTab: (id: NavigationPinTabId, targetIndex: number) => void;
   reportDockHeight: (height: number) => void;
   reportMiddleColumnWidth: (source: MiddleColumnSource, width: number) => void;
   setFileListCollapsed: (collapsed: boolean) => void;
-  startDrag: (input: {
-    id: NavigationPinTabId;
-    source: 'dock' | 'more';
-    x: number;
-    y: number;
-  }) => void;
   toggleFileListCollapsed: () => void;
   unpinTabFromDock: (id: NavigationPinTabId) => boolean;
-  updateDrag: (x: number, y: number) => void;
 };
 
 export type NavigationShellInteraction = {
@@ -153,13 +187,60 @@ export type NavigationShellInteraction = {
 export type NavigationShellContextValue = NavigationShellState & NavigationShellActions;
 
 export const NavigationShellContext = createContext<NavigationShellState | null>(null);
+export const NavigationShellLayoutContext = createContext<NavigationShellLayoutState | null>(null);
+export const NavigationShellVisibilityContext =
+  createContext<NavigationShellVisibilityState | null>(null);
 export const NavigationShellActionsContext = createContext<NavigationShellActions | null>(null);
 export const NavigationShellInteractionContext = createContext<NavigationShellInteraction | null>(
   null,
 );
+export const NavigationShellLocalBackContext = createContext<boolean>(false);
 
 export function useOptionalNavigationShell(): NavigationShellState | null {
   return use(NavigationShellContext);
+}
+
+/**
+ * Subscribes only to structural shell layout and root drawer/settings flags so route switches
+ * between compact root tabs do not cascade re-renders into wrappers and sidebars.
+ */
+export function useOptionalNavigationShellLayout(): NavigationShellLayoutState | null {
+  const layout = use(NavigationShellLayoutContext);
+  if (layout) return layout;
+  const shell = use(NavigationShellContext);
+  if (!shell) return null;
+  return {
+    isCompactDrawerLeading: shell.isCompactDrawerLeading,
+    isDrawerOverlayEligible: shell.isDrawerOverlayEligible,
+    isFileListCollapsed: shell.isFileListCollapsed,
+    isOnboardingBlocking: shell.isOnboardingBlocking,
+    isSettingsRoute: shell.isSettingsRoute,
+    middleColumnWidth: shell.middleColumnWidth,
+    pinnedTabs: shell.pinnedTabs,
+    restingDockClearance: shell.restingDockClearance,
+    restingDockHeight: shell.restingDockHeight,
+    shellMode: shell.shellMode,
+  };
+}
+
+export function useNavigationShellLayout(): NavigationShellLayoutState {
+  const layout = useOptionalNavigationShellLayout();
+  if (!layout) {
+    throw new Error('useNavigationShellLayout must be used inside NavigationShellProvider');
+  }
+  return layout;
+}
+
+export function useOptionalNavigationShellVisibility(): NavigationShellVisibilityState | null {
+  return use(NavigationShellVisibilityContext);
+}
+
+export function useNavigationShellVisibility(): NavigationShellVisibilityState {
+  const visibility = useOptionalNavigationShellVisibility();
+  if (!visibility) {
+    throw new Error('useNavigationShellVisibility must be used inside NavigationShellProvider');
+  }
+  return visibility;
 }
 
 export function useOptionalNavigationShellActions(): NavigationShellActions | null {
@@ -195,16 +276,14 @@ const FALLBACK_NAVIGATION_CONTEXT = createContext<
   ContextType<typeof NavigationContext> | undefined
 >(undefined);
 
-/**
- * Hides the compact floating dock while temporary overlays/composers own the bottom edge of a
- * focused screen, releasing the registration if another route covers it in the stack.
- */
-export function useHideFloatingDock(hidden: boolean): void {
-  const register = useOptionalNavigationShellActions()?.registerHideDock;
+function useFocusedShellRegistration(
+  active: boolean,
+  register: (() => () => void) | undefined,
+): void {
   const navigation = use(NavigationContext ?? FALLBACK_NAVIGATION_CONTEXT);
 
   useEffect(() => {
-    if (!hidden || !register) return;
+    if (!active || !register) return;
     if (
       !navigation ||
       typeof navigation.isFocused !== 'function' ||
@@ -237,9 +316,44 @@ export function useHideFloatingDock(hidden: boolean): void {
       unsubscribeBlur();
       release();
     };
-  }, [hidden, navigation, register]);
+  }, [active, navigation, register]);
 }
 
+/**
+ * Hides the compact floating dock while temporary overlays/composers own the bottom edge of a
+ * focused screen, releasing the registration if another route covers it in the stack.
+ */
+export function useHideFloatingDock(hidden: boolean): void {
+  const register = useOptionalNavigationShellActions()?.registerHideDock;
+  useFocusedShellRegistration(hidden, register);
+}
+
+/**
+ * Registers a focus-scoped back handler for an in-screen layer (such as a folder drill-down)
+ * so iOS edge-back and sidebar drawer coordination know a local back step takes priority.
+ */
+export function useLocalEdgeBack(onBack: () => void, enabled = true): void {
+  const registerLocalBackHandler = useOptionalNavigationShellActions()?.registerLocalBackHandler;
+  const onBackRef = useRef(onBack);
+  useLayoutEffect(() => {
+    onBackRef.current = onBack;
+  });
+
+  const register = useMemo(
+    () =>
+      registerLocalBackHandler
+        ? () => registerLocalBackHandler(() => onBackRef.current())
+        : undefined,
+    [registerLocalBackHandler],
+  );
+
+  useFocusedShellRegistration(enabled, register);
+}
+
+/** Returns whether any focused screen currently owns an active local edge-back handler. */
+export function useHasLocalEdgeBack(): boolean {
+  return use(NavigationShellLocalBackContext);
+}
 /** Reports a permanent middle column width so BottomSheets center inside the open pane. */
 export function useReportMiddleColumnWidth(source: MiddleColumnSource, width: number): void {
   const report = useOptionalNavigationShellActions()?.reportMiddleColumnWidth;
@@ -255,12 +369,12 @@ export function useReportMiddleColumnWidth(source: MiddleColumnSource, width: nu
 
 /** Extra bottom padding above `insets.bottom` so scrollable roots and composers clear the dock. */
 export function useNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.dockClearance ?? 0;
+  const visibility = useOptionalNavigationShellVisibility();
+  return visibility?.dockClearance ?? 0;
 }
 
 /** Stable compact-dock bottom clearance for root screens so secondary pushes/pops never reflow. */
 export function useRootNavigationDockClearance(): number {
-  const shell = useOptionalNavigationShell();
-  return shell?.restingDockClearance ?? 0;
+  const layout = useOptionalNavigationShellLayout();
+  return layout?.restingDockClearance ?? 0;
 }

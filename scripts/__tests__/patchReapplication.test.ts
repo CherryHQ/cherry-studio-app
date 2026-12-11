@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
 // EAS reinstalls after prebuild, and a non-trivial pnpm install re-applies patches in place. A
 // patched file whose every hunk still matches the patched source then receives the change twice
 // (duplicate imports, Kotlin "Conflicting overloads"). Each patched file needs at least one hunk
 // whose original lines disappear once applied.
-type Hunk = { original: string[]; adds: boolean };
+type Hunk = { original: string[]; changes: boolean };
 
 function patchedFiles(patch: string): Map<string, Hunk[]> {
   const files = new Map<string, Hunk[]>();
@@ -18,7 +18,7 @@ function patchedFiles(patch: string): Map<string, Hunk[]> {
       .map((hunk) => {
         const lines = hunk.split('\n').slice(1);
         return {
-          adds: lines.some((line) => line.startsWith('+')),
+          changes: lines.some((line) => line.startsWith('+') || line.startsWith('-')),
           original: lines
             .filter((line) => line.startsWith(' ') || line.startsWith('-'))
             .map((line) => line.slice(1)),
@@ -33,37 +33,43 @@ function contains(source: string[], block: string[]): boolean {
   return source.some((_, start) => block.every((line, offset) => source[start + offset] === line));
 }
 
-function escapeRegExp(value: string): string {
-  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
-
 const workspace = readFileSync('pnpm-workspace.yaml', 'utf8');
-const lockfile = readFileSync('pnpm-lock.yaml', 'utf8');
 const patches = [...workspace.matchAll(/^ {2}['"]?(.+?)['"]?: (patches\/\S+\.patch)$/gm)].map(
   ([, spec, path]) => ({ spec, path }),
 );
+const virtualStore = 'node_modules/.pnpm';
+const installations = readdirSync(virtualStore, { withFileTypes: true })
+  .filter((entry) => entry.isDirectory())
+  .map((entry) => join(virtualStore, entry.name, 'node_modules'));
+
+function installedRoots(name: string, version: string): string[] {
+  // The virtual store may hash both the patch suffix and the peer variant.
+  const roots = new Set<string>();
+  for (const installation of installations) {
+    const root = join(installation, name);
+    const manifest = join(root, 'package.json');
+    if (!existsSync(manifest)) continue;
+    const installed = JSON.parse(readFileSync(manifest, 'utf8'));
+    if (installed.name === name && installed.version === version) roots.add(realpathSync(root));
+  }
+  return [...roots];
+}
 
 test.each(patches)('$path cannot apply twice to its installed package', ({ spec, path }) => {
   const at = spec.lastIndexOf('@');
-  const name = spec.slice(0, at);
-  const prefix = `${name.replace('/', '+')}@${spec.slice(at + 1)}_patch_hash=`;
-  // Earlier patch revisions can leave sibling installs; check the one the lockfile selects.
-  const hash = new RegExp(`^ {2}['"]?${escapeRegExp(spec)}['"]?: (\\w+)$`, 'm').exec(lockfile)?.[1];
-  const store = readdirSync('node_modules/.pnpm').find(
-    (entry) =>
-      entry.startsWith(prefix) && hash?.startsWith(entry.slice(prefix.length).split('_')[0]),
-  );
-  expect(store).toBeDefined();
-  const root = join('node_modules/.pnpm', store!, 'node_modules', name);
+  const roots = installedRoots(spec.slice(0, at), spec.slice(at + 1));
+  expect(roots.length).toBeGreaterThan(0);
 
-  const reapplicable = [...patchedFiles(readFileSync(path, 'utf8'))]
-    .filter(([file, hunks]) => {
+  const files = patchedFiles(readFileSync(path, 'utf8'));
+  const reapplicable = [];
+  for (const root of roots) {
+    for (const [file, hunks] of files) {
       const target = join(root, file);
-      if (!existsSync(target) || !hunks.some((hunk) => hunk.adds)) return false;
+      if (!existsSync(target) || !hunks.some((hunk) => hunk.changes)) continue;
       const source = readFileSync(target, 'utf8').split('\n');
-      return hunks.every((hunk) => contains(source, hunk.original));
-    })
-    .map(([file]) => file);
+      if (hunks.every((hunk) => contains(source, hunk.original))) reapplicable.push(target);
+    }
+  }
 
   expect(reapplicable).toEqual([]);
 });

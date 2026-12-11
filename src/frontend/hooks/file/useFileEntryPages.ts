@@ -11,6 +11,7 @@ const FILE_ENTRY_PAGE_SIZE = 30;
 export type ResolvedFileEntry = {
   libraryFile?: LibraryFile;
   entry: FileEntry;
+  isPreviewLoading?: boolean;
   previewUri: string | undefined;
   uri: string | undefined;
 };
@@ -24,6 +25,7 @@ type FileUriPageResult = {
 
 type FilePreviewResult = {
   data: ResolvedFileEntry | undefined;
+  isFetching: boolean;
 };
 
 /** Shared cursor pages and batched previews for the library and attachment picker. */
@@ -57,6 +59,7 @@ export function useFileEntryPages({
       pages.map((page) =>
         queryOptions({
           enabled,
+          meta: { fileEntryIds: page.items.map((entry) => entry.id) },
           // Page membership changes after deletion. Keep surviving files visible
           // while the new page resolves, using their existing per-file previews.
           placeholderData: () => {
@@ -116,7 +119,14 @@ export function useFileEntryPages({
     (results: readonly FilePreviewResult[]) =>
       results.map((result, index) => {
         const item = uriPages.entries[index];
-        return fileEntryPreviewKind(item.entry) === 'image' ? (result.data ?? item) : item;
+        if (!item.uri || item.previewUri) return item;
+        // A thumbnail result only updates the preview, never the resolved original.
+        const previewUri = result.data?.previewUri;
+        return {
+          ...item,
+          previewUri,
+          ...(result.isFetching && !previewUri ? { isPreviewLoading: true } : {}),
+        };
       }),
     [uriPages.entries],
   );
@@ -126,7 +136,8 @@ export function useFileEntryPages({
     return (item: ResolvedFileEntry, libraryFile: LibraryFile | undefined) => {
       const previous = cache.get(item);
       if (previous && previous.libraryFile === libraryFile) return previous;
-      const resolved = { ...item, libraryFile };
+      // The URI cache can outlive metadata changes that share the same timestamp.
+      const resolved = { ...item, entry: libraryFile?.entry ?? item.entry, libraryFile };
       cache.set(item, resolved);
       return resolved;
     };

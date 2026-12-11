@@ -44,8 +44,17 @@ export function getMetaToolStatusText(
 ) {
   if (part.state === 'output-available') {
     if (toolName === 'tool_search') {
-      const namespaces = parseToolSearchNamespaces(part.output);
-      const toolCount = namespaces.reduce((count, group) => count + group.tools.length, 0);
+      const countFromSummary =
+        part.deferredToolResult && isRecord(part.output)
+          ? part.output.toolSearchResultCount
+          : undefined;
+      const toolCount =
+        typeof countFromSummary === 'number'
+          ? countFromSummary
+          : parseToolSearchNamespaces(part.output).reduce(
+              (count, group) => count + group.tools.length,
+              0,
+            );
       if (toolCount === 0) return t('chat.metaToolSearch.noResults');
       const catalogTotal = isRecord(part.output) ? part.output.catalogTotal : undefined;
       return catalogTotal === toolCount

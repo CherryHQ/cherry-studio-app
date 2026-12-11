@@ -51,9 +51,6 @@ Headers and bottom toolbars inside it render inline. The provider can supply a l
 one pane control before the page's trailing actions, and the inline title alignment. The Files
 Master-Detail host uses it for both the library list and preview columns.
 
-`ChatDockLayoutProvider` shares the height measured by `ChatDockFooter`, including its top gap,
-across the chat and drawer. The sidebar adds this space to the composer's action-center offset so
-its floating controls stay aligned when footer text wraps or scales. It also shares the chat's native header height,
-published by the iOS chat header, so the sidebar's title row can sit level with the header's
-controls where the header does not start below the top safe area, as on an iPhone Duo's inner
-display.
+`ChatDockLayoutProvider` shares the native chat header height published by the iOS chat header.
+The sidebar uses it to align its title where the header does not start below the top safe area,
+as on an iPhone Duo's inner display.

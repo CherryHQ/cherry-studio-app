@@ -37,5 +37,7 @@ export type {
   MessageListHandle,
   MessageListItem,
   MessageListProps,
+  MessageListVisibleRow,
+  MessageListVisibleRowSnapshot,
   MessageRenderer,
 } from './types';

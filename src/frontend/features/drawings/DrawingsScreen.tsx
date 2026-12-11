@@ -6,15 +6,24 @@ import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
+import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { useHideFloatingDock } from '@/frontend/appShell/navigationShell/state';
-import { ComposerDock, ComposerSessionProvider } from '@/frontend/components/Composer';
+import {
+  ComposerDock,
+  ComposerSessionProvider,
+  useComposerPresentationState,
+} from '@/frontend/components/Composer';
 import {
   PaintingInputProvider,
   type PaintingInputSubmission,
   PaintingWorkspaceInput,
 } from '@/frontend/components/PaintingInput';
 import { paintingGenerationInput } from '@/frontend/components/PaintingInput/paintingGenerationInput';
-import { SelectionProvider, useSelectionState } from '@/frontend/components/Selection';
+import {
+  SelectionProvider,
+  useSelectionActions,
+  useSelectionState,
+} from '@/frontend/components/Selection';
 import { useStartPaintingGeneration } from '@/frontend/data/paintings/usePaintings';
 
 import { PaintingBoardList } from './components/PaintingBoardList';
@@ -43,10 +52,21 @@ function DrawingsScreenBody() {
   const { left, right } = useSafeAreaInsets();
   const startGeneration = useStartPaintingGeneration();
   const [dockHeight, setDockHeight] = useState(0);
-  const { isEditing } = useSelectionState();
+  const { exitEditing } = useSelectionActions();
+  const { isEditing, selectedIds } = useSelectionState();
   const expansion = useComposerExpansion();
   const isExpanded = Boolean(expansion?.state.isPresented);
-  useHideFloatingDock(isExpanded);
+  const { isEditing: isComposerEditing } = useComposerPresentationState();
+  const measureDock = useCallback(
+    (height: number) => {
+      if (isExpanded || isComposerEditing) return;
+      const next = Math.ceil(height);
+      setDockHeight((current) => (current === next ? current : next));
+    },
+    [isComposerEditing, isExpanded],
+  );
+  useHideFloatingDock(isExpanded || isEditing);
+  useFocusedBackPress(exitEditing, isEditing);
   const handleGenerate = useCallback(
     async (input: PaintingInputSubmission) => {
       const started = await startGeneration(paintingGenerationInput(input));
@@ -57,7 +77,10 @@ function DrawingsScreenBody() {
 
   return (
     <>
-      <RouteHeader title={t('navigation.paintings')} />
+      <RouteHeader
+        selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
+        title={t('navigation.paintings')}
+      />
       {/* Margins, not padding: the dock is absolutely placed and would otherwise reach under a
           side safe area, such as the status bar down an iPhone Duo's trailing edge. */}
       <View className="flex-1" style={{ marginLeft: left, marginRight: right }}>
@@ -69,7 +92,7 @@ function DrawingsScreenBody() {
           className="absolute inset-0"
           style={{ opacity: isEditing ? 0 : 1 }}
         >
-          <ComposerDock layoutMode="expandable" onHeightChange={setDockHeight}>
+          <ComposerDock layoutMode="expandable" onHeightChange={measureDock}>
             <View className={isExpanded ? 'w-full' : 'mx-auto w-full max-w-[720px]'}>
               <PaintingWorkspaceInput
                 onCancel={noop}

@@ -2,20 +2,16 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import {
-  BackgroundPressExclusion,
-  ContextMenuExclusion,
-  ShimmerText,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, ShimmerText } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { pressMotion } from '@cherrystudio/ui/motion';
-import { use, useEffect, useMemo, useRef } from 'react';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
+import { use, useLayoutEffect, useMemo, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -34,6 +30,7 @@ import type { ToolMessagePart } from './toolPartState';
 
 const CARD_BASE_CLASS = 'gap-1 overflow-hidden rounded-2xl border border-border px-3.5 py-3';
 const CARD_STYLE = { borderCurve: 'continuous' } as const;
+// The live preference gates the animation in both directions, including when motion is re-enabled.
 const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.Never } as const;
 const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.Never } as const;
 
@@ -94,11 +91,11 @@ function DispatchRowStatus({
 function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) {
   const { t } = useTranslation();
   const openSheet = use(OpenRemoteSessionSheetContext);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const pressScale = useSharedValue(1);
   const isPressedRef = useRef(false);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (reducedMotion) {
       isPressedRef.current = false;
       pressScale.set(1);
@@ -187,44 +184,42 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
     pressScale.set(withTiming(pressMotion.subtleScale, PRESS_IN_CONFIG));
   };
   const handlePressOut = () => {
-    if (!isPressedRef.current) return;
+    if (reducedMotion || !isPressedRef.current) return;
     isPressedRef.current = false;
     pressScale.set(withSpring(1, PRESS_OUT_CONFIG));
   };
 
   return (
     <BackgroundPressExclusion>
-      <ContextMenuExclusion>
-        <Pressable
-          accessibilityLabel={[
-            action,
-            title,
-            connection,
-            status,
-            attachments,
-            view.pendingApprovalTitle,
-          ]
-            .filter(Boolean)
-            .join(', ')}
-          accessibilityRole="button"
-          onPress={() => {
-            haptics.light();
-            openSheet(target);
-          }}
-          onPressIn={handlePressIn}
-          onPressOut={handlePressOut}
-          testID="desktop-task-pip-card"
-        >
-          {({ pressed }) => (
-            <Animated.View
-              className={`${CARD_BASE_CLASS} ${pressed ? 'bg-secondary' : 'bg-card'}`}
-              style={[CARD_STYLE, animatedCardStyle]}
-            >
-              {content}
-            </Animated.View>
-          )}
-        </Pressable>
-      </ContextMenuExclusion>
+      <Pressable
+        accessibilityLabel={[
+          action,
+          title,
+          connection,
+          status,
+          attachments,
+          view.pendingApprovalTitle,
+        ]
+          .filter(Boolean)
+          .join(', ')}
+        accessibilityRole="button"
+        onPress={() => {
+          haptics.light();
+          openSheet(target);
+        }}
+        onPressIn={handlePressIn}
+        onPressOut={handlePressOut}
+        testID="desktop-task-pip-card"
+      >
+        {({ pressed }) => (
+          <Animated.View
+            className={`${CARD_BASE_CLASS} ${pressed ? 'bg-secondary' : 'bg-card'}`}
+            style={[CARD_STYLE, animatedCardStyle]}
+          >
+            {content}
+          </Animated.View>
+        )}
+      </Pressable>
     </BackgroundPressExclusion>
   );
 }

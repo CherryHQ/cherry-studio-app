@@ -78,7 +78,9 @@ function view(
 function attach(initial = view(), records: SubmissionRecord[] = []) {
   const stored = new Map(records.map((record) => [record.id, record]));
   const history = new Map<SubmissionId, EntryRecord[]>();
+  const metadataOverrides = new Map<SubmissionId, JsonObject>();
   const metadata = (record: SubmissionRecord) =>
+    metadataOverrides.get(record.id) ??
     piSubmissionMetadata(
       {
         requestId: record.requestId!,
@@ -94,8 +96,10 @@ function attach(initial = view(), records: SubmissionRecord[] = []) {
   let advance!: Parameters<WatchHandle<ConversationView>['start']>[0];
   let commit!: (records: readonly SubmissionRecord[]) => void;
   let interactionCommitted!: () => void;
+  let metadataCommitted!: () => void;
   const documents = new Map<string, JsonObject>();
   const detach = jest.fn();
+  const submissionMetadata = jest.fn(async (record: SubmissionRecord) => metadata(record));
   const turnEntries = jest.fn(
     async (_session: string, record: SubmissionRecord) => history.get(record.id) ?? [],
   );
@@ -113,6 +117,10 @@ function attach(initial = view(), records: SubmissionRecord[] = []) {
       interactionCommitted = listener;
       return () => {};
     },
+    observeSubmissionMetadata: (listener: () => void) => {
+      metadataCommitted = listener;
+      return () => {};
+    },
     snapshotDocument: async (token: { definition: { kind: string } }) =>
       documents.get(token.definition.kind),
     observeSubmissions: async (_session: string, listener: typeof commit) => {
@@ -128,7 +136,7 @@ function attach(initial = view(), records: SubmissionRecord[] = []) {
     }),
     submissions: async (ids: readonly SubmissionId[]) =>
       ids.map((id) => ({ record: stored.get(id)!, metadata: metadata(stored.get(id)!) })),
-    submissionMetadata: async (record: SubmissionRecord) => metadata(record),
+    submissionMetadata,
     turnEntries,
     contextUsageEstimate,
     latestInput,
@@ -143,6 +151,8 @@ function attach(initial = view(), records: SubmissionRecord[] = []) {
     observer,
     events,
     history,
+    metadataOverrides,
+    submissionMetadata,
     turnEntries,
     contextUsageEstimate,
     latestInput,
@@ -150,6 +160,10 @@ function attach(initial = view(), records: SubmissionRecord[] = []) {
     documents,
     notifyInteractions: async () => {
       interactionCommitted();
+      await new Promise((resolve) => setImmediate(resolve));
+    },
+    notifyMetadata: async () => {
+      metadataCommitted();
       await new Promise((resolve) => setImmediate(resolve));
     },
     latest: () => events.findLast((event) => event.type === 'turn.updated')!.turn,
@@ -336,9 +350,13 @@ test('refreshes an idle context after background compaction and restores it on a
       type: 'context.usage.updated',
       usage: { messageId: 'assistant-1', tokens: 12_000, estimated: true, canCompact: true },
     });
-    // A live-document-only frame must not reread the full retained context.
-    await fixture.advance(compacted);
+    await fixture.advance({ ...compacted, docs: { ...compacted.docs, 'pi.live': {} } });
     expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(2);
+    await fixture.advance({
+      ...compacted,
+      conversation: { ...compacted.conversation, id: 2 as ConversationId },
+    });
+    expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(3);
   } finally {
     await fixture.observer.stop();
   }
@@ -358,6 +376,54 @@ test('reanchors usage when a coalesced run commits before its submission notific
       type: 'context.usage.updated',
       usage: { messageId: 'assistant-3', tokens: 100, canCompact: true },
     });
+    expect(fixture.contextUsageEstimate).toHaveBeenCalledTimes(2);
+  } finally {
+    await fixture.observer.stop();
+  }
+});
+
+test('keeps the last context usage and processes later frames after a transient live read failure', async () => {
+  const fixture = attach(view({}, [entry(2, 'Answer')]), [
+    { ...input(), status: 'done', answer: 2 as EntryId },
+  ]);
+  fixture.contextUsageEstimate
+    .mockResolvedValueOnce({ tokens: 100 })
+    .mockRejectedValueOnce(new Error('Temporary read failure'))
+    .mockResolvedValueOnce({ tokens: 120 });
+  const records: LogRecord[] = [];
+  const dispose = installLogWriter((record) => records.push(record));
+  try {
+    expect(await fixture.observer.start()).toMatchObject({
+      contextUsage: { messageId: 'assistant-1', tokens: 100 },
+    });
+    await fixture.advance(view({}, [entry(3, 'Next')]));
+    expect(records).toContainEqual(
+      expect.objectContaining({ level: 'warn', message: 'Could not update Pi context usage' }),
+    );
+    expect(fixture.events.filter(({ type }) => type === 'context.usage.updated')).toEqual([]);
+
+    await fixture.advance(view({}, [entry(4, 'Later')]));
+    expect(fixture.events).toContainEqual({
+      type: 'context.usage.updated',
+      usage: { messageId: 'assistant-1', tokens: 120, canCompact: true },
+    });
+    expect(fixture.events.some(({ type }) => type === 'projection.failed')).toBe(false);
+  } finally {
+    dispose();
+    await fixture.observer.stop();
+  }
+});
+
+test('reports storage exhaustion from a live projection to the host', async () => {
+  const fixture = attach(view({}, [entry(2, 'Answer')]), [
+    { ...input(), status: 'done', answer: 2 as EntryId },
+  ]);
+  await fixture.observer.start();
+  const error = new Error('Row too big to fit into CursorWindow');
+  fixture.contextUsageEstimate.mockRejectedValueOnce(error);
+  try {
+    await expect(fixture.advance(view({}, [entry(3, 'Next')]))).rejects.toBe(error);
+    expect(fixture.events).toContainEqual({ type: 'projection.failed', error });
   } finally {
     await fixture.observer.stop();
   }
@@ -451,12 +517,28 @@ test('projects immutable streamed values without changing earlier snapshots', as
 
 test('retains retry feedback until response content arrives or a tool round commits', async () => {
   const fixture = attach(view({ run }), [input()]);
+  const records: LogRecord[] = [];
+  const dispose = installLogWriter((record) => records.push(record));
   try {
     expect((await fixture.observer.start()).activeTurn?.isRetrying).toBeUndefined();
     await fixture.advance(
-      view({ run, generation: { attempt: 1, retry: { at: 3, error: 'private timeout' } } }),
+      view({
+        run,
+        generation: { attempt: 1, retry: { from: 1000, at: 3500, error: 'private timeout' } },
+      }),
     );
+    expect(fixture.latest()).toMatchObject({ isRetrying: true, retryAt: 3500 });
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'Pi durable generation retry scheduled',
+        retryAttempt: 1,
+        retryDelayMs: 2500,
+      }),
+    );
+    await fixture.advance(view({ run, generation: { attempt: 1 } }));
     expect(fixture.latest().isRetrying).toBe(true);
+    expect(fixture.latest()).not.toHaveProperty('retryAt');
     await fixture.advance(
       view({
         run,
@@ -472,8 +554,13 @@ test('retains retry feedback until response content arrives or a tool round comm
     await fixture.advance(view({ run, generation: { attempt: 1, message: response('Resumed') } }));
     expect(fixture.latest().isRetrying).toBeUndefined();
     await fixture.advance(
-      view({ run, generation: { attempt: 2, retry: { at: 4, error: 'private timeout' } } }),
+      view({
+        run,
+        generation: { attempt: 2, retry: { from: 4000, at: 4000, error: 'private timeout' } },
+      }),
     );
+    expect(fixture.latest()).toMatchObject({ isRetrying: true, retryAt: 4000 });
+    expect(records).toContainEqual(expect.objectContaining({ retryAttempt: 2, retryDelayMs: 0 }));
     const tool: EntryRecord = {
       ...entry(2, ''),
       model: [
@@ -492,7 +579,9 @@ test('retains retry feedback until response content arrives or a tool round comm
       parts: [{ type: 'tool', state: 'input-available' }],
     });
     expect(fixture.latest().isRetrying).toBeUndefined();
+    expect(fixture.latest()).not.toHaveProperty('retryAt');
   } finally {
+    dispose();
     await fixture.observer.stop();
   }
 });
@@ -542,6 +631,14 @@ test('projects nested tool progress and drops it when the parent result commits'
       ),
     );
     expect(fixture.latest().parts[0]).toMatchObject({ progress: { calls: [{ status: 'error' }] } });
+    const newArguments = { query: 'mail' };
+    await fixture.advance(
+      view({ run, tools: [tool], nestedTools: [{ ...child, arguments: newArguments }] }, [call]),
+    );
+    expect(fixture.latest().parts[0]).toHaveProperty(
+      'progress.calls.0.args',
+      JSON.stringify(newArguments),
+    );
     const result: EntryRecord = {
       id: 3 as EntryId,
       conversationId,
@@ -558,11 +655,15 @@ test('projects nested tool progress and drops it when the parent result commits'
         },
       ],
     };
+    const committedEntries = [call, result];
     await fixture.advance(
-      view({ run, tools: [{ ...tool, status: 'done', entry: result.id }] }, [call, result]),
+      view({ run, tools: [{ ...tool, status: 'done', entry: result.id }] }, committedEntries),
     );
     expect(fixture.latest().parts[0]).toMatchObject({ state: 'output-available' });
     expect(fixture.latest().parts[0]).not.toHaveProperty('progress');
+    const completedTool = fixture.latest().parts[0];
+    await fixture.advance(view({ run }, committedEntries));
+    expect(fixture.latest().parts[0]).toBe(completedTool);
     expect(initial.parts[0]).toMatchObject({ progress: { calls: [{ status: 'running' }] } });
   } finally {
     await fixture.observer.stop();
@@ -863,4 +964,62 @@ test('detaches before draining reads and emits no settlement after stop', async 
   release([entry(2, 'finished after stop')]);
   await stopping;
   expect(fixture.events).toEqual([]);
+});
+
+test('does not re-read submissionMetadata or emit queued turn.updated on streaming frames until metadata commits', async () => {
+  const active = input(1);
+  const queued: SubmissionRecord = {
+    id: 2 as SubmissionId,
+    conversationId,
+    requestId: 'request-2',
+    type: 'input',
+    status: 'queued',
+  };
+  const withQueue = (text: string): ConversationView => ({
+    ...view({ run, generation: { attempt: 0, message: response(text) } }),
+    docs: {
+      'pi.live': detachedJson({ run, generation: { attempt: 0, message: response(text) } }),
+      'pi.inbox': { items: [{ id: queued.id, mode: 'followUp', content: 'Next' }] },
+    },
+  });
+  const fixture = attach(withQueue('A'), [active, queued]);
+  try {
+    const initial = await fixture.observer.start();
+    expect(initial.queue).toHaveLength(1);
+    expect(fixture.submissionMetadata).not.toHaveBeenCalled();
+
+    await fixture.advance(withQueue('AB'));
+    await fixture.advance(withQueue('ABC'));
+    expect(fixture.submissionMetadata).not.toHaveBeenCalled();
+    expect(
+      fixture.events.filter(
+        (event) => event.type === 'turn.updated' && event.turn.status === 'queued',
+      ),
+    ).toEqual([]);
+    expect(fixture.events.filter((event) => event.type === 'queue.updated')).toEqual([]);
+
+    fixture.metadataOverrides.set(
+      queued.id,
+      piSubmissionMetadata(
+        {
+          requestId: 'request-2',
+          turnId: 'turn-2',
+          userMessageId: 'user-2',
+          assistantMessageId: 'assistant-2',
+          createdAt: 1,
+          input: [{ type: 'text', text: 'Question' }],
+          metadata: { parentMessageId: 'assistant-1', steer: true },
+        },
+        [],
+      ),
+    );
+    await fixture.notifyMetadata();
+    expect(fixture.submissionMetadata).toHaveBeenCalledTimes(2);
+    expect(fixture.events.findLast((event) => event.type === 'queue.updated')).toMatchObject({
+      type: 'queue.updated',
+      queue: [expect.objectContaining({ metadata: expect.objectContaining({ steer: true }) })],
+    });
+  } finally {
+    await fixture.observer.stop();
+  }
 });

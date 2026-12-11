@@ -1,2 +1,2 @@
 export { DisclosureChevron } from './disclosure-chevron';
-export { DisclosureContent } from './disclosure-content';
+export { DisclosureContent, type DisclosureContentProps } from './disclosure-content';

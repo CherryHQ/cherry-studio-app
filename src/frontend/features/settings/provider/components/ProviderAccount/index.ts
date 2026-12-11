@@ -1,1 +1,1 @@
-export { refreshAccountProvider } from './useProviderAccount';
+export { refreshAccountProvider } from '@/frontend/appShell/account';

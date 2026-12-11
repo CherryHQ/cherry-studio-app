@@ -74,6 +74,10 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');

@@ -1,11 +1,30 @@
 import { inferAdapterFamily } from '@cherrystudio/provider-registry';
 import { loggerService } from '@logger';
-import { and, asc, desc, eq, gt, inArray, isNull, ne, notInArray, or, type SQL } from 'drizzle-orm';
+import {
+  and,
+  asc,
+  desc,
+  eq,
+  getTableColumns,
+  gt,
+  inArray,
+  isNull,
+  ne,
+  notInArray,
+  or,
+  type SQL,
+  sql,
+} from 'drizzle-orm';
 import * as Crypto from 'expo-crypto';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
+import {
+  createSqliteRowDecoder,
+  readSqliteRows,
+  sqliteSelection,
+} from '@/backend/data/db/readSqliteRows';
 import {
   agentSessionTable,
   agentTable,
@@ -38,6 +57,7 @@ import {
   DEFAULT_PROVIDER_SETTINGS,
 } from '@/shared/data/types/provider';
 import { resolveAuthOptional } from '@/shared/utils/providerAuth';
+import { isVertexProjectEndpoint } from '@/shared/utils/vertexAuth';
 
 import {
   assertEnterpriseSessionAdmitted,
@@ -55,6 +75,10 @@ import { applyScopedMoves, insertManyWithOrderKey, insertWithOrderKey } from './
 const logger = loggerService.withContext('ProviderService');
 const DEFAULT_PROVIDER_PAGE_LIMIT = 20;
 const MAX_PROVIDER_PAGE_LIMIT = 100;
+const providerSelection = sqliteSelection(getTableColumns(userProviderTable));
+const decodeProviderRow = createSqliteRowDecoder(userProviderTable);
+const providerOrder = sql`${desc(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID))},
+  ${asc(userProviderTable.orderKey)}, ${asc(userProviderTable.providerId)}`;
 
 type ProviderCursor = {
   isEnabled: boolean;
@@ -439,33 +463,20 @@ export class ProviderService {
     return application.get('CacheService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async list(query: { enabled?: boolean } = {}): Promise<Provider[]> {
     await application.get('ProviderCatalogRuntime').ensureReady();
-    const rows =
-      query.enabled === undefined
-        ? await this.db
-            .select()
-            .from(userProviderTable)
-            .orderBy(
-              desc(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID)),
-              asc(userProviderTable.orderKey),
-              asc(userProviderTable.providerId),
-            )
-        : await this.db
-            .select()
-            .from(userProviderTable)
-            .where(eq(userProviderTable.isEnabled, query.enabled))
-            .orderBy(
-              desc(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID)),
-              asc(userProviderTable.orderKey),
-              asc(userProviderTable.providerId),
-            );
+    const where =
+      query.enabled === undefined ? sql`1 = 1` : eq(userProviderTable.isEnabled, query.enabled);
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows<Pick<UserProviderRow, 'presetProviderId'> & Record<string, unknown>>(
+        sqlite,
+        sql`SELECT ${providerSelection} FROM ${userProviderTable} WHERE ${where} ORDER BY ${providerOrder}`,
+      ),
+    );
 
-    return rows.filter(isMobileSupportedProviderRow).map(rowToProvider);
+    return rows
+      .filter(isMobileSupportedProviderRow)
+      .map((row) => rowToProvider(decodeProviderRow(row)));
   }
 
   async listPage(query: ProviderListPageQuery = {}): Promise<CursorPaginationResponse<Provider>> {
@@ -490,18 +501,15 @@ export class ProviderService {
       conditions.push(afterProviderCursor(cursor));
     }
 
-    const rows = await this.db
-      .select()
-      .from(userProviderTable)
-      .where(and(...conditions))
-      .orderBy(
-        desc(userProviderTable.isEnabled),
-        desc(eq(userProviderTable.providerId, CLOUD_PROVIDER_ID)),
-        asc(userProviderTable.orderKey),
-        asc(userProviderTable.providerId),
-      )
-      .limit(limit + 1);
-    const pageRows = rows.slice(0, limit);
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${providerSelection} FROM ${userProviderTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${desc(userProviderTable.isEnabled)}, ${providerOrder} LIMIT ${limit + 1}`,
+      ),
+    );
+    const pageRows = rows.slice(0, limit).map(decodeProviderRow);
     const last = pageRows.at(-1);
 
     return {
@@ -519,11 +527,13 @@ export class ProviderService {
   }
 
   async getByProviderId(providerId: string): Promise<Provider> {
-    const [row] = await this.db
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
 
     if (!row || !isMobileSupportedProviderRow(row)) {
       throw DataApiErrorFactory.notFound('Provider', providerId);
@@ -533,11 +543,13 @@ export class ProviderService {
   }
 
   async getRowByProviderId(providerId: string): Promise<UserProviderRow | null> {
-    const [row] = await this.db
-      .select()
-      .from(userProviderTable)
-      .where(eq(userProviderTable.providerId, providerId))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userProviderTable)
+        .where(eq(userProviderTable.providerId, providerId))
+        .limit(1),
+    );
     return row ?? null;
   }
 
@@ -619,6 +631,7 @@ export class ProviderService {
     const row = (await this.dbService.withWriteTx((tx) => {
       if (values.presetProviderId === null) {
         assertCustomProviderEndpointConfiguration({
+          authType: values.authConfig?.type,
           defaultChatEndpoint: values.defaultChatEndpoint,
           endpointConfigs: values.endpointConfigs,
         });
@@ -680,8 +693,12 @@ export class ProviderService {
           updates.defaultChatEndpoint === undefined
             ? current.defaultChatEndpoint
             : updates.defaultChatEndpoint;
+        const nextAuthType = (
+          updates.authConfig === undefined ? current.authConfig : updates.authConfig
+        )?.type;
 
         assertCustomProviderEndpointConfiguration({
+          authType: nextAuthType,
           defaultChatEndpoint: nextDefaultChatEndpoint,
           endpointConfigs: nextEndpointConfigs,
         });
@@ -690,6 +707,10 @@ export class ProviderService {
           const removedEndpointTypes = getRemovedConfiguredChatEndpoints(
             current.endpointConfigs,
             nextEndpointConfigs,
+          ).filter(
+            (endpointType) =>
+              endpointType !== nextDefaultChatEndpoint ||
+              !isVertexProjectEndpoint(nextAuthType, endpointType),
           );
 
           if (removedEndpointTypes.length > 0) {

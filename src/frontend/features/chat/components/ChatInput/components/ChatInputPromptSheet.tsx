@@ -1,10 +1,11 @@
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
 import { BottomSheet, Spinner, useToast } from '@cherrystudio/ui/components';
 import { useFocusEffect } from 'expo-router';
-import { type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
 
+import { useComposerPickerSession } from '@/frontend/components/Composer';
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
 import { addMcpContentToDraft } from '@/frontend/components/McpContent';
 import { useBackendModule } from '@/frontend/data';
@@ -30,6 +31,7 @@ function promptKey(choice: ChatInputMcpPrompt): string {
 /** Resolves MCP prompt content; argument requests cover the list without losing its state. */
 export function ChatInputPromptSheet({
   agentId,
+  allowAttachments = true,
   onClose,
   onClosed,
   onSelect,
@@ -38,6 +40,7 @@ export function ChatInputPromptSheet({
   returnFocusRef,
 }: {
   agentId?: string;
+  allowAttachments?: boolean;
   onClose(): void;
   onClosed?: () => void;
   onSelect(): void;
@@ -66,14 +69,18 @@ export function ChatInputPromptSheet({
     setIsArgumentSheetOpen(false);
   }, []);
 
-  useEffect(() => cancelSelection, [agentId, cancelSelection]);
-  useEffect(() => {
-    if (open) listIsClosed.current = false;
-    else {
+  useComposerPickerSession({
+    open,
+    scope: agentId,
+    onScopeEnd: cancelSelection,
+    onShow: () => {
+      listIsClosed.current = false;
+    },
+    onHide: () => {
       selected.current?.controller.abort();
       selected.current = undefined;
-    }
-  }, [open]);
+    },
+  });
   useFocusEffect(
     useCallback(
       () => () => {
@@ -134,6 +141,9 @@ export function ChatInputPromptSheet({
     );
     controller.signal.throwIfAborted();
     if (!conversation) throw new Error('The composer is unavailable.');
+    if (!allowAttachments && content.files.length > 0) {
+      throw new Error('Attachments are disabled while editing.');
+    }
     await addMcpContentToDraft(content, files, conversation, controller.signal);
     if (selected.current === selection) {
       selected.current = undefined;

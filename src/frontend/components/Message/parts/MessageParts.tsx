@@ -1,4 +1,4 @@
-import { ContextMenuExclusion, MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -16,6 +16,7 @@ import { partitionMessageParts } from './partitionMessageParts';
 import { ProcessGroupPart } from './ProcessGroupPart';
 import { ReasoningDetailProvider } from './ReasoningPart';
 import { SourceGroup } from './SourceGroup';
+import { MessageWebSearchContext, useMessageWebSearchStore } from './tools/MessageWebSearchContext';
 
 type MessagePartsProps = {
   message: MessageListItem;
@@ -38,21 +39,30 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     () => omitGeneratedImageReferences(message.data.parts ?? []),
     [message.data.parts],
   );
+  const webSearchStore = useMessageWebSearchStore(parts);
+  const isSettled = message.status !== 'pending';
+  const isStreaming = !isSettled;
+  const isStreamingMarkdown = isStreaming && renderMode === 'markdown';
   // Parts keep their identity across renders (see the projection cache), so the
   // resolved text and source-number map stay stable for their consumers too.
   const citations = useMemo(
-    () => resolveMessageCitations(parts, message.data.citationSources),
-    [parts, message.data.citationSources],
+    () =>
+      resolveMessageCitations(
+        parts,
+        message.data.citationSources,
+        'display',
+        undefined,
+        isStreamingMarkdown,
+      ),
+    [parts, message.data.citationSources, isStreamingMarkdown],
   );
 
-  const { boundaries, body, files, process } = partitionMessageParts(parts);
+  const { boundaries, body, files, process } = useMemo(() => partitionMessageParts(parts), [parts]);
   const processItems = process.map(({ index, part }) => ({
     index,
     key: getMessagePartKey(message, part, index),
     part,
   }));
-  const isSettled = message.status !== 'pending';
-  const isStreaming = !isSettled;
   const hasContent = boundaries.length > 0 || body.length > 0 || process.length > 0;
   // Initial connection feedback ends when the reply has visible content, including process.
   const isWaitingForResponse = message.role === 'assistant' && isStreaming && !hasContent;
@@ -65,11 +75,26 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
     isSettled &&
     (parts.some((part) => part.type === 'source-url') ||
       message.data.citationSources?.some((source) => source.url));
+  const searchSuggestions = isSettled
+    ? parts.flatMap((part, index) =>
+        part.type === 'data-search-suggestions' ? [{ index, part }] : [],
+      )
+    : [];
+  const sourceGroup = showSources ? (
+    <SourceGroup
+      citationNumberBySourceId={citations.sourceNumberById}
+      parts={parts}
+      additionalSources={message.data.citationSources}
+    />
+  ) : null;
+  const searchSuggestionViews = searchSuggestions.map(({ index, part }) => (
+    <GoogleSearchSuggestions key={getMessagePartKey(message, part, index)} html={part.data.html} />
+  ));
   const initialImageAspectRatio = message.imageGeneration
     ? imageParamsAspectRatio(message.imageGeneration.paramValues)
     : undefined;
 
-  return (
+  const content = (
     <ReasoningDetailProvider items={processItems} key={message.id} message={message}>
       {hasContent || (isSettled && parts.length > 0) ? (
         <View className="gap-4">
@@ -81,58 +106,50 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
             />
           ))}
           {process.length > 0 ? (
-            <ContextMenuExclusion>
-              <ProcessGroupPart
-                key={message.id}
-                citationText={citations.textByPartIndex}
-                items={processItems}
-                message={message}
-                messageParts={parts}
-                renderMode={renderMode}
-              />
-            </ContextMenuExclusion>
+            <ProcessGroupPart
+              key={message.id}
+              citationText={citations.textByPartIndex}
+              items={processItems}
+              message={message}
+              messageParts={parts}
+              renderMode={renderMode}
+            />
           ) : null}
-          {body.map((item) =>
-            item.part.type === 'file' ? (
+          {body.map((item) => {
+            const key = getMessagePartKey(message, item.part, item.index);
+            return item.part.type === 'file' ? (
               <GeneratedFileStrip
                 initialImageAspectRatio={initialImageAspectRatio}
-                key={getMessagePartKey(message, item.part, item.index)}
-                parts={[item.part]}
-                partKeys={[getMessagePartKey(message, item.part, item.index)]}
+                key={key}
+                part={item.part}
+                partKey={key}
               />
             ) : (
               <MessagePartRenderer
                 isStreaming={isStreaming}
-                key={getMessagePartKey(message, item.part, item.index)}
+                key={key}
                 messageId={message.id}
-                messageParts={parts}
                 part={item.part}
+                partId={key}
+                sessionId={message.agentSessionId}
                 renderMode={renderMode}
                 resolvedText={citations.textByPartIndex.get(item.index)}
               />
-            ),
+            );
+          })}
+          {sourceGroup && searchSuggestionViews.length > 0 ? (
+            <View className="gap-1">
+              {sourceGroup}
+              {searchSuggestionViews}
+            </View>
+          ) : (
+            <>
+              {sourceGroup}
+              {searchSuggestionViews}
+            </>
           )}
-          {showSources ? (
-            <SourceGroup
-              citationNumberBySourceId={citations.sourceNumberById}
-              parts={parts}
-              additionalSources={message.data.citationSources}
-            />
-          ) : null}
-          {isSettled
-            ? parts.flatMap((part, index) =>
-                part.type === 'data-search-suggestions'
-                  ? [
-                      <GoogleSearchSuggestions
-                        key={getMessagePartKey(message, part, index)}
-                        html={part.data.html}
-                      />,
-                    ]
-                  : [],
-              )
-            : null}
           {/* Downloadable files collect in the footer once the answer settles.
-          Images stay in the body as soon as their file part arrives. */}
+        Images stay in the body as soon as their file part arrives. */}
           {isSettled && files.length > 0 ? (
             <GeneratedFileStrip
               parts={files}
@@ -155,6 +172,7 @@ export function MessageParts({ message, renderMode = 'markdown' }: MessagePartsP
       ) : null}
     </ReasoningDetailProvider>
   );
+  return <MessageWebSearchContext value={webSearchStore}>{content}</MessageWebSearchContext>;
 }
 
 /** Names local attachment work, such as scan recognition, that delays the first token. */

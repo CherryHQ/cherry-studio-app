@@ -1,6 +1,6 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { ActionMenu, ContentState, type MenuItem, useToast } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
@@ -9,14 +9,21 @@ import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
 
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import type { RenderSidebarViewport } from './SidebarBranchScrollView';
 import { SidebarConversationList } from './SidebarConversationList';
 import { SidebarDesktopSource } from './SidebarDesktopSource';
 
 type SidebarRecentsProps = {
+  navigationRow: ReactNode;
+  renderViewport: RenderSidebarViewport;
   registerEndReachedHandler: (handler?: () => void) => void;
 };
 
-export function SidebarRecents({ registerEndReachedHandler }: SidebarRecentsProps) {
+export function SidebarRecents({
+  navigationRow,
+  registerEndReachedHandler,
+  renderViewport,
+}: SidebarRecentsProps) {
   const { t } = useTranslation();
   const { source, remoteTarget, viewMode: mode, setViewMode: setMode } = useChatSource();
   const { toast } = useToast();
@@ -77,45 +84,62 @@ export function SidebarRecents({ registerEndReachedHandler }: SidebarRecentsProp
     ) : (
       <ActionMenu items={menuItems}>{modeTrigger}</ActionMenu>
     );
-  const content = (
+  const content = (recentsHeader: ReactNode) => (
     <SidebarConversationList
-      key={mode}
       mode={mode}
       showLoading={showLoading}
       registerEndReachedHandler={registerEndReachedHandler}
+      header={
+        <>
+          {navigationRow}
+          {recentsHeader}
+        </>
+      }
+      renderViewport={renderViewport}
     />
   );
   if (source === 'remote')
     return (
-      <SidebarDesktopSource header={header} showLoading={showLoading}>
+      <SidebarDesktopSource
+        header={header}
+        navigationRow={navigationRow}
+        renderViewport={renderViewport}
+        showLoading={showLoading}
+      >
         {content}
       </SidebarDesktopSource>
     );
+
+  // The whole break below the navigation rows, which add no trailing space of their own.
+  const recentsHeader = (
+    <View className="flex-row items-center justify-between gap-2 px-5 pt-2 pb-1">
+      {isSelecting ? <SidebarSelectionHeader /> : header}
+    </View>
+  );
   return (
-    <>
-      {/* The whole break below the navigation rows, which add no trailing space of their own. */}
-      <View className="flex-row items-center justify-between gap-2 px-5 pt-2 pb-1">
-        {isSelecting ? <SidebarSelectionHeader /> : header}
-      </View>
-      <ConversationSourceBoundary
-        source={{ kind: 'local' }}
-        fallback={(state) =>
-          state === 'loading' ? (
-            showLoading ? (
-              <View className="py-4">
-                <ContentState.Loading title={t('session.list.loading')} />
+    <ConversationSourceBoundary
+      source={{ kind: 'local' }}
+      fallback={(state) =>
+        renderViewport(
+          <>
+            {recentsHeader}
+            {state === 'loading' ? (
+              showLoading ? (
+                <View className="py-4">
+                  <ContentState.Loading title={t('session.list.loading')} />
+                </View>
+              ) : null
+            ) : (
+              <View className="px-5 py-4">
+                <ContentState.Error title={t('session.list.loadFailed')} />
               </View>
-            ) : null
-          ) : (
-            <View className="px-5 py-4">
-              <ContentState.Error title={t('session.list.loadFailed')} />
-            </View>
-          )
-        }
-      >
-        {content}
-      </ConversationSourceBoundary>
-    </>
+            )}
+          </>,
+        )
+      }
+    >
+      {content(recentsHeader)}
+    </ConversationSourceBoundary>
   );
 }
 

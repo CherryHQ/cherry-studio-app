@@ -1,15 +1,24 @@
 import ArrowDownIcon from '@cherrystudio/app-icons/icons/arrow-down';
 import { Pressable, StyleSheet } from 'react-native';
-import Animated, { type SharedValue, useAnimatedStyle, withTiming } from 'react-native-reanimated';
-import { useResolveClassNames } from 'uniwind';
+import Animated, {
+  ReduceMotion,
+  type SharedValue,
+  useAnimatedStyle,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { duration, easing } from '../../../motion';
 import { BackgroundPressExclusion } from '../../background-press/background-press';
+import { useTactilePress } from '../../button/use-tactile-press';
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 
 export const scrollToBottomButtonSize = 36;
 const SURFACE_CLASS_NAME = 'border border-border bg-card';
-const visibilityMotion = { duration: duration.fast, easing: easing.settle } as const;
+const visibilityMotion = {
+  duration: duration.fast,
+  easing: easing.settle,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export type ScrollToBottomButtonProps = {
   accessibilityLabel: string;
@@ -26,11 +35,9 @@ export function ScrollToBottomButton({
   isAtBottom,
   onPress,
 }: ScrollToBottomButtonProps) {
-  const surfaceTokens = useResolveClassNames(SURFACE_CLASS_NAME);
-  const surfaceStyle = [
-    styles.surface,
-    { borderColor: surfaceTokens.borderColor, borderWidth: surfaceTokens.borderWidth },
-  ];
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled: isAtBottom,
+  });
 
   const wrapStyle = useAnimatedStyle(
     () => ({ transform: [{ translateY: -((bottomAccessoryHeight?.get() ?? 0) + gap) }] }),
@@ -56,18 +63,22 @@ export function ScrollToBottomButton({
           <Pressable
             accessibilityLabel={accessibilityLabel}
             accessibilityRole="button"
-            className="rounded-full shadow-sm active:opacity-60"
+            className="rounded-full active:opacity-80"
             hitSlop={8}
             onPress={onPress}
+            onPressIn={handlePressIn}
+            onPressOut={handlePressOut}
           >
-            <SurfaceFrame
-              className={SURFACE_CLASS_NAME}
-              cornerRadius={scrollToBottomButtonSize / 2}
-              interactive
-              style={surfaceStyle}
-            >
-              <ArrowDownIcon className="size-4.5 text-foreground" />
-            </SurfaceFrame>
+            <Animated.View className="rounded-full shadow-sm" style={animatedStyle}>
+              <SurfaceFrame
+                className={SURFACE_CLASS_NAME}
+                cornerRadius={scrollToBottomButtonSize / 2}
+                interactive
+                style={styles.surface}
+              >
+                <ArrowDownIcon className="size-4.5 text-foreground" />
+              </SurfaceFrame>
+            </Animated.View>
           </Pressable>
         </BackgroundPressExclusion>
       </Animated.View>

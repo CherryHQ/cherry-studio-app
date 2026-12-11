@@ -26,8 +26,10 @@ pairing and configuration import.
   are enforced at the type level and revalidated after interceptors run.
 - Domains that download artifacts can request `responseType: 'text'` or `'arraybuffer'` for binary
   bytes and impose a positive
-  `maxResponseBytes` cap. The fetch adapter rejects an oversized declared `Content-Length` before
-  reading and also counts streamed bytes when the server omits or misreports that header.
+  `maxResponseBytes` cap. Bounded binary requests reject an oversized declared `Content-Length`
+  before reading and count bytes from Expo's native stream when the server omits or misreports
+  that header. The shared fetch boundary enforces the cap even when the global `Response` lacks
+  stream support.
 - Bounded text callers can opt into `truncateResponse: true` to retain a prefix rather than reject
   a large response. The shared fetch boundary reads Expo's actual native body incrementally before
   giving Axios a finite text response, independent of the global `Response`'s stream support.
@@ -83,7 +85,9 @@ only `GET` and `POST`, serializes `URLSearchParams` bodies, creates one `statusP
 per origin, requests bounded text responses with rejected redirects, and returns every status to
 the SDK without replay. Credentials remain on individual requests and never become route defaults.
 Each domain supplies its destination validation, its unsupported-method error, its response cap,
-and an optional timeout.
+an optional timeout, and optionally `credentials: 'omit'` to send its requests without cookies.
+Config Service region lookups use it through `resolveConfigServiceRegion`, which accepts only the
+resolve URL, caps responses at 32 KiB and omits cookies.
 
 Provider account OAuth uses the bridge through `providerAccountFetch` with HTTPS-only destinations
 and a 1 MiB cap; Pi retains account protocol polling and refresh. Remote MCP OAuth metadata,

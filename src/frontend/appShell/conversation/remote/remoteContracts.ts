@@ -62,6 +62,11 @@ export type Submission = {
   userMessage?: MessageRef;
   execution?: ExecutionRef;
 };
+export type PendingRemoteSubmission = {
+  id: OperationId;
+  userMessageId?: string;
+  input: ConversationInput;
+};
 /**
  * The latest input the desktop did not deliver. A Session or Draft holds at most one; pending work is
  * recovered by the journal and never shown here.
@@ -91,7 +96,10 @@ export type RemoteConversationSnapshot = Omit<ConversationSnapshot, 'executions'
   };
   attachmentPreparation?: AttachmentPreparation;
   upload?: { sent: number; total: number; cancel(): void };
+  pendingSubmission?: PendingRemoteSubmission;
   undelivered?: UndeliveredMessage;
+  /** Latest rejected or interrupted respond operation ID per pending interaction ID. */
+  failedInteractionResponses?: Readonly<Record<string, OperationId>>;
 };
 export type HistoryPage = {
   items: readonly ConversationMessage[];
@@ -165,6 +173,7 @@ export interface ConversationDraft {
     created?: RemoteDraftHandoff & { release(): void };
     attachmentPreparation?: AttachmentPreparation;
     upload?: { sent: number; total: number; cancel(): void };
+    pendingSubmission?: PendingRemoteSubmission;
     undelivered?: UndeliveredMessage;
   }>;
   dispose(): void;

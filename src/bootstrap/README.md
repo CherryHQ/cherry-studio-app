@@ -36,17 +36,19 @@ restore flat `create*`, provider, runtime-task, or polyfill files beside `index.
 
 1. `src/app/_layout.tsx` imports each required `preboot` module for side effects.
 2. `AppBootstrapProvider` creates one stable `AppBootstrapRuntime`, which constructs an
-   `ApplicationHost` and resolves the services the workflow surface is built over. Construction
-   claims nothing; the host is not installed yet.
+   `ApplicationHost` and assembles stable workflow, data, and preference ports. Services that
+   need startup configuration are resolved up front. Other workflow services resolve on first
+   use or when the host starts their lifecycle phase.
 3. `initialize()` installs the host, running the `Gate` phase — cache, SQLite, preferences — ordered
    by the dependency graph, not by the order written here.
 4. Once preferences are cached, i18n, initial Agent, and boot theme initialize.
 5. `AppBootstrapGate` opens after required startup work succeeds.
-6. Best-effort post-ready tasks start outside the first-paint critical path: the `PostReady` phase
-   plus the work no service owns.
-7. Provider unmount starts one idempotent asynchronous shutdown. It hand-orders nothing — the host
-   tears its services down in reverse dependency order, so the chat and job runtimes drain before
-   the database they write through.
+6. Bootstrap configures the remaining lifecycle bindings and runs the best-effort `PostReady`
+   phase. On iOS, the Live Activity presenter loads its widget when it first presents an activity
+   or retires an orphan from a previous process.
+7. Provider unmount starts one idempotent asynchronous shutdown. Bootstrap drains its workflows
+   and any enterprise sync it configured. The host then tears down its services in reverse
+   dependency order, so the chat and job runtimes drain before the database they write through.
 
 ## Ownership Rules
 

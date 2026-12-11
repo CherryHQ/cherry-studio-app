@@ -13,11 +13,12 @@ jest.mock('@logger', () => {
 });
 
 // Reproduce RN's capability mismatch through the real Axios fetch adapter: credentials is an
-// instance property, and the global Response supports text() but has no readable body stream.
+// instance property, and the global Response has no readable body stream.
 class LegacyRequest {
   readonly url: string;
   readonly method: string;
   readonly headers: Headers;
+  readonly body: BodyInit | null;
   readonly credentials: RequestCredentials;
   readonly signal: AbortSignal;
 
@@ -25,6 +26,7 @@ class LegacyRequest {
     this.url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     this.method = init.method ?? 'GET';
     this.headers = new Headers(init.headers);
+    this.body = init.body ?? null;
     this.credentials = init.credentials ?? 'same-origin';
     this.signal = init.signal ?? new AbortController().signal;
   }
@@ -34,13 +36,13 @@ class LegacyResponse {
   readonly status: number;
   readonly statusText: string;
   readonly headers: Headers;
-  private readonly content: string;
+  private readonly content: string | ArrayBuffer;
 
   constructor(body?: BodyInit | null, init: ResponseInit = {}) {
     this.status = init.status ?? 200;
     this.statusText = init.statusText ?? '';
     this.headers = new Headers(init.headers);
-    this.content = body == null ? '' : String(body);
+    this.content = body instanceof ArrayBuffer ? body : (body ?? '').toString();
     if (body != null && !this.headers.has('content-type')) {
       this.headers.set('content-type', 'text/plain;charset=UTF-8');
     }
@@ -50,7 +52,13 @@ class LegacyResponse {
   }
 
   async text(): Promise<string> {
-    return this.content;
+    return typeof this.content === 'string' ? this.content : new TextDecoder().decode(this.content);
+  }
+
+  async arrayBuffer(): Promise<ArrayBuffer> {
+    return typeof this.content === 'string'
+      ? new TextEncoder().encode(this.content).buffer
+      : this.content;
   }
 }
 
@@ -83,13 +91,14 @@ function nativeResponse(
   body: ReadableStream<Uint8Array> | null,
   status = 200,
   headers: HeadersInit = {},
+  bodyText = '',
 ): Awaited<ReturnType<typeof expoFetch>> {
   return {
     body,
     status,
     statusText: String(status),
     headers: new Headers(headers),
-    text: async () => '',
+    text: async () => bodyText,
   } as unknown as Awaited<ReturnType<typeof expoFetch>>;
 }
 
@@ -159,6 +168,119 @@ describe('shared native fetch boundary', () => {
     expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(controller.signal.aborted).toBe(false);
     expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves Expo credential defaults untouched when credentials is omitted', async () => {
+    mockFetch.mockResolvedValueOnce(nativeResponse(null, 200));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/default-cookies',
+        responseType: 'text',
+      }),
+    ).resolves.toEqual({ data: '', status: 200, headers: {} });
+    const init = mockFetch.mock.calls[0]?.[1];
+    expect(init).toBeDefined();
+    expect('credentials' in (init as object)).toBe(false);
+    expect(Object.getOwnPropertySymbols(init as object)).toEqual([]);
+  });
+
+  it('preserves omit and redirect rejection on JSON POST requests with a body', async () => {
+    mockFetch.mockResolvedValueOnce(
+      nativeResponse(null, 200, { 'Content-Type': 'application/json' }, '{"accessToken":"tok"}'),
+    );
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'POST',
+        path: '/auth/login',
+        body: { username: 'alice', password: 'secret' },
+        credentials: 'omit',
+        redirect: 'error',
+        maxResponseBytes: 1024 * 1024,
+      }),
+    ).resolves.toEqual({
+      data: { accessToken: 'tok' },
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+    expect(mockFetch.mock.calls[0]?.[0]).toMatchObject({
+      method: 'POST',
+      url: 'https://example.com/auth/login',
+      body: '{"username":"alice","password":"secret"}',
+    });
+    const init = mockFetch.mock.calls[0]?.[1];
+    expect(init).toMatchObject({ credentials: 'omit', redirect: 'error' });
+    expect(Object.getOwnPropertySymbols(init as object)).toEqual([]);
+  });
+
+  it('sends omit and redirect policy on bounded binary downloads without leaking internal symbols', async () => {
+    const bytes = Uint8Array.of(0x89, 0x00, 0xff);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 1));
+        controller.enqueue(bytes.subarray(1));
+        controller.close();
+      },
+    });
+    mockFetch.mockResolvedValueOnce(nativeResponse(body));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/download',
+        credentials: 'omit',
+        redirect: 'manual',
+        responseType: 'arraybuffer',
+        maxResponseBytes: 3,
+      }),
+    ).resolves.toEqual({ data: bytes.buffer, status: 200, headers: {} });
+    const init = mockFetch.mock.calls[0]?.[1];
+    expect(init).toMatchObject({ credentials: 'omit', redirect: 'manual' });
+    expect(init?.signal?.aborted).toBe(true);
+    expect(Object.getOwnPropertySymbols(init as object)).toEqual([]);
+  });
+
+  it('returns bounded binary data intact without global stream support', async () => {
+    const bytes = Uint8Array.of(0x89, 0x00, 0xff);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 1));
+        controller.enqueue(bytes.subarray(1));
+        controller.close();
+      },
+    });
+    mockFetch.mockResolvedValueOnce(nativeResponse(body));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/',
+        responseType: 'arraybuffer',
+        maxResponseBytes: 3,
+      }),
+    ).resolves.toEqual({ data: bytes.buffer, status: 200, headers: {} });
+    expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
+  });
+
+  it('rejects an oversized binary stream without waiting for the rest of the response', async () => {
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(0x89, 0x00, 0xff));
+      },
+    });
+    mockFetch.mockResolvedValueOnce(nativeResponse(body, 200, { 'Content-Length': '2' }));
+    const client = createHttpClient({ baseUrl: 'https://example.com' });
+    await expect(
+      client.request({
+        method: 'GET',
+        path: '/',
+        responseType: 'arraybuffer',
+        maxResponseBytes: 2,
+      }),
+    ).rejects.toMatchObject({ kind: 'invalid_response', code: 'RESPONSE_TOO_LARGE' });
+    expect(mockFetch.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
 
   it.each(['success', 'all'] as const)(

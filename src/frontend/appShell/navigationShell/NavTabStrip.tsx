@@ -1,10 +1,9 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
-import { type RefObject, useCallback, useEffect, useMemo, useState } from 'react';
+import { type RefObject, useCallback, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  type LayoutChangeEvent,
   Platform,
   Pressable,
   type StyleProp,
@@ -15,6 +14,7 @@ import {
 } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
+  type EntryExitAnimationFunction,
   FadeIn,
   FadeOut,
   LinearTransition,
@@ -22,7 +22,6 @@ import Animated, {
   useAnimatedStyle,
   useSharedValue,
   withTiming,
-  ZoomIn,
 } from 'react-native-reanimated';
 
 import type { NavigationPinTabId } from '@/shared/data/preference/preferenceSchema';
@@ -46,9 +45,17 @@ export const navChromeTimingConfig = {
 export const navTabLayout = LinearTransition.duration(duration.fast)
   .easing(easing.settle)
   .reduceMotion(ReduceMotion.System);
-export const navPreviewEnter = ZoomIn.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
+// Motion: drop preview enters from subtle scale (0.94 -> 1) + fade rather than scale(0).
+export const navPreviewEnter: EntryExitAnimationFunction = () => {
+  'worklet';
+  return {
+    initialValues: { opacity: 0, transform: [{ scale: 0.94 }] },
+    animations: {
+      opacity: withTiming(1, navChromeTimingConfig),
+      transform: [{ scale: withTiming(1, navChromeTimingConfig) }],
+    },
+  };
+};
 const navPillEnter = FadeIn.duration(duration.fast)
   .easing(easing.settle)
   .reduceMotion(ReduceMotion.System);
@@ -68,7 +75,7 @@ const HORIZONTAL_PRESS_OUT_TIMING = {
 } as const;
 const ACTIVE_PILL_VISIBLE_STYLE: ViewStyle = { opacity: 1 };
 const ACTIVE_PILL_HIDDEN_STYLE: ViewStyle = { opacity: 0 };
-const SELECTION_TRACK_STYLE: ViewStyle = { direction: 'ltr' };
+const SELECTION_FILL = 'bg-secondary dark:bg-secondary-active';
 
 const COLLAPSED_DETACHED_STYLE: ViewStyle = {
   height: 1,
@@ -208,33 +215,10 @@ function NavTabCapsule({ color, filled, id, isActive, isDragPreview = false }: N
   );
 }
 
-type HorizontalTabLayout = { width: number; x: number };
-
-/** The iOS dock keeps one selection pill and retargets its position as navigation commits. */
-function DockSelectionPill({ width, x }: HorizontalTabLayout) {
-  const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: withTiming(x, navChromeTimingConfig) }],
-    width,
-  }));
-
-  // Layout events measure x from the physical left edge, even in a right-to-left row.
-  return (
-    <View className="absolute inset-0" pointerEvents="none" style={SELECTION_TRACK_STYLE}>
-      <Animated.View
-        className="bg-secondary dark:bg-secondary-active h-full rounded-full"
-        collapsable={false}
-        style={animatedStyle}
-        testID="floating-nav-selection-pill"
-      />
-    </View>
-  );
-}
-
 type NavHorizontalTabButtonProps = {
   accessibilityLabel: string;
   foregroundColor: string;
   gesture?: ReturnType<typeof usePinDragGesture>;
-  hasSlidingPill: boolean;
   isActive: boolean;
   isDragPreview: boolean;
   isDraggingOut: boolean;
@@ -249,7 +233,6 @@ function NavHorizontalTabButton({
   accessibilityLabel,
   foregroundColor,
   gesture,
-  hasSlidingPill,
   isActive,
   isDragPreview,
   isDraggingOut,
@@ -277,14 +260,10 @@ function NavHorizontalTabButton({
 
   const handlePress = useCallback(() => {
     if (!isActive && !isDraggingOut) {
-      if (hasSlidingPill) {
-        // Clear the pressed fill on commit so the target does not show a second selection pill.
-        pressWashOpacity.set(0);
-      }
       haptics.selection();
     }
     onPress();
-  }, [hasSlidingPill, isActive, isDraggingOut, onPress, pressWashOpacity]);
+  }, [isActive, isDraggingOut, onPress]);
 
   const pressWashStyle = useAnimatedStyle(() => ({
     opacity: pressWashOpacity.get() * 0.75,
@@ -311,19 +290,15 @@ function NavHorizontalTabButton({
       >
         {/* Preserve the local layer's rounded clipping across Android state changes (#1899). */}
         <View
-          className="bg-secondary dark:bg-secondary-active absolute inset-0 rounded-full"
+          className={`${SELECTION_FILL} absolute inset-0 rounded-full`}
           collapsable={false}
           pointerEvents="none"
-          style={
-            isDragPreview || (isActive && !hasSlidingPill)
-              ? ACTIVE_PILL_VISIBLE_STYLE
-              : ACTIVE_PILL_HIDDEN_STYLE
-          }
+          style={isVisualActive ? ACTIVE_PILL_VISIBLE_STYLE : ACTIVE_PILL_HIDDEN_STYLE}
           testID={`${testIDPrefix}-active-pill-${tabId}`}
         />
         {!isAndroid ? (
           <Animated.View
-            className="bg-secondary dark:bg-secondary-active absolute inset-0 rounded-full"
+            className={`${SELECTION_FILL} absolute inset-0 rounded-full`}
             pointerEvents="none"
             style={pressWashStyle}
             testID={`${testIDPrefix}-press-wash-${tabId}`}
@@ -350,11 +325,68 @@ function NavHorizontalTabButton({
   return gesture ? <GestureDetector gesture={gesture}>{pill}</GestureDetector> : pill;
 }
 
+type NavVerticalTabButtonProps = {
+  accessibilityLabel: string;
+  buttonSizeClass: string;
+  foregroundColor: string;
+  gesture?: ReturnType<typeof usePinDragGesture>;
+  isActive: boolean;
+  isDragPreview: boolean;
+  isDraggingOut: boolean;
+  mutedForegroundColor: string;
+  onPress: () => void;
+  tabId: NavTabId;
+  testIDPrefix: 'floating-nav' | 'vertical-rail';
+};
+
+function NavVerticalTabButton({
+  accessibilityLabel,
+  buttonSizeClass,
+  foregroundColor,
+  gesture,
+  isActive,
+  isDragPreview,
+  isDraggingOut,
+  mutedForegroundColor,
+  onPress,
+  tabId,
+  testIDPrefix,
+}: NavVerticalTabButtonProps) {
+  const handlePress = useCallback(() => {
+    if (!isActive && !isDraggingOut) {
+      haptics.selection();
+    }
+    onPress();
+  }, [isActive, isDraggingOut, onPress]);
+
+  const button = (
+    <Pressable
+      accessibilityLabel={accessibilityLabel}
+      accessibilityRole="tab"
+      accessibilityState={{ selected: isActive }}
+      className={`${buttonSizeClass} items-center justify-center rounded-full active:scale-[0.97] active:bg-secondary/60 ${
+        isDraggingOut ? 'opacity-35' : ''
+      }`}
+      onPress={handlePress}
+      testID={`${testIDPrefix}-tab-${tabId}`}
+    >
+      <NavTabCapsule
+        color={isActive || isDragPreview ? foregroundColor : mutedForegroundColor}
+        filled={isActive || isDragPreview}
+        id={tabId}
+        isActive={isActive}
+        isDragPreview={isDragPreview}
+      />
+    </Pressable>
+  );
+
+  return gesture ? <GestureDetector gesture={gesture}>{button}</GestureDetector> : button;
+}
+
 type NavMiddleTabButtonProps = {
   accessibilityLabel: string;
   buttonSizeClass: string;
   foregroundColor: string;
-  hasSlidingPill: boolean;
   isActive: boolean;
   isDragPreview: boolean;
   isDraggingOut: boolean;
@@ -370,7 +402,6 @@ function NavMiddleTabButton({
   accessibilityLabel,
   buttonSizeClass,
   foregroundColor,
-  hasSlidingPill,
   isActive,
   isDragPreview,
   isDraggingOut,
@@ -389,7 +420,6 @@ function NavMiddleTabButton({
         accessibilityLabel={accessibilityLabel}
         foregroundColor={foregroundColor}
         gesture={panGesture}
-        hasSlidingPill={hasSlidingPill}
         isActive={isActive}
         isDragPreview={isDragPreview}
         isDraggingOut={isDraggingOut}
@@ -403,26 +433,19 @@ function NavMiddleTabButton({
   }
 
   return (
-    <GestureDetector gesture={panGesture}>
-      <Pressable
-        accessibilityLabel={accessibilityLabel}
-        accessibilityRole="tab"
-        accessibilityState={{ selected: isActive }}
-        className={`${buttonSizeClass} items-center justify-center rounded-full ${
-          isDraggingOut ? 'opacity-35' : ''
-        }`}
-        onPress={onPress}
-        testID={`${testIDPrefix}-tab-${tabId}`}
-      >
-        <NavTabCapsule
-          color={isActive || isDragPreview ? foregroundColor : mutedForegroundColor}
-          filled={isActive || isDragPreview}
-          id={tabId}
-          isActive={isActive}
-          isDragPreview={isDragPreview}
-        />
-      </Pressable>
-    </GestureDetector>
+    <NavVerticalTabButton
+      accessibilityLabel={accessibilityLabel}
+      buttonSizeClass={buttonSizeClass}
+      foregroundColor={foregroundColor}
+      gesture={panGesture}
+      isActive={isActive}
+      isDragPreview={isDragPreview}
+      isDraggingOut={isDraggingOut}
+      mutedForegroundColor={mutedForegroundColor}
+      onPress={onPress}
+      tabId={tabId}
+      testIDPrefix={testIDPrefix}
+    />
   );
 }
 
@@ -430,7 +453,6 @@ type NavTabStripProps = {
   activeDockTab: NavTabId | undefined;
   dragState: NavDragState | null;
   foregroundColor: string;
-  maxItemWidth?: number;
   mutedForegroundColor: string;
   onSelectDestination: (id: NavDestinationId) => void;
   orientation: 'horizontal' | 'vertical';
@@ -448,7 +470,6 @@ export function NavTabStrip({
   activeDockTab,
   dragState,
   foregroundColor,
-  maxItemWidth,
   mutedForegroundColor,
   onSelectDestination,
   orientation,
@@ -459,16 +480,9 @@ export function NavTabStrip({
 }: NavTabStripProps) {
   const { t } = useTranslation();
   const isHorizontal = orientation === 'horizontal';
-  const usesSlidingPill = isHorizontal && Platform?.OS === 'ios';
-  const [tabLayouts, setTabLayouts] = useState<Partial<Record<NavTabId, HorizontalTabLayout>>>({});
-  // During drag previews the slot layout transitions independently. Let each slot own its fill.
-  const activePillLayout =
-    usesSlidingPill && !dragState && activeDockTab ? tabLayouts[activeDockTab] : undefined;
-  const hasSlidingPill = activePillLayout !== undefined;
   const itemWrapperClassName = isHorizontal
     ? 'flex-1 max-w-[100px] items-center justify-center'
     : undefined;
-  const itemWrapperStyle = maxItemWidth !== undefined ? { maxWidth: maxItemWidth } : undefined;
   const buttonSizeClass = 'h-11 w-11';
   const isDragOutUnpinning =
     dragState?.source === 'dock' && dragState.draggingOut && !preview.tabs.includes(dragState.id);
@@ -483,28 +497,13 @@ export function NavTabStrip({
     return items;
   }, [dragState, isDragOutUnpinning, pinnedTabs, preview.tabs]);
 
-  function recordTabLayout(id: NavTabId, event: LayoutChangeEvent) {
-    const { width, x } = event.nativeEvent.layout;
-    if (width > 0) {
-      setTabLayouts((layouts) =>
-        layouts[id]?.x === x && layouts[id]?.width === width
-          ? layouts
-          : { ...layouts, [id]: { width, x } },
-      );
-    }
-  }
-
   return (
     <>
-      {activePillLayout ? <DockSelectionPill {...activePillLayout} /> : null}
       {renderedTabs.map(({ detached, id: tabId }) => {
         const isActive = !detached && activeDockTab === tabId;
         const label = t(getNavTitleKey(tabId));
         const handlePress = () => onSelectDestination(tabId);
-        const onLayout =
-          usesSlidingPill && !detached
-            ? (event: LayoutChangeEvent) => recordTabLayout(tabId, event)
-            : undefined;
+        const slotLayoutTransition = dragState && !detached ? navTabLayout : undefined;
 
         if (!detached && tabId === preview.previewTabId && dragState?.source === 'more') {
           return (
@@ -513,13 +512,11 @@ export function NavTabStrip({
               className={itemWrapperClassName}
               entering={navPreviewEnter}
               layout={navTabLayout}
-              onLayout={onLayout}
-              style={itemWrapperStyle}
               testID={`${testIDPrefix}-preview-${tabId}`}
             >
               {isHorizontal ? (
                 <View
-                  className="bg-secondary dark:bg-secondary-active h-[46px] w-full items-center justify-center overflow-hidden rounded-full"
+                  className={`${SELECTION_FILL} h-[46px] w-full items-center justify-center overflow-hidden rounded-full`}
                   collapsable={false}
                 >
                   <View
@@ -543,15 +540,12 @@ export function NavTabStrip({
             <Animated.View
               key={tabId}
               className={itemWrapperClassName}
-              layout={navTabLayout}
-              onLayout={onLayout}
-              style={itemWrapperStyle}
+              layout={slotLayoutTransition}
             >
               {isHorizontal ? (
                 <NavHorizontalTabButton
                   accessibilityLabel={label}
                   foregroundColor={foregroundColor}
-                  hasSlidingPill={hasSlidingPill}
                   isActive={isActive}
                   isDragPreview={false}
                   isDraggingOut={false}
@@ -562,21 +556,18 @@ export function NavTabStrip({
                   testIDPrefix={testIDPrefix}
                 />
               ) : (
-                <Pressable
+                <NavVerticalTabButton
                   accessibilityLabel={label}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected: isActive }}
-                  className={`${buttonSizeClass} items-center justify-center rounded-full`}
+                  buttonSizeClass={buttonSizeClass}
+                  foregroundColor={foregroundColor}
+                  isActive={isActive}
+                  isDragPreview={false}
+                  isDraggingOut={false}
+                  mutedForegroundColor={mutedForegroundColor}
                   onPress={handlePress}
-                  testID={`${testIDPrefix}-tab-${tabId}`}
-                >
-                  <NavTabCapsule
-                    color={isActive ? foregroundColor : mutedForegroundColor}
-                    filled={isActive}
-                    id={tabId}
-                    isActive={isActive}
-                  />
-                </Pressable>
+                  tabId={tabId}
+                  testIDPrefix={testIDPrefix}
+                />
               )}
             </Animated.View>
           );
@@ -592,16 +583,14 @@ export function NavTabStrip({
           <Animated.View
             key={tabId}
             className={detached ? undefined : itemWrapperClassName}
-            layout={detached ? undefined : navTabLayout}
-            onLayout={onLayout}
-            style={detached ? COLLAPSED_DETACHED_STYLE : itemWrapperStyle}
+            layout={slotLayoutTransition}
+            style={detached ? COLLAPSED_DETACHED_STYLE : undefined}
             testID={detached ? `${testIDPrefix}-detached-${tabId}` : undefined}
           >
             <NavMiddleTabButton
               accessibilityLabel={label}
               buttonSizeClass={buttonSizeClass}
               foregroundColor={foregroundColor}
-              hasSlidingPill={hasSlidingPill}
               isActive={isActive}
               isDragPreview={isDockDragPreview}
               isDraggingOut={detached}

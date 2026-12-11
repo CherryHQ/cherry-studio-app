@@ -8,6 +8,25 @@ const CONTENT_CHUNK_LINES = 16;
 
 export type FileToolTextChunk = { offset: number; text: string };
 
+/** Read only the failure shape emitted by managed file tools. */
+export function getFileToolRejection(part: ToolMessagePart): string | null {
+  if (part.state !== 'output-available') return null;
+  const { output } = part;
+  return isRecord(output) && output.status === 'error' && typeof output.message === 'string'
+    ? output.message
+    : null;
+}
+
+export function formatFileToolSize(size: number): string {
+  if (size < 1000) return `${Math.round(size)} B`;
+  if (size < 1_000_000) return `${formatDecimal(size / 1000)} KB`;
+  return `${formatDecimal(size / 1_000_000)} MB`;
+}
+
+function formatDecimal(value: number): string {
+  return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
 export function getFileToolContent(part: ToolMessagePart, live?: AgentToolInputPreview) {
   const toolName = getToolName(part);
   if (toolName !== 'write_file' && toolName !== 'edit_file') return undefined;

@@ -1,6 +1,8 @@
+import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import type { ConversationMessage } from '@/frontend/appShell/conversation';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -14,10 +16,20 @@ import {
   ChatShareSelectionStoreContext,
   createChatShareSelectionStore,
 } from '../../../../share/chatShareSelection';
-import { AssistantMessageActionsProvider } from '../../context/AssistantMessageActionsProvider';
+import {
+  AssistantMessageActionsProvider,
+  ChatMessageActionsProvider,
+} from '../../context/AssistantMessageActionsProvider';
+import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
+import { ActionIconMorph } from '../ActionIconMorph';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
+import { UserMessageToolbar } from '../UserMessageToolbar';
+
+jest.mock('../ActionIconMorph', () => ({
+  ActionIconMorph: ({ children }: { children: React.ReactNode }) => children,
+}));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
   useMessageTranslation: () => mockMessageTranslation,
@@ -67,6 +79,7 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
 
 const mockSetStringAsync = jest.fn(async (_text: string) => undefined);
 const mockToastShow = jest.fn();
+const mockToast = { toast: { show: mockToastShow } };
 const mockRetryMessage = jest.fn(async (_input: unknown): Promise<void> => undefined);
 const mockShare = jest.fn();
 const mockAnswerWith = jest.fn();
@@ -102,13 +115,12 @@ jest.mock('@cherrystudio/ui/components', () => {
     OptionPickerBottomSheet: (props: object) => createElement('OptionPickerBottomSheet', props),
     Spinner: (props: object) => createElement('Spinner', props),
     useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),
-    useToast: () => ({ toast: { show: mockToastShow } }),
+    useToast: () => mockToast,
   };
 });
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+const mockTranslation = { t: (key: string) => key };
+jest.mock('react-i18next', () => ({ useTranslation: () => mockTranslation }));
 
 jest.mock('@/shared/core/logger/LoggerService', () => ({
   loggerService: {
@@ -142,6 +154,7 @@ describe('AssistantMessageToolbar', () => {
 
   afterEach(() => {
     act(() => renderer?.unmount());
+    renderer = undefined;
   });
 
   test('disables retry while the session is busy', () => {
@@ -201,6 +214,7 @@ describe('AssistantMessageToolbar', () => {
 
   test('copies projected text and exposes copied feedback for only this message', async () => {
     renderToolbar(createMessage('success', ' Answer '));
+    expect(mockCopyAssistantMessageText).not.toHaveBeenCalled();
     const copyButton = renderer?.root.findByProps({ testID: 'assistant-message-copy' });
 
     expect(copyButton?.props.size).toBe('xs');
@@ -212,13 +226,46 @@ describe('AssistantMessageToolbar', () => {
     });
 
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
+    expect(mockCopyAssistantMessageText).toHaveBeenCalledTimes(1);
     expect(
       renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.accessibilityLabel,
     ).toBe('chat.messageActions.copied');
-    expect(
-      renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.icon.props.className,
-    ).toBe('text-success');
+    expect(copyButton?.findByType(ActionIconMorph).props).toMatchObject({
+      iconKey: 'copied',
+      children: { props: { className: 'text-success' } },
+    });
     expect(mockToastShow).not.toHaveBeenCalled();
+  });
+
+  test('copying a message does not rerender unrelated assistant or user toolbars', async () => {
+    const onRender = jest.fn();
+    act(() => {
+      renderer = create(
+        <ChatMessageActionsProvider isAssistantToolbarEnabled onShare={mockShare}>
+          <AssistantMessageToolbar message={createMessage('success', 'Copied answer')} />
+          <Profiler id="other-answer" onRender={onRender}>
+            <AssistantMessageToolbar
+              message={{ ...createMessage('success', 'Other answer'), id: 'assistant-2' }}
+            />
+          </Profiler>
+          <Profiler id="question" onRender={onRender}>
+            <UserMessageToolbar
+              message={{ ...createMessage('success', 'Question'), id: 'user-1', role: 'user' }}
+            />
+          </Profiler>
+        </ChatMessageActionsProvider>,
+      );
+    });
+    expect(onRender.mock.calls.map(([id]) => id)).toEqual(
+      expect.arrayContaining(['other-answer', 'question']),
+    );
+    onRender.mockClear();
+    const [copy] = renderer!.root.findAllByProps({ testID: 'assistant-message-copy' });
+    await act(async () => copy.props.onPress());
+
+    expect(mockSetStringAsync).toHaveBeenCalledWith('Copied answer');
+    expect(copy.props.accessibilityLabel).toBe('chat.messageActions.copied');
+    expect(onRender).not.toHaveBeenCalled();
   });
 
   test('keeps the direct branch action reachable on a message with nothing to copy', () => {
@@ -362,29 +409,35 @@ describe('AssistantMessageToolbar', () => {
   });
 
   test('reflects preparing, playing, and paused speech states on the toolbar icon', () => {
-    mockSpeech.mockReturnValueOnce({
-      isSpeaking: true,
-      phase: 'preparing',
-      toggle: mockToggleSpeech,
-    });
-    renderToolbar(createMessage('success', 'Answer'));
-    let button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
+    const message = createMessage('success', 'Answer');
+    renderToolbar(message);
+    const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
+    const icon = button.findByType(ActionIconMorph);
+    expect(icon.props.iconKey).toBe('idle');
+
+    mockSpeechPhase = 'preparing';
+    renderToolbar({ ...message });
     expect(button?.props.accessibilityLabel).toBe('voice.speech.stop');
+    expect(icon.props.iconKey).toBe('preparing');
     expect(renderer?.root.findByType('Spinner' as never).props.size).toBe('sm');
 
-    mockSpeech.mockReturnValueOnce({
-      isSpeaking: true,
-      phase: 'playing',
-      toggle: mockToggleSpeech,
+    mockSpeechPhase = 'playing';
+    renderToolbar({ ...message });
+    expect(icon.props).toMatchObject({
+      iconKey: 'playing',
+      children: { props: { className: 'text-primary' } },
     });
-    renderToolbar(createMessage('success', 'Answer'));
-    button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    expect(button?.props.icon?.props?.className).toBe('text-primary');
 
-    mockSpeech.mockReturnValueOnce({ isSpeaking: true, phase: 'paused', toggle: mockToggleSpeech });
-    renderToolbar(createMessage('success', 'Answer'));
-    button = renderer?.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    expect(button?.props.icon?.props?.className).toBe('text-foreground');
+    mockSpeechPhase = 'paused';
+    renderToolbar({ ...message });
+    expect(icon.props).toMatchObject({
+      iconKey: 'paused',
+      children: { props: { className: 'text-foreground' } },
+    });
+
+    mockSpeechPhase = 'idle';
+    renderToolbar({ ...message });
+    expect(icon.props.iconKey).toBe('idle');
   });
 
   test('adds an answer from the model chosen with @', async () => {
@@ -460,7 +513,9 @@ describe('AssistantMessageToolbar', () => {
     expect(mockShare).toHaveBeenCalledWith('assistant-1', undefined);
     act(() => menuItem('readAloud')!.onPress());
     expect(mockToggleSpeech).toHaveBeenCalledTimes(1);
+    expect(mockCopyAssistantMessageText).not.toHaveBeenCalled();
     await act(async () => menuItem('copy')!.onPress());
+    expect(mockCopyAssistantMessageText).toHaveBeenCalledTimes(1);
     expect(mockSetStringAsync).toHaveBeenCalledWith('Answer');
     expect(mockToastShow).toHaveBeenCalledTimes(1);
     expect(mockToastShow).toHaveBeenCalledWith({
@@ -546,6 +601,7 @@ describe('AssistantMessageToolbar', () => {
       };
       const dismiss = jest.spyOn(Keyboard, 'dismiss').mockImplementation(() => {});
       renderToolbar(createMessage('success', 'Answer'));
+      expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
       act(() =>
         zone === 'pinned'
           ? renderer!.root.findByProps({ testID: 'assistant-message-translate' }).props.onPress()
@@ -556,9 +612,39 @@ describe('AssistantMessageToolbar', () => {
       expect(picker.props.open).toBe(true);
       await act(async () => picker.props.onValueChange('ja-JP'));
       expect(mockTranslationStart).toHaveBeenCalledWith(mockMessageTranslation.source, 'ja-JP');
-      act(() => picker.props.onClose());
-      expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
       dismiss.mockRestore();
+    },
+  );
+
+  test.each([false, true])(
+    'keeps the language picker mounted until close completes (reopened=%p)',
+    (reopened) => {
+      mockMessageTranslation = {
+        state: { status: 'idle', visible: false },
+        source: { messageId: 'assistant-1' },
+        store: { toggle: mockTranslationToggle, start: mockTranslationStart },
+      };
+      renderToolbar(createMessage('success', 'Answer'));
+      act(() => menuItem('translate')!.onPress());
+      const picker = renderer!.root.findByType('OptionPickerBottomSheet');
+
+      act(() => picker.props.onClose());
+      expect(renderer!.root.findByType('OptionPickerBottomSheet')).toBe(picker);
+      expect(picker.props.open).toBe(false);
+      const onClosed = picker.props.onClosed;
+
+      if (reopened) {
+        act(() => menuItem('translate')!.onPress());
+        expect(picker.props.open).toBe(true);
+      }
+      act(() => onClosed());
+
+      if (reopened) {
+        expect(renderer!.root.findByType('OptionPickerBottomSheet')).toBe(picker);
+        expect(picker.props.open).toBe(true);
+      } else {
+        expect(renderer!.root.findAllByType('OptionPickerBottomSheet')).toHaveLength(0);
+      }
     },
   );
 
@@ -603,6 +689,62 @@ describe('AssistantMessageToolbar', () => {
     allowedModelIds?: UniqueModelId[],
   ) {
     act(() => {
+      const messages: ConversationMessage[] = [
+        {
+          key: message.id,
+          state: 'success',
+          completeness: 'complete',
+          display: message,
+          actions: {
+            editAnswer: {
+              availability: { state: 'enabled' },
+            },
+            ...(retryable
+              ? {
+                  answerWith: {
+                    availability: { state: 'enabled' as const },
+                    execute: async (input: { modelId: string }) => {
+                      mockAnswerWith(input);
+                      return { state: 'applied' as const, value: undefined };
+                    },
+                  },
+                  retry: {
+                    modelId: message.model?.id,
+                    availability: { state: 'enabled' as const },
+                    execute: async () => {
+                      await mockRetryMessage({
+                        sessionId: 'session-1',
+                        messageId: message.id,
+                      });
+                      return { state: 'applied' as const, value: undefined };
+                    },
+                  },
+                }
+              : {}),
+            fork: {
+              availability: { state: 'enabled' },
+              execute: async ({ title }) => {
+                await mockForkSession({
+                  fromMessageId: message.id,
+                  sessionId: 'session-1',
+                  title,
+                });
+                return {
+                  state: 'applied',
+                  value: { source: { kind: 'local' }, sessionId: 'fork' },
+                };
+              },
+            },
+            remove: {
+              availability: { state: 'enabled' },
+              execute: async () => {
+                await mockDeleteTurn({ sessionId: 'session-1', turnId: message.turnId });
+                return { state: 'applied', value: undefined };
+              },
+            },
+          },
+        },
+      ];
       const toolbar = (
         <AssistantMessageActionsProvider
           isAssistantToolbarEnabled
@@ -616,72 +758,21 @@ describe('AssistantMessageToolbar', () => {
             interactions: [],
             executions: mockIsSessionBusy ? [{ id: 'turn', state: 'running' }] : [],
           }}
-          messages={[
-            {
-              key: message.id,
-              state: 'success',
-              completeness: 'complete',
-              display: message,
-              actions: {
-                editAnswer: {
-                  availability: { state: 'enabled' },
-                },
-                ...(retryable
-                  ? {
-                      answerWith: {
-                        availability: { state: 'enabled' as const },
-                        execute: async (input: { modelId: string }) => {
-                          mockAnswerWith(input);
-                          return { state: 'applied' as const, value: undefined };
-                        },
-                      },
-                      retry: {
-                        modelId: message.model?.id,
-                        availability: { state: 'enabled' as const },
-                        execute: async () => {
-                          await mockRetryMessage({
-                            sessionId: 'session-1',
-                            messageId: message.id,
-                          });
-                          return { state: 'applied' as const, value: undefined };
-                        },
-                      },
-                    }
-                  : {}),
-                fork: {
-                  availability: { state: 'enabled' },
-                  execute: async ({ title }) => {
-                    await mockForkSession({
-                      fromMessageId: message.id,
-                      sessionId: 'session-1',
-                      title,
-                    });
-                    return {
-                      state: 'applied',
-                      value: { source: { kind: 'local' }, sessionId: 'fork' },
-                    };
-                  },
-                },
-                remove: {
-                  availability: { state: 'enabled' },
-                  execute: async () => {
-                    await mockDeleteTurn({ sessionId: 'session-1', turnId: message.turnId });
-                    return { state: 'applied', value: undefined };
-                  },
-                },
-              },
-            },
-          ]}
+          messages={messages}
         >
-          <AssistantMessageToolbar message={message} />
+          <ChatMessageRowProvider messages={messages} timestampMessageIds={new Set()}>
+            <AssistantMessageToolbar message={message} />
+          </ChatMessageRowProvider>
         </AssistantMessageActionsProvider>
       );
       const policy = agentPolicy({ isManaged: Boolean(allowedModelIds), allowedModelIds });
-      renderer = create(
+      const tree = (
         <ChatShareSelectionStoreContext value={selectionStore}>
           <PolicyScope policy={policy}>{toolbar}</PolicyScope>
-        </ChatShareSelectionStoreContext>,
+        </ChatShareSelectionStoreContext>
       );
+      if (renderer) renderer.update(tree);
+      else renderer = create(tree);
     });
   }
 });

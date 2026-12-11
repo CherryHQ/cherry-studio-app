@@ -42,13 +42,17 @@ export async function readReleaseNotes(
 ): Promise<string | null> {
   if (
     release.channel !== 'apk' &&
-    !(release.channel === 'domestic-stores' && release.notesSource === 'gitcode')
+    !(
+      release.channel === 'domestic-stores' &&
+      (release.notesSource === 'gitcode' || release.notesSource === 'github')
+    )
   )
     return release.notes;
   const wantsChinese = /^zh\b/i.test(language);
   const hasChinese =
-    release.channel === 'domestic-stores' ||
-    new URL(release.downloadUrl).hostname === 'gitcode.com';
+    release.channel === 'domestic-stores'
+      ? release.notesSource === 'gitcode'
+      : new URL(release.downloadUrl).hostname === 'gitcode.com';
   if (wantsChinese === hasChinese) return release.notes;
   try {
     const { data } = await (wantsChinese ? gitcode : github).request<{ body?: string | null }>({

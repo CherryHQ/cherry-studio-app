@@ -1,4 +1,4 @@
-import { createHttpClient, HttpError } from '@/backend/services/http';
+import { createHttpClient, HttpError, isPublicWebUrl } from '@/backend/services/http';
 
 const MAX_PAGE_BYTES = 1024 * 1024;
 const MAX_REDIRECTS = 5;
@@ -18,16 +18,7 @@ function parsePageUrl(input: string): URL {
   } catch {
     throw invalidPage('The page URL is invalid.', 'page_invalid_url');
   }
-  const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
-  if (
-    !['http:', 'https:'].includes(url.protocol) ||
-    url.username ||
-    url.password ||
-    !hostname.includes('.') ||
-    /^[\d.]+$/.test(hostname) ||
-    hostname.includes(':') ||
-    /(?:^|\.)(?:localhost|local|internal)$/.test(hostname)
-  ) {
+  if (!isPublicWebUrl(url)) {
     throw invalidPage(
       'Local extraction requires a public HTTP(S) hostname without URL credentials.',
       'page_unsupported_url',

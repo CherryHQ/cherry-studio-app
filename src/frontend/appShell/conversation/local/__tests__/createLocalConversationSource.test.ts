@@ -188,8 +188,6 @@ test('reads a complete source path in one metadata request', async () => {
 test('catalog previews retain status and unread updates without opening transcripts', async () => {
   const f = fixture();
   const ref = { source: f.source.ref, sessionId: 'session' };
-  const metadata = await f.source.catalog.readSession!(ref, f.signal);
-  expect(metadata).toMatchObject({ agentId: 'agent', title: 'Conversation' });
   const preview = f.source.catalog.previewSession!(ref);
   const changed = jest.fn();
   const release = preview.status!.subscribe(changed);
@@ -256,6 +254,50 @@ test('collapsed groups share off-page status paths and clear completed hints aft
   expect(f.changes.size).toBe(0);
   expect(f.protocol.observeSession).not.toHaveBeenCalled();
   f.source.dispose();
+});
+
+test('refreshes only changed session paths and cached descendants when IDs are available', async () => {
+  const f = fixture();
+  f.api.get.mockImplementation(async (path) => {
+    if (path === '/agent-sessions/session/path') return [session];
+    if (path === '/agent-sessions/child/path') return [session, { ...session, id: 'child' }];
+    return [{ ...session, id: 'unrelated' }];
+  });
+  for (const id of ['session', 'child', 'unrelated']) {
+    f.setTurn({ turnId: id, status: 'running' }, id);
+  }
+  const family = f.source.catalog.previewSession!(
+    { source: f.source.ref, sessionId: 'session' },
+    { includeDescendants: true },
+  ).status!;
+  const release = family.subscribe(jest.fn());
+  try {
+    await Promise.all(f.api.get.mock.results.map(({ value }) => value));
+    expect(f.api.get.mock.calls.map(([path]) => path)).toEqual([
+      '/agent-sessions/session/path',
+      '/agent-sessions/child/path',
+      '/agent-sessions/unrelated/path',
+    ]);
+    f.api.get.mockClear();
+
+    for (const changed of f.changes) changed(['/agent-sessions', '/agent-sessions/session']);
+    await Promise.all(f.api.get.mock.results.map(({ value }) => value));
+    expect(f.api.get.mock.calls.map(([path]) => path)).toEqual([
+      '/agent-sessions/session/path',
+      '/agent-sessions/child/path',
+    ]);
+    f.api.get.mockClear();
+
+    for (const changed of f.changes) changed(['/agent-sessions']);
+    expect(f.api.get.mock.calls.map(([path]) => path)).toEqual([
+      '/agent-sessions/session/path',
+      '/agent-sessions/child/path',
+      '/agent-sessions/unrelated/path',
+    ]);
+  } finally {
+    release();
+    f.source.dispose();
+  }
 });
 
 test('releasing the last collapsed group cancels pending metadata and ignores late results', async () => {

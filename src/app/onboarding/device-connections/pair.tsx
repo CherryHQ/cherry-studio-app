@@ -1,23 +1,18 @@
 import { useRouter } from 'expo-router';
-import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { usePendingDesktopInvitation } from '@/frontend/appShell/devicePairing';
 import { OnboardingPairingScreen } from '@/frontend/features/onboarding/deviceConnections';
 import {
   desktopConnectionErrorMessage,
   useDesktopPairing,
-  useDesktopPairingInput,
 } from '@/frontend/features/settings/DeviceConnectionsScreen';
 
 export default function OnboardingDevicePairingRoute() {
-  const { input: pending, setInput } = useDesktopPairingInput();
-  const [input] = useState(pending);
+  const input = usePendingDesktopInvitation();
   const state = useDesktopPairing(input);
   const { t } = useTranslation();
   const router = useRouter();
-  useEffect(() => {
-    setInput(null);
-  }, [setInput]);
   return (
     <OnboardingPairingScreen
       complete={Boolean(state.connection)}

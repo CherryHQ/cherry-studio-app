@@ -25,7 +25,6 @@ import {
   PendingSymbolUpload,
   REQUIRED_IDENTIFIERS,
   TOOL_TIMEOUT_MS,
-  UPLOAD_TIMEOUT_MS,
   VERIFICATION_TIMEOUT_MS,
   WATCHDOG_GRACE_MS,
   checked,
@@ -37,7 +36,9 @@ import {
   queryDebugFiles,
   requireValue,
   requiredIosBundles,
+  resolveHookDeadlineMs,
   resolveSentryCli,
+  resolveUploadTimeoutMs,
   retryPreflight,
   runCommand,
   sentryTargetFingerprint,
@@ -77,7 +78,9 @@ export {
   parseDsnProjectId,
   queryDebugFiles,
   requiredIosBundles,
+  resolveHookDeadlineMs,
   resolveSentryCli,
+  resolveUploadTimeoutMs,
   retryPreflight,
   runCommand,
   sentryTargetFingerprint,
@@ -591,16 +594,21 @@ export async function stageSymbols({
   writeJson(join(draft, 'verification.json'), receipt);
   const temporaryZip = join(draft, 'dsyms.zip');
   checkDeadline();
+  const copyStartedAt = now();
   await cp(join(archivePath, 'dSYMs'), stagedDsymsDir, { recursive: true });
+  const copyDsymsMs = Math.max(0, now() - copyStartedAt);
   checkDeadline();
+  const zipStartedAt = now();
   await checked(
     run,
     'ditto',
     ['-c', '-k', '--sequesterRsrc', '--keepParent', join(archivePath, 'dSYMs'), temporaryZip],
     PACKAGING_TIMEOUT_MS,
   );
+  const zipDsymsMs = Math.max(0, now() - zipStartedAt);
   // Check the ZIP against the retained originals before any publication, even if
   // tool discovery or the later inventory fails. A nonzero ditto exit is not the only failure mode.
+  const verifyZipStartedAt = now();
   let zipped: Record<string, Uint8Array>;
   try {
     zipped = unzipSync(readFileSync(temporaryZip));
@@ -622,6 +630,7 @@ export async function stageSymbols({
     )
       throw new GateError('PACKAGE_ZIP_CONTENTS');
   }
+  const verifyZipMs = Math.max(0, now() - verifyZipStartedAt);
   checkDeadline();
   const temporaryInfo = join(draft, 'archive-info.plist');
   copyFileSync(join(archivePath, 'Info.plist'), temporaryInfo);
@@ -727,7 +736,14 @@ export async function stageSymbols({
     checkDeadline();
     writeJson(join(outDir, 'package.complete'), { directory: basename(replacement) });
   }
-  return { receipt, stagedDsymsDir, completeManifest, attemptDir: draft, publish };
+  return {
+    receipt,
+    stagedDsymsDir,
+    completeManifest,
+    attemptDir: draft,
+    publish,
+    timings: { copyDsymsMs, zipDsymsMs, verifyZipMs },
+  };
 }
 
 export async function runUploadIosSymbols({
@@ -779,6 +795,12 @@ export async function runUploadIosSymbols({
     checkDeadline();
     return result;
   };
+  const runStartedAt = now();
+  let copyDsymsMs = 0;
+  let zipDsymsMs = 0;
+  let verifyZipMs = 0;
+  let inspectDsymsMs = 0;
+  let uploadSentryMs = 0;
   try {
     save();
     const staged = await stageSymbols({
@@ -793,6 +815,9 @@ export async function runUploadIosSymbols({
       attemptDir,
       resolveCli,
     });
+    copyDsymsMs = staged.timings.copyDsymsMs;
+    zipDsymsMs = staged.timings.zipDsymsMs;
+    verifyZipMs = staged.timings.verifyZipMs;
     receipt = staged.receipt;
     checkDeadline();
     validateBuildContext(ctx);
@@ -810,6 +835,7 @@ export async function runUploadIosSymbols({
     // These Apple tools have no independent version option; they ship with macOS.
     versions.plutil = `macOS ${macOS}`;
     versions.ditto = `macOS ${macOS}`;
+    const inspectStartedAt = now();
     const { bundles, owned } = await inventoryIpaBundles({
       ipaPath: ctx.ipaPath,
       workDir,
@@ -823,6 +849,7 @@ export async function runUploadIosSymbols({
       checkDeadline,
       required: owned,
     });
+    inspectDsymsMs = Math.max(0, now() - inspectStartedAt);
     await staged.completeManifest(bundles, dsyms, versions);
     const requiredPairs = owned.flatMap((bundle) => bundle.uuids);
     requireSymbolCoverage(owned, dsyms);
@@ -896,14 +923,17 @@ export async function runUploadIosSymbols({
           join(staged.stagedDsymsDir, relative(join(ctx.archivePath, 'dSYMs'), dsym.exePath)),
         );
     const uploadDiagnostics = { ...process.env, SENTRY_AUTH_TOKEN: ctx.token };
+    const uploadTimeoutMs = resolveUploadTimeoutMs(ctx.env ?? process.env);
+    const uploadStartedAt = now();
     const result = await uploadSymbolFiles(
       boundedRun,
       cli,
       ctx,
       localFiles(requiredPairs, true),
       true,
-      UPLOAD_TIMEOUT_MS,
+      uploadTimeoutMs,
     );
+    uploadSentryMs = Math.max(0, now() - uploadStartedAt);
     const uploadFailure = commandFailure(result, 'sentry-cli', uploadDiagnostics);
     receipt.cliExitStatus = result.exitCode;
     receipt.upload = {
@@ -983,13 +1013,17 @@ export async function runUploadIosSymbols({
   if (failure) throw failure;
   // EAS archives this directory. Keep one copy of a successful attempt's original dSYMs.
   rmSync(attemptDir, { recursive: true, force: true });
+  const totalMs = Math.max(0, now() - runStartedAt);
+  console.log(
+    `[uploadIosSymbols] timings: copy=${copyDsymsMs}ms zip=${zipDsymsMs}ms verifyZip=${verifyZipMs}ms inspect=${inspectDsymsMs}ms upload=${uploadSentryMs}ms total=${totalMs}ms`,
+  );
   return { kind: 'verified' as const, executables, receipt };
 }
 export async function main() {
   let watchdog: ReturnType<typeof setTimeout> | undefined;
-  const deadlineMs = Date.now() + HOOK_DEADLINE_MS;
   let ctx: BuildContext | undefined;
   try {
+    const deadlineMs = Date.now() + resolveHookDeadlineMs(process.env);
     watchdog = setTimeout(
       () => {
         try {

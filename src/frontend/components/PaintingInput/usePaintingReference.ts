@@ -16,10 +16,12 @@ export type PaintingInputResult = { id: string; images: readonly PaintingReferen
 type Selection = { image: PaintingReferenceImage; origin: 'automatic' | 'explicit' };
 export type PaintingReference = ReturnType<typeof usePaintingReference>;
 
+export const selectHasDraft = (draft: string) => draft.length > 0;
+
 /** Selection intent survives control/model changes; the strategy decides what may be sent. */
 export function usePaintingReference(
   result: PaintingInputResult | undefined,
-  draft: string,
+  draft: boolean | string,
   attachments: readonly ComposerAttachmentDraft[],
   /**
    * Whether a single submitted image becomes the next turn's reference. Chat
@@ -36,15 +38,14 @@ export function usePaintingReference(
     submitted: false,
     editedAfterSubmission: false,
   }));
+  const hasNewInput =
+    (typeof draft === 'string' ? selectHasDraft(draft) : draft) || attachments.length > 0;
   let current = state;
   if (
     state.attachmentKey !== attachmentKey ||
     state.resultId !== result?.id ||
-    (state.submitted &&
-      !state.editedAfterSubmission &&
-      (draft.length > 0 || attachments.length > 0))
+    (state.submitted && !state.editedAfterSubmission && hasNewInput)
   ) {
-    const hasNewInput = draft.length > 0 || attachments.length > 0;
     const editedAfterSubmission = state.editedAfterSubmission || (state.submitted && hasNewInput);
     const hasNewResult = state.resultId !== result?.id;
     let selection = state.selection;

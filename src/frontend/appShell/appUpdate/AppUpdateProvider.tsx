@@ -1,6 +1,14 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { isCancelledError, useQuery, useQueryClient } from '@tanstack/react-query';
-import { createContext, type PropsWithChildren, use, useMemo, useRef, useState } from 'react';
+import {
+  createContext,
+  type PropsWithChildren,
+  use,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { usePrivacyConsentPending } from '@/frontend/appShell/privacy';
@@ -26,6 +34,28 @@ type AppUpdateActions = {
 };
 const AppUpdateActionsContext = createContext<AppUpdateActions | null>(null);
 
+function RequiredVersionObserver({
+  onRequiredVersionChange,
+}: {
+  onRequiredVersionChange: (version: string | null) => void;
+}) {
+  const appUpdate = useBackendModule('appUpdate');
+  const privacyPending = usePrivacyConsentPending();
+  const coverVisible = useStartupCoverVisible();
+  const { data: requiredVersion = null } = useQuery({
+    queryKey: queryKeys.appUpdate.requiredVersion,
+    queryFn: () => appUpdate.checkRequiredVersion(),
+    enabled: !privacyPending && !coverVisible && appUpdate.isEnabled,
+    staleTime: 'static',
+    gcTime: Infinity,
+    retry: false,
+  });
+  useEffect(() => {
+    onRequiredVersionChange(requiredVersion);
+  }, [onRequiredVersionChange, requiredVersion]);
+  return null;
+}
+
 /**
  * Shared decisions and the update dialog for a known release.
  * Availability and transfer subscriptions remain in leaf consumers.
@@ -39,16 +69,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
   const [release, setRelease] = useState<AppUpdateRelease | null>(null);
   const pendingCheck = useRef<Promise<void> | null>(null);
 
-  const privacyPending = usePrivacyConsentPending();
-  const coverVisible = useStartupCoverVisible();
-  const { data: requiredVersion = null } = useQuery({
-    queryKey: queryKeys.appUpdate.requiredVersion,
-    queryFn: appUpdate.checkRequiredVersion,
-    enabled: appUpdate.isEnabled && !privacyPending && !coverVisible,
-    staleTime: 'static',
-    gcTime: Infinity,
-    retry: false,
-  });
+  const [requiredVersion, setRequiredVersion] = useState<string | null>(null);
 
   const dialog = useMemo(() => {
     const close = () => setRelease(null);
@@ -176,6 +197,7 @@ export function AppUpdateProvider({ children }: PropsWithChildren) {
 
   return (
     <AppUpdateActionsContext value={actions}>
+      <RequiredVersionObserver onRequiredVersionChange={setRequiredVersion} />
       <RequiredUpdateContext value={requiredVersion !== null}>{children}</RequiredUpdateContext>
       <AppUpdateDialog actions={dialog} release={release} requiredVersion={requiredVersion} />
     </AppUpdateActionsContext>

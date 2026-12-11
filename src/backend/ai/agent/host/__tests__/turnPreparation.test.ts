@@ -11,7 +11,13 @@ import { FileEntryIdSchema, type FileEntryId } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 
 import type { ManagedFileFact, ManagedFileResolver } from '../../resources/managedFileResolver';
-import { FakeRuntime, type RuntimeModel, type RuntimeTool } from '../../runtime';
+import {
+  FakeRuntime,
+  type RuntimeConversationConfiguration,
+  type RuntimeModel,
+  type RuntimeTool,
+  type RuntimeWebTools,
+} from '../../runtime';
 import type {
   StoredRuntimeContextCheckpoint,
   StoredRuntimeTurnContext,
@@ -20,11 +26,13 @@ import type {
 import type { SystemCapabilitySource } from '../../tools/builtInToolSource';
 import { createReadFileTool } from '../../tools/readFileTool';
 import type { AgentDefinition } from '../agentDefinitions';
+import type { AgentImageGenerationPlan } from '../agentImageGeneration';
 import type { AgentInferenceModelSnapshot } from '../inferenceSnapshot';
 import type { SkillTurnScope } from '../skillScope';
 import {
   prepareDurableTurn,
   prepareInitialTurn,
+  prepareQueuedTurn,
   prepareTurn,
   type TurnPreparationDependencies,
 } from '../turnPreparation';
@@ -66,10 +74,353 @@ const EMPTY_CONTEXT: StoredRuntimeTurnContext = {
   referencedFileEntryIds: [],
 };
 
+const ACTIVE_CONFIGURATION: RuntimeConversationConfiguration = {
+  model: BASE_MODEL,
+  instructions: 'Active prompt.',
+  options: {},
+  tools: [],
+};
+
 jest.mock('@/backend/services/file/anydocParser', () => ({
   ANYDOC_PARSER_VERSION: '0.4.1',
   parseAnydocDocument: jest.fn(),
 }));
+
+describe('queued turn preparation', () => {
+  const skillId = '00000000-0000-4000-8000-000000000124';
+  const instructions = [
+    { key: `skill:${skillId}`, text: 'Use a concise outline.' },
+    { key: 'workflow:plugin:notes', text: 'Review the existing outline.' },
+  ];
+
+  test.each([{ initialInstructions: undefined }, { initialInstructions: instructions }])(
+    'uses the active catalog and queues plain input without loading capabilities or history (%j)',
+    async ({ initialInstructions }) => {
+      const harness = createHarness();
+      const resolveSkills = jest.fn();
+      const resolveWebTools = jest.fn();
+      harness.dependencies.skills = { resolve: resolveSkills };
+      harness.dependencies.webTools = resolveWebTools;
+      const active = {
+        ...ACTIVE_CONFIGURATION,
+        tools: [harness.configuredTool],
+        mcpNamespaces: [{ serverId: 'server', name: 'namespace', description: 'A server' }],
+        webTools: {
+          modelTools: 'preferred' as const,
+          clientSearchAvailable: true,
+          clientFetchAvailable: false,
+        },
+        initialInstructions,
+      };
+      const plan = await prepareQueuedTurn(
+        harness.dependencies,
+        textInput(),
+        [],
+        active,
+        new AbortController().signal,
+      );
+      expect(plan).toMatchObject({
+        tools: active.tools,
+        mcpNamespaces: active.mcpNamespaces,
+        webTools: active.webTools,
+        hasMessages: true,
+        history: [],
+        runtimeContextCheckpoint: null,
+        workflowInstructions: [],
+        skills: { selected: [] },
+      });
+      for (const loader of [
+        harness.getSystemTools,
+        harness.resolveRuntimeTools,
+        resolveWebTools,
+        resolveSkills,
+        harness.getLatestContextCheckpoint,
+        harness.loadRuntimeTurnContext,
+        harness.loadSkillActivations,
+        harness.loadWorkflowLoads,
+        harness.loadDispatchedDesktopSessions,
+      ])
+        expect(loader).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each([
+    ['default', undefined],
+    ['none', 'off'],
+    [undefined, 'medium'],
+  ] as const)(
+    'uses active options for equivalent or omitted effort (%s/%s)',
+    async (effort, activeEffort) => {
+      const harness = createHarness();
+      const options = { reasoningEffort: activeEffort, temperature: 0.7, maxOutputTokens: 1024 };
+      const plan = await prepareQueuedTurn(
+        harness.dependencies,
+        { ...textInput(), reasoningEffort: effort },
+        [],
+        { ...ACTIVE_CONFIGURATION, options },
+        new AbortController().signal,
+      );
+      expect(plan.agent.options).toEqual(options);
+      expect(plan.inferenceSnapshot.reasoningEffort).toBe(activeEffort);
+      expect(plan.inferenceSnapshot.parameters).toEqual({
+        temperature: 0.7,
+        maxOutputTokens: 1024,
+      });
+    },
+  );
+
+  test('ignores effort submitted for a different model', async () => {
+    const harness = createHarness();
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        reasoningEffort: 'high',
+        reasoningEffortModelId: createUniqueModelId(
+          OVERRIDE_MODEL.providerId,
+          OVERRIDE_MODEL.modelId,
+        ),
+      },
+      [],
+      ACTIVE_CONFIGURATION,
+      new AbortController().signal,
+    );
+    expect(plan.agent.options.reasoningEffort).toBeUndefined();
+  });
+
+  test.each<{ input: Partial<AgentSubmitMessageInput>; change: string }>([
+    {
+      input: { modelId: createUniqueModelId(OVERRIDE_MODEL.providerId, OVERRIDE_MODEL.modelId) },
+      change: 'switching models',
+    },
+    {
+      input: { imageGeneration: { mode: 'generate', paramValues: {} } },
+      change: 'switching between chat and image generation',
+    },
+    { input: { reasoningEffort: 'high' }, change: 'changing reasoning effort' },
+    { input: { skillAction: 'create' }, change: 'starting a Skill action' },
+    { input: { skillIds: [skillId] }, change: 'loading a new Skill' },
+  ])('rejects $change with a retryable busy error', async ({ input, change }) => {
+    const harness = createHarness();
+    const resolveSkills = jest.fn();
+    harness.dependencies.skills = { resolve: resolveSkills };
+    harness.dependencies.skillWorkflow = { create: jest.fn() } as unknown as NonNullable<
+      typeof harness.dependencies.skillWorkflow
+    >;
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        { ...textInput(), ...input },
+        [],
+        ACTIVE_CONFIGURATION,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'SESSION_BUSY',
+        retryable: true,
+        message: `Wait for the current turn before ${change}.`,
+      },
+    });
+    expect(resolveSkills).not.toHaveBeenCalled();
+  });
+
+  test('records a selected Skill only when its instructions are already loaded', async () => {
+    const harness = createHarness();
+    const skill = {
+      id: skillId,
+      name: 'outline',
+      description: 'Outline a document.',
+      invocation: { modelInvocable: true, userInvocable: true },
+      contentHash: 'directory-sha256:abc',
+      folderName: 'outline',
+      files: ['SKILL.md'],
+      limitations: { scripts: [], unavailableTools: [] },
+    };
+    const readInstructions = jest.fn(async () => instructions[0]!.text);
+    harness.dependencies.skills = {
+      resolve: async () => ({ entries: [skill], readInstructions, readFile: async () => null }),
+    };
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      { ...textInput(), skillIds: [skillId] },
+      [],
+      { ...ACTIVE_CONFIGURATION, initialInstructions: instructions },
+      new AbortController().signal,
+    );
+    expect(readInstructions).toHaveBeenCalledWith(skillId);
+    expect(plan.userParts[0]).toMatchObject({
+      skillSelections: [
+        { skillId, name: skill.name, contentHash: skill.contentHash, origin: 'explicit' },
+      ],
+    });
+    expect(harness.loadSkillActivations).not.toHaveBeenCalled();
+  });
+
+  test('verifies current attachments and retains the active conversation’s referenced files', async () => {
+    const harness = createHarness();
+    const resolveAvailable = jest.spyOn(harness.files, 'resolveAvailable');
+    const part = { type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' };
+    const priorFile = '00000000-0000-7000-8000-000000000002';
+    const signal = new AbortController().signal;
+    const input = { ...textInput(), parts: [part] };
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      input,
+      [priorFile],
+      ACTIVE_CONFIGURATION,
+      signal,
+    );
+    expect(resolveAvailable.mock.calls).toEqual([[[FILE_ENTRY_ID]]]);
+    expect(plan.resources.fileEntryIds).toEqual(new Set([FILE_ENTRY_ID, priorFile]));
+    expect(plan.userParts).toMatchObject([
+      { ...part, filename: 'notes.txt', purpose: 'input-attachment' },
+    ]);
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        { ...input, parts: [{ ...part, filename: 'incorrect.txt' }] },
+        [],
+        ACTIVE_CONFIGURATION,
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'ATTACHMENT_METADATA_MISMATCH' } });
+
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    await expect(
+      prepareQueuedTurn(harness.dependencies, input, [], ACTIVE_CONFIGURATION, signal),
+    ).resolves.toMatchObject({
+      tools: [],
+      userParts: [{ attachmentReport: { mode: 'text' } }],
+    });
+    const webTools = [tool('web_search', 'auto'), tool('web_fetch', 'auto')];
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        input,
+        [],
+        { ...ACTIVE_CONFIGURATION, tools: webTools },
+        signal,
+      ),
+    ).resolves.toMatchObject({
+      tools: webTools,
+      userParts: [{ attachmentReport: { mode: 'text' } }],
+    });
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        input,
+        [],
+        { ...ACTIVE_CONFIGURATION, tools: [harness.systemTool] },
+        signal,
+      ),
+    ).rejects.toMatchObject({ view: { code: 'SESSION_BUSY' } });
+  });
+
+  test('minimal mode explains why an audio attachment cannot be sent', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const mediaType = 'audio/mpeg';
+    harness.files.resolveAvailable = async () =>
+      new Map([[FILE_ENTRY_ID, fact(FILE_ENTRY_ID, 'recording.mp3', mediaType, 16)]]);
+    const input = {
+      ...textInput(),
+      parts: [{ type: 'file' as const, fileEntryId: FILE_ENTRY_ID, mediaType }],
+    };
+    await expect(
+      prepareQueuedTurn(
+        harness.dependencies,
+        input,
+        [],
+        ACTIVE_CONFIGURATION,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'CAPABILITY_UNSUPPORTED',
+        attachmentIssue: { code: 'audio-requires-standard', name: 'recording.mp3' },
+      },
+    });
+  });
+
+  test.each(['image', 'language'] as const)(
+    'rejects files before resolving them if %s attachments are unsupported',
+    async (kind) => {
+      const harness = createHarness();
+      const resolveAvailable = jest.spyOn(harness.files, 'resolveAvailable');
+      const { descriptor } = harness.runtime;
+      harness.dependencies.runtime = {
+        descriptor: {
+          ...descriptor,
+          capabilities: { ...descriptor.capabilities, attachments: false },
+        },
+        preflightModel: (model) => harness.runtime.preflightModel(model),
+      };
+      await expect(
+        prepareQueuedTurn(
+          harness.dependencies,
+          {
+            ...textInput(),
+            parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' }],
+          },
+          [],
+          { ...ACTIVE_CONFIGURATION, kind },
+          new AbortController().signal,
+        ),
+      ).rejects.toMatchObject({
+        view: {
+          code: 'CAPABILITY_UNSUPPORTED',
+          message: 'File attachments are not supported for this Agent.',
+          attachmentIssue: { code: 'runtime-unsupported' },
+        },
+      });
+      expect(resolveAvailable).not.toHaveBeenCalled();
+    },
+  );
+
+  test('prepares an image follow-up under the active model and rejects a switch back to chat', async () => {
+    const harness = createHarness();
+    const settings = { mode: 'generate' as const, paramValues: {} };
+    const prepare = jest.fn(
+      async (): Promise<AgentImageGenerationPlan | null> => ({
+        settings,
+        execute: async () => [],
+      }),
+    );
+    harness.dependencies.imageGeneration = { prepare };
+    const active = { ...ACTIVE_CONFIGURATION, kind: 'image' as const };
+    const signal = new AbortController().signal;
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      { ...textInput(), imageGeneration: settings },
+      [],
+      active,
+      signal,
+    );
+    expect(prepare).toHaveBeenCalledWith(
+      expect.objectContaining({ model: active.model, settings, signal }),
+    );
+    expect(plan).toMatchObject({
+      agent: { model: active.model, options: active.options },
+      inferenceSnapshot: { imageGeneration: settings },
+      modelPreflight: null,
+      hasMessages: true,
+      history: [],
+      tools: [],
+    });
+    expect(harness.preflightModel).not.toHaveBeenCalled();
+    prepare.mockResolvedValue(null);
+    await expect(
+      prepareQueuedTurn(harness.dependencies, textInput(), [], active, signal),
+    ).rejects.toMatchObject({
+      view: {
+        code: 'SESSION_BUSY',
+        retryable: true,
+        message: 'Wait for the current turn before switching between chat and image generation.',
+      },
+    });
+  });
+});
 
 describe('turn preparation', () => {
   test('falls back after a conversation pick is withdrawn and ignores its model-specific effort', async () => {
@@ -163,9 +514,17 @@ describe('turn preparation', () => {
     ).rejects.toMatchObject({ view: { code: 'CAPABILITY_UNSUPPORTED' } });
   });
   test.each(['existing', 'initial', 'durable'] as const)(
-    'minimal %s turns skip tools and plugin discovery even for a model without tool calling',
+    'minimal %s turns preserve native web policy without function calling or tool discovery',
     async (kind) => {
       const harness = createHarness();
+      const getWebTools = jest.fn();
+      harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+      const policy: RuntimeWebTools = {
+        modelTools: 'preferred',
+        clientSearchAvailable: true,
+        clientFetchAvailable: true,
+      };
+      harness.dependencies.webTools = async () => policy;
       const resolveSkills = jest.fn(async () => {
         throw new Error('Skills unavailable');
       });
@@ -190,6 +549,9 @@ describe('turn preparation', () => {
             : await prepareTurn(harness.dependencies, input, signal);
 
       expect(plan.tools).toEqual([]);
+      expect(plan.webTools).toBe(policy);
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(getWebTools).not.toHaveBeenCalled();
       expect(plan.pluginGuides).toEqual([]);
       expect(plan.toolDiscoveryWarnings).toEqual([]);
       expect(plan.inferenceSnapshot.tools).toEqual([]);
@@ -257,32 +619,100 @@ describe('turn preparation', () => {
     ]);
   });
 
-  test('minimal mode rejects documents before parsing or tool discovery', async () => {
+  test('minimal mode sends text files without discovering tools', async () => {
     const harness = createHarness();
     harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
-    await expect(
-      prepareTurn(
+    const plan = await prepareTurn(
+      harness.dependencies,
+      {
+        ...textInput(),
+        parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' }],
+      },
+      new AbortController().signal,
+    );
+    expect(plan.runtimeContentAttachments.get(FILE_ENTRY_ID)).toMatchObject({
+      type: 'text-attachment',
+      attachmentReport: { mode: 'text' },
+    });
+    expect(plan.tools).toEqual([]);
+    expect(harness.getSystemTools).not.toHaveBeenCalled();
+    expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
+  });
+
+  test.each([
+    ['minimal', true, 100, true],
+    ['minimal', false, 100, false],
+    ['minimal', true, 3 * 1024 * 1024, false],
+    ['standard', true, 100, false],
+  ] as const)(
+    '%s prepares PDF content with native capability %s and size %s (inline: %s)',
+    async (mode, supportsInlinePdf, size, inlinePdf) => {
+      const harness = createHarness();
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode });
+      harness.preflightModel.mockResolvedValue({
+        ...(await harness.runtime.preflightModel(BASE_MODEL)),
+        supportsInlinePdf,
+      });
+      const mediaType = 'application/pdf';
+      harness.files.resolveAvailable = async () =>
+        new Map([[FILE_ENTRY_ID, fact(FILE_ENTRY_ID, 'scan.pdf', mediaType, size)]]);
+      const readDocumentText = jest.fn(async () => ({ text: 'Parsed PDF', truncated: false }));
+      harness.files.readDocumentText = readDocumentText;
+      harness.dependencies.documentParserMode = () => 'builtin';
+      const plan = await prepareDurableTurn(
         harness.dependencies,
         {
           ...textInput(),
-          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType: 'text/plain' }],
+          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType }],
         },
+        [],
+        new AbortController().signal,
+      );
+      const attachment = plan.runtimeContentAttachments.get(FILE_ENTRY_ID);
+      if (inlinePdf) {
+        expect(attachment).toMatchObject({ type: 'text-attachment', inlinePdf: true });
+        expect(readDocumentText).not.toHaveBeenCalled();
+      } else {
+        expect(attachment).toMatchObject({ type: 'text-attachment', text: 'Parsed PDF' });
+        expect(readDocumentText).toHaveBeenCalledTimes(1);
+      }
+      expect(plan.userParts[0]).toMatchObject({
+        attachmentReport: { mode: inlinePdf ? 'provider-document' : 'document-text' },
+      });
+      if (mode === 'minimal') {
+        expect(plan.tools).toEqual([]);
+        expect(harness.getSystemTools).not.toHaveBeenCalled();
+      } else {
+        expect(plan.tools.map((tool) => tool.providerName)).toContain('system_tool');
+      }
+    },
+  );
+
+  test('a document that needs a file-reading tool fails before sending in minimal mode', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const mediaType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    harness.files.resolveAvailable = async () =>
+      new Map([[FILE_ENTRY_ID, fact(FILE_ENTRY_ID, 'large.docx', mediaType, 16)]]);
+    jest.mocked(parseAnydocDocument).mockResolvedValue({
+      status: 'ok',
+      ir: { content: 'x'.repeat(210_000) },
+      assets: [],
+      warnings: [],
+    });
+    await expect(
+      prepareDurableTurn(
+        harness.dependencies,
+        {
+          ...textInput(),
+          parts: [{ type: 'file', fileEntryId: FILE_ENTRY_ID, mediaType }],
+        },
+        [],
         new AbortController().signal,
       ),
     ).rejects.toMatchObject({
-      view: {
-        code: 'CAPABILITY_UNSUPPORTED',
-        retryable: false,
-        attachmentIssue: {
-          code: 'runtime-unsupported',
-          fileEntryId: FILE_ENTRY_ID,
-          name: 'notes.txt',
-        },
-      },
+      view: { attachmentIssue: { code: 'context', name: 'large.docx' } },
     });
-    expect(harness.files.readAsBytes).not.toHaveBeenCalled();
-    expect(harness.getSystemTools).not.toHaveBeenCalled();
-    expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
   });
 
   test('minimal mode rejects explicit image generation before preparing it', async () => {
@@ -759,26 +1189,154 @@ describe('turn preparation', () => {
   });
 
   test.each(['preferred', 'fallback', 'disabled'] as const)(
-    'freezes the web policy independently of Agent mode (%s)',
+    'freezes the same web policy in standard and minimal mode (%s)',
     async (modelTools) => {
       const harness = createHarness();
-      const policy = {
+      const policy: RuntimeWebTools = {
         modelTools,
         clientSearchAvailable: true,
         clientFetchAvailable: false,
       };
       harness.dependencies.webTools = async () => policy;
-      const prepare = async () =>
-        (await prepareTurn(harness.dependencies, textInput(), new AbortController().signal))
-          .webTools;
+      const signal = new AbortController().signal;
 
-      expect(await prepare()).toEqual(policy);
+      const standard = await prepareTurn(harness.dependencies, textInput(), signal);
       harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
-      expect(await prepare()).toEqual(policy);
-      harness.getAgent.mockResolvedValue({ ...AGENT });
-      expect(await prepare()).toEqual(policy);
+      const minimal = await prepareTurn(harness.dependencies, textInput(), signal);
+      expect(standard.webTools).toBe(policy);
+      expect(minimal.webTools).toBe(standard.webTools);
     },
   );
+
+  test.each(['existing', 'initial', 'durable'] as const)(
+    'mounts only the web catalog for a minimal %s turn',
+    async (kind) => {
+      const harness = createHarness();
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+      const web = [tool('web_search', 'auto'), tool('web_fetch', 'auto')];
+      const getWebTools = jest.fn(async () => web);
+      const resolveSkills = jest.fn();
+      harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+      harness.dependencies.skills = { resolve: resolveSkills };
+      const signal = new AbortController().signal;
+      const input = textInput();
+      const plan =
+        kind === 'initial'
+          ? await prepareInitialTurn(harness.dependencies, { ...input, agentId: AGENT_ID }, signal)
+          : kind === 'durable'
+            ? await prepareDurableTurn(harness.dependencies, input, [], signal)
+            : await prepareTurn(harness.dependencies, input, signal);
+
+      expect(plan.tools).toEqual(web);
+      expect(plan.mcpNamespaces).toEqual([]);
+      expect(plan.pluginGuides).toEqual([]);
+      expect(plan.workflowInstructions).toEqual([]);
+      expect(plan.skills).toMatchObject({ selected: [], scope: { entries: [] } });
+      expect(getWebTools).toHaveBeenCalledTimes(1);
+      expect(getWebTools).toHaveBeenCalledWith({ model: BASE_MODEL, resources: plan.resources });
+      expect(harness.getSystemTools).not.toHaveBeenCalled();
+      expect(harness.resolveRuntimeTools).not.toHaveBeenCalled();
+      expect(resolveSkills).not.toHaveBeenCalled();
+      expect(harness.loadSkillActivations).not.toHaveBeenCalled();
+    },
+  );
+
+  test.each(['auto', 'default'] as const)(
+    'minimal mode applies the %s approval mode and parallel read-only scope',
+    async (toolApprovalMode) => {
+      const harness = createHarness();
+      harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal', toolApprovalMode });
+      const search: RuntimeTool = {
+        ...tool('web_search', 'ask'),
+        effect: 'read',
+        autoApprovalEligible: true,
+      };
+      const fetch: RuntimeTool = { ...tool('web_fetch', 'auto'), effect: 'write' };
+      harness.dependencies.systemCapabilities.getWebTools = async () => [search, fetch];
+      const parallel = await prepareDurableTurn(
+        harness.dependencies,
+        textInput(),
+        [],
+        new AbortController().signal,
+        { readOnlyTools: true },
+      );
+
+      const plan = await prepareTurn(
+        harness.dependencies,
+        textInput(),
+        new AbortController().signal,
+      );
+      expect(plan.tools).toEqual([
+        { ...search, approval: toolApprovalMode === 'auto' ? 'auto' : 'ask' },
+        fetch,
+      ]);
+      expect(parallel.tools).toEqual(
+        toolApprovalMode === 'auto' ? [{ ...search, approval: 'auto' }] : [],
+      );
+    },
+  );
+
+  test('minimal mode records transient web discovery failures and retains the web policy', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const policy: RuntimeWebTools = {
+      modelTools: 'preferred',
+      clientSearchAvailable: true,
+      clientFetchAvailable: true,
+    };
+    harness.dependencies.webTools = async () => policy;
+    harness.dependencies.systemCapabilities.getWebTools = async () => {
+      throw new Error('Web catalog unavailable');
+    };
+
+    const plan = await prepareTurn(harness.dependencies, textInput(), new AbortController().signal);
+    expect(plan.tools).toEqual([]);
+    expect(plan.webTools).toBe(policy);
+    expect(plan.toolDiscoveryFailures).toMatchObject({ systemCapabilitiesAll: true });
+  });
+
+  test('minimal mode propagates cancellation during web discovery', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const controller = new AbortController();
+    const reason = new Error('Turn cancelled');
+    harness.dependencies.systemCapabilities.getWebTools = async () => {
+      controller.abort(reason);
+      throw reason;
+    };
+    await expect(prepareTurn(harness.dependencies, textInput(), controller.signal)).rejects.toBe(
+      reason,
+    );
+  });
+
+  test('queues a minimal turn with the active web tools and policy', async () => {
+    const harness = createHarness();
+    harness.getAgent.mockResolvedValue({ ...AGENT, mode: 'minimal' });
+    const getWebTools = jest.fn();
+    const resolveWebTools = jest.fn();
+    harness.dependencies.systemCapabilities.getWebTools = getWebTools;
+    harness.dependencies.webTools = resolveWebTools;
+    const configuration: RuntimeConversationConfiguration = {
+      ...ACTIVE_CONFIGURATION,
+      tools: [tool('web_search', 'auto'), tool('web_fetch', 'auto')],
+      webTools: {
+        modelTools: 'preferred',
+        clientSearchAvailable: true,
+        clientFetchAvailable: true,
+      },
+    };
+    const plan = await prepareQueuedTurn(
+      harness.dependencies,
+      textInput(),
+      [],
+      configuration,
+      new AbortController().signal,
+    );
+    expect(plan.tools).toBe(configuration.tools);
+    expect(plan.webTools).toBe(configuration.webTools);
+    expect(getWebTools).not.toHaveBeenCalled();
+    expect(resolveWebTools).not.toHaveBeenCalled();
+  });
 
   test('stops at session admission when the session does not exist', async () => {
     const harness = createHarness();

@@ -1,5 +1,8 @@
+import { Canvas } from '@shopify/react-native-skia';
 import { AppState, StyleSheet, Text, View } from 'react-native';
+import { useFrameCallback } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useCSSVariable } from 'uniwind';
 
 import { ImageGenerationLoader } from '../image-generation-loader';
 
@@ -7,7 +10,7 @@ let mockReducedMotion = false;
 const mockSetFrameActive = jest.fn();
 
 jest.mock('uniwind', () => ({
-  useCSSVariable: () => '#f5f5f5',
+  useCSSVariable: jest.fn(() => '#f5f5f5'),
 }));
 
 jest.mock('heroui-native/utils', () => ({
@@ -45,13 +48,13 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (factory: () => unknown) => ({ get: factory }),
-    useFrameCallback: () => {
+    useFrameCallback: jest.fn(() => {
       const ref = React.useRef(null) as {
         current: { setActive: (active: boolean) => void } | null;
       };
       ref.current ??= { setActive: (active) => mockSetFrameActive(active) };
       return ref.current;
-    },
+    }),
     useReducedMotion: () => mockReducedMotion,
     useSharedValue: useShared,
     withRepeat: (animation: unknown) => animation,
@@ -65,6 +68,8 @@ describe('ImageGenerationLoader', () => {
   beforeEach(() => {
     mockReducedMotion = false;
     mockSetFrameActive.mockClear();
+    jest.mocked(useFrameCallback).mockClear();
+    jest.mocked(useCSSVariable).mockClear();
     Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
   });
 
@@ -86,6 +91,7 @@ describe('ImageGenerationLoader', () => {
     expect(root.props.accessibilityLabel).toBe('Generating image');
     // The card is purely visual; status lives in the accessibility label.
     expect(renderer!.root.findAllByType(Text)).toHaveLength(0);
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(1);
     expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
   });
 
@@ -109,10 +115,13 @@ describe('ImageGenerationLoader', () => {
       height: 160,
       width: 160,
     });
-    expect(mockSetFrameActive).toHaveBeenLastCalledWith(false);
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(0);
+    expect(useFrameCallback).not.toHaveBeenCalled();
+    expect(mockSetFrameActive).not.toHaveBeenCalled();
+    expect(useCSSVariable).not.toHaveBeenCalled();
   });
 
-  it('parks the UI-thread clock when Reduce Motion is enabled', () => {
+  it('skips the shader and clock when Reduce Motion is enabled', () => {
     mockReducedMotion = true;
 
     act(() => {
@@ -120,6 +129,28 @@ describe('ImageGenerationLoader', () => {
     });
 
     expect(findHostRoot(renderer!).props.accessibilityState).toEqual({ busy: true });
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(0);
+    expect(useFrameCallback).not.toHaveBeenCalled();
+    expect(mockSetFrameActive).not.toHaveBeenCalled();
+    expect(useCSSVariable).not.toHaveBeenCalled();
+  });
+
+  it('deactivates the clock when the animated preview is removed or unmounted', () => {
+    act(() => {
+      renderer = create(<ImageGenerationLoader />);
+    });
+    expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
+
+    act(() => renderer!.update(<ImageGenerationLoader active={false} />));
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(0);
+    expect(mockSetFrameActive).toHaveBeenLastCalledWith(false);
+
+    act(() => renderer!.update(<ImageGenerationLoader />));
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(1);
+    expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
+
+    act(() => renderer!.unmount());
+    renderer = undefined;
     expect(mockSetFrameActive).toHaveBeenLastCalledWith(false);
   });
 

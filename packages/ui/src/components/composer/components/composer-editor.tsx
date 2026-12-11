@@ -147,17 +147,26 @@ export function ComposerEditor({
 
   return (
     <EditorContext value={context}>
-      <Animated.View className="relative overflow-hidden" style={morphFrameStyle}>
-        <Animated.View className="absolute top-0 overflow-hidden" style={fieldFrameStyle}>
-          <View
+      <Animated.View
+        className="relative overflow-hidden"
+        pointerEvents="box-none"
+        style={morphFrameStyle}
+      >
+        <Animated.View
+          className="absolute top-0 overflow-hidden"
+          pointerEvents="box-none"
+          style={fieldFrameStyle}
+        >
+          <Animated.View
             className={
               isExpanded ? 'absolute inset-0' : 'absolute top-0 right-0 left-0 justify-center'
             }
             onLayout={isExpanded ? undefined : handleFieldLayout}
+            pointerEvents="box-none"
             style={fieldContentStyle}
           >
             {field}
-          </View>
+          </Animated.View>
         </Animated.View>
         {hasCompactAccessory ? (
           <Animated.View
@@ -211,6 +220,15 @@ export function useComposerEditorInput(
     layout: isExpanded ? 'fill' : 'content',
     style: !isExpanded && canExpand ? fieldActionInsetStyle : undefined,
   };
+}
+
+/** Preserves the leading toolbar slot structure inside `Composer.Editor`. */
+export function ComposerEditorLeading({ children }: PropsWithChildren) {
+  return (
+    <View className="shrink-0" pointerEvents="box-none">
+      {children}
+    </View>
+  );
 }
 
 /** Reveal secondary tools without fading ancestors of native glass controls. */

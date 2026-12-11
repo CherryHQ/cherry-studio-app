@@ -151,3 +151,20 @@ test('aborting confirmation clears the prompt and permits a new request', async 
   gate.stop();
   await expect(next).rejects.toThrow('Phone Control task ended.');
 });
+
+test('consumes a response while holding the gate closed until the approved handoff settles', async () => {
+  const gate = new TaskGate(jest.fn());
+  gate.start();
+  const generation = gate.generation;
+  const handoff = Promise.withResolvers<void>();
+  const restore = jest.fn(() => handoff.promise);
+  const request = gate.requestConfirmation(pending, new AbortController().signal, restore);
+  gate.respondToConfirmation(pending.id, true);
+  gate.respondToConfirmation(pending.id, false);
+  expect(gate.status).toBe('confirming');
+  expect(gate.isCurrent(generation)).toBe(false);
+  handoff.resolve();
+  await expect(request).resolves.toBe(true);
+  expect(restore).toHaveBeenCalledTimes(1);
+  expect(gate.isCurrent(generation)).toBe(true);
+});

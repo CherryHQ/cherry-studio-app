@@ -6,6 +6,7 @@ import type { BackgroundReplyActivityProps } from '@/shared/backgroundActivity/c
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import { AndroidBackgroundActivityRuntime } from '../AndroidBackgroundActivityRuntime';
+import { BackgroundActivityManager } from '../BackgroundActivityManager';
 
 jest.mock('react-native-background-actions', () => ({
   __esModule: true,
@@ -45,7 +46,7 @@ const mockTaskNative = {
       ongoing: boolean,
       _alert: boolean,
       _channel: string,
-      _options: { subText?: string },
+      _options: { subText?: string; preserveAttention?: boolean },
     ) => {
       mockTaskNotifications.set(id, { title, ongoing });
     },
@@ -119,6 +120,7 @@ beforeEach(async () => {
   } as notifications.NotificationPermissionsStatus);
   runtime = new AndroidBackgroundActivityRuntime(environment);
   await runtime._doInit();
+  await runtime._doAllReady();
 });
 
 afterEach(async () => {
@@ -127,7 +129,26 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-test('retires cancelled startup registrations without stopping or clearing a replacement', async () => {
+test('defers native listener registration and notification sweep from initialization to all-ready', async () => {
+  await runtime._doStop();
+  jest.clearAllMocks();
+  const coldRuntime = new AndroidBackgroundActivityRuntime(environment);
+  try {
+    await coldRuntime._doInit();
+    expect(native.on).not.toHaveBeenCalled();
+    expect(AppState.addEventListener).not.toHaveBeenCalled();
+    expect(mockTaskNative.clearBackgroundTaskNotifications).not.toHaveBeenCalled();
+
+    await coldRuntime._doAllReady();
+    expect(native.on).toHaveBeenCalledTimes(2);
+    expect(AppState.addEventListener).toHaveBeenCalledTimes(1);
+    expect(mockTaskNative.clearBackgroundTaskNotifications).toHaveBeenCalledTimes(1);
+  } finally {
+    await coldRuntime._doStop();
+  }
+});
+
+test('retires cancelled all-ready registrations without stopping or clearing a replacement', async () => {
   await runtime._doStop();
   runtime = new AndroidBackgroundActivityRuntime(environment);
   let finishSweep!: () => void;
@@ -141,29 +162,31 @@ test('retires cancelled startup registrations without stopping or clearing a rep
       finishSweep = resolve;
     });
   });
-  const controller = new AbortController();
-  const initializing = runtime._doInit(controller.signal);
+  await runtime._doInit();
+  const allReady = runtime._doAllReady();
   await sweeping;
-  controller.abort(new Error('Host replaced'));
+  const stopping = runtime._doStop();
   expect(listeners.size).toBe(0);
   expect(serviceStoppedListeners.size).toBe(0);
 
   const replacement = new AndroidBackgroundActivityRuntime(environment);
   try {
     await replacement._doInit();
+    await replacement._doAllReady();
     replacement.acquire('replacement');
     await flush();
     expect(running).toBe(true);
     const stopCalls = native.stop.mock.calls.length;
     finishSweep();
-    await expect(initializing).rejects.toThrow('Host replaced');
-    await runtime._doStop();
+    await allReady;
+    await stopping;
 
     expect(native.stop).toHaveBeenCalledTimes(stopCalls);
     expect(running).toBe(true);
   } finally {
     finishSweep();
-    await initializing.catch(() => {});
+    await allReady.catch(() => {});
+    await stopping.catch(() => {});
     await replacement._doStop();
   }
 });
@@ -678,6 +701,161 @@ test('foreground completions remain silent and the completion preference control
   ).toHaveLength(1);
   completionNotificationsEnabled.mockReturnValue(true);
 });
+
+test('finishing a session does not redeliver the completion posted by an urgent update', async () => {
+  const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+  const manager = new BackgroundActivityManager(runtime, {
+    presenters: [presenter],
+    getColorScheme: () => 'light',
+    isPresentationEnabled: () => true,
+    subscribePresentationEnabled: () => () => {},
+    prepareLogos: async () => undefined,
+    subscribeVisibleTask: () => () => {},
+  });
+  await manager._doInit();
+  try {
+    const session = manager.startSession({
+      deepLinkUrl: 'cherrystudio:///?sessionId=s',
+      keepAlive: true,
+      presenter,
+      props: props('responding'),
+      tag: 'chat',
+    });
+    await flush();
+    setAppState('background');
+    const completed = props('completed');
+    session.update(completed, { urgent: true });
+    await flush();
+    const delivery = mockTaskNative.showBackgroundTaskNotification;
+    expect(delivery.mock.lastCall?.slice(4, 6)).toEqual([false, true]);
+    const deliveryCount = delivery.mock.calls.length;
+
+    await session.finish(completed);
+
+    expect(delivery).toHaveBeenCalledTimes(deliveryCount);
+  } finally {
+    await manager._doStop();
+  }
+});
+
+test('ending a failed task with a finish timestamp does not redeliver its notification', async () => {
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'));
+  runtime.acquire('chat');
+  await flush();
+  setAppState('background');
+  await surface.update(props('failed'));
+  const delivery = mockTaskNative.showBackgroundTaskNotification;
+  expect(delivery.mock.lastCall?.slice(4, 6)).toEqual([false, true]);
+  const deliveryCount = delivery.mock.calls.length;
+
+  await surface.end('default', { ...props('failed'), finishedAtEpochMs: 2000 });
+
+  expect(delivery).toHaveBeenCalledTimes(deliveryCount);
+});
+
+test('a completed task title update is silent and asks to retain the attention channel', async () => {
+  const url = 'cherrystudio:///?sessionId=s';
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'), url);
+  runtime.acquire('chat');
+  await flush();
+  setAppState('background');
+  await surface.update(props('completed'));
+  const delivery = mockTaskNative.showBackgroundTaskNotification;
+  expect(delivery.mock.lastCall?.slice(4, 6)).toEqual([false, true]);
+
+  await surface.update({ ...props('completed'), title: 'Final title' });
+
+  expect(delivery).toHaveBeenLastCalledWith(
+    mockTaskIds.get(url),
+    'Final title',
+    'completed',
+    url,
+    false,
+    false,
+    'notifications.android.runningTitle',
+    { subText: 'notifications.source.phone', preserveAttention: true },
+  );
+});
+
+test.each(['new surface', 'reused surface'] as const)(
+  'a silent terminal update on the next turn does not retain the previous attention channel (%s)',
+  async (surfaceKind) => {
+    const url = 'cherrystudio:///?sessionId=s';
+    const presenter = runtime.createPresenter<BackgroundReplyActivityProps>();
+    const first = presenter.start(props('responding'), url);
+    runtime.acquire('chat');
+    await flush();
+    setAppState('background');
+    const completed = props('completed');
+    await first.update(completed);
+    if (surfaceKind === 'new surface') await first.end('default', completed);
+
+    setAppState('active');
+    const next = surfaceKind === 'new surface' ? presenter.start(props('responding'), url) : first;
+    if (next === first) await next.update(props('responding'));
+    await next.update({ ...completed, title: 'Next turn' });
+    await next.update({ ...completed, title: 'Renamed next turn' });
+
+    const terminalCalls = mockTaskNative.showBackgroundTaskNotification.mock.calls.filter(
+      (call) => !call[4],
+    );
+    expect(new Set(terminalCalls.map((call) => call[0]))).toEqual(new Set([mockTaskIds.get(url)]));
+    expect(terminalCalls.map((call) => [call[5], call[7].preserveAttention])).toEqual([
+      [true, undefined],
+      [false, undefined],
+      [false, undefined],
+    ]);
+  },
+);
+
+test('ending a task retries a rejected terminal notification with its alert', async () => {
+  const surface = runtime
+    .createPresenter<BackgroundReplyActivityProps>()
+    .start(props('responding'));
+  runtime.acquire('chat');
+  await flush();
+  setAppState('background');
+  await flush();
+  const delivery = mockTaskNative.showBackgroundTaskNotification;
+  delivery.mockRejectedValueOnce(new Error('Notification delivery failed'));
+  await surface.update(props('completed'));
+  expect(delivery.mock.lastCall?.slice(4, 6)).toEqual([false, true]);
+
+  await surface.end('default', { ...props('completed'), finishedAtEpochMs: 2000 });
+
+  expect(delivery.mock.calls.filter((call) => !call[4]).map((call) => call[5])).toEqual([
+    true,
+    true,
+  ]);
+});
+
+test.each(['failed', 'awaiting-approval'] as const)(
+  'retrying a rejected %s notification does not repeat foreground attention',
+  async (phase) => {
+    const surface = runtime
+      .createPresenter<BackgroundReplyActivityProps>()
+      .start(props('responding'));
+    runtime.acquire('chat');
+    await flush();
+    const delivery = mockTaskNative.showBackgroundTaskNotification;
+    delivery.mockClear().mockRejectedValueOnce(new Error('Notification delivery failed'));
+    const update = props(phase);
+
+    await surface.update(update);
+
+    expect(delivery).toHaveBeenCalledTimes(1);
+    expect(foregroundAttention).toHaveBeenCalledTimes(1);
+
+    await surface.update(update);
+
+    expect(delivery).toHaveBeenCalledTimes(2);
+    expect(foregroundAttention).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('notification submission settles before final delivery resolves', async () => {
   let submit!: () => void;

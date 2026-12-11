@@ -1,10 +1,16 @@
-import * as ImagePicker from 'expo-image-picker';
+// Named imports stay lazy, so the picker's native module resolves on first use, not with the composer.
+import {
+  launchCameraAsync,
+  launchImageLibraryAsync,
+  UIImagePickerPreferredAssetRepresentationMode,
+} from 'expo-image-picker';
 import { useCallback } from 'react';
 
 import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 
 import { useComposerActions, useComposerPresentationActions } from '../context/ComposerProvider';
 import {
+  type ComposerAttachmentSource,
   createCameraAttachmentDraft,
   createPhotoAttachmentDraft,
 } from '../utils/composerAttachments';
@@ -15,29 +21,27 @@ export function useComposerMediaActions() {
   const { runInputReplacement } = useComposerPresentationActions();
   const requestCameraAccess = useCameraAccess();
 
+  const captureCameraPhoto = useCallback(
+    (): Promise<ComposerAttachmentSource | null> =>
+      runInputReplacement(async () => {
+        if (!(await requestCameraAccess())) return null;
+        const result = await launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
+        const asset = result.canceled ? undefined : result.assets[0];
+        return asset ? createCameraAttachmentDraft({ uri: asset.uri }) : null;
+      }),
+    [requestCameraAccess, runInputReplacement],
+  );
   const openCamera = useCallback(async () => {
-    await runInputReplacement(async () => {
-      if (!(await requestCameraAccess())) {
-        return;
-      }
-
-      const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 1 });
-
-      if (result.canceled) {
-        return;
-      }
-
-      addAttachments(result.assets.map((asset) => createCameraAttachmentDraft({ uri: asset.uri })));
-    });
-  }, [addAttachments, requestCameraAccess, runInputReplacement]);
+    const shot = await captureCameraPhoto();
+    if (shot) addAttachments([shot]);
+  }, [addAttachments, captureCameraPhoto]);
   const openPhotoLibrary = useCallback(async () => {
     await runInputReplacement(async () => {
-      const result = await ImagePicker.launchImageLibraryAsync({
+      const result = await launchImageLibraryAsync({
         allowsMultipleSelection: true,
         mediaTypes: ['images'],
         orderedSelection: true,
-        preferredAssetRepresentationMode:
-          ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+        preferredAssetRepresentationMode: UIImagePickerPreferredAssetRepresentationMode.Compatible,
         quality: 1,
       });
 
@@ -62,5 +66,5 @@ export function useComposerMediaActions() {
       );
     });
   }, [addAttachments, runInputReplacement]);
-  return { openCamera, openPhotoLibrary };
+  return { captureCameraPhoto, openCamera, openPhotoLibrary };
 }

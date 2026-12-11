@@ -21,7 +21,7 @@ When requirements conflict, protect in this order:
 3. **Theme parity.** Whatever is readable in light must be readable in dark, and the reverse.
 4. **Hierarchy.** One primary object per screen; the eye knows where to start.
 5. **Consistency.** The same interaction looks the same everywhere.
-6. **Tactile craft and responsiveness.** Immediate press feedback, interruptible transitions, and semantic haptics are baseline mobile interaction quality rather than optional ornament, while still yielding to items 1–5 if they conflict.
+6. **Tactile craft, comfort, and fluidity.** While keeping primary reading and core workflows calm and uncluttered, actively invest in comfortable, silky-smooth interaction feedback, clear state expression, interruptible transitions, and semantic haptics as baseline mobile quality rather than optional ornament—yielding only to items 1–5 if they conflict.
 
 Earlier items do not yield to later ones.
 
@@ -74,7 +74,7 @@ There is no fifth. A new literal must state in its commit which case it falls un
 | Case | Examples | Why a token cannot serve |
 |---|---|---|
 | **Chrome over uncontrolled content** | Image viewer, camera preview, thumbnail badges | The backdrop is a photo — neither a light nor a dark surface. `--constant-black` / `--constant-white` already cover this; **use them instead of adding more** |
-| **Artwork** | `logoPalette.ts` | Its colors encode relationships with each other, not roles. Changing one breaks the image |
+| **Artwork** | `logoPalette.ts`, curated artwork/theme palettes | Its colors encode relationships with each other, not semantic UI roles; changing one breaks the image (still paired with light/dark readability checks) |
 | **Upstream of the tokens** | `brandAvatarStyles.ts`, which picks ink by luminance | Its output *is* the colour decision; reading a token back would be a cycle |
 | **Outside the render tree** | `LoggerService` `%c` console styles, build scripts | Never passes through uniwind |
 
@@ -205,24 +205,28 @@ lines.
 
 ### AI Activity Moments (Bounded Atmospheric Exception)
 
-Ordinary lists, forms, settings, and settled prose remain free of decorative gradients or glow.
-The following AI surfaces may use subtle atmospheric effects:
+Primary reading surfaces, forms, settings, and settled prose stay calm and free of gratuitous
+visual noise. While protecting that quiet primary path, Agent surfaces are encouraged to invest in
+expressive visual and motion feedback whenever it improves state clarity, responsiveness, or
+perceived interaction comfort—for example:
 
-- a single entrance for the empty-chat welcome anchor, which stays still while the chat is idle;
-- active thinking and web-search progress;
+- empty-chat welcome anchors that settle cleanly to rest while idle;
+- active Agent status, reasoning, tool execution, pending user actions, and completion feedback;
 - live voice listening and waveforms; and
-- image or artifact generation.
+- image, media, or artifact generation.
 
-Foreground content over these surfaces must maintain at least **4.5:1** contrast in both light and
-dark themes, with a clean static presentation under Reduce Motion.
+Expressive treatments remain scoped so they never compete with active reading, maintain at least
+**4.5:1** contrast for foreground text (**3:1** for graphics) in both light and dark themes, and
+provide a clean static presentation under Reduce Motion.
 
 When a screen feels cluttered, separate **volume** from **loudness**. Volume is fixed by removing, merging, or reordering content. Loudness is fixed by reducing competing colours, sizes, weights, borders, surfaces, and motion. Keep one deliberate anchor — restraint is not flattening everything into having no focus.
 
 ## Motion
 
-Motion is part of interaction, not decoration. It can make cause and effect legible, preserve
-spatial or state continuity, provide immediate feedback, or help someone track a change. Choose it
-when it improves understanding or control, not as a default treatment.
+Motion is part of interaction craft, not idle decoration. While primary reading and core flows stay
+calm, purposeful motion should make cause and effect legible, preserve spatial and state continuity,
+communicate active Agent states clearly, and make interactions feel comfortable, natural, and
+silky-smooth.
 
 The product contract describes behavior rather than a platform-specific effect. The implementation
 owner adapts that contract to the target environment, input method, component, content, distance,
@@ -232,6 +236,8 @@ forced into identical choreography.
 
 When an interaction uses motion, that motion must be:
 
+- **Comfortable and silky-smooth.** Easing, springs, and rhythm feel natural and effortless—never
+  stiff, jarring, sluggish, or fatiguing across repeated use.
 - **Responsive.** The interface responds as the causing action begins; motion never hides latency or
   delays the result.
 - **Continuous.** While motion is running or being interrupted, visual state and velocity do not jump
@@ -242,8 +248,10 @@ When an interaction uses motion, that motion must be:
   importance of the change.
 - **Adaptable.** User preferences and environment capabilities may reduce, replace, or remove
   motion. The resulting experience remains complete, understandable, and operable.
-- **Performant.** Motion stays within the target environment's frame budget on representative
-  supported hardware. Dropped frames, delayed feedback, and discontinuities are defects.
+- **Performant (60fps floor, high-refresh scaling).** Every interactive effect and animation must
+  sustain **at least 60fps** on supported hardware and scale cleanly to the display's full native
+  refresh rate (**90Hz / 120Hz+**) on high-performance devices without artificial throttling. Dropped
+  frames, micro-stutter, delayed feedback, and discontinuities are defects.
 
 ### Four-Tier Motion Vocabulary
 
@@ -272,8 +280,12 @@ causality, or moves an interaction target unpredictably.
 
 ### Implementation Guardrails
 
-- Animate `transform` and `opacity` on the UI thread with Reanimated rather than driving frames from
-  React state.
+- Drive interactive animations on the UI or GPU thread (Reanimated worklets, Skia, or native
+  drivers) rather than React state or JS timers, preferring `transform` and `opacity` so motion
+  holds **>= 60fps** and scales seamlessly to 90Hz/120Hz+ displays.
+- Never cap interactive transitions to a fixed lower frame rate on high-refresh hardware; when an
+  artwork treatment uses intentionally stepped frames, keep its host motion, transforms, and touch
+  response running at the device's full native refresh rate.
 - Avoid animating layout dimensions (`width`, `height`, `margin`, `padding`, `gap`) unless clipped
   or measured off the animation's critical path.
 - Never start entrances from `scale(0)`; enter from subtle scale (`~0.9–0.96`) with `opacity: 0`.
@@ -300,7 +312,7 @@ Use the shared CherryUI semantic haptic intents from `@cherrystudio/ui/haptics` 
 
 General-purpose UI icons are SVG components adapted by `@cherrystudio/app-icons`. Import each icon from its deep path, for example `@cherrystudio/app-icons/icons/check`; the package root exports types only so Metro never traverses the complete icon set. In `className`, `size-*` sets the dimensions and `text-*` sets the stroke or fill color; explicit `size`, `width`, `height`, and `color` props win over `className`.
 
-Long-tail utility icons wrap `lucide-react-native/icons/*` via `createIcon(...)` under `packages/app-icons/src/icons/`. Core high-frequency product glyphs that require bespoke geometry or filled active variants also live as deep-imported SVG components under `@cherrystudio/app-icons/icons/*`. Do not add icon barrels, native glyph registries, icon fonts, or general-purpose generated PNG/WebP variants. Native iOS header buttons and menus are the narrow image-only exception: `assets/header-toolbar` contains template derivatives of their existing glyphs, generated by `scripts/generateHeaderToolbarIcons.ts` at the same 18pt size. Keep the original geometry and let the toolbar apply theme tint; adopting native controls must not substitute SF Symbols for product icons. Provider and model brands, avatars, logos, charts, and content images remain image assets rather than UI icon components.
+Long-tail utility icons wrap `lucide-react-native/icons/*` via `createIcon(...)` under `packages/app-icons/src/icons/`. Core high-frequency product glyphs that require bespoke geometry or filled active variants also live as deep-imported SVG components under `@cherrystudio/app-icons/icons/*`. Do not add icon barrels, native glyph registries, icon fonts, or general-purpose generated PNG/WebP variants. Native iOS controls have one narrow image-only exception: header buttons and menus use 18pt template derivatives in `assets/header-toolbar`, generated by `scripts/generateHeaderToolbarIcons.ts`. Keep the original geometry and let UIKit apply theme tint. Use Cherry product icons when adopting native controls. Provider and model brands, avatars, logos, charts, and content images remain image assets rather than UI icon components.
 
 ### Icon Usage, Hierarchy, And Action Bars
 
@@ -351,10 +363,9 @@ pnpm lint
 pnpm format:check
 ```
 
-Before opening a draft PR, run targeted tests plus `pnpm check:changed` as described in
-[Testing And CI](docs/guides/testing-and-ci.md). If the draft changes later, rerun them on the final
-head before marking it ready. Full-suite test regression runs nightly, on release tags, and via
-manual dispatch or the `ci:full` PR label.
+Before requesting review, run targeted tests and `pnpm check:changed` as described in
+[Testing And CI](docs/guides/testing-and-ci.md#before-requesting-review). Follow
+[Git Workflow](docs/guides/git-workflow.md#pull-request-lifecycle) for PR readiness.
 
 **Plus: look at it in both light and dark on a device or simulator.** Structural verification is not the same as having seen it — contrast, hierarchy, and how a colour reads against real content only show up on screen.
 

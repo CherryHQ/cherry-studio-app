@@ -3,7 +3,10 @@ import { type PropsWithChildren, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { StyleProp, TextStyle } from 'react-native';
 
-import { useComposerPresentationState } from '../context/ComposerProvider';
+import {
+  useComposerPresentationSignals,
+  useComposerPresentationState,
+} from '../context/ComposerProvider';
 import { ComposerField } from './ComposerField';
 
 /** Connects the shared editor layout to the app's field, paste handling and labels. */
@@ -33,7 +36,8 @@ export function ComposerEditor({
   testID: string;
 }>) {
   const { t } = useTranslation();
-  const { isEditing, keyboardVisible } = useComposerPresentationState();
+  const { isEditing } = useComposerPresentationState();
+  const { keyboardVisible } = useComposerPresentationSignals();
   return (
     <Composer.Editor
       active={active ?? isEditing}

@@ -3,8 +3,10 @@ import {
   type InputKeyboardType,
   type InputPasswordVisibilityAccessibilityLabels,
 } from '@cherrystudio/ui/components';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback } from 'react';
 import type { TextInputEndEditingEvent } from 'react-native';
+
+import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
 
 type WebSearchApiServiceCommitInputProps = {
   accessibilityLabel: string;
@@ -27,61 +29,19 @@ export function WebSearchApiServiceCommitInput({
   secret,
   value,
 }: WebSearchApiServiceCommitInputProps) {
-  const [draftValue, setDraftValue] = useState(value);
-  const [sourceValue, setSourceValue] = useState(value);
-  const draftValueRef = useRef(draftValue);
-  const onCommitRef = useRef(onCommit);
-  const valueRef = useRef(value);
-
-  if (sourceValue !== value) {
-    setSourceValue(value);
-    setDraftValue(value);
-  }
-
-  useEffect(() => {
-    draftValueRef.current = value;
-    valueRef.current = value;
-  }, [value]);
-
-  useEffect(() => {
-    onCommitRef.current = onCommit;
-  }, [onCommit]);
-
-  const commitValue = useCallback((nextValue?: string) => {
-    const resolvedValue = nextValue ?? draftValueRef.current;
-    if (resolvedValue !== valueRef.current) {
-      onCommitRef.current(resolvedValue);
-      valueRef.current = resolvedValue;
-    }
-  }, []);
-
-  useEffect(
-    () => () => {
-      commitValue();
-    },
-    [commitValue],
-  );
-
+  const { value: draftValue, change, commit } = useTextCommitDraft(value, onCommit);
   const handleChangeText = useCallback(
     (nextValue: string) => {
-      draftValueRef.current = nextValue;
-      setDraftValue(nextValue);
+      change(nextValue);
       onDraftChange?.(nextValue);
     },
-    [onDraftChange],
+    [change, onDraftChange],
   );
-
   const handleEndEditing = useCallback(
-    (event: TextInputEndEditingEvent) => {
-      draftValueRef.current = event.nativeEvent.text;
-      commitValue(event.nativeEvent.text);
-    },
-    [commitValue],
+    (event: TextInputEndEditingEvent) => commit(event.nativeEvent.text),
+    [commit],
   );
-
-  const handleCommitEvent = useCallback(() => {
-    commitValue();
-  }, [commitValue]);
+  const handleCommitEvent = useCallback(() => commit(), [commit]);
 
   const inputProps = {
     accessibilityLabel,

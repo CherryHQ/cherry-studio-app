@@ -2,7 +2,7 @@ import { useLayoutEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { SystemAction, SystemEntryModule } from '@/shared/contracts';
+import type { PendingSystemShare, SystemEntryModule } from '@/shared/contracts';
 
 import { useSystemEntryClaims } from '../useSystemEntryClaims';
 
@@ -10,15 +10,18 @@ type Props = Parameters<typeof useSystemEntryClaims>[0];
 
 const appStateListeners = new Set<(state: AppStateStatus) => void>();
 const pendingListeners = new Set<() => void>();
-const claims: { resolve(action: SystemAction | null): void; reject(error: Error): void }[] = [];
+const claims: { resolve(share: PendingSystemShare | null): void; reject(error: Error): void }[] =
+  [];
 const claimNext = jest.fn(
   () =>
-    new Promise<SystemAction | null>((resolve, reject) => {
+    new Promise<PendingSystemShare | null>((resolve, reject) => {
       claims.push({ reject, resolve });
     }),
 );
 const module: SystemEntryModule = {
+  accept: jest.fn(),
   claimNext,
+  discard: jest.fn(async () => {}),
   isReceiving: () => false,
   subscribeReceiving: () => () => {},
   subscribePending(listener) {
@@ -26,7 +29,7 @@ const module: SystemEntryModule = {
     return () => pendingListeners.delete(listener);
   },
 };
-const share = (text: string): SystemAction => ({ files: [], kind: 'share.receive', text });
+const share = (id: string): PendingSystemShare => ({ kind: 'share.receive', id });
 
 let renderer: ReactTestRenderer | undefined;
 let startupShareCheck: ReturnType<typeof useSystemEntryClaims>;
@@ -47,9 +50,9 @@ function render(props: Partial<Props> & Pick<Props, 'deliver'>) {
   });
 }
 
-async function settle(index: number, action: SystemAction | null) {
+async function settle(index: number, nextShare: PendingSystemShare | null) {
   await act(async () => {
-    claims[index].resolve(action);
+    claims[index].resolve(nextShare);
   });
 }
 
@@ -108,7 +111,7 @@ it('delivers a claim through the latest render after its effect was replaced', a
 });
 
 it('runs a claim requested during an in-flight claim once that claim settles', async () => {
-  const deliver = jest.fn((_action: SystemAction) => true);
+  const deliver = jest.fn((_share: PendingSystemShare) => true);
   render({ deliver });
   act(() => pendingListeners.forEach((listener) => listener()));
   expect(claimNext).toHaveBeenCalledTimes(1);
@@ -117,7 +120,7 @@ it('runs a claim requested during an in-flight claim once that claim settles', a
 
   expect(claimNext).toHaveBeenCalledTimes(2);
   await settle(1, share('second'));
-  expect(deliver.mock.calls.map(([action]) => action.text)).toEqual(['first', 'second']);
+  expect(deliver.mock.calls.map(([next]) => next.id)).toEqual(['first', 'second']);
 });
 
 it('holds a claimed share while the shell cannot open it, then delivers it when ready', async () => {
@@ -153,9 +156,9 @@ it('retains multiple declined shares in their original order', async () => {
   await settle(1, share('second'));
 
   render({ deliver: decline, isReady: false });
-  const accept = jest.fn((_action: SystemAction) => true);
+  const accept = jest.fn((_share: PendingSystemShare) => true);
   render({ deliver: accept, isReady: true });
-  expect(accept.mock.calls.map(([action]) => action.text)).toEqual(['first', 'second']);
+  expect(accept.mock.calls.map(([next]) => next.id)).toEqual(['first', 'second']);
 });
 
 it('reports a failed import and claims again only when asked', async () => {

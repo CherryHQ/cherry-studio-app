@@ -29,13 +29,20 @@ import { useMessageSpeech } from '../../../voice/useMessageSpeech';
 import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
+  useMessageActionsBusy,
 } from '../context/AssistantMessageActionsProvider';
+import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { useMessageTranslation } from '../translation/MessageTranslationProvider';
-import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import {
+  copyAssistantMessageText,
+  hasCopyableAssistantMessageText,
+} from '../utils/copyAssistantMessageText';
 import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
 } from '../utils/speechAssistantMessageText';
+import { ActionIconMorph } from './ActionIconMorph';
 
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
@@ -61,19 +68,16 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   message,
 }: AssistantMessageToolbarProps) {
   const { t } = useTranslation();
-  const [isTranslationLanguagePickerOpen, setIsTranslationLanguagePickerOpen] = useState(false);
-  const {
-    answerableMessageIds,
-    copiedMessageId,
-    isAssistantToolbarEnabled,
-    isDeleteDisabled,
-    isRetryDisabled,
-    retryableMessageIds,
-    editableAnswerIds,
-    isEditAnswerDisabled,
-    speechSource,
-    toolbarConfig,
-  } = useAssistantMessageActionsState();
+  const [languagePicker, setLanguagePicker] = useState<{ messageId: string; open: boolean } | null>(
+    null,
+  );
+  if (languagePicker && languagePicker.messageId !== message.id) setLanguagePicker(null);
+  const hasOpenedLanguagePicker = languagePicker?.messageId === message.id;
+  const { isAssistantToolbarEnabled, speechSource, toolbarConfig } =
+    useAssistantMessageActionsState();
+  const { canRetry, canAnswerWith, canEditAnswer, isEditAnswerUnavailable } = useChatMessageRow(
+    message.id,
+  );
   const {
     answerWithModel,
     editAnswer,
@@ -87,12 +91,9 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   } = useAssistantMessageActions();
   const translation = useMessageTranslation(message);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
-  const copyText = useMemo(
-    () =>
-      isSettled
-        ? copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources)
-        : '',
-    [isSettled, message],
+  const canCopy = useMemo(
+    () => isSettled && hasCopyableAssistantMessageText(message.data.parts ?? []),
+    [isSettled, message.data.parts],
   );
   const canReadAloud = useMemo(
     () =>
@@ -106,7 +107,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
   );
   const speech = useMessageSpeech(message.id, getSpeechText, getSpeechContext, speechSource);
   const isSpeechPreparing = speech.phase === 'preparing';
-  const isCopied = copiedMessageId === message.id;
+  const isCopied = useIsMessageCopied(message.id);
   // Turn-scoped, so a row with no turn — synthetic, or not yet reserved — has
   // nothing to delete.
   const turnId = message.turnId;
@@ -114,24 +115,30 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     return null;
   }
 
+  const copy = (notifySuccess?: true) =>
+    copyAssistantMessage({
+      messageId: message.id,
+      text: copyAssistantMessageText(message.data.parts ?? [], message.data.citationSources),
+      ...(notifySuccess ? { notifySuccess } : {}),
+    });
+
   const hasTranslation = translation ? translation.state.status !== 'idle' : false;
-  const actions: Partial<
-    Record<
-      AssistantMessageActionId,
-      Omit<MenuItem, 'icon'> & { icon?: ReactElement<{ className?: string }>; testID?: string }
-    >
-  > = {
-    ...(copyText
+  const actions: Partial<Record<AssistantMessageActionId, AssistantToolbarAction>> = {
+    ...(canCopy
       ? {
           copy: {
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
-            icon: isCopied ? (
-              <CheckIcon className="text-success" size={15} />
-            ) : (
-              <CopyIcon className="text-muted-foreground" size={15} />
+            icon: (
+              <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+                {isCopied ? (
+                  <CheckIcon className="text-success" size={15} />
+                ) : (
+                  <CopyIcon className="text-muted-foreground" size={15} />
+                )}
+              </ActionIconMorph>
             ),
-            onPress: () => copyAssistantMessage({ messageId: message.id, text: copyText }),
+            onPress: () => copy(),
             testID: 'assistant-message-copy',
           },
         }
@@ -147,40 +154,43 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                   ? 'voice.speech.stop'
                   : 'voice.speech.start',
             ),
-            icon: isSpeechPreparing ? (
-              <PreparingSpeechSpinner />
-            ) : speech.phase === 'playing' ? (
-              <SquareIcon className="text-primary" size={15} />
-            ) : speech.phase === 'paused' || speech.isSpeaking ? (
-              <SquareIcon className="text-foreground" size={15} />
-            ) : (
-              <Volume2Icon className="text-muted-foreground" size={15} />
+            icon: (
+              <ActionIconMorph iconKey={speech.phase} key={message.id}>
+                {isSpeechPreparing ? (
+                  <PreparingSpeechSpinner />
+                ) : speech.isSpeaking ? (
+                  <SquareIcon
+                    className={speech.phase === 'playing' ? 'text-primary' : 'text-foreground'}
+                    size={15}
+                  />
+                ) : (
+                  <Volume2Icon className="text-muted-foreground" size={15} />
+                )}
+              </ActionIconMorph>
             ),
             onPress: speech.toggle,
             testID: 'assistant-message-read-aloud',
           },
         }
       : {}),
-    ...(retryAssistantMessage && retryableMessageIds.has(message.id)
+    ...(retryAssistantMessage && canRetry
       ? {
           retry: {
             id: 'retry',
             label: t(
               message.status === 'success' ? 'chat.messageActions.regenerate' : 'common.retry',
             ),
-            disabled: isRetryDisabled,
             icon: <RotateCcwIcon className="text-muted-foreground" size={15} />,
             onPress: () => retryAssistantMessage({ messageId: message.id }),
             testID: 'assistant-message-retry',
           },
         }
       : {}),
-    ...(answerWithModel && answerableMessageIds.has(message.id)
+    ...(answerWithModel && canAnswerWith
       ? {
           answerWith: {
             id: 'answerWith',
             label: t('chat.messageActions.answerWith'),
-            disabled: isRetryDisabled,
             icon: <AtSignIcon className="text-muted-foreground" size={15} />,
             onPress: () => answerWithModel({ messageId: message.id }),
             testID: 'assistant-message-answer-with',
@@ -198,12 +208,12 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           },
         }
       : {}),
-    ...(editAnswer && editableAnswerIds.has(message.id)
+    ...(editAnswer && canEditAnswer
       ? {
           edit: {
             id: 'edit',
             label: t('chat.messageActions.editAnswerAction'),
-            disabled: isEditAnswerDisabled,
+            disabled: isEditAnswerUnavailable,
             icon: <PencilIcon className="text-muted-foreground" size={15} />,
             onPress: () => editAnswer({ messageId: message.id }),
             testID: 'assistant-message-edit',
@@ -236,7 +246,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 translation.store.toggle(translation.source);
               } else {
                 Keyboard.dismiss();
-                setIsTranslationLanguagePickerOpen(true);
+                setLanguagePicker({ messageId: message.id, open: true });
               }
             },
             testID: 'assistant-message-translate',
@@ -255,7 +265,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
           delete: {
             id: 'delete',
             destructive: true,
-            disabled: isDeleteDisabled,
+            disabled: false,
             label: t('common.delete'),
             onPress: () => deleteMessageTurn({ turnId, messageId: message.id }),
           },
@@ -270,11 +280,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
       {
         ...item,
         group: 'actions',
-        onPress:
-          id === 'copy'
-            ? () =>
-                copyAssistantMessage({ messageId: message.id, text: copyText, notifySuccess: true })
-            : item.onPress,
+        onPress: id === 'copy' ? () => copy(true) : item.onPress,
       },
     ];
   });
@@ -291,37 +297,34 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     <View className="min-h-7 flex-row items-center gap-1" testID="assistant-message-toolbar">
       {toolbarConfig.pinned.map((id) => {
         const action = actions[id];
-        const isPreparing = id === 'readAloud' && isSpeechPreparing;
         return action ? (
-          <Button
+          <PinnedAssistantAction
             key={id}
-            accessibilityLabel={isPreparing ? t('voice.speech.stop') : action.label}
-            accessibilityState={isPreparing ? { busy: true } : undefined}
-            disabled={action.disabled}
-            icon={action.icon}
-            onPress={action.onPress}
-            size="xs"
-            testID={action.testID}
-            variant="ghost"
+            action={action}
+            isBusyConstrained={isBusyConstrained(id)}
+            preparingLabel={
+              id === 'readAloud' && isSpeechPreparing ? t('voice.speech.stop') : undefined
+            }
           />
         ) : null;
       })}
-      <ActionMenu items={menuItems}>
-        <Button
-          accessibilityLabel={t('common.more')}
-          icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
-          size="xs"
-          testID="assistant-message-more"
-          variant="ghost"
-        />
-      </ActionMenu>
-      {translation && isTranslationLanguagePickerOpen ? (
+      <AssistantOverflowMenu items={menuItems} label={t('common.more')} />
+      {translation && hasOpenedLanguagePicker ? (
         <OptionPickerBottomSheet<AppLanguage | ''>
-          onClose={() => setIsTranslationLanguagePickerOpen(false)}
+          onClose={() =>
+            setLanguagePicker((current) =>
+              current?.messageId === message.id ? { ...current, open: false } : current,
+            )
+          }
+          onClosed={() =>
+            setLanguagePicker((current) =>
+              current && !current.open && current.messageId === message.id ? null : current,
+            )
+          }
           onValueChange={(language) => {
             if (language) void translation.store.start(translation.source, language);
           }}
-          open
+          open={languagePicker.open}
           options={APP_LANGUAGES}
           selectedValue=""
           size="large"
@@ -332,3 +335,54 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
     </View>
   );
 });
+
+type AssistantToolbarAction = Omit<MenuItem, 'icon'> & {
+  icon?: ReactElement<{ className?: string }>;
+  testID?: string;
+};
+
+function isBusyConstrained(id: string) {
+  return id === 'retry' || id === 'answerWith' || id === 'edit' || id === 'delete';
+}
+
+function PinnedAssistantAction({
+  action,
+  isBusyConstrained,
+  preparingLabel,
+}: {
+  action: AssistantToolbarAction;
+  isBusyConstrained: boolean;
+  preparingLabel?: string;
+}) {
+  const busy = useMessageActionsBusy(isBusyConstrained);
+  return (
+    <Button
+      accessibilityLabel={preparingLabel ?? action.label}
+      accessibilityState={preparingLabel ? { busy: true } : undefined}
+      disabled={busy || action.disabled}
+      icon={action.icon}
+      onPress={action.onPress}
+      size="xs"
+      testID={action.testID}
+      variant="ghost"
+    />
+  );
+}
+
+function AssistantOverflowMenu({ items, label }: { items: MenuItem[]; label: string }) {
+  const busy = useMessageActionsBusy(items.some(({ id }) => isBusyConstrained(id)));
+  const visibleItems = busy
+    ? items.map((item) => (isBusyConstrained(item.id) ? { ...item, disabled: true } : item))
+    : items;
+  return (
+    <ActionMenu items={visibleItems}>
+      <Button
+        accessibilityLabel={label}
+        icon={<EllipsisIcon className="text-muted-foreground" size={15} />}
+        size="xs"
+        testID="assistant-message-more"
+        variant="ghost"
+      />
+    </ActionMenu>
+  );
+}

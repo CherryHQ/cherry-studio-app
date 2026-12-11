@@ -3,20 +3,12 @@ import type { DbService } from '@/backend/data/db/DbService';
 import { agentSessionTable, agentTable } from '@/backend/data/db/schemas';
 import { userModelTable, type UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { installProviderRegistryTestSnapshot } from '@/backend/data/services/providerRegistryTestSnapshot';
-import { MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
+import { ENDPOINT_TYPE, MODEL_CAPABILITY, REASONING_EFFORT } from '@/shared/data/types/model';
 
 import type { PreferenceService } from '../../PreferenceService';
 import { ModelService } from '../ModelService';
 import { providerRegistryService } from '../ProviderRegistryService';
 import { insertManyWithOrderKey } from '../utils/orderKey';
-
-jest.mock('@/backend/data/db/schemas/userModel', () => ({
-  userModelTable: {
-    id: 'id',
-    presetModelId: 'presetModelId',
-    providerId: 'providerId',
-  },
-}));
 
 jest.mock('../utils/orderKey', () => ({
   applyScopedMoves: jest.fn(),
@@ -89,6 +81,7 @@ describe('ModelService', () => {
       contextWindow: null,
       maxInputTokens: null,
       capabilities: null,
+      capabilitiesExplicit: false,
       description: null,
       endpointTypes: null,
       group: null,
@@ -109,6 +102,7 @@ describe('ModelService', () => {
     const writes = jest.fn();
     const service = await createService({
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: writes,
     } as unknown as DbService);
     const install = (contextWindow: number, maxOutputTokens: number) => {
@@ -152,6 +146,90 @@ describe('ModelService', () => {
     });
   });
 
+  describe.each(['gpt-6.2-astra', 'gpt-6.2-sol'])('custom %s rows', (modelId) => {
+    const registryCapabilities = expect.arrayContaining([
+      MODEL_CAPABILITY.FUNCTION_CALL,
+      MODEL_CAPABILITY.IMAGE_RECOGNITION,
+    ]);
+    test.each([
+      {
+        behavior: 'backfills historical empty capabilities without adding an endpoint',
+        stored: {},
+        capabilities: registryCapabilities,
+        endpointTypes: undefined,
+      },
+      {
+        behavior: 'preserves explicitly cleared capabilities',
+        stored: { capabilitiesExplicit: true },
+        capabilities: [],
+        endpointTypes: undefined,
+      },
+      {
+        behavior: 'preserves stored non-empty capabilities without a provenance flag',
+        stored: { capabilities: [MODEL_CAPABILITY.REASONING] },
+        capabilities: [MODEL_CAPABILITY.REASONING],
+        endpointTypes: undefined,
+      },
+      {
+        behavior: 'preserves an empty endpoint list to use the provider default',
+        stored: { endpointTypes: [] },
+        capabilities: registryCapabilities,
+        endpointTypes: [],
+      },
+      {
+        behavior: 'preserves an explicitly selected endpoint',
+        stored: { endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS] },
+        capabilities: registryCapabilities,
+        endpointTypes: [ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS],
+      },
+    ])(
+      '$behavior when the installed catalog matches',
+      async ({ stored, capabilities, endpointTypes }) => {
+        const row: UserModelRow = {
+          createdAt: 0,
+          updatedAt: 0,
+          orderKey: 'a0',
+          inputModalitiesExplicit: false,
+          id: `openai-codex::${modelId}`,
+          providerId: 'openai-codex',
+          modelId,
+          presetModelId: null,
+          name: modelId,
+          maxOutputTokens: null,
+          contextWindow: null,
+          maxInputTokens: null,
+          capabilities: [],
+          capabilitiesExplicit: false,
+          description: null,
+          endpointTypes: null,
+          group: null,
+          inputModalities: null,
+          outputModalities: null,
+          parameters: null,
+          pricing: null,
+          reasoning: null,
+          supportsStreaming: true,
+          notes: null,
+          isDeprecated: false,
+          isEnabled: true,
+          isHidden: false,
+          ...stored,
+        };
+        const db = {
+          select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
+        };
+        const service = await createService({
+          getDb: () => db,
+          withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+        } as unknown as DbService);
+
+        const model = await service.getById(row.id);
+        expect(model).toMatchObject({ presetModelId: null, capabilities });
+        expect(model?.endpointTypes).toEqual(endpointTypes);
+      },
+    );
+  });
+
   test('preserves persisted reasoning when enriching a model from the registry', async () => {
     const row = {
       capabilities: [],
@@ -192,6 +270,7 @@ describe('ModelService', () => {
     };
     const dbService = {
       getDb: () => db,
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
     } as unknown as DbService;
     const service = await createService(dbService);
 
@@ -504,6 +583,7 @@ describe('ModelService', () => {
       contextWindow: 128000,
       maxInputTokens: null,
       capabilities: [MODEL_CAPABILITY.IMAGE_RECOGNITION],
+      capabilitiesExplicit: true,
       description: null,
       endpointTypes: null,
       group: null,
@@ -526,14 +606,32 @@ describe('ModelService', () => {
             whereCalls.push(condition);
             return {
               limit: async () => [row],
-              orderBy: async () => [row],
             };
           },
         }),
       }),
     };
+    const getAllAsync = jest.fn(async () => [
+      {
+        ...row,
+        capabilities: JSON.stringify(row.capabilities),
+        capabilitiesExplicit: 1,
+        inputModalities: JSON.stringify(row.inputModalities),
+        outputModalities: JSON.stringify(row.outputModalities),
+        inputModalitiesExplicit: 1,
+        supportsStreaming: 1,
+        isDeprecated: 0,
+        isEnabled: 1,
+        isHidden: 0,
+      },
+    ]);
+    const sqliteReader = { getAllAsync };
     const service = await createService({
       getDb: () => db,
+      getSqlite: () => sqliteReader,
+      withRead: async <T>(callback: (reader: typeof sqliteReader) => Promise<T>) =>
+        callback(sqliteReader),
+      withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
       withWriteTx: jest.fn(),
     } as unknown as DbService);
     providerRegistryService.clearRemoteSnapshot();
@@ -556,7 +654,11 @@ describe('ModelService', () => {
     await expect(service.getByKey('openai', 'gpt-4o')).rejects.toThrow(
       'Model registry has not been downloaded yet',
     );
-    expect(whereCalls).toHaveLength(3);
+    expect(whereCalls).toHaveLength(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('FROM "user_model"'), [
+      'openai::gpt-4o',
+      1,
+    ]);
   });
 
   test('waits for ProviderRegistryUpdaterService on getById so execution reads receive preset capabilities', async () => {
@@ -574,6 +676,7 @@ describe('ModelService', () => {
       contextWindow: null,
       maxInputTokens: null,
       capabilities: null,
+      capabilitiesExplicit: false,
       description: null,
       endpointTypes: null,
       group: null,
@@ -602,7 +705,11 @@ describe('ModelService', () => {
       installProviderRegistryTestSnapshot();
     });
     await installTestHost({
-      DbService: { getDb: () => db, withWriteTx: jest.fn() } as unknown as DbService,
+      DbService: {
+        getDb: () => db,
+        withReadDb: async <T>(fn: (database: typeof db) => Promise<T>) => fn(db),
+        withWriteTx: jest.fn(),
+      } as unknown as DbService,
       PreferenceService: { get: jest.fn(async () => null) } as unknown as PreferenceService,
       ProviderRegistryUpdaterService: { ensureReady } as never,
     });

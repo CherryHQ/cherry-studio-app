@@ -7,6 +7,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
 
 import type { ReplacePreviewImage } from '@/frontend/appShell/imagePreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -17,6 +18,7 @@ import { FileEntryImage } from './FileEntryImage';
 import { FileEntryAttachmentSkeleton, FileEntrySkeleton } from './FileEntrySkeleton';
 import { useOpenFileEntry } from './hooks/useOpenFileEntry';
 import { useResolvedFile } from './hooks/useResolvedFile';
+import { PreviewImageFailure } from './PreviewImage';
 import { fileEntryPreviewKind, toFilePreviewFile } from './utils/fileEntryPresentation';
 
 const logger = loggerService.withContext('FileEntryPreview');
@@ -70,13 +72,25 @@ export function FileEntryAttachment({
   initialAspectRatio?: number;
   entryId: FileEntryId;
 }) {
-  const { data, isLoading } = useResolvedFile(entryId);
+  const { data, entry, isLoading } = useResolvedFile(entryId);
 
   if (isLoading) {
     return <FileEntryAttachmentSkeleton aspectRatio={initialAspectRatio} />;
   }
 
-  if (!data) return null;
+  if (!data) {
+    if (entry && fileEntryPreviewKind(entry) === 'image') {
+      return (
+        <View
+          className="w-full overflow-hidden rounded-xl bg-secondary"
+          style={{ aspectRatio: initialAspectRatio ?? 1 }}
+        >
+          <PreviewImageFailure label={entry.filename} />
+        </View>
+      );
+    }
+    return null;
+  }
 
   if (fileEntryPreviewKind(data.entry) === 'image') {
     return (

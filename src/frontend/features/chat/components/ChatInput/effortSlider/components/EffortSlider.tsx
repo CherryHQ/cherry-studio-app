@@ -1,12 +1,12 @@
-import * as Haptics from 'expo-haptics';
-import { useCallback, useEffect, useState } from 'react';
+import { haptics } from '@cherrystudio/ui/haptics';
+import { memo, useCallback, useState } from 'react';
 import { type AccessibilityActionEvent, type LayoutChangeEvent, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
-import { useReducedMotion, withTiming } from 'react-native-reanimated';
+import { useReducedMotion } from 'react-native-reanimated';
+
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { useEffortSliderGesture } from '../hooks/useEffortSliderGesture';
-import { effortSliderSnapTiming } from '../utils/constants';
-import { stopFraction } from '../utils/effortSliderMath';
 import {
   effortSliderThumbInset,
   effortSliderThumbSize,
@@ -27,6 +27,7 @@ export type EffortSliderProps = {
   options: readonly EffortSliderOption[];
   value: string;
   onChange: (value: string) => void;
+  onPreviewChange?: (value: string) => void;
   disabled?: boolean;
   /** Track height in dp. */
   trackHeight?: number;
@@ -38,10 +39,11 @@ export type EffortSliderProps = {
  * Discrete effort slider with ease-out snapping, drag magnetism, and a
  * reference-matched two-layer track.
  */
-export function EffortSlider({
+export const EffortSlider = memo(function EffortSlider({
   options,
   value,
   onChange,
+  onPreviewChange,
   disabled = false,
   trackHeight = effortSliderTrackHeight,
   accessibilityLabel,
@@ -61,38 +63,29 @@ export function EffortSlider({
     options.findIndex((option) => option.value === value),
   );
 
-  const handleCommit = useCallback(
-    (index: number) => {
-      // Fires on every stop the drag crosses (not only on final value change),
-      // so a light selection tick lands on each detent — the tactile half of
-      // the snapping. Fire-and-forget; unsupported devices just no-op.
-      void Haptics.selectionAsync().catch(() => undefined);
-      const option = options[index];
-      if (option && option.value !== value) {
-        onChange(option.value);
-      }
-    },
-    [onChange, options, value],
-  );
+  const previewStop = useCommittedCallback((index: number) => {
+    const option = options[index];
+    if (option) {
+      haptics.selection();
+      onPreviewChange?.(option.value);
+    }
+  });
+  const handleCommit = useCommittedCallback((index: number) => {
+    const option = options[index];
+    if (option && option.value !== value) onChange(option.value);
+  });
+  const handleCancel = useCommittedCallback(() => onPreviewChange?.(value));
 
-  const { gesture, position, activeStopIndex, isPressed, trackWidth } = useEffortSliderGesture({
+  const { gesture, position, trackWidth } = useEffortSliderGesture({
     stopCount,
     initialIndex: valueIndex,
     disabled: disabled || stopCount < 2,
     reducedMotion,
     thumbCenterInset,
+    onStopChange: previewStop,
     onCommit: handleCommit,
+    onCancel: handleCancel,
   });
-
-  // Sync external value changes (e.g. model switch fallback) onto the thumb.
-  useEffect(() => {
-    if (isPressed.get() || activeStopIndex.get() === valueIndex) {
-      return;
-    }
-    activeStopIndex.set(valueIndex);
-    const target = stopFraction(valueIndex, stopCount);
-    position.set(reducedMotion ? target : withTiming(target, effortSliderSnapTiming));
-  }, [activeStopIndex, isPressed, position, reducedMotion, stopCount, valueIndex]);
 
   const handleLayout = useCallback(
     (event: LayoutChangeEvent) => {
@@ -103,16 +96,13 @@ export function EffortSlider({
     [trackWidth],
   );
 
-  const handleAccessibilityAction = useCallback(
-    (event: AccessibilityActionEvent) => {
-      const delta = event.nativeEvent.actionName === 'increment' ? 1 : -1;
-      const next = options[valueIndex + delta];
-      if (next) {
-        onChange(next.value);
-      }
-    },
-    [onChange, options, valueIndex],
-  );
+  const handleAccessibilityAction = useCommittedCallback((event: AccessibilityActionEvent) => {
+    const { actionName } = event.nativeEvent;
+    if (disabled || (actionName !== 'increment' && actionName !== 'decrement')) return;
+    const delta = actionName === 'increment' ? 1 : -1;
+    const next = options[valueIndex + delta];
+    if (next) onChange(next.value);
+  });
 
   return (
     <GestureDetector gesture={gesture}>
@@ -138,4 +128,4 @@ export function EffortSlider({
       </View>
     </GestureDetector>
   );
-}
+});

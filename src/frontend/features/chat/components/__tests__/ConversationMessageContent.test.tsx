@@ -13,9 +13,13 @@ const mockPreparePreview = jest.fn(async (_source: unknown, _signal: AbortSignal
   release: jest.fn(),
 }));
 let mockSheetContent: ReactNode;
+let mockToolPart: { toolCallId: string; title?: string } = { toolCallId: 'call' };
+let mockToolProps: Record<string, unknown> | undefined;
 
-jest.mock('@/frontend/appShell/filePreview', () => ({
+jest.mock('@/frontend/appShell/filePreview/temporaryFilePreview', () => ({
   openTemporaryFilePreview: (...args: unknown[]) => mockOpenPreview(...args),
+}));
+jest.mock('@/frontend/appShell/filePreview/prepareTemporaryFilePreview', () => ({
   prepareTemporaryFilePreview: (source: unknown, signal: AbortSignal) =>
     mockPreparePreview(source, signal),
 }));
@@ -36,10 +40,10 @@ jest.mock('@/frontend/components/Message', () => ({
     renderTool,
   }: {
     children: ReactNode;
-    renderTool(part: { toolCallId: string }): ReactNode;
+    renderTool(part: { toolCallId: string; title?: string }): ReactNode;
   }) => (
     <>
-      {renderTool({ toolCallId: 'call' })}
+      {renderTool(mockToolPart)}
       {children}
     </>
   ),
@@ -71,7 +75,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     ),
     Button: ({ children }: { children: ReactNode }) => <Text>{children}</Text>,
     MessagePart: {
-      Tool: ({ children }: { children: ReactNode }) => {
+      Tool: ({ children, ...props }: { children: ReactNode } & Record<string, unknown>) => {
+        mockToolProps = props;
         mockSheetContent = children;
         return null;
       },
@@ -105,6 +110,8 @@ describe('remote tool sheet content', () => {
     readDetail.mockReset();
     mockModule.open.mockReset();
     mockSheetContent = undefined;
+    mockToolPart = { toolCallId: 'call' };
+    mockToolProps = undefined;
     queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   });
 
@@ -321,4 +328,109 @@ it('forwards failed state to read-only tool details', async () => {
     });
     client.clear();
   }
+});
+
+describe('remote tool row status and command previews', () => {
+  afterEach(() => {
+    mockToolPart = { toolCallId: 'call' };
+    mockToolProps = undefined;
+  });
+
+  it.each([
+    {
+      messageState: 'streaming' as const,
+      toolState: 'streaming' as const,
+      expectedState: 'running',
+      expectedStatusText: 'chat.tool.preparingInput',
+      expectedStatusTone: 'default',
+    },
+    {
+      messageState: 'streaming' as const,
+      toolState: 'input-ready' as const,
+      expectedState: 'running',
+      expectedStatusText: 'chat.tool.running',
+      expectedStatusTone: 'default',
+    },
+    {
+      messageState: 'cancelled' as const,
+      toolState: 'input-ready' as const,
+      expectedState: 'complete',
+      expectedStatusText: 'chat.tool.unfinished',
+      expectedStatusTone: 'warning',
+    },
+    {
+      messageState: 'success' as const,
+      toolState: 'failed' as const,
+      expectedState: 'complete',
+      expectedStatusText: 'chat.tool.callError',
+      expectedStatusTone: 'danger',
+    },
+    {
+      messageState: 'success' as const,
+      toolState: 'completed' as const,
+      expectedState: 'complete',
+      expectedStatusText: undefined,
+      expectedStatusTone: 'default',
+    },
+  ])(
+    'maps $toolState on $messageState message uniformly for remote tools',
+    async ({ messageState, toolState, expectedState, expectedStatusText, expectedStatusTone }) => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const tools: NonNullable<ConversationMessage['tools']> = [
+        { key: 'call', title: 'read_file', state: toolState },
+      ];
+      let row!: ReactTestRenderer;
+      try {
+        await act(async () => {
+          row = create(
+            <QueryClientProvider client={client}>
+              <ConversationMessageContent messageState={messageState} tools={tools}>
+                <></>
+              </ConversationMessageContent>
+            </QueryClientProvider>,
+          );
+        });
+        expect(mockToolProps).toMatchObject({
+          title: 'read_file',
+          detailTitle: 'read_file',
+          state: expectedState,
+          statusText: expectedStatusText,
+          statusTone: expectedStatusTone,
+        });
+      } finally {
+        await act(async () => row?.unmount());
+        client.clear();
+      }
+    },
+  );
+
+  it('uses command preview on the row while preserving the localized tool title for the detail sheet', async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    mockToolPart = { toolCallId: 'cmd', title: 'git status …' };
+    const tools: NonNullable<ConversationMessage['tools']> = [
+      { key: 'cmd', title: 'bash', state: 'completed' },
+    ];
+    let row!: ReactTestRenderer;
+    try {
+      await act(async () => {
+        row = create(
+          <QueryClientProvider client={client}>
+            <ConversationMessageContent messageState="success" tools={tools}>
+              <></>
+            </ConversationMessageContent>
+          </QueryClientProvider>,
+        );
+      });
+      expect(mockToolProps).toMatchObject({
+        title: 'git status …',
+        detailTitle: 'remoteAgent.tool.runCommand',
+        state: 'complete',
+        statusText: undefined,
+        statusTone: 'default',
+      });
+    } finally {
+      await act(async () => row?.unmount());
+      client.clear();
+    }
+  });
 });

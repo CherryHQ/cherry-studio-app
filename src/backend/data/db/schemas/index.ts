@@ -1,51 +1,94 @@
 import { agentTable } from './agent';
 import { agentGlobalSkillTable } from './agentGlobalSkill';
 import { agentSessionTable } from './agentSession';
-import { agentSessionMessageTable } from './agentSessionMessage';
+import {
+  agentSessionMessagePartTable,
+  agentSessionMessageTable,
+  agentSessionToolOutputTable,
+} from './agentSessionMessage';
 import { agentSkillTable } from './agentSkill';
 import { agentToolBindingTable } from './agentToolBinding';
 import { aiUsageRecordTable } from './aiUsageRecord';
 import { appStateTable } from './appState';
+import { creationTable } from './creation';
+import { creationBoardTable } from './creationBoard';
 import { desktopConnectionTable } from './desktopConnection';
 import { fileEntryTable } from './file';
 import { fileFolderTable, libraryFileTable } from './fileLibrary';
 import { jobTable } from './job';
 import { mcpServerTable } from './mcpServer';
-import { paintingTable } from './painting';
-import { paintingBoardTable } from './paintingBoard';
 import { pluginAuthorizationTable } from './pluginAuthorization';
 import { preferenceTable } from './preference';
 import { userModelTable } from './userModel';
 import { userProviderTable } from './userProvider';
 
-export * from './agent';
-export * from './agentGlobalSkill';
-export * from './agentSkill';
-export * from './agentToolBinding';
-export * from './agentSession';
-export * from './agentSessionMessage';
-export * from './aiUsageRecord';
-export * from './desktopConnection';
+export { agentTable } from './agent';
+export type { AgentRow, InsertAgentRow } from './agent';
+export { agentGlobalSkillTable } from './agentGlobalSkill';
+export type { AgentGlobalSkillRow, InsertAgentGlobalSkillRow } from './agentGlobalSkill';
+export { agentSkillTable } from './agentSkill';
+export type { AgentSkillRow, InsertAgentSkillRow } from './agentSkill';
+export { agentToolBindingTable } from './agentToolBinding';
+export type { AgentToolBindingRow, InsertAgentToolBindingRow } from './agentToolBinding';
+export { agentSessionTable } from './agentSession';
+export type { AgentSessionRow, InsertAgentSessionRow } from './agentSession';
+export {
+  AGENT_SESSION_MESSAGE_FTS_STATEMENTS,
+  agentSessionMessagePartTable,
+  agentSessionMessageTable,
+  agentSessionToolOutputTable,
+} from './agentSessionMessage';
+export type {
+  AgentSessionMessagePartRow,
+  AgentSessionMessageStoredData,
+  AgentSessionToolOutputRow,
+  InsertAgentSessionMessagePartRow,
+  InsertAgentSessionToolOutputRow,
+  StoredAgentMessagePart,
+  AgentSessionMessageRow,
+  InsertAgentSessionMessageRow,
+} from './agentSessionMessage';
+export { aiUsageRecordTable } from './aiUsageRecord';
+export type { AiUsageRecordRow, InsertAiUsageRecordRow } from './aiUsageRecord';
+export { desktopConnectionTable } from './desktopConnection';
+export type { DesktopConnectionRow, InsertDesktopConnectionRow } from './desktopConnection';
 export { createOrderedUuid, monotonicUpdateTimestamp } from './_columnHelpers';
-export * from './job';
-export * from './mcpServer';
-export * from './painting';
-export * from './paintingBoard';
-export * from './pluginAuthorization';
-export * from './userModel';
-export * from './userProvider';
+export { jobTable } from './job';
+export type { InsertJobRow, JobRow } from './job';
+export { mcpServerTable } from './mcpServer';
+export type { InsertMcpServerRow, McpServerRow } from './mcpServer';
+export { creationTable } from './creation';
+export type { CreationRow, InsertCreationRow } from './creation';
+export { creationBoardTable } from './creationBoard';
+export type { CreationBoardRow, InsertCreationBoardRow } from './creationBoard';
+export { PluginSecretReferenceSchema, pluginAuthorizationTable } from './pluginAuthorization';
+export type {
+  InsertPluginAuthorizationRow,
+  PluginAuthorizationRow,
+  PluginSecretReference,
+} from './pluginAuthorization';
+export { REGISTRY_ENRICHABLE_FIELDS, userModelTable } from './userModel';
+export type { InsertUserModelRow, RegistryEnrichableField, UserModelRow } from './userModel';
+export { userProviderTable } from './userProvider';
+export type {
+  InsertUserProviderRow,
+  StoredEndpointConfigOverride,
+  UserProviderRow,
+} from './userProvider';
 
 export { appStateTable, ENTERPRISE_SYNC_STATE_KEY } from './appState';
+export type { AppStateRow, InsertAppStateRow } from './appState';
 export { fileEntryTable } from './file';
-export * from './fileLibrary';
+export type { FileEntryRow, InsertFileEntryRow } from './file';
+export { fileFolderTable, libraryFileTable } from './fileLibrary';
+export type {
+  FileFolderRow,
+  InsertFileFolderRow,
+  InsertLibraryFileRow,
+  LibraryFileRow,
+} from './fileLibrary';
 export { DEFAULT_PREFERENCE_SCOPE, preferenceTable } from './preference';
-
-export type AppStateRow = typeof appStateTable.$inferSelect;
-export type InsertAppStateRow = typeof appStateTable.$inferInsert;
-export type FileEntryRow = typeof fileEntryTable.$inferSelect;
-export type InsertFileEntryRow = typeof fileEntryTable.$inferInsert;
-export type PreferenceRow = typeof preferenceTable.$inferSelect;
-export type InsertPreferenceRow = typeof preferenceTable.$inferInsert;
+export type { InsertPreferenceRow, PreferenceRow } from './preference';
 
 export const schema = {
   agentTable,
@@ -53,7 +96,9 @@ export const schema = {
   agentSkillTable,
   agentToolBindingTable,
   agentSessionTable,
+  agentSessionMessagePartTable,
   agentSessionMessageTable,
+  agentSessionToolOutputTable,
   aiUsageRecordTable,
   appStateTable,
   desktopConnectionTable,
@@ -63,8 +108,8 @@ export const schema = {
   jobTable,
   mcpServerTable,
   pluginAuthorizationTable,
-  paintingTable,
-  paintingBoardTable,
+  creationTable,
+  creationBoardTable,
   preferenceTable,
   userModelTable,
   userProviderTable,

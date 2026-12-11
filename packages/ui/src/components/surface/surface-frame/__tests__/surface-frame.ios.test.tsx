@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { SurfaceFrame } from '../surface-frame.ios';
 
@@ -15,12 +16,23 @@ jest.mock('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => true,
 }));
 
+let mockTheme = 'light';
+
+jest.mock('uniwind', () => ({
+  useResolveClassNames: jest.fn((className: string) => ({
+    backgroundColor: `resolved:${className}`,
+  })),
+  useUniwind: () => ({ theme: mockTheme }),
+}));
+
 describe('SurfaceFrame.ios', () => {
   let renderer: ReactTestRenderer | undefined;
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    mockTheme = 'light';
+    jest.clearAllMocks();
   });
 
   it('renders interactive tinted glass with shared geometry', () => {
@@ -31,6 +43,7 @@ describe('SurfaceFrame.ios', () => {
           cornerRadius={20}
           interactive
           style={{ height: 40 }}
+          tintClassName="bg-card"
           tintColor="#123456"
         >
           <View testID="content" />
@@ -51,5 +64,71 @@ describe('SurfaceFrame.ios', () => {
       overflow: 'hidden',
     });
     expect(renderer!.root.findByProps({ testID: 'content' })).toBeDefined();
+    expect(useResolveClassNames).not.toHaveBeenCalled();
+  });
+
+  it('resolves a tint class only when glass uses it', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-sidebar-accent"
+          cornerRadius={20}
+          tintClassName="bg-sidebar-accent"
+        />,
+      );
+    });
+
+    expect(useResolveClassNames).toHaveBeenCalledWith('bg-sidebar-accent');
+    expect(renderer!.root.findByProps({ testID: 'glass-view' }).props.tintColor).toBe(
+      'resolved:bg-sidebar-accent',
+    );
+  });
+
+  test.each([
+    ['dark', 'dark'],
+    ['light', 'light'],
+    ['custom', 'auto'],
+  ])('renders untinted interactive glass for the %s theme', (theme, colorScheme) => {
+    mockTheme = theme;
+
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-card/95 border border-border rounded-full"
+          cornerRadius={9999}
+          interactive
+          tintColor={undefined}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ testID: 'glass-view' }).props).toMatchObject({
+      colorScheme,
+      glassEffectStyle: 'regular',
+      isInteractive: true,
+      tintColor: undefined,
+    });
+    expect(useResolveClassNames).not.toHaveBeenCalled();
+  });
+
+  it('ignores fallbackOverlayClassName when Liquid Glass is active', () => {
+    act(() => {
+      renderer = create(
+        <SurfaceFrame
+          className="bg-popover rounded-4xl"
+          cornerRadius={32}
+          fallbackOverlayClassName="dark:bg-secondary"
+          tintColor={undefined}
+        >
+          <View testID="content" />
+        </SurfaceFrame>,
+      );
+    });
+
+    const glass = renderer!.root.findByProps({ testID: 'glass-view' });
+    expect(glass.findAllByProps({ className: 'dark:bg-secondary' })).toHaveLength(0);
+    expect(
+      glass.findAll((node) => node.type === View && node.props.testID === 'content'),
+    ).toHaveLength(1);
   });
 });

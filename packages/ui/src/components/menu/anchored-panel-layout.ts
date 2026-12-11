@@ -6,6 +6,7 @@ export function getAnchoredPanelLayout({
   height,
   insets,
   panelHeight,
+  preferredAlign = 'end',
   preferredPlacement = 'below',
   preferredMaxHeight,
   preferredWidth,
@@ -15,6 +16,7 @@ export function getAnchoredPanelLayout({
   height: number;
   insets: { top: number; bottom: number; left: number; right: number };
   panelHeight: number;
+  preferredAlign?: 'start' | 'end';
   preferredPlacement?: 'above' | 'below';
   preferredMaxHeight: number;
   preferredWidth: number;
@@ -40,7 +42,9 @@ export function getAnchoredPanelLayout({
   const preferredLeft =
     anchor.width === 0 && anchor.height === 0
       ? anchor.pageX
-      : anchor.pageX + anchor.width - panelWidth;
+      : preferredAlign === 'start'
+        ? anchor.pageX
+        : anchor.pageX + anchor.width - panelWidth;
   const left = Math.max(
     insets.left + 16,
     Math.min(preferredLeft, width - insets.right - 16 - panelWidth),

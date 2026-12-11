@@ -12,8 +12,12 @@ import type { MessageListItem } from '@/frontend/components/Message';
 import {
   useAssistantMessageActions,
   useAssistantMessageActionsState,
+  useIsMessageCopied,
+  useMessageActionsBusy,
 } from '../context/AssistantMessageActionsProvider';
+import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
+import { ActionIconMorph } from './ActionIconMorph';
 
 type UserMessageToolbarProps = {
   message: MessageListItem;
@@ -27,14 +31,11 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
   message,
 }: UserMessageToolbarProps) {
   const { t } = useTranslation();
-  const {
-    copiedMessageId,
-    editableQuestionIds,
-    isAssistantToolbarEnabled,
-    isEditQuestionDisabled,
-  } = useAssistantMessageActionsState();
+  const { isAssistantToolbarEnabled } = useAssistantMessageActionsState();
+  const { canEditQuestion, isEditQuestionUnavailable } = useChatMessageRow(message.id);
   const { copyAssistantMessage, editQuestion, shareAssistantMessage } =
     useAssistantMessageActions();
+  const isCopied = useIsMessageCopied(message.id);
   const isSettled = isAssistantToolbarEnabled && message.status !== 'pending';
   const copyText = useMemo(
     () =>
@@ -47,9 +48,8 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
     return null;
   }
 
-  const isCopied = copiedMessageId === message.id;
   const onEditQuestion =
-    copyText && editQuestion && editableQuestionIds.has(message.id)
+    copyText && editQuestion && canEditQuestion
       ? () => editQuestion({ messageId: message.id })
       : undefined;
 
@@ -59,11 +59,13 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         <Button
           accessibilityLabel={t(isCopied ? 'chat.messageActions.copied' : 'common.copy')}
           icon={
-            isCopied ? (
-              <CheckIcon className="text-success" size={15} />
-            ) : (
-              <CopyIcon className="text-muted-foreground" size={15} />
-            )
+            <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+              {isCopied ? (
+                <CheckIcon className="text-success" size={15} />
+              ) : (
+                <CopyIcon className="text-muted-foreground" size={15} />
+              )}
+            </ActionIconMorph>
           }
           onPress={() => copyAssistantMessage({ messageId: message.id, text: copyText })}
           size="xs"
@@ -72,14 +74,10 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         />
       ) : null}
       {onEditQuestion ? (
-        <Button
-          accessibilityLabel={t('chat.messageActions.editQuestionAction')}
-          disabled={isEditQuestionDisabled}
-          icon={<PencilIcon className="text-muted-foreground" size={15} />}
+        <EditQuestionButton
+          isUnavailable={isEditQuestionUnavailable}
+          label={t('chat.messageActions.editQuestionAction')}
           onPress={onEditQuestion}
-          size="xs"
-          testID="user-message-edit"
-          variant="ghost"
         />
       ) : null}
       <Button
@@ -93,3 +91,26 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
     </View>
   );
 });
+
+function EditQuestionButton({
+  isUnavailable,
+  label,
+  onPress,
+}: {
+  isUnavailable?: boolean;
+  label: string;
+  onPress: () => void;
+}) {
+  const isBusy = useMessageActionsBusy();
+  return (
+    <Button
+      accessibilityLabel={label}
+      disabled={isBusy || isUnavailable}
+      icon={<PencilIcon className="text-muted-foreground" size={15} />}
+      onPress={onPress}
+      size="xs"
+      testID="user-message-edit"
+      variant="ghost"
+    />
+  );
+}

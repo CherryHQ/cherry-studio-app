@@ -1,11 +1,11 @@
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useEffect, useState } from 'react';
+import { type ReactElement, useEffect, useState } from 'react';
 import { StyleSheet, Text, type TextProps, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
@@ -13,14 +13,14 @@ import Animated, {
 import { useResolveClassNames } from 'uniwind';
 
 import { shimmerTextMotion } from '../../motion';
+import { useAmbientMotion } from '../../motion-preferences';
 import { cn } from '../../utils/cn';
 
 const MINIMUM_BAND_WIDTH = 44;
-const BAND_WIDTH_RATIO = 0.55;
+const BAND_WIDTH_RATIO = 0.4;
 const GRADIENT_END = { x: 1, y: 0.5 } as const;
 const GRADIENT_LOCATIONS = [0, 0.5, 1] as const;
 const GRADIENT_START = { x: 0, y: 0.5 } as const;
-const TRANSPARENT = 'transparent';
 
 export type ShimmerTextProps = Omit<TextProps, 'children'> &
   Readonly<{
@@ -39,36 +39,19 @@ export function ShimmerText({
   style,
   ...props
 }: ShimmerTextProps) {
-  const reducedMotion = useReducedMotion();
-  const highlightStyle = useResolveClassNames('text-foreground-tertiary');
-  const highlightColor = highlightStyle.color ?? 'transparent';
   const [textWidth, setTextWidth] = useState(0);
-  const translateX = useSharedValue(0);
-  const bandWidth = Math.max(MINIMUM_BAND_WIDTH, textWidth * BAND_WIDTH_RATIO);
-  const isAnimating = active && !reducedMotion && textWidth > 0;
+  const isAnimating = useAmbientMotion(active && textWidth > 0);
 
-  useEffect(() => {
-    cancelAnimation(translateX);
-    translateX.set(-bandWidth);
-
-    if (isAnimating) {
-      translateX.set(withRepeat(withTiming(textWidth, shimmerTextMotion), -1, false));
-    }
-
-    return () => cancelAnimation(translateX);
-  }, [bandWidth, isAnimating, textWidth, translateX]);
-
-  const bandStyle = useAnimatedStyle(
-    () => ({ transform: [{ translateX: translateX.get() }] }),
-    [translateX],
+  const baseTextClassName = cn(
+    className,
+    isAnimating ? 'text-muted-foreground' : 'text-foreground',
   );
-  const textClassName = cn(className, 'text-foreground');
 
   return (
     <View className="relative self-start">
       <Text
         {...props}
-        className={textClassName}
+        className={baseTextClassName}
         numberOfLines={numberOfLines}
         onLayout={(event) => {
           setTextWidth(event.nativeEvent.layout.width);
@@ -79,29 +62,74 @@ export function ShimmerText({
         {children}
       </Text>
       {isAnimating ? (
-        <MaskedView
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
+        <ShimmerHighlight
           maskElement={
-            <Text className={textClassName} numberOfLines={numberOfLines} style={style}>
+            <Text
+              className={cn(className, 'text-foreground')}
+              numberOfLines={numberOfLines}
+              style={style}
+            >
               {children}
             </Text>
           }
-          pointerEvents="none"
-          style={StyleSheet.absoluteFill}
-        >
-          <Animated.View style={[styles.band, { width: bandWidth }, bandStyle]}>
-            <LinearGradient
-              colors={[TRANSPARENT, highlightColor, TRANSPARENT]}
-              end={GRADIENT_END}
-              locations={GRADIENT_LOCATIONS}
-              start={GRADIENT_START}
-              style={StyleSheet.absoluteFill}
-            />
-          </Animated.View>
-        </MaskedView>
+          textWidth={textWidth}
+        />
       ) : null}
     </View>
+  );
+}
+
+function ShimmerHighlight({
+  maskElement,
+  textWidth,
+}: {
+  maskElement: ReactElement;
+  textWidth: number;
+}) {
+  const { color: highlightColor } = useResolveClassNames('text-foreground');
+  const { color: clearHighlightColor } = useResolveClassNames('text-foreground/0');
+  const bandWidth = Math.max(MINIMUM_BAND_WIDTH, textWidth * BAND_WIDTH_RATIO);
+  const translateX = useSharedValue(-bandWidth);
+
+  useEffect(() => {
+    translateX.set(-bandWidth);
+    translateX.set(
+      withRepeat(
+        withTiming(textWidth, shimmerTextMotion),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      ),
+    );
+    return () => cancelAnimation(translateX);
+  }, [bandWidth, textWidth, translateX]);
+
+  const bandStyle = useAnimatedStyle(
+    () => ({ transform: [{ translateX: translateX.get() }] }),
+    [translateX],
+  );
+
+  if (highlightColor == null || clearHighlightColor == null) return null;
+
+  return (
+    <MaskedView
+      accessibilityElementsHidden
+      importantForAccessibility="no-hide-descendants"
+      maskElement={maskElement}
+      pointerEvents="none"
+      style={StyleSheet.absoluteFill}
+    >
+      <Animated.View style={[styles.band, { width: bandWidth }, bandStyle]}>
+        <LinearGradient
+          colors={[clearHighlightColor, highlightColor, clearHighlightColor]}
+          end={GRADIENT_END}
+          locations={GRADIENT_LOCATIONS}
+          start={GRADIENT_START}
+          style={StyleSheet.absoluteFill}
+        />
+      </Animated.View>
+    </MaskedView>
   );
 }
 

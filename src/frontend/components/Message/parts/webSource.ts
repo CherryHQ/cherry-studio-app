@@ -24,6 +24,13 @@ export function parseWebSources(output: unknown): WebSource[] {
   });
 }
 
+export function countWebSources(output: unknown): number {
+  return getResultItems(output).reduce<number>(
+    (count, item) => count + (getWebSourceUrl(item) ? 1 : 0),
+    0,
+  );
+}
+
 export function enrichWebSources(
   sources: readonly WebSource[],
   messageParts: readonly CherryMessagePart[],
@@ -108,12 +115,18 @@ export function getFaviconUrls(source: WebSource): string[] {
   return [...new Set(urls)];
 }
 
+function getWebSourceUrl(value: unknown) {
+  const url = isRecord(value) ? getFirstString(value, ['url', 'link']) : undefined;
+  const parsedUrl = url ? parseHttpUrl(url) : undefined;
+  return url && parsedUrl ? { url, parsedUrl } : undefined;
+}
+
 function toWebSource(value: unknown, fallbackId: number | string): WebSource | null {
   if (!isRecord(value)) return null;
 
-  const url = getFirstString(value, ['url', 'link']);
-  const parsedUrl = url ? parseHttpUrl(url) : undefined;
-  if (!url || !parsedUrl) return null;
+  const address = getWebSourceUrl(value);
+  if (!address) return null;
+  const { url, parsedUrl } = address;
 
   const title = getPageTitle(getFirstString(value, ['title', 'name', 'headline']), url);
   const siteName = getSiteName(value, parsedUrl.hostname, title);

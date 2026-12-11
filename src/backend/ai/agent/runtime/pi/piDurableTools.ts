@@ -39,6 +39,7 @@ import {
   toModelToolResult,
 } from '../toolResults';
 import type { RuntimeJsonValue, RuntimeTool, RuntimeToolResult } from '../types';
+import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { piCodemodeFailureCode } from './piCodemodeOutput';
 import { PiCodemodeMcpResultEntry } from './piCodemodeResults';
@@ -171,7 +172,10 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
     const settingsDrifted =
       (template.executionSettingsKey !== undefined &&
         binding.tool.executionSettingsKey !== template.executionSettingsKey) ||
-      binding.tool.approval !== template.approval;
+      binding.tool.approval !== template.approval ||
+      (isWebFailureGroup(template.failureGroup) &&
+        template.failureGroup !== WEB_FAILURE_GROUP &&
+        binding.tool.failureGroup !== template.failureGroup);
     if (settingsDrifted && !resolveOptions?.allowSettingsDrift)
       throw new Error(TOOL_SETTINGS_CHANGED_MESSAGE);
     if (failedTurnId !== binding.turnId) {
@@ -275,7 +279,10 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           throw new Error(TOOL_SETTINGS_CHANGED_MESSAGE);
         }
       }
-      if (tool.failureGroup && failedGroups.has(tool.failureGroup))
+      if (
+        isFailureGroupBlocked(tool.failureGroup, failedGroups) ||
+        isFailureGroupBlocked(template.failureGroup, failedGroups)
+      )
         throw new Error('This tool group stopped after an earlier failure.');
       return resultWithDetails(tool, await runResolvedTool(tool, input, turnId, api, context));
     } finally {
@@ -378,8 +385,11 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
           }),
         ),
       ) as RuntimeToolResult;
-      if (result.failure?.scope === 'tool' && tool.failureGroup)
-        failedGroups.add(tool.failureGroup);
+      const effectiveFailureGroup =
+        stored.failure?.scope === 'tool'
+          ? (stored.failure.failureGroup ?? tool.failureGroup)
+          : undefined;
+      if (effectiveFailureGroup) failedGroups.add(effectiveFailureGroup);
       if (instructions && !stored.failure && tool.ref.source === 'builtin') {
         try {
           await retainToolInstructions(instructions, api, context);
@@ -1004,7 +1014,10 @@ export function createPiDurableToolExtension(options: PiDurableToolOptions): Ext
             }
             return { block: TOOL_SETTINGS_CHANGED_MESSAGE };
           }
-          if (target.failureGroup && failedGroups.has(target.failureGroup))
+          if (
+            isFailureGroupBlocked(target.failureGroup, failedGroups) ||
+            isFailureGroupBlocked(template.failureGroup, failedGroups)
+          )
             return { block: 'This tool group stopped after an earlier failure.' };
           if (
             target.requiredInstructions &&
@@ -1269,21 +1282,32 @@ function requireSignal(context: Context): AbortSignal {
 }
 
 function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolExecutionResult {
-  const { modelImages, ...stored } = output;
+  const { modelImages, failure, ...stored } = output;
+  const effectiveFailureGroup =
+    failure?.scope === 'tool' ? (failure.failureGroup ?? tool.failureGroup) : undefined;
+  const storedGroup = effectiveFailureGroup ?? tool.failureGroup;
+  const storedOutput = {
+    ...stored,
+    ...(failure ? { failure: { error: failure.error, scope: failure.scope } } : {}),
+  };
   const details: PiToolDetails = {
     kind: 'cherry.tool-result',
     ref: tool.ref,
     providerName: tool.providerName,
     displayName: tool.displayName,
-    output: stored,
-    ...(tool.failureGroup ? { failureGroup: tool.failureGroup } : {}),
+    output: storedOutput,
+    ...(storedGroup
+      ? isWebFailureGroup(storedGroup)
+        ? { failureGroup: WEB_FAILURE_GROUP, webFailureGroup: storedGroup }
+        : { failureGroup: storedGroup }
+      : {}),
   };
   return {
     output:
       tool.ref.source === 'mcp'
         ? piToolModelContent(output, true)
         : [
-            { type: 'text', text: JSON.stringify(toModelToolResult(stored)) },
+            { type: 'text', text: JSON.stringify(toModelToolResult(storedOutput)) },
             ...(modelImages ?? []).map((item) => ({
               type: 'image' as const,
               data: item.data,
@@ -1299,7 +1323,7 @@ function resultWithDetails(tool: RuntimeTool, output: RuntimeToolResult): ToolEx
             value:
               tool.ref.source === 'mcp'
                 ? RuntimeJsonValueSchema.parse({ content: piToolModelContent(output, true, false) })
-                : toModelToolResult(stored).value,
+                : toModelToolResult(storedOutput).value,
             artifacts: output.artifacts,
           },
         }

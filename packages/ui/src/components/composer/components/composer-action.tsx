@@ -1,14 +1,14 @@
-import { Pressable } from 'react-native';
-import { useResolveClassNames } from 'uniwind';
+import { Pressable, View } from 'react-native';
+import Animated from 'react-native-reanimated';
 
-import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
+import { pressMotion } from '../../../motion';
+import { useTactilePress } from '../../button/use-tactile-press';
 import type { ComposerActionProps } from '../composer.types';
-import { actionHitSlop, actionStyle, composerActionSize } from '../utils/composer-layout';
+import { actionHitSlop, actionStyle } from '../utils/composer-layout';
 
 /**
- * A toolbar button: a circular surface carrying one icon. Every tool injected
- * into the toolbar should be one of these, so the row stays one size and one
- * material no matter who contributed it.
+ * A toolbar button rendered as a lightweight interactive pill inside the
+ * composer capsule, keeping a single native Liquid Glass layer on the composer.
  */
 export function ComposerAction({
   accessibilityLabel,
@@ -19,14 +19,10 @@ export function ComposerAction({
   style,
   testID,
 }: ComposerActionProps) {
-  // Glass inside glass renders nothing — the material has nothing behind it to
-  // refract, so an untinted button on the composer's own surface is invisible
-  // (measured: not one pixel of change across the circle's edge). Keep the
-  // shipped glass tint while the fallback uses the same semantic fill; an
-  // explicit caller fill still drives both branches.
-  const fallbackClassName = className ?? 'bg-secondary';
-  const fill = useResolveClassNames(className ?? 'bg-secondary');
-  const tintColor = typeof fill.backgroundColor === 'string' ? fill.backgroundColor : undefined;
+  const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({
+    disabled,
+    scaleTo: pressMotion.scale,
+  });
 
   return (
     <Pressable
@@ -36,18 +32,19 @@ export function ComposerAction({
       disabled={disabled}
       hitSlop={actionHitSlop}
       onPress={onPress}
+      onPressIn={handlePressIn}
+      onPressOut={handlePressOut}
       style={style}
       testID={testID}
     >
-      <SurfaceFrame
-        className={fallbackClassName}
-        cornerRadius={composerActionSize / 2}
-        interactive
-        style={actionStyle}
-        tintColor={tintColor}
-      >
-        {children}
-      </SurfaceFrame>
+      <Animated.View style={animatedStyle}>
+        <View
+          className={className ? `rounded-full ${className}` : 'rounded-full bg-secondary'}
+          style={actionStyle}
+        >
+          {children}
+        </View>
+      </Animated.View>
     </Pressable>
   );
 }

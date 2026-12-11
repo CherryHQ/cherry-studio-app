@@ -23,12 +23,14 @@ jest.mock('@cherrystudio/ui/components', () => {
       Editor: component('Editor'),
       Send: component('Send'),
       Action: component('Action'),
+      EditorLeading: component('Leading'),
       EditorSecondary: component('Secondary'),
     },
   };
 });
 jest.mock('@/frontend/components/Composer/context/ComposerProvider', () => ({
-  useComposerPresentationState: () => ({ isEditing: mockEditing, keyboardVisible: mockKeyboard }),
+  useComposerPresentationState: () => ({ isEditing: mockEditing }),
+  useComposerPresentationSignals: () => ({ keyboardVisible: mockKeyboard }),
 }));
 jest.mock('@/frontend/components/Composer/components/ComposerField', () => ({
   ComposerField: () => null,
@@ -37,7 +39,8 @@ const mockKeyboard = { get: () => mockEditing };
 jest.mock('@/frontend/components/Composer', () => ({
   ...jest.requireActual('@/frontend/components/Composer/components/ComposerEditor'),
   ComposerSurface: ({ children }: any) => children,
-  useComposerPresentationState: () => ({ isEditing: mockEditing }),
+  useComposerDraftSelector: <T,>(selector: (draft: string) => T) => selector(mockDraft),
+  useComposerHasSendableContent: () => mockDraft.trim().length > 0 || mockAttachments.length > 0,
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
   useComposerSubmit: () => mockSubmit,
 }));
@@ -91,14 +94,14 @@ describe('ChatInputSurface', () => {
     });
     expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(1);
     expect(hasRingInsideSecondary()).toBe(true);
-    expect(ring().props.testID).toBe('chat-context-usage-compact');
+    expect(ring().props.testID).toBe('chat-context-usage');
     act(() => ring().props.onPress());
     expect(ring().props.open).toBe(true);
     mockEditing = true;
     mockDraft = 'draft';
     act(() => renderer.update(render()));
     expect(hasRingInsideSecondary()).toBe(true);
-    expect(ring().props.testID).toBe('chat-context-usage-editing');
+    expect(ring().props.testID).toBe('chat-context-usage');
     expect(renderer.root.findAllByType('Ring' as never)).toHaveLength(1);
     expect(ring().props.open).toBe(true);
     expect(renderer.root.findByProps({ testID: 'chat-composer-stop' }).props.onPress).toBe(
@@ -128,6 +131,28 @@ describe('ChatInputSurface', () => {
     expect(frame().active).toBe(false);
     expect(frame().activeSignal.get()).toBe(false);
   });
+  test('keeps the Stop button outside secondary actions and reserves two resting trailing slots when streaming with draft text and keyboard dismissed', () => {
+    mockEditing = false;
+    mockDraft = 'Follow-up draft while streaming';
+    act(() => {
+      renderer = create(render());
+    });
+
+    expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(2);
+    const stopButton = renderer.root.findByProps({ testID: 'chat-composer-stop' });
+    expect(stopButton.props.onPress).toBe(mockStop);
+    const insideSecondary = renderer.root
+      .findAllByType('Secondary' as never)
+      .some((node) => node.findAllByProps({ testID: 'chat-composer-stop' }).length > 0);
+    expect(insideSecondary).toBe(false);
+    expect(renderer.root.findByProps({ testID: 'chat-composer-send' })).toBeTruthy();
+
+    mockDraft = '';
+    act(() => renderer.update(render()));
+    expect(renderer.root.findByType('Editor' as never).props.restingTrailingActionCount).toBe(1);
+    expect(renderer.root.findByType('Send' as never).props.testID).toBe('chat-composer-stop');
+  });
+
   test('closes the old measurement when its owner changes, including returning to the old owner', () => {
     act(() => {
       renderer = create(render());

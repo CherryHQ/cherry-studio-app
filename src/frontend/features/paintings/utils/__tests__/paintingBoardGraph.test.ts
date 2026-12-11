@@ -11,15 +11,24 @@ import {
 
 function painting(id: string, input: string[], output: string[]): Painting {
   return {
+    annotations: null,
     boardId: 'board',
     brief: null,
+    canvasW: null,
+    canvasX: null,
+    canvasY: null,
     createdAt: '2026-10-15T00:00:00.000Z',
     files: { input, output },
+    groupId: null,
     id,
+    kind: 'image',
+    mode: 'generate',
     modelId: null,
     orderKey: id,
+    params: {},
     prompt: id,
     providerId: 'provider',
+    status: output.length > 0 ? 'succeeded' : null,
     updatedAt: '2026-10-15T00:00:00.000Z',
   };
 }
@@ -112,5 +121,48 @@ describe('paintingBoardGraph', () => {
     expect(layout.nodes.get(paintingNodeId('root'))!.y).toBe(60);
     expect(layout.nodes.get(paintingNodeId('a'))!.y).toBe(0);
     expect(layout.nodes.get(paintingNodeId('b'))!.y).toBe(120);
+  });
+
+  it('computes variable column widths, horizontal centering, and variable vertical heights from getNodeSize', () => {
+    const sizes = new Map<string, { height: number; width: number }>([
+      [paintingNodeId('root'), { height: 100, width: 160 }],
+      [paintingNodeId('a'), { height: 180, width: 96 }],
+      [paintingNodeId('b'), { height: 120, width: 120 }],
+    ]);
+    const layout = layoutPaintingBoard(
+      buildPaintingBoardGraph([
+        painting('root', [], ['root-out']),
+        painting('a', ['root-out'], ['a-out']),
+        painting('b', ['root-out'], ['b-out']),
+      ]),
+      {
+        ...metrics,
+        getNodeSize: (id) => sizes.get(id),
+      },
+    );
+
+    expect(layout.width).toBe(290);
+    expect(layout.height).toBe(320);
+    expect(layout.nodes.get(paintingNodeId('root'))).toEqual({
+      height: 100,
+      id: paintingNodeId('root'),
+      width: 160,
+      x: 0,
+      y: 110,
+    });
+    expect(layout.nodes.get(paintingNodeId('a'))).toEqual({
+      height: 180,
+      id: paintingNodeId('a'),
+      width: 96,
+      x: 182,
+      y: 0,
+    });
+    expect(layout.nodes.get(paintingNodeId('b'))).toEqual({
+      height: 120,
+      id: paintingNodeId('b'),
+      width: 120,
+      x: 170,
+      y: 200,
+    });
   });
 });

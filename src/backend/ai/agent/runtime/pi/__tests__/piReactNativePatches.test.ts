@@ -100,8 +100,10 @@ describe('Pi React Native patches', () => {
       '@earendil-works/pi-codemode/native',
       '@earendil-works/pi-ai/api/anthropic-messages',
       '@earendil-works/pi-ai/api/azure-openai-responses',
+      '@earendil-works/pi-ai/api/google-generative-ai',
       '@earendil-works/pi-ai/api/google-vertex',
       '@earendil-works/pi-ai/api/lazy',
+      '@earendil-works/pi-ai/api/openai-codex-responses',
       '@earendil-works/pi-ai/api/openai-completions',
       '@earendil-works/pi-ai/api/openai-responses',
       '@earendil-works/pi-ai/api/simple-options',
@@ -112,19 +114,25 @@ describe('Pi React Native patches', () => {
     ]);
     const aiDist = `${realpathSync(`${process.cwd()}/node_modules/@earendil-works/pi-ai`)}/dist`;
 
-    // Tool search reaches the pi-ai entry; its auth exports stay off the OAuth loaders that Metro
-    // cannot bundle and on the native-safe modules the selective OAuth entry also uses.
+    // Keep the runtime's auth imports on the native-safe modules shared by the selective OAuth entry.
     expect(
       [...graph.keys()]
         .filter((file) => file.startsWith(`${aiDist}/auth/`))
         .map((file) => file.slice(aiDist.length + 1))
         .sort(),
     ).toEqual(['auth/context.native.js', 'auth/credential-store.js', 'auth/resolve.js']);
+    const wasmDependency = /(?:^|\/)(?:@earendil-works\/pi-images|quickjs-wasi)(?:\/|$)|\.wasm$/;
+    expect([...graph.keys()].filter((file) => wasmDependency.test(file))).toEqual([]);
+    expect(
+      [...graph.keys()].filter((file) => /\/google-(ai-ultra|interactions)/.test(file)),
+    ).toEqual([]);
     for (const [file, source] of graph) {
-      expect({ file, wasmImport: /(?:from|import)\s*["']quickjs-wasi/.test(source) }).toEqual({
-        file,
-        wasmImport: false,
-      });
+      const wasmImports = [
+        ...source.matchAll(/\b(?:from\s+|(?:import|require)\s*(?:\(\s*)?)["']([^"']+)["']/g),
+      ]
+        .map(([, specifier]) => specifier!)
+        .filter((specifier) => wasmDependency.test(specifier));
+      expect({ file, wasmImports }).toEqual({ file, wasmImports: [] });
       expect({
         file,
         nodeImport: /(?:from\s+|require\()["']node:/.test(withoutOptionalNodeFsRequire(source)),
@@ -145,9 +153,11 @@ describe('Pi React Native patches', () => {
     const paths = [...graph.keys()];
     expect(paths.some((file) => file.endsWith('callback-server.native.js'))).toBe(true);
     expect(paths.some((file) => /\/(models|index)\.js$/.test(file))).toBe(false);
-    expect(paths.some((file) => /\/(anthropic|radius|openai-chatgpt|load)\.js$/.test(file))).toBe(
-      false,
-    );
+    expect(
+      paths.some((file) =>
+        /\/(anthropic|radius|openai-chatgpt|google-ai-ultra|load)\.js$/.test(file),
+      ),
+    ).toBe(false);
     for (const [file, source] of graph) {
       expect({
         file,

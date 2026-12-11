@@ -1,3 +1,4 @@
+export { useDraftSshTarget } from './useDraftSshTarget';
 export {
   formatSshTarget,
   sshErrorLabel,
@@ -5,4 +6,5 @@ export {
   useSshAuthentication,
   useSshProfiles,
   useSshTarget,
+  useSshTargetCleared,
 } from './useSsh';

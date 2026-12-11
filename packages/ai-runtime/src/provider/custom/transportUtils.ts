@@ -52,6 +52,101 @@ export function waitWithSignal(delayMs: number, signal?: AbortSignal): Promise<v
   });
 }
 
+/** Polls vendor tasks with separate budgets for pending responses and transient failures. */
+export async function pollImageTask<TResult>(
+  {
+    interval,
+    maxAttempts = 120,
+    signal,
+  }: {
+    interval?: number;
+    maxAttempts?: number;
+    signal?: AbortSignal;
+  },
+  readStatus: (signal: AbortSignal | undefined) => Promise<TResult>,
+  isComplete: (result: TResult) => boolean,
+  isTerminalError: (error: unknown) => boolean,
+): Promise<TResult> {
+  let attempts = 0;
+  let transientRetries = 0;
+  const startTime = Date.now();
+  const wait = () =>
+    waitWithSignal(interval ?? (Date.now() - startTime < 60_000 ? 3_000 : 10_000), signal);
+
+  while (attempts < maxAttempts) {
+    if (signal?.aborted) throw createAbortError('Task polling aborted');
+    try {
+      const result = await readStatus(signal);
+      transientRetries = 0;
+      if (isComplete(result)) return result;
+    } catch (error) {
+      if (signal?.aborted || (error instanceof Error && error.name === 'AbortError')) {
+        throw createAbortError('Task polling aborted');
+      }
+      if (isTerminalError(error)) throw error;
+      transientRetries++;
+      if (transientRetries >= 10) {
+        throw error instanceof Error ? error : new Error(String(error));
+      }
+      await wait();
+      continue;
+    }
+    await wait();
+    attempts++;
+  }
+
+  throw new Error('Task polling timeout');
+}
+
+/** Reads the response within the vendor request's deadline. */
+export function createImageRequestDeadline(
+  externalSignal: AbortSignal | undefined,
+  timeout: number,
+  provider: string,
+) {
+  const controller = new AbortController();
+  let externallyAborted = false;
+  const timer = setTimeout(() => controller.abort(), timeout);
+  const onExternalAbort = () => {
+    externallyAborted = true;
+    controller.abort();
+  };
+  if (externalSignal?.aborted) onExternalAbort();
+  else externalSignal?.addEventListener('abort', onExternalAbort, { once: true });
+
+  return {
+    signal: controller.signal,
+    async readJson<TResult>(
+      request: () => Promise<Response>,
+      HttpError: new (message: string, statusCode: number) => Error,
+      readError?: (response: Response) => Promise<string>,
+    ): Promise<TResult> {
+      try {
+        const response = await request();
+        if (!response.ok) {
+          const message = readError
+            ? await readError(response)
+            : (await response.text().catch(() => '')).slice(0, 500);
+          throw new HttpError(
+            `${provider} API error: ${response.status} - ${message}`,
+            response.status,
+          );
+        }
+        return (await response.json()) as TResult;
+      } catch (error) {
+        if (!(error instanceof Error) || error.name !== 'AbortError') throw error;
+        if (externallyAborted) throw createAbortError(`${provider} API request aborted`);
+        throw new Error(`${provider} API request timeout after ${timeout / 1000}s`, {
+          cause: error,
+        });
+      } finally {
+        clearTimeout(timer);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      }
+    },
+  };
+}
+
 export function uint8ToBase64(bytes: Uint8Array): string {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);

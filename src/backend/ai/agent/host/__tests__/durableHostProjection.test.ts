@@ -1,4 +1,6 @@
-import type { RuntimeDurableTurn } from '../../runtime';
+import { ZodError } from 'zod';
+
+import { RuntimeCorruptLaneError, type RuntimeDurableTurn } from '../../runtime';
 import { DurableTurnMetadataSchema, projectDurableHostTurn } from '../durableHostProjection';
 
 function turn(overrides: Partial<RuntimeDurableTurn>): RuntimeDurableTurn {
@@ -86,11 +88,24 @@ describe('durable message timing', () => {
     },
   );
 
-  test('a turn always states whether it is retrying', () => {
+  test('projects the scheduled retry deadline and clears it when the retry is in flight', () => {
+    const retryAt = Date.parse('2026-12-11T12:00:00.000Z');
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn,
+    ).toMatchObject({ status: 'running', isRetrying: true, retryAt: '2026-12-11T12:00:00.000Z' });
     expect(
       projectDurableHostTurn(turn({ status: 'running', isRetrying: true })).turn,
-    ).toMatchObject({ status: 'running', isRetrying: true });
-    expect(projectDurableHostTurn(turn({ status: 'running' })).turn.isRetrying).toBe(false);
+    ).toMatchObject({ isRetrying: true, retryAt: null });
+    expect(projectDurableHostTurn(turn({ status: 'running', retryAt })).turn).toMatchObject({
+      isRetrying: false,
+      retryAt: null,
+    });
+  });
+
+  test.each([NaN, Infinity])('clears a non-finite retry deadline (%s)', (retryAt) => {
+    expect(
+      projectDurableHostTurn(turn({ status: 'running', isRetrying: true, retryAt })).turn.retryAt,
+    ).toBeNull();
   });
 
   test('a parked turn stays running and explicitly clears its pause when resumed', () => {
@@ -219,6 +234,25 @@ describe('durable message timing', () => {
     ).toEqual({ startedAt: 2_000, spans: [] });
     expect(projectDurableHostTurn(turn({ status: 'queued' })).assistant?.stats).toBeNull();
   });
+
+  test('preserves the original question createdAt while keeping the new turn time on the answer', () => {
+    const questionCreatedAt = '2026-12-03T04:45:00.000Z';
+    const answerCreatedAt = Date.parse('2026-12-03T04:56:00.000Z');
+    const base = turn({});
+    const projected = projectDurableHostTurn(
+      turn({
+        createdAt: answerCreatedAt,
+        updatedAt: answerCreatedAt,
+        metadata: {
+          ...(base.metadata as Record<string, unknown>),
+          userCreatedAt: questionCreatedAt,
+        },
+      }),
+    );
+    expect(projected.user.createdAt).toBe(questionCreatedAt);
+    expect(projected.assistant?.createdAt).toBe('2026-12-03T04:56:00.000Z');
+    expect(projected.turn.startedAt).toBe('2026-12-03T04:56:00.000Z');
+  });
 });
 
 test('durable userParts retain the snapshot and reject ambiguous carriers before recovery', () => {
@@ -239,4 +273,32 @@ test('durable userParts retain the snapshot and reject ambiguous carriers before
   expect(
     DurableTurnMetadataSchema.safeParse({ ...metadata, userParts: [quoted, quoted] }).success,
   ).toBe(false);
+  expect(() =>
+    projectDurableHostTurn(turn({ metadata: { ...metadata, retainedParts: [quoted] } })),
+  ).toThrow(RuntimeCorruptLaneError);
+});
+
+test('validates mutable runtime parts and turn metadata at the projection boundary', () => {
+  const source = {
+    id: 'source',
+    type: 'source-url',
+    sourceId: 'search-1',
+    url: 'https://example.com',
+  } satisfies RuntimeDurableTurn['parts'][number];
+  const current = turn({ parts: [source] });
+  const first = projectDurableHostTurn(current);
+  source.url = 'https://example.org';
+  const next = projectDurableHostTurn(current);
+  expect(first.assistant?.parts[0]).toHaveProperty('url', 'https://example.com');
+  expect(next.assistant?.parts[0]).toHaveProperty('url', 'https://example.org');
+
+  source.url = 'not a URL';
+  for (const invalid of [current, { ...current, metadata: {} }]) {
+    expect(() => projectDurableHostTurn(invalid)).toThrow(RuntimeCorruptLaneError);
+    try {
+      projectDurableHostTurn(invalid);
+    } catch (error) {
+      expect((error as Error).cause).toBeInstanceOf(ZodError);
+    }
+  }
 });

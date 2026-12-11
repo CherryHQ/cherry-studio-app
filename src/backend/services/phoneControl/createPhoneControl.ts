@@ -1,3 +1,6 @@
+import { applicationId } from 'expo-application';
+
+import { isPhoneControlAvailable } from '../../../../modules/phone-control';
 import { PhoneControlDriver } from './PhoneControlDriver';
 import { PhoneControlRuntime, type PhoneControlToolPort } from './PhoneControlRuntime';
 import { PhoneOperatorAgent, type PreparePhoneOperatorDecider } from './PhoneOperatorAgent';
@@ -18,6 +21,8 @@ export function createPhoneControl({
   const runtime = new PhoneControlRuntime({
     ...deps,
     driver,
+    ownPackageName: applicationId ?? undefined,
+    isAvailable: isPhoneControlAvailable,
     operator: new PhoneOperatorAgent(driver, prepareDecision),
   });
   const tools: PhoneControlToolPort = runtime;

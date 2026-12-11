@@ -41,8 +41,9 @@ export async function createInternalEntryWithPreview(
     const { previewUri, uri } = await resolveFilePreviewUris(entry);
     signal?.throwIfAborted();
     if (
-      input.source === 'base64' &&
-      input.provenance === 'generated' &&
+      isRasterPreviewImage(entry.mediaType) &&
+      ((input.source === 'base64' && input.provenance === 'generated') ||
+        input.source === 'bytes') &&
       (!previewUri || previewUri === uri)
     ) {
       // A thumbnail failure is harmless only if the renderer can display the original.
@@ -79,9 +80,9 @@ export async function getTrashedImagePreviewUri(
   deletedAt: number,
 ): Promise<string | undefined> {
   const entry = await entries.findTrashedById(id, deletedAt);
-  if (!entry?.mediaType.startsWith('image/')) return undefined;
-  const { previewUri, uri } = resolveCachedFilePreviewUris(entry);
-  return previewUri ?? uri;
+  if (!entry?.mediaType.toLowerCase().startsWith('image/')) return undefined;
+  const thumbnail = isRasterPreviewImage(entry.mediaType) ? cachedThumbnailUri(entry) : undefined;
+  return thumbnail ?? getInternalFileUri(entry);
 }
 
 export function resolveCachedFilePreviewUris(entry: FileEntry): ResolvedFileUris {
@@ -89,12 +90,11 @@ export function resolveCachedFilePreviewUris(entry: FileEntry): ResolvedFileUris
   if (!uri) {
     return { previewUri: undefined, uri: undefined };
   }
-  if (!entry.mediaType.startsWith('image/')) {
+  if (!isRasterPreviewImage(entry.mediaType)) {
     return { previewUri: uri, uri };
   }
 
-  const destination = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
-  return { previewUri: destination.exists ? destination.uri : undefined, uri };
+  return { previewUri: cachedThumbnailUri(entry), uri };
 }
 
 export async function generateFilePreviewUri(entry: FileEntry): Promise<string | undefined> {
@@ -115,7 +115,7 @@ export async function generateFilePreviewUri(entry: FileEntry): Promise<string |
 
 async function getImageThumbnailUri(entry: FileEntry, sourceUri: string): Promise<string> {
   const destination = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
-  if (destination.exists) {
+  if (hasCachedThumbnail(destination)) {
     return destination.uri;
   }
 
@@ -164,7 +164,7 @@ async function generateThumbnail(sourceUri: string, destination: File): Promise<
     const result = await outputImage.saveAsync({ compress: webpQuality, format: SaveFormat.WEBP });
     temporaryFile = new File(result.uri);
 
-    if (destination.exists) {
+    if (hasCachedThumbnail(destination)) {
       if (temporaryFile.exists) {
         temporaryFile.delete();
       }
@@ -179,6 +179,27 @@ async function generateThumbnail(sourceUri: string, destination: File): Promise<
     sourceImage?.release();
     sourceContext.release();
   }
+}
+
+function isRasterPreviewImage(mediaType: string): boolean {
+  const type = mediaType.split(';', 1)[0].toLowerCase();
+  return type.startsWith('image/') && type !== 'image/svg+xml';
+}
+
+function cachedThumbnailUri(entry: FileEntry): string | undefined {
+  const file = new File(thumbnailDirectory, imageThumbnailCacheKey(entry));
+  return hasCachedThumbnail(file) ? file.uri : undefined;
+}
+
+function hasCachedThumbnail(file: File): boolean {
+  if (!file.exists) return false;
+  if (file.size !== 0) return true;
+  try {
+    file.delete();
+  } catch {
+    // An empty thumbnail remains a cache miss even if eviction fails.
+  }
+  return false;
 }
 
 function scheduleGeneration<T>(task: () => Promise<T>): Promise<T> {

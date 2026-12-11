@@ -1,7 +1,9 @@
+import type { ComponentProps } from 'react';
 import { StreamdownText } from 'react-native-streamdown';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 const mockWorklets: (() => void)[] = [];
+const mockNativeCommits: string[] = [];
 const mockRepairedText = new Map<string, string>();
 let mockRepairFails = false;
 
@@ -20,26 +22,34 @@ jest.mock('remend', () => ({
 }));
 
 jest.mock('react-native-enriched-markdown', () => {
-  const { createElement } = jest.requireActual('react');
-  return { EnrichedMarkdownText: (props: object) => createElement('NativeMarkdown', props) };
+  const { createElement, useLayoutEffect } = jest.requireActual('react');
+  return {
+    EnrichedMarkdownText: (props: { markdown: string }) => {
+      useLayoutEffect(() => {
+        mockNativeCommits.push(props.markdown);
+      });
+      return createElement('NativeMarkdown', props);
+    },
+  };
 });
 
 // Exercise the installed package, so removing or failing to apply the pnpm patch
 // brings back the unbounded queue and latest-version starvation regressions.
 describe('streamdown processing patch', () => {
   let renderer: ReactTestRenderer;
-  const update = (markdown: string, streamingAnimation = true) => {
-    act(() =>
-      renderer.update(
-        <StreamdownText markdown={markdown} streamingAnimation={streamingAnimation} />,
-      ),
-    );
+  const update = (
+    markdown: string,
+    props: Omit<ComponentProps<typeof StreamdownText>, 'markdown'> = {},
+  ) => {
+    act(() => renderer.update(<StreamdownText markdown={markdown} {...props} />));
   };
-  const displayed = () => renderer.root.findByType('NativeMarkdown').props.markdown;
+  const nativeView = () => renderer.root.findByType('NativeMarkdown');
+  const displayed = () => nativeView().props.markdown;
   const finish = () => act(() => mockWorklets.shift()!());
 
   beforeEach(() => {
     mockWorklets.length = 0;
+    mockNativeCommits.length = 0;
     mockRepairedText.clear();
     mockRepairFails = false;
     act(() => {
@@ -57,17 +67,42 @@ describe('streamdown processing patch', () => {
     finish();
     expect(displayed()).toBe('repaired:a');
     expect(mockWorklets).toHaveLength(1);
-    update('abcd', false);
+    update('abcd', { streamingAnimation: false });
     finish();
     expect(displayed()).toBe('repaired:abc');
     finish();
     expect(displayed()).toBe('repaired:abcd');
     expect(mockWorklets).toHaveLength(0);
-    expect(renderer.root.findByType('NativeMarkdown').props.selectable).toBe(true);
+  });
+
+  test('keeps text selectable while chunks are pending unless the caller disables it', () => {
+    expect(nativeView().props.selectable).toBe(true);
+    update('ab');
+    finish();
+    expect(mockWorklets).toHaveLength(1);
+    expect(nativeView().props.selectable).toBe(true);
+
+    update('ab', { selectable: false });
+    expect(nativeView().props.selectable).toBe(false);
+    finish();
+    expect(nativeView().props.selectable).toBe(false);
+  });
+
+  test('defaults streaming animation on and preserves a caller override throughout repair', () => {
+    expect(nativeView().props.streamingAnimation).toBe(true);
+    update('ab', { streamingAnimation: false });
+    expect(nativeView().props.streamingAnimation).toBe(false);
+    finish();
+    expect(nativeView().props.streamingAnimation).toBe(false);
+    finish();
+    expect(nativeView().props.streamingAnimation).toBe(false);
   });
 
   test('does not restore a cleared or replaced message from an old completion', () => {
+    finish();
+    update('ab');
     update('');
+    expect(displayed()).toBe('');
     finish();
     expect(displayed()).toBe('');
     update('new');
@@ -101,7 +136,7 @@ describe('streamdown processing patch', () => {
 
     // Finalize without another text delta: keep the native view so its status
     // setter, rather than a remount, releases the streaming filters.
-    update('**abc', false);
+    update('**abc', { streamingAnimation: false });
     expect(renderer.root.findByType('NativeMarkdown')).toBe(native);
     expect(native.props.streamingAnimation).toBe(false);
     expect(mockWorklets).toHaveLength(0);
@@ -119,11 +154,44 @@ describe('streamdown processing patch', () => {
     expect(displayed()).toBe('repaired:ab');
     expect(renderer.root.findByType('NativeMarkdown')).toBe(clearedNative);
 
+    const replacementStart = mockNativeCommits.length;
     update('replacement');
-    expect(renderer.root.findByType('NativeMarkdown')).not.toBe(clearedNative);
-    expect(displayed()).toBe('');
+    expect(displayed()).toBe('repaired:ab');
+    expect(nativeView()).toBe(clearedNative);
+
+    const completionStart = mockNativeCommits.length;
     finish();
+    expect(nativeView()).not.toBe(clearedNative);
     expect(displayed()).toBe('repaired:replacement');
+    expect(mockNativeCommits.slice(completionStart)).toEqual(['repaired:replacement']);
+    expect(mockNativeCommits.slice(replacementStart)).not.toContain('');
+  });
+
+  test('keeps the current segment visible across a Mermaid split and drops stale repairs', () => {
+    const intro = 'intro\n';
+    const openFence = intro + '```mermaid\nflowchart LR';
+    finish();
+    update(openFence);
+    finish();
+    const previousNative = nativeView();
+    expect(displayed()).toBe(`repaired:${openFence}`);
+
+    const splitStart = mockNativeCommits.length;
+    update(`${openFence}\nA --> B`);
+    update(intro);
+    expect(displayed()).toBe(`repaired:${openFence}`);
+    expect(nativeView()).toBe(previousNative);
+
+    finish(); // This extension was already in flight when the segment shrank.
+    expect(nativeView()).toBe(previousNative);
+    expect(displayed()).toBe(`repaired:${openFence}`);
+
+    const completionStart = mockNativeCommits.length;
+    finish();
+    expect(nativeView()).not.toBe(previousNative);
+    expect(displayed()).toBe(`repaired:${intro}`);
+    expect(mockNativeCommits.slice(completionStart)).toEqual([`repaired:${intro}`]);
+    expect(mockNativeCommits.slice(splitStart)).not.toContain('');
   });
 
   test('abandons pending work when collapsed instead of scheduling it after unmount', () => {

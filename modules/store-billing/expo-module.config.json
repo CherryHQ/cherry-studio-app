@@ -1,0 +1,10 @@
+{
+  "platforms": ["apple", "android"],
+  "apple": {
+    "podspecPath": "ios/StoreBilling.podspec",
+    "modules": ["StoreBillingModule"]
+  },
+  "android": {
+    "modules": ["expo.modules.storebilling.StoreBillingModule"]
+  }
+}

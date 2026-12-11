@@ -1,5 +1,6 @@
-export { type AgentChatDraftHandoff } from './agentChatDraftHandoff';
+export { type AgentChatDraftHandoff } from '@/frontend/appShell/navigation/chat';
 export {
+  type AgentRuntimeStatusView,
   ChatProvider,
   type PendingChatSend,
   useAgentChatControls,
@@ -7,6 +8,8 @@ export {
   useAgentChatImageResult,
   useAgentChatClient,
   useAgentQueuedInputs,
+  useAgentRuntimeStatus,
+  useAgentSessionExecuting,
   useAgentSessionState,
 } from './ChatProvider';
 export { latestAgentImageResult, latestConversationImageResult } from './agentImageResult';

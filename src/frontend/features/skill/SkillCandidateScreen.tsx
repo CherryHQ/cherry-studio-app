@@ -1,20 +1,25 @@
-import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
-import { useQuery } from '@tanstack/react-query';
+import { Button, ContentState } from '@cherrystudio/ui/components';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
-import { useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { isSkillsError, SkillsError, type SkillInspection } from '@/shared/contracts/skills';
+import {
+  formatSkillError,
+  formatSkillIssue,
+  toSkillErrorSummary,
+} from '@/frontend/utils/skillFeedback';
 
 import { SkillDocumentPage } from './SkillDocumentPage';
 import { SkillLimitationList } from './SkillLimitationList';
 import { SkillPage } from './SkillPage';
+import { useSkillCandidate } from './useSkillCandidate';
 
 export function SkillCandidateScreen() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const language = i18n.resolvedLanguage ?? i18n.language;
+  const router = useRouter();
   const params = useLocalSearchParams<{
     candidateId?: string | string[];
     url?: string | string[];
@@ -25,26 +30,7 @@ export function SkillCandidateScreen() {
   const url = getSingleRouteParam(params.url) ?? '';
   const name = getSingleRouteParam(params.name);
   const description = getSingleRouteParam(params.description);
-  const queryKey = ['skills', 'inspect', candidateId || url];
-  const skillsModule = useBackendModule('skills');
-  const inspection = useQuery({
-    enabled: Boolean(candidateId || url),
-    queryFn: async ({ signal }) => {
-      if (candidateId) return skillsModule.inspect(candidateId, signal);
-      const candidates = await skillsModule.resolve(url, signal);
-      signal.throwIfAborted();
-      if (candidates.length !== 1) {
-        throw new SkillsError(
-          candidates.length === 0 ? 'not-found' : 'source-invalid',
-          'The selected listing must resolve to exactly one Skill.',
-        );
-      }
-      return skillsModule.inspect(candidates[0]!.candidateId, signal);
-    },
-    queryKey,
-    retry: false,
-    staleTime: 60_000,
-  });
+  const { inspection, isInstalling, install, recheck } = useSkillCandidate(candidateId, url);
   const refetch = inspection.refetch;
   useFocusEffect(
     useCallback(() => {
@@ -61,41 +47,18 @@ export function SkillCandidateScreen() {
     );
   }
   if (inspection.isError || !inspection.data) {
-    const code = isSkillsError(inspection.error) ? inspection.error.code : 'source-unreachable';
+    const message = formatSkillError(toSkillErrorSummary(inspection.error), t, language);
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
         <ContentState.Error
+          description={message.description}
           primaryAction={{ children: t('common.retry'), onPress: () => void inspection.refetch() }}
-          title={t(`skills.error.${code}`)}
+          title={message.title}
         />
       </SkillPage>
     );
   }
-  return <SkillCandidate inspection={inspection.data} />;
-}
-
-function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
-  const { t } = useTranslation();
-  const router = useRouter();
-  const { toast } = useToast();
-  const skillsModule = useBackendModule('skills');
-  const [isInstalling, setIsInstalling] = useState(false);
-  const { candidate, issues, limitations, package: pkg } = inspection;
-
-  async function install() {
-    setIsInstalling(true);
-    try {
-      const skill = await skillsModule.install({ candidateId: candidate.candidateId });
-      toast.show({ label: t('skills.toast.installed'), variant: 'success' });
-      router.replace({ pathname: '/skills/[skillId]', params: { skillId: skill.id } });
-    } catch (error) {
-      const code = isSkillsError(error) ? error.code : 'source-unreachable';
-      toast.show({ label: t(`skills.error.${code}`), variant: 'danger' });
-    } finally {
-      setIsInstalling(false);
-    }
-  }
-
+  const { candidate, issues, limitations, package: pkg } = inspection.data;
   const headerProps = { title: pkg?.name ?? candidate.name };
   const installAction = candidate.installedSkillId ? (
     <Button
@@ -111,10 +74,18 @@ function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
       {t('skills.candidate.openInstalled')}
     </Button>
   ) : pkg ? (
-    <Button disabled={isInstalling} onPress={() => void install()} size="lg">
+    <Button
+      disabled={isInstalling || inspection.isFetching}
+      onPress={() => void install()}
+      size="lg"
+    >
       {isInstalling ? t('skills.candidate.installing') : t('skills.candidate.install')}
     </Button>
-  ) : null;
+  ) : (
+    <Button loading={inspection.isFetching} onPress={() => void recheck()} size="lg">
+      {t('common.retry')}
+    </Button>
+  );
 
   if (pkg) {
     return (
@@ -132,17 +103,32 @@ function SkillCandidate({ inspection }: { inspection: SkillInspection }) {
 
   return (
     <SkillPage footer={installAction} headerProps={headerProps}>
+      <Text className="text-base text-foreground" selectable>
+        {candidate.description}
+      </Text>
       <View className="gap-3">
-        <Text className="text-base text-foreground">{candidate.description}</Text>
-        <Text className="text-sm text-error">{t('skills.candidate.invalidPackage')}</Text>
-        {issues.map((issue) => (
-          <Text
-            className="text-sm text-muted-foreground"
-            key={`${issue.code}:${issue.subject ?? ''}`}
-          >
-            {t(`skills.issue.${issue.code}`, { subject: issue.subject ?? '' })}
-          </Text>
-        ))}
+        <Text accessibilityRole="header" className="text-base font-semibold text-error">
+          {t('skills.candidate.invalidPackage')}
+        </Text>
+        {issues.map((issue) => {
+          const message = formatSkillIssue(issue, t, language);
+          return (
+            <View
+              className="gap-0.5 border-t border-border-subtle pt-3"
+              key={`${issue.code}:${issue.subject ?? ''}`}
+            >
+              <Text className="text-sm font-medium text-foreground">{message.title}</Text>
+              {message.subject ? (
+                <Text className="font-mono text-xs text-muted-foreground" selectable>
+                  {message.subject}
+                </Text>
+              ) : null}
+              {message.description ? (
+                <Text className="text-xs text-muted-foreground">{message.description}</Text>
+              ) : null}
+            </View>
+          );
+        })}
       </View>
     </SkillPage>
   );

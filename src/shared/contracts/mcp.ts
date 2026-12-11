@@ -1,4 +1,4 @@
-import type { McpServer } from '@/shared/data/types/mcpServer';
+import type { McpServer, RemoteMcpServer } from '@/shared/data/types/mcpServer';
 
 import type { McpAppLaunch, McpAppChannel, McpAppView, McpAppHostContext } from './mcpApp';
 import type { McpResourceReference } from './mcpContent';
@@ -8,7 +8,7 @@ export type McpConnectionConfig = {
   origin?: 'remote';
   endpointUrl: string;
   headers?: Record<string, string>;
-  oauth?: { authorizationId: string; clientId: string };
+  oauth?: RemoteMcpServer['oauth'];
 };
 
 export type McpToolSummary = {
@@ -57,18 +57,69 @@ export type McpOAuthAttempt = {
   redirectUrl: string;
 };
 
+export type McpAuthorizationErrorCode =
+  | 'configuration'
+  | 'unavailable'
+  | 'cancelled'
+  | 'network'
+  | 'reauthorize'
+  | 'invalid_response';
+
+export type McpAuthorizationStage =
+  | 'configuration'
+  | 'probe'
+  | 'discovery'
+  | 'metadata'
+  | 'registration'
+  | 'callback'
+  | 'token_exchange'
+  | 'token_refresh';
+
+type McpAuthorizationReason =
+  | 'authorization_header_conflict'
+  | 'callback_error'
+  | 'https_required'
+  | 'invalid_callback'
+  | 'invalid_client'
+  | 'invalid_client_metadata'
+  | 'invalid_grant'
+  | 'redirect_uri_rejected'
+  | 'invalid_request'
+  | 'invalid_scope'
+  | 'invalid_url'
+  | 'issuer_mismatch'
+  | 'metadata_missing'
+  | 'missing_code'
+  | 'pkce_unsupported'
+  | 'registration_unsupported'
+  | 'resource_mismatch'
+  | 'server_error'
+  | 'temporarily_unavailable'
+  | 'timeout'
+  | 'unauthorized_client'
+  | 'unsupported_auth_method'
+  | 'unsupported_response_type';
+
+type McpAuthorizationErrorOptions = {
+  stage?: McpAuthorizationStage;
+  reason?: McpAuthorizationReason;
+  statusCode?: number;
+};
+
 export class McpAuthorizationError extends Error {
+  readonly stage?: McpAuthorizationStage;
+  readonly reason?: McpAuthorizationReason;
+  readonly statusCode?: number;
+
   constructor(
-    readonly code:
-      | 'configuration'
-      | 'unavailable'
-      | 'cancelled'
-      | 'network'
-      | 'reauthorize'
-      | 'invalid_response',
+    readonly code: McpAuthorizationErrorCode,
+    options?: McpAuthorizationErrorOptions,
   ) {
     super(`MCP authorization: ${code}`);
     this.name = 'McpAuthorizationError';
+    this.stage = options?.stage;
+    this.reason = options?.reason;
+    this.statusCode = options?.statusCode;
     this.stack = undefined;
   }
 }
@@ -131,9 +182,10 @@ export interface McpModule {
   disconnectOAuth(serverId: string): Promise<McpServer>;
   getRuntimeSummaries(
     servers: readonly McpServer[],
+    options?: { force?: boolean },
   ): Promise<Record<string, McpServerRuntimeSummary>>;
   getServerInfo(config: McpConnectionConfig): Promise<McpServerInfo>;
-  listTools(serverId: string): Promise<McpToolSummary[]>;
+  listTools(serverId: string, options?: { force?: boolean }): Promise<McpToolSummary[]>;
 }
 
 export type McpContentEntry = {

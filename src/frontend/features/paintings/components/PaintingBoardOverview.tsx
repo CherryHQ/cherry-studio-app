@@ -1,26 +1,41 @@
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { Image, ImageGenerationLoader, InfoPopover } from '@cherrystudio/ui/components';
+import { Image, ImageGenerationLoader } from '@cherrystudio/ui/components';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Path } from 'react-native-svg';
 
+import {
+  paintingJobParamValues,
+  readPaintingJobFailure,
+} from '@/frontend/data/paintings/usePaintingJobs';
+import { useCanvasCamera } from '@/frontend/hooks/useCanvasCamera';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { isSvgMediaType } from '@/shared/utils/imageFileTypes';
+import { imageParamsAspectRatio } from '@/shared/utils/imageGenerationParams';
 
 import type { PaintingBoardData, PaintingBoardNode } from '../hooks/usePaintingBoard';
 import { layoutPaintingBoard } from '../utils/paintingBoardGraph';
+import { paintingFailurePresentation } from '../utils/paintingFailurePresentation';
 
-const IMAGE_WIDTH = 120;
-const IMAGE_HEIGHT = 160;
+const DEFAULT_IMAGE_WIDTH = 120;
+const DEFAULT_IMAGE_HEIGHT = 160;
+const CARD_AREA = DEFAULT_IMAGE_WIDTH * DEFAULT_IMAGE_HEIGHT;
+const MIN_CARD_WIDTH = 96;
+const MAX_CARD_WIDTH = 176;
+const MIN_CARD_HEIGHT = 88;
+const MAX_CARD_HEIGHT = 184;
 const LABEL_HEIGHT = 22;
+const PROMPT_PREVIEW_HEIGHT = 40;
 const CAPTION_GAP = 8;
+const PROMPT_CAPTION_HIT_SLOP = { bottom: 10, left: 6, right: 6, top: 6 } as const;
 const COLUMN_GAP = 36;
 const ROW_GAP = 48;
 const MIN_SCALE = 0.35;
@@ -29,7 +44,26 @@ const MAX_SCALE = 2;
 const HEADER_SPACE = 64;
 const HEADER_FADE = 72;
 const COMPOSER_SPACE = 120;
-const HANDLE_SIZE = 9;
+
+type Dimensions = { height: number; width: number };
+
+function cardImageSize(aspectRatio: number): Dimensions {
+  const safeRatio = Number.isFinite(aspectRatio) && aspectRatio > 0 ? aspectRatio : 1;
+  const targetWidth = Math.sqrt(CARD_AREA * safeRatio);
+  const width = Math.round(Math.min(MAX_CARD_WIDTH, Math.max(MIN_CARD_WIDTH, targetWidth)));
+  const height = Math.round(
+    Math.min(MAX_CARD_HEIGHT, Math.max(MIN_CARD_HEIGHT, width / safeRatio)),
+  );
+  return { height, width };
+}
+
+function nodeRequestedAspectRatio(node: PaintingBoardNode): number {
+  const jobParams =
+    node.status.kind === 'generating' || node.status.kind === 'stopped'
+      ? paintingJobParamValues(node.status.job)
+      : undefined;
+  return imageParamsAspectRatio(jobParams ?? node.painting?.params);
+}
 
 /**
  * The board as a canvas: generations read left to right, edges run from each
@@ -37,13 +71,15 @@ const HANDLE_SIZE = 9;
  * place and model. Tapping a node selects it as the image the composer edits;
  * tapping the selected node opens it full screen; tapping the empty canvas
  * clears the selection so the composer starts a new branch. Drag to pan,
- * pinch to zoom, double tap to return to the opening view.
+ * pinch to zoom around your fingers, double tap to return to the opening view.
  */
 export function PaintingBoardOverview({
   active,
   board,
   modelName,
   onClearSelection,
+  onCopyPrompt,
+  onInspectPrompt,
   onOpen,
   onSelect,
   selectedNodeId,
@@ -52,23 +88,62 @@ export function PaintingBoardOverview({
   board: PaintingBoardData;
   modelName: (node: PaintingBoardNode) => string | undefined;
   onClearSelection: () => void;
+  onCopyPrompt?: (prompt: string) => void;
+  onInspectPrompt?: (node: PaintingBoardNode) => void;
   onOpen: (nodeId: string) => void;
   onSelect: (nodeId: string) => void;
   selectedNodeId: string | null;
 }) {
   const { fontScale, height: screenHeight, width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const labelHeight = LABEL_HEIGHT * Math.max(1, fontScale);
-  const nodeHeight = labelHeight * 2 + IMAGE_HEIGHT + CAPTION_GAP;
+  const [pixelSizes, setPixelSizes] = useState<Record<string, Dimensions>>({});
+  const scaledFont = Math.max(1, fontScale);
+  const labelHeight = LABEL_HEIGHT * scaledFont;
+  const promptPreviewHeight = Math.ceil(PROMPT_PREVIEW_HEIGHT * scaledFont);
+
+  const handlePixelSize = useCallback((nodeId: string, nextSize: Dimensions) => {
+    setPixelSizes((current) => {
+      const existing = current[nodeId];
+      if (existing?.width === nextSize.width && existing?.height === nextSize.height) {
+        return current;
+      }
+      return { ...current, [nodeId]: nextSize };
+    });
+  }, []);
+
+  const nodeFrames = useMemo(() => {
+    const frames = new Map<string, Dimensions & { footerHeight: number; totalHeight: number }>();
+    for (const ref of board.graph.nodes) {
+      const node = board.nodes.get(ref.id);
+      if (!node) continue;
+      const loaded = pixelSizes[ref.id];
+      const ratio =
+        loaded && loaded.height > 0 ? loaded.width / loaded.height : nodeRequestedAspectRatio(node);
+      const imageSize = cardImageSize(ratio);
+      const hasPrompt = Boolean((node.painting?.brief ?? node.painting?.prompt ?? '').trim());
+      const footerHeight = hasPrompt ? CAPTION_GAP + promptPreviewHeight : 0;
+      frames.set(ref.id, {
+        ...imageSize,
+        footerHeight,
+        totalHeight: labelHeight + imageSize.height + footerHeight,
+      });
+    }
+    return frames;
+  }, [board.graph.nodes, board.nodes, labelHeight, pixelSizes, promptPreviewHeight]);
+
   const layout = useMemo(
     () =>
       layoutPaintingBoard(board.graph, {
         columnGap: COLUMN_GAP,
-        nodeHeight,
-        nodeWidth: IMAGE_WIDTH,
+        getNodeSize: (id) => {
+          const frame = nodeFrames.get(id);
+          return frame ? { height: frame.totalHeight, width: frame.width } : undefined;
+        },
+        nodeHeight: labelHeight + DEFAULT_IMAGE_HEIGHT + CAPTION_GAP + promptPreviewHeight,
+        nodeWidth: DEFAULT_IMAGE_WIDTH,
         rowGap: ROW_GAP,
       }),
-    [board.graph, nodeHeight],
+    [board.graph, labelHeight, nodeFrames, promptPreviewHeight],
   );
   const generationNumbers = useMemo(
     () => new Map(board.paintings.map((painting, index) => [painting.id, index + 1])),
@@ -77,16 +152,20 @@ export function PaintingBoardOverview({
   const edgeColor = useThemeColor('foreground');
   const selected = selectedNodeId ? layout.nodes.get(selectedNodeId) : undefined;
   const top = insets.top + HEADER_SPACE;
-  const available = screenHeight - top - insets.bottom - COMPOSER_SPACE;
+  const available = Math.max(120, screenHeight - top - insets.bottom - COMPOSER_SPACE);
+  // Room under the last row for the selected node's size tag.
+  const canvasHeight = layout.height + 40;
   // A board opens whole when it fits at no less than FIT_SCALE; a larger one brings the
   // selected node into view.
-  const fitWidth = screenWidth - 32;
+  const fitWidth = Math.max(120, screenWidth - 32);
   const initialScale = Math.max(
     FIT_SCALE,
-    Math.min(1, fitWidth / layout.width, available / layout.height),
+    Math.min(1, fitWidth / Math.max(1, layout.width), available / Math.max(1, layout.height)),
   );
   const scaledWidth = layout.width * initialScale;
   const scaledHeight = layout.height * initialScale;
+  const centerX = screenWidth / 2;
+  const centerY = top + available / 2;
   const initialX =
     scaledWidth <= fitWidth
       ? (screenWidth - scaledWidth) / 2
@@ -108,58 +187,38 @@ export function PaintingBoardOverview({
           ),
         );
 
-  const scale = useSharedValue(initialScale);
-  const savedScale = useSharedValue(initialScale);
-  const translateX = useSharedValue(initialX);
-  const translateY = useSharedValue(initialY);
-  const savedX = useSharedValue(initialX);
-  const savedY = useSharedValue(initialY);
-
-  const pan = Gesture.Pan()
-    .minDistance(4)
-    .onUpdate((event) => {
-      translateX.value = savedX.value + event.translationX;
-      translateY.value = savedY.value + event.translationY;
-    })
-    .onEnd(() => {
-      savedX.value = translateX.value;
-      savedY.value = translateY.value;
-    });
-  const pinch = Gesture.Pinch()
-    .onUpdate((event) => {
-      scale.value = Math.min(MAX_SCALE, Math.max(MIN_SCALE, savedScale.value * event.scale));
-    })
-    .onEnd(() => {
-      savedScale.value = scale.value;
-    });
-  const reset = Gesture.Tap()
-    .numberOfTaps(2)
-    .onEnd(() => {
-      scale.value = withTiming(initialScale);
-      savedScale.value = initialScale;
-      translateX.value = withTiming(initialX);
-      translateY.value = withTiming(initialY);
-      savedX.value = initialX;
-      savedY.value = initialY;
-    });
-  const gesture = Gesture.Simultaneous(pan, pinch, reset);
-  // Scale around the content's top-left corner so node coordinates stay simple.
-  const contentStyle = useAnimatedStyle(() => ({
-    transform: [
-      { translateX: translateX.value },
-      { translateY: translateY.value },
-      { scale: scale.value },
-    ],
-  }));
+  const { contentStyle, gesture, shouldIgnorePress } = useCanvasCamera({
+    canvasHeight,
+    canvasWidth: layout.width,
+    centerX,
+    centerY,
+    focusPoint: selected
+      ? { x: selected.x + selected.width / 2, y: selected.y + selected.height / 2 }
+      : undefined,
+    initialScale,
+    initialX,
+    initialY,
+    itemCount: board.graph.nodes.length,
+    maxScale: MAX_SCALE,
+    minScale: MIN_SCALE,
+    viewportHeight: screenHeight,
+    viewportWidth: screenWidth,
+  });
+  const canvasFrameStyle = useMemo(
+    () => ({ height: canvasHeight, width: layout.width }),
+    [canvasHeight, layout.width],
+  );
 
   const edges = board.graph.edges.flatMap((edge) => {
     const from = layout.nodes.get(edge.from);
     const to = layout.nodes.get(edge.to);
     if (!from || !to) return [];
-    const x1 = from.x + IMAGE_WIDTH + 4;
-    const y1 = from.y + labelHeight + IMAGE_HEIGHT / 2;
+    const fromImageHeight = nodeFrames.get(edge.from)?.height ?? DEFAULT_IMAGE_HEIGHT;
+    const toImageHeight = nodeFrames.get(edge.to)?.height ?? DEFAULT_IMAGE_HEIGHT;
+    const x1 = from.x + from.width + 4;
+    const y1 = from.y + labelHeight + fromImageHeight / 2;
     const x2 = to.x - 4;
-    const y2 = to.y + labelHeight + IMAGE_HEIGHT / 2;
+    const y2 = to.y + labelHeight + toImageHeight / 2;
     const middle = (x1 + x2) / 2;
     return [
       {
@@ -169,31 +228,21 @@ export function PaintingBoardOverview({
       },
     ];
   });
-  // Room under the last row for the selected node's size tag.
-  const canvasHeight = layout.height + 40;
 
   return (
     <GestureDetector gesture={gesture}>
-      <View className="flex-1 overflow-hidden">
+      <View className="flex-1 overflow-hidden bg-background">
         <Pressable
           accessible={false}
-          onPress={onClearSelection}
+          onPress={() => {
+            if (!shouldIgnorePress()) onClearSelection();
+          }}
           style={StyleSheet.absoluteFill}
           testID="painting-board-canvas"
         />
         <Animated.View
           pointerEvents="box-none"
-          style={[
-            {
-              height: canvasHeight,
-              left: 0,
-              position: 'absolute',
-              top: 0,
-              transformOrigin: 'top left',
-              width: layout.width,
-            },
-            contentStyle,
-          ]}
+          style={[styles.canvasLayer, canvasFrameStyle, contentStyle]}
         >
           <Svg
             height={canvasHeight}
@@ -216,18 +265,44 @@ export function PaintingBoardOverview({
           {board.graph.nodes.map((ref) => {
             const node = board.nodes.get(ref.id);
             const position = layout.nodes.get(ref.id);
-            if (!node || !position) return null;
+            const frame = nodeFrames.get(ref.id);
+            if (!node || !position || !frame) return null;
             const number = node.painting ? generationNumbers.get(node.painting.id) : undefined;
             return (
               <BoardNodeCard
                 active={active}
+                cardHeight={frame.height}
+                cardWidth={frame.width}
                 isSelected={ref.id === selectedNodeId}
                 key={ref.id}
                 labelHeight={labelHeight}
                 modelName={modelName(node)}
                 node={node}
                 number={number}
-                onPress={() => (ref.id === selectedNodeId ? onOpen(ref.id) : onSelect(ref.id))}
+                onCopyPrompt={
+                  onCopyPrompt
+                    ? (prompt) => {
+                        if (shouldIgnorePress()) return;
+                        onCopyPrompt(prompt);
+                      }
+                    : undefined
+                }
+                onInspectPrompt={
+                  onInspectPrompt
+                    ? () => {
+                        if (shouldIgnorePress()) return;
+                        onInspectPrompt(node);
+                      }
+                    : undefined
+                }
+                onPixelSize={handlePixelSize}
+                onPress={() => {
+                  if (shouldIgnorePress()) return;
+                  if (ref.id === selectedNodeId) onOpen(ref.id);
+                  else onSelect(ref.id);
+                }}
+                pixelSize={pixelSizes[ref.id]}
+                promptPreviewHeight={promptPreviewHeight}
                 x={position.x}
                 y={position.y}
               />
@@ -255,29 +330,43 @@ export function PaintingBoardOverview({
 
 function BoardNodeCard({
   active,
+  cardHeight,
+  cardWidth,
   isSelected,
   labelHeight,
   modelName,
   node,
   number,
+  onCopyPrompt,
+  onInspectPrompt,
+  onPixelSize,
   onPress,
+  pixelSize,
+  promptPreviewHeight,
   x,
   y,
 }: {
   active: boolean;
+  cardHeight: number;
+  cardWidth: number;
   isSelected: boolean;
   labelHeight: number;
   modelName: string | undefined;
   node: PaintingBoardNode;
   number: number | undefined;
+  onCopyPrompt?: (prompt: string) => void;
+  onInspectPrompt?: () => void;
+  onPixelSize: (nodeId: string, size: Dimensions) => void;
   onPress: () => void;
+  pixelSize: Dimensions | undefined;
+  promptPreviewHeight: number;
   x: number;
   y: number;
 }) {
   const { t } = useTranslation();
-  const [pixelSize, setPixelSize] = useState<{ height: number; width: number }>();
   const thumbnail = node.images[0];
   const prompt = node.painting?.brief ?? node.painting?.prompt ?? '';
+  const hasPrompt = prompt.trim().length > 0;
   const detail =
     node.kind === 'import'
       ? t('painting.board.imported')
@@ -285,15 +374,17 @@ function BoardNodeCard({
         ? t('painting.status.generating')
         : node.status.kind === 'stopped'
           ? t(
-              node.status.reason === 'failed'
-                ? 'painting.status.failed'
-                : 'painting.status.interrupted',
+              paintingFailurePresentation(
+                node.status.reason,
+                readPaintingJobFailure(node.status.job),
+                node.status.job?.error?.message,
+              ).titleKey,
             )
           : modelName;
   const label = (
     <View
       className="flex-row items-center gap-1.5"
-      style={{ height: labelHeight, width: IMAGE_WIDTH }}
+      style={{ height: labelHeight, width: cardWidth }}
     >
       {number !== undefined ? (
         <Text className="font-mono text-[11px] text-foreground">
@@ -309,15 +400,18 @@ function BoardNodeCard({
   );
 
   return (
-    <View className="absolute" style={{ left: x, top: y, width: IMAGE_WIDTH }}>
-      {prompt ? (
-        <InfoPopover
+    <View className="absolute" style={{ left: x, top: y, width: cardWidth }}>
+      {hasPrompt && onInspectPrompt ? (
+        <Pressable
           accessibilityLabel={t('painting.board.showPrompt')}
+          accessibilityRole="button"
+          className="active:opacity-70"
+          hitSlop={8}
+          onPress={onInspectPrompt}
           testID={`painting-prompt-${node.id}`}
-          text={prompt}
         >
           {label}
-        </InfoPopover>
+        </Pressable>
       ) : (
         label
       )}
@@ -328,14 +422,16 @@ function BoardNodeCard({
         accessibilityState={{ selected: isSelected }}
         className="items-center justify-center overflow-hidden rounded-md border border-border-subtle bg-secondary active:opacity-80"
         onPress={onPress}
-        style={{ height: IMAGE_HEIGHT, width: IMAGE_WIDTH }}
+        style={{ height: cardHeight, width: cardWidth }}
         testID={`painting-board-node-${node.id}`}
       >
         {thumbnail ? (
           <Image
             cachePolicy="memory-disk"
             contentFit="cover"
-            onLoad={({ source }) => setPixelSize({ height: source.height, width: source.width })}
+            onLoad={({ source }) =>
+              onPixelSize(node.id, { height: source.height, width: source.width })
+            }
             recyclingKey={thumbnail.fileEntryId}
             source={thumbnail.uri}
             style={{ height: '100%', width: '100%' }}
@@ -344,85 +440,93 @@ function BoardNodeCard({
           <ImageGenerationLoader
             accessible={false}
             active={active}
-            height={IMAGE_HEIGHT}
-            width={IMAGE_WIDTH}
+            height={cardHeight}
+            width={cardWidth}
           />
         ) : node.status.kind === 'stopped' ? (
           <CircleAlertIcon className="size-5 text-destructive" />
         ) : (
           <ImageIcon className="size-5 text-muted-foreground" />
         )}
-        {node.images.length > 1 ? (
-          <View className="absolute top-1.5 right-1.5 min-w-5 items-center rounded-full bg-constant-black/55 px-1.5 py-0.5">
-            <Text className="font-semibold text-[11px] text-constant-white">
-              {node.images.length}
-            </Text>
+        {thumbnail && (isSvgMediaType(thumbnail.mediaType) || node.images.length > 1) ? (
+          <View className="absolute top-1.5 right-1.5 flex-row items-center gap-1">
+            {isSvgMediaType(thumbnail.mediaType) ? (
+              <View
+                className="items-center rounded-full bg-constant-black/55 px-1.5 py-0.5"
+                testID={`painting-board-svg-badge-${node.id}`}
+              >
+                <Text className="font-semibold text-[11px] text-constant-white">SVG</Text>
+              </View>
+            ) : null}
+            {node.images.length > 1 ? (
+              <View className="min-w-5 items-center rounded-full bg-constant-black/55 px-1.5 py-0.5">
+                <Text className="font-semibold text-[11px] text-constant-white">
+                  {node.images.length}
+                </Text>
+              </View>
+            ) : null}
           </View>
         ) : null}
       </Pressable>
-      {prompt ? (
+      {hasPrompt ? (
         <View style={{ paddingTop: CAPTION_GAP }}>
-          <InfoPopover
+          <Pressable
+            accessibilityHint={onCopyPrompt ? t('painting.board.copyPromptHint') : undefined}
             accessibilityLabel={t('painting.board.showPrompt')}
+            accessibilityRole="button"
+            className="flex-row items-start gap-1 rounded-md px-1 py-0.5 active:bg-secondary"
+            hitSlop={PROMPT_CAPTION_HIT_SLOP}
+            onLongPress={onCopyPrompt ? () => onCopyPrompt(prompt) : undefined}
+            onPress={onInspectPrompt}
+            style={{ width: cardWidth }}
             testID={`painting-prompt-preview-${node.id}`}
-            text={prompt}
           >
-            <View
-              className="flex-row items-center gap-1"
-              style={{ height: labelHeight, width: IMAGE_WIDTH }}
-            >
-              <Text className="min-w-0 flex-1 text-xs text-muted-foreground" numberOfLines={1}>
-                {prompt}
-              </Text>
+            <Text className="min-w-0 flex-1 text-xs text-muted-foreground" numberOfLines={2}>
+              {prompt}
+            </Text>
+            <View className="pt-0.5">
               <InfoIcon className="size-3 shrink-0 text-muted-foreground" />
             </View>
-          </InfoPopover>
+          </Pressable>
         </View>
       ) : null}
       {isSelected ? (
         <SelectionFrame
-          footerHeight={prompt ? labelHeight + CAPTION_GAP : 0}
+          footerHeight={hasPrompt ? promptPreviewHeight + CAPTION_GAP : 0}
+          height={cardHeight}
           pixelSize={thumbnail ? pixelSize : undefined}
           top={labelHeight}
+          width={cardWidth}
         />
       ) : null}
     </View>
   );
 }
 
-/** Marks the node the composer will edit: an outline, corner handles, and its pixel size. */
+/** Marks the node the composer will edit: a crisp monochrome outline and its pixel size. */
 function SelectionFrame({
   footerHeight,
+  height,
   pixelSize,
   top,
+  width,
 }: {
   footerHeight: number;
-  pixelSize: { height: number; width: number } | undefined;
+  height: number;
+  pixelSize: Dimensions | undefined;
   top: number;
+  width: number;
 }) {
-  const corners = [
-    { left: -HANDLE_SIZE / 2 - 3, top: -HANDLE_SIZE / 2 - 3 },
-    { left: IMAGE_WIDTH - HANDLE_SIZE / 2 + 3, top: -HANDLE_SIZE / 2 - 3 },
-    { left: -HANDLE_SIZE / 2 - 3, top: IMAGE_HEIGHT - HANDLE_SIZE / 2 + 3 },
-    { left: IMAGE_WIDTH - HANDLE_SIZE / 2 + 3, top: IMAGE_HEIGHT - HANDLE_SIZE / 2 + 3 },
-  ];
   return (
-    <View pointerEvents="none" style={[styles.selection, { top }]}>
+    <View pointerEvents="none" style={[styles.selection, { height, top, width }]}>
       <View
         className="absolute rounded-lg border-[1.5px] border-foreground"
         style={styles.outline}
       />
-      {corners.map((corner) => (
-        <View
-          className="absolute rounded-xs border-[1.5px] border-foreground bg-background"
-          key={`${corner.left}:${corner.top}`}
-          style={[corner, styles.handle]}
-        />
-      ))}
       {pixelSize ? (
         <View
           className="absolute items-center"
-          style={[styles.sizeTag, { top: IMAGE_HEIGHT + footerHeight + 10 }]}
+          style={[styles.sizeTag, { top: height + footerHeight + 10 }]}
         >
           <View className="rounded-sm bg-foreground px-1.5 py-0.5">
             <Text className="font-mono text-[11px] text-background">
@@ -436,9 +540,9 @@ function SelectionFrame({
 }
 
 const styles = StyleSheet.create({
-  handle: { height: HANDLE_SIZE, width: HANDLE_SIZE },
+  canvasLayer: { left: 0, position: 'absolute', top: 0 },
   headerFade: { left: 0, position: 'absolute', right: 0, top: 0 },
   outline: { bottom: -3, left: -3, right: -3, top: -3 },
-  selection: { height: IMAGE_HEIGHT, left: 0, position: 'absolute', width: IMAGE_WIDTH },
+  selection: { left: 0, position: 'absolute' },
   sizeTag: { left: -40, right: -40 },
 });

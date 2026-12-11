@@ -48,7 +48,7 @@ export function messagePathIdsSql(sessionId: string, node?: string | null): SQL 
 }
 
 /** The selected chain with distance from its leaf, so directories need no full-tree sort. */
-export function messagePathRowsSql(sessionId: string, node?: string | null): SQL {
+export function messagePathRowsSql(sessionId: string, node?: string | SQL | null): SQL {
   if (node === null) return sql`SELECT NULL AS id, NULL AS distance WHERE 0`;
   const leaf = node === undefined ? activeNodeIdSql(sessionId) : sql`${node}`;
   return sql`WITH RECURSIVE tree_path(id, parent_id, distance) AS (

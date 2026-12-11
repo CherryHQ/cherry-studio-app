@@ -4,7 +4,7 @@ import {
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
-import { useCallback, useMemo } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
@@ -18,27 +18,29 @@ import {
   chatReturnToHref,
   parseChatRoute,
   getChatComposerHandoff,
+  useRestoreChatRoute,
 } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
   ComposerDismissArea,
-  ComposerDock,
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
+  useComposerHandoffAppend,
 } from '@/frontend/components/Composer';
+import { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
-import { useAgentApiById, useAgentSession } from '@/frontend/hooks/agent';
+import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
-import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
+import { isPhoneControlAvailable } from '../../../../modules/phone-control';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
@@ -53,16 +55,18 @@ import {
   type ChatTurnNavigator,
   ChatWorkspace,
 } from './components/ChatWorkspace';
+import { ConversationInteractionHost } from './components/ConversationInteractionDock';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
 import { PhoneControlOverlay } from './components/PhoneControlOverlay';
-import { useComposerHandoffAppend } from './composer/useComposerHandoffAppend';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
+import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
 import { useSessionReadReceipt } from './hooks/useSessionReadReceipt';
 import { ChatQuoteProvider } from './quotes/ChatQuoteProvider';
 import { useChatQuoteNavigation } from './quotes/useChatQuoteNavigation';
 import {
+  type ContextUsageSource,
   latestConversationImageResult,
   selectContextUsageSource,
   useAgentChatControls,
@@ -87,13 +91,14 @@ export function ChatScreen() {
 
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
-  const route = parseChatRoute(params);
-
-  if (route.status !== 'ready') {
-    return <ChatRouteResolver />;
-  }
-
-  return <ResolvedChatContent target={route.target} />;
+  const { target, session, isRouteCommitted, restoreState, retry } = useRestoreChatRoute(
+    parseChatRoute(params),
+  );
+  return target ? (
+    <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
+  ) : (
+    <ChatRouteResolver restoreState={restoreState} retry={retry} />
+  );
 }
 
 /** Dropping files is an attachment handoff; editing keeps the original attachments. */
@@ -108,30 +113,72 @@ function ChatComposerDropArea({
   return <ComposerDropArea enabled={enabled && !editing}>{children}</ComposerDropArea>;
 }
 
-function ResolvedChatContent({ target }: { target: ChatTarget }) {
+function ChatScreenFocusObserver({
+  isPreview,
+  onFocusChange,
+}: {
+  isPreview: boolean;
+  onFocusChange: (focused: boolean) => void;
+}) {
+  const focused = useIsFocused();
+  useLayoutEffect(() => {
+    onFocusChange(focused && !isPreview);
+  }, [focused, isPreview, onFocusChange]);
+  return null;
+}
+
+function ResolvedChatContent({
+  target,
+  session,
+  isRouteCommitted,
+}: {
+  target: ChatTarget;
+  session: ReturnType<typeof useRestoreChatRoute>['session'];
+  isRouteCommitted: boolean;
+}) {
   const { t } = useTranslation();
+  const api = useApiClient();
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
-  const isFocused = useIsFocused() && !isPreview;
+  const [focusSource] = useState(() => createComposerValue(false));
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
+  const draftHandoff = useAgentChatDraftHandoff(sessionId);
+  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
+  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const agent = useAgentApiById(resolvedAgentId);
+  const defaultFolderId =
+    !sessionId && agent.agent?.mode === 'standard' ? agent.agent.defaultWorkspaceFolderId : null;
   const workspace = useFileWorkspace(
     {
+      defaultFolderId,
       sessionId,
       workspaceDraftId: target.kind === 'draft' ? target.workspaceDraftId : undefined,
     },
     { loadFolders: false },
   );
-  const draftHandoff = useAgentChatDraftHandoff(sessionId);
-  const { composerSession, completeAppend } = useChatComposerSession(target, draftHandoff);
-  const session = useAgentSession(sessionId);
-  const resolvedAgentId = session.data?.agentId ?? composerSession.draftAgentId ?? agentId;
+  const resolveDraftWorkspaceFolderId = useMemo(
+    () =>
+      !sessionId &&
+      !workspace.hasDraftOverride &&
+      defaultFolderId &&
+      workspace.isDefaultFolderLoading
+        ? async () => {
+            const folder = await api.get(`/files/folders/${defaultFolderId}`);
+            return folder && folder.deletedAt === null ? folder.id : null;
+          }
+        : undefined,
+    [api, defaultFolderId, sessionId, workspace.hasDraftOverride, workspace.isDefaultFolderLoading],
+  );
   // Entry actions seed the rich draft; only the user's send creates a message.
   const composerHandoff = getChatComposerHandoff(composerSession.seedHandoff);
-  const sshProfile =
+  const sshDraftId =
+    target.kind === 'draft' ? (target.sshDraftId ?? composerSession.sshDraftId) : undefined;
+  const sshHandoffTarget =
     target.kind === 'draft' && target.sshDraftId
-      ? ssh.getTarget(`draft:${target.sshDraftId}`)?.profile
+      ? ssh.getTarget(`draft:${target.sshDraftId}`)
       : undefined;
+  const sshProfile = sshHandoffTarget?.defaultAgentId ? undefined : sshHandoffTarget?.profile;
   const handoffDraft = getHandoffDraft(composerHandoff, t);
   const initialDraft =
     sshProfile && !composerHandoff?.skillAction && !composerHandoff?.selection
@@ -141,12 +188,14 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     agentId: resolvedAgentId,
     sessionId,
     composerKey: composerSession.key,
-    isFocused,
+    focusSource,
     initialDraft,
     initialAttachments: composerHandoff?.attachments,
     seedHandoff: composerSession.seedHandoff,
-    sshDraftId: target.kind === 'draft' ? target.sshDraftId : undefined,
-    workspaceFolderId: !sessionId ? workspace.folderId : undefined,
+    sshDraftId: isPreview ? undefined : sshDraftId,
+    workspaceFolderId: !sessionId ? workspace.activeFolderId : undefined,
+    defaultWorkspaceFolderId:
+      !sessionId && !workspace.hasDraftOverride ? defaultFolderId : undefined,
   });
   const handoffToken =
     composerSession.pendingAppend ??
@@ -158,7 +207,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     },
     [completeAppend, controls.composer],
   );
-  const agent = useAgentApiById(resolvedAgentId);
   const quoteNavigation = useChatQuoteNavigation(
     sessionId,
     target.kind === 'session' ? target.messageRequestId : undefined,
@@ -173,7 +221,6 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const continuesShownAnswer =
     !messageWindow.hasNewerMessages &&
     Boolean(messages.findLast((message) => message.display.role === 'assistant')?.display.branch);
-  const api = useApiClient();
   const { openTurn } = quoteNavigation;
   const turnNavigator = useMemo<ChatTurnNavigator | undefined>(
     () =>
@@ -261,13 +308,18 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
   const isNewAgentAvailable =
     !sessionId && Boolean(agentId) && !agent.error && (agent.isLoading || Boolean(agent.agent));
   const hasComposer =
-    !isPreview && Boolean(agent.agent) && (isSessionAvailable || isNewAgentAvailable);
-  const activeAgentId = hasComposer && !agent.error ? agent.agent?.id : undefined;
-  // Both drafts and existing chats select the next launch's Agent; previews never do.
+    !isPreview &&
+    !agent.error &&
+    Boolean(agent.agent) &&
+    (isSessionAvailable || isNewAgentAvailable);
+  const activeAgentId = hasComposer ? agent.agent?.id : undefined;
   useFocusEffect(
     useCallback(() => {
       if (activeAgentId) cacheService.setPersist('chat.last_agent_id', activeAgentId);
-    }, [activeAgentId]),
+      if (!sessionId && activeAgentId) {
+        cacheService.setPersist('chat.interrupted_session_id', null);
+      }
+    }, [activeAgentId, sessionId]),
   );
   const { bottom: bottomInset } = useSafeAreaInsets();
   const dockClearance = useNavigationDockClearance();
@@ -277,23 +329,122 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
     (height: number) => composerHeight.set(height),
     [composerHeight],
   );
+  const composerDockProps = useMemo(
+    () => ({
+      layoutMode: 'expandable-overlay' as const,
+      onHeightChange: setComposerHeight,
+    }),
+    [setComposerHeight],
+  );
+  const interactionSnapshot = useMemo(
+    () => ({
+      freshness: snapshot.freshness,
+      interactions: snapshot.interactions,
+    }),
+    [snapshot.freshness, snapshot.interactions],
+  );
+  const rawContextUsage = selectContextUsageSource({
+    sessionId,
+    messages,
+    usages: contextUsages,
+    isCurrentWindow:
+      !messageWindow.hasNewerMessages && !messageWindow.isLoadingInitial && !messageWindow.error,
+  });
+  const usageSessionId = rawContextUsage?.sessionId;
+  const usageMessageId = rawContextUsage?.messageId;
+  const usageModelId = rawContextUsage?.modelId;
+  const usageProviderId = rawContextUsage?.providerId;
+  const usageProviderModelId = rawContextUsage?.providerModelId;
+  const usageTokens = rawContextUsage?.tokens;
+  const usageEstimated = rawContextUsage?.estimated;
+  const usageCanCompact = rawContextUsage?.canCompact;
+  const usageContextStatus = rawContextUsage?.contextStatus;
+  const contextUsage = useMemo<ContextUsageSource | undefined>(
+    () =>
+      usageSessionId &&
+      usageMessageId &&
+      usageModelId &&
+      usageProviderId &&
+      usageProviderModelId &&
+      usageTokens !== undefined
+        ? {
+            sessionId: usageSessionId,
+            messageId: usageMessageId,
+            modelId: usageModelId,
+            providerId: usageProviderId,
+            providerModelId: usageProviderModelId,
+            tokens: usageTokens,
+            ...(usageEstimated ? { estimated: true } : {}),
+            ...(usageCanCompact ? { canCompact: true } : {}),
+            ...(usageContextStatus ? { contextStatus: usageContextStatus } : {}),
+          }
+        : undefined,
+    [
+      usageCanCompact,
+      usageContextStatus,
+      usageEstimated,
+      usageMessageId,
+      usageModelId,
+      usageProviderId,
+      usageProviderModelId,
+      usageSessionId,
+      usageTokens,
+    ],
+  );
+  const imageResult = useMemo(
+    () =>
+      messageWindow.hasNewerMessages
+        ? undefined
+        : latestConversationImageResult(
+            messageWindow.messages.map((message) => message.imageResult),
+          ),
+    [messageWindow.hasNewerMessages, messageWindow.messages],
+  );
+  const inputPlaceholder = continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined;
+  const selectionHandoff = target.selectionHandoff;
+  const composerChildren = useMemo(
+    () => (
+      <View pointerEvents="box-none">
+        {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
+        <ChatInput
+          agentId={resolvedAgentId}
+          controls={controls}
+          contextUsage={contextUsage}
+          dismissKeyboardOnSend
+          imageResult={imageResult}
+          placeholder={inputPlaceholder}
+          sessionId={sessionId}
+          sshDraftId={sshDraftId}
+          selectionHandoff={selectionHandoff}
+        />
+      </View>
+    ),
+    [
+      contextUsage,
+      controls,
+      imageResult,
+      inputPlaceholder,
+      resolvedAgentId,
+      selectionHandoff,
+      sessionId,
+      sshDraftId,
+    ],
+  );
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
   const keyboardOffset = hasComposer
     ? getComposerKeyboardStickyOffset(bottomInset) + extraBottomOffset
     : 0;
 
-  if (sessionId && session.error && isNotFoundError(session.error)) {
-    return <ChatRouteResolver />;
-  }
-
   return (
     <ChatShareSelectionProvider target={shareTarget} messages={messages}>
+      <ChatScreenFocusObserver isPreview={isPreview} onFocusChange={focusSource.set} />
       <ComposerSessionProvider
         workspaceSessionId={sessionId}
-        workspaceFolderId={!sessionId ? workspace.folderId : undefined}
+        workspaceFolderId={!sessionId ? workspace.activeFolderId : undefined}
+        resolveWorkspaceFolderId={resolveDraftWorkspaceFolderId}
         key={composerSession.key}
         draftStore={controls.composer.draft}
-        isFocused={isFocused}
+        focusSource={focusSource}
       >
         <ChatEditingProvider>
           {handoffToken && handoffToken !== controls.composer.handoffToken ? (
@@ -316,6 +467,12 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                 {/* A drop without a composer could import files with nothing to attach
                 them to, so the area refuses sessions in preview and error states. */}
                 <ChatComposerDropArea enabled={hasComposer}>
+                  {!isPreview && sessionId && session.data && !session.error ? (
+                    <InterruptedSessionTracker
+                      sessionId={sessionId}
+                      isRouteCommitted={isRouteCommitted}
+                    />
+                  ) : null}
                   {!isPreview &&
                   sessionId &&
                   session.data &&
@@ -392,45 +549,16 @@ function ResolvedChatContent({ target }: { target: ChatTarget }) {
                   {!hasComposer && sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
                   {hasComposer ? (
                     <ChatShareComposerGuard>
-                      <ComposerDock
-                        backgroundClassName="bg-chat-background"
-                        layoutMode="expandable-overlay"
-                        onHeightChange={setComposerHeight}
+                      <ConversationInteractionHost
+                        composerDockProps={composerDockProps}
+                        sessionId={sessionId}
+                        snapshot={interactionSnapshot}
                       >
-                        <View>
-                          {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-                          <ChatInput
-                            agentId={resolvedAgentId}
-                            controls={controls}
-                            contextUsage={selectContextUsageSource({
-                              sessionId,
-                              messages,
-                              usages: contextUsages,
-                              isCurrentWindow:
-                                !messageWindow.hasNewerMessages &&
-                                !messageWindow.isLoadingInitial &&
-                                !messageWindow.error,
-                            })}
-                            dismissKeyboardOnSend
-                            imageResult={
-                              messageWindow.hasNewerMessages
-                                ? undefined
-                                : latestConversationImageResult(
-                                    messageWindow.messages.map((message) => message.imageResult),
-                                  )
-                            }
-                            placeholder={
-                              continuesShownAnswer ? t('chat.inputPlaceholderContinue') : undefined
-                            }
-                            sessionId={sessionId}
-                            sshDraftId={target.kind === 'draft' ? target.sshDraftId : undefined}
-                            selectionHandoff={target.selectionHandoff}
-                          />
-                        </View>
-                      </ComposerDock>
+                        {composerChildren}
+                      </ConversationInteractionHost>
                     </ChatShareComposerGuard>
                   ) : null}
-                  {!isPreview ? (
+                  {!isPreview && isPhoneControlAvailable() ? (
                     <PhoneControlOverlay
                       composerHeight={hasComposer ? composerHeight : undefined}
                       sessionId={sessionId}
@@ -458,7 +586,13 @@ function ComposerHandoffAppend({
   const handoff = getChatComposerHandoff(token);
   useComposerHandoffAppend(
     token,
-    handoff ? { ...handoff, draft: getHandoffDraft(handoff, t) ?? '' } : undefined,
+    handoff
+      ? {
+          ...handoff,
+          draft: getHandoffDraft(handoff, t) ?? '',
+          preserveReadyAttachments: Boolean(handoff.selection),
+        }
+      : undefined,
     onApplied,
   );
   return null;
@@ -480,6 +614,13 @@ function SessionReadReceipt({ sessionId }: { sessionId: string }) {
   return null;
 }
 
-function isNotFoundError(error: Error) {
-  return error instanceof DataApiError && error.code === ErrorCode.NOT_FOUND;
+function InterruptedSessionTracker({
+  sessionId,
+  isRouteCommitted,
+}: {
+  sessionId: string;
+  isRouteCommitted: boolean;
+}) {
+  useInterruptedSessionTracker(sessionId, isRouteCommitted);
+  return null;
 }

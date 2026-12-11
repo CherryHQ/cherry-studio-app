@@ -226,7 +226,7 @@ describe('deviceVerify CLI helpers', () => {
     fs.mkdirSync(path.join(root, 'src', 'frontend', 'features', 'chat'), { recursive: true });
     fs.writeFileSync(
       path.join(root, 'src', 'frontend', 'features', 'chat', 'ChatScreen.tsx'),
-      "export const a = <View testID=\"chat-send-button\" />; export const b = <View testID={`row-${id}`} />; export const c = <View testID={ok ? 'chat-stop' : 'chat-send'} />;",
+      'export const a = <View testID="chat-send-button" />; export const b = <View testID={`row-${id}`} />; export const c = <View headerTestID="account-menu-profile" testID={ok ? \'chat-stop\' : \'chat-send\'} />;',
       'utf8',
     );
     fs.mkdirSync(path.join(root, '.maestro', 'flows'), { recursive: true });
@@ -246,7 +246,7 @@ describe('deviceVerify CLI helpers', () => {
       [
         '# Chat',
         '## User Entry',
-        '- Tap `testID:chat-send-button`, `testID:row-42`, or `testID:chat-stop`',
+        '- Tap `testID:chat-send-button`, `testID:row-42`, `testID:chat-stop`, or `testID:account-menu-profile`',
         '## Verification Driver',
         '- `.maestro/flows/chat.yaml`',
         '## Observable Acceptance',
@@ -260,7 +260,7 @@ describe('deviceVerify CLI helpers', () => {
     const passing = checkFeatureMap(root);
     expect(passing.issues).toEqual([]);
     expect(passing.checkedPages).toBe(1);
-    expect(passing.checkedTestIds).toBe(3);
+    expect(passing.checkedTestIds).toBe(4);
     expect(passing.checkedFlows).toBe(1);
     expect(passing.checkedMaestroIds).toBe(1);
 

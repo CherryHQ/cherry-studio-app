@@ -68,6 +68,96 @@ describe('durable provider diagnostics', () => {
     expect(message.diagnostics[0]?.error.stack).toBe('private-stack');
   });
 
+  test.each([413, 500, 400])(
+    'redacts PDF echoes before persisting a %i failure',
+    async (status) => {
+      const pdf = `data:application/pdf;base64,${'JVBE'.repeat(1_100)}`;
+      const message = `${pdf} Request failed (file_data="ZmlsZQ==")`;
+      const failed = {
+        ...emptyAssistantMessage(model),
+        content: [{ type: 'text' as const, text: pdf, textSignature: 'opaque-signature' }],
+        stopReason: 'error' as const,
+        errorMessage: message,
+        diagnostics: [
+          {
+            type: 'provider_response_failure',
+            timestamp: 1,
+            error: { message, stack: `Error: ${message}` },
+            details: {
+              status,
+              body: [{ file_data: 'ZmlsZQ==', FILE_DATA: 'ZWNobw==', message }],
+              empty: '',
+              whitespace: '  \n',
+            },
+          },
+        ],
+      };
+      const source = new AssistantMessageEventStream();
+      source.push({ type: 'error', reason: 'error', error: failed });
+      const original = JSON.stringify(failed);
+      const [event] = await collect(protectPiDurableStream(source, model, []));
+
+      const redacted = '[REDACTED] Request failed (file_data="[REDACTED]")';
+      expect(event).toMatchObject({
+        type: 'error',
+        error: {
+          errorMessage: redacted,
+          diagnostics: [
+            {
+              error: { message: redacted },
+              details: {
+                status,
+                body: [{ file_data: '[REDACTED]', FILE_DATA: '[REDACTED]', message: redacted }],
+                empty: '',
+                whitespace: '  \n',
+              },
+            },
+          ],
+        },
+      });
+      if (event?.type !== 'error') throw new Error('Expected a terminal error');
+      expect(event.error.content).toBe(failed.content);
+      expect(event.error.diagnostics?.[0]?.error).not.toHaveProperty('stack');
+      expect(JSON.stringify(failed)).toBe(original);
+    },
+  );
+
+  test.each(['stream', 'setup'])('redacts PDF echoes in a thrown %s error', async (phase) => {
+    const pdf = 'data:application/pdf;base64,JVBERg==';
+    const error = Object.assign(new Error(`Provider failed: ${pdf}`), {
+      status: 500,
+      responseBody: `file_data=${pdf}; FILE_DATA="ZWNobw=="`,
+    });
+    const source = new AssistantMessageEventStream();
+    jest.spyOn(source, Symbol.asyncIterator).mockReturnValue({
+      next: () => Promise.reject(error),
+    });
+    const [event] = await collect(
+      phase === 'stream'
+        ? protectPiDurableStream(source, model, [])
+        : piDurableSetupError(model, error, []),
+    );
+
+    expect(event).toMatchObject({
+      type: 'error',
+      error: {
+        errorMessage: 'Provider failed: [REDACTED]',
+        diagnostics: [
+          {
+            error: { name: 'Error', message: 'Provider failed: [REDACTED]' },
+            details: {
+              status: 500,
+              retryable: true,
+              body: 'file_data=[REDACTED]; FILE_DATA="[REDACTED]"',
+            },
+          },
+        ],
+      },
+    });
+    expect(error.message).toBe(`Provider failed: ${pdf}`);
+    expect(error.responseBody).toBe(`file_data=${pdf}; FILE_DATA="ZWNobw=="`);
+  });
+
   test('setup failure retains bounded status and retry facts without persisting raw error objects', async () => {
     const error = Object.assign(new Error('secret-key'), {
       status: 503,

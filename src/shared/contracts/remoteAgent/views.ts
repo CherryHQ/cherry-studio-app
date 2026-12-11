@@ -3,7 +3,7 @@ import type { MessageUsageSummary } from '@/shared/contracts/messageUsage';
 import type { FileEntryId } from '@/shared/data/types/file';
 
 import type { ExecutionFailure } from '../aiFailure';
-import type { InteractionQuestion } from '../interaction';
+import type { InteractionForm, InteractionQuestion } from '../interaction';
 
 export type RemoteWorkspaceSelection = { kind: 'registered'; id: string } | { kind: 'system' };
 export type RemoteAttachment = { fileEntryId: FileEntryId; name: string; mediaType: string };
@@ -124,6 +124,7 @@ export type RemoteMessagePart =
       kind: 'tool';
       name: string;
       callId: string;
+      preview?: string;
       state: 'streaming' | 'input-ready' | 'completed' | 'failed';
       input?: RemoteResource;
       output?: RemoteResource;
@@ -177,12 +178,15 @@ export type RemoteSessionSnapshot = {
     executionId?: string;
     title: string;
     kind?: 'decision' | 'question';
+    toolName?: string;
+    hasForm?: boolean;
     state: 'pending' | 'approved' | 'denied' | 'expired';
     input: RemoteResource;
     respondTarget?: string;
   }[];
 };
 export type RemoteResourceValue =
+  | { kind: 'interaction-form'; form: InteractionForm }
   | { kind: 'question'; questions: readonly InteractionQuestion[] }
   | { kind: 'text'; text: string }
   | { kind: 'json'; value: JsonValue }

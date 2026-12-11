@@ -2,20 +2,31 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { type EffectCallback, useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { DesktopPairingProvider, useDesktopPairingInput } from '@/frontend/appShell/devicePairing';
 import { BackendProvider } from '@/frontend/data';
 import type { Backend, DesktopPairingProgress } from '@/shared/contracts';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 import type { PairDesktopConnectionDto } from '@/shared/data/api/schemas/desktopConnections';
 import type { DesktopConnection } from '@/shared/data/types/desktopConnection';
 
-import { DesktopPairingProvider, useDesktopPairingInput } from '../DesktopPairingProvider';
 import { pairingCancelDestination } from '../pairingCancelDestination';
 import { useDesktopPairing } from '../useDesktopPairing';
+
+let mockFocusEffect: EffectCallback | undefined;
+let mockFocusCleanup: ReturnType<EffectCallback> | undefined;
 
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: EffectCallback) => {
     const { useEffect } = jest.requireActual('react');
-    useEffect(effect, [effect]);
+    useEffect(() => {
+      mockFocusEffect = effect;
+      mockFocusCleanup = effect();
+      return () => {
+        mockFocusCleanup?.();
+        mockFocusCleanup = undefined;
+        if (mockFocusEffect === effect) mockFocusEffect = undefined;
+      };
+    }, [effect]);
   },
 }));
 
@@ -156,6 +167,24 @@ describe('desktop pairing workflow', () => {
     await mount(null);
     expect(pair).not.toHaveBeenCalled();
     expect(latest.progress).toEqual([]);
+  });
+
+  it('does not re-pair a consumed invitation when returning focus after completion', async () => {
+    await mount();
+    await act(async () => report({ stage: 'connecting' }));
+    await act(async () => resolve(connection));
+    expect(latest.connection).toEqual(connection);
+    expect(pair).toHaveBeenCalledTimes(1);
+
+    // Simulate screen blur and refocus while still displaying the completed pairing result.
+    await act(async () => {
+      mockFocusCleanup?.();
+      mockFocusCleanup = mockFocusEffect?.();
+    });
+
+    expect(pair).toHaveBeenCalledTimes(1);
+    expect(latest.connection).toEqual(connection);
+    expect(latest.error).toBeUndefined();
   });
 
   it('hands credentials between pages in memory and clears them on consumption', async () => {

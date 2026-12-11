@@ -38,6 +38,9 @@ export const MoveLibraryFilesSchema = z.strictObject({
   fileEntryIds: z.array(FileEntryIdSchema).min(1).max(MAX_FILE_MOVE_BATCH_SIZE),
   folderId: z.uuid().nullable(),
 });
+export const SaveFileToLibrarySchema = z.strictObject({
+  folderId: z.uuid().nullable().optional(),
+});
 
 export type FileSchemas = {
   '/files/library': {
@@ -65,6 +68,7 @@ export type FileSchemas = {
     POST: { body: z.infer<typeof CreateFileFolderSchema>; response: FileFolder };
   };
   '/files/folders/:id': {
+    GET: { params: { id: string }; response: FileFolder | null };
     PATCH: {
       params: { id: string };
       body: z.infer<typeof UpdateFileFolderSchema>;
@@ -84,6 +88,13 @@ export type FileSchemas = {
     GET: {
       params: { id: FileEntryId };
       response: FileEntry;
+    };
+  };
+  '/files/entries/:id/save-to-library': {
+    POST: {
+      params: { id: FileEntryId };
+      body: z.infer<typeof SaveFileToLibrarySchema>;
+      response: LibraryFile;
     };
   };
 };

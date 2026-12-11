@@ -8,14 +8,18 @@
  * removed either way so long-lived signals do not accumulate one closure per
  * call.
  */
-export function raceAbort<T>(operation: Promise<T> | T, signal: AbortSignal): Promise<T> {
+export function raceAbort<T>(
+  operation: Promise<T> | T,
+  signal: AbortSignal,
+  getAbortReason: (signal: AbortSignal) => Error = abortReason,
+): Promise<T> {
   const settled = Promise.resolve(operation);
   if (signal.aborted) {
     settled.catch(() => undefined);
-    return Promise.reject(abortReason(signal));
+    return Promise.reject(getAbortReason(signal));
   }
   return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(abortReason(signal));
+    const onAbort = () => reject(getAbortReason(signal));
     signal.addEventListener('abort', onAbort, { once: true });
     // Attaching both handlers also consumes the loser's late rejection.
     settled.then(resolve, reject).finally(() => {

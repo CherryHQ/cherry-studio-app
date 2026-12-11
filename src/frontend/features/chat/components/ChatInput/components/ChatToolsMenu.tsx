@@ -3,19 +3,29 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImagesIcon from '@cherrystudio/app-icons/icons/images';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { BottomSheet, Composer, useToast } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Composer,
+  ImageEditor,
+  type ImageEdit,
+  useToast,
+} from '@cherrystudio/ui/components';
 import { useIsFocused } from 'expo-router';
 import { type ReactNode, type RefObject, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import {
+  useComposerActions,
   useComposerDocumentPicker,
   useComposerMediaActions,
   useComposerMeta,
   useComposerPresentationActions,
 } from '@/frontend/components/Composer';
+import type { ComposerAttachmentSource } from '@/frontend/components/Composer/utils/composerAttachments';
+import { imageEditorLabels } from '@/frontend/utils/imageEditorLabels';
 import { loggerService } from '@/shared/core/logger/LoggerService';
+import { imageEditGeometry } from '@/shared/utils/imageEditGeometry';
 
 import { FilePickerBottomSheet } from './FilePickerBottomSheet';
 
@@ -29,7 +39,7 @@ export type ChatToolsMenuController<TPanel extends string> = {
   openPanel: (panel: TPanel) => void;
   closePanel: () => void;
   closeMenu: (afterClose?: () => void) => void;
-  completeSelection: () => void;
+  completeSelection: () => boolean;
   onPanelClosed: () => void;
 };
 
@@ -63,7 +73,12 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const focused = useIsFocused();
   const { inputRef } = useComposerMeta();
   const { runInputReplacement } = useComposerPresentationActions();
-  const { openCamera, openPhotoLibrary } = useComposerMediaActions();
+  const { addAttachments } = useComposerActions();
+  const { captureCameraPhoto, openPhotoLibrary } = useComposerMediaActions();
+  const canCrop = enabled && media !== 'none' && !mediaDisabled;
+  const [cameraShot, setCameraShot] = useState<ComposerAttachmentSource | null>(null);
+  const [cropOpen, setCropOpen] = useState(false);
+  const retakeAfterClose = useRef(false);
   const openDocumentPicker = useComposerDocumentPicker();
   const [isOpen, setIsOpen] = useState(false);
   const [sheetMounted, setSheetMounted] = useState(false);
@@ -73,7 +88,11 @@ export function ChatToolsMenu<TPanel extends string = never>({
     setActivePanel(null);
     setSheetMounted(false);
   }
-  if (isOpen && activePanel?.kind === 'files' && media !== 'all') {
+  if (!canCrop && (cameraShot !== null || cropOpen)) {
+    setCameraShot(null);
+    setCropOpen(false);
+  }
+  if (isOpen && activePanel?.kind === 'files' && (media !== 'all' || mediaDisabled)) {
     setActivePanel(null);
   }
   const [shownDismissToken, setShownDismissToken] = useState(dismissToken);
@@ -83,6 +102,8 @@ export function ChatToolsMenu<TPanel extends string = never>({
       setIsOpen(false);
       setActivePanel(null);
       setSheetMounted(false);
+      setCameraShot(null);
+      setCropOpen(false);
     }
   }
   const pendingAction = useRef<(() => void) | undefined>(undefined);
@@ -93,16 +114,18 @@ export function ChatToolsMenu<TPanel extends string = never>({
   const openPanel = useCallback((id: TPanel) => setActivePanel({ kind: 'custom', id }), []);
   const closeMenu = useCallback(
     (afterClose?: () => void) => {
-      if (closingSurfaces.current.size > 0) return;
+      if (closingSurfaces.current.size > 0) return false;
       if (afterClose) pendingAction.current = afterClose;
       closingSurfaces.current = new Set(activePanel ? ['menu', 'panel'] : ['menu']);
       setIsOpen(false);
+      return true;
     },
     [activePanel],
   );
-  const completeSelection = useCallback(() => {
-    closeMenu(() => inputRef.current?.focus());
-  }, [closeMenu, inputRef]);
+  const completeSelection = useCallback(
+    () => closeMenu(() => inputRef.current?.focus()),
+    [closeMenu, inputRef],
+  );
 
   const surfaceClosed = useCallback(
     (surface: 'menu' | 'panel') => {
@@ -119,13 +142,44 @@ export function ChatToolsMenu<TPanel extends string = never>({
   );
   const onPanelClosed = useCallback(() => surfaceClosed('panel'), [surfaceClosed]);
 
+  function handlePickerError(error: unknown) {
+    logger.warn('Media picker failed', error instanceof Error ? error : { error });
+    toast.show({ label: t('chat.filePicker.uploadFailed'), variant: 'danger' });
+  }
+
   function openMedia(openPicker: () => Promise<void>) {
-    closeMenu(() => {
-      void openPicker().catch((error: unknown) => {
-        logger.warn('Media picker failed', error instanceof Error ? error : { error });
-        toast.show({ label: t('chat.filePicker.uploadFailed'), variant: 'danger' });
-      });
-    });
+    closeMenu(() => void openPicker().catch(handlePickerError));
+  }
+
+  async function captureForCrop() {
+    const shot = await captureCameraPhoto();
+    if (shot) {
+      setCameraShot(shot);
+      setCropOpen(true);
+    }
+  }
+
+  function cancelCrop() {
+    if (!cropOpen) return;
+    retakeAfterClose.current = true;
+    setCropOpen(false);
+  }
+
+  function submitCrop(edit: ImageEdit) {
+    if (!cropOpen || !cameraShot || !canCrop) return;
+    retakeAfterClose.current = false;
+    setCropOpen(false);
+    addAttachments([{ ...cameraShot, crop: edit.crop }]);
+  }
+
+  function cropClosed() {
+    setCameraShot(null);
+    if (retakeAfterClose.current) {
+      retakeAfterClose.current = false;
+      if (canCrop && focused) {
+        void captureForCrop().catch(handlePickerError);
+      }
+    }
   }
 
   function openMenu() {
@@ -157,7 +211,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
 
   return (
     <>
-      <View collapsable={false} ref={triggerRef}>
+      <View className="shrink-0" collapsable={false} ref={triggerRef}>
         <Composer.Action
           accessibilityLabel={t('chat.media.attach')}
           disabled={!enabled}
@@ -185,7 +239,7 @@ export function ChatToolsMenu<TPanel extends string = never>({
                 disabled={mediaDisabled}
                 icon={<CameraIcon className="size-6 text-foreground" />}
                 label={t('chat.media.camera')}
-                onPress={() => openMedia(openCamera)}
+                onPress={() => openMedia(captureForCrop)}
               />
               <MediaTile
                 disabled={mediaDisabled}
@@ -209,6 +263,33 @@ export function ChatToolsMenu<TPanel extends string = never>({
           ) : null}
         </View>
       </BottomSheet>
+      {cameraShot ? (
+        <BottomSheet
+          dismissible={false}
+          onBack={cancelCrop}
+          onClose={cancelCrop}
+          onClosed={cropClosed}
+          open={cropOpen && focused && canCrop}
+          presentation="overlay"
+          size="full"
+          title={t('imageEditor.aspect')}
+          testID="chat-camera-crop-sheet"
+        >
+          <ImageEditor
+            uri={cameraShot.uri}
+            getGeometry={imageEditGeometry}
+            labels={imageEditorLabels(t, 'crop')}
+            mode="crop"
+            onCancel={cancelCrop}
+            onSubmit={submitCrop}
+            onError={() => {
+              retakeAfterClose.current = false;
+              setCropOpen(false);
+              toast.show({ label: t('fileViewer.previewFailed'), variant: 'danger' });
+            }}
+          />
+        </BottomSheet>
+      ) : null}
       {activePanel?.kind === 'files' ? (
         <FilePickerBottomSheet
           allowCreateFolder={allowCreateFolder}
@@ -296,14 +377,20 @@ export function ChatToolsMenuRow({
 }) {
   const content = (
     <>
-      {icon}
-      <Text className="min-w-0 flex-1 text-base text-foreground">{label}</Text>
+      <View className="shrink-0">{icon}</View>
+      <Text className="min-w-0 flex-1 text-base text-foreground" numberOfLines={1}>
+        {label}
+      </Text>
       {value ? (
-        <Text className="max-w-40 shrink text-sm text-muted-foreground" numberOfLines={1}>
+        <Text
+          className="min-w-0 max-w-40 shrink text-sm text-muted-foreground"
+          ellipsizeMode="middle"
+          numberOfLines={1}
+        >
           {value}
         </Text>
       ) : null}
-      {onPress ? <ChevronRightIcon className="size-4 text-muted-foreground" /> : null}
+      {onPress ? <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" /> : null}
     </>
   );
 

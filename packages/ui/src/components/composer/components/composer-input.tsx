@@ -5,7 +5,7 @@ import { type ContextMenuItem, EnrichedMarkdownTextInput } from 'react-native-en
 import { useCSSVariable, useResolveClassNames } from 'uniwind';
 
 import type { ComposerInputHandle, ComposerInputProps } from '../composer.types';
-import { useComposerActions, useComposerState } from '../hooks/use-composer-context';
+import { useComposerActions, useComposerValue } from '../hooks/use-composer-context';
 import { pasteWrapperStyle, textInputBoxStyle } from '../utils/composer-layout';
 import { composerTextStyle } from '../utils/composer-text-style/composer-text-style';
 import { useComposerEditorInput } from './composer-editor';
@@ -43,7 +43,7 @@ export function ComposerInput({
   submitOnReturn = false,
   testID,
 }: ComposerInputProps) {
-  const { value } = useComposerState('Composer.Input');
+  const value = useComposerValue('Composer.Input');
   const { changeText } = useComposerActions('Composer.Input');
   const editorInput = useComposerEditorInput(value.length > 0);
   const inputLayout = layout ?? editorInput?.layout ?? 'content';
@@ -56,11 +56,17 @@ export function ComposerInput({
   // native line box and caret.
   const baseTextStyle = useResolveClassNames('text-(length:--text-base) text-foreground');
   const placeholderStyle = useResolveClassNames('text-foreground-tertiary');
-  const [selectionTint, selectionBackground] = useCSSVariable([
+  const [selectionTint, selectionHighlight, selectionFallback] = useCSSVariable([
     '--color-muted-foreground',
+    '--color-selection-highlight',
     '--color-secondary',
   ]);
-  const selectionColor = Platform.OS === 'ios' ? selectionTint : selectionBackground;
+  const selectionColor =
+    Platform.OS === 'android'
+      ? selectionHighlight
+      : Platform.OS === 'ios'
+        ? selectionTint
+        : selectionFallback;
   const fallbackRef = useRef<ComposerInputHandle | null>(null);
   const inputRef = ref ?? fallbackRef;
   const contextMenuItems = useMemo<ContextMenuItem[]>(

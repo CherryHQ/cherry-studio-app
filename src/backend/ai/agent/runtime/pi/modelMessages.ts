@@ -64,6 +64,43 @@ export type PiConversationInput = Pick<
   'instructions' | 'history' | 'input' | 'resume'
 >;
 
+/** Older Cherry rebuilds replayed display-only Code Mode receipts as model calls. */
+export function stripRebuiltNestedCodemodeCalls(
+  messages: readonly PiMessage[],
+): readonly PiMessage[] {
+  const codemodeCallIds = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== 'assistant' || message.api !== 'cherry') continue;
+    for (const part of message.content) {
+      if (part.type === 'toolCall' && (part.name === 'run_js' || part.name === 'codemode')) {
+        codemodeCallIds.add(part.id);
+      }
+    }
+  }
+  if (codemodeCallIds.size === 0) return messages;
+
+  const nestedCallIds = new Set<string>();
+  for (const message of messages) {
+    if (message.role !== 'assistant' || message.api !== 'cherry') continue;
+    for (const part of message.content) {
+      if (part.type !== 'toolCall') continue;
+      const match = /^(.+)\/c\d+$/.exec(part.id);
+      if (match !== null && codemodeCallIds.has(match[1])) nestedCallIds.add(part.id);
+    }
+  }
+  if (nestedCallIds.size === 0) return messages;
+
+  return messages.flatMap((message): PiMessage[] => {
+    if (message.role === 'toolResult' && nestedCallIds.has(message.toolCallId)) return [];
+    if (message.role !== 'assistant' || message.api !== 'cherry') return [message];
+    const content = message.content.filter(
+      (part) => part.type !== 'toolCall' || !nestedCallIds.has(part.id),
+    );
+    if (content.length === 0) return [];
+    return [content.length === message.content.length ? message : { ...message, content }];
+  });
+}
+
 /** Display only: rebuilt replies may merge responses already covered by their input measurement. */
 export function estimatePiContextUsage(messages: readonly PiMessage[]) {
   return estimateContextTokens(
@@ -203,6 +240,7 @@ function toPiTextAttachment(part: RuntimeTextAttachmentPart): PiProviderDocument
             fileEntryId: part.fileEntryId,
             mediaType: part.mediaType,
             ...(part.revision !== undefined ? { revision: part.revision } : {}),
+            ...(part.inlinePdf ? { inlinePdfName: part.name } : {}),
           },
         }
       : {}),

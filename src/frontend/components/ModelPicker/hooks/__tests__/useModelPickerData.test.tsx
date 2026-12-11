@@ -104,6 +104,41 @@ describe('useModelPickerData', () => {
     });
   });
 
+  test('requests painting eligibility and credential issues for image selection', () => {
+    renderHookTwice(() => useModelPickerData({ modelType: 'image', providerId: 'vertexai' }));
+    expect(mockModelQueries).toContainEqual({
+      enabled: true,
+      forPainting: true,
+      providerId: 'vertexai',
+    });
+  });
+
+  test.each([
+    { phase: 'loading' },
+    { phase: 'signed_out' },
+    { phase: 'signed_out', guestCatalog: 'ready' },
+  ] as const)('settles the painting catalog with only cloud chat models for %o', (state) => {
+    mockProviders = [cloudProvider];
+    mockCloudState = {
+      ...signedOut,
+      ...state,
+      models: [
+        CloudModelSchema.parse({
+          id: 'guest-model',
+          available_features: ['chat'],
+          requires_login: false,
+          requires_plan: false,
+        }),
+      ],
+    };
+
+    const [result] = renderHookTwice(() => useModelPickerData({ modelType: 'image' }));
+
+    expect(result?.modelItems).toEqual([]);
+    expect(result?.hasLoadedCatalog).toBe(true);
+    expect(result?.isLoading).toBe(false);
+  });
+
   test.each([
     { phase: 'signed_out' },
     { phase: 'signed_out', guestCatalog: 'loading' },
@@ -152,6 +187,58 @@ describe('useModelPickerData', () => {
     expect(beforeRefetch?.hasLoadedCatalog).toBe(false);
     expect(afterRefetch?.hasLoadedCatalog).toBe(true);
     expect(afterRefetch?.modelItems).toHaveLength(1);
+  });
+
+  test('drops a paid chat-only model from selectable results before its cached row is withdrawn', () => {
+    const id = `${CLOUD_PROVIDER_ID}::paid`;
+    mockProviders = [cloudProvider];
+    mockModels = [
+      {
+        id,
+        modelId: 'paid',
+        providerId: CLOUD_PROVIDER_ID,
+        name: 'Paid',
+        isEnabled: true,
+        isHidden: false,
+        capabilities: [],
+        supportsStreaming: true,
+      } as Model,
+    ];
+    mockCloudState = {
+      ...signedOut,
+      phase: 'ready',
+      account: {
+        account: { id: 'me', status: 'active' },
+        device: { id: 'phone' },
+        measured_at: '2026-11-19T00:00:00Z',
+        entitlements: [{ plan_id: 'plus', status: 'active', is_free: false, model_ids: ['paid'] }],
+        quota_pools: [],
+      },
+      models: [CloudModelSchema.parse({ id: 'paid', available_features: ['chat'] })],
+    };
+
+    const [general] = renderHookTwice(() =>
+      useModelPickerData({ modelType: 'text', cloudUse: 'general' }),
+    );
+    expect(general?.getModelItem(id)).toBeUndefined();
+    expect(general?.modelItems).toEqual([]);
+
+    const [entitled, revoked] = renderHookTwice(
+      () => useModelPickerData({ modelType: 'text' }),
+      () => {
+        mockCloudState = {
+          ...mockCloudState,
+          phase: 'signed_out',
+          account: null,
+          guestCatalog: 'ready',
+        };
+      },
+    );
+    expect(entitled?.modelItems).toMatchObject([{ modelId: id }]);
+    expect(entitled?.getModelItem(id)?.modelId).toBe(id);
+    expect(revoked?.hasLoadedCatalog).toBe(true);
+    expect(revoked?.modelItems).toEqual([]);
+    expect(revoked?.getModelItem(id)).toBeUndefined();
   });
 
   test.each([

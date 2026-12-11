@@ -96,6 +96,14 @@ test('a queued-only session blocks history edits while leaving its queue outside
   const projected = f.projector.message(row, f.state);
   expect(projected.actions.remove?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(f.projector.snapshot(f.state, undefined).executions).toEqual([]);
+
+  // A cancelled active turn with held queued inputs must not advertise a stale cancel action.
+  f.set({
+    activeTurn: { id: 'stopped', status: 'cancelled' } as AgentSessionChatState['activeTurn'],
+  });
+  const afterStop = f.projector.snapshot(f.state, undefined);
+  expect(afterStop.executions).toEqual([{ id: 'stopped', state: 'cancelled' }]);
+  expect(afterStop.executions[0]?.cancel).toBeUndefined();
 });
 
 test('every successful answer offers editing, disabled together while the session is busy', () => {
@@ -247,7 +255,7 @@ test('rejects a batch response after any question in the bound payload changes',
   expect(f.client.respondQuestion).toHaveBeenCalledTimes(1);
 });
 
-test('message actions follow the busy state and reuse projections while it is unchanged', async () => {
+test('message actions follow the busy state and keep the same projection when it flips', async () => {
   const f = fixture();
   const answer = message('answer');
   const idle = f.projector.message(answer, f.state);
@@ -277,7 +285,7 @@ test('message actions follow the busy state and reuse projections while it is un
     activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
   });
   const busy = f.projector.message(answer, f.state);
-  expect(busy).not.toBe(idle);
+  expect(busy).toBe(idle);
   expect(busy.actions.retry?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(busy.actions.answerWith?.availability).toEqual({ state: 'disabled', reason: 'busy' });
   expect(await idle.actions.retry!.execute()).toMatchObject({
@@ -333,7 +341,7 @@ test('offers branch switching for sibling questions', async () => {
   expect(f.client.selectMessage).toHaveBeenCalledWith('session', 'question-0');
 });
 
-test('history keeps its rows while live state streams and refreshes them when busy state changes', () => {
+test('history keeps its array and rows through streaming and the busy-to-idle transition', () => {
   const f = fixture({
     activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
   });
@@ -344,7 +352,7 @@ test('history keeps its rows while live state streams and refreshes them when bu
 
   f.set({ activeTurn: null });
   const idle = f.projector.history(history, f.state);
-  expect(idle).not.toBe(streaming);
+  expect(idle).toBe(streaming);
   expect(idle[0].actions.retry?.availability).toEqual({ state: 'enabled' });
   expect(f.projector.history([...history], f.state)).toEqual(idle);
 });
@@ -479,4 +487,24 @@ test('user branching and assistant reply editing keep distinct action contracts'
     messageId: 'question',
     text: 'Question revised',
   });
+});
+
+test('only assistant answers with a turn ID can offer removal', () => {
+  const f = fixture();
+  const answer = message('answer');
+  expect(f.projector.message(answer, f.state).actions.remove?.availability.state).toBe('enabled');
+  expect(f.projector.message(message('question', 'user'), f.state).actions.remove).toBeUndefined();
+  expect(f.projector.message({ ...answer, turnId: null }, f.state).actions.remove).toBeUndefined();
+});
+
+test('snapshot preserves freshness and interactions identity across streaming message updates', () => {
+  const f = fixture({
+    activeTurn: { id: 'turn', status: 'running' } as AgentSessionChatState['activeTurn'],
+    liveMessages: [message('live-1')],
+  });
+  const first = f.projector.snapshot(f.state, 'Title');
+  f.set({ liveMessages: [{ ...message('live-1'), updatedAt: '2026-10-14T00:00:01.000Z' }] });
+  const second = f.projector.snapshot(f.state, 'Title');
+  expect(second.freshness).toBe(first.freshness);
+  expect(second.interactions).toBe(first.interactions);
 });

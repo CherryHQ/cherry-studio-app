@@ -4,6 +4,7 @@ import {
   BottomSheetProvider as NativeBottomSheetProvider,
   type Detent,
   ModalBottomSheet,
+  type ModalBottomSheetProps,
   type PositionChangeEventData,
   programmatic,
 } from '@swmansion/react-native-bottom-sheet';
@@ -20,6 +21,7 @@ import {
   useState,
 } from 'react';
 import {
+  AppState,
   BackHandler,
   Keyboard,
   type NativeSyntheticEvent,
@@ -216,9 +218,6 @@ export function BottomSheet(props: BottomSheetProps) {
   const isWideWindow = windowWidth >= 800 || isConstrainedPane;
   const paneWidth = Math.max(0, windowWidth - effectiveLeft - effectiveRight);
   const cardWidth = Math.max(0, Math.min(MAX_CARD_WIDTH, paneWidth));
-  const scrimStyle = useResolveClassNames('bg-scrim');
-  const scrimColor =
-    typeof scrimStyle.backgroundColor === 'string' ? scrimStyle.backgroundColor : undefined;
   const availableCardHeight = Math.max(0, windowHeight - insets.top - TOP_INSET);
   const { height, onSizeChange, size, sizes } = props;
   const hasHeader = title != null || Boolean(backAction || closeAction || headerAction);
@@ -314,10 +313,14 @@ export function BottomSheet(props: BottomSheetProps) {
     if (isPresented) return registerWithParent?.();
   }, [isPresented, registerWithParent]);
 
+  const wasOpenRef = useRef(open);
   useEffect(() => {
     if (open) {
       hasNotifiedCloseRef.current = false;
+    } else if (wasOpenRef.current) {
+      Keyboard.dismiss();
     }
+    wasOpenRef.current = open;
   }, [open]);
 
   const dismiss = useCallback(() => {
@@ -433,8 +436,21 @@ export function BottomSheet(props: BottomSheetProps) {
     ],
   );
 
-  // Allocate a child portal after its parent first opens, then retain its scroll state on blur.
-  if (isOverlay && !hasOpened) return null;
+  // iOS drops CAAnimation completion callbacks if backgrounded mid-close; settle so callers never strand.
+  useEffect(() => {
+    if (open || !isPresented || Platform.OS === 'web') {
+      return;
+    }
+    const subscription = AppState?.addEventListener?.('change', (nextState) => {
+      if (nextState !== 'active') {
+        handleSettle(CLOSED_INDEX);
+      }
+    });
+    return () => subscription?.remove();
+  }, [handleSettle, isPresented, open]);
+
+  // Allocate the native host on first open, then retain its content state on dismissal.
+  if (!hasOpened) return null;
 
   const hasResizableHandleZone = isResizable && (isOverlay || !hasHeader);
 
@@ -554,7 +570,7 @@ export function BottomSheet(props: BottomSheetProps) {
   );
 
   return (
-    <ModalBottomSheet
+    <BottomSheetNativeHost
       // UIKit menus need the presenting controller retained by the provider's view hierarchy.
       nativeOverlay={false}
       // Single-height keyboard avoidance animates the content height itself.
@@ -565,7 +581,6 @@ export function BottomSheet(props: BottomSheetProps) {
       onIndexChange={handleIndexChange}
       onPositionChange={isResizable && hasFooter ? handlePositionChange : undefined}
       onSettle={handleSettle}
-      scrimColor={scrimColor}
       wrapNativeView={createAnimatedComponent}
     >
       <SheetLayout
@@ -628,8 +643,14 @@ export function BottomSheet(props: BottomSheetProps) {
           ) : null}
         </View>
       </SheetLayout>
-    </ModalBottomSheet>
+    </BottomSheetNativeHost>
   );
+}
+
+function BottomSheetNativeHost(props: Omit<ModalBottomSheetProps, 'scrimColor'>) {
+  const { backgroundColor } = useResolveClassNames('bg-scrim');
+  const scrimColor = typeof backgroundColor === 'string' ? backgroundColor : undefined;
+  return <ModalBottomSheet {...props} scrimColor={scrimColor} />;
 }
 
 type SheetLayoutProps = {

@@ -1,8 +1,9 @@
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { useEffect } from 'react';
 import {
   cancelAnimation,
-  useReducedMotion,
+  ReduceMotion,
   useSharedValue,
   withRepeat,
   withTiming,
@@ -21,26 +22,37 @@ export function useBreathingOpacity({
   restingOpacity?: number;
   durationMs?: number;
 }) {
-  const reduceMotion = useReducedMotion();
+  const canAnimate = useAmbientMotion(true);
   const opacity = useSharedValue(restingOpacity);
 
   useEffect(() => {
-    if (active && !reduceMotion) {
-      opacity.set(minOpacity);
+    // The live preference gates the animation. Reanimated's system default can retain the startup value.
+    if (active && canAnimate) {
+      // Begin from the closer end when resting at maxOpacity (e.g. recording dot at 1.0) to avoid a 1-frame dip.
+      const startOpacity = restingOpacity === maxOpacity ? maxOpacity : minOpacity;
+      const targetOpacity = restingOpacity === maxOpacity ? minOpacity : maxOpacity;
+      opacity.set(startOpacity);
       opacity.set(
         withRepeat(
-          withTiming(maxOpacity, { duration: durationMs, easing: easing.inOut }),
+          withTiming(targetOpacity, { duration: durationMs, easing: easing.inOut }),
           -1,
           true,
+          undefined,
+          ReduceMotion.Never,
         ),
       );
     } else {
       opacity.set(
-        reduceMotion ? restingOpacity : withTiming(restingOpacity, { duration: duration.fast }),
+        canAnimate
+          ? withTiming(restingOpacity, {
+              duration: duration.fast,
+              reduceMotion: ReduceMotion.Never,
+            })
+          : restingOpacity,
       );
     }
     return () => cancelAnimation(opacity);
-  }, [active, durationMs, maxOpacity, minOpacity, opacity, reduceMotion, restingOpacity]);
+  }, [active, canAnimate, durationMs, maxOpacity, minOpacity, opacity, restingOpacity]);
 
   return opacity;
 }

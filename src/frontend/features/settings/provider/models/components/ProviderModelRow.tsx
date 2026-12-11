@@ -172,7 +172,11 @@ export function ProviderModelRow({
       disabled={selection.isDisabled}
       onPress={selection.onToggle}
     >
-      <SelectionIndicator disabled={selection.isDisabled} selected={selection.isSelected} />
+      <SelectionIndicator
+        disabled={selection.isDisabled}
+        recyclingKey={model.id ?? `${model.providerId}:${model.modelId}`}
+        selected={selection.isSelected}
+      />
       {content}
       {children}
     </Pressable>

@@ -1,10 +1,13 @@
 import { type EventEmitter, requireOptionalNativeModule } from 'expo';
+import Constants from 'expo-constants';
+import { Platform } from 'react-native';
 
 import type {
   PhoneControlActionRequest,
   PhoneControlActionResult,
   PhoneControlAppInfo,
   PhoneControlCapsuleState,
+  PhoneControlBlockedReason,
   PhoneControlPairingOptions,
   PhoneControlPairingResult,
   PhoneControlScreenSnapshot,
@@ -31,10 +34,13 @@ export type PhoneControlCapsuleUpdate = {
   detail?: string;
   busy?: boolean;
   needUser?: boolean;
+  confirming?: boolean;
 };
 
 type PhoneControlNativeEvents = {
-  onPhoneControlCapsuleAction: (event: { action: 'open' | 'stop' | 'user_done' }) => void;
+  onPhoneControlCapsuleAction: (event: {
+    action: 'open' | 'review_confirm' | 'stop' | 'user_done';
+  }) => void;
   onUserTouchInterrupt: (event: {
     displayId: number;
     reason: 'user_interrupt' | 'app_conflict';
@@ -43,6 +49,7 @@ type PhoneControlNativeEvents = {
     displayId: number;
     packageName?: string;
     activityName?: string;
+    blockedReason?: PhoneControlBlockedReason;
   }) => void;
   onPairingCodeDetected: (event: { manualEntryRequired: true }) => void;
 };
@@ -81,6 +88,8 @@ export interface PhoneControlNativeModule extends Pick<
   openOemBackgroundSettings(): Promise<boolean>;
   openOemDeveloperSecuritySettings(): Promise<boolean>;
   bringAppToForeground(packageName: string): Promise<boolean>;
+  bringCherryToForeground(): Promise<boolean>;
+  getHelperLaunchCommand(): Promise<string | null>;
 }
 
 function unsupportedSelfCheck(): PhoneControlSelfCheck {
@@ -95,12 +104,13 @@ function unsupportedSelfCheck(): PhoneControlSelfCheck {
     batteryOptimizationIgnored: false,
     supportsRestrictedSettingsUnlock: false,
     wirelessDebuggingSettingsAvailable: false,
-    wirelessShellConnected: false,
+    helperConnected: false,
+    helperStatus: 'unavailable',
     canCreateVirtualDisplay: false,
     canCaptureScreen: false,
     canDispatchTouch: false,
-    independentFocusSupported: false,
-    imeIsolationSupported: false,
+    supportsIndependentFocus: null,
+    supportsImeIsolation: null,
     needsXiaomiSecuritySetting: false,
     needsOemShellSecuritySetting: false,
     recommendedMode: 'foreground_accessibility',
@@ -144,10 +154,23 @@ const fallback: PhoneControlNativeModule = {
   openOemBackgroundSettings: unsupported,
   openOemDeveloperSecuritySettings: unsupported,
   bringAppToForeground: unsupported,
+  bringCherryToForeground: unsupported,
+  getHelperLaunchCommand: async () => null,
   addListener: () => ({ remove: () => {} }),
 };
 
+function getLinkedPhoneControl() {
+  if (Platform.OS === 'android' && Constants.expoConfig?.extra?.androidPhoneControl === true) {
+    return requireOptionalNativeModule<PhoneControlNativeModule>('PhoneControl');
+  }
+  return null;
+}
+
+export function isPhoneControlAvailable(): boolean {
+  return getLinkedPhoneControl() != null;
+}
+
 /** Expo modules expose the EventEmitter subscription on the native instance. */
 export function getPhoneControl(): PhoneControlNativeModule {
-  return requireOptionalNativeModule<PhoneControlNativeModule>('PhoneControl') ?? fallback;
+  return getLinkedPhoneControl() ?? fallback;
 }

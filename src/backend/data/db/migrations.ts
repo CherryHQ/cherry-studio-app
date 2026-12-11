@@ -15,6 +15,15 @@ import m0013 from '../../../../migrations/sqlite-drizzle/0013_agent_session_bran
 import m0014 from '../../../../migrations/sqlite-drizzle/0014_desktop_connection_alias.sql';
 import m0015 from '../../../../migrations/sqlite-drizzle/0015_managed_remote_id.sql';
 import m0016 from '../../../../migrations/sqlite-drizzle/0016_agent_session_model.sql';
+import m0017 from '../../../../migrations/sqlite-drizzle/0017_agent_message_resource_index.sql';
+import m0018 from '../../../../migrations/sqlite-drizzle/0018_agent_session_message_parts.sql';
+import m0019 from '../../../../migrations/sqlite-drizzle/0019_agent_session_timeline_pos.sql';
+import m0020 from '../../../../migrations/sqlite-drizzle/0020_agent_session_family_and_file_indexes.sql';
+import m0021 from '../../../../migrations/sqlite-drizzle/0021_desktop_connection_relay.sql';
+import m0022 from '../../../../migrations/sqlite-drizzle/0022_creations.sql';
+import m0023 from '../../../../migrations/sqlite-drizzle/0023_agent_default_ssh_profile.sql';
+import m0024 from '../../../../migrations/sqlite-drizzle/0024_user_model_capabilities_explicit.sql';
+import m0025 from '../../../../migrations/sqlite-drizzle/0025_agent_default_workspace_folder.sql';
 import journal from '../../../../migrations/sqlite-drizzle/meta/_journal.json';
 
 // Expo SQLite migrations must be bundled into JS; unlike the desktop main
@@ -42,5 +51,14 @@ export const migrations = {
     m0014,
     m0015,
     m0016,
+    m0017,
+    m0018,
+    m0019,
+    m0020,
+    m0021,
+    m0022,
+    m0023,
+    m0024,
+    m0025,
   },
 };

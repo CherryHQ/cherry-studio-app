@@ -1,7 +1,8 @@
-import { Button, Dialog, MarkdownText, Spinner } from '@cherrystudio/ui/components';
+import { MarkdownText, type MarkdownTextProps } from '@cherrystudio/ui/components';
+import { Button, Dialog, Spinner } from '@cherrystudio/ui/shell';
 import { normalizeFontSizeStep, type TypographySizeStep } from '@cherrystudio/ui/utils';
 import { useIsFetching, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { BackHandler, Platform, ScrollView, Text, View } from 'react-native';
 
@@ -84,6 +85,15 @@ function AppUpdateDialogContent({
   const appUpdate = useBackendModule('appUpdate');
   const [fontSizeStep] = usePreference('ui.font_size_step');
   const { t, i18n } = useTranslation();
+  const selectionMenuLabels = useMemo(
+    () => ({
+      copy: t('common.copy'),
+      copyAsMarkdown: t('common.copyAsMarkdown'),
+      copyCell: t('common.copyCell'),
+      copyRow: t('common.copyRow'),
+    }),
+    [t],
+  );
   const checking = useIsFetching({ queryKey: queryKeys.appUpdate.latest(appUpdate.channel) }) > 0;
   const notes = useQuery({
     ...appUpdateReleaseNotesQueryOptions(appUpdate, current, i18n.language),
@@ -121,11 +131,12 @@ function AppUpdateDialogContent({
           <ReleaseNotes
             markdown={
               current.channel === 'apk' ||
-              (current.channel === 'domestic-stores' && current.notesSource === 'gitcode')
+              (current.channel === 'domestic-stores' && current.notesSource !== 'store')
             }
             fontSizeStep={normalizeFontSizeStep(fontSizeStep)}
             loading={notes.isPending}
             notes={notes.data ?? null}
+            selectionMenuLabels={selectionMenuLabels}
           />
           <AppUpdateDialogActionsView
             actions={actions}
@@ -161,11 +172,13 @@ function ReleaseNotes({
   fontSizeStep,
   loading,
   notes,
+  selectionMenuLabels,
 }: {
   markdown: boolean;
   fontSizeStep: TypographySizeStep;
   loading: boolean;
   notes: string | null;
+  selectionMenuLabels: NonNullable<MarkdownTextProps['selectionMenuLabels']>;
 }) {
   if (loading) {
     return (
@@ -185,6 +198,7 @@ function ReleaseNotes({
           markdown={notes}
           onLinkPress={(url) => void openExternalUrl(url)}
           selectable={false}
+          selectionMenuLabels={selectionMenuLabels}
         />
       ) : (
         <Text className="text-base text-foreground">{notes}</Text>

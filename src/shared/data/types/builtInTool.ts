@@ -55,6 +55,7 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'library_list_trash',
   'library_restore_item',
   'generate_image',
+  'download_file',
   'health_get_summary',
   'health_list_workouts',
   'health_list_data_types',
@@ -100,8 +101,8 @@ export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[numb
 
 export type BuiltInToolDescriptor = {
   capabilityId: BuiltInToolCapabilityId;
-  /** Application-owned approval policy. `allow` maps to automatic Runtime approval. */
-  defaultApproval: AgentToolApproval | 'allow';
+  /** Application-owned approval policy. */
+  defaultApproval: AgentToolApproval;
   /**
    * False keeps the Agent's global `auto` approval mode from promoting this
    * tool's `ask`: enabling a capability is not consent to spend or destroy.
@@ -118,7 +119,7 @@ export type BuiltInToolDescriptor = {
   /** Needs a default web search provider configured for this capability. */
   requiresWebSearchCapability?: WebSearchCapability;
   /** `read` marks a tool that changes nothing outside the conversation; absent is a write. */
-  effect?: 'read' | 'write';
+  effect?: 'read';
 };
 
 const DEFAULTS = {
@@ -246,10 +247,9 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     permissionScopes: ['location.read'],
     effect: 'read',
   }),
-  describe('phone_list_apps', 'allow', { platforms: ['android'], effect: 'read' }),
+  describe('phone_list_apps', 'auto', { platforms: ['android'], effect: 'read' }),
   describe('phone_run_task', 'ask', {
     platforms: ['android'],
-    effect: 'write',
     autoApprovalEligible: false,
   }),
   describe('web_search', 'auto', {
@@ -261,6 +261,7 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
     effect: 'read',
   }),
   describe('http_request', 'ask'),
+  describe('download_file', 'auto'),
   describe('generate_image', 'ask', {
     autoApprovalEligible: false,
     requiresPaintingModel: true,

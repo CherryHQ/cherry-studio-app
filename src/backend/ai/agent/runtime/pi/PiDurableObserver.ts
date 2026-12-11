@@ -16,16 +16,18 @@ import type {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
 import {
+  isStorageOutOfMemoryError,
   laneKey,
   type RuntimeConversationEvent,
   type RuntimeConversationSnapshot,
   type RuntimeContextUsage,
+  type RuntimeDurableTurn,
   type RuntimeLane,
   type RuntimePendingApproval,
   type RuntimePendingQuestion,
 } from '../durableTypes';
 import type { RuntimeToolProgress } from '../types';
-import { projectPiTurn, readPiSubmission } from './piDurableProjection';
+import { projectPiTurn, readPiSubmission, type PiStoredSubmission } from './piDurableProjection';
 import { canonicalJson, type PiDurableRuntime } from './PiDurableRuntime';
 import { hasLiveTool, PiPendingApprovalsDoc, PiPendingQuestionsDoc } from './piPendingInteractions';
 import { hasResponseContent } from './piStreamEvents';
@@ -33,6 +35,7 @@ import { hasResponseContent } from './piStreamEvents';
 type InputView = {
   record: SubmissionRecord;
   metadata: JsonObject | undefined;
+  stored?: PiStoredSubmission;
   terminalEntries?: readonly EntryRecord[];
 };
 type TrackedApproval = RuntimePendingApproval & { taskId: number };
@@ -44,7 +47,9 @@ export class PiDurableObserver {
   private stream: WatchHandle<ConversationView> | undefined;
   private unsubscribeSubmissions: (() => void) | undefined;
   private unsubscribeInteractions: (() => void) | undefined;
+  private unsubscribeMetadata: (() => void) | undefined;
   private interactionsDirty = true;
+  private metadataDirty = false;
   private approvals: readonly TrackedApproval[] = [];
   private questions: readonly TrackedQuestion[] = [];
   private pendingApprovals: RuntimePendingApproval[] = [];
@@ -57,18 +62,28 @@ export class PiDurableObserver {
   private readonly pendingSubmissions = new Map<SubmissionId, SubmissionRecord>();
   private readonly inputs = new Map<SubmissionId, InputView>();
   private readonly entries = new Map<EntryId, EntryRecord>();
+  private entriesVersion = 0;
+  private readonly entrySlices = new WeakMap<
+    InputView,
+    { version: number; start: EntryId | undefined; next: number; entries: EntryRecord[] }
+  >();
   /** Terminal IDs for this mount; a delayed view may still name an already settled input. */
   private readonly settled = new Set<SubmissionId>();
   private newest: EntryId | undefined;
   private contextInput: { entry: EntryId; messageId: string } | undefined;
+  private usageEstimate:
+    | {
+        conversationId: ConversationView['conversation']['id'];
+        through: EntryId;
+        value: Pick<RuntimeContextUsage, 'tokens' | 'estimated'>;
+      }
+    | undefined;
   private contextUsage: RuntimeContextUsage | null = null;
   private live: Readonly<LiveState> = {};
   private retrying = false;
   private readonly toolStates = new Map<string, 'running' | 'input-available' | 'interrupted'>();
-  private readonly nestedTools = new Map<
-    string,
-    { parentCallId: string } & Omit<RuntimeToolProgress['calls'][number], 'id'>
-  >();
+  private readonly nestedToolsByParent = new Map<string, RuntimeToolProgress['calls']>();
+  private readonly nestedToolArguments = new WeakMap<object, string>();
 
   constructor(
     private readonly runtime: PiDurableRuntime,
@@ -100,6 +115,11 @@ export class PiDurableObserver {
           if (this.ready) this.flushCommits();
         },
       );
+      this.metadataDirty = false;
+      this.unsubscribeMetadata = this.runtime.observeSubmissionMetadata?.(() => {
+        this.metadataDirty = true;
+        if (this.ready) this.flushCommits();
+      });
       await this.advance(stream.value, true);
       const snapshot = this.snapshot();
       this.ready = true;
@@ -108,6 +128,7 @@ export class PiDurableObserver {
       });
       // The initial read may already see a terminal record. Deliver it after the snapshot too.
       if (
+        this.metadataDirty ||
         this.interactionsDirty ||
         this.pendingSubmissions.size ||
         [...this.inputs.values()].some(({ record }) => isTerminal(record))
@@ -127,6 +148,8 @@ export class PiDurableObserver {
     this.unsubscribeSubmissions = undefined;
     this.unsubscribeInteractions?.();
     this.unsubscribeInteractions = undefined;
+    this.unsubscribeMetadata?.();
+    this.unsubscribeMetadata = undefined;
     const stream = this.stream;
     this.stream = undefined;
     await stream?.stop();
@@ -135,17 +158,20 @@ export class PiDurableObserver {
     this.pendingSubmissions.clear();
     this.inputs.clear();
     this.entries.clear();
+    this.entriesVersion++;
     this.settled.clear();
     this.toolStates.clear();
     this.approvalIds.clear();
     this.interactionsDirty = true;
+    this.metadataDirty = false;
     this.approvals = [];
     this.questions = [];
     this.pendingApprovals = [];
     this.pendingQuestion = null;
-    this.nestedTools.clear();
+    this.nestedToolsByParent.clear();
     this.newest = undefined;
     this.contextInput = undefined;
+    this.usageEstimate = undefined;
     this.contextUsage = null;
     this.live = {};
     this.retrying = false;
@@ -155,9 +181,13 @@ export class PiDurableObserver {
   readReasoningTurn(lane: RuntimeLane, messageId: string) {
     if (this.stopped || !this.ready || laneKey(lane) !== laneKey(this.lane)) return undefined;
     const input = [...this.inputs.values()].find(
-      (item) => readPiSubmission(item.metadata).assistantMessageId === messageId,
+      (item) => this.storedSubmission(item).assistantMessageId === messageId,
     );
     return input ? this.project(input, true) : undefined;
+  }
+
+  private storedSubmission(input: InputView): PiStoredSubmission {
+    return (input.stored ??= readPiSubmission(input.metadata));
   }
 
   private flushCommits() {
@@ -176,13 +206,20 @@ export class PiDurableObserver {
       const next = view ?? this.view;
       if (!this.stopped && next) await this.advance(next);
     });
-    this.processing = pending.catch(() => {});
-    return pending;
+    const reported = pending.catch((error: unknown) => {
+      if (!this.stopped && isStorageOutOfMemoryError(error))
+        this.listener({ type: 'projection.failed', error });
+      throw error;
+    });
+    this.processing = reported.catch(() => {});
+    return reported;
   }
 
   private async advance(view: ConversationView, initial = false) {
     const changes = [...this.pendingSubmissions.values()];
     this.pendingSubmissions.clear();
+    const refreshMetadata = this.metadataDirty;
+    this.metadataDirty = false;
     try {
       const live = (view.docs['pi.live'] as Readonly<LiveState> | undefined) ?? {};
       const inbox = (view.docs['pi.inbox'] as Readonly<InboxState> | undefined)?.items ?? [];
@@ -195,61 +232,63 @@ export class PiDurableObserver {
         (id) => !this.inputs.has(id) && !this.settled.has(id),
       );
       for (const input of await this.runtime.submissions(missing)) {
-        if (input.record.type === 'input') this.inputs.set(input.record.id, input);
+        if (input.record.type !== 'input') continue;
+        if (input.metadata?.supersededBy) {
+          this.settled.add(input.record.id);
+          continue;
+        }
+        this.inputs.set(input.record.id, input);
       }
       for (const record of records.values()) {
         if (record.type !== 'input' || this.settled.has(record.id)) continue;
         const input = this.inputs.get(record.id);
         // A read can already see a later commit than the one that scheduled this callback.
         if (input && isTerminal(input.record) && !isTerminal(record)) continue;
+        const metadata = input?.metadata ?? (await this.runtime.submissionMetadata(record));
+        if (metadata?.supersededBy) {
+          this.inputs.delete(record.id);
+          this.settled.add(record.id);
+          continue;
+        }
         this.inputs.set(record.id, {
           record,
-          metadata: input?.metadata ?? (await this.runtime.submissionMetadata(record)),
+          metadata,
+          stored: input?.stored,
+          terminalEntries: input?.terminalEntries,
         });
       }
-      for (const [id, input] of this.inputs) {
-        input.metadata = await this.runtime.submissionMetadata(input.record);
-        if (input.metadata?.supersededBy) {
-          this.inputs.delete(id);
-          this.settled.add(id);
+      if (refreshMetadata) {
+        for (const [id, input] of this.inputs) {
+          const metadata = await this.runtime.submissionMetadata(input.record);
+          if (metadata?.supersededBy) {
+            this.inputs.delete(id);
+            this.settled.add(id);
+            continue;
+          }
+          input.metadata = metadata;
+          input.stored = undefined;
         }
       }
 
       const through = view.entries.at(-1)?.id ?? view.before;
-      const previousInput = this.contextInput;
-      if (initial && through !== undefined) {
-        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
-        if (latest?.record.entry !== undefined)
-          this.contextInput = {
-            entry: latest.record.entry,
-            messageId: readPiSubmission(latest.metadata).assistantMessageId,
-          };
-      }
-      // A terminal notification can precede its watch frame. Keep its anchor after the input
-      // leaves this.inputs, but publish a count only once the frame includes that input.
-      for (const input of this.inputs.values()) {
-        const entry = input.record.entry;
+      let contextUsage = previousUsage;
+      try {
+        contextUsage = await this.readContextUsage(view.conversation.id, through);
+      } catch (error) {
         if (
-          entry !== undefined &&
-          (this.contextInput === undefined || entry > this.contextInput.entry)
+          initial ||
+          isStorageOutOfMemoryError(error) ||
+          (error as { name?: string } | undefined)?.name === 'AbortError'
         )
-          this.contextInput = {
-            entry,
-            messageId: readPiSubmission(input.metadata).assistantMessageId,
-          };
+          throw error;
+        logger.warn('Could not update Pi context usage', error as Error, {
+          sessionId: this.lane.sessionId,
+          slot: this.lane.slot,
+        });
       }
-      if (initial || through !== this.newest || this.contextInput !== previousInput)
-        this.contextUsage =
-          this.contextInput && through !== undefined && this.contextInput.entry <= through
-            ? {
-                messageId: this.contextInput.messageId,
-                canCompact: true,
-                ...(await this.runtime.contextUsageEstimate(laneKey(this.lane), through)),
-              }
-            : null;
       const gap =
         view.before !== undefined && (this.newest === undefined || view.before > this.newest);
-      for (const entry of view.entries) {
+      for (const entry of view.entries === this.view?.entries ? [] : view.entries) {
         if (
           !initial &&
           (this.newest === undefined || entry.id > this.newest) &&
@@ -263,7 +302,7 @@ export class PiDurableObserver {
             reasonCode: entry.data?.reason,
             outcome: 'committed',
           });
-        this.entries.set(entry.id, entry);
+        this.rememberEntry(entry);
       }
       for (const input of this.inputs.values()) {
         const { record } = input;
@@ -279,7 +318,7 @@ export class PiDurableObserver {
           terminal ? undefined : through,
         );
         if (terminal) input.terminalEntries = entries;
-        for (const entry of entries) this.entries.set(entry.id, entry);
+        for (const entry of entries) this.rememberEntry(entry);
       }
       if (this.interactionsDirty) await this.readInteractions(view.conversation.id);
       if (this.stopped) return;
@@ -295,6 +334,7 @@ export class PiDurableObserver {
       this.live = live;
       this.view = view;
       this.newest = through;
+      this.contextUsage = contextUsage;
       const previousApprovals = this.pendingApprovals;
       const previousQuestion = this.pendingQuestion;
       this.pendingApprovals = this.approvals
@@ -318,12 +358,17 @@ export class PiDurableObserver {
           );
         else if (tool.entry === undefined) this.toolStates.set(tool.callId, 'interrupted');
       }
-      this.nestedTools.clear();
+      this.nestedToolsByParent.clear();
       for (const tool of live.nestedTools ?? []) {
-        this.nestedTools.set(tool.callId, {
-          parentCallId: tool.parentCallId,
+        let children = this.nestedToolsByParent.get(tool.parentCallId);
+        if (!children) {
+          children = [];
+          this.nestedToolsByParent.set(tool.parentCallId, children);
+        }
+        children.push({
+          id: tool.callId,
           name: tool.name,
-          args: JSON.stringify(tool.arguments).slice(0, 1000),
+          args: this.nestedToolArgumentPreview(tool.arguments),
           status: tool.summary
             ? tool.summary.isError
               ? 'error'
@@ -359,12 +404,15 @@ export class PiDurableObserver {
         this.contextUsage?.estimated !== previousUsage?.estimated
       )
         this.listener({ type: 'context.usage.updated', usage: this.contextUsage });
+      const projectedStatuses = new Map<SubmissionId, RuntimeDurableTurn['status']>();
       for (const input of this.inputs.values()) {
+        // Queued inputs do not stream; queue changes are published via queue.updated.
+        if (input.record.status === 'queued') continue;
         // A placed record can outpace its run frame while the old inbox still names it.
         if (input.record.status === 'placed' && !live.run?.inputs.includes(input.record.id))
           continue;
         if (input.record.status === 'unanswered') {
-          const stored = readPiSubmission(input.metadata);
+          const stored = this.storedSubmission(input);
           const taskId = live.runFailure?.inputs.includes(input.record.id)
             ? live.runFailure.taskId
             : [live.run, previousRun].find((run) => run?.inputs.includes(input.record.id))?.taskId;
@@ -379,14 +427,17 @@ export class PiDurableObserver {
             assistantMessageId: stored.assistantMessageId,
           });
         }
-        this.listener({ type: 'turn.updated', turn: this.project(input) });
+        const turn = this.project(input);
+        projectedStatuses.set(input.record.id, turn.status);
+        this.listener({ type: 'turn.updated', turn });
       }
       if (this.queueKey() !== previousQueue)
         this.listener({ type: 'queue.updated', queue: this.snapshot().queue });
       for (const [id, input] of this.inputs)
         if (
           isTerminal(input.record) ||
-          (this.live.run?.inputs.includes(id) && this.project(input).status === 'completed')
+          (this.live.run?.inputs.includes(id) &&
+            (projectedStatuses.get(id) ?? this.project(input).status) === 'completed')
         ) {
           this.settled.add(id);
           this.inputs.delete(id);
@@ -396,12 +447,79 @@ export class PiDurableObserver {
           record.entry === undefined ? [] : [record.entry],
         ),
       );
-      for (const id of this.entries.keys()) if (id < earliest) this.entries.delete(id);
+      for (const id of this.entries.keys())
+        if (id < earliest && this.entries.delete(id)) this.entriesVersion++;
     } catch (error) {
+      if (refreshMetadata) this.metadataDirty = true;
       for (const record of changes)
         if (!this.pendingSubmissions.has(record.id)) this.pendingSubmissions.set(record.id, record);
       throw error;
     }
+  }
+
+  private rememberEntry(entry: EntryRecord) {
+    if (this.entries.get(entry.id) === entry) return;
+    this.entries.set(entry.id, entry);
+    this.entriesVersion++;
+  }
+
+  private nestedToolArgumentPreview(
+    args: NonNullable<LiveState['nestedTools']>[number]['arguments'],
+  ) {
+    if (args === null || typeof args !== 'object') return JSON.stringify(args).slice(0, 1000);
+    // Pi publishes immutable LiveDoc revisions, reusing unchanged argument objects.
+    let preview = this.nestedToolArguments.get(args);
+    if (preview === undefined) {
+      preview = JSON.stringify(args).slice(0, 1000);
+      this.nestedToolArguments.set(args, preview);
+    }
+    return preview;
+  }
+
+  private async readContextUsage(
+    conversationId: ConversationView['conversation']['id'],
+    through: EntryId | undefined,
+  ): Promise<RuntimeContextUsage | null> {
+    if (conversationId !== this.view?.conversation.id) {
+      this.contextInput = undefined;
+      this.usageEstimate = undefined;
+      if (through !== undefined) {
+        const latest = await this.runtime.latestInput(laneKey(this.lane), through);
+        if (latest?.record.entry !== undefined)
+          this.contextInput = {
+            entry: latest.record.entry,
+            messageId: readPiSubmission(latest.metadata).assistantMessageId,
+          };
+      }
+    }
+    // A terminal notification can precede its watch frame. Retain the anchor after settlement
+    // and publish a count only once the frame includes the input.
+    for (const input of this.inputs.values()) {
+      const entry = input.record.entry;
+      if (
+        entry !== undefined &&
+        (this.contextInput === undefined || entry > this.contextInput.entry)
+      )
+        this.contextInput = {
+          entry,
+          messageId: this.storedSubmission(input).assistantMessageId,
+        };
+    }
+    if (through === undefined || !this.contextInput || this.contextInput.entry > through)
+      return null;
+    // Committed entries are immutable. A different tail or conversation identifies a new range.
+    if (
+      this.usageEstimate?.conversationId !== conversationId ||
+      this.usageEstimate.through !== through
+    ) {
+      const value = await this.runtime.contextUsageEstimate(laneKey(this.lane), through);
+      this.usageEstimate = { conversationId, through, value };
+    }
+    return {
+      messageId: this.contextInput.messageId,
+      canCompact: true,
+      ...this.usageEstimate.value,
+    };
   }
 
   private async readInteractions(conversationId: ConversationView['conversation']['id']) {
@@ -423,10 +541,29 @@ export class PiDurableObserver {
     }
   }
 
-  private queueKey() {
+  private queuedInputs() {
+    const inbox = (this.view?.docs['pi.inbox'] as Readonly<InboxState> | undefined)?.items ?? [];
+    const order = new Map(inbox.map((item, index) => [item.id, index]));
     return [...this.inputs.values()]
       .filter((input) => input.record.status === 'queued')
-      .map((input) => `${input.record.id}:${JSON.stringify(input.metadata)}`)
+      .sort(
+        (a, b) =>
+          (order.get(a.record.id) ?? inbox.length) - (order.get(b.record.id) ?? inbox.length) ||
+          a.record.id - b.record.id,
+      );
+  }
+
+  private isPendingSteer(input: InputView) {
+    return this.live.run !== undefined && this.storedSubmission(input).metadata.steer === true;
+  }
+
+  private queueKey() {
+    return this.queuedInputs()
+      .map((input) => {
+        const stored = this.storedSubmission(input);
+        const parent = stored.metadata.parentMessageId;
+        return `${input.record.id}:${stored.requestId}:${Number(this.isPendingSteer(input))}:${typeof parent === 'string' ? parent : ''}`;
+      })
       .join(',');
   }
 
@@ -439,15 +576,11 @@ export class PiDurableObserver {
       contextUsage: this.contextUsage,
       pendingApprovals: this.pendingApprovals,
       pendingQuestion: this.pendingQuestion,
-      queue: [...this.inputs.values()]
-        .filter((input) => input.record.status === 'queued')
-        .sort(
-          (a, b) =>
-            Number(readPiSubmission(b.metadata).metadata.steer === true) -
-              Number(readPiSubmission(a.metadata).metadata.steer === true) ||
-            a.record.id - b.record.id,
-        )
-        .map((input) => this.project(input)),
+      queue: this.queuedInputs().map((input) => {
+        const turn = this.project(input);
+        if (turn.metadata.steer !== true || this.isPendingSteer(input)) return turn;
+        return { ...turn, metadata: { ...turn.metadata, steer: false } };
+      }),
     };
   }
 
@@ -490,6 +623,7 @@ export class PiDurableObserver {
         ...context,
         operation: 'pi.retry',
         retryAttempt: live.generation.attempt,
+        retryDelayMs: Math.max(0, live.generation.retry.at - live.generation.retry.from),
       });
   }
 
@@ -504,16 +638,28 @@ export class PiDurableObserver {
           : [],
       ),
     );
-    const entries =
-      input.terminalEntries ??
-      [...this.entries.values()]
-        .filter((entry) => start !== undefined && entry.id >= start && entry.id < next)
-        .sort((a, b) => a.id - b.id);
+    let entries = input.terminalEntries;
+    if (entries === undefined) {
+      let slice = this.entrySlices.get(input);
+      if (slice?.version !== this.entriesVersion || slice.start !== start || slice.next !== next) {
+        slice = {
+          version: this.entriesVersion,
+          start,
+          next,
+          entries: [...this.entries.values()]
+            .filter((entry) => start !== undefined && entry.id >= start && entry.id < next)
+            .sort((a, b) => a.id - b.id),
+        };
+        this.entrySlices.set(input, slice);
+      }
+      entries = slice.entries;
+    }
     const active = running && next === Infinity;
     const partial = this.live.generation?.message as AssistantMessage | undefined;
     const turn = projectPiTurn({
       lane: this.lane,
       ...input,
+      stored: this.storedSubmission(input),
       entries,
       active,
       continued:
@@ -525,12 +671,12 @@ export class PiDurableObserver {
           [...this.inputs.values()].some(
             (candidate) =>
               candidate.record.entry === next &&
-              readPiSubmission(candidate.metadata).metadata.steer === true,
+              this.storedSubmission(candidate).metadata.steer === true,
           )),
       fullReasoning,
       toolStates: this.toolStates,
       approvalIds: this.approvalIds,
-      nestedTools: this.nestedTools,
+      nestedToolsByParent: this.nestedToolsByParent,
       ...(active && partial
         ? {
             partial,
@@ -538,9 +684,14 @@ export class PiDurableObserver {
           }
         : {}),
     });
-    return active
-      ? { ...turn, ...(this.retrying ? { isRetrying: true } : {}), isPaused: false }
-      : turn;
+    if (!active) return turn;
+    const retry = this.retrying ? this.live.generation?.retry : undefined;
+    return {
+      ...turn,
+      ...(this.retrying ? { isRetrying: true } : {}),
+      ...(retry ? { retryAt: retry.at } : {}),
+      isPaused: false,
+    };
   }
 }
 

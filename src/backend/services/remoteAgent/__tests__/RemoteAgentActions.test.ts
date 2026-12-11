@@ -652,6 +652,55 @@ it('restores the exact answer payload and target after process restart', async (
   expect(restored.get()[0].status).toBe('applied');
 });
 
+it('validates form values before admission and journals the exact retried submit', async () => {
+  const { port, storage } = journal();
+  const target = {
+    sessionId: 's',
+    interactionId: 'approval',
+    expectedRevision: '2',
+    expectedExecutionId: 'execution',
+    inputDigest: 'a'.repeat(64),
+  };
+  const request = jest.fn().mockRejectedValue(new RemoteAgentError('CONNECTION_LOST', true));
+  const original = new RemoteAgentActions('binding', port, request, () => {});
+  expect(() =>
+    original.respond(target, {
+      kind: 'submit',
+      actionId: 'confirm',
+      values: { invalid: { selected: ['a'], extra: true } as never },
+    }),
+  ).toThrow();
+  expect(storage.write).not.toHaveBeenCalled();
+  expect(request).not.toHaveBeenCalled();
+
+  const response = {
+    kind: 'submit' as const,
+    actionId: 'confirm',
+    values: {
+      reason: 'Reviewed',
+      count: 2,
+      note: { selected: ['a'], text: 'Keep' },
+      enabled: false,
+    },
+  };
+  const action = await original.respond(target, response);
+  const method = 'agent.interactions.respond';
+  const command = { ...target, commandId: action.id, response };
+  expect(request).toHaveBeenCalledWith(method, command);
+  original.stop();
+
+  const retry = jest
+    .fn()
+    .mockRejectedValueOnce(new RemoteAgentError('NOT_FOUND'))
+    .mockResolvedValueOnce(receipt(action.id, 'applied', { method }));
+  const restored = new RemoteAgentActions('binding', port, retry, () => {});
+  await restored.recover();
+  expect(retry.mock.calls).toEqual([
+    ['agent.commands.get', { commandId: action.id }],
+    [method, command],
+  ]);
+});
+
 it('retains the workspace, model and create command identity through a lost create response', async () => {
   const { port } = journal();
   const request = jest.fn().mockRejectedValue(new RemoteAgentError('CONNECTION_LOST', true));
@@ -932,4 +981,51 @@ it('recovers a first message after upload completed without losing its frozen re
   await recovered.recover();
   expect(recovered.getStarts()[0].status).toBe('applied');
   expect(sent).toEqual([expect.objectContaining({ text: startInput.text, attachments: refs })]);
+});
+
+it('preserves rejection details and attachments when handing off a failed first send', async () => {
+  const { port } = journal();
+  const request = jest.fn(async (name: string, body: any) => {
+    if (name === 'agent.sessions.get') return sessionResult('s');
+    if (name === method) {
+      return {
+        ...receipt(body.commandId, 'rejected', {
+          error: {
+            reason: 'TARGET_UNAVAILABLE',
+            message: 'Agent empty has no model configured',
+          },
+        }),
+        method: name,
+      };
+    }
+    return { ...receipt(body.commandId, 'applied'), method: name };
+  });
+  const actions = new RemoteAgentActions(
+    'pc:grant',
+    port,
+    request,
+    () => {},
+    async () => [{ uploadId: 'u1' }],
+  );
+  const start = await actions.start({ ...startInput, attachments: [uploadAttachment] });
+  expect(start).toMatchObject({
+    status: 'rejected',
+    sessionId: 's',
+    error: 'TARGET_UNAVAILABLE',
+    errorMessage: 'Agent empty has no model configured',
+    attachments: [uploadAttachment],
+  });
+  actions.release(start.id);
+  expect(actions.getStarts()).toEqual([]);
+  expect(actions.get()).toEqual([
+    expect.objectContaining({
+      kind: 'send',
+      sessionId: 's',
+      status: 'rejected',
+      text: startInput.text,
+      attachments: [uploadAttachment],
+      error: 'TARGET_UNAVAILABLE',
+      errorMessage: 'Agent empty has no model configured',
+    }),
+  ]);
 });

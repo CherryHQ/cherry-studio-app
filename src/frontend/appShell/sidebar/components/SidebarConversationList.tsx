@@ -11,6 +11,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { cn } from '@cherrystudio/ui/utils';
+import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import {
   type ReactNode,
@@ -18,6 +19,7 @@ import {
   use,
   useCallback,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react';
@@ -45,6 +47,7 @@ import { conversationHref, useConversationTarget } from '@/frontend/appShell/nav
 import { useExportConversation } from '@/frontend/appShell/sharing';
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
+import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { appSidebar } from '@/frontend/utils/constants';
@@ -52,7 +55,9 @@ import { appSidebar } from '@/frontend/utils/constants';
 import { useSidebarActions } from '../context';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import { SidebarAgentNewChatRow } from './SidebarAgentNewChatRow';
 import {
+  type RenderSidebarViewport,
   useSidebarBranchLayoutRefresh,
   useSidebarBranchTransition,
 } from './SidebarBranchScrollView';
@@ -67,7 +72,8 @@ import {
 } from './SidebarSessionBranch';
 
 type RegisterEndReached = (handler?: () => void) => void;
-const AgentGroupExpanded = createContext(true);
+type RetainSessionRoot = (id: string) => () => void;
+const SidebarDisclosureExpanded = createContext(true);
 const noSessionPath: readonly ConversationSummary[] = [];
 const noAncestorContinuations: readonly SidebarSessionBranchAncestor[] = [];
 const statusLabelKeys = {
@@ -104,56 +110,78 @@ export function SidebarConversationList({
   mode,
   showLoading,
   registerEndReachedHandler,
+  header,
+  renderViewport,
 }: {
   mode: 'agents' | 'sessions';
   showLoading: boolean;
   registerEndReachedHandler: RegisterEndReached;
+  header?: ReactNode;
+  renderViewport?: RenderSidebarViewport;
 }) {
   const source = useConversationSource();
   const { availability } = useConversationSourceState();
   const router = useRouter();
   const connectionId = source.ref.kind === 'desktop' ? source.ref.connectionId : undefined;
-  return (
+  const onRepair = () => router.push('/settings/device-connections');
+  const catalogHeader = (
     <>
-      <ConversationStatus
-        availability={availability}
-        className="px-5"
-        onRepair={() => router.push('/settings/device-connections')}
-        onOpenDeviceSettings={
-          connectionId
-            ? () =>
-                router.push({
-                  pathname: '/settings/device-connections/[connectionId]',
-                  params: { connectionId },
-                })
-            : undefined
-        }
-      />
-      <SidebarCatalog
-        key={source.scope}
-        mode={mode}
-        showLoading={showLoading}
-        registerEndReachedHandler={registerEndReachedHandler}
-      />
+      {header}
+      {connectionId ? (
+        <SidebarDesktopConversationStatus
+          availability={availability}
+          connectionId={connectionId}
+          onRepair={onRepair}
+        />
+      ) : (
+        <ConversationStatus availability={availability} className="px-5" onRepair={onRepair} />
+      )}
     </>
   );
+  const sessions =
+    mode === 'sessions' ? (
+      <SidebarCurrentSessionList
+        key={source.scope}
+        showLoading={showLoading}
+        registerEndReachedHandler={registerEndReachedHandler}
+        header={renderViewport ? catalogHeader : undefined}
+        renderViewport={renderViewport}
+      />
+    ) : null;
+  if (sessions && renderViewport) return sessions;
+
+  const content = (
+    <>
+      {catalogHeader}
+      {sessions ?? <SidebarAgentGroups key={source.scope} showLoading={showLoading} />}
+    </>
+  );
+  return renderViewport ? renderViewport(content) : content;
 }
 
-function SidebarCatalog({
-  mode,
-  showLoading,
-  registerEndReachedHandler,
+function SidebarDesktopConversationStatus({
+  availability,
+  connectionId,
+  onRepair,
 }: {
-  mode: 'agents' | 'sessions';
-  showLoading: boolean;
-  registerEndReachedHandler: RegisterEndReached;
+  availability: ReturnType<typeof useConversationSourceState>['availability'];
+  connectionId: string;
+  onRepair: () => void;
 }) {
-  return mode === 'agents' ? (
-    <SidebarAgentGroups showLoading={showLoading} />
-  ) : (
-    <SidebarSessions
-      showLoading={showLoading}
-      registerEndReachedHandler={registerEndReachedHandler}
+  const router = useRouter();
+  const desktopConnections = useBackendModule('desktopConnections');
+  return (
+    <ConversationStatus
+      availability={availability}
+      className="px-5"
+      onRepair={onRepair}
+      onReconnect={() => void desktopConnections.reconnect(connectionId)}
+      onOpenDeviceSettings={() =>
+        router.push({
+          pathname: '/settings/device-connections/[connectionId]',
+          params: { connectionId },
+        })
+      }
     />
   );
 }
@@ -299,19 +327,44 @@ function SidebarAgentGroup({
           </Pressable>
         )}
       </View>
-      <AgentGroupExpanded value={expanded}>
+      <SidebarDisclosureExpanded value={expanded}>
         <DisclosureContent onAnimatingChange={setBranchTransition}>
           {expanded ? (
-            <SidebarSessions
-              agentRef={agent.ref}
-              agentId={agent.id}
-              onSelect={onSelect}
-              showLoading={showLoading}
-            />
+            <>
+              {!onSelect ? (
+                <View className="px-2">
+                  <SidebarAgentNewChatItem agent={agent} />
+                </View>
+              ) : null}
+              <SidebarSessions
+                agentRef={agent.ref}
+                agentId={agent.id}
+                onSelect={onSelect}
+                showLoading={showLoading}
+              />
+            </>
           ) : null}
         </DisclosureContent>
-      </AgentGroupExpanded>
+      </SidebarDisclosureExpanded>
     </View>
+  );
+}
+
+function SidebarAgentNewChatItem({ agent }: { agent: AgentSummary }) {
+  const { t } = useTranslation();
+  const source = useConversationSource();
+  const { startNewConversation } = useSidebarActions('Sidebar agent new chat');
+  const disabled = useSidebarSelectionSnapshot((state) => state.isSelecting || state.isDeleting);
+
+  return (
+    <SidebarAgentNewChatRow
+      accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
+      disabled={disabled}
+      label={t('session.list.newSession')}
+      leading={<SidebarAgentIconSlot />}
+      onPress={() => startNewConversation({ source: source.ref, agentId: agent.id })}
+      testID={`sidebar-agent-new-chat-${agent.id}`}
+    />
   );
 }
 
@@ -357,6 +410,8 @@ type SidebarSessionsProps = {
   onSelect?: SelectDestination;
   registerEndReachedHandler?: RegisterEndReached;
   showLoading: boolean;
+  header?: ReactNode;
+  renderViewport?: RenderSidebarViewport;
 };
 
 function SidebarSessions(props: SidebarSessionsProps) {
@@ -370,17 +425,19 @@ function SidebarSessions(props: SidebarSessionsProps) {
 /** Drawer visibility and automatic path expansion stay out of the destination picker. */
 function SidebarCurrentSessionList(props: SidebarSessionsProps) {
   const source = useConversationSource();
-  const navigation = useConversationTarget(source.ref);
+  const { sessionId: selectedSessionId } = useConversationTarget(source.ref);
   const [isSessionTreeEnabled] = usePreference('ui.sidebar.session_tree_enabled');
   const visible = useSidebarPresence() !== 'closed';
   const path = useConversationSessionPath(
-    visible && isSessionTreeEnabled ? navigation.sessionId : undefined,
+    isSessionTreeEnabled ? selectedSessionId : undefined,
+    visible,
   );
   return (
     <SidebarSessionList
       key={isSessionTreeEnabled ? 'tree' : 'flat'}
       {...props}
-      activePath={path.items}
+      activePath={isSessionTreeEnabled ? path.items : noSessionPath}
+      selectedSessionId={selectedSessionId}
       visible={visible}
       isSessionTreeEnabled={isSessionTreeEnabled}
     />
@@ -400,21 +457,24 @@ function SidebarSessionList({
   agentRef,
   agentId,
   activePath = noSessionPath,
+  selectedSessionId,
   visible = true,
   isSessionTreeEnabled = true,
   onSelect,
   registerEndReachedHandler,
   showLoading,
+  header,
+  renderViewport,
 }: {
   activePath?: readonly ConversationSummary[];
+  selectedSessionId?: string;
   visible?: boolean;
   isSessionTreeEnabled?: boolean;
 } & SidebarSessionsProps) {
   const { t } = useTranslation();
   const refreshBranchLayout = useSidebarBranchLayoutRefresh();
   const source = useConversationSource();
-  const navigation = useConversationTarget(source.ref);
-  const groupExpanded = use(AgentGroupExpanded);
+  const groupExpanded = use(SidebarDisclosureExpanded);
   const query = useConversationSessions(
     agentRef,
     groupExpanded && (source.ref.kind !== 'desktop' || visible),
@@ -427,15 +487,91 @@ function SidebarSessionList({
   const [wasLoading, setWasLoading] = useState(false);
   if (query.isLoading && !wasLoading) setWasLoading(true);
   else if (!query.isPending && wasLoading) setWasLoading(false);
-  const leading = agentRef ? <SidebarAgentIconSlot /> : undefined;
+  const leading = useMemo(() => (agentRef ? <SidebarAgentIconSlot /> : undefined), [agentRef]);
   const { hasNextPage, isFetchingNextPage, fetchNextPage, items: sessions, isError } = query;
   const root = activePath[0];
-  // The selected family's identity restores its path on navigation or drawer reopening.
-  // Other expanded families keep their own state.
-  const pathTarget = visible ? activePath.at(-1)?.ref.sessionId : undefined;
-  const shownSessions = includePathSession(
-    sessions.slice(0, limit),
-    isSessionTreeEnabled && (!agentRef || root?.agentId === agentId) ? root : undefined,
+  const includedRoot =
+    isSessionTreeEnabled && (!agentRef || root?.agentId === agentId) ? root : undefined;
+  const shownSessions = useMemo(
+    () => includePathSession(sessions.slice(0, limit), includedRoot),
+    [includedRoot, limit, sessions],
+  );
+  const [retainedRoots, setRetainedRoots] = useState<ReadonlyMap<string, number>>(() => new Map());
+  const retainSessionRoot = useCallback<RetainSessionRoot>((id) => {
+    const changeCount = (by: number) => {
+      setRetainedRoots((current) => {
+        const next = new Map(current);
+        const count = (next.get(id) ?? 0) + by;
+        if (count > 0) next.set(id, count);
+        else next.delete(id);
+        return next;
+      });
+    };
+    changeCount(1);
+    return () => changeCount(-1);
+  }, []);
+  const retainRoot = renderViewport ? retainSessionRoot : undefined;
+  // Expanded families and in-flight exports keep their owners even outside the viewport.
+  const alwaysRender = useMemo(() => {
+    const keys = new Set(retainedRoots.keys());
+    if (includedRoot) keys.add(includedRoot.ref.sessionId);
+    return { keys: [...keys] };
+  }, [includedRoot, retainedRoots]);
+  const canShowBranches = isSessionTreeEnabled && Boolean(source.catalog.listSessionChildren);
+  const treeVisible = canShowBranches && visible;
+  const renderSession = useCallback(
+    (session: ConversationSummary) => {
+      const id = session.ref.sessionId;
+      if (canShowBranches && session.hasChildren)
+        return (
+          <SidebarSessionTreeNode
+            key={id}
+            session={session}
+            leading={leading}
+            onSelect={onSelect}
+            activePath={activePath}
+            selectedSessionId={selectedSessionId}
+            visible={treeVisible}
+            retainRoot={retainRoot}
+          />
+        );
+      if (onSelect)
+        return (
+          <DestinationSessionRow key={id} leading={leading} onSelect={onSelect} session={session} />
+        );
+      return (
+        <SidebarSessionRow
+          key={id}
+          animateLayout={!isSessionTreeEnabled}
+          session={session}
+          selectionKey={JSON.stringify([source.scope, id])}
+          leading={leading}
+          selected={id === selectedSessionId}
+          retainRoot={retainRoot}
+        />
+      );
+    },
+    [
+      activePath,
+      canShowBranches,
+      isSessionTreeEnabled,
+      leading,
+      onSelect,
+      retainRoot,
+      selectedSessionId,
+      source.scope,
+      treeVisible,
+    ],
+  );
+  const renderItem = useCallback(
+    ({ item }: LegendListRenderItemProps<ConversationSummary>) => (
+      <View className="px-2">{renderSession(item)}</View>
+    ),
+    [renderSession],
+  );
+  const extraData = useMemo(
+    () => ({ activePath, selectedSessionId, treeVisible, canShowBranches }),
+    [activePath, selectedSessionId, treeVisible, canShowBranches],
   );
   const loadMore = useCallback(() => {
     if (isFetchingNextPage || isError || (limit >= sessions.length && !hasNextPage)) return;
@@ -448,29 +584,44 @@ function SidebarSessionList({
     registerEndReachedHandler?.(showAll ? loadMore : undefined);
     return () => registerEndReachedHandler?.();
   }, [loadMore, registerEndReachedHandler, showAll]);
+  const renderState = (content: ReactNode) =>
+    renderViewport
+      ? renderViewport(
+          <>
+            {header}
+            {content}
+          </>,
+        )
+      : content;
+
   if (query.isPending)
-    return showLoading && (query.isLoading || (!groupExpanded && wasLoading)) ? (
-      <View className="py-4">
-        <ContentState.Loading title={t('session.list.loading')} />
-      </View>
-    ) : null;
+    return renderState(
+      showLoading && (query.isLoading || (!groupExpanded && wasLoading)) ? (
+        <View className="py-4">
+          <ContentState.Loading title={t('session.list.loading')} />
+        </View>
+      ) : null,
+    );
   if (query.isError && !query.data)
-    return (
+    return renderState(
       <View className="px-5 py-4">
         <ContentState.Error
           title={t('session.list.loadFailed')}
           primaryAction={{ children: t('common.retry'), onPress: () => void query.refetch() }}
         />
-      </View>
+      </View>,
     );
   if (query.isSuccess && !shownSessions.length)
-    return (
-      <View className="px-5 py-4">
-        <ContentState.Empty description={t('session.list.empty')} />
-      </View>
-    );
-  return (
-    <View className="px-2" onLayout={refreshBranchLayout}>
+    return agentRef && !onSelect
+      ? null
+      : renderState(
+          <View className="px-5 py-4">
+            <ContentState.Empty description={t('session.list.empty')} />
+          </View>,
+        );
+
+  const listHeader = (
+    <>
       {!agentRef && !onSelect && query.isCachedCatalog && shownSessions.length > 0 ? (
         <Text className="px-3 pb-2 text-muted-foreground text-sm">
           {t('remoteAgent.cachedCatalog')}
@@ -483,37 +634,10 @@ function SidebarSessionList({
           limit={shownSessions.length}
         />
       )}
-      {shownSessions.map((session) =>
-        isSessionTreeEnabled && session.hasChildren && source.catalog.listSessionChildren ? (
-          <SidebarSessionTreeNode
-            key={
-              session.ref.sessionId === root?.ref.sessionId && pathTarget
-                ? JSON.stringify([session.ref.sessionId, pathTarget])
-                : session.ref.sessionId
-            }
-            session={session}
-            leading={leading}
-            onSelect={onSelect}
-            activePath={activePath}
-            visible={visible}
-          />
-        ) : onSelect ? (
-          <DestinationSessionRow
-            key={session.ref.sessionId}
-            leading={leading}
-            onSelect={onSelect}
-            session={session}
-          />
-        ) : (
-          <SidebarSessionRow
-            key={session.ref.sessionId}
-            session={session}
-            selectionKey={JSON.stringify([source.scope, session.ref.sessionId])}
-            leading={leading}
-            selected={session.ref.sessionId === navigation.sessionId}
-          />
-        ),
-      )}
+    </>
+  );
+  const footer = (
+    <>
       {query.isError ? (
         <LoadMore
           leading={leading}
@@ -536,8 +660,35 @@ function SidebarSessionList({
           </Text>
         </SidebarRowContent>
       ) : null}
+    </>
+  );
+  if (renderViewport) {
+    return renderViewport(
+      <>
+        {header}
+        <View className="px-2">{listHeader}</View>
+      </>,
+      {
+        alwaysRender,
+        data: shownSessions,
+        extraData,
+        keyExtractor: sidebarSessionKey,
+        renderItem,
+        ListFooterComponent: <View className="px-2">{footer}</View>,
+      },
+    );
+  }
+  return (
+    <View className="px-2" onLayout={refreshBranchLayout}>
+      {listHeader}
+      {shownSessions.map(renderSession)}
+      {footer}
     </View>
   );
+}
+
+function sidebarSessionKey(session: ConversationSummary) {
+  return session.ref.sessionId;
 }
 
 type SidebarSessionTreeNodeProps = {
@@ -548,7 +699,9 @@ type SidebarSessionTreeNodeProps = {
   ancestorContinuations?: readonly SidebarSessionBranchAncestor[];
   hasFollowingSibling?: boolean;
   activePath: readonly ConversationSummary[];
+  selectedSessionId?: string;
   visible: boolean;
+  retainRoot?: RetainSessionRoot;
 };
 
 function SidebarSessionTreeNode({
@@ -559,17 +712,36 @@ function SidebarSessionTreeNode({
   ancestorContinuations = noAncestorContinuations,
   hasFollowingSibling = false,
   activePath,
+  selectedSessionId,
   visible,
+  retainRoot,
 }: SidebarSessionTreeNodeProps) {
   const source = useConversationSource();
-  const navigation = useConversationTarget(source.ref);
+  const isAncestorExpanded = use(SidebarDisclosureExpanded);
+  const setBranchTransition = useSidebarBranchTransition();
   const canExpand = Boolean(session.hasChildren && source.catalog.listSessionChildren);
   const selectedId = activePath.at(-1)?.ref.sessionId;
   const onSelectedPath = activePath.some((item) => item.ref.sessionId === session.ref.sessionId);
-  const [isExpanded, setExpanded] = useState(
-    onSelectedPath && selectedId !== session.ref.sessionId,
-  );
-  const expanded = canExpand && isExpanded;
+  const id = session.ref.sessionId;
+  const isOnActiveAncestorPath = onSelectedPath && selectedId !== id;
+  const expansionTarget = visible && isOnActiveAncestorPath ? selectedId : undefined;
+  const [disclosure, setDisclosure] = useState(() => ({
+    target: expansionTarget,
+    manualExpanded: false,
+    autoExpanded: Boolean(expansionTarget),
+  }));
+  if (
+    disclosure.target !== expansionTarget ||
+    (!isOnActiveAncestorPath && disclosure.autoExpanded)
+  ) {
+    setDisclosure({
+      ...disclosure,
+      target: expansionTarget,
+      autoExpanded: isOnActiveAncestorPath && (Boolean(expansionTarget) || disclosure.autoExpanded),
+    });
+  }
+  const expanded = canExpand && (disclosure.manualExpanded || disclosure.autoExpanded);
+  useEffect(() => (expanded ? retainRoot?.(id) : undefined), [expanded, id, retainRoot]);
   const position: SidebarSessionBranchPosition = {
     kind: 'session',
     depth,
@@ -579,25 +751,40 @@ function SidebarSessionTreeNode({
     onSelectedPath,
   };
   const branch: SidebarSessionBranchAction | undefined = canExpand
-    ? { expanded, toggle: () => setExpanded((value) => !value) }
-    : undefined;
-  const descendants = expanded ? (
-    <SidebarSessionChildren
-      parent={session}
-      leading={leading}
-      onSelect={onSelect}
-      depth={depth + 1}
-      ancestorContinuations={
-        depth === 0
-          ? noAncestorContinuations
-          : [
-              ...ancestorContinuations,
-              { sessionId: session.ref.sessionId, continues: hasFollowingSibling },
-            ]
+    ? {
+        expanded,
+        toggle: () =>
+          setDisclosure((value) => ({
+            ...value,
+            manualExpanded: !(value.manualExpanded || value.autoExpanded),
+            autoExpanded: false,
+          })),
       }
-      activePath={activePath}
-      visible={visible}
-    />
+    : undefined;
+  const descendants = canExpand ? (
+    <SidebarDisclosureExpanded value={isAncestorExpanded && expanded}>
+      <DisclosureContent animateOnMount={false} onAnimatingChange={setBranchTransition}>
+        {expanded ? (
+          <SidebarSessionChildren
+            parent={session}
+            leading={leading}
+            onSelect={onSelect}
+            depth={depth + 1}
+            ancestorContinuations={
+              depth === 0
+                ? noAncestorContinuations
+                : [
+                    ...ancestorContinuations,
+                    { sessionId: session.ref.sessionId, continues: hasFollowingSibling },
+                  ]
+            }
+            activePath={activePath}
+            selectedSessionId={selectedSessionId}
+            visible={visible}
+          />
+        ) : null}
+      </DisclosureContent>
+    </SidebarDisclosureExpanded>
   ) : null;
   return onSelect ? (
     <DestinationSessionRow
@@ -614,7 +801,8 @@ function SidebarSessionTreeNode({
       session={session}
       leading={leading}
       selectionKey={JSON.stringify([source.scope, session.ref.sessionId])}
-      selected={session.ref.sessionId === navigation.sessionId}
+      selected={id === selectedSessionId}
+      retainRoot={retainRoot}
       position={position}
       branch={branch}
     >
@@ -630,14 +818,16 @@ function SidebarSessionChildren({
   depth,
   ancestorContinuations,
   activePath,
+  selectedSessionId,
   visible,
-}: Omit<SidebarSessionTreeNodeProps, 'session' | 'hasFollowingSibling'> & {
+}: Omit<SidebarSessionTreeNodeProps, 'session' | 'hasFollowingSibling' | 'retainRoot'> & {
   parent: ConversationSummary;
   depth: number;
   ancestorContinuations: readonly SidebarSessionBranchAncestor[];
 }) {
   const { t } = useTranslation();
-  const query = useConversationSessionChildren(parent.ref, visible);
+  const isDisclosureExpanded = use(SidebarDisclosureExpanded);
+  const query = useConversationSessionChildren(parent.ref, visible && isDisclosureExpanded);
   const sessions = includePathSession(
     query.items,
     activePath.find((item) => item.forkedFromSessionId === parent.ref.sessionId),
@@ -653,7 +843,9 @@ function SidebarSessionChildren({
     />
   ) : query.isLoading ? (
     <SidebarRowContent leading={rowLeading}>
-      <Text className="text-muted-foreground text-sm">{t('session.list.loading')}</Text>
+      <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
+        {t('session.list.loading')}
+      </Text>
     </SidebarRowContent>
   ) : null;
   return (
@@ -675,6 +867,7 @@ function SidebarSessionChildren({
           ancestorContinuations={ancestorContinuations}
           hasFollowingSibling={index < sessions.length - 1 || Boolean(footer)}
           activePath={activePath}
+          selectedSessionId={selectedSessionId}
           visible={visible}
         />
       ))}
@@ -705,7 +898,7 @@ function SidebarSessionSelectionRegistration({
   const source = useConversationSource();
   const { registerList } = useSidebarSelection();
   const key = `${source.scope}:${listKey ?? agentRef ?? ''}`;
-  const groupExpanded = use(AgentGroupExpanded);
+  const groupExpanded = use(SidebarDisclosureExpanded);
   const unregister = useRef<(() => void) | undefined>(undefined);
   useEffect(() => {
     if (!groupExpanded) return;
@@ -798,6 +991,7 @@ function DestinationSessionRow({
 }
 
 function SidebarSessionRow({
+  animateLayout = false,
   session,
   selectionKey,
   leading,
@@ -805,7 +999,9 @@ function SidebarSessionRow({
   position,
   branch,
   children,
+  retainRoot,
 }: {
+  animateLayout?: boolean;
   session: ConversationSummary;
   selectionKey: string;
   leading?: ReactNode;
@@ -813,15 +1009,25 @@ function SidebarSessionRow({
   position?: SidebarSessionBranchPosition;
   branch?: SidebarSessionBranchAction;
   children?: ReactNode;
+  retainRoot?: RetainSessionRoot;
 }) {
   const { t } = useTranslation();
   const { alert } = useAlert();
   const { toast } = useToast();
-  const { closeDrawer } = useSidebarActions('Sidebar session');
+  const isDisclosureExpanded = use(SidebarDisclosureExpanded);
+  // A collapsed disclosure already runs the exit for its retained rows.
+  const exiting = isDisclosureExpanded ? rowExit : undefined;
+  const { navigateToSession } = useSidebarActions('Sidebar session');
+  const href = conversationHref(session.ref);
   const { rename, remove, status } = useConversationPreview(session.ref, {
     includeDescendants: branch?.expanded === false,
   });
   const { exportConversation, isExporting, canExport } = useExportConversation(session.ref);
+  const { sessionId } = session.ref;
+  useEffect(
+    () => (isExporting ? retainRoot?.(sessionId) : undefined),
+    [isExporting, retainRoot, sessionId],
+  );
   const selection = useSidebarSelection();
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const isDeleting = useSidebarSelectionSnapshot((state) => state.isDeleting);
@@ -917,7 +1123,7 @@ function SidebarSessionRow({
           : { selected, disabled: isDeleting }
       }
       disabled={isDeleting || (isSelecting && remove?.availability.state !== 'enabled')}
-      onPress={isSelecting ? () => selection.toggle(selectionKey) : closeDrawer}
+      onPress={isSelecting ? () => selection.toggle(selectionKey) : undefined}
       testID={`sidebar-session-${session.ref.sessionId}`}
     >
       {({ pressed }) =>
@@ -939,7 +1145,7 @@ function SidebarSessionRow({
               isSelected={!isSelecting && selected}
             />
             {isSelecting ? (
-              <Animated.View entering={selectionEntrance} exiting={rowExit}>
+              <Animated.View entering={selectionEntrance} exiting={exiting}>
                 <SelectionIndicator
                   disabled={isDeleting || remove?.availability.state !== 'enabled'}
                   selected={checked}
@@ -954,8 +1160,9 @@ function SidebarSessionRow({
   return (
     <>
       <SidebarSessionBranchFrame
-        layout={rowLayout}
-        exiting={rowExit}
+        // In tree mode the disclosure's height moves sibling rows with the clip.
+        layout={animateLayout ? rowLayout : undefined}
+        exiting={exiting}
         position={position}
         leading={leading}
         selected={!isSelecting && selected}
@@ -975,7 +1182,11 @@ function SidebarSessionRow({
             {isSelecting ? (
               renderRow(renderCanvas)
             ) : (
-              <ContextMenuLink href={conversationHref(session.ref)} items={isDeleting ? [] : menu}>
+              <ContextMenuLink
+                href={href}
+                items={isDeleting ? [] : menu}
+                onPress={(event) => navigateToSession(href, event)}
+              >
                 {renderRow(renderCanvas)}
               </ContextMenuLink>
             )}
@@ -1070,7 +1281,7 @@ function LoadMore({
           className={cn('w-full', pressed && 'bg-sidebar-accent')}
           leading={leading}
         >
-          <Text className="min-w-0 flex-1 text-muted-foreground text-sm">
+          <Text className="min-w-0 flex-1 text-muted-foreground text-sm" numberOfLines={1}>
             {label ?? t('session.list.loadMore')}
           </Text>
         </SidebarRowContent>

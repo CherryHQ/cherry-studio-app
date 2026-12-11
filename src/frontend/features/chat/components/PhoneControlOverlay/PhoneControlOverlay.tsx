@@ -8,9 +8,9 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { useIsFocused } from 'expo-router';
-import { Fragment, useCallback, useState } from 'react';
+import { Fragment, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Pressable, ScrollView, Text, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -26,11 +26,7 @@ type PhoneControlOverlayProps = {
   composerHeight?: SharedValue<number>;
 };
 
-export function PhoneControlOverlay(props: PhoneControlOverlayProps) {
-  return Platform.OS === 'android' ? <AndroidPhoneControlOverlay {...props} /> : null;
-}
-
-function AndroidPhoneControlOverlay({ sessionId, composerHeight }: PhoneControlOverlayProps) {
+export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlOverlayProps) {
   const { t } = useTranslation();
   const isFocused = useIsFocused();
   const phone = usePhoneControl();
@@ -85,12 +81,9 @@ function AgentPip({
   const dockLift = expansion?.meta.dockLift;
   const { bottom } = useSafeAreaInsets();
   const { isRunning, run } = useAsyncAction();
-  const [broughtToFront, setBroughtToFront] = useState(false);
   const { state, setPipState } = phone;
   const { pendingConfirmation, pipState, status } = state;
   const waiting = status === 'waiting_user';
-
-  if (!waiting && broughtToFront) setBroughtToFront(false);
 
   const collapse = useCallback(() => setPipState('collapsed'), [setPipState]);
   const pipVisible = isFocused && !expansion?.state.isPresented && !pendingConfirmation;
@@ -104,7 +97,8 @@ function AgentPip({
       composerContentGap,
   }));
 
-  const needsHandoff = waiting && Boolean(state.targetPackageName) && !broughtToFront;
+  const needsHandoff =
+    waiting && state.mode === 'virtual_display' && Boolean(state.targetPackageName);
   const canResume = status === 'paused' || (waiting && !needsHandoff);
   const taskActionLabel = needsHandoff
     ? t('phoneControl.overlay.bringToFront', 'Bring app to front')
@@ -113,15 +107,10 @@ function AgentPip({
       : t('phoneControl.overlay.takeOver', 'Take over');
 
   const runTaskAction = async () => {
-    const outcome = await run(async ({ isCurrent }) => {
-      if (canResume) {
-        await phone.resumeTask();
-      } else if (state.targetPackageName) {
-        if (!(await phone.bringTargetAppToForeground())) return false;
-        if (waiting && isCurrent()) setBroughtToFront(true);
-      } else {
-        await phone.pauseTask();
-      }
+    const outcome = await run(async () => {
+      if (canResume) return phone.resumeTask();
+      if (state.targetPackageName) return phone.bringTargetAppToForeground();
+      await phone.pauseTask();
       return true;
     });
     if (outcome.status === 'failed' || (outcome.status === 'completed' && !outcome.value)) {

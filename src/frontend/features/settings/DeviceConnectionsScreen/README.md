@@ -1,9 +1,9 @@
 # Device connections
 
-The page family owns settings navigation and its presentation. `DesktopPairingProvider` holds
-transient invitation input. Its public `useDesktopPairingInput`, `useDesktopPairing`,
-`usePairingInvitationInput`, and `useScannerPermissions` exports let onboarding route adapters
-reuse system authorization and pairing behavior while rendering dedicated first-use screens.
+The page family owns settings navigation and its presentation. The app-shell device pairing
+provider holds transient invitations and claims the matching scan for the mounted destination.
+The settings and onboarding routes use the same invitation and pairing contracts while rendering
+their own screens.
 `desktopConnectionErrorMessage` exposes existing translated recovery information to those adapters.
 First-use adapters request a summary; detailed connection diagnostics remain available in settings.
 

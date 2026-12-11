@@ -47,6 +47,7 @@ describe('AgentService persistence', () => {
     ) as unknown as Database;
     dbService = {
       getDb: () => database,
+      withReadDb: async <T>(callback: (db: Database) => Promise<T>) => callback(database),
       withWriteTx: async <T>(callback: (tx: Database) => Promise<T>) => {
         sqlite.exec('BEGIN IMMEDIATE');
         try {
@@ -104,6 +105,47 @@ describe('AgentService persistence', () => {
       model: 'openai::gpt-4',
       name: 'Researcher',
       toolApprovalMode: 'auto',
+    });
+  });
+
+  it('validates new default folders while allowing edits and clears after a folder is trashed', async () => {
+    const activeId = mockRandomUUID();
+    const otherId = mockRandomUUID();
+    const missingId = mockRandomUUID();
+    const insertFolder = sqlite.prepare(
+      'INSERT INTO file_folder (id, name, name_key, created_at, updated_at, deleted_at) VALUES (?, ?, ?, 1, 1, ?)',
+    );
+    insertFolder.run(activeId, 'Reports', 'reports', null);
+    insertFolder.run(otherId, 'Old', 'old', 2);
+    for (const id of [missingId, otherId]) {
+      await expect(
+        agentService.create({ name: 'Writer', defaultWorkspaceFolderId: id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    const agent = await agentService.create({ name: 'Writer', defaultWorkspaceFolderId: activeId });
+    expect(agent.defaultWorkspaceFolderId).toBe(activeId);
+    sqlite.prepare('UPDATE file_folder SET deleted_at = 2 WHERE id = ?').run(activeId);
+    await expect(
+      agentService.update(agent.id, { name: 'Renamed', defaultWorkspaceFolderId: activeId }),
+    ).resolves.toMatchObject({ name: 'Renamed', defaultWorkspaceFolderId: activeId });
+    for (const id of [missingId, otherId]) {
+      await expect(
+        agentService.update(agent.id, { defaultWorkspaceFolderId: id }),
+      ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    }
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: null }),
+    ).resolves.toMatchObject({
+      defaultWorkspaceFolderId: null,
+    });
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: activeId }),
+    ).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    sqlite.prepare('UPDATE file_folder SET deleted_at = NULL WHERE id = ?').run(activeId);
+    await expect(
+      agentService.update(agent.id, { defaultWorkspaceFolderId: activeId }),
+    ).resolves.toMatchObject({
+      defaultWorkspaceFolderId: activeId,
     });
   });
 
@@ -486,6 +528,18 @@ describe('AgentService persistence', () => {
 
     await expect(agentService.createInitialAgent({ name: 'Cherry Agent' })).resolves.toBeNull();
     expect((await agentService.list()).items).toEqual([existing]);
+  });
+
+  it('detects local Agents even after deletion and ignores managed Agents', async () => {
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+    const managed = await agentService.create({ name: 'Organization Agent' });
+    sqlite.prepare('UPDATE agent SET managed_remote_id = ? WHERE id = ?').run('7', managed.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(false);
+
+    const local = await agentService.create({ name: 'Researcher' });
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
+    await agentService.delete(local.id);
+    await expect(agentService.hasLocalAgent()).resolves.toBe(true);
   });
 
   it('adds the initial Agent beside organization-managed Agents', async () => {

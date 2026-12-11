@@ -1,3 +1,4 @@
+import { LegendList } from '@legendapp/list/react-native';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -6,6 +7,7 @@ import type { ResolvedFileEntry } from '@/frontend/hooks/file';
 import type { FileEntry, FileEntryId } from '@/shared/data/types/file';
 
 import { FilePickerBottomSheet } from '../FilePickerBottomSheet';
+import { FilePickerList } from '../FilePickerList';
 
 let mockAttachments: ComposerAttachmentDraft[] = [];
 let mockEntries: ResolvedFileEntry[] = [];
@@ -86,7 +88,7 @@ jest.mock('react-i18next', () => ({
 
 jest.mock('@/frontend/components/Composer', () => ({
   useComposerActions: () => ({ addAttachments: mockAddAttachments }),
-  useComposerState: () => ({ attachments: mockAttachments }),
+  useComposerAttachments: () => mockAttachments,
 }));
 
 jest.mock('@/frontend/components/FileFolderPicker', () => ({
@@ -99,7 +101,7 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
 }));
 
 jest.mock('@/frontend/data', () => ({
-  useQuery: () => ({ data: [], error: null, isLoading: false, refetch: jest.fn() }),
+  useQuery: () => ({ data: undefined, error: null, isLoading: false, refetch: jest.fn() }),
 }));
 
 jest.mock('@/frontend/hooks/file', () => ({
@@ -168,6 +170,27 @@ function mount(props: Partial<Parameters<typeof FilePickerBottomSheet>[0]> = {})
     );
   });
 }
+
+test('keeps list items and row data stable until the directory or selection changes', () => {
+  const selection = {
+    attachedIds: new Set<FileEntryId>(),
+    selectedIds: new Set<FileEntryId>(),
+    onToggle: jest.fn(),
+  };
+  act(() => {
+    renderer = create(<FilePickerList {...selection} />);
+  });
+  const listProps = () => renderer.root.findByType(LegendList).props;
+  const initial = listProps();
+  act(() => renderer.update(<FilePickerList {...selection} />));
+  expect(listProps().data).toBe(initial.data);
+  expect(listProps().extraData).toBe(initial.extraData);
+
+  act(() => renderer.update(<FilePickerList {...selection} isSelectionLimitReached />));
+  expect(listProps().data).toBe(initial.data);
+  expect(listProps().extraData).not.toBe(initial.extraData);
+  expect(listProps().extraData.onToggleFolder).toBe(initial.extraData.onToggleFolder);
+});
 
 test('keeps New folder in the footer by default and appends Add when files are selected', () => {
   mount();

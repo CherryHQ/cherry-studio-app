@@ -20,13 +20,14 @@ export function createDiagnosticLogWriter(): LogWriter {
   let currentDay = '';
   let shard = 0;
   let historyBytes = 0;
+  const pendingParts: Uint8Array[] = [];
   let pendingDay = '';
-  let pending: Uint8Array[] = [];
   let pendingBytes = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  function prune(now: number) {
+  function prune(now: number, day?: string) {
     historyBytes = 0;
+    let latestShard = 0;
     const files = directory
       .list()
       .filter((entry): entry is File => entry instanceof File && LOG_NAME.test(entry.name));
@@ -37,8 +38,15 @@ export function createDiagnosticLogWriter(): LogWriter {
         historyBytes + file.size > MAX_HISTORY_BYTES
       )
         file.delete();
-      else historyBytes += file.size;
+      else {
+        historyBytes += file.size;
+        if (day) {
+          const match = LOG_NAME.exec(file.name);
+          if (match?.[1] === day) latestShard = Math.max(latestShard, Number(match[2] ?? 0));
+        }
+      }
     }
+    return latestShard;
   }
 
   function flushPending() {
@@ -46,31 +54,25 @@ export function createDiagnosticLogWriter(): LogWriter {
     timer = undefined;
     if (!pendingBytes) return;
     const now = Date.now();
-    const day = pendingDay;
-    if (day !== currentDay) {
+    if (pendingDay !== currentDay) {
       directory.create({ intermediates: true, idempotent: true });
-      prune(now);
-      shard = 0;
-      for (const entry of directory.list()) {
-        const match = LOG_NAME.exec(entry.name);
-        if (match?.[1] === day) shard = Math.max(shard, Number(match[2] ?? 0));
-      }
-      currentDay = day;
+      shard = prune(now, pendingDay);
+      currentDay = pendingDay;
     }
     const bytes = new Uint8Array(pendingBytes);
     let offset = 0;
-    for (const part of pending) {
+    for (const part of pendingParts) {
       bytes.set(part, offset);
       offset += part.length;
     }
-    let file = new File(directory, `app-error.${day}.log${shard ? `.${shard}` : ''}`);
+    let file = new File(directory, `app-error.${currentDay}.log${shard ? `.${shard}` : ''}`);
     if (file.exists && file.size + bytes.length > MAX_FILE_BYTES) {
-      file = new File(directory, `app-error.${day}.log.${++shard}`);
+      file = new File(directory, `app-error.${currentDay}.log.${++shard}`);
     }
     appendBytes(file, bytes);
     historyBytes += bytes.length;
     // Clear committed records before pruning, which can fail independently of the append.
-    pending = [];
+    pendingParts.length = 0;
     pendingBytes = 0;
     if (historyBytes > MAX_HISTORY_BYTES) prune(now);
   }
@@ -79,20 +81,23 @@ export function createDiagnosticLogWriter(): LogWriter {
     if (Date.parse(safe.timestamp) < Date.now() - MAX_AGE_MS) return;
     const day = safe.timestamp.slice(0, 10);
     const bytes = encoder.encode(`${JSON.stringify(safe)}\n`);
-    if (pendingDay !== day || pendingBytes + bytes.length > MAX_PENDING_BYTES) flushPending();
+    if (bytes.length > MAX_PENDING_BYTES)
+      throw new Error('Diagnostic log record exceeds the pending byte limit');
+    if (pendingBytes && (day !== pendingDay || pendingBytes + bytes.length > MAX_PENDING_BYTES)) {
+      flushPending();
+    }
     pendingDay = day;
-    pending.push(bytes);
+    pendingParts.push(bytes);
     pendingBytes += bytes.length;
 
-    // Preserve lifecycle events without opening and closing a file at each milestone.
-    // Errors still persist synchronously, including any preceding startup context.
+    // Errors still persist synchronously, including any preceding lifecycle events.
     if (safe.level !== 'info') {
       try {
         flushPending();
       } catch (error) {
         // The aggregator owns retries for error summaries; do not also retain their bytes.
-        if (pending.at(-1) === bytes) {
-          pending.pop();
+        if (pendingParts.at(-1) === bytes) {
+          pendingParts.pop();
           pendingBytes -= bytes.length;
         }
         throw error;

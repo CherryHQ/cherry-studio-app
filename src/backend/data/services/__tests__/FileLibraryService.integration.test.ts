@@ -239,7 +239,60 @@ describe('file library folders, versions, and workspaces', () => {
     validate();
   });
 
-  it('restores the entire subtree and its history, keeping Session bindings until purge', async () => {
+  it('paginates literal workspace matches via async SQLite across more than 999 folders', async () => {
+    const root = await library.createFolder(null, 'Workspace');
+    const child = await library.createFolder(root.id, 'Child');
+    const nested = await library.createFolder(child.id, 'Nested');
+    const deleted = await library.createFolder(root.id, 'Deleted');
+    const hidden = await library.createFolder(deleted.id, 'Hidden');
+    await create(1, { folderId: nested.id, filename: 'Report%_one.md' });
+    await create(2, { folderId: child.id, filename: 'Report%_two.md' });
+    await create(3, { folderId: nested.id, filename: 'ReportXX.md' });
+    await create(4, { folderId: hidden.id, filename: 'Report%_hidden.md' });
+    await create(5, { filename: 'Report%_outside.md' });
+    database.sqlite.prepare('UPDATE file_folder SET deleted_at = 1 WHERE id = ?').run(deleted.id);
+    database.sqlite.exec('UPDATE library_file SET updated_at = 100');
+    database.sqlite
+      .prepare(`WITH RECURSIVE numbers(n) AS (
+        VALUES (1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000
+      ) INSERT INTO file_folder (id, parent_id, name, name_key, created_at, updated_at)
+      SELECT 'bulk-' || n, ?, 'Folder-' || n, 'folder-' || n, 1, 1 FROM numbers`)
+      .run(root.id);
+
+    const sqliteReader = database.dbService.getSqlite();
+    const getAllAsync = jest.spyOn(sqliteReader, 'getAllAsync');
+    jest.spyOn(database.dbService, 'getSqlite').mockReturnValue(sqliteReader);
+    const query = { folderId: root.id, workspaceId: root.id, search: '%_', limit: 1 };
+    const first = await library.list(query);
+    expect(first.items.map((item) => item.id)).toEqual([id(2)]);
+    expect(first.nextCursor).toBeDefined();
+    const second = await library.list({ ...query, cursor: first.nextCursor });
+    expect(second.items).toMatchObject([{ id: id(1), entry: { id: id(1) }, versionCount: 1 }]);
+    expect(second.nextCursor).toBeUndefined();
+    expect(getAllAsync).toHaveBeenCalledTimes(2);
+    expect(getAllAsync).toHaveBeenCalledWith(expect.stringContaining('WITH RECURSIVE'), [
+      root.id,
+      '%\\%\\_%',
+      2,
+    ]);
+    await expect(library.contains(root.id, id(1))).resolves.toBe(true);
+    await expect(library.contains(root.id, id(4))).resolves.toBe(false);
+  });
+
+  it('terminates descendant traversal for stored cycles and checks deleted descendants on moves', async () => {
+    const root = await library.createFolder(null, 'Workspace');
+    const child = await library.createFolder(root.id, 'Child');
+    database.sqlite
+      .prepare('UPDATE file_folder SET parent_id = ? WHERE id = ?')
+      .run(child.id, root.id);
+    database.sqlite.prepare('UPDATE file_folder SET deleted_at = 1 WHERE id = ?').run(child.id);
+    await expect(library.updateFolder(root.id, { parentId: child.id })).rejects.toMatchObject({
+      code: 'CONFLICT',
+      message: 'A folder cannot be moved into itself or a descendant.',
+    });
+  });
+
+  it('restores the entire subtree and its history, keeping Session bindings and Agent defaults until purge', async () => {
     const root = await library.createFolder(null, 'Workspace');
     const child = await library.createFolder(root.id, 'Reports');
     await create(1, { folderId: child.id });
@@ -247,10 +300,17 @@ describe('file library folders, versions, and workspaces', () => {
     database.sqlite
       .exec(`INSERT INTO agent (id, name, order_key, created_at, updated_at) VALUES ('agent', 'Chat', 'a0', 1, 1);
       INSERT INTO agent_session (id, agent_id, last_activity_at, created_at, updated_at) VALUES ('session', 'agent', 1, 1, 1);`);
+    const agentDefault = database.sqlite.prepare(
+      'SELECT default_workspace_folder_id FROM agent WHERE id = ?',
+    );
+    database.sqlite
+      .prepare('UPDATE agent SET default_workspace_folder_id = ? WHERE id = ?')
+      .run(child.id, 'agent');
     await library.bindWorkspace('session', root.id);
     expect(await library.trashFolder(root.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
     expect((await library.workspaceBinding('session'))?.id).toBe(root.id);
     await expect(library.workspace('session')).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    expect(agentDefault.get('agent')).toEqual({ default_workspace_folder_id: child.id });
     await expect(entries.findAvailableByIds([id(1), id(2)])).resolves.toEqual([]);
     validate();
     await library.restore('folder', root.id);
@@ -258,15 +318,33 @@ describe('file library folders, versions, and workspaces', () => {
     expect((await library.history(id(1))).map((entry) => entry.id)).toEqual([id(2), id(1)]);
     await library.trashFolder(root.id);
     const deletedAt = (await library.folder(root.id))!.deletedAt!;
-    const purged = await library.purge({
-      kind: 'folder',
-      thumbnailEntryId: null,
-      id: root.id,
-      title: root.name,
-      deletedAt,
-      size: 10,
+    const changed = jest.fn(() => {
+      expect(agentDefault.get('agent')).toEqual({ default_workspace_folder_id: null });
     });
-    expect(purged?.map((entry) => entry.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
+    const unsubscribe = subscribeDataApiChanges(changed);
+    try {
+      const purged = await library.purge({
+        kind: 'folder',
+        thumbnailEntryId: null,
+        id: root.id,
+        title: root.name,
+        deletedAt,
+        size: 10,
+      });
+      expect(purged?.map((entry) => entry.id)).toEqual(expect.arrayContaining([id(1), id(2)]));
+      expect(changed).toHaveBeenCalledTimes(1);
+      expect(changed).toHaveBeenCalledWith(
+        expect.arrayContaining([
+          '/files/folders',
+          '/agent-sessions',
+          '/agent-sessions/session',
+          '/agents',
+          '/agents/agent',
+        ]),
+      );
+    } finally {
+      unsubscribe();
+    }
     await expect(library.workspaceBinding('session')).resolves.toBeNull();
     validate();
   });
@@ -301,6 +379,131 @@ describe('file library folders, versions, and workspaces', () => {
     await expect(library.trashFolder(folder.id, controller.signal)).rejects.toThrow();
     expect(await library.folder(folder.id)).toMatchObject({ deletedAt: null });
     expect((await library.history(id(1))).map((entry) => entry.id)).toEqual([id(2), id(1)]);
+    validate();
+  });
+
+  it('keeps conversation-only entries out of library views and promotes them cleanly', async () => {
+    const folder = await library.createFolder(null, 'Research');
+    await create(1, { folderId: folder.id, filename: 'chart.png', mediaType: 'image/png' });
+    const convOnly = await entries.create({
+      id: id(2),
+      filename: 'chart.png',
+      mediaType: 'image/png',
+      size: 128,
+      provenance: 'imported',
+      saveToLibrary: false,
+    });
+    const convRoot = await entries.create({
+      id: id(3),
+      filename: 'summary.pdf',
+      mediaType: 'application/pdf',
+      size: 256,
+      provenance: 'imported',
+      saveToLibrary: false,
+    });
+
+    expect(convOnly.isConversationOnly).toBe(true);
+    expect((await library.list()).items.map((item) => item.entry.id)).toEqual([id(1)]);
+    expect(await library.fileForEntry(id(2))).toBeNull();
+    expect(await library.contains(folder.id, id(2))).toBe(false);
+    validate();
+
+    const changed = jest.fn();
+    const unsubscribe = subscribeDataApiChanges(changed);
+    let promotedFolderFile;
+    let promotedRootFile;
+    try {
+      promotedFolderFile = await library.saveEntryToLibrary(id(2), folder.id);
+      promotedRootFile = await library.saveEntryToLibrary(id(3));
+    } finally {
+      unsubscribe();
+    }
+
+    expect(promotedFolderFile).toMatchObject({
+      id: id(2),
+      folderId: folder.id,
+      name: 'chart (2).png',
+      versionCount: 1,
+      entry: {
+        id: id(2),
+        filename: 'chart.png',
+        updatedAt: convOnly.updatedAt,
+      },
+    });
+    expect(promotedFolderFile.entry.isConversationOnly).toBeUndefined();
+    expect(promotedRootFile).toMatchObject({
+      id: id(3),
+      folderId: null,
+      name: 'summary.pdf',
+      versionCount: 1,
+      entry: {
+        id: id(3),
+        updatedAt: convRoot.updatedAt,
+      },
+    });
+    expect(promotedRootFile.entry.isConversationOnly).toBeUndefined();
+    expect(changed).toHaveBeenCalledTimes(2);
+    expect(changed).toHaveBeenNthCalledWith(
+      1,
+      expect.arrayContaining(['/files/library', `/files/entries/${id(2)}`]),
+    );
+    expect(await library.contains(folder.id, id(2))).toBe(true);
+    expect((await library.list()).items.map((item) => item.entry.id)).toEqual(
+      expect.arrayContaining([id(1), id(2), id(3)]),
+    );
+
+    // Repeating promotion is idempotent when folderId is omitted or matches, and rejects conflicts.
+    const otherFolder = await library.createFolder(null, 'Archive');
+    const repeatChanged = jest.fn();
+    const unsubRepeat = subscribeDataApiChanges(repeatChanged);
+    try {
+      await expect(library.saveEntryToLibrary(id(2))).resolves.toEqual(promotedFolderFile);
+      await expect(library.saveEntryToLibrary(id(2), folder.id)).resolves.toEqual(
+        promotedFolderFile,
+      );
+      await expect(library.saveEntryToLibrary(id(2), null)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      await expect(library.saveEntryToLibrary(id(2), otherFolder.id)).rejects.toMatchObject({
+        code: 'CONFLICT',
+      });
+      expect(await library.contains(folder.id, id(2))).toBe(true);
+      expect(repeatChanged).not.toHaveBeenCalled();
+    } finally {
+      unsubRepeat();
+    }
+    validate();
+  });
+
+  it('rejects saveEntryToLibrary when the entry or target folder does not exist', async () => {
+    const folder = await library.createFolder(null, 'Inbox');
+    const convOnly = await entries.create({
+      id: id(1),
+      filename: 'chart.png',
+      mediaType: 'image/png',
+      size: 64,
+      provenance: 'imported',
+      saveToLibrary: false,
+    });
+    const inLibrary = await entries.create({
+      id: id(2),
+      filename: 'saved.png',
+      mediaType: 'image/png',
+      size: 64,
+      provenance: 'imported',
+      folderId: folder.id,
+    });
+
+    await expect(library.saveEntryToLibrary(id(99))).rejects.toMatchObject({ code: 'NOT_FOUND' });
+    await expect(library.saveEntryToLibrary(convOnly.id, id(99))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await library.fileForEntry(convOnly.id)).toBeNull();
+
+    await expect(library.saveEntryToLibrary(inLibrary.id, id(99))).rejects.toMatchObject({
+      code: 'NOT_FOUND',
+    });
+    expect(await library.contains(folder.id, inLibrary.id)).toBe(true);
     validate();
   });
 });

@@ -77,6 +77,10 @@ export const userModelTable = sqliteTable(
     /** Custom capabilities or an exact preset override; null inherits the preset */
     capabilities: text({ mode: 'json' }).$type<ModelCapability[]>(),
 
+    /** Whether capabilities was explicitly supplied by the user. Historical empty arrays predate
+     *  this provenance bit and are treated as an implicit default. */
+    capabilitiesExplicit: integer({ mode: 'boolean' }).notNull().default(false),
+
     /** Supported input modalities (e.g., TEXT, VISION, AUDIO, VIDEO) */
     inputModalities: text({ mode: 'json' }).$type<Modality[]>(),
 

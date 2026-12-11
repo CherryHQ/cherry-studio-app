@@ -25,6 +25,7 @@ export function usePhoneControl() {
     openAccessibilitySettings: phoneControl.openAccessibilitySettings,
     openOverlaySettings: phoneControl.openOverlaySettings,
     openWirelessDebuggingSettings: phoneControl.openWirelessDebuggingSettings,
+    getHelperLaunchCommand: phoneControl.getHelperLaunchCommand,
     openXiaomiAutostartSettings: phoneControl.openXiaomiAutostartSettings,
     openXiaomiSecuritySettings: phoneControl.openXiaomiSecuritySettings,
     openAppDetailsSettings: phoneControl.openAppDetailsSettings,

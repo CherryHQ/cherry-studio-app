@@ -4,7 +4,6 @@ import {
   type PropsWithChildren,
   use,
   useCallback,
-  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -15,6 +14,7 @@ import { useTranslation } from 'react-i18next';
 import { Keyboard } from 'react-native';
 
 import type { ConversationMessage } from '@/frontend/appShell/conversation';
+import { useShareSelectionTasks } from '@/frontend/appShell/sharing';
 import { areAllSelected } from '@/frontend/components/Selection';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 
@@ -65,23 +65,17 @@ export function ChatShareSelectionProvider({
     target: ChatShareTarget;
     ids: readonly string[];
   }>();
-  const [isSelectingAll, setIsSelectingAll] = useState(false);
-  const pendingAll = useRef<AbortController | undefined>(undefined);
+  const {
+    abortSelectAll,
+    cancel: resetSelectAll,
+    getState: getSelectAllState,
+    isRunning: isSelectingAll,
+    run: selectAll,
+  } = useShareSelectionTasks(target, store, cancelShare);
   const messagesRef = useRef(messages);
   useLayoutEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
-  useEffect(
-    () => () => {
-      cancelShare();
-      pendingAll.current?.abort();
-      store.cancelSelection();
-    },
-    [target, cancelShare, store],
-  );
-  useEffect(() => {
-    if (!isEditing) pendingAll.current?.abort();
-  }, [isEditing]);
   const showLimit = useCallback(
     () =>
       toast.show({
@@ -92,7 +86,7 @@ export function ChatShareSelectionProvider({
   );
   const changeSelection = useCallback(
     (ids: readonly string[], selected: boolean) => {
-      if (isSharing || pendingAll.current) return;
+      if (isSharing || getSelectAllState().status === 'running') return;
       const current = store.getSnapshot();
       const next = new Set(current);
       for (const id of ids) {
@@ -120,22 +114,20 @@ export function ChatShareSelectionProvider({
       if (next.size === current.size && [...next].every((id) => current.has(id))) return;
       store.setSelectedIds(next);
     },
-    [isSharing, showLimit, store],
+    [getSelectAllState, isSharing, showLimit, store],
   );
   const beginSelection = useCallback(
     (messageId: string, translations?: ChatShareTranslations) => {
       if (!target || isSharing) return;
       Keyboard.dismiss();
-      pendingAll.current?.abort();
-      pendingAll.current = undefined;
-      setIsSelectingAll(false);
+      resetSelectAll();
       store.setSelectedIds(new Set());
       changeSelection([messageId], true);
       setSelection({ target, translations });
       setAllSelection(undefined);
       store.beginSelection();
     },
-    [changeSelection, isSharing, store, target],
+    [changeSelection, isSharing, resetSelectAll, store, target],
   );
   const cancelSelection = store.cancelSelection;
   const toggleMessage = useCallback(
@@ -146,19 +138,15 @@ export function ChatShareSelectionProvider({
     allSelection && allSelection.target === target && areAllSelected(selectedIds, allSelection.ids),
   );
   const toggleAll = useCallback(() => {
-    if (!target || isSharing || pendingAll.current) return;
+    if (!target || isSharing || getSelectAllState().status === 'running') return;
     if (allSelection?.target === target && areAllSelected(store.getSnapshot(), allSelection.ids)) {
       store.setSelectedIds(new Set());
       return;
     }
-    const controller = new AbortController();
-    pendingAll.current = controller;
-    setIsSelectingAll(true);
-    void (async () => {
+    void selectAll(async ({ signal, isCurrent }) => {
       try {
-        const ids = await target.readSelectableIds(controller.signal);
-        controller.signal.throwIfAborted();
-        if (!store.getIsEditing()) return;
+        const ids = await target.readSelectableIds(signal);
+        if (!isCurrent() || !store.getIsEditing()) return;
         if (ids.length > DOCUMENT_EXPORT_MAX_SECTIONS) {
           showLimit();
           return;
@@ -166,36 +154,30 @@ export function ChatShareSelectionProvider({
         setAllSelection({ target, ids });
         store.setSelectedIds(new Set(ids));
       } catch {
-        if (!controller.signal.aborted)
-          toast.show({ label: t('chat.share.loadFailed'), variant: 'danger' });
-      } finally {
-        if (pendingAll.current === controller) {
-          pendingAll.current = undefined;
-          setIsSelectingAll(false);
-        }
+        if (isCurrent()) toast.show({ label: t('chat.share.loadFailed'), variant: 'danger' });
       }
-    })();
-  }, [allSelection, isSharing, showLimit, store, t, target, toast]);
+    });
+  }, [allSelection, getSelectAllState, isSharing, selectAll, showLimit, store, t, target, toast]);
   const confirmSelection = useCallback(() => {
     const ids = store.getSnapshot();
     if (
       ids.size &&
       store.getIsEditing() &&
       !isSharing &&
-      !pendingAll.current &&
+      getSelectAllState().status !== 'running' &&
       selection.target === target
     ) {
       shareChat([...ids]);
       cancelSelection();
     }
-  }, [cancelSelection, isSharing, selection.target, shareChat, store, target]);
+  }, [cancelSelection, getSelectAllState, isSharing, selection.target, shareChat, store, target]);
   useFocusEffect(
     useCallback(
       () => () => {
         cancelShare();
-        pendingAll.current?.abort();
+        abortSelectAll();
       },
-      [cancelShare],
+      [abortSelectAll, cancelShare],
     ),
   );
   const state = useMemo(

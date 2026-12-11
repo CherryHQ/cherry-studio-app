@@ -8,7 +8,8 @@ import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
-import { resolveHeaderContentInset } from '@/frontend/appShell/navigation';
+import { resolveHeaderContentInset, useFocusedBackPress } from '@/frontend/appShell/navigation';
+import { useLocalEdgeBack } from '@/frontend/appShell/navigationShell/state';
 import {
   FileFolderBreadcrumbs,
   fileFolderAncestors,
@@ -77,6 +78,11 @@ function FileLibraryScreenBody() {
     },
     [exitEditing],
   );
+  const navigateToParentFolder = useCallback(() => {
+    openFolder(currentFolder?.parentId ?? null);
+  }, [currentFolder?.parentId, openFolder]);
+  useFocusedBackPress(navigateToParentFolder, isBrowsingFolders && Boolean(folderId));
+  useLocalEdgeBack(navigateToParentFolder, isBrowsingFolders && Boolean(folderId) && !isEditing);
   const directory = useMemo(
     () => (isBrowsingFolders ? { folders: childFolders, onOpen: openFolder } : undefined),
     [childFolders, isBrowsingFolders, openFolder],
@@ -115,11 +121,7 @@ function FileLibraryScreenBody() {
   return (
     <>
       <RouteHeader
-        onBack={
-          isBrowsingFolders && folderId
-            ? () => setFolderId(currentFolder?.parentId ?? null)
-            : undefined
-        }
+        onBack={isBrowsingFolders && folderId ? navigateToParentFolder : undefined}
         rightActions={rightActions}
         selection={isEditing ? { onExit: exitEditing, selectedCount: selectedIds.size } : undefined}
         title={isBrowsingFolders ? (currentFolder?.name ?? t('library.title')) : t('library.title')}
@@ -204,7 +206,6 @@ function FileLibraryScreenBody() {
           </View>
         )}
         <FileLibraryList
-          key={isBrowsingFolders ? (folderId ?? 'root') : 'recent'}
           directory={directory}
           folderId={isBrowsingFolders ? folderId : undefined}
           folderPaths={isBrowsingFolders ? undefined : folderPaths}

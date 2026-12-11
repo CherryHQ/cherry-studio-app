@@ -1,6 +1,6 @@
 import { ContentState } from '@cherrystudio/ui/components';
 import { router, useLocalSearchParams } from 'expo-router';
-import { type RefObject, createContext, use, useState } from 'react';
+import { type ComponentProps, type RefObject, createContext, use, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View, type ViewInstance } from 'react-native';
 
@@ -8,10 +8,10 @@ import { useBackgroundTaskNotifications } from '@/frontend/appShell/backgroundAc
 import {
   type AgentSummary,
   ConversationSourceBoundary,
-  type useConversationAgents,
   useResolvedConversationAgent,
 } from '@/frontend/appShell/conversation';
 import {
+  remoteDraftKey,
   useConversation,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
@@ -20,7 +20,6 @@ import {
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
   type RemoteChatTarget,
-  useChatSource,
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
@@ -28,7 +27,6 @@ import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
 import { useRemoteChatNavigation } from './useRemoteChatNavigation';
-import { remoteDraftKey } from './useRemoteDraftPersistence';
 
 export function RemoteChatScreen() {
   const target = parseRemoteChatRoute(useLocalSearchParams<RemoteChatRouteParams>());
@@ -46,6 +44,13 @@ export function RemoteChatScreen() {
 }
 function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpaired' }) {
   const { t } = useTranslation();
+  const returnToLocalAction = {
+    children: t('remoteAgent.local'),
+    onPress: () => {
+      Keyboard.dismiss();
+      router.replace('/');
+    },
+  };
   return (
     <ChatScreenFrame header={UnresolvedRemoteHeader}>
       <View className="flex-1 justify-center px-8 py-16">
@@ -58,6 +63,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
               children: t('settings.deviceConnections.title'),
               onPress: () => router.push('/settings/device-connections'),
             }}
+            secondaryAction={returnToLocalAction}
           />
         ) : (
           <ContentState.Empty
@@ -67,6 +73,7 @@ function RemoteChatUnavailable({ state }: { state: 'loading' | 'error' | 'unpair
               children: t('settings.deviceConnections.scan.action'),
               onPress: () => router.replace('/settings/device-connections/scan'),
             }}
+            secondaryAction={returnToLocalAction}
           />
         )}
       </View>
@@ -78,13 +85,12 @@ function UnresolvedRemoteHeader(props: {
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
-  const { startRemoteChat } = useChatSource();
-  return <MainHeaderView {...props} onNewChat={() => startRemoteChat()} />;
+  return <MainHeaderView {...props} />;
 }
 
 const HeaderContext = createContext<{
   agent?: AgentSummary;
-  agents: ReturnType<typeof useConversationAgents>;
+  agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
 } | null>(null);
 function RemoteHeader(props: {
@@ -150,9 +156,36 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
   const sessionKey = `session:${target.sessionId}`;
   const identity = navigation?.identity ?? sessionKey;
   const draftKey = remoteDraftKey(source, target.sessionId ? sessionKey : identity);
+  const { items, isError, isLoading, refetch, hasNextPage, isFetchingNextPage, fetchNextPage } =
+    agents;
+  const header = useMemo(
+    () => ({
+      agent,
+      agents: {
+        items,
+        isError,
+        isLoading,
+        refetch,
+        hasNextPage,
+        isFetchingNextPage,
+        fetchNextPage,
+      },
+      navigation,
+    }),
+    [
+      agent,
+      items,
+      isError,
+      isLoading,
+      refetch,
+      hasNextPage,
+      isFetchingNextPage,
+      fetchNextPage,
+      navigation,
+    ],
+  );
   return (
-    // oxlint-disable-next-line react/jsx-no-constructed-context-values -- Preserve current header updates; memoization needs consumer-cost evidence.
-    <HeaderContext value={{ agent, agents, navigation }}>
+    <HeaderContext value={header}>
       <RemoteConversationBody
         {...conversation}
         source={source}

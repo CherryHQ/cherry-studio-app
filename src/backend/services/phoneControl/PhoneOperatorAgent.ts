@@ -93,6 +93,8 @@ type OperatorTask = {
   targetApp?: PhoneControlAppInfo;
   apps: readonly PhoneControlAppInfo[];
   confirmSensitiveActions: boolean;
+  ownPackageName?: string;
+  isEnabled(): boolean;
   gate: TaskGate;
   signal: AbortSignal;
   getSurface(): PhoneControlSurface;
@@ -164,6 +166,10 @@ export class PhoneOperatorAgent {
           previousGeneration = generation;
         }
 
+        if (!task.isEnabled()) {
+          gate.stop();
+          return finish('stopped', 'Phone Control task stopped.');
+        }
         if (pendingLaunch) {
           const app = pendingLaunch;
           task.onAction(`Open ${app.label}`);
@@ -189,6 +195,17 @@ export class PhoneOperatorAgent {
         if (!gate.isCurrent(generation)) continue;
         const screen = await this.driver.captureState(surface.displayId, wantsScreenshot);
         if (!gate.isCurrent(generation)) continue;
+        if (screen?.displayId === surface.displayId) {
+          if (screen.blockedReason === 'keyguard') {
+            gate.stop();
+            return finish('stopped', 'The phone was locked.');
+          }
+          const takeover = detectPhoneTakeover(screen);
+          if (takeover || (screen.packageName && screen.packageName === task.ownPackageName)) {
+            gate.pause(takeover ?? 'app_conflict');
+            continue;
+          }
+        }
         if (!screen?.packageName || screen.displayId !== surface.displayId) {
           if (await this.recoverSurface(task, surface, generation)) continue;
           if (!gate.isCurrent(generation)) continue;
@@ -200,11 +217,6 @@ export class PhoneOperatorAgent {
           continue;
         }
         captureFailures = 0;
-        const takeover = detectPhoneTakeover(screen);
-        if (takeover) {
-          gate.pause(takeover);
-          continue;
-        }
         if (targetApp && screen.packageName !== targetApp.packageName) {
           if (Date.now() < launchSettlesAt) {
             await new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
@@ -313,15 +325,19 @@ export class PhoneOperatorAgent {
           proposed.type === 'input_text';
         const confirmationKind = task.confirmSensitiveActions ? risk.sensitive.kind : null;
         const checkImage = Boolean(confirmationKind && !hasLabeledTarget(proposed, screen));
+        let confirmationToken: string | undefined;
         if (confirmationKind) {
           if (checkImage && !screen.screenshotBase64) {
             wantsScreenshot = true;
             feedback = 'An unlabeled control needs a screenshot before confirmation.';
             continue;
           }
+          const id = uuid();
+          let returnedToTarget = surface.mode === 'virtual_display';
+          const targetPackageName = screen.packageName;
           const approved = await gate.requestConfirmation(
             {
-              id: uuid(),
+              id,
               actionKind: confirmationKind,
               title: 'Confirm Android phone action',
               summary: decision.description,
@@ -331,16 +347,44 @@ export class PhoneOperatorAgent {
               createdAt: Date.now(),
             },
             signal,
+            surface.mode === 'foreground_accessibility'
+              ? async () => {
+                  const foreground = await this.driver.restoreForeground(
+                    targetPackageName,
+                    observationSignal,
+                  );
+                  if (observationSignal.aborted || !foreground) return;
+                  if (foreground.blockedReason === 'keyguard') {
+                    gate.stop();
+                  } else if (foreground.blockedReason) {
+                    gate.pause(detectPhoneTakeover(foreground) ?? 'app_conflict');
+                  } else {
+                    returnedToTarget = true;
+                  }
+                }
+              : undefined,
           );
           if (!gate.isCurrent(generation)) continue;
           if (!approved) {
             gate.stop();
             return finish('stopped', 'The user declined the sensitive action.');
           }
+          if (!returnedToTarget) {
+            gate.pause(
+              'app_conflict',
+              'Return to the target app and resume to review the action again.',
+            );
+            continue;
+          }
+          confirmationToken = id;
         }
         if (needsTargetCheck) {
           const current = await this.driver.captureState(surface.displayId, checkImage);
           if (!gate.isCurrent(generation)) continue;
+          if (current?.blockedReason === 'keyguard') {
+            gate.stop();
+            return finish('stopped', 'The phone was locked.');
+          }
           const reason = current && detectPhoneTakeover(current);
           if (reason) {
             gate.pause(reason);
@@ -356,8 +400,23 @@ export class PhoneOperatorAgent {
 
         task.onAction(decision.description);
         if (!gate.isCurrent(generation)) continue;
+        if (!task.isEnabled()) {
+          gate.stop();
+          return finish('stopped', 'Phone Control task stopped.');
+        }
+        const targetBounds = confirmationToken
+          ? actionTargets(proposed, screen)[0]?.bounds
+          : undefined;
+        const dispatch = confirmationToken
+          ? {
+              ...proposed,
+              confirmationToken,
+              ...(screen.activityName && { expectedActivityName: screen.activityName }),
+              ...(targetBounds && { expectedTargetBounds: targetBounds }),
+            }
+          : proposed;
         const result = await this.driver
-          .performAction(proposed, surface.displayId, screen.packageName)
+          .performAction(dispatch, surface.displayId, screen.packageName)
           .catch(() => ({ ok: false, message: 'native_action_failed' }));
         record(
           proposed,

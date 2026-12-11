@@ -6,8 +6,8 @@ resumable execution working copies. Reads and search use Cherry directly; backup
 Cherry and managed resources. Pi copies persist across launches, are rebuilt from Cherry when
 missing, and are never a backup input.
 
-Local message translations are optional reading aids in `agent_session_message.data.translations`,
-beside the protocol `parts`: `{ sourceHash, results: { [language]: { content, createdAt } } }`.
+Local message translations are optional reading aids in `agent_session_message.data.translations`.
+The shape is `{ sourceHash, results: { [language]: { content, createdAt } } }`.
 Old rows without this field remain valid. History reads carry it with the message; the message-owned
 translation mutation validates the current source and merges one completed language transactionally.
 Retry retains the reading aids until a successful answer has different source text. Forking, deletion,
@@ -22,8 +22,10 @@ record for mobile-originated Agent Sessions only.
 
 ## Scope
 
-- Four Agent-owned tables: `agent`, `agent_tool_binding`, `agent_session`,
-  `agent_session_message`, plus an FTS index for message search.
+- Six Agent-owned tables cover definitions (`agent`), tool bindings (`agent_tool_binding`),
+  Sessions (`agent_session`), message envelopes (`agent_session_message`), ordered parts
+  (`agent_session_message_part`), and deferred results (`agent_session_tool_output`).
+  A separate FTS index serves message search.
 - A message-centric `AgentSessionStore` port: the protocol's Turn is a Host projection over the
   assistant message plus Host-held live state. Starting from a Draft atomically inserts the Session
   and its first user/assistant message pair.
@@ -45,21 +47,20 @@ the selected branch into a new Session ([Agent Protocol](./agent-protocol.md#bra
 Out of scope: broader Pi provider coverage. Mobile Skill persistence and
 loading are documented in [Agent Skills](./agent-skills.md).
 The Host projects Agent-specific MCP bindings into each Runtime snapshot.
-Built-in tool availability resolves per turn and needs no per-Agent switches or Session persistence.
+Built-in tool availability resolves per turn from application settings and model support.
 The retired `disabled_capabilities` JSON column remains for storage compatibility; current Data API
 reads project it as an empty array, and create/update inputs no longer accept it.
 
 The Agent's `mode` is either `standard` (the creation and migration default) or
-`minimal`. Minimal mode supports text chat, direct images and provider-native web tools: the Host
-skips application tools, Skills, MCP discovery and plugin guides, rejects new document attachments
-and image generation,
-and uses a compact application prompt. Approval, Skill and MCP binding preferences stay
-stored when modes change, so switching back to standard restores them. Mode changes apply to
-subsequent turns; existing transcript content remains part of the conversation history.
-Provider-native web search and page reading follow the shared web policy in either mode. They
-remain available when the shared web policy and selected provider endpoint support them. Minimal
-mode never falls back to application-owned external web services. Mode selection does not bypass
-the shared web policy.
+`minimal`. Minimal mode supports chat, direct image understanding when the model supports it,
+and built-in web search and page reading by default. Both modes use the same web policy to route
+search and page reads through model-native or application-provided web tools according to the app's
+web settings and the selected model and provider. The Host skips all other application tools,
+Skills, MCP bindings and plugins in minimal mode. Queued input uses the active turn's web
+configuration, and the durable runtime saves the turn configuration for interrupted executions.
+Minimal mode rejects new document attachments and image generation and uses a compact application
+prompt. Approval, Skill and MCP binding preferences stay stored when modes change, so switching
+back to standard restores them. Mode changes apply to subsequent turns and preserve the transcript.
 
 ## Current limitations
 
@@ -221,6 +222,8 @@ external runtime (execution targets, delivery, resume tokens) are deliberately a
 | `instructions` | text | NOT NULL DEFAULT `''` | System instructions |
 | `avatar` | text | NULL | Emoji, bundled avatar key or stable file reference. NULL uses the name fallback. |
 | `model` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | `UniqueModelId` |
+| `defaultSshProfileId` | text | NULL | Device-local [SSH profile](../ssh.md) to bind in new standard Agent drafts |
+| `defaultWorkspaceFolderId` | text | NULL, FK → `file_folder.id` ON DELETE SET NULL | Default folder for new standard Agent drafts. Trashing preserves the preference so it can be restored. |
 | `toolApprovalMode` | text | NOT NULL DEFAULT `auto` | `default` preserves tool policy; `auto` promotes effective `ask` to `auto` and withholds `ask_user_question` |
 | `orderKey` | text | NOT NULL | `orderKeyColumns` fractional index |
 | `createdAt` / `updatedAt` / `deletedAt` | integer | helper defaults | Soft delete via `deletedAt` |
@@ -256,14 +259,21 @@ listing/cascade and MCP server delete-time disabling.
 | `isNameManuallyEdited` | integer (bool) | NOT NULL DEFAULT `false` | |
 | `workspaceFolderId` | text | FK → `file_folder.id` ON DELETE SET NULL | Optional shared library workspace; retained while trashed |
 | `runtimeRevision` | integer | NOT NULL DEFAULT `0` | Incremented on turn deletion/retry to invalidate Pi working copies |
-| `lastActivityAt` | integer | NOT NULL | Monotonic Session recency: reservation time or terminal `stats.runtimeTiming.completedAt` |
+| `lastActivityAt` | integer | NOT NULL | Session recency: reservation time or terminal `stats.runtimeTiming.completedAt`; can rewind after a turn deletion |
+| `lastPos` | integer | NOT NULL DEFAULT `0` | High-water mark for allocating message positions in the Session |
+| `rootSessionId` | text | NULL | Root of the fork family, derived from `forkedFromSessionId` |
+| `familyLastActivityAt` | integer | NOT NULL DEFAULT `0` | On roots, the maximum `lastActivityAt` of the family, including the root itself |
 | `createdAt` / `updatedAt` | integer | helper defaults | Hard delete; no `deletedAt` |
 | `forkedFromSessionId` | text | FK → `agent_session.id` ON DELETE SET NULL | Fork lineage; `NULL` for an ordinary Session and reset to `NULL` when the source is deleted |
 | `forkBoundaryMessageId` | text | NULL | Message inside the fork that closes the copied prefix; maintained atomically with lineage and not a cross-table FK |
 | `activeNodeId` | text | NULL | Selected leaf of the message tree; the visible transcript and model history are its ancestor chain. Application-owned, like the fork boundary; `NULL` only without messages |
 
-Indexes: `agent_session_agent_id_idx`, `agent_session_last_activity_idx` (list ordering is
+Indexes: `agent_session_agent_id_idx`, `agent_session_last_activity_at_idx` (list ordering is
 recency; no `orderKey`).
+
+Migration `0020` backfills family membership and recency. SQLite triggers maintain both when a
+Session is inserted, promoted to a root, deleted, or has its activity changed. The grouped catalog
+reads indexed root recency directly, while individual Sessions retain their own activity time.
 
 ### `agent_session_message`
 
@@ -274,42 +284,40 @@ recency; no `orderKey`).
 | `parentId` | text | NULL, FK → `agent_session_message.id` ON DELETE CASCADE, indexed | Previous message in the tree; `NULL` only for a Session's first question. Migration `0012` chained existing linear transcripts |
 | `siblingsGroupId` | integer | NOT NULL DEFAULT `0` | `0` for an ordinary branch; `>0` for the answers of one multi-model question under the same parent |
 | `turnId` | text | NULL, indexed | Correlation id shared by a question and every answer to it; nullable per protocol |
+| `pos` | integer | NOT NULL DEFAULT `0` | Stable storage order allocated from `agent_session.last_pos` |
+| `replyId` | text | NULL | ID of the user message answered by this assistant message |
 | `role` | text | NOT NULL, CHECK `user`/`assistant`/`system` | No virtual root: the first question has no parent |
-| `data` | text (json) | NOT NULL | `{ parts: AgentMessagePart[] }` |
+| `data` | text (json) | NOT NULL | Message-owned metadata, including optional translations |
 | `status` | text | NOT NULL, CHECK in 6 protocol statuses | `pending` … `interrupted` |
 | `stats` | text (json) | NULL | Desktop-aligned `MessageStats`; current executions persist wall-clock, tool-execution, and approval-wait spans in `runtimeTiming`, and the latest positive measured request input in `contextTokens`, which need not be the final request or a post-compaction size |
 | `error` | text (json) | NULL | Terminal `AgentErrorView` diagnostics, including cancellation reasons with no inline error part; historical Turn views are not reconstructed from this column |
-| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact; successful assistant terminal rows only |
+| `contextCheckpoint` | text (json) | NULL | Versioned opaque Runtime context artifact on settled assistant rows whose turns entered model context. `finalizeAssistantMessage` writes `NULL` when status is other than `success`. Later capture after compaction, during quiescence, or before eviction of a current idle working copy can save a checkpoint on an eligible row. |
 | `modelId` | text | NULL, FK → `user_model.id` ON DELETE SET NULL | Model selected when the assistant placeholder was reserved |
 | `inferenceSnapshot` | text (json) | NULL | Versioned Agent inference snapshot; raw JSON retained for unknown versions |
 | `searchableText` | text | NOT NULL DEFAULT `''` | Visible plain text of `text` parts, written by the store |
 | `ftsRowid` | integer | NULL, UNIQUE | Stable FTS5 `content_rowid`, trigger-assigned |
 | `createdAt` / `updatedAt` | integer | helper defaults | Physical row timestamps; hard delete via session cascade |
 
-Indexes: `(sessionId, createdAt)`, `turnId`, `status` (backs settlement recovery), and unique
-`ftsRowid`. Multiple pending assistant rows represent queued inputs. Pi's scheduler serializes their
-execution; the old partial unique index on unsettled assistants is removed by migration `0004_agent_message_replay`.
+Indexes include `(sessionId, createdAt)`, `(sessionId, pos)`, `turnId`, `status` for settlement
+recovery, and unique `ftsRowid`. Multiple pending assistant rows represent queued inputs.
+Pi's scheduler serializes execution within each working copy. Migration `0004_agent_message_replay`
+removed the original partial unique index on unsettled assistants.
 
-`data.parts` is exactly the protocol's `AgentMessagePart` union
-([contract](../../../src/shared/contracts/agent/views.ts)). The database migration journal owns
-format upgrades; individual messages store no format version. Migration `0003_align_agent_fields`
-removes the old `data.version` and aligns part fields: `tool` becomes `dynamic-tool`, with
-`toolName` and `title`; file parts use `filename`; and error parts become
-`{ type: 'data-error', data }`. It preserves part order, tool states and result envelopes.
-The same migration renames the inference column to `inference_snapshot` without changing its JSON,
-removes the constant local execution target and consolidates message `usage` into `stats`, filling
-missing counters without overwriting existing statistics. It also aligns the database approval
-default with new Agent creation (`auto`) while retaining saved modes.
+Migration `0019` adds `last_pos`, `pos`, and `reply_id`. It backfills positions in tree-depth,
+creation-time, and ID order within each Session and derives assistant reply links from the nearest
+user ancestor. New message positions are allocated transactionally and survive edits, retries, and
+parent changes. Branch selection and history traversal follow the parent tree. The partial index
+`agent_session_message_reply_idx` covers linked replies. The partial index
+`agent_session_message_pending_reply_idx` covers linked assistants in `pending` or `streaming`,
+with the newest reservations first for each question.
 
 FTS mirrors the chat `message` architecture (external-content FTS5 table keyed on
 `ftsRowid`, idempotent statements in the schema module, executed via `customSql.ts`) and indexes
-`text` parts only. `reasoning` is model-internal and deliberately not searchable; tool payloads are
-structured data, not prose. The store writes `searchableText` as the parts' visible plain text,
-with Markdown formatting removed and code content kept, so a trigram `LIKE` finds every visible
-match without scanning the index. Triggers only mirror that column into FTS. Every write of `data`
-supplies it except the mid-stream snapshot, so a turn's streamed text is indexed once, when the row
-settles. When the custom SQL changes, startup re-derives settled rows whose stored text still
-contains Markdown markers; this also converts restored backups indexed by an older trigger.
+`text` parts only. The store writes `searchableText` as the parts' visible plain text, with Markdown
+formatting removed and code content kept. Triggers mirror that column into FTS. The assistant's
+streamed text enters the index when the message settles. When custom SQL changes, startup
+re-derives settled rows whose stored text still contains Markdown markers, including restored
+backups indexed by an older trigger.
 
 `reserveSubmission` writes the selected `modelId` and `AgentInferenceSnapshotV1` on the assistant
 placeholder in the same transaction as the user/assistant pair. The existing nullable columns from
@@ -317,6 +325,34 @@ the Agent Session schema are reused, so this contract requires no table rebuild.
 not store the Chat `MessageSnapshot` shape. Reads validate known versions with the Agent-specific
 schema, return `null` for old rows, and retain unknown raw JSON behind an `unsupported` projection.
 Model deletion may null the foreign key but never rewrites the historical snapshot.
+
+### `agent_session_message_part`
+
+Migration `0003_align_agent_fields` removed the old `data.version` and aligned the original part
+fields. It renamed `tool` to `dynamic-tool` with `toolName` and `title`, aligned file
+`filename` and `data-error`, and preserved part order, tool states, and result envelopes. It also
+renamed the inference column to `inference_snapshot`, consolidated message `usage` into `stats`,
+removed the constant local execution target, and aligned the approval default while retaining
+saved modes.
+
+Migration `0018` moves the former `data.parts` array into one row per part and removes the array
+from `agent_session_message.data`, retaining message metadata. The table uses a global UUID primary
+key, an owning message and Session, a unique `(message_id, seq)`, a part type, a JSON payload, and
+physical timestamps. The payload keeps the logical `AgentMessagePart.id` used by live events and
+transcript readers. That ID can appear in different messages. Reads assemble the protocol's
+[`AgentMessagePart`](../../../src/shared/contracts/agent/views.ts) values in `seq` order. The partial
+index `agent_session_message_part_approval_requested_idx` added by `0019` covers tool parts with
+valid JSON whose state is `awaiting-approval`.
+
+### `agent_session_tool_output`
+
+Migration `0018` also splits eligible tool outputs larger than 32 KiB of UTF-8 JSON into this table.
+Each result is keyed by `(message_id, tool_call_id, part_id)`, where `part_id` is the part row's
+global ID. `MessagePartBody` enforces single ownership of the full result. It is stored inline
+or in the output table with a compact reference in the part payload. The reference binds the
+Session, message, storage part, and tool call. Tools whose structured result is required inline
+retain that result in the part. Transcript lists can carry the reference and summary, and
+`readToolOutput` hydrates the full result on demand. Runtime history and recovery use full parts.
 
 ## Store port and adapter
 
@@ -349,8 +385,8 @@ projection:
 - *Reserve* inserts the user message and assistant placeholder (shared fresh `turnId`) in one
   `DbService.withWriteTx()` transaction (invariant 2). *Finalize* settles the assistant message —
   status, parts, token counts in `stats`, `stats.runtimeTiming`, turn-level error and an optional validated context
-  checkpoint — in one write (invariant 5). Failed, cancelled, and interrupted terminal rows force
-  the checkpoint to `NULL`. Failed turns write the same `AgentErrorView` to the inline part and
+  checkpoint — in one write (invariant 5). Finalization writes `NULL` for the checkpoint on failed,
+  cancelled, and interrupted rows. Failed turns write the same `AgentErrorView` to the inline part and
   diagnostic column. Cancellation retains its reason only in the column; historical rows without
   a failure snapshot remain valid. Reservation advances
   Session `lastActivityAt` to the assistant placeholder's `createdAt`; normal finalization advances
@@ -360,10 +396,23 @@ projection:
   `deleteSession` explicitly clears surviving forks' source and boundary metadata, advancing their `updatedAt`, before
   clearing the source messages' parent edges and cascading the source delete to its messages.
   Clearing those edges avoids SQLite's recursive-trigger depth limit for long histories.
-- Streaming state comes from Pi observation. Native execution persists its progress; the Cherry
-  reservation stays unsettled until the full terminal write succeeds. Terminal events follow that
-  write. Startup, next submission and backup retry matching native results; a reservation without
-  native admission is interrupted with its saved parts retained.
+- Pi observation supplies live messages, including streaming text and tool progress. The Host
+  queues a Cherry write when a completed part appears or changes, including for background and
+  sibling replies. Each write is scoped to the matching pending or streaming assistant execution.
+  It keeps omitted parts and their sequence slots. For example, a tool at `seq = 2` can finish
+  before the part at `seq = 1` and still be saved at its original position. The Host serializes
+  snapshots per execution and retries failed incremental writes on a later live update. Token
+  deltas with unchanged completed parts leave the database idle. Mid-stream writes leave search
+  indexing, Session recency, and transcript invalidation to settlement.
+- Settlement drains the execution's pending part writes and saves the authoritative full answer.
+  The writer matches logical IDs within the message, reusing storage rows, keeping `created_at`
+  and preserving `updated_at` for unchanged rows. It also reconciles parts added, changed, or
+  omitted by the final answer. Terminal events and transcript invalidation follow the committed
+  transaction. Startup, next submission, and backup can retry settlement from a matching native
+  turn. When the native turn is missing, reconciliation reads the saved parts from Cherry,
+  settles the message as interrupted, adds the interruption error, and indexes recovered text.
+  Deferred tool output stays available through `readToolOutput`. Administrative recovery keeps
+  the reservation activity time.
   At startup only, a reservation whose stored parts or native terminal projection fails schema
   validation is logged as `ai.reconcile / invalid_reservation` and left unchanged while other
   reservations recover. Ordinary Session commands and backup reconciliation remain strict;
@@ -433,7 +482,9 @@ projection:
   completion; deleting the latest activity allows recency to rewind. The FTS delete trigger keeps
   the index consistent with no extra work; `ai_usage_record` rows are a separate ledger and
   deliberately survive.
-- The latest assistant row with a non-null checkpoint is the replay candidate. The Host validates
+- The latest settled assistant row with a non-null checkpoint on the selected branch is the replay
+  candidate. Retry preparation excludes the answer being replaced, and retry reservation clears
+  that row's own checkpoint. The Host validates
   schema version, anchor membership, and the 256 KiB payload ceiling. Invalid, incompatible,
   oversized, or orphaned candidates are classified in logs and ignored; execution receives full
   history instead. The store resolves anchor membership and loads rows after the anchor directly;

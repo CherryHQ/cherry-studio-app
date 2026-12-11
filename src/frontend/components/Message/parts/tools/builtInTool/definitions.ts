@@ -88,6 +88,7 @@ export const builtInToolIconNames = {
   read_file: 'fileText',
   write_file: 'fileText',
   transcribe_audio: 'fileText',
+  download_file: 'fileText',
   generate_image: 'image',
   web_search: 'web',
   run_js: 'code',

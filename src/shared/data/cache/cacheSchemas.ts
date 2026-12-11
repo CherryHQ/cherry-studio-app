@@ -46,12 +46,14 @@ export type ChatScrollAnchor = Readonly<{
   offset: number;
 }> | null;
 
+export type DraftWorkspaceSelection = Readonly<{ folderId: string | null }> | null;
+
 /**
  * Frontend memory cache schema (TTL-capable, lost on app restart).
  */
 export type UseCacheSchema = {
-  // Optional selection for one unsent chat; a new draft starts without a token.
-  'chat.draft_workspace.${workspaceDraftId}': string | null;
+  // Null inherits the Agent default; a selection with a null folderId explicitly clears it.
+  'chat.draft_workspace.${workspaceDraftId}': DraftWorkspaceSelection;
   // Completion acknowledged by opening the Session, scoped to this app process.
   'chat.last_seen_turn.${sessionId}': string | null;
   // Per-Session reading anchor. `null` means follow the current live edge.
@@ -69,6 +71,11 @@ export const DefaultUseCache: UseCacheSchema = {
   'chat.scroll_anchor.${sessionId}': null,
   'internal.memory_probe.${instanceId}': '',
 };
+
+/** Entry limits for disposable frontend memory cache state. */
+export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
+  'chat.scroll_anchor.': 100,
+} as const;
 
 /**
  * Backend memory cache schema. Unlike {@link UseCacheSchema}, misses remain
@@ -97,6 +104,7 @@ export type PersistCacheSchema = {
   /** Origin of the last sign-in attempt, retained for cold and duplicate callback delivery. */
   'account.sign_in.return_to': string | null;
   'cloud.model_login_return': string | null;
+  'cloud.subscription_login_return': { href: string; request: unknown } | null;
   /** Skill document translations indexed by content hash and target language. */
   'skills.translations': Record<string, string>;
   'diagnostics.feedback_history': DiagnosticFeedbackRecord[];
@@ -104,8 +112,11 @@ export type PersistCacheSchema = {
   'remote_agent.draft_models': Record<string, { agentId: string; model: RemoteModelOption }>;
   /** Bounded phone-owned remote reading aids, keyed by source/message/revision/content hash. */
   'remote_agent.translations': Record<string, MessageTranslations>;
-  // Last local chat Agent; cold starts open its greeting rather than a Session.
+  // Last local chat Agent; used as fallback when no active Session is restored.
   'chat.last_agent_id': string | null;
+  // Local chat Session to restore on cold launch only if its turn was running when
+  // backgrounded or settled before the user viewed it in the active foreground.
+  'chat.interrupted_session_id': string | null;
   // Last composer effort per Agent; clearing the cache restores model defaults.
   'chat.reasoning_efforts': Record<string, ReasoningEffortOption>;
   // Persist-layer self-test key: exercises the typed persist API and round-trip
@@ -117,12 +128,14 @@ export const DefaultPersistCache: PersistCacheSchema = {
   'chat.artifacts_handle_dock': null,
   'account.sign_in.return_to': null,
   'cloud.model_login_return': null,
+  'cloud.subscription_login_return': null,
   'skills.translations': {},
   'diagnostics.feedback_history': [],
   'remote_agent.drafts': {},
   'remote_agent.draft_models': {},
   'remote_agent.translations': {},
   'chat.last_agent_id': null,
+  'chat.interrupted_session_id': null,
   'chat.reasoning_efforts': {},
   'internal.persist_probe': 0,
 };

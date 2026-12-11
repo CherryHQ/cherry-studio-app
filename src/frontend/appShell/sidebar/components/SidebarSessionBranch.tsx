@@ -49,8 +49,46 @@ export function SidebarSessionBranchLeading({
   );
 }
 
+type SidebarBranchFrameProps = {
+  children: (renderCanvas: (content: ReactNode) => ReactNode) => ReactNode;
+  position?: SidebarSessionBranchPosition;
+  leading?: ReactNode;
+  selected?: boolean;
+  disclosure?: ReactNode;
+} & Pick<ComponentProps<typeof Animated.View>, 'layout' | 'exiting'>;
+
 /** Selection covers the complete row; callers wrap its canvas in stationary interaction targets. */
-export function SidebarSessionBranchFrame({
+export function SidebarSessionBranchFrame({ position, ...props }: SidebarBranchFrameProps) {
+  return position ? (
+    <PositionedSidebarBranchFrame {...props} position={position} />
+  ) : (
+    <FlatSidebarRowFrame {...props} />
+  );
+}
+
+const sidebarRowFrameClassName = 'relative min-h-11 flex-row items-stretch rounded-xl';
+const renderFlatCanvas = (content: ReactNode) => content;
+
+function FlatSidebarRowFrame({
+  children,
+  disclosure,
+  exiting,
+  layout,
+  selected,
+}: SidebarBranchFrameProps) {
+  return (
+    <Animated.View
+      layout={layout}
+      exiting={exiting}
+      className={cn(sidebarRowFrameClassName, selected && 'bg-secondary/70')}
+    >
+      <View className="min-w-0 flex-1">{children(renderFlatCanvas)}</View>
+      {disclosure}
+    </Animated.View>
+  );
+}
+
+function PositionedSidebarBranchFrame({
   children,
   position,
   leading,
@@ -58,18 +96,12 @@ export function SidebarSessionBranchFrame({
   disclosure,
   layout,
   exiting,
-}: {
-  children: (renderCanvas: (content: ReactNode) => ReactNode) => ReactNode;
-  position?: SidebarSessionBranchPosition;
-  leading?: ReactNode;
-  selected?: boolean;
-  disclosure?: ReactNode;
-} & Pick<ComponentProps<typeof Animated.View>, 'layout' | 'exiting'>) {
+}: SidebarBranchFrameProps & { position: SidebarSessionBranchPosition }) {
   const [height, setHeight] = useState(44);
-  const { ref, viewport } = useSidebarBranchRow(position?.depth ?? 0);
+  const { ref, viewport } = useSidebarBranchRow(position.depth);
   const width = useSharedValue(0);
-  const offset = viewport?.offset;
-  const indentation = getSidebarBranchLayout(position?.depth ?? 0).indentation;
+  const offset = position.depth > 0 ? viewport?.offset : undefined;
+  const indentation = getSidebarBranchLayout(position.depth).indentation;
   const canvasStyle = useAnimatedStyle(() => {
     // A shallower sibling must not lose its title's beginning beyond the left viewport edge.
     const shift = Math.min(indentation, offset?.get() ?? 0);
@@ -85,10 +117,7 @@ export function SidebarSessionBranchFrame({
       collapsable={false}
       layout={layout}
       exiting={exiting}
-      className={cn(
-        'relative min-h-11 flex-row items-stretch rounded-xl',
-        selected && 'bg-secondary/70',
-      )}
+      className={cn(sidebarRowFrameClassName, selected && 'bg-secondary/70')}
       onLayout={(event) => {
         setHeight(event.nativeEvent.layout.height);
         viewport?.refresh();
@@ -101,14 +130,12 @@ export function SidebarSessionBranchFrame({
         {children((content) => (
           <Animated.View className="relative" style={canvasStyle}>
             {content}
-            {position ? (
-              <SidebarSessionBranchRail
-                position={position}
-                height={height}
-                leading={Boolean(leading)}
-                selected={selected}
-              />
-            ) : null}
+            <SidebarSessionBranchRail
+              position={position}
+              height={height}
+              leading={Boolean(leading)}
+              selected={selected}
+            />
           </Animated.View>
         ))}
       </View>

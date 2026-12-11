@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { SurfaceFrame } from '../../surface/surface-frame/surface-frame';
 import type { ComposerLabels, ComposerProps } from '../composer.types';
@@ -8,6 +8,7 @@ import {
   type ComposerActionsContextValue,
   ComposerStateContext,
   type ComposerStateContextValue,
+  ComposerValueContext,
 } from '../hooks/use-composer-context';
 import { surfaceRadius, surfaceStyle } from '../utils/composer-layout';
 import { ComposerAction } from './composer-action';
@@ -16,6 +17,7 @@ import { ComposerDock } from './composer-dock';
 import {
   ComposerEditor,
   ComposerEditorAccessories,
+  ComposerEditorLeading,
   ComposerEditorSecondary,
 } from './composer-editor';
 import {
@@ -62,14 +64,14 @@ function ComposerRoot({
   value,
 }: ComposerProps) {
   const isExpansionPresented = useComposerExpansion()?.state.isPresented ?? false;
+  const resolvedCanSend = canSend ?? value.trim().length > 0;
   const state = useMemo<ComposerStateContextValue>(
     () => ({
-      canSend: canSend ?? value.trim().length > 0,
+      canSend: resolvedCanSend,
       labels: labels ? { ...defaultLabels, ...labels } : defaultLabels,
       streaming,
-      value,
     }),
-    [canSend, labels, streaming, value],
+    [labels, resolvedCanSend, streaming],
   );
 
   // Split from the state on purpose: this half only changes when the caller's
@@ -86,37 +88,61 @@ function ComposerRoot({
   );
 
   return (
-    <View style={style} testID={testID}>
-      <SurfaceFrame
-        className={
-          isExpansionPresented
-            ? 'bg-popover'
-            : 'border border-border bg-card ios:shadow-field android:shadow-sm'
-        }
-        cornerRadius={surfaceRadius}
-        style={surfaceStyle}
+    <View pointerEvents="box-none" style={style} testID={testID}>
+      <View
+        className={isExpansionPresented ? undefined : 'ios:shadow-field android:shadow-sm'}
+        pointerEvents="auto"
+        style={[styles.surfaceBackground, !isExpansionPresented && styles.surfaceShadowShape]}
       >
-        <ComposerExpansionBackground />
-        <ComposerStateContext value={state}>
-          <ComposerActionsContext value={actions}>
-            {children ?? (
-              <>
-                <ComposerInput
-                  autoFocus={autoFocus}
-                  placeholder={placeholder}
-                  testID={testID ? `${testID}-input` : undefined}
-                />
-                <ComposerToolbar>
-                  <ComposerSend testID={testID ? `${testID}-send` : undefined} />
-                </ComposerToolbar>
-              </>
-            )}
-          </ComposerActionsContext>
-        </ComposerStateContext>
-      </SurfaceFrame>
+        <SurfaceFrame
+          className={isExpansionPresented ? 'bg-popover' : 'border border-border bg-card'}
+          cornerRadius={surfaceRadius}
+          style={styles.surfaceFill}
+        >
+          <ComposerExpansionBackground />
+        </SurfaceFrame>
+      </View>
+      <View pointerEvents="box-none" style={surfaceStyle}>
+        <ComposerValueContext value={value}>
+          <ComposerStateContext value={state}>
+            <ComposerActionsContext value={actions}>
+              {children ?? (
+                <>
+                  <ComposerInput
+                    autoFocus={autoFocus}
+                    placeholder={placeholder}
+                    testID={testID ? `${testID}-input` : undefined}
+                  />
+                  <ComposerToolbar>
+                    <ComposerSend testID={testID ? `${testID}-send` : undefined} />
+                  </ComposerToolbar>
+                </>
+              )}
+            </ComposerActionsContext>
+          </ComposerStateContext>
+        </ComposerValueContext>
+      </View>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  surfaceBackground: {
+    bottom: 0,
+    left: 0,
+    position: 'absolute',
+    right: 0,
+    top: 0,
+  },
+  surfaceFill: {
+    borderCurve: 'continuous',
+    flex: 1,
+  },
+  surfaceShadowShape: {
+    borderCurve: 'continuous',
+    borderRadius: surfaceRadius,
+  },
+});
 
 ComposerRoot.displayName = 'Composer';
 
@@ -126,6 +152,7 @@ export const Composer = Object.assign(ComposerRoot, {
   Dock: ComposerDock,
   Editor: ComposerEditor,
   EditorAccessories: ComposerEditorAccessories,
+  EditorLeading: ComposerEditorLeading,
   EditorSecondary: ComposerEditorSecondary,
   Expansion: ComposerExpansion,
   ExpansionMeasure: ComposerExpansionMeasure,

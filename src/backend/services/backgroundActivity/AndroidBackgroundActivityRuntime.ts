@@ -50,11 +50,13 @@ type ActivityRecord = {
   attention?: string;
   cancelled?: boolean;
   deepLinkUrl?: string;
+  foregroundAttention?: string;
   id: number;
-  lastDelivered?: ActivityProps;
+  lastDelivered?: ActivityProps | string;
   phaseStartedInBackground: boolean;
   latestProps: ActivityProps;
   props: ActivityProps;
+  terminalAlertDelivered?: boolean;
 };
 type LeaseRecord = { onInterrupt?: (reason: Error) => void | Promise<void> };
 type Notifications = typeof import('expo-notifications');
@@ -96,7 +98,9 @@ export class AndroidBackgroundActivityRuntime
   private admissionGeneration = 0;
   private deniedGeneration?: number;
   private interrupted = false;
+  private allReadyController?: AbortController;
   private native?: SystemIntegrationNativeModule | null;
+  private readonly nativeDisposables: { dispose(): void }[] = [];
   private readonly statusListeners = new Set<() => void>();
   private lastServiceContent?: ServiceContent;
 
@@ -134,6 +138,7 @@ export class AndroidBackgroundActivityRuntime
   setRemoteConnections(notifications: readonly RemoteConnectionNotification[]): Promise<void> {
     return this.enqueue(async () => {
       if (this.disposed) return;
+      this.ensureNativeLoaded();
       const previous = this.connections;
       this.connections = notifications.map((notification) => {
         const existing = previous.find((record) => record.key === notification.key);
@@ -163,6 +168,28 @@ export class AndroidBackgroundActivityRuntime
 
   protected override async onInit(signal?: AbortSignal): Promise<void> {
     if (Platform.OS !== 'android') return;
+    signal?.throwIfAborted();
+  }
+
+  protected override async onAllReady(): Promise<void> {
+    if (Platform.OS !== 'android' || this.disposed) return;
+    const controller = new AbortController();
+    this.allReadyController = controller;
+    this.ensureNativeLoaded();
+    try {
+      // Never restore a dead process's stream or replay paid work. The notification bridge
+      // posts every Android task notice, so its sweep covers them; channels are created at
+      // delivery, after locale initialization.
+      await this.native?.clearBackgroundTaskNotifications?.();
+    } finally {
+      if (this.allReadyController === controller) {
+        this.allReadyController = undefined;
+      }
+    }
+  }
+
+  private ensureNativeLoaded(): void {
+    if (Platform.OS !== 'android' || this.disposed || this.background) return;
     // Match the other native services' lazy loading so iOS never evaluates
     // these modules and CommonJS test environments can use the native mocks.
     const { default: background } =
@@ -175,8 +202,8 @@ export class AndroidBackgroundActivityRuntime
     this.native = getSystemIntegration();
     const handleProtectionChanged = () => this.publishStatus();
     background.on('protectionChanged', handleProtectionChanged);
-    const protectionChanged = this.registerDisposable(() =>
-      background.off('protectionChanged', handleProtectionChanged),
+    this.nativeDisposables.push(
+      this.registerDisposable(() => background.off('protectionChanged', handleProtectionChanged)),
     );
     const handleServiceStopped = () => {
       void this.interruptLeases(new KeepAliveInterruptionError('service-stopped')).catch(
@@ -184,45 +211,38 @@ export class AndroidBackgroundActivityRuntime
       );
     };
     background.on('stopped', handleServiceStopped);
-    const serviceStopped = this.registerDisposable(() =>
-      background.off('stopped', handleServiceStopped),
+    this.nativeDisposables.push(
+      this.registerDisposable(() => background.off('stopped', handleServiceStopped)),
     );
-    const appState = this.registerAppStateListener((state) => {
-      if (state === 'active') {
-        this.backgroundStartedAt = undefined;
-        this.backgroundLimitReached = false;
-        this.clearDeadline();
-        this.scheduleReconcile(true);
-      } else {
-        this.backgroundStartedAt ??= Date.now();
-        this.armDeadline();
-      }
-    });
-    const cancel = () => {
-      this.disposed = true;
-      this.clearDeadline();
-      protectionChanged.dispose();
-      serviceStopped.dispose();
-      appState.dispose();
-      // Startup has not admitted dependent owners. Retire global registrations
-      // now; a late stop must not stop the replacement's native service.
-      this.background = undefined;
-      this.notifications = undefined;
-      this.native = undefined;
-    };
-    signal?.addEventListener('abort', cancel, { once: true });
-    try {
-      // Never restore a dead process's stream or replay paid work. The notification bridge
-      // posts every Android task notice, so its sweep covers them; channels are created at
-      // delivery, after locale initialization.
-      await this.native?.clearBackgroundTaskNotifications?.();
-      signal?.throwIfAborted();
-    } finally {
-      signal?.removeEventListener('abort', cancel);
+    this.nativeDisposables.push(
+      this.registerAppStateListener((state) => {
+        if (state === 'active') {
+          this.backgroundStartedAt = undefined;
+          this.backgroundLimitReached = false;
+          this.clearDeadline();
+          this.scheduleReconcile(true);
+        } else {
+          this.backgroundStartedAt ??= Date.now();
+          this.armDeadline();
+        }
+      }),
+    );
+  }
+
+  private disposeNativeRegistrations(): void {
+    this.clearDeadline();
+    while (this.nativeDisposables.length > 0) {
+      this.nativeDisposables.pop()?.dispose();
     }
+    // Retire global registrations so a cancelled or stopped instance cannot touch a replacement's native service.
+    this.background = undefined;
+    this.notifications = undefined;
+    this.native = undefined;
   }
 
   acquire(_tag: string, onInterrupt?: (reason: Error) => void | Promise<void>): KeepAliveLease {
+    if (this.disposed) return { release() {} };
+    this.ensureNativeLoaded();
     if (!this.background || this.disposed) return { release() {} };
     if (this.backgroundLimitReached && AppState.currentState !== 'active') {
       void Promise.resolve()
@@ -255,6 +275,7 @@ export class AndroidBackgroundActivityRuntime
       shouldHoldLeaseUntilDelivery: true,
       clearOrphans: async () => 0,
       start: (props, deepLinkUrl) => {
+        this.ensureNativeLoaded();
         const record: ActivityRecord = {
           deepLinkUrl,
           id:
@@ -292,14 +313,17 @@ export class AndroidBackgroundActivityRuntime
               record.props = nextProps;
               if (previousPhase !== nextProps.phase)
                 record.phaseStartedInBackground = occurredInBackground;
-              if (record.attention === 'terminal' && !isTerminal(nextProps.phase)) {
+              if (isTerminal(previousPhase) && !isTerminal(nextProps.phase)) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
+                record.terminalAlertDelivered = false;
               }
               if (
                 (previousPhase === 'awaiting-approval' || previousPhase === 'awaiting-answer') &&
                 nextProps.phase !== previousPhase
               ) {
                 record.attention = undefined;
+                record.foregroundAttention = undefined;
               }
               // Even superseded phases must reset the previous turn's notification state.
               if (record.latestProps !== nextProps) return;
@@ -337,10 +361,15 @@ export class AndroidBackgroundActivityRuntime
 
   protected override async onStop(): Promise<void> {
     if (this.disposed) return;
+    const cancellingAllReady = this.allReadyController !== undefined;
     this.disposed = true;
+    this.allReadyController?.abort(new Error('AndroidBackgroundActivityRuntime stopped'));
     this.clearDeadline();
     this.leases.clear();
     this.publishStatus();
+    if (cancellingAllReady && this.activities.size === 0 && this.connections.length === 0) {
+      this.disposeNativeRegistrations();
+    }
     await this.enqueue(async () => {
       await this.stopService();
       await Promise.all(
@@ -350,6 +379,7 @@ export class AndroidBackgroundActivityRuntime
       for (const record of this.connections)
         await this.native?.dismissBackgroundTaskNotification?.(record.id);
       this.connections = [];
+      this.disposeNativeRegistrations();
     });
   }
 
@@ -583,10 +613,11 @@ export class AndroidBackgroundActivityRuntime
       AppState.currentState === 'background';
     if (
       kind &&
-      record.attention !== kind &&
+      record.foregroundAttention !== kind &&
       requiresAttention &&
       AppState.currentState === 'active'
     ) {
+      record.foregroundAttention = kind;
       this.environment.onForegroundAttention({
         detail: props.detail,
         phase,
@@ -594,14 +625,31 @@ export class AndroidBackgroundActivityRuntime
         url: record.deepLinkUrl,
       });
     }
-    if (kind) record.attention = kind;
-    record.lastDelivered = props;
+    const { taskTitle, taskDesc, taskOngoing } = this.serviceContent(record);
+    const url = record.deepLinkUrl ?? null;
+    // The title names the task; the header marks whether it runs on the PC or this phone.
+    const subText = this.environment.translate(
+      parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
+        ?.kind === 'remote-chat'
+        ? 'notifications.source.desktop'
+        : 'notifications.source.phone',
+    );
+    const terminalSignature = terminal
+      ? JSON.stringify([taskTitle, taskDesc, url, subText])
+      : undefined;
+    if (
+      terminalSignature !== undefined &&
+      !shouldAlert &&
+      record.lastDelivered === terminalSignature
+    )
+      return;
+    const preserveAttention = terminal && !shouldAlert && record.terminalAlertDelivered === true;
     await this.native?.showBackgroundTaskNotification?.(
       record.id,
-      props.title.slice(0, 120),
-      [props.detail, props.preview].filter(Boolean).join('\n').slice(0, 600),
-      record.deepLinkUrl ?? null,
-      !terminal,
+      taskTitle,
+      taskDesc,
+      url,
+      taskOngoing,
       shouldAlert,
       this.environment.translate(
         shouldAlert
@@ -609,16 +657,14 @@ export class AndroidBackgroundActivityRuntime
           : 'notifications.android.runningTitle',
       ),
       {
-        // The title names the task; the header marks whether it runs on the PC or this phone.
-        subText: this.environment.translate(
-          parseBackgroundTaskUrl(record.deepLinkUrl, record.deepLinkUrl?.split('://')[0] ?? '')
-            ?.kind === 'remote-chat'
-            ? 'notifications.source.desktop'
-            : 'notifications.source.phone',
-        ),
+        subText,
+        ...(preserveAttention ? { preserveAttention: true } : {}),
         ...('actions' in props && props.actions ? { actions: props.actions } : {}),
       },
     );
+    if (kind) record.attention = kind;
+    if (terminal && shouldAlert) record.terminalAlertDelivered = true;
+    record.lastDelivered = terminalSignature ?? props;
   }
 
   private armDeadline(): void {

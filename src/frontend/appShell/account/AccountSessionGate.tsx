@@ -1,4 +1,4 @@
-import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/components';
+import { ContentState, useOverlayNavigation } from '@cherrystudio/ui/shell';
 import {
   useGlobalSearchParams,
   usePathname,
@@ -6,10 +6,22 @@ import {
   useRouter,
   useSegments,
 } from 'expo-router';
-import { type PropsWithChildren, useEffect, useState, useSyncExternalStore } from 'react';
+import {
+  type PropsWithChildren,
+  useEffect,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from 'react';
 import { View } from 'react-native';
 
-import { accountSessionReturnTo, accountSignInHref, isAccountRoute } from './accountRoute';
+import { setCurrentAccountRoute } from './accountNavigation';
+import {
+  accountSessionReturnTo,
+  accountSignInHref,
+  isAccountCallbackRoute,
+  isAccountRoute,
+} from './accountRoute';
 import { useAccount } from './useAccount';
 
 /** Covers refused data without unmounting its navigator, pages or unsent drafts. */
@@ -28,8 +40,12 @@ export function AccountSessionGate({ children }: PropsWithChildren) {
   const returnTo = accountSessionReturnTo(pathname, params, segments);
   // Callback redemption repairs credentials; other pages wait until restoration settles.
   const covered =
-    (state.isRestoringSession && pathname !== '/auth/callback') ||
+    (state.isRestoringSession && !isAccountCallbackRoute(pathname)) ||
     (needsSignIn && !isAccountRoute(pathname));
+
+  useLayoutEffect(() => {
+    setCurrentAccountRoute({ pathname, returnTo });
+  }, [pathname, returnTo]);
 
   useEffect(() => {
     if (

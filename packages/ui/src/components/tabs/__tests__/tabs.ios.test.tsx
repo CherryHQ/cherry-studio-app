@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 import { StyleSheet, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
+import { useResolveClassNames } from 'uniwind';
 
 import { duration } from '../../../motion';
 import { Tabs } from '../tabs.ios';
@@ -24,6 +25,8 @@ jest.mock('expo-glass-effect', () => ({
   isGlassEffectAPIAvailable: () => true,
   isLiquidGlassAvailable: () => true,
 }));
+
+jest.mock('uniwind', () => ({ useResolveClassNames: jest.fn(() => ({ borderRadius: 9999 })) }));
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
@@ -81,6 +84,7 @@ describe('Tabs.ios', () => {
     expect(StyleSheet.flatten(root.props.style)).toMatchObject({ width: 144 });
     expect(glass.props).toMatchObject({ glassEffectStyle: 'regular', isInteractive: true });
     expect(glass.props.style).toMatchObject({ borderRadius: 17, height: 34, width: '100%' });
+    expect(useResolveClassNames).not.toHaveBeenCalled();
     expect(messages.props.accessibilityState).toEqual({ disabled: undefined, selected: true });
     expect(settings.props.accessibilityState).toEqual({ disabled: true, selected: false });
     expect(renderer.root.findAllByType(Text).map((label) => label.props.children)).toEqual([
@@ -94,6 +98,18 @@ describe('Tabs.ios', () => {
 
     act(() => messages.props.onPress());
     expect(onValueChange).toHaveBeenCalledWith('messages');
+  });
+
+  it('resolves the pill radius for the floating variant', () => {
+    act(() => {
+      renderer = create(
+        <Tabs items={items} onValueChange={jest.fn()} value="messages" variant="floating" />,
+      );
+    });
+
+    expect(useResolveClassNames).toHaveBeenCalledWith('rounded-full');
+    const glass = renderer!.root.findByProps({ testID: 'glass-view' });
+    expect(glass.props.style).toMatchObject({ borderRadius: 9999 });
   });
 
   it('measures and animates a full-width control', () => {

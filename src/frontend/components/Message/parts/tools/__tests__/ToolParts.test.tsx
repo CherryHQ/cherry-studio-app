@@ -1,27 +1,83 @@
-import type { ReactElement, ReactNode } from 'react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { type ReactElement, type ReactNode, useLayoutEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
+import { MessagePartRenderer } from '../../MessagePartRenderer';
 import { GenericToolPart } from '../GenericToolPart';
 import { McpToolPart } from '../McpToolPart';
+import { MessageWebSearchContext, useMessageWebSearchStore } from '../MessageWebSearchContext';
 import { MetaToolPartRenderer } from '../metaTool/MetaToolPartRenderer';
 import { ReadOnlyToolContent } from '../ReadOnlyToolContent';
+import { SshToolPart } from '../SshToolPart';
+import type { ToolMessagePart } from '../toolPartState';
 import { WebSearchToolPart } from '../WebSearchToolPart';
 
-type ToolMessagePart = Extract<CherryMessagePart, { type: 'dynamic-tool' | `tool-${string}` }>;
+let mockPublishSheet: ((body: ReactNode) => void) | undefined;
+const mockRenderWebSearchSummary = jest.fn();
 
-const mockMcpAppLauncher = jest.fn(() => null);
+function DetachedSheetHost() {
+  const [body, setBody] = useState<ReactNode>(null);
+  useLayoutEffect(() => {
+    mockPublishSheet = setBody;
+    return () => {
+      mockPublishSheet = undefined;
+    };
+  }, []);
+  return <View testID="detached-sheet-host">{body}</View>;
+}
+
+function MessageSearchRow({
+  part,
+  parts,
+}: {
+  part: ToolMessagePart;
+  parts: readonly CherryMessagePart[];
+}) {
+  const store = useMessageWebSearchStore(parts);
+  return (
+    <MessageWebSearchContext value={store}>
+      <MessagePartRenderer isStreaming part={part} />
+    </MessageWebSearchContext>
+  );
+}
+
+const mockMcpAppLauncher = jest.fn((_props: object) => null);
+const mockReadToolOutput = jest.fn();
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ readToolOutput: mockReadToolOutput }),
+}));
 const mockSetStringAsync = jest.fn().mockResolvedValue(true);
 const mockToastShow = jest.fn();
 
+jest.mock('@/frontend/hooks/ssh', () => ({
+  sshErrorLabel: () => 'ssh.error.command',
+}));
+
 jest.mock('@/frontend/components/McpApp', () => ({
-  McpAppLauncher: () => mockMcpAppLauncher(),
+  McpAppLauncher: (props: object) => mockMcpAppLauncher(props),
   McpAppConversationBridge: ({ children }: { children: ReactNode }) => children,
   useMcpAppConversation: () => null,
 }));
+
+jest.mock('../../CodePart', () => ({ CodePart: () => null }));
+jest.mock('../../CompactPart', () => ({ CompactPart: () => null }));
+jest.mock('../../CompactionAnchorPart', () => ({ CompactionAnchorPart: () => null }));
+jest.mock('../../ErrorPart', () => ({ ErrorPart: () => null }));
+jest.mock('../../FilePart', () => ({ FilePart: () => null }));
+jest.mock('../../PendingImagePart', () => ({ PendingImagePart: () => null }));
+jest.mock('../../ReasoningPart', () => ({ ReasoningPart: () => null }));
+jest.mock('../../SourceUrlPart', () => ({ SourceUrlPart: () => null }));
+jest.mock('../../TextPart', () => ({ TextPart: () => null }));
+jest.mock('../../TranslationPart', () => ({ TranslationPart: () => null }));
+jest.mock('../../UnknownPart', () => ({ UnknownPart: () => null }));
+
+jest.mock('../DesktopTaskPipPart', () => ({ DesktopTaskPipPart: () => null }));
+jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => null }));
+jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: (step: number) => step }));
@@ -60,6 +116,16 @@ jest.mock('@cherrystudio/ui/components', () => {
     (!isValueRecord(value) || Object.keys(value).length > 0);
   const formatValue = (value: unknown) =>
     typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  function BottomSheet({ children, detached }: { children: ReactNode; detached: boolean }) {
+    React.useLayoutEffect(() => {
+      const publish = mockPublishSheet;
+      if (!detached || !publish) return;
+      publish(children);
+      return () => publish(null);
+    }, [children, detached]);
+    return detached ? null : children;
+  }
+
   const Tool = ({
     children,
     detailTitle,
@@ -72,24 +138,32 @@ jest.mock('@cherrystudio/ui/components', () => {
     title: string;
   }) => {
     const [isOpen, setIsOpen] = React.useState(false);
+    const isWebSearch = testID === 'web-search-tool-part';
+    if (isWebSearch) mockRenderWebSearchSummary();
 
     return (
       <>
         <MockView {...props} onPress={() => setIsOpen(true)} testID={`${testID}-trigger`} />
         {isOpen ? (
-          <MockView
-            onClose={() => setIsOpen(false)}
-            testID={`${testID}-detail`}
-            title={detailTitle ?? props.title}
-          >
-            {children}
-          </MockView>
+          <BottomSheet detached={isWebSearch && Boolean(mockPublishSheet)}>
+            <MockView
+              onClose={() => setIsOpen(false)}
+              testID={`${testID}-detail`}
+              title={detailTitle ?? props.title}
+            >
+              {children}
+            </MockView>
+          </BottomSheet>
         ) : null}
       </>
     );
   };
 
   return {
+    ContentState: {
+      Loading: () => <MockView testID="tool-output-loading" />,
+      Error: (props: object) => <MockView {...props} testID="tool-output-error" />,
+    },
     BackgroundPressExclusion: (props: object) => React.createElement(MockView, props),
     Button: ({ children, ...props }: { children: ReactNode }) => (
       <MockView {...props}>
@@ -478,6 +552,90 @@ describe('tool message detail sheets', () => {
     expect(findText('Cherry Studio')).not.toHaveLength(0);
   });
 
+  it('enriches an opened sheet outside the message row and refreshes it as the message streams', async () => {
+    const readContent = jest.fn(() => undefined);
+    const part = makeToolPart({
+      toolName: 'builtin_web_search',
+      output: {
+        results: [
+          {
+            id: 'result-1',
+            url: 'https://cherry-ai.com',
+            get content() {
+              return readContent();
+            },
+          },
+          { id: 'invalid', url: 'invalid' },
+        ],
+      },
+    });
+    const draw = (text: string, title: string) => (
+      <>
+        <MessageSearchRow
+          part={part}
+          parts={[
+            part,
+            makeToolPart({
+              toolName: 'web_fetch',
+              output: { url: 'https://cherry-ai.com', title },
+            }),
+            { type: 'text', text },
+          ]}
+        />
+        <DetachedSheetHost />
+      </>
+    );
+    await render(draw('First source context [cite:result-1]', 'Fetched page title'));
+    const closedSummaryRenders = mockRenderWebSearchSummary.mock.calls.length;
+    await act(async () =>
+      renderer!.update(draw('Latest source context [cite:result-1]', 'Fetched page title')),
+    );
+    expect(readContent).not.toHaveBeenCalled();
+    expect(mockRenderWebSearchSummary).toHaveBeenCalledTimes(closedSummaryRenders);
+
+    await act(async () => findByTestID('web-search-tool-part-trigger').props.onPress());
+    expect(
+      findByTestID('detached-sheet-host').findByProps({ testID: 'web-search-tool-part-detail' }),
+    ).toBeDefined();
+    expect(findText('Latest source context')).toHaveLength(1);
+    expect(findText('Fetched page title')).toHaveLength(1);
+
+    await act(async () =>
+      renderer!.update(draw('Updated source context [cite:result-1]', 'Updated page title')),
+    );
+    expect(findText('Updated source context')).toHaveLength(1);
+    expect(findText('Updated page title')).toHaveLength(1);
+
+    await act(async () => findByTestID('web-search-tool-part-detail').props.onClose());
+    readContent.mockClear();
+    await act(async () => renderer!.update(draw('More streamed text', 'Another title')));
+    expect(findAllByTestID('web-search-tool-part-detail')).toHaveLength(0);
+    expect(readContent).not.toHaveBeenCalled();
+  });
+
+  it('enriches the reply editor detail from its standalone parts snapshot', async () => {
+    const part = makeToolPart({
+      toolName: 'builtin_web_search',
+      output: { results: [{ id: 'result-1', url: 'https://cherry-ai.com' }] },
+    });
+    const draw = (text: string) => (
+      <>
+        <MessagePartRenderer
+          isStreaming={false}
+          messageParts={[part, { type: 'text', text }]}
+          part={part}
+        />
+        <DetachedSheetHost />
+      </>
+    );
+    await render(draw('Restored excerpt [cite:result-1]'));
+    await act(async () => findByTestID('web-search-tool-part-trigger').props.onPress());
+    expect(findText('Restored excerpt')).toHaveLength(1);
+
+    await act(async () => renderer!.update(draw('Edited excerpt [cite:result-1]')));
+    expect(findText('Edited excerpt')).toHaveLength(1);
+  });
+
   it('keeps the searching label while using the shared running state', async () => {
     await render(
       <WebSearchToolPart
@@ -861,6 +1019,168 @@ function makeToolPart(overrides: Record<string, unknown>): ToolMessagePart {
     ...overrides,
   } as unknown as ToolMessagePart;
 }
+
+it('shows literal command and output across command tool variants, including failed JSON error text', async () => {
+  const command = 'printf "hello"\nexit 7';
+  const output = 'hello\n';
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <ReadOnlyToolContent
+        name="commandExecution"
+        input={{ command }}
+        output={JSON.stringify({ type: 'commandExecution', aggregatedOutput: output, exitCode: 7 })}
+        failed
+      />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: output, language: undefined },
+    { code: command, language: 'bash' },
+  ]);
+  expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+    'ssh.command.exit',
+  );
+
+  await act(async () => {
+    renderer.update(
+      <ReadOnlyToolContent
+        name="pwsh"
+        input={{ command: 'Get-Location' }}
+        output={{ stdout: '/tmp', stderr: 'warning', exitCode: 1 }}
+      />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: '/tmp\nstderr:\nwarning', language: undefined },
+    { code: 'Get-Location', language: 'powershell' },
+  ]);
+  expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+    'ssh.command.exit',
+  );
+
+  await act(async () => {
+    renderer.update(
+      <ReadOnlyToolContent name="bash" input={{ command: 'pwd' }} output="/workspace" />,
+    );
+  });
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: '/workspace', language: undefined },
+    { code: 'pwd', language: 'bash' },
+  ]);
+  expect(renderer.root.findAllByProps({ testID: 'mock-text-body' })).toHaveLength(0);
+  await act(async () => renderer.unmount());
+});
+
+it('shows inline command preview on SSH rows while keeping the localized sheet title and shared detail layout', async () => {
+  let renderer!: ReactTestRenderer;
+  await act(async () => {
+    renderer = create(
+      <SshToolPart
+        part={makeToolPart({
+          toolName: 'ssh_execute',
+          input: { command: 'ls -la\npwd' },
+          output: { state: 'completed', stdout: 'total 0', stderr: '', exitCode: 0 },
+        })}
+      />,
+    );
+  });
+
+  const trigger = renderer.root.findByProps({ testID: 'ssh-tool-part-trigger' });
+  expect(trigger.props.title).toBe('ls -la …');
+  expect(trigger.props.statusText).toBe('ssh.command.exit');
+
+  await act(async () => {
+    trigger.props.onPress();
+  });
+
+  const detail = renderer.root.findByProps({ testID: 'ssh-tool-part-detail' });
+  expect(detail.props.title).toBe('ssh.command.run');
+  expect(
+    renderer.root
+      .findAllByType(View)
+      .filter(({ props }) => props.testID === 'mock-code-block')
+      .map(({ props }) => ({ code: props.code, language: props.language })),
+  ).toEqual([
+    { code: 'total 0', language: undefined },
+    { code: 'ls -la\npwd', language: 'bash' },
+  ]);
+  await act(async () => renderer.unmount());
+});
+
+it('preserves a deferred MCP error row and sends the full result to its App only after opening', async () => {
+  jest.useFakeTimers();
+  mockMcpAppLauncher.mockClear();
+  mockReadToolOutput.mockReset();
+  const queryClient = new QueryClient();
+  const lookup = { sessionId: 'session', messageId: 'answer', toolCallId: 'call', partId: 'part' };
+  const mcpSource = { serverId: 'server', connectionKey: `remote:${'a'.repeat(64)}` };
+  const mcpApp = { ...mcpSource, toolName: 'report', resourceUri: 'ui://report' };
+  const output = { isError: true, content: [{ type: 'text', text: 'Full MCP response' }] };
+  mockReadToolOutput.mockResolvedValue({
+    output: { value: output, artifacts: [], mcpSource, mcpApp },
+  });
+  let renderer!: ReactTestRenderer;
+
+  try {
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <McpToolPart
+            part={{
+              ...makeToolPart({ toolName: 'report', input: {}, output: { isError: true } }),
+              toolCallId: lookup.toolCallId,
+              deferredToolResult: { ...lookup, byteLength: 40_000 },
+              mcpSource,
+              mcpApp,
+            }}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    const trigger = renderer.root.findByProps({ testID: 'mcp-tool-part-trigger' });
+    expect(trigger.props).toMatchObject({
+      statusText: 'chat.mcpTool.callError',
+      statusTone: 'danger',
+    });
+    expect(mockReadToolOutput).not.toHaveBeenCalled();
+    expect(mockMcpAppLauncher).not.toHaveBeenCalled();
+
+    act(() => trigger.props.onPress());
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(20);
+    });
+    expect(mockReadToolOutput).toHaveBeenCalledTimes(1);
+    expect(mockReadToolOutput).toHaveBeenCalledWith(lookup);
+    expect(mockMcpAppLauncher).toHaveBeenLastCalledWith({
+      reference: mcpApp,
+      input: {},
+      result: output,
+    });
+    expect(renderer.root.findByProps({ testID: 'mock-text-body' }).props.value).toBe(
+      'Full MCP response',
+    );
+  } finally {
+    act(() => renderer?.unmount());
+    queryClient.clear();
+    jest.useRealTimers();
+  }
+});
 
 it('renders remote MCP text without activating local Apps from result metadata', async () => {
   mockMcpAppLauncher.mockClear();

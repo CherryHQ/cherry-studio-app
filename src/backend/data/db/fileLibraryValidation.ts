@@ -123,7 +123,11 @@ export function validateFileLibraryReferences({
       fail();
   }
   for (const entry of versions) {
-    const file = entry.library_file_id ? byFile.get(entry.library_file_id) : undefined;
+    if (entry.library_file_id === null) {
+      if (entry.deleted_at !== null || entry.trashed_with !== null) fail();
+      continue;
+    }
+    const file = byFile.get(entry.library_file_id);
     if (!file || (file.deleted_at !== null && entry.deleted_at === null)) fail();
     checkTrash(entry);
     if (

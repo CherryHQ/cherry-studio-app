@@ -1,9 +1,11 @@
 const { withPodfile, withSettingsGradle } = require('expo/config-plugins');
 const services = require('../src/frontend/appShell/observability/reportingServices.json');
 
-// Exclude automatic native senders before app startup, using Expo's autolinking options.
+const phoneControl = '@cherrystudio/phone-control';
+
+// Exclude native modules by distribution before app startup.
 // Only rewrite the managed template call (or our own previous output); reject custom calls.
-module.exports = (config) => {
+module.exports = (config, { androidPhoneControlEnabled } = {}) => {
   const reporting = config.extra?.reporting;
   const isProduction =
     reporting?.environment === 'production' && process.env.EXPO_PUBLIC_STORYBOOK_ENABLED !== 'true';
@@ -15,6 +17,9 @@ module.exports = (config) => {
     )
     .map(([, service]) => service.nativePackage);
 
+  const iosExcluded = [...excluded, phoneControl];
+  const androidExcluded = androidPhoneControlEnabled === true ? excluded : iosExcluded;
+
   config = withPodfile(config, (mod) => {
     const call =
       /^([\t ]*)use_expo_modules!(?:\(exclude: \[[^\n]*\]\) # cherry-reporting)?[\t ]*$/m;
@@ -24,7 +29,7 @@ module.exports = (config) => {
     mod.modResults.contents = mod.modResults.contents.replace(
       call,
       (_, indent) =>
-        `${indent}use_expo_modules!${excluded.length ? `(exclude: ${JSON.stringify(excluded)}) # cherry-reporting` : ''}`,
+        `${indent}use_expo_modules!(exclude: ${JSON.stringify(iosExcluded)}) # cherry-reporting`,
     );
     return mod;
   });
@@ -38,8 +43,8 @@ module.exports = (config) => {
       );
     }
     mod.modResults.contents = mod.modResults.contents.replace(call, (_, indent) => {
-      const exclusion = excluded.length
-        ? `${indent}expoAutolinking.exclude = (expoAutolinking.exclude ?: []) + ${JSON.stringify(excluded)} // cherry-reporting\n`
+      const exclusion = androidExcluded.length
+        ? `${indent}expoAutolinking.exclude = (expoAutolinking.exclude ?: []) + ${JSON.stringify(androidExcluded)} // cherry-reporting\n`
         : '';
       return `${exclusion}${indent}expoAutolinking.useExpoModules()`;
     });

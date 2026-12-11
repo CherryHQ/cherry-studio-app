@@ -36,19 +36,23 @@ export class PiRuntimeService
   extends BaseService
   implements AgentRuntime, LanguageServingSupport, RuntimeTextGenerator
 {
-  private readonly runtime: AgentRuntime;
-  private readonly dependencies: PiRuntimeDependencies;
-  readonly conversations: PiDurableAgentRuntime;
-  readonly providerAccounts = new PiProviderAccountAdapter();
+  private durableRuntime?: PiDurableAgentRuntime;
+  private modelProbeRuntime?: PiModelProbeRuntime;
+  private providerAccountAdapter?: PiProviderAccountAdapter;
+  private modelDependencies?: PiRuntimeDependencies;
 
-  constructor() {
-    super();
-    this.dependencies = createPiModelResolver({
+  private get dependencies(): PiRuntimeDependencies {
+    return (this.modelDependencies ??= createPiModelResolver({
       resolveAuth: (provider, signal) => this.providerAccounts.resolveAuth(provider, signal),
-    });
-    this.conversations = new PiDurableAgentRuntime(this.dependencies);
-    // Short-lived provider probes retain their isolated, non-persistent session contract.
-    this.runtime = new PiModelProbeRuntime(this.dependencies);
+    }));
+  }
+
+  get conversations(): PiDurableAgentRuntime {
+    return (this.durableRuntime ??= new PiDurableAgentRuntime(this.dependencies));
+  }
+
+  get providerAccounts(): PiProviderAccountAdapter {
+    return (this.providerAccountAdapter ??= new PiProviderAccountAdapter());
   }
 
   async listAuthenticatedModels(provider: Provider, signal: AbortSignal) {
@@ -65,11 +69,13 @@ export class PiRuntimeService
   }
 
   preflightModel(model: RuntimeModel): Promise<RuntimeModelPreflight> {
-    return this.conversations.preflightModel(model);
+    return Promise.resolve(this.dependencies.preflightModel(model));
   }
 
   open(): Promise<AgentRuntimeSession> {
-    return this.runtime.open();
+    // Probes retain their isolated, non-persistent session contract.
+    this.modelProbeRuntime ??= new PiModelProbeRuntime(this.dependencies);
+    return this.modelProbeRuntime.open();
   }
 
   supportsLanguageModel(provider: Provider, model: Model): boolean {

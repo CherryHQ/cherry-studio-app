@@ -3,10 +3,18 @@ import { useTranslation } from 'react-i18next';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
-import { isRecord, type ToolMessagePart } from '../toolPartState';
+import { isRecord, type ToolMessagePart, type ToolPartDetailProps } from '../toolPartState';
 import { MetaToolFrame } from './MetaToolFrame';
 
-export function MetaToolExecPart({ part }: { part: ToolMessagePart }) {
+export function MetaToolExecPart(detailProps: ToolPartDetailProps) {
+  return (
+    <MetaToolFrame {...detailProps} toolName="tool_exec">
+      {(resolvedPart) => <MetaToolExecPartContent part={resolvedPart} />}
+    </MetaToolFrame>
+  );
+}
+
+function MetaToolExecPartContent({ part }: { part: ToolMessagePart }) {
   const { t } = useTranslation();
   const input = isRecord(part.input) ? part.input : undefined;
   const code = typeof input?.code === 'string' ? input.code : undefined;
@@ -17,7 +25,7 @@ export function MetaToolExecPart({ part }: { part: ToolMessagePart }) {
     : [];
 
   return (
-    <MetaToolFrame part={part} toolName="tool_exec">
+    <>
       {typeof output?.error === 'string' ? (
         <MessageDetailText tone="danger" title={t('chat.tool.error')} value={output.error} />
       ) : null}
@@ -51,6 +59,6 @@ export function MetaToolExecPart({ part }: { part: ToolMessagePart }) {
       {logs.length > 0 ? (
         <MessageDetailText title={t('chat.tool.logs')} value={logs.join('\n')} variant="code" />
       ) : null}
-    </MetaToolFrame>
+    </>
   );
 }

@@ -14,6 +14,7 @@ export {
   getRootHeaderStyle,
   getTransparentHeaderStyle,
 } from './rootStackPlatform/rootStackPlatform';
+export { useAuthorizationReturn } from './useAuthorizationReturn';
 export { useFocusedBackPress } from './useFocusedBackPress';
 export { useFirstUseEligibility } from './useFirstUseEligibility';
 export { useOpenProviderSetup } from './useOpenProviderSetup';

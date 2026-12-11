@@ -22,6 +22,8 @@ describe('createAgentFormState', () => {
     // also what the form renders.
     expect(state).toEqual({
       avatarUri: 'file:///documents/agent-avatars/a.b.webp',
+      defaultSshProfileId: null,
+      defaultWorkspaceFolderId: null,
       instructions: 'sys',
       mode: 'minimal',
       model: 'openai::gpt-5',
@@ -64,6 +66,29 @@ describe('createAgentFormState', () => {
 });
 
 describe('buildAgentDto', () => {
+  it('seeds and saves the selected profile for a standard Agent', () => {
+    const defaultSshProfileId = '00000000-0000-4000-8000-000000000001';
+    const form = createAgentFormState({ defaultSshProfileId, name: 'Operations' } as Agent);
+    expect(buildAgentDto(form)).toMatchObject({ ok: true, value: { defaultSshProfileId } });
+    expect(buildAgentDto({ ...form, mode: 'minimal' })).toEqual(
+      buildAgentDto({ ...form, mode: 'minimal', defaultSshProfileId: null }),
+    );
+  });
+  it('keeps the workspace selection in minimal mode and only submits it in standard mode', () => {
+    const defaultWorkspaceFolderId = '00000000-0000-7000-8000-000000000001';
+    const form = createAgentFormState({
+      defaultWorkspaceFolderId,
+      mode: 'minimal',
+      name: 'Writer',
+    } as Agent);
+    expect(form.defaultWorkspaceFolderId).toBe(defaultWorkspaceFolderId);
+    expect(buildAgentDto(form)).toEqual(buildAgentDto({ ...form, defaultWorkspaceFolderId: null }));
+    expect(buildAgentDto({ ...form, mode: 'standard' })).toMatchObject({
+      ok: true,
+      value: { defaultWorkspaceFolderId },
+    });
+  });
+
   it('requires a non-blank name', () => {
     expect(buildAgentDto({ ...baseForm, name: '  ' })).toEqual({
       errorKey: 'agent.form.nameRequired',
@@ -100,6 +125,7 @@ describe('buildAgentDto', () => {
     }
 
     expect(dto.value).toEqual({
+      defaultWorkspaceFolderId: null,
       instructions: 'system prompt',
       mode: 'standard',
       model: 'openai::gpt-5',

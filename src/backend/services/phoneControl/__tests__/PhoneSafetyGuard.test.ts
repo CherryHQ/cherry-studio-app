@@ -181,3 +181,23 @@ describe('detectPhoneTakeover', () => {
     ).toBeNull();
   });
 });
+
+test.each([
+  ['system_dialog', 'system_dialog'],
+  ['protected_app', 'app_conflict'],
+  ['keyguard', 'user_interrupt'],
+] as const)(
+  'honors native %s redaction even when no window content is present',
+  (blockedReason, takeover) => {
+    expect(
+      detectPhoneTakeover({
+        blockedReason,
+        displayId: 0,
+        width: 0,
+        height: 0,
+        uiTree: [],
+        capturedAt: 1,
+      }),
+    ).toBe(takeover);
+  },
+);

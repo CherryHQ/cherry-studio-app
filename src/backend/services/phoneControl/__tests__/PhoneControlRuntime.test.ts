@@ -16,6 +16,7 @@ import { PhoneControlDriver } from '../PhoneControlDriver';
 import { PhoneControlRuntime } from '../PhoneControlRuntime';
 import { PhoneOperatorAgent, type PhoneOperatorDecider } from '../PhoneOperatorAgent';
 
+const ownPackageName = 'com.cherrystudio.app';
 const app = { label: 'Notes', packageName: 'com.example.notes' };
 const request = {
   goal: 'Read open notes',
@@ -34,12 +35,13 @@ const available: PhoneControlSelfCheck = {
   batteryOptimizationIgnored: true,
   supportsRestrictedSettingsUnlock: true,
   wirelessDebuggingSettingsAvailable: true,
-  wirelessShellConnected: true,
+  helperConnected: true,
+  helperStatus: 'connected',
   canCreateVirtualDisplay: true,
   canCaptureScreen: true,
   canDispatchTouch: true,
-  independentFocusSupported: false,
-  imeIsolationSupported: false,
+  supportsIndependentFocus: null,
+  supportsImeIsolation: null,
   needsXiaomiSecuritySetting: false,
   needsOemShellSecuritySetting: false,
   recommendedMode: 'virtual_display',
@@ -74,6 +76,11 @@ function setup({
     openOemDeveloperSecuritySettings: jest.fn(async () => true),
     listInstalledApps: jest.fn(async () => [app]),
     launchApp: jest.fn<Promise<boolean>, [string, number]>(async () => true),
+    bringAppToForeground: jest.fn<Promise<boolean>, [string]>(async () => true),
+    performAction: jest.fn<
+      Promise<{ ok: boolean }>,
+      Parameters<PhoneControlNativeModule['performAction']>
+    >(async () => ({ ok: true })),
     captureState: jest.fn<
       ReturnType<PhoneControlNativeModule['captureState']>,
       Parameters<PhoneControlNativeModule['captureState']>
@@ -116,7 +123,17 @@ function setup({
   const runtime = new PhoneControlRuntime({
     driver,
     operator: new PhoneOperatorAgent(driver, prepareDecision),
-    preference: { get: async (key) => values[key] },
+    ownPackageName,
+    preference: {
+      get: async (key) => values[key],
+      readCached: (key) => values[key],
+      subscribeChange: (key) => (listener) => {
+        events.on(key, listener);
+        return () => {
+          events.off(key, listener);
+        };
+      },
+    },
     keepAlive,
     screenAwake,
   });
@@ -129,6 +146,10 @@ function setup({
     screenAwake,
     keepAliveRelease,
     screenAwakeRelease,
+    disable() {
+      values['feature.phone_control.enabled'] = false;
+      events.emit('feature.phone_control.enabled');
+    },
     async start() {
       const result = runtime.runTask(request, new AbortController().signal);
       await entered.promise;
@@ -137,6 +158,7 @@ function setup({
     complete() {
       finish.resolve({ type: 'complete', summary: 'Read-back confirmed the notes' });
     },
+    decide,
   };
 }
 
@@ -202,7 +224,7 @@ test.each([31, 32, 33])(
 test.each([
   [
     'the Android 12 shell is disconnected',
-    { androidApiLevel: 31, wirelessShellConnected: false },
+    { androidApiLevel: 31, helperConnected: false, helperStatus: 'disconnected' },
     'wireless_shell_disconnected',
   ],
   [
@@ -258,7 +280,11 @@ test('waits for the user and resumes on the foreground display after losing the 
   const unsubscribe = runtime.subscribe(() => {
     if (runtime.getSnapshot().displayId === 0) switched.resolve();
   });
-  native.getSelfCheck.mockResolvedValueOnce({ ...available, wirelessShellConnected: false });
+  native.getSelfCheck.mockResolvedValueOnce({
+    ...available,
+    helperConnected: false,
+    helperStatus: 'disconnected',
+  });
   native.captureState.mockResolvedValueOnce(null);
   events.emit('onWindowStateEvent', {
     displayId: 8,
@@ -428,5 +454,122 @@ test.each([
     expect(task.screenAwake.acquire).not.toHaveBeenCalled();
     expect(task.keepAlive.acquire).toHaveBeenCalledTimes(1);
     expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('foreground review survives switching to Cherry and verifies the restored app before dispatch', async () => {
+  const task = setup();
+  const { runtime, native, events } = task;
+  task.decide
+    .mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap', x: 20, y: 30 },
+      description: 'Send the note',
+    })
+    .mockResolvedValue({ type: 'complete', summary: 'Read-back confirmed the notes' });
+  const pending = Promise.withResolvers<string>();
+  const unsubscribe = runtime.subscribe(() => {
+    const id = runtime.getSnapshot().pendingConfirmation?.id;
+    if (id) pending.resolve(id);
+  });
+  const result = runtime.runTask(request, new AbortController().signal);
+  const id = await pending.promise;
+  events.emit('onPhoneControlCapsuleAction', { action: 'review_confirm' });
+  events.emit('onWindowStateEvent', { displayId: 0, packageName: ownPackageName });
+  events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
+  expect(runtime.getSnapshot().pendingConfirmation?.id).toBe(id);
+  expect(native.performAction).not.toHaveBeenCalled();
+
+  // The originating Cherry screen can still be visible just after Android accepts the launch.
+  native.captureState.mockResolvedValueOnce({
+    displayId: 0,
+    packageName: ownPackageName,
+    blockedReason: 'protected_app',
+    width: 360,
+    height: 640,
+    uiTree: [],
+    capturedAt: 2,
+  });
+  native.bringAppToForeground.mockImplementationOnce(async (packageName) => {
+    events.emit('onWindowStateEvent', { displayId: 0, packageName });
+    return true;
+  });
+  await runtime.respondToConfirmation(id, true);
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(native.bringAppToForeground).toHaveBeenCalledWith(app.packageName);
+  expect(native.performAction).toHaveBeenCalledTimes(1);
+  expect(native.performAction).toHaveBeenCalledWith(
+    expect.objectContaining({
+      displayId: 0,
+      expectedPackageName: app.packageName,
+      confirmationToken: id,
+    }),
+  );
+  const launchOrder = native.bringAppToForeground.mock.invocationCallOrder.at(-1)!;
+  expect(native.captureState.mock.invocationCallOrder[1]).toBeGreaterThan(launchOrder);
+  expect(native.captureState.mock.invocationCallOrder[3]).toBeLessThan(
+    native.performAction.mock.invocationCallOrder[0]!,
+  );
+  unsubscribe();
+});
+
+test('foreground resume waits for the target app before resuming observations', async () => {
+  const task = setup();
+  const { runtime, native } = task;
+  const { result } = await task.start();
+  await runtime.pauseTask();
+  const restoring = Promise.withResolvers<boolean>();
+  native.bringAppToForeground.mockReturnValueOnce(restoring.promise);
+
+  const resume = runtime.resumeTask();
+  expect(runtime.getSnapshot().status).toBe('paused');
+  expect(native.bringAppToForeground).toHaveBeenCalledWith(app.packageName);
+  expect(native.captureState).toHaveBeenCalledTimes(1);
+  restoring.resolve(true);
+  await expect(resume).resolves.toBe(true);
+
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+});
+
+test('disabling the plugin immediately stops an active task and releases leases', async () => {
+  const task = setup();
+  const { result } = await task.start();
+  task.disable();
+  expect(task.runtime.getSnapshot().status).toBe('stopped');
+  await expect(result).resolves.toMatchObject({ status: 'stopped' });
+  expect(task.native.performAction).not.toHaveBeenCalled();
+  expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+  expect(task.events.listenerCount('feature.phone_control.enabled')).toBe(0);
+});
+
+test.each(['target changed', 'device locked'] as const)(
+  'invalidates a virtual-display confirmation when the %s',
+  async (reason) => {
+    const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+    const { runtime, native, events } = task;
+    task.decide.mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap', x: 20, y: 30 },
+      description: 'Send the note',
+    });
+    const confirming = Promise.withResolvers<string>();
+    const unsubscribe = runtime.subscribe(() => {
+      const id = runtime.getSnapshot().pendingConfirmation?.id;
+      if (id) confirming.resolve(id);
+    });
+    const result = runtime.runTask(request, new AbortController().signal);
+    const id = await confirming.promise;
+    if (reason === 'target changed') {
+      events.emit('onWindowStateEvent', { displayId: 8, packageName: 'com.example.other' });
+    } else {
+      events.emit('onWindowStateEvent', { displayId: 0, blockedReason: 'keyguard' });
+    }
+    expect(runtime.getSnapshot().pendingConfirmation).toBeNull();
+    await runtime.respondToConfirmation(id, true);
+    if (reason === 'target changed') await runtime.stopTask();
+    await expect(result).resolves.toMatchObject({ status: 'stopped' });
+    expect(native.performAction).not.toHaveBeenCalled();
+    unsubscribe();
   },
 );

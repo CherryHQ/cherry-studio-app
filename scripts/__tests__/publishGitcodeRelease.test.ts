@@ -26,6 +26,13 @@ function makeArchiveFixture(version = '0.6.2') {
   const checksumSha256 = createHash('sha256').update(checksumContent).digest('hex');
   writeFileSync(join(archiveDir, artifactName), apkBytes);
   writeFileSync(join(archiveDir, 'SHA256SUMS'), checksumContent);
+  writeFileSync(
+    join(archiveDir, 'build-manifest.json'),
+    JSON.stringify({
+      schemaVersion: 1,
+      artifact: { filename: artifactName, sha256: apkSha256 },
+    }),
+  );
   return {
     root,
     archiveDir,
@@ -153,6 +160,7 @@ describe('stageGitcodeRelease', () => {
 
     const postCall = calls.find((call) => call.method === 'POST')!;
     const postPayload = JSON.parse(postCall.body!);
+    expect(postPayload.name).toBe('Cherry Studio 0.6.2');
     expect(postPayload.release_status).toBe('pre');
     expect(postPayload.target_commitish).toBe(commitSha);
     expect(postPayload.body).toMatch(/^# Cherry Studio 0\.6\.2\n/);
@@ -335,6 +343,7 @@ describe('stageGitcodeRelease', () => {
 
     expect(result.patched).toBe(true);
     expect(result.releaseStatus).toBe('pre');
+    expect(patchBody?.name).toBe('Cherry Studio 0.6.2');
     expect(patchBody?.release_status).toBe('pre');
     expect(String(patchBody?.body)).toContain('# Cherry Studio 0.6.2');
   });
@@ -509,7 +518,7 @@ describe('publishGitcodeRelease', () => {
     expect(cdnCall.auth).toBeNull();
     const patchCall = calls.find((call) => call.method === 'PATCH')!;
     expect(JSON.parse(patchCall.body!)).toEqual({
-      name: 'v0.6.2',
+      name: 'Cherry Studio 0.6.2',
       body: fixture.notesText,
       release_status: 'latest',
     });
@@ -566,7 +575,7 @@ describe('publishGitcodeRelease', () => {
     expect(result.releaseStatus).toBe('pre');
     expect(result.promotedToLatest).toBe(false);
     expect(patchPayload).toEqual({
-      name: 'v0.6.2',
+      name: 'Cherry Studio 0.6.2',
       body: fixture.notesText,
       release_status: 'pre',
     });
@@ -624,6 +633,7 @@ describe('publishGitcodeRelease', () => {
     expect(checkedLatest).toBe(false);
     expect(result.releaseStatus).toBe('pre');
     expect(result.promotedToLatest).toBe(false);
+    expect(patchPayload?.name).toBe('Cherry Studio 0.6.2-rc.1');
     expect(patchPayload?.release_status).toBe('pre');
   });
 
@@ -674,7 +684,17 @@ describe('publishGitcodeRelease', () => {
 
     expect(result.releaseStatus).toBe('latest');
     expect(result.promotedToLatest).toBe(false);
+    expect(patchPayload?.name).toBe('Cherry Studio 0.6.2');
     expect(patchPayload?.release_status).toBe('latest');
+
+    await publishGitcodeRelease({
+      tag: 'v0.6.2',
+      releaseName: 'Custom Title',
+      notesText: fixture.notesText,
+      token,
+      fetchImpl,
+    });
+    expect(patchPayload?.name).toBe('Custom Title');
   });
 
   it('rejects missing staged release, missing attachments, and invalid remote SHA256SUMS', async () => {
@@ -766,6 +786,31 @@ describe('publishGitcodeRelease', () => {
         'cherry-studio-0.6.2-android.apk',
       ),
     ).toThrow('Missing or ambiguous SHA256SUMS entry');
+  });
+
+  it('refuses dry-run, missing, corrupt, or mismatched build-manifest.json in verifyArchivedApk', async () => {
+    const fixture = makeArchiveFixture('0.6.2');
+    writeFileSync(
+      join(fixture.archiveDir, 'build-manifest.json'),
+      JSON.stringify({
+        schemaVersion: 1,
+        dryRun: true,
+        artifact: { filename: fixture.artifactName, sha256: fixture.apkSha256 },
+      }),
+    );
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Refusing to stage a dry-run archive to GitCode',
+    );
+
+    writeFileSync(join(fixture.archiveDir, 'build-manifest.json'), '{broken');
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Invalid build-manifest.json',
+    );
+
+    rmSync(join(fixture.archiveDir, 'build-manifest.json'));
+    await expect(verifyArchivedApk(fixture.archiveDir, fixture.artifactName)).rejects.toThrow(
+      'Archived build-manifest.json does not exist',
+    );
   });
 });
 

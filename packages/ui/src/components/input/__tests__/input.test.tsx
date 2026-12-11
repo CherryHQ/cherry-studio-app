@@ -1,10 +1,10 @@
 import { createRef, type ReactElement } from 'react';
-import { type TextInputProps, type TextInputInstance } from 'react-native';
+import { Platform, type TextInputProps, type TextInputInstance } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { Input } from '../input';
 
-const mockNativeInputNode = { blur: jest.fn() };
+const mockNativeInputNode = { blur: jest.fn(), focus: jest.fn() };
 let mockTextFieldState: { disabled: boolean; invalid: boolean; required: boolean } | undefined;
 
 jest.mock('@cherrystudio/app-icons/icons/eye', () => () => null);
@@ -20,8 +20,9 @@ jest.mock('heroui-native/utils', () => ({
 
 jest.mock('uniwind', () => {
   const variables: Record<string, number | string> = {
-    '--color-muted-foreground': '#666666',
-    '--color-secondary': 'rgba(0, 0, 0, 0.05)',
+    '--color-muted-foreground': 'muted-foreground',
+    '--color-selection-highlight': 'selection-highlight',
+    '--color-secondary': 'secondary',
     '--ui-text-base--line-height': 24,
   };
 
@@ -46,6 +47,10 @@ jest.mock('heroui-native/input', () => {
     }),
   };
 });
+
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
+}));
 
 jest.mock('react-native-reanimated', () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
@@ -90,7 +95,9 @@ describe('Input', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockNativeInputNode.blur.mockClear();
+    mockNativeInputNode.focus.mockClear();
     mockTextFieldState = undefined;
+    jest.restoreAllMocks();
   });
 
   test('renders a HeroUI text field with adaptive defaults', () => {
@@ -115,6 +122,22 @@ describe('Input', () => {
       renderer!.update(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="" />);
     });
     expect(input.props.className).not.toContain('ios:pt-');
+  });
+
+  test.each([
+    ['android', 'selection-highlight'],
+    ['ios', 'muted-foreground'],
+    ['web', 'secondary'],
+  ] as const)('uses %s text selection colors from the theme', (platform, expected) => {
+    jest.replaceProperty(Platform, 'OS', platform);
+    renderInput(<Input accessibilityLabel="Name" onChangeText={jest.fn()} value="Cherry" />);
+    const { cursorColor, selectionColor, selectionHandleColor } = renderer!.root.findByProps({
+      mockComponent: 'hero-input',
+    }).props;
+
+    expect(selectionColor).toBe(expected);
+    expect(selectionHandleColor).toBe('muted-foreground');
+    expect(cursorColor).toBe('muted-foreground');
   });
 
   test('maps shared validation state to HeroUI', () => {
@@ -308,5 +331,48 @@ describe('Input', () => {
     );
 
     expect(ref.current).toBe(mockNativeInputNode);
+  });
+
+  test('defers Android autoFocus off native attach while keeping ref forwarding intact', () => {
+    const originalPlatformOS = Platform.OS;
+    let frameCallback: FrameRequestCallback | undefined;
+    const rafSpy = jest
+      .spyOn(globalThis, 'requestAnimationFrame')
+      .mockImplementation((callback) => {
+        frameCallback = callback;
+        return 1;
+      });
+    const cancelRafSpy = jest
+      .spyOn(globalThis, 'cancelAnimationFrame')
+      .mockImplementation(() => {});
+    const ref = createRef<TextInputInstance>();
+
+    Object.defineProperty(Platform, 'OS', { configurable: true, value: 'android' });
+    try {
+      renderInput(
+        <Input
+          ref={ref}
+          accessibilityLabel="API key"
+          autoFocus
+          onChangeText={jest.fn()}
+          value=""
+        />,
+      );
+
+      const input = renderer!.root.findByProps({ mockComponent: 'hero-input' });
+      expect(ref.current).toBe(mockNativeInputNode);
+      expect(input.props.autoFocus).toBe(false);
+      expect(mockNativeInputNode.focus).not.toHaveBeenCalled();
+
+      act(() => {
+        input.props.onLayout({ nativeEvent: { layout: { height: 44, width: 320, x: 0, y: 0 } } });
+      });
+      act(() => frameCallback?.(16));
+      expect(mockNativeInputNode.focus).toHaveBeenCalledTimes(1);
+    } finally {
+      rafSpy.mockRestore();
+      cancelRafSpy.mockRestore();
+      Object.defineProperty(Platform, 'OS', { configurable: true, value: originalPlatformOS });
+    }
   });
 });

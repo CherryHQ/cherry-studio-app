@@ -1,4 +1,5 @@
 import {
+  configureOAuthPlatform,
   openaiCodexOAuth,
   xaiOAuth,
   type OAuthCredential,
@@ -73,6 +74,19 @@ beforeEach(() => {
 async function login(id: string, signal = new AbortController().signal) {
   await adapter.signIn(id, { signal, notify: jest.fn(), prompt: jest.fn() });
 }
+
+it('configures the OAuth platform before the first login and reuses it for later attempts', async () => {
+  expect(adapter.getCapabilities({ id: 'grok' })).toMatchObject({ signIn: true });
+  expect(configureOAuthPlatform).not.toHaveBeenCalled();
+
+  await login('first');
+  await login('second');
+
+  expect(configureOAuthPlatform).toHaveBeenCalledTimes(1);
+  expect(jest.mocked(configureOAuthPlatform).mock.invocationCallOrder[0]).toBeLessThan(
+    jest.mocked(xaiOAuth.login).mock.invocationCallOrder[0]!,
+  );
+});
 
 it('keeps two instances of the same provider independently signed in', async () => {
   await login('first');

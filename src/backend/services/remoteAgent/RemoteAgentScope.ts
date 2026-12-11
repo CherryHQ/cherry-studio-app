@@ -1,7 +1,7 @@
 import {
   agentMethods,
   questionInputSchema,
-  interactionResponseSchema,
+  interactionFormSchema,
   type AgentMethod,
   type AgentParams,
   type AgentResult,
@@ -12,6 +12,7 @@ import {
   type AgentSession,
 } from '@cherrystudio/remote-protocol/agent';
 import { randomUUID } from 'expo-crypto';
+import { AppState } from 'react-native';
 import * as z from 'zod';
 
 import type { RemoteAgentCommandJournal } from '@/backend/data/services/RemoteAgentCommandJournal';
@@ -44,6 +45,7 @@ import type {
 } from '@/shared/contracts/remoteAgent';
 import { formatConversationTurnPreview } from '@/shared/utils/conversationTurnPreview';
 import { deepEqual } from '@/shared/utils/deepEqual';
+import { safeParseJson } from '@/shared/utils/safeParseJson';
 
 import { RemoteAgentActions } from './RemoteAgentActions';
 import { RemoteAgentError } from './RemoteAgentError';
@@ -57,7 +59,13 @@ import {
   type RemoteResourceDescriptor,
 } from './remoteAgentViews';
 import { RemoteAttachmentDrafts } from './RemoteAttachmentDrafts';
-import { decodeContent, integrity, readContent, type AgentRequest } from './remoteContent';
+import {
+  decodeContent,
+  integrity,
+  readContent,
+  readContentWithRetry,
+  type AgentRequest,
+} from './remoteContent';
 import { createAttachmentDownloader } from './remoteDownloads';
 import { isPresentationData } from './remotePresentation';
 import { RemoteReadCoordinator } from './RemoteReadCoordinator';
@@ -88,6 +96,20 @@ function terminalExecution(snapshot: RemoteSessionSnapshot | undefined, executio
   );
 }
 
+function matchesAdmittedSend(
+  snapshot: RemoteSessionSnapshot,
+  admittedExecutionId: string | undefined,
+  previousTerminalId: string | undefined,
+): boolean {
+  const active = activeExecution(snapshot);
+  const terminal = terminalExecution(snapshot, admittedExecutionId);
+  const matchedActive = admittedExecutionId ? active?.id === admittedExecutionId : Boolean(active);
+  const matchedTerminal = admittedExecutionId
+    ? Boolean(terminal)
+    : Boolean(terminal && terminal.id !== previousTerminalId);
+  return matchedActive || matchedTerminal;
+}
+
 export type RemoteBackgroundExecution = {
   replies: BackgroundReplyLifecycle;
   keepAlive: KeepAliveSource;
@@ -97,17 +119,21 @@ export type RemoteBackgroundExecution = {
 type Observation = {
   tracking?: boolean;
   awaitingCheckpoint?: boolean;
+  awaitingAdmittedSend?: boolean;
   pendingSubmission?: boolean;
   pendingCommandId?: string;
   reply?: BackgroundReplyTurn;
   executionId?: string;
   admittedExecutionId?: string;
+  admittedEpoch?: string;
+  lastSettledExecutionId?: string;
   previousTerminalId?: string;
   backgroundInteractionKey?: string;
   listeners: Set<(snapshot: RemoteSessionSnapshot) => void>;
   subscription?: { connection: DesktopSession; sync: SessionSync };
   snapshot?: RemoteSessionSnapshot;
   projection?: AgentProjection;
+  protocolProjection?: AgentProjection;
   /** Session summary read from desktop storage by a conflict resync. */
   stored?: AgentSession;
   retryTimer?: ReturnType<typeof setTimeout>;
@@ -163,6 +189,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   private readonly actions: RemoteAgentActions;
   private readonly attachmentDrafts?: RemoteAttachmentDrafts;
   private readonly unsubscribe: () => void;
+  private readonly appStateSubscription?: { remove(): void };
   private stopped = false;
   private preparing = 0;
   private readonly downloadAttachment = createAttachmentDownloader();
@@ -267,7 +294,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
         if (command?.status === 'pending') continue;
         observation.pendingCommandId = undefined;
         observation.pendingSubmission = false;
-        if (command?.status === 'applied') this.refreshExecutionCheckpoint(id, command.executionId);
+        if (command?.status === 'applied')
+          this.refreshExecutionCheckpoint(id, command.executionId, true);
         else this.settleUnadmittedSend(id, observation);
       }
       if (settledDispatch) {
@@ -277,7 +305,11 @@ export class RemoteAgentScope implements RemoteAgentSource {
           settledDispatch.sessionId &&
           !this.observations.get(settledDispatch.sessionId)?.tracking
         )
-          this.refreshExecutionCheckpoint(settledDispatch.sessionId, settledDispatch.executionId);
+          this.refreshExecutionCheckpoint(
+            settledDispatch.sessionId,
+            settledDispatch.executionId,
+            true,
+          );
       }
       this.reconcileCommandProtection();
       const previous = operationSessions;
@@ -304,6 +336,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.publishUpload();
     this.reconcileCommandProtection();
     this.unsubscribe = lease.subscribe(() => this.onConnectionChanged());
+    this.appStateSubscription = AppState.addEventListener?.('change', (nextState) => {
+      if (nextState === 'active') this.resumeBackgroundProtection();
+    });
     if (this.state.status === 'ready') {
       void this.actions.recover();
       this.attachmentDrafts?.recover();
@@ -331,12 +366,17 @@ export class RemoteAgentScope implements RemoteAgentSource {
     for (const command of this.actions.get()) {
       if (command.kind !== 'send' || !command.sessionId) continue;
       if (command.status === 'pending') this.pendingSends.add(command.id);
-      else if (
-        this.pendingSends.delete(command.id) &&
-        command.status === 'applied' &&
-        !this.observations.get(command.sessionId)?.tracking
-      )
-        this.refreshExecutionCheckpoint(command.sessionId, command.executionId);
+      else if (this.pendingSends.delete(command.id)) {
+        const observation = this.observations.get(command.sessionId);
+        if (command.status === 'applied' && !observation?.tracking)
+          this.refreshExecutionCheckpoint(command.sessionId, command.executionId, true);
+        else if (
+          command.status === 'rejected' &&
+          command.error === 'CONFLICT' &&
+          !observation?.pendingSubmission
+        )
+          void this.resync(command.sessionId).catch(() => undefined);
+      }
     }
     // Recovery may confirm the first send after its route has gone away. Hand
     // protection to the session before releasing the uncertain-command lease.
@@ -348,7 +388,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
         start.sessionId &&
         !this.observations.get(start.sessionId)?.tracking
       )
-        this.refreshExecutionCheckpoint(start.sessionId, start.executionId);
+        this.refreshExecutionCheckpoint(start.sessionId, start.executionId, true);
     }
     if (this.hasPendingCommands() && !this.pendingCommandLease && !this.backgroundBlocked) {
       this.pendingCommandLease = this.background?.keepAlive.acquire('remote.chat.command', () => {
@@ -362,14 +402,29 @@ export class RemoteAgentScope implements RemoteAgentSource {
     }
     this.publishExecution();
   }
+  private clearReply(
+    observation: Observation,
+    outcome?: 'completed' | 'failed' | 'cancelled',
+  ): void {
+    if (outcome) observation.reply?.finish(outcome);
+    else observation.reply?.retire();
+    observation.reply = undefined;
+    observation.backgroundInteractionKey = undefined;
+  }
   private releaseBackgroundProtection(): void {
     this.backgroundBlocked = true;
     this.pendingCommandLease?.release();
     this.pendingCommandLease = undefined;
     // The desktop still owns execution. Retire only the phone's surfaces, without a terminal card.
-    for (const observation of this.observations.values()) {
-      observation.reply?.retire();
-      observation.reply = undefined;
+    for (const observation of this.observations.values()) this.clearReply(observation);
+    this.publishExecution();
+  }
+  private resumeBackgroundProtection(): void {
+    if (this.stopped || !this.backgroundBlocked || this.state.status !== 'ready') return;
+    this.backgroundBlocked = false;
+    this.reconcileCommandProtection();
+    for (const [sessionId, observation] of this.observations) {
+      if (observation.snapshot?.current) this.updateExecution(sessionId, observation);
     }
     this.publishExecution();
   }
@@ -481,7 +536,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             item.sessionId === sessionId && item.kind === 'send' && item.status === 'pending',
         );
     const terminal =
-      !active && !pending && !observation?.awaitingCheckpoint
+      !active && !pending && !observation?.awaitingCheckpoint && !observation?.awaitingAdmittedSend
         ? terminalExecution(snapshot, admitted ?? observation?.executionId)
         : undefined;
     const confirmed = terminal?.id === observation?.previousTerminalId ? undefined : terminal;
@@ -534,7 +589,8 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (this.stopped || this.lease.signal.aborted) throw new RemoteAgentError('CLOSED');
   }
   private onConnectionChanged() {
-    this.state = { ...this.state, ...this.lease.getSnapshot() };
+    const { reason: _previousReason, ...rest } = this.state;
+    this.state = { ...rest, ...this.lease.getSnapshot() };
     for (const [sessionId, observation] of this.observations) {
       this.stopObservation(observation);
       this.withdrawTargets(sessionId, observation);
@@ -593,6 +649,20 @@ export class RemoteAgentScope implements RemoteAgentSource {
       this.issueResource,
       this.messageViews,
     );
+    if (
+      current &&
+      observation.awaitingAdmittedSend &&
+      matchesAdmittedSend(
+        observation.snapshot,
+        observation.admittedExecutionId,
+        observation.previousTerminalId,
+      )
+    ) {
+      observation.awaitingAdmittedSend = false;
+    }
+    if (observation.awaitingAdmittedSend && observation.snapshot.sendTarget) {
+      observation.snapshot = { ...observation.snapshot, sendTarget: undefined };
+    }
     if (current && observation.reply)
       this.background?.replies.updateSessionTitle(
         sessionId,
@@ -614,7 +684,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     if (!observation || this.stopped || this.state.status !== 'ready') return;
     this.stopObservation(observation);
     this.withdrawTargets(sessionId, observation);
-    this.startObservation(sessionId, observation);
+    this.startObservation(sessionId, observation, true);
     const { session } = await this.track(this.request('agent.sessions.get', { sessionId }));
     if (this.stopped || this.observations.get(sessionId) !== observation) return;
     observation.stored = session;
@@ -630,6 +700,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
       throw error;
     }
   }
+  private syncCapabilities(session: DesktopSession) {
+    const preupload = session.agentAttachmentSelections === true;
+    const attachments = preupload && session.agentUploadsVersion === 1;
+    const sessionModelSelection = session.agentSessionModelSelection === true;
+    if (
+      this.state.attachments !== attachments ||
+      this.state.preupload !== preupload ||
+      this.state.sessionModelSelection !== sessionModelSelection
+    ) {
+      this.state = { ...this.state, attachments, preupload, sessionModelSelection };
+      for (const listener of this.stateListeners) listener();
+    }
+  }
   private request = async <M extends AgentMethod>(
     method: M,
     params: AgentParams<M>,
@@ -642,17 +725,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       const session = await this.ready(signal);
       this.assertActive();
       signal.throwIfAborted();
-      const preupload = session.agentAttachmentSelections === true;
-      const attachments = preupload && session.agentUploadsVersion === 1;
-      const sessionModelSelection = session.agentSessionModelSelection === true;
-      if (
-        this.state.attachments !== attachments ||
-        this.state.preupload !== preupload ||
-        this.state.sessionModelSelection !== sessionModelSelection
-      ) {
-        this.state = { ...this.state, attachments, preupload, sessionModelSelection };
-        for (const listener of this.stateListeners) listener();
-      }
+      this.syncCapabilities(session);
       const negotiatedParams =
         method === 'agent.messages.list' && session.agentMessageSummariesVersion === 1
           ? { ...params, partsMode: 'paged' as const }
@@ -708,6 +781,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             ['RATE_LIMITED', 'TOKEN_EXPIRED', 'RESOURCE_EXHAUSTED'].includes(error.reason),
           error.message,
           method,
+          error.failure.retryAfterMs,
         );
       }
       throw error;
@@ -819,6 +893,13 @@ export class RemoteAgentScope implements RemoteAgentSource {
       },
     );
   }
+  private readContentWithRetry(
+    sessionId: string,
+    ref: ContentRef,
+    signal: AbortSignal,
+  ): Promise<Uint8Array> {
+    return readContentWithRetry(() => this.content(sessionId, ref, signal), signal);
+  }
   private messageParts(sessionId: string, message: AgentMessageListItem, signal: AbortSignal) {
     const entry = this.cacheEntry(sessionId);
     const generation = entry.generation;
@@ -830,6 +911,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       signal,
       async (signal) => {
         const parts: AgentPart[] = [];
+        let materialized = true;
         let next: string | undefined;
         const visited = new Set<string>();
         do {
@@ -845,28 +927,44 @@ export class RemoteAgentScope implements RemoteAgentSource {
           );
           parts.push(
             ...(await Promise.all(
-              page.items.map(
-                async (part): Promise<AgentPart> =>
-                  (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part)) &&
-                  'content' in part &&
-                  'ref' in part.content
-                    ? {
-                        ...part,
-                        content: {
-                          text: decodeContent(
-                            await this.content(sessionId, part.content.ref, signal),
-                          ),
-                        },
-                      }
-                    : part,
-              ),
+              page.items.map(async (part): Promise<AgentPart> => {
+                if (
+                  !(
+                    (part.kind === 'text' ||
+                      part.kind === 'reasoning' ||
+                      isPresentationData(part)) &&
+                    'content' in part &&
+                    'ref' in part.content
+                  )
+                )
+                  return part;
+                try {
+                  return {
+                    ...part,
+                    content: {
+                      text: decodeContent(
+                        await this.readContentWithRetry(sessionId, part.content.ref, signal),
+                      ),
+                    },
+                  };
+                } catch (error) {
+                  if (
+                    error instanceof RemoteAgentError &&
+                    (error.code === 'RESOURCE_UNAVAILABLE' || error.code === 'NOT_FOUND')
+                  ) {
+                    materialized = false;
+                    return part;
+                  }
+                  throw error;
+                }
+              }),
             )),
           );
           next = page.nextCursor ?? undefined;
           if (next && visited.has(next)) throw new RemoteAgentError('PROTOCOL_ERROR');
           if (next) visited.add(next);
         } while (next);
-        this.readCache.put(entry, generation, key, parts);
+        if (materialized) this.readCache.put(entry, generation, key, parts);
         return parts;
       },
     );
@@ -905,9 +1003,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
     includeTurnPreviews = false,
   ) {
     const entry = this.cacheEntry(sessionId);
-    if (!this.readCache.beginHistory(entry, version))
-      throw new RemoteAgentError('REVISION_EXPIRED');
-    const generation = entry.generation;
+    // Directory reads are fenced by stream epoch/session invalidation rather than the window's
+    // monotonic `historyVersion` counter so directory and transcript reads never evict each other.
+    const epochGeneration = entry.epochGeneration;
     const page = await this.listHistoryPage(sessionId, version, cursor, signal);
     const items = await Promise.all(
       page.items.map(async (message): Promise<RemoteHistoryIndexItem> => {
@@ -923,7 +1021,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
       }),
     );
     signal.throwIfAborted();
-    if (entry.invalidated || entry.generation !== generation)
+    if (entry.invalidated || entry.epochGeneration !== epochGeneration)
       throw new RemoteAgentError('REVISION_EXPIRED');
     return { items, next: page.nextCursor ?? undefined };
   }
@@ -995,17 +1093,34 @@ export class RemoteAgentScope implements RemoteAgentSource {
       );
       if (interaction.revision !== value.revision || interaction.inputDigest !== value.inputDigest)
         throw new RemoteAgentError('REVISION_EXPIRED');
+      const { form } = interaction;
+      if (form) {
+        let definition: unknown = form;
+        if (!('version' in form)) {
+          const json = safeParseJson(
+            decodeContent(await this.content(sessionId, form.ref, signal)),
+          );
+          if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
+          definition = json.value;
+        }
+        const parsed = interactionFormSchema.safeParse(definition);
+        if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
+        return { kind: 'interaction-form', form: parsed.data };
+      }
       const text =
         'text' in interaction.input
           ? interaction.input.text
           : decodeContent(await this.content(sessionId, interaction.input.ref, signal));
       if (integrity.sha256(new TextEncoder().encode(text)) !== interaction.inputDigest)
         throw new RemoteAgentError('PROTOCOL_ERROR');
+      const json = safeParseJson(text);
+      if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
       if (interaction.kind === 'question') {
-        const parsed = questionInputSchema.parse(JSON.parse(text));
+        const parsed = questionInputSchema.safeParse(json.value);
+        if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
         return {
           kind: 'question',
-          questions: parsed.questions.map((question) => ({
+          questions: parsed.data.questions.map((question) => ({
             question: question.question,
             header: question.header,
             options: question.options,
@@ -1013,11 +1128,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
           })),
         };
       }
-      try {
-        return { kind: 'json', value: JSON.parse(text) as JsonValue };
-      } catch {
-        throw new RemoteAgentError('PROTOCOL_ERROR');
-      }
+      return { kind: 'json', value: json.value as JsonValue };
     }
     const part = value.part;
     if (part.kind === 'data' && part.name === 'file') {
@@ -1025,10 +1136,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
         'text' in part.content
           ? part.content.text
           : decodeContent(await this.content(sessionId, part.content.ref, signal));
-      const metadata = z
+      const json = safeParseJson(text);
+      if (!json.ok) throw new RemoteAgentError('PROTOCOL_ERROR');
+      const parsed = z
         .object({ filename: z.string().nullable().optional(), mediaType: z.string().optional() })
-        .parse(JSON.parse(text));
-      return { kind: 'metadata', name: metadata.filename || 'file', mediaType: metadata.mediaType };
+        .safeParse(json.value);
+      if (!parsed.success) throw new RemoteAgentError('PROTOCOL_ERROR');
+      const { filename, mediaType } = parsed.data;
+      return { kind: 'metadata', name: filename || 'file', mediaType };
     }
     if (part.kind === 'file') {
       const linked = linkAbortSignals([signal, this.lease.signal]);
@@ -1051,13 +1166,16 @@ export class RemoteAgentScope implements RemoteAgentSource {
         linked.dispose();
       }
     }
-    return {
-      kind: 'text',
-      text:
-        'text' in part.content
-          ? part.content.text
-          : decodeContent(await this.content(sessionId, part.content.ref, signal)),
-    };
+    const text =
+      'text' in part.content
+        ? part.content.text
+        : decodeContent(await this.content(sessionId, part.content.ref, signal));
+    if (
+      !('text' in part.content) &&
+      (part.kind === 'text' || part.kind === 'reasoning' || isPresentationData(part))
+    )
+      this.observations.get(sessionId)?.subscription?.sync.refreshContent();
+    return { kind: 'text', text };
   }
   observe(sessionId: string, listener: (value: RemoteSessionSnapshot) => void) {
     this.assertActive();
@@ -1101,8 +1219,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
         onInterrupt: () => {
           this.backgroundBlocked = true;
           // The desktop still owns execution. Retire only the phone's surface, without a terminal card.
-          observation!.reply?.retire();
-          observation!.reply = undefined;
+          this.clearReply(observation!);
           this.publishExecution();
         },
       });
@@ -1113,18 +1230,19 @@ export class RemoteAgentScope implements RemoteAgentSource {
 
   private updateExecution(sessionId: string, observation: Observation): void {
     const snapshot = observation.snapshot;
-    if (!snapshot?.current || this.backgroundBlocked) return;
+    if (!snapshot?.current) return;
     const active = activeExecution(snapshot);
     const admitted = observation.tracking ? observation.admittedExecutionId : undefined;
     const execution = !admitted || active?.id === admitted ? active : undefined;
     if (execution) {
       if (!observation.tracking) observation.admittedExecutionId = undefined;
       if (observation.executionId && observation.executionId !== execution.id) {
-        observation.reply?.finish('completed');
-        observation.reply = undefined;
+        this.clearReply(observation, 'completed');
       }
-      if (!observation.tracking || !observation.reply) this.trackExecution(sessionId);
+      if (!observation.tracking || (!observation.reply && !this.backgroundBlocked))
+        this.trackExecution(sessionId);
       observation.awaitingCheckpoint = false;
+      observation.awaitingAdmittedSend = false;
       observation.executionId = execution.id;
       const message = snapshot.messages.find((message) => message.id === execution.messageId);
       const pending = snapshot.interactions.find((interaction) => interaction.state === 'pending');
@@ -1163,13 +1281,16 @@ export class RemoteAgentScope implements RemoteAgentSource {
     } else if (
       observation.tracking &&
       !observation.awaitingCheckpoint &&
+      !observation.awaitingAdmittedSend &&
       !observation.pendingSubmission
     ) {
       const executionId = admitted ?? observation.executionId;
       // A checkpoint may still contain the prior turn while the admitted run is arriving.
       const terminal = terminalExecution(snapshot, executionId);
       if (executionId && !terminal) {
-        if (active || observation.executionId) this.endTracking(sessionId, observation);
+        const desktopIdleWithoutJournal = this.isDesktopIdleWithoutJournal(observation, snapshot);
+        if (active || observation.executionId || desktopIdleWithoutJournal)
+          this.endTracking(sessionId, observation, undefined, executionId);
         return;
       }
       if (
@@ -1188,6 +1309,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
               terminal?.persistenceFailure
             ? 'failed'
             : 'completed',
+        terminal?.id ?? executionId,
       );
     }
   }
@@ -1196,9 +1318,10 @@ export class RemoteAgentScope implements RemoteAgentSource {
     observation: Observation,
     pending: RemoteSessionSnapshot['interactions'][number] | undefined,
   ): void {
-    const key = pending?.respondTarget
-      ? JSON.stringify([observation.executionId, pending.id, pending.input])
-      : undefined;
+    const key =
+      pending?.respondTarget && !pending.hasForm
+        ? JSON.stringify([observation.executionId, pending.id, pending.input])
+        : undefined;
     if (key === observation.backgroundInteractionKey) return;
     observation.backgroundInteractionKey = key;
     observation.reply?.setInteraction(undefined);
@@ -1282,7 +1405,9 @@ export class RemoteAgentScope implements RemoteAgentSource {
   /** A send the desktop never admitted must not settle as the previous turn's outcome. */
   private settleUnadmittedSend(sessionId: string, observation: Observation): void {
     observation.awaitingCheckpoint = false;
+    observation.awaitingAdmittedSend = false;
     observation.admittedExecutionId = undefined;
+    observation.admittedEpoch = undefined;
     observation.previousTerminalId = undefined;
     if (observation.tracking && !observation.executionId && !observation.pendingSubmission)
       this.endTracking(sessionId, observation, 'failed');
@@ -1293,12 +1418,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
     sessionId: string,
     observation: Observation,
     outcome?: 'completed' | 'failed' | 'cancelled',
+    settledExecutionId?: string,
   ): void {
-    if (outcome) observation.reply?.finish(outcome);
-    else observation.reply?.retire();
-    observation.reply = undefined;
+    this.clearReply(observation, outcome);
+    if (settledExecutionId) observation.lastSettledExecutionId = settledExecutionId;
     observation.tracking = false;
     observation.awaitingCheckpoint = false;
+    observation.awaitingAdmittedSend = false;
+    observation.admittedEpoch = undefined;
     observation.executionId = undefined;
     observation.previousTerminalId = undefined;
     this.publishExecution();
@@ -1325,16 +1452,60 @@ export class RemoteAgentScope implements RemoteAgentSource {
     }
   }
 
-  private refreshExecutionCheckpoint(sessionId: string, executionId?: string): void {
+  private isDesktopIdleWithoutJournal(
+    observation: Observation,
+    snapshot: RemoteSessionSnapshot,
+  ): boolean {
+    const session = observation.projection?.session;
+    if (!session?.idleRevision || session.activeExecutionId) return false;
+    const currentEpoch = observation.projection?.cursor.streamEpoch;
+    return (
+      snapshot.executions.length === 0 ||
+      (observation.admittedEpoch !== undefined &&
+        currentEpoch !== undefined &&
+        currentEpoch !== observation.admittedEpoch)
+    );
+  }
+
+  private refreshExecutionCheckpoint(
+    sessionId: string,
+    executionId?: string,
+    recovered = false,
+  ): void {
+    const existing = this.observations.get(sessionId);
+    if (executionId && existing?.lastSettledExecutionId === executionId) return;
     const observation = this.trackExecution(sessionId);
     observation.admittedExecutionId = executionId;
+    if (!recovered) observation.admittedEpoch = observation.projection?.cursor.streamEpoch;
+    if (
+      this.state.status === 'ready' &&
+      observation.subscription &&
+      observation.snapshot?.current
+    ) {
+      observation.awaitingCheckpoint = false;
+      if (
+        matchesAdmittedSend(observation.snapshot, executionId, observation.previousTerminalId) ||
+        (recovered && this.isDesktopIdleWithoutJournal(observation, observation.snapshot))
+      ) {
+        observation.awaitingAdmittedSend = false;
+        this.updateExecution(sessionId, observation);
+      } else {
+        observation.awaitingAdmittedSend = true;
+        if (observation.snapshot.sendTarget) {
+          observation.snapshot = { ...observation.snapshot, sendTarget: undefined };
+          for (const listener of observation.listeners) listener(observation.snapshot);
+        }
+      }
+      this.notifyLiveListeners(sessionId);
+      return;
+    }
     this.stopObservation(observation);
     this.withdrawTargets(sessionId, observation);
     this.startObservation(sessionId, observation);
     if (!observation.snapshot) this.notifyLiveListeners(sessionId);
   }
 
-  private startObservation(sessionId: string, observation: Observation) {
+  private startObservation(sessionId: string, observation: Observation, forceCheckpoint = false) {
     if (
       this.stopped ||
       observation.subscription ||
@@ -1364,6 +1535,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
                 session.request('agent.subscriptions.close', { subscriptionId }, signal),
                 signal,
               ),
+            refresh: session.refresh ? (signal) => session.refresh(signal) : undefined,
             onNotification: session.onNotification.bind(session),
             readContent: (ref, signal) => this.content(sessionId, ref, signal),
           },
@@ -1371,6 +1543,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
             if (this.lease.signal.aborted || observation.subscription?.sync !== sync) return;
             if (current) observation.retries = 0;
             if (current) observation.awaitingCheckpoint = false;
+            observation.protocolProjection = sync.current;
             this.publishObservation(sessionId, observation, projection, current);
           },
           (error) => {
@@ -1399,12 +1572,15 @@ export class RemoteAgentScope implements RemoteAgentSource {
             ) {
               const attempt = observation.retries ?? 0;
               observation.retries = attempt + 1;
+              const resetBaseline =
+                error instanceof RemoteAgentError && error.code === 'PROTOCOL_ERROR';
               observation.retryTimer = setTimeout(
-                () => this.startObservation(sessionId, observation),
+                () => this.startObservation(sessionId, observation, resetBaseline),
                 Math.min(20_000, 1000 * 2 ** Math.min(attempt, 5)),
               );
             }
           },
+          forceCheckpoint ? undefined : observation.protocolProjection,
         );
         observation.subscription = { connection: session, sync };
         return this.track(sync.start(subscriptionCleanups.get(session)?.get(sessionId)));
@@ -1413,6 +1589,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
   }
   private stopObservation(observation: Observation) {
     clearTimeout(observation.retryTimer);
+    observation.awaitingAdmittedSend = false;
     const active = observation.subscription;
     observation.subscription = undefined;
     if (!active) return;
@@ -1517,6 +1694,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     const observation = this.trackExecution(params.sessionId);
     observation.previousTerminalId = terminalExecution(observation.snapshot)?.id;
     observation.admittedExecutionId = undefined;
+    observation.admittedEpoch = observation.projection?.cursor.streamEpoch;
     observation.pendingSubmission = true;
     this.notifyLiveListeners(params.sessionId);
     return this.track(
@@ -1571,15 +1749,7 @@ export class RemoteAgentScope implements RemoteAgentSource {
     );
   }
   respond(target: string, input: Parameters<RemoteAgentSource['respond']>[1]) {
-    const response = interactionResponseSchema.parse(input);
-    return this.track(
-      this.actions.create('respond', 'agent.interactions.respond', {
-        ...this.target(target, 'respond'),
-        ...(response.kind === 'approve' || (response.kind === 'deny' && !response.reason)
-          ? { decision: response.kind }
-          : { response }),
-      }),
-    );
+    return this.track(this.actions.respond(this.target(target, 'respond'), input));
   }
   discard(id: string) {
     this.assertActive();
@@ -1609,13 +1779,14 @@ export class RemoteAgentScope implements RemoteAgentSource {
     this.taskCatalog.reset();
     clearTimeout(this.recoveryTimer);
     this.unsubscribe();
+    this.appStateSubscription?.remove();
     this.unoperations();
     this.pendingCommandLease?.release();
     this.pendingCommandLease = undefined;
     this.actions.stop();
     this.attachmentDrafts?.stop();
     for (const observation of this.observations.values()) {
-      observation.reply?.finish('cancelled');
+      this.clearReply(observation);
       this.stopObservation(observation);
     }
     this.lease.setBackgroundRequired?.(false);

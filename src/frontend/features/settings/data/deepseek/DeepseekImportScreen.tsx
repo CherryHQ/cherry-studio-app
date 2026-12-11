@@ -1,9 +1,10 @@
 import { Input, TextField, useToast } from '@cherrystudio/ui/components';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data/BackendProvider';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 import {
   DeepseekImportError,
@@ -45,59 +46,51 @@ function ImportAction() {
   const { toast } = useToast();
   const importer = useBackendModule('deepseekImport');
   const { state: backupState } = useBackupState();
-  const [busy, setBusy] = useState(false);
+  const { isRunning: busy, run } = useAsyncAction();
   const [progress, setProgress] = useState<DeepseekImportProgress>();
   const [url, setUrl] = useState('');
   const [linkError, setLinkError] = useState<DeepseekImportErrorCode>();
-  const operation = useRef<AbortController | undefined>(undefined);
-  useEffect(() => () => operation.current?.abort(), []);
 
   const importConversations = async () => {
-    if (operation.current || backupState.phase !== 'idle') return;
-    const controller = new AbortController();
-    operation.current = controller;
-    setLinkError(undefined);
-    setBusy(true);
-    setProgress(undefined);
-    let startedDownload = false;
-    try {
-      const result = await importer.importFromUrl(url, {
-        signal: controller.signal,
-        onProgress: (value) => {
-          if (!startedDownload && value.phase === 'downloading') {
-            startedDownload = true;
-            Keyboard.dismiss();
-          }
-          setProgress(value);
-        },
-      });
-      setUrl('');
-      const partial = result.missingAttachments > 0 || result.skippedConversations > 0;
-      toast.show({
-        label: t(
-          partial ? 'settings.data.deepseek.successPartial' : 'settings.data.deepseek.success',
-          { sessions: result.sessions.toLocaleString(i18n.language) },
-        ),
-        variant: partial ? 'warning' : 'success',
-      });
-    } catch (error) {
-      if (controller.signal.aborted) return;
-      const code = error instanceof DeepseekImportError ? error.code : 'failed';
-      if (code === 'invalid-link' || code === 'expired-link' || code === 'share-link') {
-        setLinkError(code);
-      } else {
-        toast.show({
-          label: t(ERROR_KEYS[code]),
-          variant: 'danger',
+    if (backupState.phase !== 'idle') return;
+    await run(async ({ signal, isCurrent }) => {
+      setLinkError(undefined);
+      setProgress(undefined);
+      let startedDownload = false;
+      try {
+        const result = await importer.importFromUrl(url, {
+          signal,
+          onProgress: (value) => {
+            if (!isCurrent()) return;
+            if (!startedDownload && value.phase === 'downloading') {
+              startedDownload = true;
+              Keyboard.dismiss();
+            }
+            setProgress(value);
+          },
         });
+        if (!isCurrent()) return;
+        setUrl('');
+        const partial = result.missingAttachments > 0 || result.skippedConversations > 0;
+        toast.show({
+          label: t(
+            partial ? 'settings.data.deepseek.successPartial' : 'settings.data.deepseek.success',
+            { sessions: result.sessions.toLocaleString(i18n.language) },
+          ),
+          variant: partial ? 'warning' : 'success',
+        });
+      } catch (error) {
+        if (!isCurrent()) return;
+        const code = error instanceof DeepseekImportError ? error.code : 'failed';
+        if (code === 'invalid-link' || code === 'expired-link' || code === 'share-link') {
+          setLinkError(code);
+        } else {
+          toast.show({ label: t(ERROR_KEYS[code]), variant: 'danger' });
+        }
+      } finally {
+        if (isCurrent()) setProgress(undefined);
       }
-    } finally {
-      if (operation.current === controller) operation.current = undefined;
-      if (!controller.signal.aborted) {
-        setBusy(false);
-        setProgress(undefined);
-      }
-    }
+    });
   };
   let status: string | undefined;
   if (busy) {

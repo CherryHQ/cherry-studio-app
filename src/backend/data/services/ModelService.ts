@@ -1,8 +1,14 @@
-import { and, asc, eq, inArray, type SQL } from 'drizzle-orm';
+import { getVertexImageModelMetadata, isVertexProvider } from '@cherrystudio/ai-runtime/provider';
+import { and, asc, eq, getTableColumns, inArray, type SQL, sql } from 'drizzle-orm';
 
 import { application } from '@/backend/core/application/Application';
 import { publishDataApiChanges } from '@/backend/data/dataApiChanges';
 import type { Database } from '@/backend/data/db/DbService';
+import {
+  createSqliteRowDecoder,
+  readSqliteRows,
+  sqliteSelection,
+} from '@/backend/data/db/readSqliteRows';
 import { agentSessionTable, agentTable, monotonicUpdateTimestamp } from '@/backend/data/db/schemas';
 import type { InsertUserModelRow, UserModelRow } from '@/backend/data/db/schemas/userModel';
 import { userModelTable } from '@/backend/data/db/schemas/userModel';
@@ -18,9 +24,11 @@ import {
   createUniqueModelId,
   type EndpointType,
   type Model,
+  MODALITY,
   parseUniqueModelId,
   type UniqueModelId,
 } from '@/shared/data/types/model';
+import type { Provider } from '@/shared/data/types/provider';
 import { deepEqual } from '@/shared/utils/deepEqual';
 
 import { assertUserOwnedProvider, guardMethods, providerSettingsChecks } from './managedResources';
@@ -87,9 +95,22 @@ export type ReconcileProviderModelsResult = {
 export type ModelInputWithoutOrderKey = Omit<InsertUserModelRow, 'orderKey'>;
 type UpdateField = keyof UpdateModelDto;
 type ModelProviderConfig = {
+  authType?: Provider['authType'] | null;
   defaultChatEndpoint?: EndpointType | null;
   presetProviderId?: string | null;
 };
+
+const modelSelection = sqliteSelection(getTableColumns(userModelTable));
+const decodeModelRow = createSqliteRowDecoder(userModelTable);
+const providerConfigColumns = {
+  authType: sql<
+    Provider['authType'] | null
+  >`json_extract(${userProviderTable.authConfig}, '$.type')`,
+  providerId: userProviderTable.providerId,
+  presetProviderId: userProviderTable.presetProviderId,
+  defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
+};
+const providerConfigSelection = sqliteSelection(providerConfigColumns);
 
 export const UPDATE_MODEL_FIELD_MAP: (UpdateField | [UpdateField, keyof InsertUserModelRow])[] = [
   'name',
@@ -203,7 +224,25 @@ function resolveLegacyMimoApiModelId(
 function materializeStoredModel(row: UserModelRow, providerConfig?: ModelProviderConfig): Model {
   const baseline = createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
-  return applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId);
+  return projectVertexImageModel(
+    applyStoredFields(baseline, row, legacyMimoApiModelId ?? row.modelId),
+    providerConfig,
+  );
+}
+
+function projectVertexImageModel(model: Model, providerConfig?: ModelProviderConfig): Model {
+  if (model.outputModalities?.length && !model.outputModalities.includes(MODALITY.IMAGE))
+    return model;
+  if (
+    !isVertexProvider({
+      id: model.providerId,
+      authType: providerConfig?.authType ?? undefined,
+      presetProviderId: providerConfig?.presetProviderId ?? undefined,
+    })
+  )
+    return model;
+  const metadata = getVertexImageModelMetadata(model.apiModelId ?? model.modelId, model);
+  return metadata ? { ...model, ...metadata } : model;
 }
 
 function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProviderConfig): Model {
@@ -223,17 +262,25 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
     ? (registryBaseline ?? createCustomModel(row.providerId, row.modelId))
     : createCustomModel(row.providerId, row.modelId);
   const legacyMimoApiModelId = resolveLegacyMimoApiModelId(row, providerConfig);
-  const model = applyStoredFields(
-    baseline,
-    row,
-    legacyMimoApiModelId
-      ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
-      : row.modelId,
+  const model = projectVertexImageModel(
+    applyStoredFields(
+      baseline,
+      row,
+      legacyMimoApiModelId
+        ? (registryData.registryOverride?.apiModelId ?? legacyMimoApiModelId)
+        : row.modelId,
+    ),
+    providerConfig,
   );
 
   if (!row.presetModelId && registryBaseline) {
     return {
       ...model,
+      ...(registryBaseline.capabilities.length > 0 &&
+      !row.capabilitiesExplicit &&
+      !model.capabilities.length
+        ? { capabilities: registryBaseline.capabilities }
+        : {}),
       ...(registryBaseline.imageGeneration
         ? { imageGeneration: registryBaseline.imageGeneration }
         : {}),
@@ -251,6 +298,7 @@ function enrichModelFromRegistry(row: UserModelRow, providerConfig?: ModelProvid
 function customInputToInsert(input: CreateModelInput): ModelInputWithoutOrderKey {
   return {
     capabilities: input.capabilities ?? [],
+    capabilitiesExplicit: input.capabilities !== undefined,
     contextWindow: input.contextWindow ?? null,
     description: input.description ?? null,
     endpointTypes: input.endpointTypes ?? null,
@@ -286,6 +334,8 @@ function presetDeltaToInsert(
 
   return {
     capabilities: delta(input.capabilities, baseline.capabilities),
+    capabilitiesExplicit:
+      input.capabilities !== undefined && !deepEqual(input.capabilities, baseline.capabilities),
     contextWindow: delta(input.contextWindow, baseline.contextWindow),
     description: delta(input.description, baseline.description),
     endpointTypes: delta(input.endpointTypes, baseline.endpointTypes),
@@ -382,6 +432,7 @@ async function assertModelEndpointWrites(
   const providerIds = Array.from(new Set(writesToValidate.map((write) => write.providerId)));
   const providers = await tx
     .select({
+      authConfig: userProviderTable.authConfig,
       defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
       endpointConfigs: userProviderTable.endpointConfigs,
       presetProviderId: userProviderTable.presetProviderId,
@@ -398,6 +449,7 @@ async function assertModelEndpointWrites(
     }
     if (provider.presetProviderId === null) {
       assertCustomProviderModelEndpointTypes({
+        authType: provider.authConfig?.type,
         defaultChatEndpoint: provider.defaultChatEndpoint,
         endpointConfigs: provider.endpointConfigs,
         endpointTypes: write.endpointTypes ?? [],
@@ -420,10 +472,6 @@ export class ModelService {
     return application.get('PreferenceService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   private async getProviderConfigs(
     providerIds: readonly string[],
     db?: Database,
@@ -435,15 +483,16 @@ export class ModelService {
     );
     const configs = new Map<string, ModelProviderConfig>();
     for (const ids of chunks(customIds, sqliteBatchSize)) {
+      const where = inArray(userProviderTable.providerId, ids);
       // react-doctor-disable-next-line async-await-in-loop -- chunks respect SQLite's variable limit
-      const rows = await (db ?? this.db)
-        .select({
-          providerId: userProviderTable.providerId,
-          presetProviderId: userProviderTable.presetProviderId,
-          defaultChatEndpoint: userProviderTable.defaultChatEndpoint,
-        })
-        .from(userProviderTable)
-        .where(inArray(userProviderTable.providerId, ids));
+      const rows = await (db
+        ? db.select(providerConfigColumns).from(userProviderTable).where(where)
+        : this.dbService.withRead((sqlite) =>
+            readSqliteRows<ModelProviderConfig & { providerId: string }>(
+              sqlite,
+              sql`SELECT ${providerConfigSelection} FROM ${userProviderTable} WHERE ${where}`,
+            ),
+          ));
       for (const row of rows) configs.set(row.providerId, row);
     }
     return configs;
@@ -475,7 +524,9 @@ export class ModelService {
 
   async resolveRegistryModels(providerId: string, modelIds: string[]): Promise<Model[]> {
     const config = (await this.getProviderConfigs([providerId])).get(providerId);
-    return providerRegistryService.resolveModels(providerId, modelIds, config);
+    return providerRegistryService
+      .resolveModels(providerId, modelIds, config)
+      .map((model) => projectVertexImageModel(model, config));
   }
 
   async list(query: ModelListQuery = {}): Promise<Model[]> {
@@ -490,32 +541,35 @@ export class ModelService {
       conditions.push(eq(userModelTable.isEnabled, query.enabled));
     }
 
-    const rows = await this.db
-      .select()
-      .from(userModelTable)
-      .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(asc(userModelTable.providerId), asc(userModelTable.orderKey));
-    const models = await this.enrichModels(rows, { allowStoredFallback: true });
+    const rows = await this.dbService.withRead((sqlite) =>
+      readSqliteRows(
+        sqlite,
+        sql`SELECT ${modelSelection} FROM ${userModelTable}
+        WHERE ${and(...conditions) ?? sql`1 = 1`}
+        ORDER BY ${asc(userModelTable.providerId)}, ${asc(userModelTable.orderKey)}`,
+      ),
+    );
+    const models = await this.enrichModels(rows.map(decodeModelRow), { allowStoredFallback: true });
     return query.capability
       ? models.filter((model) => model.capabilities.includes(query.capability as never))
       : models;
   }
 
   async getById(id: string): Promise<Model | null> {
-    const [row] = await this.db
-      .select()
-      .from(userModelTable)
-      .where(eq(userModelTable.id, id))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db.select().from(userModelTable).where(eq(userModelTable.id, id)).limit(1),
+    );
     return row ? (await this.enrichModels([row]))[0] : null;
   }
 
   async getByKey(providerId: string, modelId: string): Promise<Model> {
-    const [row] = await this.db
-      .select()
-      .from(userModelTable)
-      .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(userModelTable)
+        .where(and(eq(userModelTable.providerId, providerId), eq(userModelTable.modelId, modelId)))
+        .limit(1),
+    );
     if (!row) {
       throw DataApiErrorFactory.notFound('Model', `${providerId}/${modelId}`);
     }
@@ -796,10 +850,19 @@ export class ModelService {
     if (ids.length === 0) {
       return result;
     }
-    const rows = await this.db.select().from(userModelTable).where(inArray(userModelTable.id, ids));
-    const configs = providerRegistryService.isReady()
-      ? await this.getProviderConfigs(rows.map((row) => row.providerId))
-      : new Map<string, ModelProviderConfig>();
+    const { rows, configs } = await this.dbService.withReadDb(async (db) => {
+      const modelRows = await db
+        .select()
+        .from(userModelTable)
+        .where(inArray(userModelTable.id, ids));
+      const providerConfigs = providerRegistryService.isReady()
+        ? await this.getProviderConfigs(
+            modelRows.map((row) => row.providerId),
+            db,
+          )
+        : new Map<string, ModelProviderConfig>();
+      return { rows: modelRows, configs: providerConfigs };
+    });
     for (const row of rows) {
       // History can display stored names before the first catalog download completes.
       const name = providerRegistryService.isReady()
@@ -846,6 +909,9 @@ export class ModelService {
             : value
           : value;
       (updates as Record<string, unknown>)[dbKey] = storedValue;
+    }
+    if (dto.capabilities !== undefined) {
+      updates.capabilitiesExplicit = updates.capabilities !== null;
     }
     if (dto.inputModalities !== undefined) {
       updates.inputModalitiesExplicit = true;

@@ -22,7 +22,13 @@ jest.mock('expo/config-plugins', () => ({
 }));
 
 // eslint-disable-next-line @typescript-eslint/no-require-imports -- match Expo's plugin loader
-const plugin = require('../withReportingAutolinking') as (config: NativeConfig) => NativeConfig;
+const plugin = require('../withReportingAutolinking') as (
+  config: NativeConfig,
+  options?: { androidPhoneControlEnabled: boolean },
+) => NativeConfig;
+
+const PHONE_CONTROL = '@cherrystudio/phone-control';
+const apk = { androidPhoneControlEnabled: true };
 
 function nativeConfig(environment = 'production'): NativeConfig {
   return {
@@ -47,16 +53,16 @@ afterEach(() => {
   else process.env.EXPO_PUBLIC_STORYBOOK_ENABLED = oldStorybook;
 });
 
-function expectExclusions(config: NativeConfig, packages: string[]) {
-  if (packages.length) {
-    expect(config.podfile.contents).toContain(
-      `use_expo_modules!(exclude: ${JSON.stringify(packages)})`,
-    );
+function expectExclusions(config: NativeConfig, packages: string[], apkEnabled = false) {
+  expect(config.podfile.contents).toContain(
+    `use_expo_modules!(exclude: ${JSON.stringify([...packages, PHONE_CONTROL])})`,
+  );
+  const android = apkEnabled ? packages : [...packages, PHONE_CONTROL];
+  if (android.length) {
     expect(config.settings.contents).toContain(
-      `expoAutolinking.exclude = (expoAutolinking.exclude ?: []) + ${JSON.stringify(packages)}`,
+      `expoAutolinking.exclude = (expoAutolinking.exclude ?: []) + ${JSON.stringify(android)}`,
     );
   } else {
-    expect(config.podfile.contents).toContain('  use_expo_modules!\n');
     expect(config.settings.contents).not.toContain('cherry-reporting');
   }
   expect(config.settings.contents).toContain("expoAutolinking.exclude = ['unrelated-module']\n");
@@ -69,8 +75,8 @@ test.each(['development', 'preview', 'unknown'])(
   },
 );
 
-test('production retains both senders', () => {
-  expectExclusions(plugin(nativeConfig()), []);
+test('production APK retains both senders and Android phone control', () => {
+  expectExclusions(plugin(nativeConfig(), apk), [], true);
 });
 
 test.each(['observe', 'insights'])('production can exclude only %s', (service) => {
@@ -92,7 +98,9 @@ test('repeated prebuilds and profile switches replace only generated exclusions'
   const original = JSON.stringify(config);
   expect(JSON.stringify(plugin(config))).toBe(original);
   config.extra.reporting!.environment = 'production';
-  plugin(config);
+  plugin(config, apk);
+  expectExclusions(config, [], true);
+  plugin(config, { androidPhoneControlEnabled: false });
   expectExclusions(config, []);
   config.extra.reporting!.environment = 'development';
   expect(JSON.stringify(plugin(config))).toBe(original);

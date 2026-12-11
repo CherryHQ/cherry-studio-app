@@ -1,4 +1,4 @@
-import { useAlert, useToast } from '@cherrystudio/ui/components';
+import { useAlert, useToast } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
 import { Platform } from 'react-native';
 

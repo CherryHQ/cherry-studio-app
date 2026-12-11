@@ -16,6 +16,7 @@ import { FileEntryIdSchema, filenameExtension, SafeNameSchema } from '@/shared/d
 
 import type { RuntimeTool } from '../runtime';
 import {
+  createdOfficeFileResult,
   createOfficeTiming,
   mebibytes,
   officeFailure as invalid,
@@ -153,24 +154,7 @@ Up to ${OFFICE_MAX_IMAGES} inputs, together ${mebibytes(OFFICE_SCRIPT_MAX_INPUT_
           },
           signal,
         );
-        return {
-          value: {
-            status: 'created',
-            fileEntryId: entry.id,
-            filename: entry.filename,
-            mediaType: entry.mediaType,
-            size: entry.size,
-            ...(logs ? { logs } : {}),
-          },
-          artifacts: [
-            {
-              ref: { kind: 'managed-file', fileEntryId: entry.id },
-              mediaType: entry.mediaType,
-              name: entry.filename,
-              kind: 'created',
-            },
-          ],
-        };
+        return createdOfficeFileResult(entry, logs);
       } catch (error) {
         signal.throwIfAborted();
         if (error instanceof OfficeGenerationError) return invalid(error.message);

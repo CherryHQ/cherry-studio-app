@@ -1,8 +1,9 @@
 import { Section, useAlert, useToast } from '@cherrystudio/ui/components';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import * as DocumentPicker from 'expo-document-picker';
 import { File, Paths } from 'expo-file-system';
 import { useRouter } from 'expo-router';
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
@@ -15,6 +16,8 @@ import { useBackendModule } from '@/frontend/data/BackendProvider';
 import { useBackupState } from '@/frontend/hooks/useBackupState';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
+
+const WORKING_STORAGE_SIZE_KEY = ['agent-working-storage-size'] as const;
 
 /** Backup and local storage maintenance; the app-wide `BackupDialog` shows backup progress. */
 export function DataScreen() {
@@ -100,20 +103,26 @@ function StorageSection({
   const { toast } = useToast();
   const report = useBackupErrorReporter();
   const agent = useBackendModule('agent');
-  const [size, setSize] = useState<number>();
-
-  const refresh = useCallback(() => agent.getWorkingStorageSize().then(setSize), [agent]);
-  useEffect(() => {
-    void refresh().catch(() => undefined);
-  }, [refresh]);
+  const queryClient = useQueryClient();
+  const { data: size, refetch } = useQuery({
+    queryKey: WORKING_STORAGE_SIZE_KEY,
+    queryFn: () => agent.getWorkingStorageSize(),
+    networkMode: 'always',
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
+    refetchOnReconnect: false,
+    refetchOnWindowFocus: false,
+  });
 
   const clear = async () => {
     onClearingChange(true);
     try {
+      await queryClient.cancelQueries({ queryKey: WORKING_STORAGE_SIZE_KEY });
       const before = await agent.getWorkingStorageSize();
       await agent.clearWorkingStorage();
       const after = await agent.getWorkingStorageSize();
-      setSize(after);
+      queryClient.setQueryData(WORKING_STORAGE_SIZE_KEY, after);
       toast.show({
         label: t('settings.data.runtimeCache.cleared', {
           size: formatStorageSize(Math.max(before - after, 0), t, i18n.language),
@@ -122,7 +131,7 @@ function StorageSection({
       });
     } catch (error) {
       report(error);
-      void refresh().catch(() => undefined);
+      void refetch();
     } finally {
       onClearingChange(false);
     }

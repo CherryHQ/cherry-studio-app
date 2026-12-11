@@ -2,7 +2,7 @@ import { ContentState, Image, Spinner } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import { FlatList, Pressable, Text, View, type ViewInstance } from 'react-native';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 
@@ -10,6 +10,18 @@ import { usePaintingTemplates } from '../hooks/usePaintingTemplates';
 import { setPaintingTemplateOrigin } from '../utils/paintingTemplateOrigin';
 import type { PaintingTemplate } from '../utils/paintingTemplates';
 import { GallerySectionHeader } from './GallerySectionHeader';
+
+const cardGap = 8;
+const edgePadding = 16;
+const contentContainerStyle = { paddingHorizontal: edgePadding };
+
+function TemplateSeparator() {
+  return <View style={{ width: cardGap }} />;
+}
+
+function templateKey(template: PaintingTemplate) {
+  return template.id;
+}
 
 /** One compact row of templates; a card or "All" opens the template stage. */
 export function PaintingTemplateStrip() {
@@ -38,22 +50,31 @@ export function PaintingTemplateStrip() {
         title={t('painting.templates.title')}
       />
       {templates.data ? (
-        <ScrollView
-          contentContainerClassName="gap-2 px-4"
+        <FlatList
+          contentContainerStyle={contentContainerStyle}
+          data={templates.data}
+          getItemLayout={(_data, index) => ({
+            index,
+            length: cardWidth,
+            offset: edgePadding + index * (cardWidth + cardGap),
+          })}
           horizontal
-          showsHorizontalScrollIndicator={false}
-          testID="painting-template-strip"
-        >
-          {templates.data.map((template) => (
+          initialNumToRender={8}
+          ItemSeparatorComponent={TemplateSeparator}
+          keyExtractor={templateKey}
+          maxToRenderPerBatch={6}
+          renderItem={({ item }) => (
             <TemplateCard
               cardHeight={cardHeight}
               cardWidth={cardWidth}
-              key={template.id}
               onOpen={openStage}
-              template={template}
+              template={item}
             />
-          ))}
-        </ScrollView>
+          )}
+          showsHorizontalScrollIndicator={false}
+          testID="painting-template-strip"
+          windowSize={5}
+        />
       ) : templates.isPending ? (
         <View className="items-center justify-center" style={{ height: cardHeight }}>
           <Spinner

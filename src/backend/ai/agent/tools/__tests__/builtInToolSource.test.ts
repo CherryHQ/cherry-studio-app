@@ -1,12 +1,21 @@
+import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
+import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
+import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
+import {
+  PreferenceDefaults,
+  type PreferenceKeyType,
+  type PreferenceSchema,
+} from '@/shared/data/preference';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
 
+import * as phoneControlBridge from '../../../../../../modules/phone-control';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
 import { managedFileResolver } from '../../resources/managedFileResolver';
 import type { RuntimeModel, RuntimeTool } from '../../runtime';
@@ -120,7 +129,10 @@ describe('createSystemCapabilitySource', () => {
     },
   );
 
-  test('offers Android Phone Control only with both the preference and the execution port', async () => {
+  test('offers Phone Control only with the APK native bridge, preference and execution port', async () => {
+    const available = jest
+      .spyOn(phoneControlBridge, 'isPhoneControlAvailable')
+      .mockReturnValue(true);
     const phoneControl: NonNullable<SystemCapabilityServices['phoneControl']> = {
       listApps: jest.fn(),
       runTask: jest.fn().mockResolvedValue({ status: 'completed', summary: 'Verified', steps: [] }),
@@ -136,6 +148,8 @@ describe('createSystemCapabilitySource', () => {
       phoneTools(await resolve({ phoneControlEnabled: true }, { ...android, platform: 'ios' })),
     ).toEqual([]);
 
+    available.mockReturnValueOnce(false);
+    expect(phoneTools(await resolve({ phoneControlEnabled: true }, android))).toEqual([]);
     const tools = phoneTools(await resolve({ phoneControlEnabled: true }, android));
     expect(
       tools.map(({ providerName, approval, effect, autoApprovalEligible }) => [
@@ -186,6 +200,7 @@ describe('createSystemCapabilitySource', () => {
       'ask_user_question',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',
@@ -202,6 +217,12 @@ describe('createSystemCapabilitySource', () => {
     expect(tools.find((tool) => tool.providerName === 'http_request')).toMatchObject({
       approval: 'ask',
       autoApprovalEligible: true,
+      deferred: true,
+    });
+    expect(tools.find((tool) => tool.providerName === 'download_file')).toMatchObject({
+      approval: 'auto',
+      autoApprovalEligible: true,
+      effect: 'write',
       deferred: true,
     });
   });
@@ -502,6 +523,7 @@ describe('createSystemCapabilitySource', () => {
       'calendar_list_events',
       'health_list_data_types',
       'http_request',
+      'download_file',
       'edit_file',
       'library_search_files',
       'library_read_file',
@@ -626,6 +648,239 @@ describe('createSystemCapabilitySource', () => {
     expect(capabilityIds(tools)).toContain('web_search');
     expect(capabilityIds(tools)).toContain('web_fetch');
   });
+
+  test.each([
+    [true, true, ['web_search', 'web_fetch']],
+    [true, false, ['web_search']],
+    [false, true, ['web_fetch']],
+    [false, false, []],
+  ] as const)(
+    'matches the full catalog for configured web providers (%s, %s)',
+    async (search, fetch, expected) => {
+      const scenario = { webSearchProviders: { searchKeywords: search, fetchUrls: fetch } };
+      const source = createSystemCapabilitySource(SERVICES, dependencies(scenario));
+      const tools = await source.getWebTools!({
+        model: MODEL,
+        resources: TURN_RESOURCES,
+      });
+      expect(capabilityIds(tools)).toEqual(expected);
+      const full = (await resolve(scenario)).filter(
+        ({ providerName }) => providerName === 'web_search' || providerName === 'web_fetch',
+      );
+      expect(tools).toEqual(full.map((tool) => ({ ...tool, execute: expect.any(Function) })));
+      for (const tool of tools) {
+        expect(tool).toMatchObject({
+          effect: 'read',
+          approval: 'auto',
+          autoApprovalEligible: true,
+        });
+      }
+    },
+  );
+
+  test('omits web functions when the selected model cannot call tools', async () => {
+    const deps = dependencies({
+      supportsToolCalling: false,
+      webSearchProviders: { searchKeywords: true, fetchUrls: true },
+      resolveServiceIdentity: jest.fn(),
+    });
+    const source = createSystemCapabilitySource(SERVICES, deps);
+    await expect(source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES })).resolves.toEqual(
+      [],
+    );
+    expect(deps.preference?.get).not.toHaveBeenCalled();
+    expect(deps.webSearch?.resolveServiceIdentity).not.toHaveBeenCalled();
+  });
+
+  test('resolves web tools without discovering or instantiating other tool families', async () => {
+    const deps = dependencies({ webSearchProviders: { searchKeywords: true, fetchUrls: true } });
+    const getStatuses = jest.fn();
+    const request = jest.fn();
+    const painting = jest.fn(() => deps.painting!);
+    const getReadyTranscriptionEngine = jest.fn();
+    const list = jest.fn();
+    const isAvailable = jest.fn();
+    const resolveAgentTarget = jest.fn();
+    const getSandbox = jest.fn(() => null);
+    const source = createSystemCapabilitySource(
+      {
+        ...SERVICES,
+        desktopDispatch: {
+          connections: { list, getById: jest.fn() },
+          remoteAgent: { open: jest.fn() },
+          preference: { get: jest.fn(), set: jest.fn() },
+          createTextArtifact: jest.fn(),
+        },
+        ssh: {
+          isAvailable,
+          resolveAgentTarget,
+          listAgentConnections: jest.fn(),
+          executeForAgent: jest.fn(),
+          filesForAgent: jest.fn(),
+          downloadForAgent: jest.fn(),
+          uploadForAgent: jest.fn(),
+        },
+      },
+      Object.defineProperties(
+        {
+          ...deps,
+          devicePermissions: { getStatuses, request },
+          voice: { getReadyTranscriptionEngine, transcribeAudio: jest.fn() },
+        },
+        {
+          painting: {
+            enumerable: true,
+            get: () => painting(),
+          },
+          jsSandbox: {
+            enumerable: true,
+            get: () => getSandbox(),
+          },
+        },
+      ),
+    );
+
+    const tools = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    expect(capabilityIds(tools)).toEqual(['web_search', 'web_fetch']);
+    for (const discover of [
+      getStatuses,
+      request,
+      painting,
+      getReadyTranscriptionEngine,
+      list,
+      isAvailable,
+      resolveAgentTarget,
+      getSandbox,
+    ]) {
+      expect(discover).not.toHaveBeenCalled();
+    }
+  });
+
+  test('settles a Data API error propagated from a web lookup through the turn wrapper', async () => {
+    const controller = new AbortController();
+    const error = new DataApiError(ErrorCode.INVALID_OPERATION, 'Turn resources are unavailable.');
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...dependencies({ webSearchProviders: { searchKeywords: true } }),
+      webSearch: {
+        searchKeywords: async () => {
+          controller.abort(error);
+          throw error;
+        },
+        fetchUrls: jest.fn(),
+      },
+    });
+    const [search] = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    await expect(
+      search!.execute({
+        input: { query: 'Cherry' },
+        signal: controller.signal,
+        toolCallId: 'search',
+        turnId: 'turn-1',
+      }),
+    ).resolves.toEqual({
+      value: { status: 'error', code: error.code, message: error.message },
+      artifacts: [],
+    });
+  });
+
+  test('uses the captured service identities for web-only calls', async () => {
+    const searchIdentity = {
+      kind: 'remote',
+      providerId: 'exa-mcp',
+      isOfficialDirect: true,
+    } as const;
+    const fetchIdentity = { kind: 'remote', providerId: 'jina', isOfficialDirect: true } as const;
+    const searchKeywords = jest.fn(async () => ({
+      providerId: searchIdentity.providerId,
+      capability: 'searchKeywords' as const,
+      inputs: ['Cherry'],
+      results: [],
+    }));
+    const url = 'https://example.com/page';
+    const fetchUrls = jest.fn(async () => ({
+      providerId: fetchIdentity.providerId,
+      capability: 'fetchUrls' as const,
+      inputs: [url],
+      results: [],
+    }));
+    const source = createSystemCapabilitySource(SERVICES, {
+      ...dependencies({ webSearchProviders: { searchKeywords: true, fetchUrls: true } }),
+      webSearch: {
+        searchKeywords,
+        fetchUrls,
+        resolveServiceIdentity: async (capability) =>
+          capability === 'searchKeywords' ? searchIdentity : fetchIdentity,
+      },
+    });
+    const [search, fetch] = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+    const call = { signal: new AbortController().signal, turnId: 'turn-1' };
+    await search!.execute({ ...call, toolCallId: 'search', input: { query: 'Cherry' } });
+    await fetch!.execute({ ...call, toolCallId: 'fetch', input: { urls: [url] } });
+
+    expect(searchKeywords).toHaveBeenCalledWith(
+      { providerId: searchIdentity.providerId, keywords: ['Cherry'] },
+      { signal: call.signal, expectedServiceIdentity: searchIdentity },
+    );
+    expect(fetchUrls).toHaveBeenCalledWith(
+      { providerId: fetchIdentity.providerId, urls: [url] },
+      { signal: call.signal, expectedServiceIdentity: fetchIdentity },
+    );
+  });
+
+  test.each([
+    ['default', {}, ['web:exa', 'web:jina']],
+    [
+      'custom',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'https://a.custom.test' } } },
+          jina: { capabilities: { fetchUrls: { apiHost: 'https://b.custom.test' } } },
+        },
+      },
+      ['web', 'web'],
+    ],
+    [
+      'unresolved',
+      {
+        'chat.web_search.provider_overrides': {
+          'exa-mcp': { capabilities: { searchKeywords: { apiHost: 'ftp://mcp.exa.ai/mcp' } } },
+        },
+      },
+      ['web', 'web:jina'],
+    ],
+    ['legacy', {}, ['web', 'web']],
+  ] satisfies [string, Partial<PreferenceSchema>, string[]][])(
+    'freezes web service identities from the %s scope',
+    async (scenario, overrides, groups) => {
+      const preferences = { ...PreferenceDefaults, ...overrides };
+      const service = new WebSearchService({
+        get: async (key: PreferenceKeyType) => preferences[key],
+      } as PreferenceService);
+      const resolveServiceIdentity = jest.fn(service.resolveServiceIdentity.bind(service));
+      const catalogScenario = {
+        webSearchProviders: { fetchUrls: true, searchKeywords: true },
+        resolveServiceIdentity: scenario === 'legacy' ? undefined : resolveServiceIdentity,
+      };
+      const tools = await resolve(catalogScenario);
+      const source = createSystemCapabilitySource(SERVICES, dependencies(catalogScenario));
+      const webOnly = await source.getWebTools!({ model: MODEL, resources: TURN_RESOURCES });
+      for (const catalog of [tools, webOnly]) {
+        expect(
+          ['web_search', 'web_fetch'].map(
+            (id) => catalog.find((tool) => tool.providerName === id)?.failureGroup,
+          ),
+        ).toEqual(groups);
+      }
+      if (scenario !== 'legacy') {
+        expect(resolveServiceIdentity.mock.calls).toEqual([
+          ['searchKeywords'],
+          ['fetchUrls'],
+          ['searchKeywords'],
+          ['fetchUrls'],
+        ]);
+      }
+    },
+  );
 
   test('offers Agent management for conversation tasks', async () => {
     const tools = await resolve({});
@@ -1058,6 +1313,7 @@ type Scenario = {
   phoneControlEnabled?: boolean;
   supportsToolCalling?: boolean;
   voice?: SystemCapabilitySourceDependencies['voice'];
+  resolveServiceIdentity?: SystemCapabilitySourceDependencies['webSearch']['resolveServiceIdentity'];
   webSearchProviders?: { fetchUrls?: boolean; searchKeywords?: boolean };
   workspaceFolderId?: string;
 };
@@ -1149,7 +1405,11 @@ function dependencies(scenario: Scenario): Partial<SystemCapabilitySourceDepende
     jsSandbox: scenario.jsSandbox ?? null,
     supportsToolCalling: async () => scenario.supportsToolCalling ?? true,
     voice: scenario.voice,
-    webSearch: { fetchUrls: jest.fn(), searchKeywords: jest.fn() },
+    webSearch: {
+      fetchUrls: jest.fn(),
+      searchKeywords: jest.fn(),
+      resolveServiceIdentity: scenario.resolveServiceIdentity,
+    },
   };
 }
 

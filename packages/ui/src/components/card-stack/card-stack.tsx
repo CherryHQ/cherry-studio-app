@@ -7,6 +7,7 @@ export type CardStackProps<T> = {
   index: number;
   onIndexChange(index: number): void;
   layout?: 'fill' | 'compact';
+  surface?: 'card' | 'none';
   renderItem(item: T, frame: { width: number; height: number; isFront: boolean }): ReactNode;
   labels: { previous: string; next: string; page(index: number, count: number): string };
 };
@@ -21,6 +22,7 @@ export function CardStack<T>({
   index,
   onIndexChange,
   layout = 'fill',
+  surface = 'card',
   renderItem,
   labels,
 }: CardStackProps<T>) {
@@ -82,7 +84,11 @@ export function CardStack<T>({
                     accessibilityElementsHidden={!isFront}
                     importantForAccessibility={isFront ? 'auto' : 'no-hide-descendants'}
                     pointerEvents={isFront ? 'auto' : 'none'}
-                    className="absolute overflow-hidden rounded-3xl bg-card dark:bg-background"
+                    className={
+                      surface === 'none'
+                        ? 'absolute'
+                        : 'absolute overflow-hidden rounded-3xl bg-card dark:bg-background'
+                    }
                     style={{
                       width,
                       height,
@@ -99,10 +105,12 @@ export function CardStack<T>({
                       height,
                       isFront,
                     })}
-                    <View
-                      className="absolute inset-0 rounded-3xl dark:border dark:border-border"
-                      pointerEvents="none"
-                    />
+                    {surface === 'card' ? (
+                      <View
+                        className="absolute inset-0 rounded-3xl dark:border dark:border-border"
+                        pointerEvents="none"
+                      />
+                    ) : null}
                   </View>
                 );
               })

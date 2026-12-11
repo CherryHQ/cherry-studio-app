@@ -1,7 +1,9 @@
+import { extensionRegistry } from '@cherrystudio/ai-core/provider';
+import { registerProviderExtensions } from '@cherrystudio/ai-runtime/provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
-import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
+import { type AuthConfig, DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provider';
 
 import { createSystemModelSupport, type LanguageServingSupport } from '../systemModelSupport';
 
@@ -13,7 +15,7 @@ function supportWith(
 }
 
 describe('createSystemModelSupport', () => {
-  it('opens Vertex text serving without admitting its unsupported image and voice capabilities', () => {
+  it('keeps Vertex text serving and rejects unknown image and voice protocols', () => {
     const { isModelSupportedBySystem } = supportWith(jest.fn().mockReturnValue(true));
     const provider = createProvider({ authType: 'iam-gcp' });
     expect(isModelSupportedBySystem(provider, createModel())).toBe(true);
@@ -26,6 +28,47 @@ describe('createSystemModelSupport', () => {
         false,
       );
     }
+  });
+
+  it('offers native Vertex images and explains unsupported routes and incomplete credentials', async () => {
+    const { listPaintingModels } = supportWith(jest.fn().mockReturnValue(false));
+    const endpoint = ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT;
+    const provider = createProvider({
+      id: 'vertex',
+      authType: 'iam-gcp',
+      defaultChatEndpoint: endpoint,
+      endpointConfigs: { [endpoint]: { adapterFamily: 'vertexai' } },
+    });
+    const gemini = createModel({
+      apiModelId: 'gemini-3-pro-image',
+      endpointTypes: [endpoint],
+      providerId: provider.id,
+      capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+    });
+    const imagen = { ...gemini, apiModelId: 'imagen-4.0-generate-001' };
+    const unsupported = { ...gemini, endpointTypes: [ENDPOINT_TYPE.ANTHROPIC_MESSAGES] };
+    const text = { ...gemini, apiModelId: 'gemini-3.5-flash', capabilities: [] };
+    const auth: AuthConfig = {
+      type: 'iam-gcp',
+      project: 'project-id',
+      location: 'global',
+      credentials: {
+        clientEmail: 'svc@example.com',
+        privateKey: '-----BEGIN PRIVATE KEY-----\nMIIabc\n-----END PRIVATE KEY-----',
+      },
+    };
+    const getAuth = jest.fn(async () => auth);
+    await expect(
+      listPaintingModels([gemini, imagen, unsupported, text], [provider], getAuth),
+    ).resolves.toEqual([
+      gemini,
+      imagen,
+      { ...unsupported, paintingIssue: 'unsupported-vertex-image' },
+    ]);
+    expect(getAuth).toHaveBeenCalledTimes(1);
+    await expect(
+      listPaintingModels([gemini], [provider], async () => ({ ...auth, location: '' })),
+    ).resolves.toEqual([{ ...gemini, paintingIssue: 'invalid-service-account' }]);
   });
   it.each([
     ['dashscope', 'qwen-image-3.0', '/api/v1/services/aigc/multimodal-generation/generation'],
@@ -114,6 +157,34 @@ describe('createSystemModelSupport', () => {
         }),
       ),
     ).toBe(true);
+  });
+
+  it('registers provider extensions on demand when QwenCloud is checked before factory evaluation', () => {
+    const { isModelSupportedBySystem } = supportWith(jest.fn().mockReturnValue(false));
+    extensionRegistry.unregister('dashscope');
+    try {
+      expect(
+        isModelSupportedBySystem(
+          createProvider({ presetProviderId: 'qwencloud' }),
+          createModel({
+            apiModelId: 'qwen-image-2.0',
+            capabilities: [MODEL_CAPABILITY.IMAGE_GENERATION],
+            imageGeneration: {
+              modes: {
+                generate: {
+                  supports: {},
+                  vendorTransport: {
+                    endpoint: '/api/v1/services/aigc/multimodal-generation/generation',
+                  },
+                },
+              },
+            },
+          }),
+        ),
+      ).toBe(true);
+    } finally {
+      registerProviderExtensions();
+    }
   });
 
   it('accepts endpoint-declared image models without consulting language serving', () => {

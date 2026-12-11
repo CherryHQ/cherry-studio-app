@@ -46,10 +46,12 @@ separately from Observe performance metrics and the Sentry privacy switch.
 ## Sentry
 
 `configureSentry` connects JavaScript error reporting to the app-owned
-[native crash reporting module](../../../../modules/crash-reporting/README.md). The root layout
-composes `Sentry.wrap` with `ObserveRoot.wrap`. iOS crashes, Android Java/NDK crashes, native hang
-detection, and JavaScript uncaught errors remain supported. Performance tracing, session replay,
-session tracking, automatic breadcrumbs, screenshots, view hierarchies, and log streaming are disabled.
+[native crash reporting module](../../../../modules/crash-reporting/README.md). JavaScript errors
+reach Sentry through uncaught-error handlers, `AppErrorBoundary`, and the logger's error reporter.
+The root layout uses `ObserveRoot.wrap` for first-render metrics when Observe is linked. iOS
+crashes, Android Java/NDK crashes, and native hang detection remain supported. Performance
+tracing, session replay, session tracking, automatic breadcrumbs, screenshots, view hierarchies,
+and log streaming are disabled.
 
 ### Consent
 
@@ -115,8 +117,8 @@ categories and Data API error codes supplement stacks without retaining free-for
 logs that pass an actual `Error` with a stack and name a fixed `operation` are reported; every other
 error log stays local. Only the fixed `module` and `operation` tags cross that boundary, and
 cancellation errors are excluded. Startup, service initialization, task recovery, task
-finalization, chat terminal persistence, and render failures caught by an `ErrorBoundary` name
-their operations today. Existing service
+finalization, Agent storage recovery (`ai.storage_recovery`), chat terminal persistence, and
+render failures caught by an `ErrorBoundary` name their operations today. Existing service
 initialization errors include database migration failures through their call stacks. Adding a call
 site to the upload set means adding an `operation` to its log context; keep the documented collection
 scope accurate when the set grows. Expected platform limits, such as Android refusing background

@@ -45,7 +45,7 @@ export function useModelPickerData({
   } = useModels(
     {
       enabled: true,
-      isSystemSupported: true,
+      ...(modelType === 'image' ? { forPainting: true } : { isSystemSupported: true }),
       providerId,
     },
     { enabled },
@@ -74,6 +74,7 @@ export function useModelPickerData({
   const hasProjectedCloudModels = models.some((model) => model.providerId === CLOUD_PROVIDER_ID);
   // Cloud publishes its catalog before the invalidated /models query refetches.
   const isCloudCatalogPending =
+    modelType !== 'image' &&
     isCloudIncluded &&
     !cloudSettledError &&
     (cloud.phase === 'loading' ||
@@ -87,39 +88,48 @@ export function useModelPickerData({
     !isCloudCatalogPending;
   const isLoading =
     enabled && (isModelsLoading || isProvidersLoading || (!error && isCloudCatalogPending));
+  const selectableModels = useMemo(() => {
+    if (!enabled || !hasProjectedCloudModels) return models;
+    return models.filter(
+      (model) =>
+        model.providerId !== CLOUD_PROVIDER_ID ||
+        !cloudModelUnavailable(cloud, model.modelId, cloudUse),
+    );
+  }, [cloud, cloudUse, enabled, hasProjectedCloudModels, models]);
   const groups = useMemo(
     () =>
       enabled
-        ? buildModelPickerGroups({ modelType, models, providers, searchText })
-            .map((group) => {
-              if (group.provider.id !== CLOUD_PROVIDER_ID) return group;
-              return {
-                ...group,
-                items: group.items.flatMap((item) => {
-                  const model = cloud.models.find((entry) => entry.id === item.model.modelId);
-                  if (!model) return [];
-                  return [
-                    {
-                      ...item,
-                      cloudUnavailable: cloudModelUnavailable(cloud, model.id, cloudUse),
-                      isCloudFree: model.is_free,
-                    },
-                  ];
-                }),
-              };
-            })
-            .filter((group) => group.items.length > 0)
+        ? buildModelPickerGroups({
+            modelType,
+            models: selectableModels,
+            providers,
+            searchText,
+          }).map((group) => {
+            if (group.provider.id !== CLOUD_PROVIDER_ID) return group;
+            return {
+              ...group,
+              items: group.items.map((item) => ({
+                ...item,
+                isCloudFree: cloud.models.find((model) => model.id === item.model.modelId)?.is_free,
+              })),
+            };
+          })
         : EMPTY_GROUPS,
-    [enabled, modelType, models, providers, searchText, cloud, cloudUse],
+    [enabled, modelType, selectableModels, providers, searchText, cloud.models],
   );
   const modelItems = useMemo<ModelPickerModelItem[]>(
-    () => (enabled ? groups.flatMap((group) => group.items) : EMPTY_ITEMS),
+    () =>
+      enabled
+        ? groups.flatMap((group) => group.items.filter((item) => !item.paintingIssue))
+        : EMPTY_ITEMS,
     [enabled, groups],
   );
   const getModelItem = useCallback(
     (modelId: string | null) =>
-      enabled ? getModelPickerModelItem(modelId, { modelType, models, providers }) : undefined,
-    [enabled, modelType, models, providers],
+      enabled
+        ? getModelPickerModelItem(modelId, { modelType, models: selectableModels, providers })
+        : undefined,
+    [enabled, modelType, selectableModels, providers],
   );
   const refresh = useCallback(
     () => Promise.all([refetchModels(), refetchProviders()]),

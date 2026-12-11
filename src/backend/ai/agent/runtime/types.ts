@@ -101,6 +101,7 @@ export type RuntimeModelPreflight = {
   inputModalities: RuntimeInputModality[];
   maxInputTokens: number;
   maxOutputTokens: number;
+  supportsInlinePdf?: boolean;
   supportsTools: boolean;
 };
 
@@ -115,7 +116,8 @@ export type RuntimeOptions = {
     | 'medium'
     | 'high'
     | 'xhigh'
-    | 'max';
+    | 'max'
+    | 'ultra';
   maxOutputTokens?: number;
   temperature?: number;
 };
@@ -171,6 +173,8 @@ export type RuntimeToolResult = {
     error: RuntimeError;
     /** Stops this tool and its failure group for the current execution. */
     scope: 'call' | 'tool';
+    /** Overrides the tool's group when the failure affects a wider scope. */
+    failureGroup?: string;
   };
 };
 
@@ -184,6 +188,7 @@ export type RuntimeTextAttachmentPart = {
   text: string;
   truncated: boolean;
   trust: 'untrusted-user-content';
+  inlinePdf?: true;
   attachmentReport?: FileAttachmentReport;
 };
 
@@ -397,6 +402,7 @@ export type RuntimeOutputPart =
       id: string;
       type: 'tool';
       toolCallId: string;
+      parentToolCallId?: string;
       toolRef: RuntimeMessageToolRef;
       providerName: string;
       displayName: string;
@@ -416,6 +422,19 @@ export type RuntimeOutputPart =
       approvalId?: string;
       error?: RuntimeError;
     };
+
+const immutableRuntimeParts = new WeakSet<RuntimeOutputPart>();
+
+/** Only the producer of a committed part can promise that its contents will stay unchanged. */
+export function markImmutableRuntimePart<T extends RuntimeOutputPart>(part: T): T {
+  Object.freeze(part);
+  immutableRuntimeParts.add(part);
+  return part;
+}
+
+export function isImmutableRuntimePart(part: RuntimeOutputPart): boolean {
+  return immutableRuntimeParts.has(part);
+}
 
 export type RuntimeApproval = {
   id: string;
@@ -484,6 +503,13 @@ export type RuntimeError = {
   name?: string;
   context?: RuntimeErrorContext;
 };
+
+export class RuntimeCompactionError extends Error {
+  constructor(readonly runtimeError: RuntimeError) {
+    super(runtimeError.message);
+    this.name = 'RuntimeCompactionError';
+  }
+}
 
 export type RuntimeEvent =
   | { type: 'part.add'; index: number; part: RuntimeOutputPart }

@@ -12,6 +12,7 @@ import {
 import { EnterpriseIdentitySchema } from '../profile';
 import { customSqlStatements } from './customSql';
 import { validateFileLibraryDatabase } from './fileLibraryValidation';
+import { applyDatabaseMigrations, type DatabaseMigrationProgress } from './migrationRunner';
 import { migrations } from './migrations';
 import { BACKUP_PROFILE_KEY, ENTERPRISE_SYNC_STATE_KEY } from './schemas/appState';
 
@@ -142,29 +143,15 @@ export function assertNoSidecars(file: File): void {
   }
 }
 
-async function applyMigrations(db: SQLiteDatabase, count: number): Promise<void> {
-  await db.execAsync(`CREATE TABLE IF NOT EXISTS "__drizzle_migrations" (
-    id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric
-  )`);
-  const applied = await db.getAllAsync<{ created_at: number }>(
-    'SELECT created_at FROM __drizzle_migrations ORDER BY created_at',
-  );
-  for (const entry of migrations.journal.entries.slice(applied.length, count)) {
-    await db.execAsync('BEGIN IMMEDIATE');
-    try {
-      for (const sql of migrationSql(entry.idx).split('--> statement-breakpoint'))
-        await db.execAsync(sql);
-      await db.runAsync(
-        'INSERT INTO __drizzle_migrations (hash, created_at) VALUES (?, ?)',
-        '',
-        entry.when,
-      );
-      await db.execAsync('COMMIT');
-    } catch (error) {
-      await db.execAsync('ROLLBACK');
-      throw error;
-    }
+async function applyMigrations(
+  db: SQLiteDatabase,
+  count: number,
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
+): Promise<void> {
+  for (const entry of migrations.journal.entries.slice(0, count)) {
+    migrationSql(entry.idx);
   }
+  await applyDatabaseMigrations(db, migrations, { onProgress, targetCount: count });
 }
 
 async function validateBackupVersion(version: BackupDatabaseVersion): Promise<void> {
@@ -205,12 +192,20 @@ async function validateDatabaseContents(db: SQLiteDatabase): Promise<void> {
     'PRAGMA foreign_key_list(agent_session)',
   );
   const workspaceKey = sessionKeys.find((key) => key.from === 'workspace_folder_id')?.id;
+  const agentKeys = await db.getAllAsync<{ id: number; from: string }>(
+    'PRAGMA foreign_key_list(agent)',
+  );
+  const defaultWorkspaceKey = agentKeys.find(
+    (key) => key.from === 'default_workspace_folder_id',
+  )?.id;
   const violations = await db.getAllAsync<{ table: string; fkid: number }>(
     'PRAGMA foreign_key_check',
   );
   if (
     violations.some(
-      (violation) => violation.table !== 'agent_session' || violation.fkid !== workspaceKey,
+      ({ table, fkid }) =>
+        !(table === 'agent_session' && fkid === workspaceKey) &&
+        !(table === 'agent' && fkid === defaultWorkspaceKey),
     )
   )
     throw new BackupError('invalid');
@@ -271,13 +266,17 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
         if (
           columns.some((column) => {
             if (sourceColumns.has(column.name)) return false;
-            // These defaults cannot replace the data backfill in 0012_message_tree.
-            // Older restore targets do not include these columns yet; their upgrade does.
-            const isMessageTreeColumn =
-              (name === 'agent_session' && column.name === 'active_node_id') ||
+            // These values are backfilled only when restoring a database from before their
+            // migrations. A backup claiming the newer schema must carry the persisted values.
+            const isTranscriptColumn =
+              (name === 'agent_session' &&
+                (column.name === 'active_node_id' || column.name === 'last_pos')) ||
               (name === 'agent_session_message' &&
-                (column.name === 'parent_id' || column.name === 'siblings_group_id'));
-            return (column.notnull && column.dflt_value === null) || isMessageTreeColumn;
+                (column.name === 'parent_id' ||
+                  column.name === 'siblings_group_id' ||
+                  column.name === 'pos' ||
+                  column.name === 'reply_id'));
+            return (column.notnull && column.dflt_value === null) || isTranscriptColumn;
           })
         )
           throw new BackupError('invalid', `Missing required backup column in ${name}.`);
@@ -285,6 +284,10 @@ async function copyBackupRows(db: SQLiteDatabase, source: File): Promise<void> {
           .filter(
             (column) =>
               sourceColumns.has(column.name) &&
+              !(
+                name === 'agent_session' &&
+                (column.name === 'root_session_id' || column.name === 'family_last_activity_at')
+              ) &&
               !(name === 'agent_session_message' && column.name === 'fts_rowid'),
           )
           .map((column) => quoteIdentifier(column.name))
@@ -322,6 +325,9 @@ export async function normalizeBackupDatabase(
     await withBackupDatabase(file, async (source) => {
       if (purpose === 'restore') await validateMigrationJournal(source, version);
       await withBackupDatabase(new File(directory, 'cherry.db'), async (db) => {
+        // Match the source schema here, including part/output tables in 0018+.
+        // Older backups still hold inline parts. Their restore applies the remaining migrations
+        // after these records have been copied into the matching historical schema.
         await applyMigrations(db, version.migrations.length);
         await copyBackupRows(db, file);
         // Search row IDs and FTS tables are derived state, not portable records.
@@ -352,9 +358,10 @@ export function readDevicePreferences(db: SQLiteDatabase): Promise<DevicePrefere
 export async function prepareRestoredDatabase(
   file: File,
   preferences: DevicePreferenceRow[],
+  onProgress?: (progress: DatabaseMigrationProgress) => void,
 ): Promise<void> {
   await withBackupDatabase(file, async (db) => {
-    await applyMigrations(db, migrations.journal.entries.length);
+    await applyMigrations(db, migrations.journal.entries.length, onProgress);
     for (const sql of customSqlStatements) await db.execAsync(sql);
     await restoreDeviceState(db, preferences);
     await sealDatabase(db);
@@ -372,6 +379,9 @@ export async function restoreDeviceState(
     const now = Date.now();
     await db.runAsync(
       'UPDATE agent_session SET workspace_folder_id = NULL WHERE workspace_folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_folder WHERE id = agent_session.workspace_folder_id)',
+    );
+    await db.runAsync(
+      'UPDATE agent SET default_workspace_folder_id = NULL WHERE default_workspace_folder_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM file_folder WHERE id = agent.default_workspace_folder_id)',
     );
     await db.runAsync('DELETE FROM desktop_connection');
     await db.runAsync('DELETE FROM app_state WHERE key = ?', BACKUP_PROFILE_KEY);

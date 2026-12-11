@@ -428,6 +428,60 @@ const matrix: MatrixSample[] = [
       auto: { 'extra_body.thinking.type': 'enabled' },
     },
   },
+  {
+    group: '12 MiniMax M4 chat completions',
+    providerId: 'minimax',
+    modelId: 'minimax-m4',
+    endpointType: 'openai-chat-completions',
+    expected: {
+      default: {},
+      low: { reasoningEffort: 'low' },
+      medium: { reasoningEffort: 'medium' },
+      high: { reasoningEffort: 'high' },
+      xhigh: { reasoningEffort: 'xhigh' },
+      max: { reasoningEffort: 'max' },
+    },
+  },
+  {
+    group: '12 MiniMax M4 anthropic messages',
+    providerId: 'minimax-global',
+    modelId: 'minimax-m4',
+    endpointType: 'anthropic-messages',
+    expected: {
+      default: {},
+      low: { effort: 'low' },
+      medium: { effort: 'medium' },
+      high: { effort: 'high' },
+      xhigh: { effort: 'xhigh' },
+      max: { effort: 'max' },
+    },
+  },
+  {
+    group: '12 Zhipu GLM-5.4 always-on effort',
+    providerId: 'zhipu',
+    modelId: 'glm-5-4',
+    endpointType: 'openai-chat-completions',
+    expected: {
+      default: {},
+      low: { 'thinking.type': 'enabled', reasoningEffort: 'low' },
+      high: { 'thinking.type': 'enabled', reasoningEffort: 'high' },
+      max: { 'thinking.type': 'enabled', reasoningEffort: 'max' },
+    },
+  },
+  {
+    group: '12 StepFun Step 5 effort',
+    providerId: 'stepfun',
+    modelId: 'step-5',
+    endpointType: 'openai-chat-completions',
+    expected: {
+      default: {},
+      low: { reasoningEffort: 'low' },
+      medium: { reasoningEffort: 'medium' },
+      high: { reasoningEffort: 'high' },
+      xhigh: { reasoningEffort: 'xhigh' },
+      max: { reasoningEffort: 'max' },
+    },
+  },
 ];
 
 describe('reasoning registry wire matrix', () => {
@@ -479,13 +533,26 @@ describe('reasoning registry wire matrix', () => {
       });
     },
   );
+
+  it.each([
+    ['minimax', 'minimax-m4', 'openai-chat-completions'],
+    ['minimax-global', 'minimax-m4', 'anthropic-messages'],
+    ['zhipu', 'glm-5-4', 'openai-chat-completions'],
+  ] as const)(
+    'omits effort without emitting disabled thinking for stale none on %s/%s (%s)',
+    (providerId, modelId, endpointType) => {
+      const { model, profile } = resolveSample({ providerId, modelId, endpointType });
+      const invocation = resolveReasoningInvocation({ model, profile, selection: 'none' });
+      expect(flattenWireObject(encodeReasoningInvocation(invocation))).toEqual({});
+    },
+  );
 });
 
 const completeReasoning = {
   controls: [
     {
       kind: 'effort',
-      values: ['none', 'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
+      values: ['none', 'auto', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max', 'ultra'],
     },
     { kind: 'budget', min: 0, max: 128_000 },
     { kind: 'toggle' },
@@ -551,6 +618,15 @@ function buildCatalogCases(): CatalogCase[] {
 }
 
 describe('reasoning profile catalog', () => {
+  it('encodes ultra on the OpenAI effort wire when the model declares it', () => {
+    const profile = REASONING_FORMAT_PROFILES['openai-responses'].wire;
+    const model = createCatalogModel('ultra-model', profile);
+    expect(model.reasoning?.selectableEfforts).toContain('ultra');
+    expect(
+      encodeReasoningInvocation(resolveReasoningInvocation({ model, profile, selection: 'ultra' })),
+    ).toEqual({ reasoningEffort: 'ultra' });
+  });
+
   it.each(buildCatalogCases())('$label resolves every exposed selection', ({ model, profile }) => {
     const selections = [
       'default',

@@ -1,4 +1,4 @@
-import { useOverlayNavigation } from '@cherrystudio/ui/components';
+import { useOverlayNavigation } from '@cherrystudio/ui/shell';
 import { usePathname, useRouter } from 'expo-router';
 import {
   createContext,
@@ -10,6 +10,7 @@ import {
   useRef,
   useState,
   type PropsWithChildren,
+  type RefObject,
 } from 'react';
 import { AppState } from 'react-native';
 
@@ -36,7 +37,17 @@ type FeedbackHandoff = {
   context: DiagnosticFeedbackContext;
   controller?: AbortController;
   navigated: boolean;
+  routeGeneration: number;
 };
+type FeedbackRoute = {
+  pathname: string;
+  generation: number;
+  router: ReturnType<typeof useRouter>;
+  prepareForNavigation: ReturnType<typeof useOverlayNavigation>['prepareForNavigation'];
+  canNavigate: ReturnType<typeof useOverlayNavigation>['canNavigate'];
+  diagnosisOpen: boolean;
+};
+type FeedbackSource = { route: string; read: () => FeedbackContextInput };
 
 const FeedbackCaptureContext = createContext<{
   screenshot?: FeedbackScreenshot;
@@ -54,8 +65,6 @@ const FeedbackActionsContext = createContext<{
 export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
   const router = useRouter();
   const { prepareForNavigation, canNavigate } = useOverlayNavigation();
-  const pathname = usePathname();
-  const captureScreenshot = canCaptureFeedbackRoute(pathname);
   const consentPending = usePrivacyConsentPending();
   const [isShakeEnabled] = usePreference('app.feedback.shake_enabled');
   const [screenshot, setScreenshot] = useState<FeedbackScreenshot>();
@@ -63,13 +72,26 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
   const [context, setContext] = useState<DiagnosticFeedbackContext>();
   const [diagnosis, setDiagnosis] = useState<DiagnosticFeedbackSummary>();
   const [diagnosisOpen, setDiagnosisOpen] = useState(false);
-  const source = useRef<{ route: string; read: () => FeedbackContextInput }>(undefined);
+  const source = useRef<FeedbackSource>(undefined);
   const handoff = useRef<FeedbackHandoff>(undefined);
-  const latest = useRef({ pathname, router, prepareForNavigation, canNavigate, diagnosisOpen });
-  useLayoutEffect(() => {
-    latest.current = { pathname, router, prepareForNavigation, canNavigate, diagnosisOpen };
+  const latest = useRef<FeedbackRoute>({
+    pathname: '',
+    generation: 0,
+    router,
+    prepareForNavigation,
+    canNavigate,
+    diagnosisOpen,
   });
   const owned = useRef<FeedbackScreenshot>(undefined);
+  useLayoutEffect(() => {
+    latest.current = {
+      ...latest.current,
+      router,
+      prepareForNavigation,
+      canNavigate,
+      diagnosisOpen,
+    };
+  });
   const clearScreenshot = useCallback(() => {
     if (owned.current) removeFeedbackScreenshot(owned.current);
     owned.current = undefined;
@@ -80,6 +102,11 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     setContext(undefined);
     setDiagnosis(undefined);
   }, []);
+  const clearFeedback = useCallback(() => {
+    setDiagnosisOpen(false);
+    clearScreenshot();
+    clearContext();
+  }, [clearScreenshot, clearContext]);
   const registerSource = useCallback((route: string, read: () => FeedbackContextInput) => {
     const registered = { route, read };
     source.current = registered;
@@ -105,14 +132,19 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
         entry: 'error',
         capturedAt: new Date().toISOString(),
       };
-      const pending: FeedbackHandoff = { context: captured, controller, navigated: false };
+      const pending: FeedbackHandoff = {
+        context: captured,
+        controller,
+        navigated: false,
+        routeGeneration: current.generation,
+      };
       handoff.current = pending;
       try {
         const ready = await current.prepareForNavigation(controller.signal);
         if (
           !ready ||
           controller.signal.aborted ||
-          current.pathname !== latest.current.pathname ||
+          pending.routeGeneration !== latest.current.generation ||
           AppState.currentState !== 'active'
         )
           return;
@@ -122,10 +154,11 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
         if (openDiagnosis) setDiagnosisOpen(true);
         else {
           setDiagnosisOpen(false);
-          current.router.push(FEEDBACK_ROUTE);
           pending.navigated = true;
+          current.router.push(FEEDBACK_ROUTE);
         }
       } catch (error) {
+        pending.navigated = false;
         logger.warn('Failed to open feedback', { error });
       } finally {
         if (handoff.current === pending && !pending.navigated) handoff.current = undefined;
@@ -134,21 +167,10 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     [clearScreenshot],
   );
 
-  useEffect(() => {
-    return () => {
-      handoff.current?.controller?.abort();
-      handoff.current = undefined;
-      if (!isFeedbackWorkflow(latest.current.pathname)) {
-        setDiagnosisOpen(false);
-        clearScreenshot();
-        clearContext();
-      }
-    };
-  }, [pathname, clearScreenshot, clearContext]);
-
   useEffect(
     () => () => {
       if (owned.current) removeFeedbackScreenshot(owned.current);
+      owned.current = undefined;
       handoff.current?.controller?.abort();
     },
     [],
@@ -161,41 +183,24 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
     return () => subscription.remove();
   }, []);
 
-  useShakeFeedback({
-    enabled:
-      isShakeEnabled &&
-      !consentPending &&
-      pathname !== '/settings/about/feedback/new' &&
-      !diagnosisOpen &&
-      !pathname.startsWith('/onboarding'),
-    route: pathname,
-    prepareForNavigation,
-    canStart: () => !handoff.current && canNavigate(),
-    captureScreenshot,
-    onCaptureStarted: () => {
-      const input =
-        source.current?.route === pathname
-          ? source.current.read()
-          : { feature: feedbackFeatureForRoute(pathname) };
-      const pending: FeedbackHandoff = {
-        context: { ...input, entry: 'shake', capturedAt: new Date().toISOString() },
-        navigated: false,
-      };
-      handoff.current = pending;
-      return () => {
-        if (handoff.current === pending && !pending.navigated) handoff.current = undefined;
-      };
-    },
-    onCaptured: (image) => {
+  const onCaptured = useCallback(
+    (image: FeedbackScreenshot | undefined, captureScreenshot: boolean) => {
+      const pending = handoff.current;
+      const current = latest.current;
+      if (!pending || pending.routeGeneration !== current.generation) {
+        if (image) removeFeedbackScreenshot(image);
+        return;
+      }
       clearScreenshot();
       owned.current = image;
       setScreenshot(image);
       setCaptureFailed(captureScreenshot && !image);
-      setContext(handoff.current?.context);
-      router.push('/settings/about/feedback/new');
-      if (handoff.current) handoff.current.navigated = true;
+      setContext(pending.context);
+      pending.navigated = true;
+      current.router.push(FEEDBACK_ROUTE);
     },
-  });
+    [clearScreenshot],
+  );
 
   const value = useMemo(
     () => ({ screenshot, captureFailed, context, diagnosis }),
@@ -205,6 +210,14 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
   return (
     <FeedbackActionsContext value={actions}>
       <FeedbackCaptureContext value={value}>
+        <FeedbackRouteObserver
+          enabled={isShakeEnabled && !consentPending && !diagnosisOpen}
+          latest={latest}
+          source={source}
+          handoff={handoff}
+          clearFeedback={clearFeedback}
+          onCaptured={onCaptured}
+        />
         {children}
         {diagnosisOpen && context ? (
           <DiagnosisSheet
@@ -221,6 +234,61 @@ export function FeedbackCaptureProvider({ children }: PropsWithChildren) {
       </FeedbackCaptureContext>
     </FeedbackActionsContext>
   );
+}
+
+function FeedbackRouteObserver({
+  enabled,
+  latest,
+  source,
+  handoff,
+  clearFeedback,
+  onCaptured,
+}: {
+  enabled: boolean;
+  latest: RefObject<FeedbackRoute>;
+  source: RefObject<FeedbackSource | undefined>;
+  handoff: RefObject<FeedbackHandoff | undefined>;
+  clearFeedback: () => void;
+  onCaptured: (image: FeedbackScreenshot | undefined, captureScreenshot: boolean) => void;
+}) {
+  const pathname = usePathname();
+  const captureScreenshot = canCaptureFeedbackRoute(pathname);
+  useLayoutEffect(() => {
+    const previous = latest.current;
+    if (previous.pathname === pathname) return;
+    latest.current = { ...previous, pathname, generation: previous.generation + 1 };
+    const pending = handoff.current;
+    handoff.current = undefined;
+    pending?.controller?.abort();
+    if (previous.pathname && (!isFeedbackWorkflow(pathname) || !pending?.navigated)) {
+      clearFeedback();
+    }
+  }, [clearFeedback, handoff, latest, pathname]);
+
+  useShakeFeedback({
+    enabled: enabled && !isFeedbackWorkflow(pathname) && !pathname.startsWith('/onboarding'),
+    route: pathname,
+    prepareForNavigation: (signal) => latest.current.prepareForNavigation(signal),
+    canStart: () => !handoff.current && latest.current.canNavigate(),
+    captureScreenshot,
+    onCaptureStarted: () => {
+      const input =
+        source.current?.route === pathname
+          ? source.current.read()
+          : { feature: feedbackFeatureForRoute(pathname) };
+      const pending: FeedbackHandoff = {
+        context: { ...input, entry: 'shake', capturedAt: new Date().toISOString() },
+        navigated: false,
+        routeGeneration: latest.current.generation,
+      };
+      handoff.current = pending;
+      return () => {
+        if (handoff.current === pending && !pending.navigated) handoff.current = undefined;
+      };
+    },
+    onCaptured: (image) => onCaptured(image, captureScreenshot),
+  });
+  return null;
 }
 
 export function useFeedbackActions() {

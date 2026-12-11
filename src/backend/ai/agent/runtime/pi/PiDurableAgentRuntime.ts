@@ -1,5 +1,5 @@
 import { BACKGROUND_CONTEXT, type Context } from '@earendil-works/chord/context';
-import type { Api, Model } from '@earendil-works/pi-ai';
+import type { Api, Message, Model } from '@earendil-works/pi-ai';
 import { estimateTextTokens } from '@earendil-works/pi-ai/utils/estimate';
 import type { CodemodeSandboxBase } from '@earendil-works/pi-codemode/native';
 import {
@@ -9,8 +9,10 @@ import {
   GenerationTask,
   hook,
   LiveDoc,
+  StorageRequestError,
   section,
   type AgentChange,
+  type Cursor,
   type EntryId,
   type Extension,
   CompactionEntry,
@@ -34,6 +36,8 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import {
   LANES_PER_SESSION,
   RuntimeCorruptLaneError,
+  canAnchorCurrentContextCheckpoint,
+  isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,
   runtimeLane,
@@ -51,11 +55,19 @@ import {
   type RuntimeUsageOwner,
 } from '../durableTypes';
 import type { RuntimeDescriptor, RuntimeTool, RuntimeUsageReport } from '../types';
+import { isFailureGroupBlocked, isWebFailureGroup, WEB_FAILURE_GROUP } from '../webFailureGroup';
 import { estimatePiContextUsage, toPiConversation } from './modelMessages';
 import { PiCodemodeFiles, retainPiCodemodeArtifacts } from './piCodemodeFiles';
 import { PI_CODEMODE_STORE_CHARACTERS, retainPiCodemodeOutput } from './piCodemodeOutput';
 import { createPiCodemodeSandbox } from './piCodemodeSandbox';
-import { PiCompactionError, summarizePiCompaction } from './piCompaction';
+import {
+  DEFAULT_MAX_REQUEST_PAYLOAD_BYTES,
+  PiCompactionError,
+  formatPiCompactionFailureMessage,
+  planPiOverflowCompaction,
+  serializePiCompactionFailure,
+  summarizePiCompaction,
+} from './piCompaction';
 import { cherryClientIdentity, createPiDurableModels, piDurableModelKey } from './piDurableModels';
 import { PiDurableObserver } from './PiDurableObserver';
 import {
@@ -80,7 +92,9 @@ import {
   ToolApprovalSignal,
   UserQuestionAnswerSignal,
 } from './piPendingInteractions';
+import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
+import { isPiResponsesFileRejection } from './piResponsesFiles';
 import { PiToolBudget } from './piToolBudget';
 import {
   PI_WEB_FAILURE_GROUP,
@@ -109,6 +123,90 @@ const CURRENT_DATE_SECTION = section('current-date', () => {
   const day = String(date.getDate()).padStart(2, '0');
   return `The current local date is \`${year}-${month}-${day}\`.`;
 });
+
+function readBudgetFailureGroups(
+  failures:
+    | {
+        inputId: number;
+        failedGroups: string[];
+        webFailureGroups?: string[];
+        webFailureGroupsInputId?: number;
+      }
+    | undefined,
+  inputId: number,
+): string[] {
+  if (failures?.inputId !== inputId) return [];
+  const webGroups =
+    failures.webFailureGroupsInputId === inputId ? failures.webFailureGroups : undefined;
+  return [
+    ...failures.failedGroups.filter((group) => !isWebFailureGroup(group)),
+    ...(webGroups?.length
+      ? webGroups
+      : failures.failedGroups.includes(WEB_FAILURE_GROUP)
+        ? [WEB_FAILURE_GROUP]
+        : []),
+  ];
+}
+
+async function omitRejectedInlinePdfs(
+  messages: readonly Message[],
+  api: HookApi,
+  context: Context,
+) {
+  if (
+    !messages.some(
+      (message) =>
+        message.role === 'user' &&
+        Array.isArray(message.content) &&
+        message.content.some(
+          (part) => (part as PiProviderDocument).cherryProviderDocument?.inlinePdfName,
+        ),
+    )
+  )
+    return;
+
+  // Pi's model view excludes failed assistants. The committed entries retain the rejection.
+  let trailingUsers = 0;
+  let head: EntryId | undefined;
+  let cursor: Cursor | undefined;
+  do {
+    const page = await api.entries({ order: 'descending' }, 256, cursor, context);
+    for (const entry of page.items) {
+      if (head !== undefined && entry.id < head) return;
+      if (entry.head !== undefined) {
+        // Pi puts the newest marker at the start of the view and excludes older markers.
+        head ??= entry.head;
+        continue;
+      }
+      if (entry.model?.some(isPiResponsesFileRejection)) {
+        let boundary = messages.length;
+        while (boundary > 0 && trailingUsers > 0) {
+          boundary--;
+          if (messages[boundary]?.role === 'user') trailingUsers--;
+        }
+        return {
+          messages: messages.map((message, index) => {
+            if (index >= boundary || message.role !== 'user' || !Array.isArray(message.content))
+              return message;
+            return {
+              ...message,
+              content: message.content.map((part) => {
+                const document = (part as PiProviderDocument).cherryProviderDocument;
+                if (!document?.inlinePdfName) return part;
+                const { inlinePdfName: _inlinePdfName, ...metadata } = document;
+                return { ...part, cherryProviderDocument: metadata };
+              }),
+            };
+          }),
+        };
+      }
+      for (const message of entry.model ?? []) {
+        if (message.role === 'user') trailingUsers++;
+      }
+    }
+    cursor = page.next;
+  } while (cursor !== undefined);
+}
 
 /** Persistent, runtime-neutral facade. Pi owns execution, its working context, queue and recovery. */
 export class PiDurableAgentRuntime implements DurableAgentRuntime {
@@ -156,6 +254,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
   private readonly requestOwners = new WeakMap<AbortSignal, RuntimeExecutionIdentity>();
   /** Conversation requests that may use a native web tool: no failed lookup in the turn. */
   private readonly webRequests = new WeakMap<AbortSignal, PiWebToolRoutes>();
+  private readonly maxRequestPayloadBytes: number;
   private readonly observers = new Set<PiDurableObserver>();
   private delivery: Promise<void> = Promise.resolve();
   private readonly models: ReturnType<typeof createPiDurableModels>;
@@ -166,7 +265,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     private readonly createStorage: (
       database: RuntimeSqlDatabase,
     ) => Promise<Storage> = SqliteStorage.open,
+    options?: { readonly maxRequestPayloadBytes?: number },
   ) {
+    this.maxRequestPayloadBytes =
+      options?.maxRequestPayloadBytes ?? DEFAULT_MAX_REQUEST_PAYLOAD_BYTES;
     this.models = createPiDurableModels(
       dependencies,
       async (providerId, signal) => {
@@ -200,6 +302,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       (providerId, signal) =>
         Promise.resolve(this.requirePorts().traceModel?.(this.executionOwner(providerId, signal))),
       (signal) => (signal ? this.webRequests.get(signal) : undefined),
+      this.maxRequestPayloadBytes,
     );
   }
 
@@ -269,21 +372,29 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           if (end.kind !== 'failed' || this.runtime !== opened) return;
           this.runtimeFailed = true;
           logger.error('Pi storage session closed after a failure', { error: end.error });
-          ports.onFailure?.({
-            code: 'runtime_storage_failed',
-            message: 'Agent storage failed. Reopen the session to resume unfinished work.',
-            retryable: true,
-            origin: 'runtime',
-          });
+          ports.onFailure?.(
+            {
+              code: 'runtime_storage_failed',
+              message: 'Agent storage failed. Reopen the session to resume unfinished work.',
+              retryable: true,
+              origin: 'runtime',
+            },
+            end.error,
+          );
         })
         .catch((error) => logger.warn('Could not report runtime closure', { error }));
       // Stored history needs no registry code. Rebuild only unfinished owners before any resume.
       for (const lane of await this.unfinishedLanes()) {
+        if (ports.shouldRestoreLane?.(lane) === false) continue;
         try {
           await this.restoreLane(lane, signal);
         } catch (error) {
           signal?.throwIfAborted();
-          if (!(error instanceof RuntimeCorruptLaneError) || !ports.onRecoveryFailure) throw error;
+          if (
+            !ports.onRecoveryFailure ||
+            (!(error instanceof RuntimeCorruptLaneError) && !isStorageOutOfMemoryError(error))
+          )
+            throw error;
           await ports.onRecoveryFailure(lane, error);
         }
       }
@@ -576,7 +687,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission): Promise<RuntimeDurableTurn> {
+  async submit(lane: RuntimeLane, input: RuntimeDurableSubmission) {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     const configuration = this.requireConfiguration(key);
@@ -598,14 +709,21 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             'Continue the interrupted answer to the preceding user question. Use the completed tool results already in the conversation; do not repeat completed actions.',
         }
       : assembled.prompt;
-    const submission = await runtime.submit(
+    const metadata = piSubmissionMetadata(input, tools);
+    const { selection } = await runtime.admitInput(
       key,
-      { type: 'input', requestId: input.requestId, content: prompt.content, whenBusy: 'followUp' },
-      piSubmissionMetadata(input, tools),
+      {
+        type: 'input',
+        requestId: input.requestId,
+        content: prompt.content,
+        whenBusy: 'followUp',
+      },
+      metadata,
       { userMessageId: input.userMessageId, assistantMessageId: input.assistantMessageId },
     );
-    const record = await submission.status(BACKGROUND_CONTEXT);
-    return this.project(lane, record, await runtime.submissionMetadata(record));
+    const record = (await runtime.inputRecord(key, input.requestId))!;
+    const turn = await this.project(lane, record, await runtime.submissionMetadata(record));
+    return { ...turn, ...(selection ? { queueSelection: selection } : {}) };
   }
 
   async observe(lane: RuntimeLane, listener: (event: RuntimeConversationEvent) => void) {
@@ -671,7 +789,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     }
   }
 
-  async message(lane: RuntimeLane, messageId: string, options?: { fullReasoning?: boolean }) {
+  async message(
+    lane: RuntimeLane,
+    messageId: string,
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
+  ) {
     const runtime = this.requireRuntime();
     try {
       if (options?.fullReasoning) {
@@ -710,8 +832,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     try {
       const record = await runtime.inputRecord(laneKey(lane), requestId);
-      if (!record || record.type !== 'input' || record.status !== 'done')
+      if (!record || record.type !== 'input') return { contextCheckpoint: null };
+      if (record.status !== 'done' && (!options.currentContext || record.status !== 'unanswered'))
         return { contextCheckpoint: null };
+      if (options.currentContext && record.entry === undefined) return { contextCheckpoint: null };
       const stored = readPiSubmission(await runtime.submissionMetadata(record));
       const conversation = await runtime.conversation(laneKey(lane));
       if (!conversation) throw new Error('The working copy is missing.');
@@ -736,10 +860,18 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const conversation = await runtime.conversation(key);
     if (!conversation || selected?.role !== 'assistant' || selected.record.status !== 'done')
       return undefined;
-    const latest = (await this.history(lane, { limit: 1 })).turns[0];
-    if (latest?.status !== 'completed' || !input.parts.length) return undefined;
+    if (!input.parts.length) return undefined;
+    // A fork can inherit its latest input from a different Pi conversation.
+    const [latestInput] = await runtime.placedInputs(key, { limit: 1 });
+    if (latestInput?.record.entry === undefined) return undefined;
+    const latest = await this.project(lane, latestInput.record, latestInput.metadata).catch(
+      (error: unknown) => {
+        throw this.wrapCorruptLaneError(error, lane);
+      },
+    );
+    if (!canAnchorCurrentContextCheckpoint(latest)) return undefined;
     // A background summary prepared with the old answer must not land after the edit.
-    await runtime.stop(key);
+    await runtime.abort(key);
     const [tail] = (await runtime.history(key, 1)).entries;
     const view = await conversation.context(BACKGROUND_CONTEXT);
     const edits = createPiReplyEdits(
@@ -748,10 +880,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       input.parts,
     );
     if (!tail || !edits) return undefined;
-    const record = await runtime.inputRecord(key, latest.identity.requestId);
     await this.rebinding(lane, () =>
       runtime.editReply(key, {
-        latest: record ?? undefined,
+        latest: latestInput.record,
         revision: input.revision,
         tail: tail.id,
         edits,
@@ -840,8 +971,12 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
+  async stop(lane: RuntimeLane, requestId: string) {
+    await this.requireRuntime().stop(laneKey(lane), requestId);
+  }
+
   async abort(lane: RuntimeLane) {
-    await this.requireRuntime().stop(laneKey(lane));
+    await this.requireRuntime().abort(laneKey(lane));
   }
 
   async compactContext(lane: RuntimeLane, signal: AbortSignal) {
@@ -856,8 +991,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     const runtime = this.requireRuntime();
     const key = laneKey(lane);
     if (!(await runtime.conversation(key))) return;
-    await runtime.stop(key);
-    await this.drainUsage();
+    await runtime.abort(key);
+    // Try to attribute usage before retiring the copy's input metadata. The outbox spans all lanes.
+    await this.drainUsage().catch((error) => {
+      logger.warn('Pi usage drain failed before working-copy retirement', {
+        error,
+        operation: 'pi.usage_delivery',
+      });
+    });
     await this.rebinding(lane, () => runtime.retireSession(key));
     this.configurations.delete(key);
     for (const [providerId, owner] of this.providerOwners)
@@ -874,8 +1015,13 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ? ('not-found' as const)
         : result;
   }
-  async steer(lane: RuntimeLane, requestId: string) {
-    return this.requireRuntime().steerInput(laneKey(lane), requestId);
+  async steer(lane: RuntimeLane, requestId: string, onStarting?: (requestId: string) => void) {
+    return this.requireRuntime().steerInput(
+      laneKey(lane),
+      requestId,
+      BACKGROUND_CONTEXT,
+      onStarting,
+    );
   }
   async inputParents(lane: RuntimeLane, userMessageIds: readonly string[]) {
     try {
@@ -893,8 +1039,20 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     lane: RuntimeLane,
     record: SubmissionRecord,
     metadata: JsonObject | undefined,
-    options?: { fullReasoning?: boolean },
+    options?: { fullReasoning?: boolean; summaryWhenUnsettled?: boolean },
   ) {
+    if (record.status === 'queued') {
+      return projectPiTurn({
+        lane,
+        record,
+        metadata,
+        entries: [],
+        active: false,
+        continued: false,
+        fullReasoning: options?.fullReasoning,
+        inherited: false,
+      });
+    }
     const runtime = this.requireRuntime();
     const conversation = await runtime.conversation(laneKey(lane));
     if (!conversation) throw new Error('The Pi conversation is missing.');
@@ -911,7 +1069,10 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       lane,
       record,
       metadata,
-      entries: await runtime.turnEntries(laneKey(lane), record),
+      entries:
+        options?.summaryWhenUnsettled && active && !continued
+          ? []
+          : await runtime.turnEntries(laneKey(lane), record),
       active,
       continued,
       fullReasoning: options?.fullReasoning,
@@ -1042,25 +1203,14 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         : {}),
       // A web capability reaches the model through one route: its function or the native tool.
       tools,
-      previousFailures: async (api, context) => {
-        const inputs = await this.requireRuntime().inputsForTask(api, context);
-        const input = inputs.at(-1);
-        const failures = await api.snapshot(PiToolBudget, api.conversationId, context);
-        return input
-          ? [
-              ...(failures?.inputId === input.record.id ? failures.failedGroups : []),
-              ...failedPiToolGroups(
-                await this.requireRuntime().turnEntries(key, input.record, context),
-              ),
-            ]
-          : [];
-      },
+      previousFailures: (api, context) => this.turnFailedGroups(key, api, context),
       beforeCall: async (call, api, context) => {
-        // A failed native lookup is known only from the transcript, never from a tool result.
+        const toolGroup = configuration.tools.find(
+          (tool) => tool.providerName === call.name,
+        )?.failureGroup;
         return nativeWeb &&
-          configuration.tools.find((tool) => tool.providerName === call.name)?.failureGroup ===
-            PI_WEB_FAILURE_GROUP &&
-          (await this.webLookupFailed(key, api, context))
+          isWebFailureGroup(toolGroup) &&
+          isFailureGroupBlocked(toolGroup, await this.turnFailedGroups(key, api, context))
           ? 'This tool group stopped after an earlier failure.'
           : undefined;
       },
@@ -1080,7 +1230,11 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         commit: (change, context) => this.requireRuntime().commit(change, context),
       },
       onResult: async (tool, result, api, context) => {
-        if (result.failure?.scope === 'tool' && tool.failureGroup) {
+        const effectiveGroup =
+          result.failure?.scope === 'tool'
+            ? (result.failure.failureGroup ?? tool.failureGroup)
+            : undefined;
+        if (effectiveGroup) {
           const inputs = await this.requireRuntime().inputsForTask(api, context);
           const input = inputs.at(-1);
           if (!input) throw new Error('The Pi task has no owning input.');
@@ -1089,9 +1243,25 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             if (failures.inputId !== input.record.id) {
               failures.inputId = input.record.id;
               failures.failedGroups = [];
+              delete failures.webFailureGroups;
+              delete failures.webFailureGroupsInputId;
             }
-            if (!failures.failedGroups.includes(tool.failureGroup!))
-              failures.failedGroups.push(tool.failureGroup!);
+            if (isWebFailureGroup(effectiveGroup)) {
+              if (
+                failures.webFailureGroupsInputId !== input.record.id ||
+                failures.webFailureGroups === undefined
+              ) {
+                const hadLegacyWeb = failures.failedGroups.includes(WEB_FAILURE_GROUP);
+                failures.webFailureGroups = hadLegacyWeb ? [WEB_FAILURE_GROUP] : [];
+                failures.webFailureGroupsInputId = input.record.id;
+              }
+              const webGroups = failures.webFailureGroups;
+              if (!failures.failedGroups.includes(WEB_FAILURE_GROUP))
+                failures.failedGroups.push(WEB_FAILURE_GROUP);
+              if (!webGroups.includes(effectiveGroup)) webGroups.push(effectiveGroup);
+            } else if (!failures.failedGroups.includes(effectiveGroup)) {
+              failures.failedGroups.push(effectiveGroup);
+            }
           }, context);
         }
         if (!result.artifacts.length) return;
@@ -1133,6 +1303,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       });
     }
     this.replaceMcpExtensions(key, mcpExtensions);
+    const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
       // Keep the shared hooks and catalog so authorization and failure groups span both owners.
@@ -1145,6 +1316,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
         ),
         ...(extension.sections ?? []),
         CURRENT_DATE_SECTION,
+        ...(configuration.kind !== 'image' && modelId
+          ? [section('model', () => `You are powered by the model ${modelId}.`)]
+          : []),
       ],
       hooks: [
         ...(extension.hooks ?? []),
@@ -1165,6 +1339,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                   sessionId: providerSessionId,
                   signal,
                   instructions,
+                  maxPayloadBytes: this.maxRequestPayloadBytes,
                 },
               );
               return summary ? { kind: 'summary', summary } : { kind: 'failure', failure };
@@ -1174,22 +1349,33 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
                 error,
                 operation: 'pi.compaction',
               });
-              return {
-                kind: 'failure',
-                failure: error instanceof PiCompactionError ? error.message : failure,
-              };
+              if (error instanceof PiCompactionError) {
+                return {
+                  kind: 'failure',
+                  failure: formatPiCompactionFailureMessage(error.runtimeError),
+                  detail: serializePiCompactionFailure(error.runtimeError),
+                };
+              }
+              return { kind: 'failure', failure };
             }
           },
         }),
         hook(GenerationTask, {
-          beforeRequest: async (_request, api, context) => {
+          beforeRequest: async (request, api, context) => {
             // The harness derives this context from the same invocation signal it forwards to Models.
             const signal = requireSignal(context);
             this.requestOwners.set(signal, await this.taskIdentity(lane, api, context));
             this.webRequests.delete(signal);
-            if (nativeWeb && !(await this.webLookupFailed(key, api, context)))
+            const nativeGroup = routes.nativeFailureGroup ?? PI_WEB_FAILURE_GROUP;
+            if (
+              nativeWeb &&
+              !isFailureGroupBlocked(nativeGroup, await this.turnFailedGroups(key, api, context))
+            )
               this.webRequests.set(signal, routes);
+            return omitRejectedInlinePdfs(request.messages, api, context);
           },
+          planOverflowCompaction: (message) =>
+            planPiOverflowCompaction(message, this.maxRequestPayloadBytes),
         }),
       ],
     };
@@ -1242,13 +1428,22 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
     });
   }
 
-  private async webLookupFailed(key: string, api: HookApi, context: Context) {
+  private async turnFailedGroups(
+    key: string,
+    api: Pick<HookApi, 'snapshot' | 'conversationId'>,
+    context: Context,
+  ) {
     const inputs = await this.requireRuntime().inputsForTask(api, context);
     const input = inputs.at(-1);
-    if (!input) return false;
-    return failedPiToolGroups(
-      await this.requireRuntime().turnEntries(key, input.record, context),
-    ).includes(PI_WEB_FAILURE_GROUP);
+    if (!input) return [];
+    const failures = await api.snapshot(PiToolBudget, api.conversationId, context);
+    const entries = await this.requireRuntime().turnEntries(key, input.record, context);
+    return [
+      ...new Set([
+        ...readBudgetFailureGroups(failures, input.record.id),
+        ...failedPiToolGroups(entries),
+      ]),
+    ];
   }
 
   private toolTemplate(blueprint: PiStoredConfiguration['tools'][number]): RuntimeTool {
@@ -1320,14 +1515,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           value.report,
         );
       } catch (error) {
-        // A malformed historical owner must not block startup or later valid receipts.
-        // Leave this receipt pending so repairing its owner can deliver it on a later pass.
-        if (!(error instanceof RuntimeCorruptLaneError) && !(error instanceof ZodError))
+        // Keep a receipt with an unreadable owner pending and continue delivering the others.
+        const outOfMemory =
+          error instanceof StorageRequestError && isStorageOutOfMemoryError(error);
+        if (
+          !outOfMemory &&
+          !(error instanceof RuntimeCorruptLaneError) &&
+          !(error instanceof ZodError)
+        )
           throw error;
         logger.warn('Pi durable usage delivery failed', {
           error,
           operation: 'pi.usage_delivery',
-          reasonCode: 'invalid_receipt',
+          reasonCode: outOfMemory ? 'storage_out_of_memory' : 'invalid_receipt',
           sessionId: value.owner.sessionId,
           requestId: delivery.id,
         });

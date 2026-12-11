@@ -1,3 +1,4 @@
+import { isRelayAdmissionReason } from '@/shared/contracts/relayAdmission';
 import type {
   RemoteCommand,
   RemoteMessagePart,
@@ -18,21 +19,22 @@ import type {
 import type {
   ConversationInput,
   OperationId,
+  PendingRemoteSubmission,
   Submission,
   UndeliveredMessage,
 } from './remoteContracts';
 
 export function remoteConversationFailure(error: unknown): ConversationFailure {
-  const failure = classifyRemoteFailure(error);
   if (error && typeof error === 'object' && 'code' in error && typeof error.code === 'string') {
     const message =
       'detail' in error && typeof error.detail === 'string' ? error.detail : undefined;
-    if (message) return { ...failure, detail: { code: error.code, message } };
+    if (message)
+      return { ...classifyRemoteFailure(error, message), detail: { code: error.code, message } };
   }
-  return failure;
+  return classifyRemoteFailure(error);
 }
 
-function classifyRemoteFailure(error: unknown): ConversationFailure {
+function classifyRemoteFailure(error: unknown, message?: string): ConversationFailure {
   const code = error && typeof error === 'object' && 'code' in error ? error.code : undefined;
   switch (code) {
     case 'INVALID_ATTACHMENT':
@@ -41,6 +43,8 @@ function classifyRemoteFailure(error: unknown): ConversationFailure {
     case 'UPLOAD_CANCELLED':
       return { code: 'cancelled', retry: 'none' };
     case 'TARGET_UNAVAILABLE':
+      if (message && /^Agent\b.+\bhas no model configured\.?$/i.test(message))
+        return { code: 'agent-model-required', retry: 'revise-input' };
       return { code: 'target-unavailable', retry: 'revise-input' };
     case 'MODEL_UNAVAILABLE':
       return { code: 'model-unavailable', retry: 'revise-input' };
@@ -76,17 +80,12 @@ function classifyRemoteFailure(error: unknown): ConversationFailure {
     return { code: 'offline', retry: 'read-again' };
   return { code: 'internal', retry: 'none' };
 }
-/** A final send or start outcome the user still has to resolve; resending through `action` replaces it. */
-export function undeliveredMessage(
-  operation: Pick<RemoteCommand, 'status' | 'text' | 'error' | 'errorMessage' | 'attachments'>,
-  id: OperationId,
-  action: ConversationAction<ConversationInput, Submission>,
-  discard: () => void,
-): UndeliveredMessage | undefined {
-  const { status, text, attachments } = operation;
-  if ((status !== 'rejected' && status !== 'interrupted') || (!text && !attachments?.length))
-    return undefined;
-  const input: ConversationInput = {
+function remoteOperationInput(
+  operation: Pick<RemoteCommand, 'text' | 'attachments'>,
+): ConversationInput | undefined {
+  const { text, attachments } = operation;
+  if (!text && !attachments?.length) return undefined;
+  return {
     parts: [
       ...(text ? [{ type: 'text' as const, text }] : []),
       ...(attachments ?? []).map((file) => ({
@@ -97,6 +96,32 @@ export function undeliveredMessage(
       })),
     ],
   };
+}
+/** A queued send or start awaiting desktop settlement; shown optimistically until it settles. */
+export function pendingSubmission(
+  operation: Pick<RemoteCommand, 'status' | 'text' | 'attachments' | 'userMessageId'>,
+  id: OperationId,
+): PendingRemoteSubmission | undefined {
+  if (operation.status !== 'pending') return undefined;
+  const input = remoteOperationInput(operation);
+  if (!input) return undefined;
+  return {
+    id,
+    ...(operation.userMessageId ? { userMessageId: operation.userMessageId } : {}),
+    input,
+  };
+}
+/** A final send or start outcome the user still has to resolve; resending through `action` replaces it. */
+export function undeliveredMessage(
+  operation: Pick<RemoteCommand, 'status' | 'text' | 'error' | 'errorMessage' | 'attachments'>,
+  id: OperationId,
+  action: ConversationAction<ConversationInput, Submission>,
+  discard: () => void,
+): UndeliveredMessage | undefined {
+  const { status } = operation;
+  if (status !== 'rejected' && status !== 'interrupted') return undefined;
+  const input = remoteOperationInput(operation);
+  if (!input) return undefined;
   return {
     id,
     input,
@@ -133,6 +158,7 @@ export function remoteAvailability(source: RemoteSourceState, disposed: boolean)
   if (source.status === 'suspended' && source.reason === 'disconnected')
     return { state: 'disabled', reason: 'disconnected' };
   if (source.status === 'offline' || source.status === 'connecting') {
+    if (isRelayAdmissionReason(source.reason)) return { state: 'disabled', reason: source.reason };
     switch (source.reason) {
       case 'no-location':
       case 'discovery-unavailable':
@@ -174,6 +200,7 @@ function projectRemotePart(
     type: 'dynamic-tool' as const,
     toolCallId: part.callId,
     toolName: part.name,
+    ...(part.preview ? { title: part.preview } : {}),
     input: undefined,
   };
   return {
@@ -231,6 +258,7 @@ export function remoteMessage(
     // A text part leaves streaming mode once it completes, even while its message continues.
     const streaming =
       part.kind !== 'tool' && message.state === 'streaming' && part.state === 'streaming';
+    if (part.kind !== 'tool' && !part.complete && !streaming && !part.text) continue;
     let projected = cache?.parts.get(part);
     if (projected?.streaming !== streaming) {
       projected = { streaming, ...projectRemotePart(part, streaming, resource) };
@@ -241,6 +269,12 @@ export function remoteMessage(
     parts.push(projected.part);
     if (projected.tool) tools.push(projected.tool);
   }
+  const hasIncompleteContent = message.parts.some(
+    (part) =>
+      (part.kind === 'text' || part.kind === 'reasoning') &&
+      !part.complete &&
+      !(message.state === 'streaming' && part.state === 'streaming'),
+  );
   let toolList: readonly ConversationTool[] = tools;
   const previousTools = cache?.tools.get(message.id);
   if (
@@ -249,6 +283,17 @@ export function remoteMessage(
   )
     toolList = previousTools;
   else cache?.tools.set(message.id, tools);
+  if (hasIncompleteContent && !message.failure) {
+    parts.push({
+      type: 'data-error',
+      data: {
+        code: 'MESSAGE_UNREADABLE',
+        message: 'Content is not fully loaded',
+        retryable: true,
+      },
+    });
+    keys.push(`${message.id}:incomplete`);
+  }
   if (message.failure) {
     parts.push({
       type: 'data-error',

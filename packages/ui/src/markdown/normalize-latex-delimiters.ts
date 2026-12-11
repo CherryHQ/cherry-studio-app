@@ -8,15 +8,15 @@ const BLANK_LINE = /\n[ \t]*\r?\n/g;
 // `\[1\]` is how Markdown escapes a citation bracket; only convert brackets that
 // contain something a TeX formula needs.
 const TEX_SIGNAL = /[\\^_={}+<>]/;
+const TEXT_FRAGMENT_OPENER = '$\\text{';
 
 /**
- * Adapt TeX `\(...\)` and `\[...\]` delimiters to dollar math without rewriting
- * stored messages. Inline decisions never depend on text beyond the current
- * paragraph, and while streaming an undecidable tail is withheld, so every
- * output is a prefix of the next one.
+ * Adapt TeX `\(...\)` and `\[...\]` delimiters to dollar math and recover malformed
+ * inline `\text` fragments without rewriting stored messages. Withhold undecidable
+ * tails while streaming so each output remains a prefix of the next one.
  */
 export function normalizeLatexDelimiters(markdown: string, isStreaming = false): string {
-  if (!markdown.includes('\\')) return markdown;
+  if (!markdown.includes('\\') && !(isStreaming && markdown.endsWith('$'))) return markdown;
 
   const parts: string[] = [];
   let copiedUntil = 0;
@@ -46,7 +46,11 @@ export function normalizeLatexDelimiters(markdown: string, isStreaming = false):
         continue;
       }
 
-      if (match && (match[1][0] !== '`' || !match[2].includes('`'))) {
+      // Another backtick on an unfinished line can turn a fence opener into inline code.
+      if (
+        match &&
+        (match[1][0] !== '`' || (!match[2].includes('`') && (!isStreaming || nextLine !== -1)))
+      ) {
         fence = match[1];
         index = lineEnd + 1;
         continue;
@@ -77,13 +81,40 @@ export function normalizeLatexDelimiters(markdown: string, isStreaming = false):
     const character = markdown[index];
     if (character === '`') {
       const end = runEnd(markdown, index);
-      const closing = findCodeSpanEnd(markdown, end, end - index, paragraphEnd);
-      if (closing !== -1) {
-        index = closing + (end - index);
+      const length = end - index;
+      const closing = findCodeSpanEnd(markdown, end, length, paragraphEnd);
+      // A closing run at the streaming tail can still grow and stop matching.
+      if (closing !== -1 && (!isStreaming || closing + length < markdown.length)) {
+        index = closing + length;
         continue;
       }
       if (isStreaming && paragraphEnd === markdown.length) pendingCodeSpan = true;
       index = end;
+      continue;
+    }
+
+    if (character === '$') {
+      const start = index;
+      index = runEnd(markdown, index);
+      if (index !== start + 1) continue;
+
+      // A trailing `$` may still be the first character of this exact opener.
+      const opener = markdown.slice(start, start + TEXT_FRAGMENT_OPENER.length);
+      if (!TEXT_FRAGMENT_OPENER.startsWith(opener)) continue;
+
+      const bodyStart = start + TEXT_FRAGMENT_OPENER.length;
+      const fragment =
+        opener === TEXT_FRAGMENT_OPENER
+          ? findMalformedTextFragment(markdown, bodyStart, paragraphEnd, isStreaming)
+          : undefined;
+      if (isStreaming && (fragment === undefined || (fragment && pendingCodeSpan))) {
+        return parts.join('') + markdown.slice(copiedUntil, start);
+      }
+      if (fragment) {
+        parts.push(markdown.slice(copiedUntil, start), markdown.slice(bodyStart, fragment.bodyEnd));
+        index = fragment.end;
+        copiedUntil = index;
+      }
       continue;
     }
 
@@ -227,4 +258,36 @@ function trimInlineBody(body: string): string {
   let backslashes = 0;
   for (let i = trimmed.length - 1; i >= 0 && trimmed[i] === '\\'; i -= 1) backslashes += 1;
   return backslashes % 2 === 1 ? `${trimmed} ` : trimmed;
+}
+
+// Undefined means the streaming tail is incomplete; null leaves the source untouched.
+function findMalformedTextFragment(
+  text: string,
+  start: number,
+  limit: number,
+  isStreaming: boolean,
+): { bodyEnd: number; end: number } | null | undefined {
+  let depth = 1;
+  let closingBrace = -1;
+  let index = start;
+  for (; index < limit && text[index] !== '`'; index += 1) {
+    const character = text[index];
+    if (character === '\\' && text[index + 1] !== '`') {
+      index += 1;
+      continue;
+    }
+    if (character === '$') {
+      // A dollar before a nonspace could open a separate formula or price.
+      const next = text[index + 1];
+      if (depth !== 1 || (next !== undefined && next !== '}' && /\S/.test(next))) return null;
+      if (isStreaming && next === undefined) return undefined;
+      return { bodyEnd: index, end: index + (next === '}' ? 2 : 1) };
+    }
+    if (depth > 0) {
+      if (character === '{') depth += 1;
+      if (character === '}' && --depth === 0) closingBrace = index;
+    }
+  }
+  if (isStreaming && index >= text.length) return undefined;
+  return closingBrace === -1 ? null : { bodyEnd: closingBrace, end: closingBrace + 1 };
 }

@@ -1,6 +1,6 @@
 # Splash Screen And Startup Readiness
 
-> Updated: 2026-11-27
+> Updated: 2026-12-01
 >
 > Dependency baseline updated 2026-09-11: Expo `57.0.21`, `expo-splash-screen` `57.0.8`, iOS 17.0+, Android API 26+
 
@@ -25,6 +25,8 @@ This lifecycle is process-owned state. Background-to-foreground transitions do n
 2. The root module calls `SplashScreen.preventAutoHideAsync()` before React renders.
 3. `AppBootstrapProvider` starts backend, preference, i18n, initial Agent, and boot-theme
    initialization (`initializeAppRuntime`) immediately without waiting for any JS cover handoff.
+   When a last Agent ID is saved, it gives the matching chat query up to 40 ms to populate the
+   query cache so the composer can mount with the chat route.
 4. `StartupCoordinator` sits outside `AppBootstrapGate`. While the native splash remains visible, it
    blocks pointer input and hides the underlying tree from accessibility.
 5. When bootstrap is ready, `AppBootstrapGate` mounts the complete navigation tree using the
@@ -40,8 +42,8 @@ coordinator records a warning (`startup.content.timeout`) and dismisses the nati
 
 ## Initial Content Signal
 
-`StartupRouteReadyReporter` waits for the active navigation root to lay out, then waits two animation
-frames before reporting content ready. Route data such as Agents, Sessions, transcript history, and
+`StartupRouteReadyReporter` waits for the active navigation root to lay out, then waits one animation
+frame before reporting content ready. Route data such as Agents, Sessions, transcript history, and
 providers loads independently and cannot extend the startup gate. The three-second coordinator
 timeout remains a fallback for navigation trees that never report layout.
 
@@ -54,6 +56,12 @@ whether the native launch screen is still dismissing:
   is not spent behind the native splash.
 - `AppUpdateProvider` defers its required-version prompt check until the native splash is gone.
 - `UuRemoteCallbackBridge` defers opening a cold-start target until the native splash is gone.
+
+The root layout uses `useAfterStartupIdle` to mount the backup and restore, MCP, and SSH overlays
+at an idle opportunity after the splash has dismissed, with a 300 ms timeout (a plain timer on
+runtimes without idle callbacks). The readiness update runs in a React transition so urgent updates
+take priority. PostReady initialization still starts as soon as the splash is gone: it initializes
+the Agent Host, which must accept the first send right after launch.
 
 ## Native Boundary
 

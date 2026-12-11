@@ -9,6 +9,7 @@ import { FileEntryService } from '@/backend/data/services/FileEntryService';
 import { FileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { createTestRuntime, type TestRuntime } from '@/backend/services/jobs/__tests__/_helpers';
 import { jobHandlerEntry } from '@/backend/services/jobs/JobHandlerRegistry';
+import { JobHandlerTimeoutError } from '@/backend/services/jobs/JobRuntime';
 import type { JobContext } from '@/backend/services/jobs/types';
 import { KeepAliveInterruptionError } from '@/backend/services/keepAlive/KeepAliveInterruptionError';
 import { AiRequestError } from '@/shared/contracts/aiFailure';
@@ -41,15 +42,24 @@ const outputFileId = '00000000-0000-4000-8000-000000000002' as FileEntryId;
 
 function painting(id: string, outputs: FileEntryId[] = []): Painting {
   return {
+    annotations: null,
     boardId: 'board-1',
     brief: null,
+    canvasW: null,
+    canvasX: null,
+    canvasY: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     files: { input: [inputFileId], output: outputs },
+    groupId: null,
     id,
+    kind: 'image',
+    mode: 'generate',
     modelId,
     orderKey: id,
+    params: {},
     prompt: 'draw',
     providerId: 'openai',
+    status: outputs.length > 0 ? 'succeeded' : null,
     updatedAt: '2026-01-01T00:00:00.000Z',
   };
 }
@@ -92,6 +102,7 @@ function createDependencies(): PaintingGenerateJobDependencies & {
     },
     paintings: {
       getById: jest.fn(async (id) => painting(id)),
+      markTerminalStatus: jest.fn(async () => undefined),
       replaceOutputs: jest.fn(async () => painting('painting-1', [outputFileId])),
     },
     storage: {
@@ -113,6 +124,7 @@ const jobInput: PaintingGenerateJobInput = {
   paintingId: 'painting-1',
   paramValues: {},
   prompt: 'draw',
+  receiptUpdatedAt: '2026-01-01T00:00:00.000Z',
 };
 
 function createContext(
@@ -242,6 +254,7 @@ describe('createPaintingGenerateJobHandler', () => {
       'painting-1',
       [outputFileId],
       expect.any(AbortSignal),
+      '2026-01-01T00:00:00.000Z',
     );
   });
 
@@ -281,16 +294,36 @@ describe('createPaintingGenerateJobHandler', () => {
       error: { message: 'fetch failed', retryable: true, params: { failure } },
     });
     expect(dependencies.storage.createInternalEntry).not.toHaveBeenCalled();
+    expect(dependencies.paintings.markTerminalStatus).not.toHaveBeenCalled();
   });
 
-  it('fails when the provider returns no image', async () => {
+  it('fails with granular parse diagnostics when the provider returns no image and never auto-retries', async () => {
     const dependencies = createDependencies();
-    jest.mocked(dependencies.ai.generateImage).mockResolvedValue({ images: [] });
+    const failure = {
+      version: 1,
+      reasonCode: 'parse',
+      source: { layer: 'provider', code: 'invalid_response' },
+      context: { stage: 'poll', taskId: 'task_123' },
+    } as const;
+    jest.mocked(dependencies.ai.generateImage).mockRejectedValue(
+      new AiRequestError({
+        message: 'Image response contained no usable image data',
+        retryable: false,
+        failure,
+      }),
+    );
     const handler = createPaintingGenerateJobHandler(dependencies);
 
-    await expect(handler.execute(createContext())).rejects.toThrow(
-      'Image provider returned no image',
-    );
+    expect(handler.defaultRetryPolicy?.maxAttempts).toBe(1);
+    await expect(handler.execute(createContext())).rejects.toMatchObject({
+      message: expect.stringMatching(/no usable image/i),
+      error: {
+        retryable: false,
+        params: {
+          failure,
+        },
+      },
+    });
   });
 
   it('discards files that finish saving after the attempt was cancelled instead of replacing retry outputs', async () => {
@@ -358,6 +391,59 @@ describe('createPaintingGenerateJobHandler', () => {
     );
     expect(dependencies.ai.generateImage).not.toHaveBeenCalled();
     expect(dependencies.screenAwake.acquire).not.toHaveBeenCalled();
+    expect(dependencies.paintings.markTerminalStatus).not.toHaveBeenCalled();
+  });
+
+  it('persists terminal painting status via onSettled and ignores completed jobs', async () => {
+    const dependencies = createDependencies();
+    const handler = createPaintingGenerateJobHandler(dependencies);
+
+    await handler.onSettled?.({
+      attempt: 0,
+      error: null,
+      input: jobInput,
+      jobId: 'job-1',
+      metadata: {},
+      output: undefined,
+      parentId: null,
+      status: 'completed',
+      type: 'painting.generate',
+    });
+    expect(dependencies.paintings.markTerminalStatus).not.toHaveBeenCalled();
+
+    await handler.onSettled?.({
+      attempt: 0,
+      error: { code: 'HANDLER_THREW', message: 'boom', retryable: false },
+      input: jobInput,
+      jobId: 'job-1',
+      metadata: {},
+      parentId: null,
+      status: 'failed',
+      type: 'painting.generate',
+    });
+    expect(dependencies.paintings.markTerminalStatus).toHaveBeenNthCalledWith(
+      1,
+      'painting-1',
+      'failed',
+      '2026-01-01T00:00:00.000Z',
+    );
+
+    await handler.onSettled?.({
+      attempt: 0,
+      error: { code: 'CANCELLED', message: 'user cancel', retryable: false },
+      input: jobInput,
+      jobId: 'job-1',
+      metadata: {},
+      parentId: null,
+      status: 'cancelled',
+      type: 'painting.generate',
+    });
+    expect(dependencies.paintings.markTerminalStatus).toHaveBeenNthCalledWith(
+      2,
+      'painting-1',
+      'canceled',
+      '2026-01-01T00:00:00.000Z',
+    );
   });
 
   describe('background activity session', () => {
@@ -510,6 +596,25 @@ describe('createPaintingGenerateJobHandler', () => {
         expect.objectContaining({ compactLabel: '已取消', icon: 'x-circle', phase: 'cancelled' }),
       );
     });
+
+    it('finishes a handler timeout abort as failed rather than cancelled', async () => {
+      const { dependencies, sessions } = createSessionDependencies();
+      const controller = new AbortController();
+      const timeoutError = new JobHandlerTimeoutError();
+      controller.abort(timeoutError);
+      const handler = createPaintingGenerateJobHandler(dependencies);
+
+      await expect(handler.execute(createContext({ signal: controller.signal }))).rejects.toBe(
+        timeoutError,
+      );
+      expect(sessions[0]?.finish).toHaveBeenCalledWith(
+        expect.objectContaining({
+          compactLabel: '生成失败',
+          icon: 'warning-triangle',
+          phase: 'failed',
+        }),
+      );
+    });
   });
 
   describe('through the job runtime', () => {
@@ -539,25 +644,125 @@ describe('createPaintingGenerateJobHandler', () => {
       expect(dependencies.screenAwake.acquire).not.toHaveBeenCalled();
     });
 
-    it('rejects an input trashed while its job waits for the painting queue', async () => {
+    it('marks a queued pending job canceled via onSettled when cancelled before execute starts', async () => {
       const dependencies = createDependencies();
-      let started!: () => void;
-      const firstStarted = new Promise<void>((resolve) => {
-        started = resolve;
+      let startedCount = 0;
+      const bothStarted = deferred<void>();
+      const releaseRunning = deferred<void>();
+      const settledCalled = deferred<void>();
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) bothStarted.resolve();
+        await releaseRunning.promise;
+        return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
+      });
+      jest
+        .mocked(dependencies.paintings.markTerminalStatus)
+        .mockImplementationOnce(async () => settledCalled.resolve());
+      sqlite = new DatabaseSync(':memory:');
+      ctx = await createTestRuntime(sqlite, [
+        jobHandlerEntry('painting.generate', createPaintingGenerateJobHandler(dependencies)),
+      ]);
+      const runningFirst = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-running-1',
+      });
+      const runningSecond = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-running-2',
+      });
+      try {
+        await bothStarted.promise;
+        const queued = await ctx.runtime.enqueue('painting.generate', {
+          ...jobInput,
+          images: [],
+          paintingId: 'painting-queued-cancel',
+        });
+        await ctx.runtime.cancel(queued.id, 'user cancelled queued');
+        expect((await queued.finished).status).toBe('cancelled');
+        await settledCalled.promise;
+        expect(dependencies.paintings.markTerminalStatus).toHaveBeenCalledWith(
+          'painting-queued-cancel',
+          'canceled',
+          '2026-01-01T00:00:00.000Z',
+        );
+      } finally {
+        releaseRunning.resolve();
+        await Promise.all([runningFirst.finished, runningSecond.finished]);
+      }
+    });
+
+    it('runs up to two painting jobs concurrently', async () => {
+      const dependencies = createDependencies();
+      const handler = createPaintingGenerateJobHandler(dependencies);
+      expect(handler.defaultConcurrency).toBe(2);
+
+      let startedCount = 0;
+      let resolveBothStarted!: () => void;
+      const bothStarted = new Promise<void>((resolve) => {
+        resolveBothStarted = resolve;
       });
       let finish!: () => void;
-      const firstRunning = new Promise<void>((resolve) => {
+      const running = new Promise<void>((resolve) => {
         finish = resolve;
       });
-      jest.mocked(dependencies.ai.generateImage).mockImplementationOnce(async () => {
-        started();
-        await firstRunning;
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) resolveBothStarted();
+        await running;
+        return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
+      });
+
+      sqlite = new DatabaseSync(':memory:');
+      ctx = await createTestRuntime(sqlite, [jobHandlerEntry('painting.generate', handler)]);
+      await ctx.runtime.pump({ reason: 'cold-start' });
+
+      const first = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-concurrent-1',
+      });
+      const second = await ctx.runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-concurrent-2',
+      });
+      try {
+        await bothStarted;
+        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(2);
+        finish();
+        expect((await first.finished).status).toBe('completed');
+        expect((await second.finished).status).toBe('completed');
+      } finally {
+        finish();
+      }
+    });
+
+    it('rejects an input trashed while its job waits for the painting queue', async () => {
+      const dependencies = createDependencies();
+      let startedCount = 0;
+      let resolveAllStarted!: () => void;
+      const allSlotsStarted = new Promise<void>((resolve) => {
+        resolveAllStarted = resolve;
+      });
+      let finish!: () => void;
+      const running = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      jest.mocked(dependencies.ai.generateImage).mockImplementation(async () => {
+        startedCount += 1;
+        if (startedCount === 2) resolveAllStarted();
+        await running;
         return { images: [{ base64: 'aW1hZ2U=', mediaType: 'image/png' }] };
       });
       sqlite = new DatabaseSync(':memory:');
       ctx = await createTestRuntime(sqlite, [
         jobHandlerEntry('painting.generate', createPaintingGenerateJobHandler(dependencies)),
       ]);
+      const runtime = ctx.runtime;
+      await runtime.pump({ reason: 'cold-start' });
       const files = new FileEntryService(ctx.db.dbService);
       const library = new FileLibraryService(ctx.db.dbService);
       await files.create({
@@ -571,20 +776,26 @@ describe('createPaintingGenerateJobHandler', () => {
         const entry = await files.findById(id);
         return entry ? { entry, uri: 'file:///retained-input.png' } : null;
       });
-      const first = await ctx.runtime.enqueue('painting.generate', {
+      const first = await runtime.enqueue('painting.generate', {
         ...jobInput,
         images: [],
-        paintingId: 'painting-first',
+        paintingId: 'painting-first-1',
+      });
+      const second = await runtime.enqueue('painting.generate', {
+        ...jobInput,
+        images: [],
+        paintingId: 'painting-first-2',
       });
       try {
-        await firstStarted;
-        const queued = await ctx.runtime.enqueue('painting.generate', jobInput);
+        await allSlotsStarted;
+        const queued = await runtime.enqueue('painting.generate', jobInput);
         await library.trashFileEntry(inputFileId);
         finish();
         await first.finished;
+        await second.finished;
         expect((await queued.finished).status).toBe('failed');
         expect(dependencies.storage.readDataUrl).not.toHaveBeenCalled();
-        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(1);
+        expect(dependencies.ai.generateImage).toHaveBeenCalledTimes(2);
       } finally {
         finish();
       }

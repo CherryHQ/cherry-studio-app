@@ -20,6 +20,7 @@ jest.mock('expo-image', () => ({ Image: { loadAsync: jest.fn() } }));
 
 jest.mock('expo-file-system', () => {
   const directories = new Set<string>();
+  const emptyFiles = new Set<string>();
   const files = new Set<string>();
   const joinUri = (parts: (string | { uri: string })[], isDirectory: boolean) => {
     const [first, ...rest] = parts.map((part) => (typeof part === 'string' ? part : part.uri));
@@ -57,8 +58,13 @@ jest.mock('expo-file-system', () => {
       return files.has(this.uri);
     }
 
+    get size() {
+      return emptyFiles.has(this.uri) ? 0 : 1024;
+    }
+
     delete() {
       files.delete(this.uri);
+      emptyFiles.delete(this.uri);
     }
 
     async move(destination: MockFile) {
@@ -71,7 +77,7 @@ jest.mock('expo-file-system', () => {
     Directory: MockDirectory,
     File: MockFile,
     Paths: { cache: { uri: 'file:///cache/' }, document: { uri: 'file:///documents/' } },
-    testState: { directories, files },
+    testState: { directories, emptyFiles, files },
   };
 });
 
@@ -96,7 +102,7 @@ const entry = FileEntrySchema.parse({
 const sourceUri = `file:///documents/Data/Files/${entry.id}.jpg`;
 const temporaryUri = 'file:///cache/manipulator/photo.webp';
 const { testState } = jest.requireMock<{
-  testState: { directories: Set<string>; files: Set<string> };
+  testState: { directories: Set<string>; emptyFiles: Set<string>; files: Set<string> };
 }>('expo-file-system');
 const { ImageManipulator } = jest.requireMock<{
   ImageManipulator: { manipulate: jest.Mock };
@@ -106,12 +112,12 @@ describe('filePreviewStorage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     testState.directories.clear();
+    testState.emptyFiles.clear();
     testState.files.clear();
   });
 
-  it('reuses the retained image thumbnail for the matching deletion timestamp', async () => {
+  it('reuses the retained thumbnail for the matching deletion timestamp even without the original', async () => {
     const thumbnailUri = `file:///cache/FilePreviewImages/${imageThumbnailCacheKey(entry)}`;
-    testState.files.add(sourceUri);
     testState.files.add(thumbnailUri);
     const entries = { findTrashedById: jest.fn().mockResolvedValue(entry) };
 
@@ -145,9 +151,14 @@ describe('filePreviewStorage', () => {
     expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
   });
 
-  it('generates and caches a bounded WebP thumbnail', async () => {
+  it.each([false, true])('caches bounded WebP (empty cache: %s)', async (isEmpty) => {
+    const thumbnailUri = `file:///cache/FilePreviewImages/${imageThumbnailCacheKey(entry)}`;
     testState.files.add(sourceUri);
     testState.files.add(temporaryUri);
+    if (isEmpty) {
+      testState.files.add(thumbnailUri);
+      testState.emptyFiles.add(thumbnailUri);
+    }
     const sourceImage = { height: 3000, release: jest.fn(), width: 4000 };
     const outputImage = {
       release: jest.fn(),
@@ -167,6 +178,7 @@ describe('filePreviewStorage', () => {
       previewUri: undefined,
       uri: sourceUri,
     });
+    expect(testState.files.has(thumbnailUri)).toBe(false);
 
     const first = await resolveFilePreviewUris(entry);
     const second = await resolveFilePreviewUris(entry);
@@ -179,7 +191,7 @@ describe('filePreviewStorage', () => {
     expect(outputContext.resize).toHaveBeenCalledWith({ height: 384, width: 512 });
     expect(outputImage.saveAsync).toHaveBeenCalledWith({ compress: 0.78, format: 'webp' });
     expect(first).toEqual({
-      previewUri: `file:///cache/FilePreviewImages/${imageThumbnailCacheKey(entry)}`,
+      previewUri: thumbnailUri,
       uri: sourceUri,
     });
     expect(second).toEqual(first);
@@ -274,6 +286,25 @@ describe('filePreviewStorage', () => {
       expect(testState.files.has(sourceUri)).toBe(false);
     });
 
+    it('discards an unreadable downloaded image before reporting a usable entry', async () => {
+      const error = new Error('Image cannot be decoded');
+      jest.mocked(Image.loadAsync).mockRejectedValueOnce(error);
+      jest.mocked(createInternalEntry).mockResolvedValueOnce(entry);
+
+      await expect(
+        createInternalEntryWithPreview(entries, {
+          data: Uint8Array.of(0xff, 0xd8, 0xff),
+          mediaType: entry.mediaType,
+          name: entry.filename,
+          provenance: 'imported',
+          source: 'bytes',
+        }),
+      ).rejects.toBe(error);
+
+      expect(entries.delete).toHaveBeenCalledWith(entry.id);
+      expect(testState.files.has(sourceUri)).toBe(false);
+    });
+
     it('keeps the original when the renderer can display it despite the thumbnail failure', async () => {
       const release = jest.fn();
       jest.mocked(Image.loadAsync).mockResolvedValueOnce({ release } as never);
@@ -295,22 +326,45 @@ describe('filePreviewStorage', () => {
       expect(entries.delete).not.toHaveBeenCalled();
     });
 
-    it('preserves imported files when a thumbnail cannot be generated', async () => {
-      jest.mocked(createInternalEntry).mockResolvedValueOnce(entry);
+    it.each(['imported', 'generated'] as const)('keeps %s copies', async (provenance) => {
+      const copiedEntry = { ...entry, provenance };
+      jest.mocked(createInternalEntry).mockResolvedValueOnce(copiedEntry);
 
       await expect(
         createInternalEntryWithPreview(entries, {
           mediaType: entry.mediaType,
-          provenance: 'imported',
+          provenance,
           source: 'uri',
           uri: 'file:///picker/photo.jpg',
         }),
-      ).resolves.toEqual(entry);
+      ).resolves.toEqual(copiedEntry);
 
       expect(Image.loadAsync).not.toHaveBeenCalled();
       expect(entries.delete).not.toHaveBeenCalled();
       expect(testState.files.has(sourceUri)).toBe(true);
     });
+  });
+
+  it('uses the original SVG without attempting a bitmap decode', async () => {
+    const svg = { ...entry, filename: 'diagram.svg', mediaType: 'image/svg+xml' };
+    const uri = `file:///documents/Data/Files/${svg.id}.svg`;
+    testState.files.add(uri);
+    jest.mocked(createInternalEntry).mockResolvedValueOnce(svg);
+
+    await createInternalEntryWithPreview(
+      { create: jest.fn(), delete: jest.fn() },
+      {
+        data: Uint8Array.of(60, 115, 118, 103),
+        mediaType: svg.mediaType,
+        name: svg.filename,
+        provenance: svg.provenance,
+        source: 'bytes',
+      },
+    );
+
+    await expect(resolveFilePreviewUris(svg)).resolves.toEqual({ previewUri: uri, uri });
+    expect(ImageManipulator.manipulate).not.toHaveBeenCalled();
+    expect(Image.loadAsync).not.toHaveBeenCalled();
   });
 
   it('does not thumbnail documents', async () => {

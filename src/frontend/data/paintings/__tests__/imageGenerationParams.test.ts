@@ -7,10 +7,12 @@ import {
 
 import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import {
+  getGifParamConstraints,
   getImageParamFields,
+  hydrateImageParamDraft,
   imageParamsAspectRatio,
-  parseImageRatio,
   isImageParamDraftValid,
+  parseImageRatio,
   prepareImageParamRequest,
   prepareImageParamValues,
   reconcileImageParamDraft,
@@ -39,6 +41,7 @@ const support = {
         quality: { default: 'high', options: ['low', 'high'], type: 'enum' },
         promptEnhancement: { default: true, type: 'switch' },
         negativePrompt: { multiline: true, type: 'text' },
+        seed: { type: 'text' },
       },
     },
     edit: {
@@ -159,6 +162,34 @@ describe('image generation parameter resolution', () => {
 describe('image generation parameter drafts', () => {
   const generateMode = resolveImageGenerationMode(support, 'generate');
 
+  it('hydrates an empty recipe with the current mode defaults', () => {
+    expect(hydrateImageParamDraft({}, generateMode)).toEqual({
+      numImages: 2,
+      promptEnhancement: true,
+      quality: 'high',
+      size: 'auto',
+    });
+    expect(hydrateImageParamDraft({ size: '1024x1024' }, generateMode)).toMatchObject({
+      size: '1024x1024',
+    });
+  });
+
+  it('hydrates a canonical custom size and drops obsolete and cross-mode values', () => {
+    const draft = hydrateImageParamDraft(
+      { size: '1200x900', numImages: 3, staleProviderField: true, strength: 0.5 },
+      generateMode,
+    );
+    expect(draft).toEqual({
+      customSize_height: '900',
+      customSize_width: '1200',
+      numImages: 3,
+      promptEnhancement: true,
+      quality: 'high',
+      size: 'custom',
+    });
+    expect(isImageParamDraftValid(draft, generateMode)).toBe(true);
+  });
+
   it('applies defaults and preserves supported values', () => {
     expect(
       reconcileImageParamDraft(
@@ -212,6 +243,78 @@ describe('image generation parameter drafts', () => {
       numImages: 3,
       size: '1024x768',
     });
+    expect(prepareImageParamRequest({ size: '1024x768' }, generateMode)).toEqual({
+      size: '1024x768',
+    });
+  });
+
+  it('treats whitespace-only text as unset when reconciling, validating, and submitting', () => {
+    const draft = { seed: '   ', negativePrompt: '\t ' };
+    expect(reconcileImageParamDraft(draft, generateMode)).toEqual(
+      reconcileImageParamDraft({}, generateMode),
+    );
+    expect(isImageParamDraftValid(draft, generateMode)).toBe(true);
+    expect(prepareImageParamValues(draft, support, generateMode)).toEqual({});
+    expect(isImageParamDraftValid({ seed: '1.5' }, generateMode)).toBe(false);
+    expect(isImageParamDraftValid({ seed: 'abc' }, generateMode)).toBe(false);
+  });
+
+  it('ignores out-of-range custom dimensions after switching to a preset', () => {
+    const draft = { size: '1024x1024', customSize_width: '256', customSize_height: '768' };
+    expect(isImageParamDraftValid(draft, generateMode)).toBe(true);
+    expect(prepareImageParamValues(draft, support, generateMode)).toEqual({ size: '1024x1024' });
+    expect(isImageParamDraftValid({ ...draft, size: 'custom' }, generateMode)).toBe(false);
+  });
+
+  it('rejects raw draft helpers, unknown fields, and cross-mode fields in requests', () => {
+    const rawSize = { size: '1024x1024', customSize_width: '1024', customSize_height: '1024' };
+    expect(prepareImageParamRequest(rawSize, generateMode)).toBeUndefined();
+    expect(prepareImageParamRequest({ strength: 0.5 }, generateMode)).toBeUndefined();
+    const unknownField = { size: '1024x1024', staleProviderField: true };
+    expect(prepareImageParamRequest(unknownField, generateMode)).toBeUndefined();
+  });
+
+  it('round-trips a custom resolution as canonical size', () => {
+    const tierSupport = {
+      modes: {
+        generate: {
+          supports: {
+            imageResolution: { type: 'enum', options: ['1K', '1.5K', '2K'], default: '1K' },
+            customSize: {
+              type: 'size',
+              pairedEnumKey: 'imageResolution',
+              minSide: 240,
+              maxSide: 8601,
+            },
+          },
+        },
+      },
+    } satisfies ImageGenerationSupport;
+    const mode = resolveImageGenerationMode(tierSupport, 'generate');
+    const draft = {
+      imageResolution: 'custom',
+      customSize_width: '1200',
+      customSize_height: '800',
+    };
+
+    expect(reconcileImageParamDraft(draft, mode)).toEqual(draft);
+    expect(isImageParamDraftValid(draft, mode)).toBe(true);
+    const request = prepareImageParamValues(draft, tierSupport, mode);
+    expect(request).toEqual({ size: '1200x800' });
+    expect(hydrateImageParamDraft(request, mode)).toEqual(draft);
+    expect(hydrateImageParamDraft({ ...request, imageResolution: 'custom' }, mode)).toEqual(draft);
+    expect(hydrateImageParamDraft({ ...request, imageResolution: '2K' }, mode)).toEqual({
+      imageResolution: '2K',
+    });
+    expect(prepareImageParamRequest(request, mode)).toEqual(request);
+    expect(prepareImageParamRequest({ imageResolution: '2K' }, mode)).toEqual({
+      imageResolution: '2K',
+    });
+    expect(prepareImageParamRequest({ ...request, imageResolution: '2K' }, mode)).toBeUndefined();
+    expect(
+      prepareImageParamRequest({ ...request, imageResolution: 'custom' }, mode),
+    ).toBeUndefined();
+    expect(prepareImageParamRequest({ size: 'auto' }, mode)).toBeUndefined();
   });
 
   it('rejects an invalid custom size and returns no params without a Registry mode', () => {
@@ -258,6 +361,54 @@ describe('GIF parameter constraints', () => {
     },
   } satisfies ImageGenerationSupport;
   const defaultGifMode = resolveImageGenerationMode(defaultGifSupport, 'generate');
+
+  it('reports which raw options GIF removes, using the selected format or its default', () => {
+    expect(getGifParamConstraints(undefined)).toEqual({ size: false, background: false });
+    expect(getGifParamConstraints(mode)).toEqual({ size: false, background: false });
+    expect(getGifParamConstraints(mode, { outputFormat: 'gif' })).toEqual({
+      size: true,
+      background: true,
+    });
+    expect(getGifParamConstraints(defaultGifMode, { outputFormat: '' })).toEqual({
+      size: true,
+      background: true,
+    });
+    expect(getGifParamConstraints(defaultGifMode, { outputFormat: 'png' })).toEqual({
+      size: false,
+      background: false,
+    });
+  });
+
+  it('does not report restrictions on options the model never offered', () => {
+    expect(
+      getGifParamConstraints(
+        {
+          mode: 'generate',
+          definition: {
+            supports: {
+              size: { type: 'enum', options: ['auto'] },
+              background: { type: 'enum', options: ['opaque'] },
+            },
+          },
+        },
+        { outputFormat: 'gif' },
+      ),
+    ).toEqual({ size: false, background: false });
+    expect(
+      getGifParamConstraints(
+        {
+          mode: 'generate',
+          definition: {
+            supports: {
+              size: { type: 'enum', options: ['1024x1024', '1536x1024'] },
+              background: { type: 'enum', options: ['transparent'] },
+            },
+          },
+        },
+        { outputFormat: 'gif' },
+      ),
+    ).toEqual({ size: false, background: true });
+  });
 
   it('submits the default GIF format with compatible initial controls', () => {
     const draft = reconcileImageParamDraft(

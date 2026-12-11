@@ -1,23 +1,29 @@
 import { MessagePart } from '@cherrystudio/ui/components';
+import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 
-import { enrichWebSources, parseWebSources } from '../webSource';
+import { countWebSources, enrichWebSources, parseWebSources } from '../webSource';
 import { WebSourceCard } from '../WebSourceCard';
+import { type MessageWebSearchStore, useMessageWebSearchSnapshot } from './MessageWebSearchContext';
 import { getToolName, getToolStatusTone, isRecord, type ToolMessagePart } from './toolPartState';
 
-type WebSearchToolPartProps = {
+type WebSearchSource = {
   messageParts?: readonly CherryMessagePart[];
-  part: ToolMessagePart;
+  store?: MessageWebSearchStore;
 };
 
-export function WebSearchToolPart({ messageParts, part }: WebSearchToolPartProps) {
+export function WebSearchToolPart({
+  messageParts,
+  part,
+  store,
+}: WebSearchSource & { part: ToolMessagePart }) {
   const { t } = useTranslation();
-  const rawResults = part.state === 'output-available' ? parseWebSources(part.output) : [];
-  const results = messageParts ? enrichWebSources(rawResults, messageParts) : rawResults;
+  const output = part.state === 'output-available' ? part.output : undefined;
+  const resultCount = useMemo(() => countWebSources(output), [output]);
   const outputError =
     part.state === 'output-available' && isRecord(part.output) && part.output.status === 'error'
       ? typeof part.output.message === 'string'
@@ -27,13 +33,13 @@ export function WebSearchToolPart({ messageParts, part }: WebSearchToolPartProps
   const statusText =
     outputError !== undefined
       ? t('chat.tool.callError')
-      : getWebSearchStatusText(part, results.length, t);
+      : getWebSearchStatusText(part, resultCount, t);
   const isFetch = getToolName(part) === 'web_fetch';
   const actionTitle = t(isFetch ? 'chat.builtinTool.web.fetch' : 'chat.builtinTool.web.search');
   const detailTitle =
-    results.length > 0
+    resultCount > 0
       ? t(isFetch ? 'chat.webSearch.fetchDetailTitle' : 'chat.webSearch.detailTitle', {
-          count: results.length,
+          count: resultCount,
         })
       : actionTitle;
   const isSearching = part.state === 'input-streaming' || part.state === 'input-available';
@@ -51,9 +57,36 @@ export function WebSearchToolPart({ messageParts, part }: WebSearchToolPartProps
       testID="web-search-tool-part"
       title={actionTitle}
     >
-      <WebSearchToolContent results={results} error={outputError} emptyText={statusText} />
+      <WebSearchToolDetail
+        emptyText={statusText}
+        error={outputError}
+        messageParts={messageParts}
+        output={output}
+        store={store}
+      />
     </MessagePart.Tool>
   );
+}
+
+function WebSearchToolDetail({
+  output,
+  error,
+  emptyText,
+  messageParts,
+  store,
+}: WebSearchSource & {
+  output: unknown;
+  error?: string;
+  emptyText: string;
+}) {
+  const snapshot = useMessageWebSearchSnapshot(store);
+  const parts = messageParts ?? snapshot;
+  const rawResults = useMemo(() => parseWebSources(output), [output]);
+  const results = useMemo(
+    () => (parts && rawResults.length ? enrichWebSources(rawResults, parts) : rawResults),
+    [rawResults, parts],
+  );
+  return <WebSearchToolContent results={results} error={error} emptyText={emptyText} />;
 }
 
 /** Shared source cards; resource loading and the tool header belong to the caller. */

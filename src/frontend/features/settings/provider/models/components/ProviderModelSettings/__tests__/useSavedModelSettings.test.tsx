@@ -26,7 +26,7 @@ jest.mock('@/frontend/data', () => ({
   queryKeys: { models: { detail: (id: string) => [`/models/${id}`] } },
   useMutation: () => ({ trigger: mockTrigger }),
 }));
-jest.mock('../../../utils/refreshProviderModelQueries', () => ({
+jest.mock('@/frontend/data/providers/refreshProviderModelQueries', () => ({
   refreshProviderModelQueries: (...args: unknown[]) => mockRefresh(...args),
 }));
 

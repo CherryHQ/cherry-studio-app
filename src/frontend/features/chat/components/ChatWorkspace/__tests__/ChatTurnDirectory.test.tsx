@@ -1,9 +1,12 @@
+import { LegendList } from '@legendapp/list/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { FlatList, Keyboard, StyleSheet } from 'react-native';
+import { Keyboard, StyleSheet, Text } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ChatTurnNavigator } from '../chatTurns';
+import type { HistoryPosition, HistoryVersion } from '@/frontend/appShell/conversation/remote';
+
+import type { ChatTurnNavigator, ChatTurnPage } from '../chatTurns';
 import {
   ChatTurnDirectory,
   getFisheyeTickMetrics,
@@ -93,7 +96,53 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: ({ children, ...props }: { children?: React.ReactNode }) =>
       React.createElement(Pressable, props, children),
     Spinner: (props: object) => React.createElement('Spinner', props),
+    Surface: ({ children, ...props }: { children?: React.ReactNode }) =>
+      React.createElement(View, props, children),
     useToast: () => ({ toast: { show: mockToastShow } }),
+  };
+});
+
+jest.mock('@legendapp/list/react-native', () => {
+  const React = jest.requireActual<typeof import('react')>('react');
+  const { View } = jest.requireActual('react-native');
+  return {
+    LegendList: function MockLegendList({
+      data,
+      extraData,
+      getItemType,
+      keyExtractor,
+      renderItem,
+    }: {
+      data: readonly unknown[];
+      extraData: unknown;
+      getItemType?: (item: unknown, index: number) => string;
+      keyExtractor?: (item: unknown) => string;
+      renderItem: (info: {
+        data: readonly unknown[];
+        extraData: unknown;
+        index: number;
+        item: unknown;
+        type: string;
+      }) => React.ReactNode;
+    }) {
+      return React.createElement(
+        View,
+        null,
+        data.map((item, index) =>
+          React.createElement(
+            React.Fragment,
+            { key: keyExtractor ? keyExtractor(item) : index },
+            renderItem({
+              data,
+              extraData,
+              index,
+              item,
+              type: getItemType ? getItemType(item, index) : '',
+            }),
+          ),
+        ),
+      );
+    },
   };
 });
 
@@ -154,11 +203,14 @@ function getTickWidths(renderer: ReactTestRenderer): number[] {
     });
 }
 
-function findTurnRows(renderer: ReactTestRenderer) {
+function findTurnRows(
+  renderer: ReactTestRenderer,
+  accessibilityLabel: 'chat.turns.row' | 'chat.turns.rowFromLatest' = 'chat.turns.row',
+) {
   return renderer.root.findAll(
     (node) =>
       typeof node.props.onPress === 'function' &&
-      node.props.accessibilityLabel === 'chat.turns.row' &&
+      node.props.accessibilityLabel === accessibilityLabel &&
       node.props.accessibilityRole === 'button',
   );
 }
@@ -409,7 +461,23 @@ describe('ChatTurnDirectory', () => {
     expect(renderer!.root.findByProps({ testID: 'chat-turn-directory' })).toBeDefined();
     expect(renderer!.root.findByProps({ testID: 'chat-turn-directory-close' })).toBeDefined();
 
-    const list = renderer!.root.findByType(FlatList);
+    const list = renderer!.root.findByType(LegendList);
+    expect(list.props.initialScrollAtEnd).toBe(true);
+    expect(list.props.maintainVisibleContentPosition).toEqual({
+      data: true,
+      shouldRestorePosition: expect.any(Function),
+    });
+    expect(
+      list.props.maintainVisibleContentPosition.shouldRestorePosition({ kind: 'load-more' }),
+    ).toBe(false);
+    expect(
+      list.props.maintainVisibleContentPosition.shouldRestorePosition({
+        kind: 'turn',
+        turn: { id: 'turn-1', preview: 'First question' },
+        turnIndex: 0,
+      }),
+    ).toBe(true);
+    expect(list.props.recycleItems).toBe(true);
     expect(list.props.automaticallyAdjustsScrollIndicatorInsets).toBe(false);
     expect(list.props.contentContainerStyle).toEqual({
       paddingTop: 6,
@@ -422,7 +490,7 @@ describe('ChatTurnDirectory', () => {
     const rows = findTurnRows(renderer!);
     expect(rows).toHaveLength(2);
     await act(async () => {
-      rows[1]!.props.onPress();
+      rows[0]!.props.onPress();
       await settle();
     });
 
@@ -466,7 +534,7 @@ describe('ChatTurnDirectory', () => {
     const rows = findTurnRows(renderer!);
     expect(rows).toHaveLength(2);
     await act(async () => {
-      rows[1]!.props.onPress();
+      rows[0]!.props.onPress();
       await settle();
     });
     expect(scrollProgress.get()).toBe(0.8);
@@ -498,5 +566,309 @@ describe('ChatTurnDirectory', () => {
     });
     expect(renderer!.root.findAllByProps({ testID: 'chat-turn-directory' })).toHaveLength(0);
     expect(renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' })).toBeDefined();
+  });
+
+  test('orders turns chronologically from top to bottom with dynamic height and remote prepend pagination', async () => {
+    const localScrollProgress = mockCreateSharedValue(0.5);
+    const localNavigator = createNavigator('local:ordered');
+
+    act(() => {
+      renderer = create(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={localNavigator}
+            scrollProgress={localScrollProgress}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    const localList = () => renderer!.root.findByType(LegendList);
+    expect(localList().props.initialScrollAtEnd).toBe(true);
+    expect(localList().props.maintainVisibleContentPosition).toEqual({
+      data: true,
+      shouldRestorePosition: expect.any(Function),
+    });
+    expect(localList().props.style).toMatchObject({ height: 104, maxHeight: 300 });
+
+    // Pre-onLoad measurements from LegendList before rows mount must not change list height.
+    act(() => {
+      localList().props.onContentSizeChange(300, 136);
+    });
+    expect(localList().props.style).toMatchObject({ height: 104 });
+
+    // Once loaded, the buffered measurement is applied and taller content expands up to 300.
+    act(() => {
+      localList().props.onLoad();
+    });
+    expect(localList().props.style).toMatchObject({ height: 136 });
+
+    act(() => {
+      localList().props.onContentSizeChange(300, 900);
+    });
+    expect(localList().props.style).toMatchObject({ height: 300 });
+
+    const localRows = findTurnRows(renderer!);
+    expect(localRows).toHaveLength(2);
+    expect(localRows[0]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '1',
+      'Second question',
+    ]);
+    expect(localRows[1]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '2',
+      'First question',
+    ]);
+
+    await act(async () => {
+      localRows[0]!.props.onPress();
+      await settle();
+    });
+    expect(localScrollProgress.get()).toBe(0);
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    await act(async () => {
+      findTurnRows(renderer!)[1]!.props.onPress();
+      await settle();
+    });
+    expect(localScrollProgress.get()).toBe(1);
+
+    const revision = 'rev-1' as HistoryVersion;
+    const remoteRead = jest.fn(
+      async (position?: HistoryPosition): Promise<ChatTurnPage> =>
+        position?.cursor === 'older-cursor'
+          ? { items: [{ id: 'turn-older', preview: 'Older remote question' }] }
+          : {
+              items: [
+                { id: 'turn-newest', preview: 'Newest remote question' },
+                { id: 'turn-prev', preview: 'Previous remote question' },
+              ],
+              next: { revision, cursor: 'older-cursor' },
+            },
+    );
+    const remoteNavigator: ChatTurnNavigator = {
+      scope: 'remote:ordered',
+      queryKey: ['turns', 'remote:ordered', 'v1'],
+      numbersFromLatest: true,
+      read: remoteRead,
+      jump: jest.fn(async () => 'restored' as const),
+    };
+
+    act(() => {
+      renderer!.update(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={remoteNavigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+
+    act(() => {
+      renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+    });
+    await act(settle);
+
+    const remoteList = () => renderer!.root.findByType(LegendList);
+    expect(remoteList().props.initialScrollAtEnd).toBe(true);
+    expect(remoteList().props.maintainVisibleContentPosition).toEqual({
+      data: true,
+      shouldRestorePosition: expect.any(Function),
+    });
+    expect(remoteList().props.ListHeaderComponent).toBeUndefined();
+    expect(remoteList().props.onStartReached).toBeUndefined();
+    expect(remoteList().props.data[0]).toEqual({ kind: 'load-more' });
+    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+
+    const initialRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
+    expect(initialRemoteRows).toHaveLength(2);
+    expect(initialRemoteRows[0]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '−2',
+      'Previous remote question',
+    ]);
+    expect(initialRemoteRows[1]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '−1',
+      'Newest remote question',
+    ]);
+
+    // Opening a short remote list at y=0 without user drag must not auto-fetch the older page.
+    act(() => {
+      remoteList().props.onLoad();
+      remoteList().props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 0 },
+          layoutMeasurement: { height: 152 },
+        },
+      });
+    });
+    await act(settle);
+    expect(remoteRead).toHaveBeenCalledTimes(1);
+
+    // On a scrollable (>300px) remote list, a continuous bottom-to-top drag must wait until crossing the 20% threshold.
+    const scrollableItems = Array.from({ length: 8 }, (_, idx) => ({
+      id: `turn-s${8 - idx}`,
+      preview: `Scrollable question ${8 - idx}`,
+    }));
+    const scrollableRead = jest.fn(
+      async (position?: HistoryPosition): Promise<ChatTurnPage> =>
+        position?.cursor === 'older-scrollable'
+          ? { items: [{ id: 'turn-s0', preview: 'Older scrollable question' }] }
+          : {
+              items: scrollableItems,
+              next: { revision, cursor: 'older-scrollable' },
+            },
+    );
+    const scrollableNavigator: ChatTurnNavigator = {
+      scope: 'remote:scrollable',
+      queryKey: ['turns', 'remote:scrollable', 'v1'],
+      numbersFromLatest: true,
+      read: scrollableRead,
+      jump: jest.fn(async () => 'restored' as const),
+    };
+
+    act(() => {
+      renderer!.update(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={scrollableNavigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await act(settle);
+
+    expect(remoteList().props.style).toMatchObject({ height: 300, maxHeight: 300 });
+    await act(async () => {
+      remoteList().props.onLoad();
+      remoteList().props.onScrollBeginDrag();
+      remoteList().props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 120 },
+          layoutMeasurement: { height: 300 },
+        },
+      });
+      await settle();
+    });
+    expect(scrollableRead).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      remoteList().props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 40 },
+          layoutMeasurement: { height: 300 },
+        },
+      });
+      await settle();
+    });
+
+    expect(scrollableRead).toHaveBeenCalledTimes(2);
+    expect(scrollableRead).toHaveBeenNthCalledWith(
+      2,
+      { revision: 'rev-1', cursor: 'older-scrollable' },
+      expect.any(AbortSignal),
+    );
+    expect(remoteList().props.data[0]).toMatchObject({ kind: 'turn' });
+    const paginatedRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
+    expect(paginatedRemoteRows).toHaveLength(9);
+    expect(paginatedRemoteRows[0]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '−9',
+      'Older scrollable question',
+    ]);
+    expect(paginatedRemoteRows[1]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '−8',
+      'Scrollable question 1',
+    ]);
+    expect(paginatedRemoteRows[8]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
+      '−1',
+      'Scrollable question 8',
+    ]);
+
+    // Populate measuredListHeight on v1, then pre-seed v2 cache with a next page so queryKey
+    // changes without going through isPending; React key={listKey} on ChatTurnDirectoryList must
+    // still reset measuredListHeight, hasLoadedRef, and userScrolledRef.
+    act(() => {
+      remoteList().props.onContentSizeChange(300, 440);
+    });
+    expect(remoteList().props.style).toMatchObject({ height: 300, maxHeight: 300 });
+    const v2Revision = 'rev-2' as HistoryVersion;
+    const v2QueryKey = ['turns', 'remote:scrollable', 'v2'] as const;
+    queryClient.setQueryData(v2QueryKey, {
+      pages: [
+        {
+          items: [
+            { id: 'turn-b', preview: 'Refreshed newest' },
+            { id: 'turn-a', preview: 'Refreshed older' },
+          ],
+          next: { revision: v2Revision, cursor: 'v2-older' },
+        },
+      ],
+      pageParams: [undefined],
+    });
+    const v2Read = jest.fn(async () => ({ items: [] }));
+    const refreshedRemoteNavigator: ChatTurnNavigator = {
+      ...scrollableNavigator,
+      queryKey: v2QueryKey,
+      read: v2Read,
+    };
+    act(() => {
+      renderer!.update(
+        <QueryClientProvider client={queryClient}>
+          <ChatTurnDirectory
+            bottomAccessoryHeight={zeroAccessoryHeight}
+            contentBottomInset={16}
+            contentTopInset={96}
+            keyboardOffset={0}
+            navigator={refreshedRemoteNavigator}
+            scrollProgress={mockCreateSharedValue(1)}
+            scrollToMessage={jest.fn(async () => true)}
+          />
+        </QueryClientProvider>,
+      );
+    });
+    await act(settle);
+
+    expect(remoteList().props.style).toMatchObject({ height: 152, maxHeight: 300 });
+    act(() => {
+      remoteList().props.onContentSizeChange(300, 180);
+    });
+    expect(remoteList().props.style).toMatchObject({ height: 152 });
+
+    await act(async () => {
+      remoteList().props.onLoad();
+      remoteList().props.onScroll({
+        nativeEvent: {
+          contentOffset: { y: 0 },
+          layoutMeasurement: { height: 180 },
+        },
+      });
+      await settle();
+    });
+    expect(remoteList().props.style).toMatchObject({ height: 180 });
+    expect(v2Read).not.toHaveBeenCalled();
   });
 });

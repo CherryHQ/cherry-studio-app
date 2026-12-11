@@ -1,8 +1,7 @@
 export { RegionService } from './RegionService';
 export {
   configOrigin,
-  NetworkRegionSchema,
-  requestConfigServiceResolve,
+  ConfigServiceHttpsEndpointSchema,
   type NetworkRegion,
 } from './configServiceResolve';
 export { repositorySourceOrder, type RepositorySource } from './repositorySourceOrder';

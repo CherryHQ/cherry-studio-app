@@ -5,6 +5,7 @@ import type { ResourceRead } from '../../contracts';
 import { remoteInput } from '../createRemoteConversationSession';
 import {
   createRemoteMessageProjectionCache,
+  pendingSubmission,
   remoteConversationFailure,
   undeliveredMessage,
   remoteAvailability,
@@ -108,6 +109,44 @@ it('keeps the same provider failure in message presentation and exported history
     status: 'error',
     parts: [{ type: 'data-error', data: { code: 'EXECUTION_FAILED', ...failure } }],
   });
+});
+
+it('maps command previews onto projected dynamic-tool titles while preserving original tool names', () => {
+  const view = remoteMessage(
+    {
+      id: 'reply',
+      version: '1',
+      role: 'assistant',
+      state: 'success',
+      parts: [
+        {
+          id: 'cmd-1',
+          kind: 'tool',
+          callId: 'cmd-1',
+          name: 'bash',
+          preview: 'git status',
+          state: 'completed',
+          output: 'output-ref',
+        },
+      ],
+    },
+    resource,
+  );
+
+  expect(view.display.data.parts).toEqual([
+    {
+      type: 'dynamic-tool',
+      toolCallId: 'cmd-1',
+      toolName: 'bash',
+      title: 'git status',
+      input: undefined,
+      state: 'output-available',
+      output: undefined,
+    },
+  ]);
+  expect(view.tools).toEqual([
+    expect.objectContaining({ key: 'cmd-1', title: 'bash', state: 'completed' }),
+  ]);
 });
 
 it('keeps tools in process order without putting deferred input/output values into the shared renderer', () => {
@@ -273,17 +312,29 @@ it('ends streaming for each completed text part and reuses unchanged part projec
   expect(settled.display.data.parts?.[2]).toMatchObject({ state: 'done' });
 });
 
-it('preserves known admission failure details instead of flattening them to internal', () => {
-  expect(
-    remoteConversationFailure({
-      code: 'TARGET_UNAVAILABLE',
-      detail: 'Agent has no model configured',
-    }),
-  ).toEqual({
-    code: 'target-unavailable',
-    retry: 'revise-input',
-    detail: { code: 'TARGET_UNAVAILABLE', message: 'Agent has no model configured' },
-  });
+it.each(['Agent has no model configured', 'Agent 3835ba1a has no model configured.'])(
+  'normalizes the known missing-model refusal and preserves its detail (%s)',
+  (message) => {
+    expect(remoteConversationFailure({ code: 'TARGET_UNAVAILABLE', detail: message })).toEqual({
+      code: 'agent-model-required',
+      retry: 'revise-input',
+      detail: { code: 'TARGET_UNAVAILABLE', message },
+    });
+  },
+);
+
+it.each(['No model server is reachable', 'The model is not selected for this workspace'])(
+  'preserves other target failures (%s)',
+  (message) => {
+    expect(remoteConversationFailure({ code: 'TARGET_UNAVAILABLE', detail: message })).toEqual({
+      code: 'target-unavailable',
+      retry: 'revise-input',
+      detail: { code: 'TARGET_UNAVAILABLE', message },
+    });
+  },
+);
+
+it('keeps unclassified implementation errors private', () => {
   expect(remoteConversationFailure(new Error('private implementation error'))).toEqual({
     code: 'internal',
     retry: 'none',
@@ -355,4 +406,104 @@ it('retains file-only failed input and rejects unmanaged file identifiers', asyn
   expect(failed?.input).toEqual(input);
   await failed?.resend.execute(undefined);
   expect(resent).toEqual(input);
+});
+
+it('surfaces an incomplete content error instead of a blank bubble when a large part fails to load', () => {
+  const emptyIncomplete = remoteMessage(
+    {
+      id: 'm-empty',
+      version: '1',
+      role: 'assistant',
+      state: 'success',
+      parts: [
+        {
+          id: 'p1',
+          kind: 'text',
+          text: '',
+          complete: false,
+          state: 'completed',
+          resource: 'res-1',
+        },
+      ],
+    },
+    resource,
+  );
+  expect(emptyIncomplete.completeness).toBe('partial');
+  expect(emptyIncomplete.display.data.parts).toEqual([
+    {
+      type: 'data-error',
+      data: {
+        code: 'MESSAGE_UNREADABLE',
+        message: 'Content is not fully loaded',
+        retryable: true,
+      },
+    },
+  ]);
+  expect(emptyIncomplete.display.data.partKeys).toEqual(['m-empty:incomplete']);
+
+  const partialExcerpt = remoteMessage(
+    {
+      id: 'm-partial',
+      version: '1',
+      role: 'assistant',
+      state: 'success',
+      parts: [
+        {
+          id: 'p1',
+          kind: 'text',
+          text: 'Loaded prefix',
+          complete: false,
+          state: 'completed',
+          resource: 'res-2',
+        },
+      ],
+    },
+    resource,
+  );
+  expect(partialExcerpt.completeness).toBe('partial');
+  expect(partialExcerpt.display.data.parts).toEqual([
+    { type: 'text', text: 'Loaded prefix', state: 'done' },
+    {
+      type: 'data-error',
+      data: {
+        code: 'MESSAGE_UNREADABLE',
+        message: 'Content is not fully loaded',
+        retryable: true,
+      },
+    },
+  ]);
+
+  const stillStreaming = remoteMessage(
+    {
+      id: 'm-stream',
+      version: '1',
+      role: 'assistant',
+      state: 'streaming',
+      parts: [
+        {
+          id: 'p1',
+          kind: 'text',
+          text: '',
+          complete: false,
+          state: 'streaming',
+        },
+      ],
+    },
+    resource,
+  );
+  expect(stillStreaming.display.data.parts).toEqual([
+    { type: 'text', text: '', state: 'streaming' },
+  ]);
+});
+
+it('projects pendingSubmission only for non-empty pending commands', () => {
+  expect(
+    pendingSubmission({ status: 'pending', text: 'Hi', userMessageId: 'u1' }, 'op-1' as never),
+  ).toEqual({
+    id: 'op-1',
+    userMessageId: 'u1',
+    input: { parts: [{ type: 'text', text: 'Hi' }] },
+  });
+  expect(pendingSubmission({ status: 'applied', text: 'Hi' }, 'op-1' as never)).toBeUndefined();
+  expect(pendingSubmission({ status: 'pending', text: '' }, 'op-1' as never)).toBeUndefined();
 });

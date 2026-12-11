@@ -5,8 +5,10 @@ import type { AppSearchOutcome, AppSearchRequest } from './types';
 
 async function open<TItem, TFilters = undefined, TFilterContext = undefined>(
   request: AppSearchRequest<TItem, TFilters, TFilterContext>,
+  /** Runs on result press, before the route exits and delivers the selected item. */
+  onSelectionStart?: () => void,
 ): Promise<AppSearchOutcome<TItem>> {
-  const { outcome, sessionId: searchSessionId } = createAppSearchSession(request);
+  const { outcome, sessionId: searchSessionId } = createAppSearchSession(request, onSelectionStart);
 
   if (!searchSessionId) {
     return outcome;

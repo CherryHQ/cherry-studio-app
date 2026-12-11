@@ -11,7 +11,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
-import { useIsFocused, useRouter } from 'expo-router';
+import { useIsFocused, usePathname, useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import {
   type ReactNode,
@@ -32,6 +32,7 @@ import { RouteHeader } from '@/frontend/appShell/header/RouteHeader';
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { AgentAvatar, AvatarImagePicker } from '@/frontend/components/Avatar';
+import { FileWorkspaceFolderSheet } from '@/frontend/components/FileFolderPicker';
 import {
   ModelPickerDrawer,
   ModelPickerIcon,
@@ -50,7 +51,7 @@ import {
   useModelChoice,
   withCapability,
 } from '@/frontend/components/Policy';
-import { usePreference } from '@/frontend/data/hooks';
+import { usePreference, useQuery } from '@/frontend/data/hooks';
 import {
   useAgentApiById,
   useAgentMutations,
@@ -59,12 +60,14 @@ import {
 } from '@/frontend/hooks/agent';
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
+import { formatSshTarget, useSshProfiles } from '@/frontend/hooks/ssh';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent, AgentMode } from '@/shared/data/types/agent';
 import type { AgentTemplate } from '@/shared/data/types/agentTemplate';
 import type { AgentToolBinding } from '@/shared/data/types/agentToolBinding';
+import type { FileFolder } from '@/shared/data/types/fileLibrary';
 import type { McpServer } from '@/shared/data/types/mcpServer';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { SkillListItem } from '@/shared/data/types/skill';
@@ -79,6 +82,7 @@ import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const agentFormAvatarSize = 96;
 const agentFormContentPadding = 12;
+const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
 const AddProviderButton = withCapability('providerSettings', Button);
@@ -93,6 +97,7 @@ type AgentEditorPresentation =
 
 type AgentEditorProps = AgentEditorPresentation & {
   agentId?: string;
+  loginReturnTo?: string;
   shouldStartChat?: boolean;
   template?: { content: AgentTemplate; language: string };
 };
@@ -100,6 +105,7 @@ type AgentEditorProps = AgentEditorPresentation & {
 /** Shared editing workflow for the management page and the current chat Agent. */
 export function AgentEditor({
   agentId,
+  loginReturnTo,
   shouldStartChat = false,
   template,
   ...presentation
@@ -176,6 +182,7 @@ export function AgentEditor({
           headerHeight={headerHeight}
           isFocused={focused}
           isServersLoading={areServersLoading}
+          loginReturnTo={loginReturnTo}
           originalToolBindings={bindings}
           servers={servers}
           shouldStartChat={shouldStartChat}
@@ -232,6 +239,7 @@ function AgentEditForm({
   headerHeight,
   isFocused,
   isServersLoading,
+  loginReturnTo,
   originalToolBindings,
   servers,
   shouldStartChat,
@@ -246,6 +254,7 @@ function AgentEditForm({
   headerHeight: number;
   isFocused: boolean;
   isServersLoading: boolean;
+  loginReturnTo?: string;
   originalToolBindings: readonly AgentToolBinding[];
   servers: readonly McpServer[];
   shouldStartChat: boolean;
@@ -254,6 +263,7 @@ function AgentEditForm({
 }) {
   const { t } = useTranslation();
   const router = useRouter();
+  const pathname = usePathname();
   const { alert } = useAlert();
   const { toast } = useToast();
   const isEditing = Boolean(agentId);
@@ -263,6 +273,8 @@ function AgentEditForm({
   const {
     flush,
     hasFailedSave,
+    hasUnsavedDefaultSshProfile,
+    hasUnsavedDefaultWorkspaceFolder,
     retry,
     saveField,
     saveSkillBindings,
@@ -275,13 +287,68 @@ function AgentEditForm({
     : shouldStartChat
       ? '/agents/new?startChat=true'
       : undefined;
-  const openProviderSetup = useOpenProviderSetup(createReturnTo);
+  const openProviderSetup = useOpenProviderSetup(createReturnTo ?? loginReturnTo ?? pathname);
   const [isModelPickerOpen, setIsModelPickerOpen] = useState(false);
   const [isModePickerOpen, setIsModePickerOpen] = useState(false);
   const [isToolApprovalModePickerOpen, setIsToolApprovalModePickerOpen] = useState(false);
+  const [isDefaultSshPickerOpen, setIsDefaultSshPickerOpen] = useState(false);
+  const [isWorkspacePickerOpen, setIsWorkspacePickerOpen] = useState(false);
   const [defaultModelPreference] = usePreference('agent.default_model_id');
   const [form, setForm] = useState<AgentFormState>(() =>
     createAgentFormState(agent, template?.content),
+  );
+  const [syncedDefaultSshProfileId, setSyncedDefaultSshProfileId] = useState(
+    agent?.defaultSshProfileId ?? null,
+  );
+  const serverDefaultSshProfileId = agent?.defaultSshProfileId ?? null;
+  if (serverDefaultSshProfileId !== syncedDefaultSshProfileId) {
+    setSyncedDefaultSshProfileId(serverDefaultSshProfileId);
+    if (!serverDefaultSshProfileId && form.defaultSshProfileId && !hasUnsavedDefaultSshProfile) {
+      setForm({ ...form, defaultSshProfileId: null });
+    }
+  }
+  const serverDefaultFolderId = agent?.defaultWorkspaceFolderId ?? null;
+  const [syncedDefaultFolderId, setSyncedDefaultFolderId] = useState(serverDefaultFolderId);
+  if (!hasUnsavedDefaultWorkspaceFolder && serverDefaultFolderId !== syncedDefaultFolderId) {
+    setSyncedDefaultFolderId(serverDefaultFolderId);
+    if (!serverDefaultFolderId && form.defaultWorkspaceFolderId) {
+      setForm((current) => ({ ...current, defaultWorkspaceFolderId: null }));
+    }
+  }
+  const defaultFolderId = form.defaultWorkspaceFolderId;
+  const defaultFolder = useQuery('/files/folders/:id', {
+    enabled: form.mode === 'standard' && Boolean(defaultFolderId),
+    params: { id: defaultFolderId ?? '' },
+    queryKey: ['/files/folders', { folderId: defaultFolderId }],
+  });
+  const workspaceFolders = useQuery('/files/folders', {
+    enabled: form.mode === 'standard' && isWorkspacePickerOpen,
+  });
+  const { refetch: refetchWorkspaceFolders } = workspaceFolders;
+  const liveDefaultFolder =
+    defaultFolder.data?.deletedAt === null && !defaultFolder.error ? defaultFolder.data : null;
+  const isDefaultFolderUnavailable = Boolean(
+    defaultFolderId &&
+    !liveDefaultFolder &&
+    ((defaultFolder.data && defaultFolder.data.deletedAt !== null) ||
+      (!defaultFolder.isLoading && !defaultFolder.error && !defaultFolder.data) ||
+      (workspaceFolders.data &&
+        !workspaceFolders.isRefreshing &&
+        !workspaceFolders.data.some((folder) => folder.id === defaultFolderId))),
+  );
+  const selectedWorkspaceName =
+    liveDefaultFolder?.name ??
+    t(
+      defaultFolderId
+        ? defaultFolder.isLoading
+          ? 'library.loading'
+          : 'workspace.unavailable'
+        : 'workspace.none',
+    );
+  const sshProfiles = useSshProfiles(form.mode === 'standard');
+  const selectedSshProfile = sshProfiles.data?.find(
+    (profile) =>
+      profile.id === form.defaultSshProfileId && profile.isEnabled && Boolean(profile.fingerprint),
   );
   const creating = useRef(false);
   const [toolBindings, setToolBindings] = useState<WriteAgentToolBinding[]>(() =>
@@ -329,6 +396,19 @@ function AgentEditForm({
     setIsModePickerOpen(true);
   }, []);
   const closeModePicker = useCallback(() => setIsModePickerOpen(false), []);
+  const closeWorkspacePicker = useCallback(() => setIsWorkspacePickerOpen(false), []);
+  const handleWorkspaceFolderSelect = useCallback(
+    (folderId: string | null) => {
+      if (folderId !== defaultFolderId) {
+        updateForm('defaultWorkspaceFolderId', folderId);
+      }
+      setIsWorkspacePickerOpen(false);
+    },
+    [defaultFolderId, updateForm],
+  );
+  const retryWorkspaceFolders = useCallback(() => {
+    void refetchWorkspaceFolders();
+  }, [refetchWorkspaceFolders]);
   const handleModeSelect = useCallback(
     (mode: AgentMode) => {
       updateForm('mode', mode);
@@ -698,6 +778,37 @@ function AgentEditForm({
                     value={t(`agent.toolApproval.mode.${form.toolApprovalMode}.label`)}
                   />
                 ) : null}
+                {form.mode === 'standard' ? (
+                  <Section.SelectItem
+                    label={t('agent.form.defaultSsh')}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsDefaultSshPickerOpen(true);
+                      if (sshProfiles.error) void sshProfiles.refetch();
+                    }}
+                    value={
+                      selectedSshProfile?.name ??
+                      t(
+                        form.defaultSshProfileId
+                          ? sshProfiles.isLoading
+                            ? 'ssh.loading'
+                            : 'agent.form.defaultSshUnavailable'
+                          : 'agent.form.defaultSshNone',
+                      )
+                    }
+                  />
+                ) : null}
+                {form.mode === 'standard' ? (
+                  <Section.SelectItem
+                    label={t('agent.form.defaultWorkspaceFolder')}
+                    onPress={() => {
+                      Keyboard.dismiss();
+                      setIsWorkspacePickerOpen(true);
+                      if (defaultFolder.error) void defaultFolder.refetch();
+                    }}
+                    value={selectedWorkspaceName}
+                  />
+                ) : null}
               </Section>
               {!modelPickerData.isLoading && modelPickerData.modelItems.length === 0 ? (
                 <AddProviderButton onPress={handleAddProvider} size="sm" variant="secondary">
@@ -761,6 +872,7 @@ function AgentEditForm({
         ) : null}
       </KeyboardAvoidingView>
       <ModelPickerDrawer
+        loginReturnTo={loginReturnTo ?? createReturnTo ?? pathname}
         modelType={form.mode === 'minimal' ? 'text' : 'all'}
         open={isModelPickerOpen}
         onAddProvider={handleAddProvider}
@@ -810,6 +922,49 @@ function AgentEditForm({
         size="compact"
         title={t('agent.toolApproval.title')}
       />
+      {form.mode === 'standard' ? (
+        <OptionPickerBottomSheet
+          helperText={
+            sshProfiles.error
+              ? t('ssh.loadFailed')
+              : sshProfiles.isLoading
+                ? t('ssh.loading')
+                : undefined
+          }
+          onClose={() => setIsDefaultSshPickerOpen(false)}
+          onValueChange={(value) => updateForm('defaultSshProfileId', value || null)}
+          open={isDefaultSshPickerOpen}
+          options={[
+            { label: t('agent.form.defaultSshNone'), value: '' },
+            ...(sshProfiles.data ?? [])
+              .filter((profile) => profile.isEnabled && profile.fingerprint)
+              .map((profile) => ({
+                description: formatSshTarget(profile, t),
+                label: profile.name,
+                value: profile.id,
+              })),
+          ]}
+          selectedValue={form.defaultSshProfileId ?? ''}
+          size="large"
+          title={t('agent.form.defaultSsh')}
+        />
+      ) : null}
+      {form.mode === 'standard' ? (
+        <FileWorkspaceFolderSheet
+          allowFilePreview={presentation.presentation !== 'sheet'}
+          error={workspaceFolders.error}
+          folders={workspaceFolders.data ?? EMPTY_FOLDERS}
+          isLoading={workspaceFolders.isLoading}
+          isUnavailable={isDefaultFolderUnavailable}
+          onClose={closeWorkspacePicker}
+          onOpenPreview={closeWorkspacePicker}
+          onRetry={retryWorkspaceFolders}
+          onSelect={handleWorkspaceFolderSelect}
+          open={isWorkspacePickerOpen}
+          selectedFolderId={defaultFolderId}
+          title={t('agent.form.defaultWorkspaceFolder')}
+        />
+      ) : null}
     </>
   );
 

@@ -73,10 +73,17 @@ export function actionTargets(
   );
   if (!target) return [];
   const { left, top, right, bottom } = target.bounds;
-  return hits.filter(
-    ({ bounds }) =>
-      bounds.left >= left && bounds.top >= top && bounds.right <= right && bounds.bottom <= bottom,
-  );
+  return [
+    target,
+    ...hits.filter(
+      (node) =>
+        node !== target &&
+        node.bounds.left >= left &&
+        node.bounds.top >= top &&
+        node.bounds.right <= right &&
+        node.bounds.bottom <= bottom,
+    ),
+  ];
 }
 
 function area({ bounds }: PhoneControlUiTreeNode) {
@@ -140,6 +147,9 @@ export function classifyPhoneAction(
 export function detectPhoneTakeover(
   observation: PhoneControlObservation,
 ): PhoneControlTakeoverReason | null {
+  if (observation.blockedReason === 'system_dialog') return 'system_dialog';
+  if (observation.blockedReason === 'protected_app') return 'app_conflict';
+  if (observation.blockedReason === 'keyguard') return 'user_interrupt';
   if (SYSTEM_PERMISSION.test(observation.packageName ?? '')) return 'system_dialog';
   const activity = normalize(observation.activityName ?? '');
   const nodes = observation.uiTree;

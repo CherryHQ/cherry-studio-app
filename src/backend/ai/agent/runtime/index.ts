@@ -6,6 +6,7 @@ export type {
   RuntimeConversationSnapshot,
   RuntimeContextUsage,
   RuntimeDurableSubmission,
+  RuntimeDurableToolBlueprint,
   RuntimeDurableTurn,
   RuntimeTurnTiming,
   RuntimeExecutionIdentity,
@@ -59,7 +60,11 @@ export type {
 } from './types';
 
 export { RuntimeContextCheckpointSchema, RuntimeJsonValueSchema } from './runtimeSchemas';
-export { RUNTIME_EXECUTION_LIMIT_CODE } from './types';
+export {
+  isImmutableRuntimePart,
+  RuntimeCompactionError,
+  RUNTIME_EXECUTION_LIMIT_CODE,
+} from './types';
 
 export type {
   FakeExecutionController,
@@ -72,6 +77,8 @@ export {
   RuntimeCorruptLaneError,
   RuntimeToolDiscoveryError,
   RuntimeToolUnavailableError,
+  canAnchorCurrentContextCheckpoint,
+  isStorageOutOfMemoryError,
   laneKey,
   parseLaneKey,
   runtimeLane,
@@ -88,3 +95,11 @@ export {
   createInterruptedToolResult,
   createImageRequestErrorToolResult,
 } from './toolResults';
+export {
+  formatDirectWebFailureGroup,
+  isFailureGroupBlocked,
+  isOverlappingFailureGroup,
+  isWebFailureGroup,
+  WEB_FAILURE_GROUP,
+  WEB_LOCAL_FAILURE_GROUP,
+} from './webFailureGroup';

@@ -1,4 +1,5 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
+import { use } from 'react';
 import { View } from 'react-native';
 
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -11,6 +12,7 @@ import { EditFileToolPart, isEditFileToolPart } from './EditFileToolPart';
 import { FileToolContent } from './FileToolContent';
 import { GenericToolPart } from './GenericToolPart';
 import { isMcpToolPart, McpToolPart } from './McpToolPart';
+import { MessageWebSearchContext } from './MessageWebSearchContext';
 import { isMetaToolPart, MetaToolPartRenderer } from './metaTool/MetaToolPartRenderer';
 import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
 import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
@@ -25,7 +27,7 @@ import {
   isUserQuestionToolPart,
   isRecord,
   isWebSearchToolPart,
-  type ToolMessagePart,
+  type ToolPartDetailProps,
 } from './toolPartState';
 import { useToolRenderer } from './ToolRendererContext';
 import { TranscribeAudioToolPart } from './TranscribeAudioToolPart';
@@ -33,36 +35,39 @@ import { UserQuestionPart } from './UserQuestionPart';
 import { WebSearchToolPart } from './WebSearchToolPart';
 import { isWriteFileToolPart, WriteFileToolPart } from './WriteFileToolPart';
 
-type ToolPartRendererProps = {
-  messageId?: string;
-  messageParts?: readonly CherryMessagePart[];
-  part: ToolMessagePart;
-};
-
-export function ToolPartRenderer({ messageId, messageParts, part }: ToolPartRendererProps) {
+export function ToolPartRenderer({
+  messageId,
+  messageParts,
+  part,
+  partId,
+  sessionId,
+}: ToolPartDetailProps & { messageParts?: readonly CherryMessagePart[] }) {
   const renderTool = useToolRenderer();
   if (renderTool) return renderTool(part);
+  const detailProps = { part, sessionId, messageId, partId };
 
   if (isDesktopDispatchToolPart(part)) return <DesktopTaskPipPart part={part} />;
 
   if (
     ['load_skill', 'find_skills', 'install_skill', 'adapt_skill'].includes(getToolName(part) ?? '')
   )
-    return <SkillToolPart part={part} />;
+    return <SkillToolPart {...detailProps} />;
   if (isProviderWebSearchToolPart(part)) {
     return null;
   }
 
   if (isWebSearchToolPart(part)) {
-    return <WebSearchToolPart messageParts={messageParts} part={part} />;
+    // The sheet mounts under the root PortalHost. Capture the stable handle in the row.
+    const store = use(MessageWebSearchContext);
+    return <WebSearchToolPart messageParts={messageParts} part={part} store={store} />;
   }
 
   if (isMetaToolPart(part)) {
-    return <MetaToolPartRenderer part={part} />;
+    return <MetaToolPartRenderer {...detailProps} />;
   }
 
   if (isMcpToolPart(part)) {
-    return <McpToolPart part={part} />;
+    return <McpToolPart {...detailProps} />;
   }
 
   if (isWriteFileToolPart(part)) {
@@ -84,7 +89,7 @@ export function ToolPartRenderer({ messageId, messageParts, part }: ToolPartRend
   }
 
   if (isReadFileToolPart(part)) {
-    return <ReadFileToolPart part={part} />;
+    return <ReadFileToolPart {...detailProps} />;
   }
 
   if (getToolName(part) === 'transcribe_audio') {
@@ -92,9 +97,9 @@ export function ToolPartRenderer({ messageId, messageParts, part }: ToolPartRend
   }
 
   if (isRunJsToolPart(part)) {
-    return <RunJsToolPart part={part} />;
+    return <RunJsToolPart {...detailProps} />;
   }
-  if (getToolName(part) === 'ssh_execute') return <SshToolPart part={part} />;
+  if (getToolName(part) === 'ssh_execute') return <SshToolPart {...detailProps} />;
 
   if (isGeneratingImageToolPart(part)) {
     // Tool input carries the canonical painting params, so it names the shape.
@@ -112,8 +117,8 @@ export function ToolPartRenderer({ messageId, messageParts, part }: ToolPartRend
   }
 
   if (isAgentMutationToolPart(part)) {
-    return <AgentManagementToolPart part={part} />;
+    return <AgentManagementToolPart {...detailProps} />;
   }
 
-  return <GenericToolPart part={part} />;
+  return <GenericToolPart {...detailProps} />;
 }

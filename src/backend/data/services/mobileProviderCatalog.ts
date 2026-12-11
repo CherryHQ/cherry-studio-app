@@ -260,42 +260,69 @@ const mobileProviderExtensions: Record<string, Partial<MobileProviderConfig>> = 
   },
 };
 
-const providersById = new Map<string, MobileProviderConfig>(
-  bundledProviders.providers.map((provider) => [provider.id, provider]),
-);
-for (const [id, extension] of Object.entries(mobileProviderExtensions)) {
-  const provider = providersById.get(id);
-  if (!provider) {
-    providersById.set(id, {
-      ...extension,
-      ...ProviderConfigSchema.parse({
-        ...extension,
-        id,
-        // Mobile-only presets require explicit admission to the domestic catalog.
-        availableInEditions: extension.availableInEditions ?? ['global'],
-      }),
-    });
-    continue;
-  }
-  const endpointConfigs: Record<string, RegistryEndpointConfig> = { ...provider.endpointConfigs };
-  for (const [endpoint, config] of Object.entries(extension.endpointConfigs ?? {})) {
-    endpointConfigs[endpoint] = { ...endpointConfigs[endpoint], ...config };
-  }
-  providersById.set(id, { ...provider, ...extension, endpointConfigs });
-}
-
 // Preserve Mobile's promoted provider order while the rest follows the published catalog.
 const promotedIds = ['cherryin', 'radeon-cloud'];
-const providers = [
-  ...promotedIds.flatMap((id) => {
-    const provider = providersById.get(id);
-    return provider ? [provider] : [];
-  }),
-  ...[...providersById.values()].filter((provider) => !promotedIds.includes(provider.id)),
-];
 
-export const mobileProviders = { version: bundledProviders.version, providers };
+type MobileProviderCatalog = {
+  version: typeof bundledProviders.version;
+  providers: MobileProviderConfig[];
+  providersById: Map<string, MobileProviderConfig>;
+};
+
+let cachedCatalog: MobileProviderCatalog | undefined;
+
+function getCatalog(): MobileProviderCatalog {
+  if (cachedCatalog) return cachedCatalog;
+
+  const providersById = new Map<string, MobileProviderConfig>(
+    bundledProviders.providers.map((provider) => [provider.id, provider]),
+  );
+  for (const [id, extension] of Object.entries(mobileProviderExtensions)) {
+    const provider = providersById.get(id);
+    if (!provider) {
+      providersById.set(id, {
+        ...extension,
+        ...ProviderConfigSchema.parse({
+          ...extension,
+          id,
+          // Mobile-only presets require explicit admission to the domestic catalog.
+          availableInEditions: extension.availableInEditions ?? ['global'],
+        }),
+      });
+      continue;
+    }
+    const endpointConfigs: Record<string, RegistryEndpointConfig> = { ...provider.endpointConfigs };
+    for (const [endpoint, config] of Object.entries(extension.endpointConfigs ?? {})) {
+      endpointConfigs[endpoint] = { ...endpointConfigs[endpoint], ...config };
+    }
+    providersById.set(id, { ...provider, ...extension, endpointConfigs });
+  }
+
+  const providers = [
+    ...promotedIds.flatMap((id) => {
+      const provider = providersById.get(id);
+      return provider ? [provider] : [];
+    }),
+    ...[...providersById.values()].filter((provider) => !promotedIds.includes(provider.id)),
+  ];
+
+  cachedCatalog = {
+    version: bundledProviders.version,
+    providers,
+    providersById,
+  };
+  return cachedCatalog;
+}
+
+export const mobileProviders = {
+  get version() {
+    return getCatalog().version;
+  },
+  get providers() {
+    return getCatalog().providers;
+  },
+};
 
 export function findMobileProvider(providerId: string): MobileProviderConfig | null {
-  return providersById.get(providerId) ?? null;
+  return getCatalog().providersById.get(providerId) ?? null;
 }

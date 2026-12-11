@@ -1,8 +1,10 @@
+import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
+import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
-import { Pressable, View } from 'react-native';
+import { Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { ProfileAvatarImage } from '@/frontend/components/Avatar';
+import { AccountAvatarMenu } from '@/frontend/appShell/cloud';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getNavTitleKey, WIDE_RAIL_DESTINATIONS } from './dockTabs';
@@ -22,6 +24,8 @@ export function WideNavRail() {
     return null;
   }
 
+  const isSettingsActive = activeDestination === 'settings';
+
   return (
     <View
       accessibilityRole="tablist"
@@ -34,7 +38,12 @@ export function WideNavRail() {
       }}
       testID="wide-nav-rail"
     >
-      <View className="items-center gap-1.5">
+      <ScrollView
+        alwaysBounceVertical={false}
+        className="w-full flex-1"
+        contentContainerClassName="items-center gap-1.5 pb-2"
+        showsVerticalScrollIndicator={false}
+      >
         {WIDE_RAIL_DESTINATIONS.map((dest) => {
           const isActive = activeDestination === dest;
           return (
@@ -43,10 +52,15 @@ export function WideNavRail() {
               accessibilityLabel={t(getNavTitleKey(dest))}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
-              className={`h-10 w-10 items-center justify-center rounded-xl ${
+              className={`h-10 w-10 items-center justify-center rounded-xl active:scale-[0.97] active:bg-secondary ${
                 isActive ? 'bg-secondary-active' : ''
               }`}
-              onPress={() => navigateToDestination(dest)}
+              onPress={() => {
+                if (!isActive) {
+                  haptics.selection();
+                }
+                navigateToDestination(dest);
+              }}
               testID={`wide-rail-tab-${dest}`}
             >
               <NavIcon
@@ -58,22 +72,36 @@ export function WideNavRail() {
             </Pressable>
           );
         })}
-      </View>
+      </ScrollView>
 
-      <Pressable
-        accessibilityLabel={t('navigation.settings')}
-        accessibilityRole="button"
-        accessibilityState={{ selected: activeDestination === 'settings' }}
-        className={`h-10 w-10 items-center justify-center rounded-full ${
-          activeDestination === 'settings'
-            ? 'bg-secondary-active border-border-selected border'
-            : ''
-        }`}
-        onPress={() => navigateToDestination('settings')}
-        testID="wide-rail-settings"
-      >
-        <ProfileAvatarImage accessibilityLabel={t('navigation.settings')} size={30} />
-      </Pressable>
+      <View className="shrink-0 items-center gap-2.5 pt-2">
+        <Pressable
+          accessibilityLabel={t('navigation.settings')}
+          accessibilityRole="button"
+          accessibilityState={{ selected: isSettingsActive }}
+          className={`h-10 w-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80 ${
+            isSettingsActive ? 'bg-secondary-active border-border-selected border' : ''
+          }`}
+          onPress={() => {
+            if (!isSettingsActive) {
+              haptics.selection();
+            }
+            navigateToDestination('settings');
+          }}
+          testID="wide-rail-settings"
+        >
+          <SettingsIcon
+            color={isSettingsActive ? foregroundColor : mutedForegroundColor}
+            size={20}
+          />
+        </Pressable>
+
+        <AccountAvatarMenu
+          preferredAlign="start"
+          source="sidebar"
+          testID="wide-rail-account-menu"
+        />
+      </View>
     </View>
   );
 }

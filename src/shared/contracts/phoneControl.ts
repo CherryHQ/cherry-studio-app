@@ -53,6 +53,10 @@ export type PhoneControlOemFamily =
   | 'google'
   | 'other';
 
+export type PhoneControlBlockedReason = 'system_dialog' | 'protected_app' | 'keyguard';
+
+export type PhoneControlHelperStatus = 'connected' | 'disconnected' | 'unavailable';
+
 export interface PhoneControlSelfCheck {
   platformSupported: boolean;
   androidApiLevel: number | null;
@@ -64,12 +68,14 @@ export interface PhoneControlSelfCheck {
   batteryOptimizationIgnored: boolean;
   supportsRestrictedSettingsUnlock: boolean;
   wirelessDebuggingSettingsAvailable: boolean;
-  wirelessShellConnected: boolean;
+  helperConnected: boolean;
+  helperStatus: PhoneControlHelperStatus;
   canCreateVirtualDisplay: boolean;
   canCaptureScreen: boolean;
   canDispatchTouch: boolean;
-  independentFocusSupported: boolean;
-  imeIsolationSupported: boolean;
+  /** Device capabilities. Active display state is reported by getVirtualDisplayStatus. */
+  supportsIndependentFocus: boolean | null;
+  supportsImeIsolation: boolean | null;
   needsXiaomiSecuritySetting: boolean;
   needsOemShellSecuritySetting: boolean;
   recommendedMode: PhoneControlMode;
@@ -85,13 +91,15 @@ export interface PhoneControlAppInfo {
 
 type PhoneControlPoint = { x: number; y: number };
 
+export type PhoneControlBounds = { left: number; top: number; right: number; bottom: number };
+
 export interface PhoneControlUiTreeNode {
   index: number;
   className?: string;
   text?: string;
   contentDescription?: string;
   resourceId?: string;
-  bounds: { left: number; top: number; right: number; bottom: number };
+  bounds: PhoneControlBounds;
   center: PhoneControlPoint;
   clickable: boolean;
   editable: boolean;
@@ -109,6 +117,8 @@ export interface PhoneControlScreenSnapshot {
   activityName?: string;
   appLabel?: string;
   uiTree: PhoneControlUiTreeNode[];
+  /** A blocked window must omit its UI content and screenshot. */
+  blockedReason?: PhoneControlBlockedReason;
   hasPasswordField?: boolean;
   screenshotBase64?: string;
   mimeType?: 'image/jpeg' | 'image/png';
@@ -127,6 +137,10 @@ export type PhoneControlActionRequest = PhoneControlAction & {
   displayId?: number;
   /** If provided, the current window must belong to this package before input is dispatched. */
   expectedPackageName?: string;
+  expectedActivityName?: string;
+  /** One-time approval nonce. Native validates the current target and consumes it before dispatch. */
+  confirmationToken?: string;
+  expectedTargetBounds?: PhoneControlBounds;
 };
 
 export interface PhoneControlActionResult {
@@ -200,6 +214,7 @@ export interface PhoneControlModule {
   openAccessibilitySettings(): Promise<boolean>;
   openOverlaySettings(): Promise<boolean>;
   openWirelessDebuggingSettings(): Promise<boolean>;
+  getHelperLaunchCommand(): Promise<string | null>;
   openXiaomiAutostartSettings(): Promise<boolean>;
   openXiaomiSecuritySettings(): Promise<boolean>;
   openAppDetailsSettings(): Promise<boolean>;
@@ -210,7 +225,7 @@ export interface PhoneControlModule {
     options?: PhoneControlPairingOptions,
   ): Promise<PhoneControlPairingResult>;
   pauseTask(): Promise<void>;
-  resumeTask(): Promise<void>;
+  resumeTask(): Promise<boolean>;
   stopTask(): Promise<void>;
   setPipState(state: PhoneControlPipState): void;
   respondToConfirmation(id: string, approved: boolean): Promise<void>;

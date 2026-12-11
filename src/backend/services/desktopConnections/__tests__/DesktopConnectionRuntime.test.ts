@@ -1,3 +1,4 @@
+import { connectRelayStream } from '@cherrystudio/relay-client';
 import type { RemoteAuthorization } from '@cherrystudio/remote-protocol';
 import { loggerService } from '@logger';
 import { AppState } from 'react-native';
@@ -21,6 +22,8 @@ import { openWebSocketStream } from '../remoteSocket';
 
 let mockDiscoveryReceive: (event: DiscoveryEvent) => void;
 
+jest.mock('@cherrystudio/relay-client', () => ({ connectRelayStream: jest.fn() }));
+jest.mock('../relaySocket', () => ({ createRelaySocket: jest.fn() }));
 jest.mock('@cherrystudio/remote-transport', () => ({}));
 jest.mock('../remoteSocket', () => ({ openWebSocketStream: jest.fn() }));
 jest.mock('../DesktopDiscovery', () => ({
@@ -48,6 +51,7 @@ const row = {
   id,
   name: 'Desktop',
   alias: null,
+  relay: null,
   deviceId: 'device-1',
   desktopIdentity: '12D3KooWDesktop',
   learnedEndpoints: [] as { host: string; port: number; security: 'ws' | 'wss' }[],
@@ -118,11 +122,15 @@ function createStore() {
       ReturnType<DesktopConnectionService['preview']>,
       Parameters<DesktopConnectionService['preview']>
     >(async () => ({ providers: [] })),
-    import: jest.fn(async () => ({
+    import: jest.fn<
+      ReturnType<DesktopConnectionService['import']>,
+      Parameters<DesktopConnectionService['import']>
+    >(async () => ({
       providersAdded: 0,
       providersUpdated: 0,
       modelsAdded: 0,
       modelsSkipped: 0,
+      modelsUpdated: 0,
     })),
   } satisfies Pick<
     DesktopConnectionService,
@@ -267,6 +275,32 @@ describe('DesktopConnectionRuntime', () => {
     store.getRow.mockRejectedValueOnce(failure);
     await expect(runtime.pair(pairing, signal())).rejects.toBe(failure);
     expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('saves a Relay-only v4 target only after approval, without requiring address sync', async () => {
+    const relay = { origin: 'https://relay.example.com', targetId: 'a'.repeat(64) };
+    jest.mocked(connectRelayStream).mockResolvedValue({ abort: jest.fn() } as never);
+    const approved = deferred<unknown>();
+    const session = createSession({
+      'pairing.claim': () => ({ claimId: 'claim', verificationCode: '123456', expiresAt: 'later' }),
+      'pairing.get': () => approved.promise,
+    });
+    connect.mockResolvedValue(session as never);
+    const pairingResult = runtime.pair(
+      { ...pairing, connectionId: undefined, v: 4, endpoints: [], relay },
+      signal(),
+    );
+    await jest.advanceTimersByTimeAsync(0);
+    expect(store.savePair).not.toHaveBeenCalled();
+    approved.resolve({ status: 'approved', deviceId: row.deviceId, authorization: { grants } });
+    await expect(pairingResult).resolves.toMatchObject({ status: 'paired' });
+    expect(store.savePair).toHaveBeenCalledWith(
+      expect.objectContaining({ relay, desktopIdentity: row.desktopIdentity }),
+      false,
+      expect.any(AbortSignal),
+    );
+    expect(openWebSocketStream).not.toHaveBeenCalled();
+    expect(session.isOpen).toBe(false);
   });
 
   it.each([undefined, id])(
@@ -916,8 +950,20 @@ describe('DesktopConnectionRuntime', () => {
   });
 
   it('waits for the shared registry download before importing and allows a failed download to retry', async () => {
+    const model = {
+      id: 'openai::gpt-5',
+      apiModelId: 'gpt-5',
+      providerId: 'openai',
+      remark: 'Desktop note',
+    };
     connect.mockImplementation(
-      async () => createSession(exportHandlers({ version: 1, providers: [] })) as never,
+      async () =>
+        createSession(
+          exportHandlers({
+            version: 1,
+            providers: [{ id: 'openai', name: 'OpenAI', models: [model] }],
+          }),
+        ) as never,
     );
     const input = { selections: [{ mode: 'provider-models' as const, providerId: 'openai' }] };
     ensureModelRegistryReady.mockRejectedValueOnce(new Error('registry unavailable'));
@@ -936,6 +982,9 @@ describe('DesktopConnectionRuntime', () => {
     ready.resolve();
     await request;
     expect(store.import).toHaveBeenCalledTimes(1);
+    expect(store.import.mock.calls[0]?.[1]).toMatchObject({
+      providers: [{ models: [{ modelId: model.apiModelId, remark: model.remark }] }],
+    });
   });
 
   it('prepares the model catalog before returning a selectable preview and retries failed preparation', async () => {

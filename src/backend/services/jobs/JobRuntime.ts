@@ -231,6 +231,7 @@ export class JobRuntime extends BaseService {
   private recoveryDone: Promise<void> | null = null;
   private delayedTimer: ReturnType<typeof setTimeout> | null = null;
   private disposed = false;
+  private executionWritesRetired = false;
 
   constructor(
     dbService: DbService,
@@ -436,15 +437,20 @@ export class JobRuntime extends BaseService {
     // recovery transaction already in progress when disposal began.
     const inFlight: Promise<unknown>[] = [...this.inFlightExecuted.values()];
     if (this.currentLoop) inFlight.push(this.currentLoop);
-    if (inFlight.length === 0) return;
-    let drainTimer: ReturnType<typeof setTimeout> | undefined;
-    await Promise.race([
-      Promise.allSettled(inFlight),
-      new Promise<void>((resolve) => {
-        drainTimer = setTimeout(resolve, DISPOSE_DRAIN_TIMEOUT_MS);
-      }),
-    ]);
-    clearTimeout(drainTimer);
+    if (inFlight.length > 0) {
+      let drainTimer: ReturnType<typeof setTimeout> | undefined;
+      await Promise.race([
+        Promise.allSettled(inFlight),
+        new Promise<void>((resolve) => {
+          drainTimer = setTimeout(resolve, DISPOSE_DRAIN_TIMEOUT_MS);
+        }),
+      ]);
+      clearTimeout(drainTimer);
+    }
+    // A replacement can reclaim the same row after the drain. From here on,
+    // status='running' alone cannot authorize writes from this generation
+    // (in-process fence; assumes single-process mobile SQLite access).
+    this.executionWritesRetired = true;
   }
 
   /** Synchronous cancellation also fences a cold-start pump that has not returned yet. */
@@ -1017,10 +1023,14 @@ export class JobRuntime extends BaseService {
       metadata: Object.freeze({ ...currentMetadata }),
       parentId: row.parentId,
       patchMetadata: async (patch) => {
+        if (this.executionWritesRetired) return;
         const merged = { ...currentMetadata, ...patch };
         const updated = await this.dbService.withWriteTx((tx) =>
-          this.jobService.setMetadataTx(tx, row.id, merged),
+          this.executionWritesRetired
+            ? Promise.resolve(0)
+            : this.jobService.setMetadataTx(tx, row.id, merged),
         );
+        if (this.executionWritesRetired) return;
         if (updated === 0) {
           logger.warn('patchMetadata fenced: job is no longer running', { jobId: row.id });
         }
@@ -1039,6 +1049,7 @@ export class JobRuntime extends BaseService {
     const task = (async () => {
       try {
         const output = await handler.execute(ctx);
+        if (this.executionWritesRetired) return;
         // Cancellation wins even when a handler ignored its signal and returned
         // normally. Keeping this fence in the runtime gives every handler the
         // same terminal semantics without requiring feature-local checks.
@@ -1048,6 +1059,7 @@ export class JobRuntime extends BaseService {
         this.clearTimeoutHandle(row.id);
         completed = await this.finalizeJob(row.id, 'completed', output, null, ['running']);
       } catch (err) {
+        if (this.executionWritesRetired) return;
         this.clearTimeoutHandle(row.id);
         // Classification is state-based (abort flag + sentinel reason), never
         // message-text-based.
@@ -1096,6 +1108,7 @@ export class JobRuntime extends BaseService {
     // Hard guarantee: nothing escapes as an unhandled rejection. A leak here
     // leaves the row `running` for the next cold start's recovery.
     task.catch(async (leaked: unknown) => {
+      if (this.executionWritesRetired) return;
       logger.error('spawnExecute leaked past the job pipeline', leaked as Error);
       await this.finalizeJob(
         row.id,
@@ -1127,18 +1140,26 @@ export class JobRuntime extends BaseService {
     error: JobError | null,
     expectedStatuses: readonly JobStatus[],
   ): Promise<boolean> {
+    if (this.executionWritesRetired) return false;
     let terminalResult: Awaited<ReturnType<JobService['setTerminalTx']>> | undefined;
     let txFailed: Error | undefined;
+    let retired = false;
     try {
-      terminalResult = await this.dbService.withWriteTx((tx) =>
-        this.jobService.setTerminalTx(tx, jobId, status, output, error, expectedStatuses),
-      );
+      terminalResult = await this.dbService.withWriteTx((tx) => {
+        if (this.executionWritesRetired) {
+          retired = true;
+          return Promise.resolve({ snapshot: null, updated: false });
+        }
+        return this.jobService.setTerminalTx(tx, jobId, status, output, error, expectedStatuses);
+      });
     } catch (err) {
+      if (this.executionWritesRetired) return false;
       txFailed = err as Error;
       logger.error('finalizeJob: terminal write failed — synthesizing snapshot', txFailed, {
         operation: 'job.finalize.persist',
       });
     }
+    if (retired) return false;
 
     const persisted = terminalResult?.snapshot ?? null;
 
@@ -1195,12 +1216,19 @@ export class JobRuntime extends BaseService {
     scheduledAt: number,
     error: JobError,
   ): Promise<void> {
+    if (this.executionWritesRetired) return;
     let updated = 0;
+    let retired = false;
     try {
-      updated = await this.dbService.withWriteTx((tx) =>
-        this.jobService.setDelayedRetryTx(tx, jobId, nextAttempt, scheduledAt, error),
-      );
+      updated = await this.dbService.withWriteTx((tx) => {
+        if (this.executionWritesRetired) {
+          retired = true;
+          return Promise.resolve(0);
+        }
+        return this.jobService.setDelayedRetryTx(tx, jobId, nextAttempt, scheduledAt, error);
+      });
     } catch (retryWriteError) {
+      if (this.executionWritesRetired) return;
       logger.error(
         'scheduleRetry: persist failed — degrading to terminal failed',
         retryWriteError as Error,
@@ -1220,6 +1248,7 @@ export class JobRuntime extends BaseService {
       );
       return;
     }
+    if (retired) return;
     if (updated === 0) {
       logger.warn('scheduleRetry fenced: job is no longer running — dropping retry', { jobId });
       return;

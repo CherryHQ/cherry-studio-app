@@ -16,6 +16,8 @@ import {
   withBackupDatabase,
 } from '@/backend/data/db/backupDatabase';
 import type { DbService } from '@/backend/data/db/DbService';
+import { hasHeavyPendingMigrations } from '@/backend/data/db/migrationRunner';
+import { migrations } from '@/backend/data/db/migrations';
 import {
   backupStorageNative,
   databaseDirectory,
@@ -49,6 +51,29 @@ import {
 
 // Keep native size snapshots cooperative by yielding every 64 entries.
 const INVENTORY_YIELD_ENTRIES = 64;
+const RESTORE_KEEP_AWAKE_TAG = 'cherry.backupRestore';
+
+function activateRestoreKeepAwake(): void {
+  try {
+    const { activateKeepAwakeAsync } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep-awake is needed only during heavy restore migrations
+      require('expo-keep-awake') as typeof import('expo-keep-awake');
+    void activateKeepAwakeAsync(RESTORE_KEEP_AWAKE_TAG).catch(() => undefined);
+  } catch {
+    // Native module may be unavailable in non-native test environments.
+  }
+}
+
+function deactivateRestoreKeepAwake(): void {
+  try {
+    const { deactivateKeepAwake } =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- deactivate only after a heavy restore migration
+      require('expo-keep-awake') as typeof import('expo-keep-awake');
+    void deactivateKeepAwake(RESTORE_KEEP_AWAKE_TAG).catch(() => undefined);
+  } catch {
+    // Ignore teardown failures in non-native environments.
+  }
+}
 
 @Injectable('BackupRuntime')
 @DependsOn(['DbService'])
@@ -261,7 +286,12 @@ export class BackupRuntime extends BaseService implements BackupModule {
       const { manifest } = candidate;
       const extracted = new Directory(candidate.directory, 'extracted');
       // Payloads move into the new generation unchanged; only the database is rewritten.
-      requireDiskSpace(archiveFile(extracted, 'database/cherry.db').size);
+      const databaseSize = archiveFile(extracted, 'database/cherry.db').size;
+      const needsHeavySchemaUpgrade = hasHeavyPendingMigrations(
+        migrations,
+        manifest.migrations.length,
+      );
+      requireDiskSpace(needsHeavySchemaUpgrade ? databaseSize * 2 : databaseSize);
       const target = storageDirectory(randomUUID());
       target.create({ intermediates: true });
       let staged = false;
@@ -270,19 +300,49 @@ export class BackupRuntime extends BaseService implements BackupModule {
         // Freeze before moving anything, so a busy app fails before the candidate is consumed.
         release = this.freeze();
         await this.quiesceAgent();
+        const stagingScale = 1_000;
+        const fileStageCap = 500;
         for (const [index, entry] of manifest.entries.entries()) {
           signal.throwIfAborted();
           const output = restoredFile(target, entry.path);
           output.parentDirectory.create({ intermediates: true, idempotent: true });
           await archiveFile(extracted, entry.path).move(output);
-          this.publish({ phase: 'staging', completed: index + 1, total: manifest.entries.length });
+          if (needsHeavySchemaUpgrade) {
+            this.publish({
+              phase: 'staging',
+              completed: Math.round(((index + 1) / manifest.entries.length) * fileStageCap),
+              total: stagingScale,
+            });
+          } else {
+            this.publish({
+              phase: 'staging',
+              completed: index + 1,
+              total: manifest.entries.length,
+            });
+          }
         }
         signal.throwIfAborted();
         const database = new File(target, 'database', 'cherry.db');
-        await prepareRestoredDatabase(
-          database,
-          await readDevicePreferences(this.dbService.getSqlite()),
-        );
+        if (needsHeavySchemaUpgrade) activateRestoreKeepAwake();
+        try {
+          await prepareRestoredDatabase(
+            database,
+            await this.dbService.withRead((sqlite) => readDevicePreferences(sqlite), signal),
+            needsHeavySchemaUpgrade
+              ? (progress) => {
+                  if (progress.done || progress.total <= 0) return;
+                  const ratio = Math.min(1, Math.max(0, progress.completed / progress.total));
+                  this.publish({
+                    phase: 'staging',
+                    completed: fileStageCap + Math.round(ratio * (stagingScale - fileStageCap)),
+                    total: stagingScale,
+                  });
+                }
+              : undefined,
+          );
+        } finally {
+          if (needsHeavySchemaUpgrade) deactivateRestoreKeepAwake();
+        }
         signal.throwIfAborted();
         // Moved payloads keep their verified hashes; startup re-verifies every entry.
         const databaseHash = await hashLocalFile(database.uri, signal);

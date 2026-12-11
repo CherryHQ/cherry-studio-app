@@ -16,13 +16,17 @@ import { ChatInputComposer, ChatInputSurface } from '../../ChatInputSurface';
 import { toAgentInputParts } from '../../utils/agentInputParts';
 import { ChatInputQueue } from '../ChatInputQueue';
 
+const mockAlertConfirm = jest.fn();
 const mockToast = jest.fn();
 const mockCancel = jest.fn();
 const mockSteer = jest.fn();
 const mockSubmit = jest.fn();
 const mockStop = jest.fn();
 const mockOpenFile = jest.fn();
+let mockQueueSurfaceRenders = 0;
 let mockEnterToSend = true;
+let mockIsFocused = true;
+let mockIsExecuting = true;
 let mockInputs: AgentQueuedInput[];
 let composer: ReturnType<typeof useComposerState>;
 let actions: ReturnType<typeof useComposerActions>;
@@ -48,18 +52,53 @@ const existingAttachment: ComposerAttachmentReady = {
   uri: 'file:///existing.png',
 };
 
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+const mockFocusListeners = new Set<() => void>();
+jest.mock('expo-router', () => ({
+  useIsFocused: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockFocusListeners.add(listener);
+        return () => mockFocusListeners.delete(listener);
+      },
+      () => mockIsFocused,
+    );
+  },
+}));
 const mockRestoreQuote = jest.fn();
 let mockQuoteFields: QuoteFields = {};
 jest.mock('../../../../quotes/ChatQuoteContext', () => ({
-  useChatQuoteActions: () => ({ restoreQuote: mockRestoreQuote }),
+  useChatQuoteActions: () => ({
+    getFields: () => mockQuoteFields,
+    restoreQuote: mockRestoreQuote,
+  }),
   useChatQuoteState: () => ({ fields: mockQuoteFields, isBusy: false }),
 }));
+const mockQueueListeners = new Set<() => void>();
 jest.mock('../../../../runtime', () => ({
   useAgentChatClient: () => ({
     client: { cancelQueuedInput: mockCancel, steerQueuedInput: mockSteer },
   }),
-  useAgentQueuedInputs: () => mockInputs,
+  useAgentQueuedInputs: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockQueueListeners.add(listener);
+        return () => mockQueueListeners.delete(listener);
+      },
+      () => mockInputs,
+    );
+  },
+  useAgentSessionExecuting: () => {
+    const { useSyncExternalStore } = jest.requireActual<typeof import('react')>('react');
+    return useSyncExternalStore(
+      (listener: () => void) => {
+        mockQueueListeners.add(listener);
+        return () => mockQueueListeners.delete(listener);
+      },
+      () => mockIsExecuting,
+    );
+  },
 }));
 jest.mock('@/frontend/components/Composer', () => {
   const React = jest.requireActual<typeof import('react')>('react');
@@ -121,17 +160,23 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
-    Alert: host('QueueAlert'),
     Button: host('QueueButton'),
-    Surface: host('Surface'),
+    DisclosureChevron: host('DisclosureChevron'),
+    DisclosureContent: host('DisclosureContent'),
+    Surface: ({ children, ...props }: { children?: ReactNode; testID?: string }) => {
+      if (props.testID === 'chat-input-queue') mockQueueSurfaceRenders += 1;
+      return React.createElement('Surface', props, children);
+    },
     Composer: Object.assign(host('NormalComposer'), {
       Action: host('ComposerAction'),
       Send: host('ComposerSend'),
+      EditorLeading: host('EditorLeading'),
       EditorSecondary: host('EditorSecondary'),
     }),
     FilePreview: host('FilePreview'),
     BottomSheet: ({ children, footer, ...props }: { children?: ReactNode; footer?: ReactNode }) =>
       React.createElement('Sheet', props, children, footer),
+    useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),
     useToast: () => ({ toast: { show: mockToast } }),
     useComposerExpansion: () => null,
   };
@@ -242,7 +287,7 @@ function Harness({
       <Probe />
       <ChatInputQueue sessionId="session-1" />
       <ChatInputComposer
-        streaming
+        streaming={mockIsExecuting}
         onStop={mockStop}
         onSend={async (payload) => {
           await mockSubmit(toAgentInputParts(payload));
@@ -258,7 +303,7 @@ function Harness({
           ];
         }}
       >
-        <ChatInputSurface streaming onStop={mockStop} />
+        <ChatInputSurface streaming={mockIsExecuting} onStop={mockStop} />
       </ChatInputComposer>
     </ComposerTestProvider>
   );
@@ -274,8 +319,27 @@ function open() {
 async function press(testID: string) {
   await act(async () => tree.root.findByProps({ testID }).props.onPress());
 }
-function alert() {
-  return tree.root.findByType('QueueAlert' as never);
+function lastConfirmAlert() {
+  const call = mockAlertConfirm.mock.calls.at(-1)?.[0] as
+    | {
+        title: string;
+        confirmLabel: string;
+        cancelLabel?: string;
+        role?: string;
+        onConfirm: () => Promise<void> | void;
+      }
+    | undefined;
+  if (!call) throw new Error('Expected alert.confirm to have been called');
+  return call;
+}
+function previewSheet() {
+  return tree.root.findByType('Sheet' as never);
+}
+function settlePreviewClose() {
+  expect(previewSheet().props.open).toBe(false);
+  expect(text()).toContain(longText);
+  act(() => previewSheet().props.onClosed());
+  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
 }
 function text() {
   return tree.root
@@ -293,12 +357,19 @@ function queueCount() {
   return String(new Set(rows).size);
 }
 function refresh() {
-  act(() => tree.update(<Harness />));
+  act(() => {
+    mockFocusListeners.forEach((listener) => listener());
+    mockQueueListeners.forEach((listener) => listener());
+    tree.update(<Harness />);
+  });
 }
 beforeEach(() => {
   jest.clearAllMocks();
+  mockQueueSurfaceRenders = 0;
   mockQuoteFields = {};
   mockEnterToSend = true;
+  mockIsFocused = true;
+  mockIsExecuting = true;
   mockInputs = [input(), input('turn-2')];
   mockCancel.mockImplementation(async (_sessionId: string, turnId: string) => {
     mockInputs = mockInputs.filter((queued) => queued.turnId !== turnId);
@@ -309,14 +380,23 @@ beforeEach(() => {
 it('shows the queue title and count as a button label and starts expanded', async () => {
   render();
   const toggle = tree.root.findByProps({ testID: 'chat-input-queue-toggle' });
+  const disclosure = tree.root.findByType('DisclosureContent' as never);
   expect(toggle.props.children).toBe('Queued (2)');
+  expect(toggle.props.accessibilityState.expanded).toBe(true);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(disclosure.props.children).toBeNull();
+  expect(toggle.props.accessibilityState.expanded).toBe(false);
+  expect(toggle.props.icon.props.expanded).toBe(false);
   expect(queueCount()).toBe('0');
   expect(tree.root.findByProps({ testID: 'chat-input-queue-toggle' }).props.children).toBe(
     'Queued (2)',
   );
   await press('chat-input-queue-toggle');
+  expect(tree.root.findByType('DisclosureContent' as never)).toBe(disclosure);
+  expect(toggle.props.icon.props.expanded).toBe(true);
   expect(queueCount()).toBe('2');
 });
 afterEach(() => {
@@ -374,11 +454,32 @@ it('opens all full text without changing count, positions or queue, and closing 
     ).toBeTruthy();
   }
   expect(queueCount()).toBe('2');
-  act(() => tree.root.findByType('Sheet' as never).props.onClose());
+  const { onClose, onClosed } = previewSheet().props;
+  act(() => {
+    onClose();
+    onClosed();
+  });
+  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
   expect(queueCount()).toBe('2');
   expect(JSON.stringify(mockInputs)).toBe(before);
   expect(mockCancel).not.toHaveBeenCalled();
   expect(mockSubmit).not.toHaveBeenCalled();
+});
+
+it('keeps the same preview while the route blurs and restores it on focus', () => {
+  render();
+  open();
+  const opened = previewSheet();
+  mockIsFocused = false;
+  refresh();
+  expect(opened.props.open).toBe(false);
+  act(() => opened.props.onClosed());
+  expect(previewSheet()).toBe(opened);
+
+  mockIsFocused = true;
+  refresh();
+  expect(opened.props.open).toBe(true);
+  expect(text()).toContain(longText);
 });
 
 it('opens a supported attachment through the existing FileEntryPreview path without withdrawing or sending', () => {
@@ -399,7 +500,12 @@ it.each(['chat-input-queue-remove-turn-1', 'queue-detail-remove'])(
   async (testID) => {
     render();
     if (testID === 'queue-detail-remove') open();
+    const opened = testID === 'queue-detail-remove' ? previewSheet() : undefined;
     await press(testID);
+    if (opened) {
+      expect(previewSheet()).toBe(opened);
+      settlePreviewClose();
+    }
     expect(mockCancel).toHaveBeenCalledWith('session-1', 'turn-1');
     expect(mockInputs.map((queued) => queued.turnId)).toEqual(['turn-2']);
     refresh();
@@ -412,6 +518,7 @@ it.each(['chat-input-queue-remove-turn-1', 'queue-detail-remove'])(
 it('restores text and ready attachment references only after confirmed withdrawal', async () => {
   render();
   open();
+  const opened = previewSheet();
   let finish!: (value: string) => void;
   mockCancel.mockReturnValue(
     new Promise((resolve) => {
@@ -436,7 +543,8 @@ it('restores text and ready attachment references only after confirmed withdrawa
     }),
   ]);
   expect(mockInputs.map((queued) => queued.turnId)).toEqual(['turn-2']);
-  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
+  expect(previewSheet()).toBe(opened);
+  settlePreviewClose();
   expect(mockSubmit).not.toHaveBeenCalled();
   expect(mockStop).not.toHaveBeenCalled();
 });
@@ -450,20 +558,17 @@ it.each(['text', 'attachments', 'both'])(
     );
     open();
     const before = JSON.stringify({ composer, inputs: mockInputs });
-    for (const choice of [1, 'dismiss'] as const) {
-      await press('queue-take-back');
-      expect(alert().props.isOpen).toBe(true);
-      expect(alert().props.actions.map((action: { label: string }) => action.label)).toEqual([
-        'Replace composer content',
-        'Cancel take-back',
-      ]);
-      act(() => {
-        if (choice === 'dismiss') alert().props.onOpenChange(false);
-        else alert().props.actions[choice].onPress();
-      });
-      expect(JSON.stringify({ composer, inputs: mockInputs })).toBe(before);
-      expect(mockCancel).not.toHaveBeenCalled();
-    }
+    await press('queue-take-back');
+    expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
+    expect(lastConfirmAlert()).toEqual(
+      expect.objectContaining({
+        confirmLabel: 'Replace composer content',
+        cancelLabel: 'Cancel take-back',
+        role: 'destructive',
+      }),
+    );
+    expect(JSON.stringify({ composer, inputs: mockInputs })).toBe(before);
+    expect(mockCancel).not.toHaveBeenCalled();
   },
 );
 
@@ -472,7 +577,7 @@ it('resolves replacement before withdrawing and replaces both text and attachmen
   open();
   await press('queue-take-back');
   expect(mockCancel).not.toHaveBeenCalled();
-  await act(async () => alert().props.actions[0].onPress());
+  await act(async () => lastConfirmAlert().onConfirm());
   expect(mockCancel).toHaveBeenCalledTimes(1);
   expect(composer.draft).toBe(restoredText);
   expect(composer.attachments.map((attachment) => attachment.id)).toEqual(['file-1']);
@@ -489,7 +594,7 @@ it.each([
     const before = JSON.stringify(composer);
     mockCancel.mockResolvedValue(result);
     await press('queue-take-back');
-    await act(async () => alert().props.actions[0].onPress());
+    await act(async () => lastConfirmAlert().onConfirm());
     expect(JSON.stringify(composer)).toBe(before);
     expect(mockToast).toHaveBeenCalledWith({ label });
     expect(mockToast.mock.calls.some(([feedback]) => feedback.variant === 'success')).toBe(false);
@@ -503,7 +608,7 @@ it('preserves the composer and explains a rejected withdrawal', async () => {
   const before = JSON.stringify(composer);
   mockCancel.mockRejectedValue(new Error('private diagnostic'));
   await press('queue-take-back');
-  await act(async () => alert().props.actions[0].onPress());
+  await act(async () => lastConfirmAlert().onConfirm());
   expect(JSON.stringify(composer)).toBe(before);
   expect(mockToast).toHaveBeenCalledWith({
     label: "Couldn't take back the queued message. Your draft is unchanged.",
@@ -537,7 +642,7 @@ it('allows one in-flight cancellation for repeated take-back and Remove taps', a
   expect(mockCancel).toHaveBeenCalledTimes(1);
 });
 
-it('resends through the normal composer send path and appends after waiting messages', async () => {
+it('resends through the normal composer and appends behind waiting messages while streaming', async () => {
   render();
   open();
   await press('queue-take-back');
@@ -641,7 +746,7 @@ it('closes the detail sheet when the existing preview opens beside chat', () => 
   act(() =>
     tree.root.findByProps({ testID: `queue-attachment-${mockFile.entry.id}` }).props.onPress(),
   );
-  expect(tree.root.findAllByType('Sheet' as never)).toHaveLength(0);
+  settlePreviewClose();
   expect(JSON.stringify(mockInputs)).toBe(before);
   expect(mockCancel).not.toHaveBeenCalled();
 });
@@ -667,8 +772,8 @@ it('preserves newer composer content during withdrawal and can restore later wit
     variant: 'danger',
   });
   await press('queue-take-back');
-  expect(alert().props.isOpen).toBe(true);
-  await act(async () => alert().props.actions[0].onPress());
+  expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
+  await act(async () => lastConfirmAlert().onConfirm());
   expect(composer.draft).toBe(restoredText);
   expect(mockCancel).toHaveBeenCalledTimes(1);
 });
@@ -751,8 +856,55 @@ it('asks before replacing a quote the composer already holds', async () => {
   act(() => actions.setDraft('[“Held”](quote://q)'));
   open();
   await press('queue-take-back');
-  expect(alert().props.isOpen).toBe(true);
-  act(() => alert().props.onOpenChange(false));
+  expect(mockAlertConfirm).toHaveBeenCalledTimes(1);
   expect(mockCancel).not.toHaveBeenCalled();
   expect(mockRestoreQuote).not.toHaveBeenCalled();
+});
+
+it('does not re-render queued chrome while typing in the composer draft', () => {
+  render();
+  const initialRenders = mockQueueSurfaceRenders;
+  expect(initialRenders).toBeGreaterThan(0);
+  for (const next of ['H', 'He', 'Hel', 'Hell', 'Hello']) {
+    act(() => actions.editDraft(next));
+  }
+  expect(mockQueueSurfaceRenders).toBe(initialRenders);
+});
+
+it('offers manual Send instead of Steer when paused after stop, and keeps take-back and remove working', async () => {
+  mockIsExecuting = false;
+  mockSteer.mockRejectedValueOnce(new Error('Offline')).mockResolvedValue('accepted');
+  render();
+  const action = tree.root.findByProps({ testID: 'chat-input-queue-steer-turn-1' });
+  expect(action.props.children).toBe('Send');
+  expect(action.props.accessibilityLabel).toBe('Send');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockToast).toHaveBeenCalledWith({
+    label: 'Message was not sent. Try again.',
+    variant: 'danger',
+  });
+  expect(queueCount()).toBe('2');
+
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(2);
+  expect(mockSteer).toHaveBeenLastCalledWith('session-1', 'turn-1');
+
+  await press('chat-input-queue-remove-turn-2');
+  expect(mockCancel).toHaveBeenCalledWith('session-1', 'turn-2');
+});
+
+it('sends a previously accepted steer when stopping puts its row back in the queue', async () => {
+  mockSteer.mockResolvedValue('accepted');
+  render();
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(1);
+
+  mockIsExecuting = false;
+  refresh();
+  expect(tree.root.findByProps({ testID: 'chat-input-queue-steer-turn-1' }).props.children).toBe(
+    'Send',
+  );
+  await press('chat-input-queue-steer-turn-1');
+  expect(mockSteer).toHaveBeenCalledTimes(2);
 });

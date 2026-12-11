@@ -1,7 +1,7 @@
 import { Surface } from '@cherrystudio/ui/components';
-import { useMemo, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle, withTiming } from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -21,17 +21,21 @@ import { useNavigationShell, useNavigationShellInteraction } from './state';
  * the trailing edge, leaving top native toolbar actions visible above the bottom glass capsule.
  */
 export function VerticalNavRail() {
+  const shell = useNavigationShell();
+  if (shell.isOnboardingBlocking || shell.shellMode !== 'vertical-rail') return null;
+  return <VerticalNavRailContent shell={shell} />;
+}
+
+function VerticalNavRailContent({ shell }: { shell: ReturnType<typeof useNavigationShell> }) {
   const outerInsets = useSafeAreaInsets();
   const {
     activeDockTab,
     isAtRoot,
-    isOnboardingBlocking,
     isVerticalRailVisible,
     navigateToDestination,
     pinnedTabs,
     registerDockRect,
-    shellMode,
-  } = useNavigationShell();
+  } = shell;
   const { dragState } = useNavigationShellInteraction();
   const [foregroundColor, mutedForegroundColor] = useThemeColor(['foreground', 'muted-foreground']);
   const capsuleRef = useRef<ViewInstance>(null);
@@ -41,22 +45,32 @@ export function VerticalNavRail() {
     [dragState, pinnedTabs],
   );
 
-  const animatedCapsuleStyle = useAnimatedStyle(() => ({
-    opacity: withTiming(isVerticalRailVisible ? 1 : 0, navChromeTimingConfig),
-    transform: [{ translateX: withTiming(isVerticalRailVisible ? 0 : 20, navChromeTimingConfig) }],
-  }));
+  const railVisibility = useSharedValue(isVerticalRailVisible ? 1 : 0);
+  const didMountVisibilityRef = useRef(false);
+
+  useEffect(() => {
+    if (!didMountVisibilityRef.current) {
+      didMountVisibilityRef.current = true;
+      return;
+    }
+    railVisibility.set(withTiming(isVerticalRailVisible ? 1 : 0, navChromeTimingConfig));
+  }, [isVerticalRailVisible, railVisibility]);
+
+  const animatedCapsuleStyle = useAnimatedStyle(() => {
+    const progress = railVisibility.get();
+    return {
+      opacity: progress,
+      transform: [{ translateX: (1 - progress) * 20 }],
+    };
+  });
 
   const measureCapsuleBounds = useMeasureNavBounds(
     capsuleRef,
-    isVerticalRailVisible && shellMode === 'vertical-rail' && isAtRoot,
+    isVerticalRailVisible && isAtRoot,
     preview.tabs.length,
     Boolean(dragState),
     registerDockRect,
   );
-
-  if (isOnboardingBlocking || shellMode !== 'vertical-rail') {
-    return null;
-  }
 
   const railWidth = outerInsets.right > 0 ? outerInsets.right : VERTICAL_RAIL_WIDTH;
   const bottomPadding = Math.max(outerInsets.bottom, 18);
@@ -95,7 +109,7 @@ export function VerticalNavRail() {
           animatedCapsuleStyle,
         ]}
       >
-        <Surface shape="pill">
+        <Surface interactive shape="pill" tone="chrome">
           <View
             ref={capsuleRef}
             className="items-center gap-1 p-1"

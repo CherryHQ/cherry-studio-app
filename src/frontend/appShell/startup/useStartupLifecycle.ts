@@ -1,5 +1,5 @@
 import * as SplashScreen from 'expo-splash-screen';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { recordStartupEvent } from '@/shared/core/logger/startupDiagnostics';
@@ -52,7 +52,7 @@ export function useStartupLifecycle(bootstrapReady: boolean) {
     timedOut,
   });
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!exitRequested || didHideSplashRef.current) {
       return;
     }

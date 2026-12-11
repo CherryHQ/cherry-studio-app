@@ -13,6 +13,7 @@ import type {
   RemoteSessionSnapshot,
   RemoteSessionView,
 } from '@/shared/contracts/remoteAgent';
+import { readInlineCommandPreview } from '@/shared/utils/commandTool';
 
 import { readPresentationPart } from './remotePresentation';
 
@@ -103,11 +104,16 @@ function projectTool(
   issueResource: ResourceIssuer,
 ): RemoteMessagePart {
   const key = first.toolCallId ?? first.partId;
+  const preview =
+    input?.state === 'completed' && 'text' in input.content
+      ? readInlineCommandPreview(first.toolName, input.content.text)
+      : undefined;
   return {
     id: key,
     callId: key,
     kind: 'tool',
     name: first.toolName,
+    ...(preview ? { preview } : {}),
     state: output
       ? output.state
       : first.kind === 'tool-input' && first.state === 'completed'
@@ -117,6 +123,7 @@ function projectTool(
     ...(output ? { output: issueResource(sessionId, { kind: 'part', part: output }) } : {}),
   };
 }
+
 export function projectMessage(
   sessionId: string,
   message: AgentMessageListItem,
@@ -244,6 +251,8 @@ export function projectSnapshot(
       executionId: interaction.executionId,
       title: interaction.summary,
       kind: interaction.kind,
+      toolName: interaction.toolName,
+      hasForm: interaction.hasForm,
       state: interaction.status,
       input: issueResource(sessionId, {
         kind: 'interaction',

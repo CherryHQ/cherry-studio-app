@@ -1,15 +1,19 @@
 import { useIsFocused, useNavigation } from 'expo-router';
 import { useLayoutEffect, useRef, useState } from 'react';
+import { Keyboard } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
-import type {
-  DraftId,
-  RemoteConversationSource,
-  RemoteDraftHandoff,
+import {
+  type DraftId,
+  remoteDraftKey,
+  type RemoteConversationSource,
+  type RemoteDraftHandoff,
+  writeRemoteDraftModel,
 } from '@/frontend/appShell/conversation/remote';
-import { useChatSource, type RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
-
-import { remoteDraftKey, writeRemoteDraftModel } from './useRemoteDraftPersistence';
+import {
+  getRemoteDraftNavigationEpoch,
+  type RemoteChatTarget,
+} from '@/frontend/appShell/navigation/chat';
 
 /** Draft identity owns input; Agent selection only changes the destination until submission. */
 export function useRemoteChatNavigation(
@@ -18,7 +22,6 @@ export function useRemoteChatNavigation(
 ) {
   const navigation = useNavigation<{ setParams(params: RemoteChatTarget): void }>();
   const isFocused = useIsFocused();
-  const { openRemote } = useChatSource();
   const [initialDraftId] = useState(() => uuidv7());
   const draftId = (target.draftId ?? initialDraftId) as DraftId;
   const [handoff, setHandoff] = useState<{ sessionId: string; key: string }>();
@@ -27,10 +30,10 @@ export function useRemoteChatNavigation(
       ? handoff.key
       : `session:${target.sessionId}`
     : `draft:${draftId}`;
-  const origin = useRef<string | undefined>(undefined);
+  const origin = useRef<{ identity: string; epoch: number } | undefined>(undefined);
   // Arm before child recovery effects run, and disarm before leaving this route.
   useLayoutEffect(() => {
-    origin.current = isFocused ? identity : undefined;
+    origin.current = isFocused ? { identity, epoch: getRemoteDraftNavigationEpoch() } : undefined;
     return () => {
       origin.current = undefined;
     };
@@ -51,15 +54,36 @@ export function useRemoteChatNavigation(
       // Read at click time: admission may have happened since the header last rendered. A submitted
       // start keeps its route; an undelivered one stays on the draft and still resends to its Agent.
       const nextDraftId = target.sessionId || source.hasSubmission(draftId) ? uuidv7() : draftId;
-      if (nextDraftId !== draftId || target.sessionId) origin.current = undefined;
-      openRemote({ connectionId: target.connectionId, agentId, draftId: nextDraftId });
+      if (nextDraftId !== draftId || target.sessionId) {
+        origin.current = undefined;
+        setHandoff(undefined);
+      }
+      Keyboard.dismiss();
+      navigation.setParams({
+        connectionId: target.connectionId,
+        agentId,
+        sessionId: undefined,
+        draftId: nextDraftId,
+      });
     },
     startNewChat: (agentId?: string) => {
       origin.current = undefined;
-      openRemote({ connectionId: target.connectionId, agentId, draftId: uuidv7() });
+      setHandoff(undefined);
+      Keyboard.dismiss();
+      navigation.setParams({
+        connectionId: target.connectionId,
+        agentId,
+        sessionId: undefined,
+        draftId: uuidv7(),
+      });
     },
     onSessionCreated: ({ conversation: ref, inputDraftId, agentId }: RemoteDraftHandoff) => {
-      if (origin.current !== identity) return false;
+      if (
+        origin.current?.identity !== identity ||
+        origin.current.epoch !== getRemoteDraftNavigationEpoch()
+      ) {
+        return false;
+      }
       const sameComposer =
         inputDraftId === draftId && (!target.agentId || target.agentId === agentId);
       setHandoff(sameComposer ? { sessionId: ref.sessionId, key: identity } : undefined);

@@ -1,37 +1,33 @@
 import { MessagePart } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 
-import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { sshErrorLabel } from '@/frontend/hooks/ssh';
 import { SshError, SshErrorCodeSchema } from '@/shared/data/types/ssh';
+import { formatCommandPreview, readCommandInput } from '@/shared/utils/commandTool';
 
+import { CommandToolContent } from './CommandToolContent';
+import { DeferredToolOutputBoundary } from './DeferredToolOutputBoundary';
 import { GenericToolPart } from './GenericToolPart';
-import { isRecord, type ToolMessagePart } from './toolPartState';
+import { isRecord, type ToolPartDetailProps } from './toolPartState';
 
 /** Uses the shared summary row and detail sheet, while preserving literal shell input/output. */
-export function SshToolPart({ part }: { part: ToolMessagePart }) {
+export function SshToolPart(detailProps: ToolPartDetailProps) {
+  const { part } = detailProps;
   const { t } = useTranslation();
   if (part.state !== 'output-available' || !isRecord(part.output))
-    return <GenericToolPart part={part} />;
+    return <GenericToolPart {...detailProps} />;
   const output = part.output;
-  const input = isRecord(part.input) ? part.input : {};
-  const error = SshErrorCodeSchema.safeParse(output.error);
+  const command = readCommandInput(part.input);
+  const commandPreview = command ? formatCommandPreview(command) : undefined;
   const failed =
     output.state === 'not-started' ||
     Boolean(output.error) ||
     (typeof output.exitCode === 'number' && output.exitCode !== 0);
   const unknown = output.state === 'unknown';
-  const outputText = [
-    error.success ? sshErrorLabel(new SshError(error.data), t) : '',
-    typeof output.stdout === 'string' ? output.stdout : '',
-    typeof output.stderr === 'string' && output.stderr ? `stderr:\n${output.stderr}` : '',
-    output.truncated ? t('ssh.command.truncated') : '',
-  ]
-    .filter(Boolean)
-    .join('\n');
   return (
     <MessagePart.Tool
-      title={t('ssh.command.run')}
+      detailTitle={t('ssh.command.run')}
+      title={commandPreview ?? t('ssh.command.run')}
       state="complete"
       statusText={
         unknown
@@ -45,19 +41,28 @@ export function SshToolPart({ part }: { part: ToolMessagePart }) {
       statusTone={unknown ? 'warning' : failed ? 'danger' : 'default'}
       testID="ssh-tool-part"
     >
-      <MessageDetailText
-        title={t('chat.tool.output')}
-        value={outputText || t('ssh.command.emptyOutput')}
-        variant="code"
-      />
-      {typeof input.command === 'string' ? (
-        <MessageDetailText
-          title={t('ssh.command.label')}
-          value={input.command}
-          variant="code"
-          language="bash"
-        />
-      ) : null}
+      <DeferredToolOutputBoundary {...detailProps}>
+        {(resolvedPart) => (
+          <CommandToolContent
+            command={command}
+            input={resolvedPart.input}
+            outputText={formatSshOutput(resolvedPart.output, t)}
+          />
+        )}
+      </DeferredToolOutputBoundary>
     </MessagePart.Tool>
   );
+}
+
+function formatSshOutput(output: unknown, t: ReturnType<typeof useTranslation>['t']) {
+  if (!isRecord(output)) return '';
+  const error = SshErrorCodeSchema.safeParse(output.error);
+  return [
+    error.success ? sshErrorLabel(new SshError(error.data), t) : '',
+    typeof output.stdout === 'string' ? output.stdout : '',
+    typeof output.stderr === 'string' && output.stderr ? `stderr:\n${output.stderr}` : '',
+    output.truncated ? t('ssh.command.truncated') : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }

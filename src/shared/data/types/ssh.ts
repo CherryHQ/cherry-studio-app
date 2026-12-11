@@ -18,7 +18,7 @@ export const SshProfileFieldsSchema = z.object({
     .refine((value) => !/[\s/@]/.test(value)),
   port: z.number().int().min(1).max(65535),
   username: text(256).trim().min(1),
-  authMethod: z.enum(['password', 'privateKey']),
+  authMethod: z.enum(['password', 'privateKey', 'none']),
   /** '.' keeps the SSH account's default directory; otherwise an absolute POSIX path. */
   remoteDirectory: text(4096)
     .trim()
@@ -39,20 +39,28 @@ export type SshProfile = SshProfileFields &
   SshReference & {
     fingerprint: string | null;
   };
-export const SshCredentialSchema = z.discriminatedUnion('authMethod', [
-  z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
-  z.object({
-    authMethod: z.literal('privateKey'),
-    privateKey: text(65536).min(1),
-    passphrase: text(65536).optional(),
-  }),
-]);
-export type SshCredential = z.infer<typeof SshCredentialSchema>;
-export const SaveSshProfileSchema = z.object({
-  profile: SshProfileFieldsSchema.extend({ aiPermissions: SshAiPermissionsSchema.optional() }),
-  previous: SshReferenceSchema.optional(),
-  credential: SshCredentialSchema.optional(),
-});
+const createSshCredentialSchema = () =>
+  z.discriminatedUnion('authMethod', [
+    z.object({ authMethod: z.literal('password'), password: text(65536).min(1) }),
+    z.object({
+      authMethod: z.literal('privateKey'),
+      privateKey: text(65536).min(1),
+      passphrase: text(65536).optional(),
+    }),
+  ]);
+let sshCredentialSchema: ReturnType<typeof createSshCredentialSchema> | undefined;
+export const getSshCredentialSchema = () => (sshCredentialSchema ??= createSshCredentialSchema());
+export type SshCredential = z.infer<ReturnType<typeof getSshCredentialSchema>>;
+
+export const SaveSshProfileSchema = z
+  .object({
+    profile: SshProfileFieldsSchema.extend({ aiPermissions: SshAiPermissionsSchema.optional() }),
+    previous: SshReferenceSchema.optional(),
+    credential: z.lazy(getSshCredentialSchema).optional(),
+  })
+  .refine(({ profile, credential }) => profile.authMethod !== 'none' || credential === undefined, {
+    path: ['credential'],
+  });
 export type SaveSshProfile = z.input<typeof SaveSshProfileSchema>;
 export const SshCommandSchema = text(32768).min(1);
 export const SshCommandInputSchema = z.strictObject({
@@ -170,8 +178,9 @@ export type SshCommandResult = {
 };
 export type SshOutput = { stream: 'stdout' | 'stderr'; text: string };
 
-/** A user-selected conversation binding. Restarting the app requires a fresh selection. */
+/** A live conversation binding, optionally inherited from the Agent. */
 export type SshTarget = {
   selectionId: string;
   profile: SshProfile;
+  defaultAgentId?: string;
 };

@@ -3,16 +3,18 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { AccountState } from '@/shared/contracts/account';
 
+import { getCurrentAccountRoute, resetCurrentAccountRoute } from '../accountNavigation';
 import { AccountSessionGate } from '../AccountSessionGate';
 
 let mockState: AccountState;
 let mockPathname = '/';
+let mockSessionId: string | undefined;
 let mockNavigation: { key: string } | undefined;
 const mockPush = jest.fn();
 const mockRouter = { push: mockPush };
 
 jest.mock('expo-router', () => ({
-  useGlobalSearchParams: () => ({ sessionId: 'session-1' }),
+  useGlobalSearchParams: () => ({ sessionId: mockSessionId }),
   usePathname: () => mockPathname,
   useRootNavigationState: () => mockNavigation,
   useRouter: () => mockRouter,
@@ -23,11 +25,12 @@ const { createOverlayNavigation } = jest.requireActual<
   typeof import('../../../../../packages/ui/src/components/portal/overlay-navigation-controller')
 >('../../../../../packages/ui/src/components/portal/overlay-navigation-controller');
 let mockOverlays = createOverlayNavigation();
-jest.mock('@cherrystudio/ui/components', () => ({
+jest.mock('@cherrystudio/ui/shell', () => ({
   ContentState: { Loading: () => null },
   useOverlayNavigation: () => mockOverlays,
 }));
 jest.mock('../useAccount', () => ({ useAccount: () => ({ state: mockState }) }));
+jest.mock('@/frontend/data/CacheService', () => ({ cacheService: {} }));
 
 let renderer: ReactTestRenderer | undefined;
 let unmounts = 0;
@@ -69,6 +72,7 @@ beforeEach(() => {
     hasPrompted: true,
   };
   mockPathname = '/';
+  mockSessionId = 'session-1';
   mockNavigation = { key: 'root' };
   unmounts = 0;
   mockOverlays = createOverlayNavigation();
@@ -76,6 +80,25 @@ beforeEach(() => {
 afterEach(() => {
   act(() => renderer?.unmount());
   renderer = undefined;
+  resetCurrentAccountRoute();
+});
+
+it('syncs the pathname and return address when query parameters or the pathname change', async () => {
+  expect(getCurrentAccountRoute()).toEqual({ pathname: '/', returnTo: '/' });
+  await render();
+  expect(getCurrentAccountRoute()).toEqual({ pathname: '/', returnTo: '/?sessionId=session-1' });
+
+  mockSessionId = 'session-2';
+  await render();
+  expect(getCurrentAccountRoute()).toEqual({ pathname: '/', returnTo: '/?sessionId=session-2' });
+
+  mockPathname = '/settings/profile';
+  mockSessionId = undefined;
+  await render();
+  expect(getCurrentAccountRoute()).toEqual({
+    pathname: '/settings/profile',
+    returnTo: '/settings/profile',
+  });
 });
 
 it('covers refused enterprise data and preserves the draft through same-profile reauthentication', async () => {

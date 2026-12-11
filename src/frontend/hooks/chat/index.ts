@@ -1,2 +1,2 @@
-export { useModelById, useModels } from './useModel';
+export { useModels } from './useModel';
 export { useProviders } from './useProvider';

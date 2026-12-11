@@ -6,7 +6,10 @@ import type { RuntimeError } from '../types';
 import { isPiNonStreamingError } from './piNonStreamingFetch';
 
 /** Adapt Pi's terminal provider facts without deciding their product meaning. */
-export function readPiTerminalError(message: AssistantMessage): RuntimeError | undefined {
+export function readPiTerminalError(
+  message: AssistantMessage,
+  { preferDiagnosticMessage = false } = {},
+): RuntimeError | undefined {
   if (message.stopReason !== 'error') return undefined;
   const diagnostic = message.diagnostics?.findLast(
     (entry) =>
@@ -18,11 +21,16 @@ export function readPiTerminalError(message: AssistantMessage): RuntimeError | u
       ? 'provider_error'
       : String(diagnostic.error.code);
   const body = diagnostic?.details?.body;
+  const diagnosticMessage = diagnostic?.error?.message;
   return normalizeAiError(
     {
       code,
       name: diagnostic?.error?.name,
-      message: message.errorMessage ?? diagnostic?.error?.message ?? 'The provider request failed.',
+      message:
+        (preferDiagnosticMessage ? diagnosticMessage : undefined) ??
+        message.errorMessage ??
+        diagnosticMessage ??
+        'The provider request failed.',
       statusCode: diagnostic?.details?.statusCode ?? diagnostic?.details?.status,
       responseBody: typeof body === 'string' ? body : JSON.stringify(body),
       finishReason:

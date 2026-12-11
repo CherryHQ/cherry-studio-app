@@ -1,5 +1,19 @@
 import type { AgentMessageSibling, AgentMessageView } from '@/shared/contracts/agent';
 
+const nodeIndexes = new WeakMap<
+  readonly AgentMessageView[],
+  ReadonlyMap<string, AgentMessageView>
+>();
+
+export function indexMessageNodes(messages: readonly AgentMessageView[]) {
+  let index = nodeIndexes.get(messages);
+  if (!index) {
+    index = new Map(messages.map((message) => [message.id, message]));
+    nodeIndexes.set(messages, index);
+  }
+  return index;
+}
+
 /**
  * Live rows on the selected branch. Persisted history is already the selected
  * branch; walk through both persisted and live rows from the Session's selected leaf. Also keep
@@ -13,21 +27,27 @@ export function selectedLiveMessages(
   activeNodeId: string | null | undefined,
 ): readonly AgentMessageView[] {
   if (!activeNodeId || live.length === 0) return live;
-  const persistedIds = new Set(persisted.map((message) => message.id));
-  const byId = new Map([...persisted, ...live].map((message) => [message.id, message]));
+  const persistedById = indexMessageNodes(persisted);
+  const liveById = indexMessageNodes(live);
   // A queued answer is selected before it streams; until then the live rows are its ancestors.
-  if (!byId.has(activeNodeId)) return live;
+  if (!liveById.has(activeNodeId) && !persistedById.has(activeNodeId)) return live;
   const visible = new Set<string>();
-  for (const leaf of [activeNodeId, ...persisted.map((message) => message.id)]) {
-    let id: string | null | undefined = leaf;
-    while (id && !visible.has(id)) {
-      const message = byId.get(id);
+  const visitLiveAncestors = (leaf: string | null | undefined) => {
+    let id = leaf;
+    while (id && !persistedById.has(id) && !visible.has(id)) {
+      const message = liveById.get(id);
       if (!message) break;
       visible.add(id);
       id = message.parentId;
     }
+  };
+  visitLiveAncestors(activeNodeId);
+  // Persisted nodes are already visible. Follow only links into the live overlay.
+  for (const message of persisted) {
+    const current = liveById.get(message.id) ?? message;
+    visitLiveAncestors(current.parentId);
   }
-  return live.filter((message) => persistedIds.has(message.id) || visible.has(message.id));
+  return live.filter((message) => persistedById.has(message.id) || visible.has(message.id));
 }
 
 /**
@@ -39,15 +59,18 @@ export function selectedLiveMessages(
 export function selectedBranchMessages(
   messages: readonly AgentMessageView[],
   activeNodeId: string | null | undefined,
+  persisted = messages,
+  live?: readonly AgentMessageView[],
 ): readonly AgentMessageView[] {
-  const byId = new Map(messages.map((message) => [message.id, message]));
+  const persistedById = indexMessageNodes(persisted);
+  const liveById = live && indexMessageNodes(live);
   const chosen = new Map<string | null, string>();
   const walked = new Set<string>();
   let id = activeNodeId;
-  while (id && byId.has(id) && !walked.has(id)) {
+  while (id && !walked.has(id)) {
+    const message = liveById?.get(id) ?? persistedById.get(id);
+    if (message?.parentId === undefined) break;
     walked.add(id);
-    const message: AgentMessageView = byId.get(id)!;
-    if (message.parentId === undefined) break;
     chosen.set(message.parentId, id);
     id = message.parentId;
   }

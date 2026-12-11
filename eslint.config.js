@@ -129,8 +129,15 @@ const directExpoHapticsImport = {
     'Use haptics or triggerHaptic from @cherrystudio/ui/haptics for cross-platform feedback.',
 };
 
+const directExpoWebBrowserImport = {
+  name: 'expo-web-browser',
+  message:
+    'Use openExternalUrl, openInAppBrowser, or openAuthBrowserSession from @/frontend/utils/openExternalUrl.',
+};
+
 const retiredImports = [
   directExpoHapticsImport,
+  directExpoWebBrowserImport,
   {
     name: 'heroui-native/toast',
     message: 'Use Toast and useToast from @cherrystudio/ui/components.',
@@ -160,9 +167,6 @@ const retiredImports = [
 // Pre-existing callers predating `@cherrystudio/ui/haptics`. Do not add new files; shrink by migrating.
 const legacyDirectHapticsFiles = [
   'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
-  'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx',
-  'src/frontend/features/chat/voice/DictationCancelAction.tsx',
-  'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx',
 ];
 
 const aliasRoots = (roots) =>
@@ -235,25 +239,44 @@ const backendPublicSurfaceZones = [
 ];
 
 // Reuse the same layer declarations for resolved paths, so relative imports,
-// @src aliases, re-exports, require(), and dynamic imports cannot bypass them.
-const restrictedImportRules = (patterns, zones = []) => ({
+// re-exports, require(), and dynamic imports cannot bypass them.
+const eagerReExport = {
+  selector: 'ExportAllDeclaration',
+  message:
+    'Star re-exports eagerly load their modules during startup. Use named re-exports so Metro can load modules on first use.',
+};
+
+const literalModuleLoadSelectors = (source) => [
+  `ImportExpression[source.value=/${source}/]`,
+  `ImportExpression[source.type=TemplateLiteral][source.expressions.length=0][source.quasis.0.value.cooked=/${source}/]`,
+  `CallExpression[callee.name=require][arguments.0.value=/${source}/]`,
+  `CallExpression[callee.name=require][arguments.0.type=TemplateLiteral][arguments.0.expressions.length=0][arguments.0.quasis.0.value.cooked=/${source}/]`,
+];
+
+const parentRelativeAssetsSource = String.raw`^\.\.\u002F(?:[^\u002F]+\u002F)*assets\u002F`;
+const parentRelativeAssets = {
+  selector: [
+    `:matches(ImportDeclaration, ExportNamedDeclaration, ExportAllDeclaration)[source.value=/${parentRelativeAssetsSource}/]`,
+    ...literalModuleLoadSelectors(parentRelativeAssetsSource),
+  ].join(', '),
+  message: 'Use @/assets/... instead of traversing parent directories to load assets.',
+};
+const appRestrictedSyntax = [eagerReExport, parentRelativeAssets];
+
+const restrictedImportRules = (patterns, zones = [], syntax = appRestrictedSyntax) => ({
   '@typescript-eslint/no-restricted-imports': ['error', { patterns }],
   // Package restrictions have no app-local target for no-restricted-paths.
   // Apply their same regex to literal import()/require() loads as well.
   'no-restricted-syntax': [
-    patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    syntax.length || patterns.some((pattern) => pattern.regex) ? 'error' : 'off',
+    ...syntax,
     ...patterns
       .filter((pattern) => pattern.regex)
       .map(({ regex, message }) => {
         // esquery uses / as its regex delimiter; a Unicode escape keeps package slashes literal.
         const source = regex.replaceAll('/', '\\u002F');
         return {
-          selector: [
-            `ImportExpression[source.value=/${source}/]`,
-            `ImportExpression[source.type=TemplateLiteral][source.expressions.length=0][source.quasis.0.value.cooked=/${source}/]`,
-            `CallExpression[callee.name=require][arguments.0.value=/${source}/]`,
-            `CallExpression[callee.name=require][arguments.0.type=TemplateLiteral][arguments.0.expressions.length=0][arguments.0.quasis.0.value.cooked=/${source}/]`,
-          ].join(', '),
+          selector: literalModuleLoadSelectors(source).join(', '),
           message,
         };
       }),
@@ -280,9 +303,9 @@ const restrictedImportRules = (patterns, zones = []) => ({
   ],
 });
 
-const restrictedImports = (files, patterns, zones) => ({
+const restrictedImports = (files, patterns, zones, syntax) => ({
   files,
-  rules: restrictedImportRules(patterns, zones),
+  rules: restrictedImportRules(patterns, zones, syntax),
 });
 
 const layerPattern = (roots, message) => ({
@@ -407,8 +430,7 @@ const sharedLayer = layerPattern(
 
 const sharedPlatformIndependence = {
   regex: '^(?:react(?:/|$)|react-native(?:[-/]|$)|expo(?:[-/]|$)|@expo/)',
-  message:
-    'Shared contracts, data, AI rules, and utilities must remain platform- and React-independent.',
+  message: 'These shared modules must remain platform- and React-independent.',
 };
 
 const sharedFrontendDirectories = [
@@ -446,123 +468,55 @@ const pageRawSchedulingPropertyRestrictions = ['globalThis', 'window', 'global']
 const pageUseEffectMessage =
   'Do not add raw useEffect in page code. Derive state during render, handle actions in event callbacks, read latest values in effects with useEffectEvent, subscribe with useSyncExternalStore, or extract a reusable hook under src/frontend/hooks (use useAsyncAction for abortable single-flight or latest-wins async actions).';
 
-// Existing direct React effect references are capped per file. Reduce the cap with removals.
-const legacyPageUseEffectLimits = {
-  'src/app/onboarding/device-connections/pair.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/ChatInput.tsx': 2,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputPluginSheet.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputPromptSheet.tsx': 2,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputSkillSheet.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/components/ChatInputSsh.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/effortSlider/components/EffortSlider.tsx': 1,
-  'src/frontend/features/chat/components/ChatInput/hooks/useChatInputReasoningEffortSelection.ts': 1,
-  'src/frontend/features/chat/components/ChatRouteResolver/ChatRouteResolver.tsx': 1,
-  'src/frontend/features/chat/components/ChatWorkspace/ChatWorkspace.tsx': 1,
-  'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx': 4,
-  'src/frontend/features/chat/components/ChatWorkspace/context/AssistantMessageActionsProvider.tsx': 2,
-  'src/frontend/features/chat/components/ChatWorkspace/hooks/useConversationFeedbackHint.ts': 2,
-  'src/frontend/features/chat/components/ChatWorkspace/hooks/useMessageUsageRecords.ts': 1,
-  'src/frontend/features/chat/components/ConversationMessageContent.tsx': 1,
-  'src/frontend/features/chat/components/UserQuestionSheet/UserQuestionSheet.tsx': 1,
-  'src/frontend/features/chat/components/UserQuestionSheet/useUserQuestionForm.ts': 1,
-  'src/frontend/features/chat/composer/useComposerHandoffAppend.ts': 1,
-  'src/frontend/features/chat/hooks/useConversationResourceValue.ts': 1,
-  'src/frontend/features/chat/quotes/ChatQuoteProvider.tsx': 2,
-  'src/frontend/features/chat/remote/RemoteComposer.tsx': 4,
-  'src/frontend/features/chat/remote/useRemoteDraftPersistence.ts': 2,
-  'src/frontend/features/chat/runtime/ChatProvider.tsx': 4,
-  'src/frontend/features/chat/runtime/useLocalConversation.ts': 1,
-  'src/frontend/features/chat/share/ChatShareDragSelection.tsx': 4,
-  'src/frontend/features/chat/share/ChatShareSelectionProvider.tsx': 2,
-  'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx': 2,
-  'src/frontend/features/drawings/templates/components/TemplateStage.tsx': 2,
-  'src/frontend/features/files/FileViewerScreen.tsx': 1,
-  'src/frontend/features/files/components/FileDocumentPreview.tsx': 2,
-  'src/frontend/features/files/hooks/useFileImageEdit.ts': 1,
-  'src/frontend/features/library/hooks/useAudioTranscription.ts': 1,
-  'src/frontend/features/library/hooks/useFileEntries.ts': 1,
-  'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts': 3,
-  'src/frontend/features/onboarding/components/OnboardingPage/OnboardingPage.tsx': 2,
-  'src/frontend/features/onboarding/setup/AccountOnboardingStep.tsx': 1,
-  'src/frontend/features/onboarding/setup/ModelSourceOnboardingStep.tsx': 1,
-  'src/frontend/features/onboarding/setup/NotificationsOnboardingStep.tsx': 1,
-  'src/frontend/features/onboarding/setup/useNotificationOnboardingActions.ts': 1,
-  'src/frontend/features/onboarding/setup/useOnboardingProgress.ts': 1,
-  'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx': 1,
-  'src/frontend/features/paintings/hooks/usePaintingFocusReference.ts': 1,
-  'src/frontend/features/plugin/builtinTool/apiService/components/WebSearchApiServiceCommitInput.tsx': 3,
-  'src/frontend/features/plugin/detail/connect/CredentialConnect.tsx': 1,
-  'src/frontend/features/plugin/detail/connect/PluginCallbackScreen.tsx': 1,
-  'src/frontend/features/plugin/detail/connect/useInteractiveConnect.ts': 1,
-  'src/frontend/features/plugin/mcpServer/McpOAuthCallbackScreen.tsx': 1,
-  'src/frontend/features/remoteTask/RemoteTaskListScreen.tsx': 1,
-  'src/frontend/features/search/SearchScreen.tsx': 1,
-  'src/frontend/features/search/useAppSearchResults.ts': 2,
-  'src/frontend/features/settings/DeviceConnectionsScreen/DeviceConnectionPairingScreen.tsx': 1,
-  'src/frontend/features/settings/about/diagnostics/useDiagnosticBundle.ts': 1,
-  'src/frontend/features/settings/data/DataScreen.tsx': 1,
-  'src/frontend/features/settings/data/deepseek/DeepseekImportScreen.tsx': 1,
-  'src/frontend/features/settings/notifications/NotificationSettingsScreen.tsx': 1,
-  'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx': 1,
-  'src/frontend/features/settings/provider/account/ProviderAccountCallbackScreen.tsx': 1,
-  'src/frontend/features/settings/provider/components/ProviderAccount/useProviderAccount.ts': 1,
-  'src/frontend/features/settings/provider/components/ProviderConfiguration/hooks/useSavedProviderConfiguration.ts': 1,
-  'src/frontend/features/settings/provider/detail/ProviderDetailScreen.tsx': 1,
-  'src/frontend/features/settings/provider/detail/modelAdd/components/ProviderModelSyncTask.tsx': 1,
-  'src/frontend/features/shareDestination/ShareDestinationScreen.tsx': 1,
-  'src/frontend/features/sharing/ShareScreen.tsx': 1,
-  'src/frontend/features/sharing/components/DocumentPagePreview.tsx': 1,
-  'src/frontend/features/sharing/components/FileShareSheet.tsx': 1,
-  'src/frontend/features/sharing/hooks/useDocumentExportHtmlCapture.ts': 1,
-  'src/frontend/features/sharing/hooks/useDocumentExportPreview.ts': 1,
-  'src/frontend/features/sharing/hooks/useHtmlConversion.tsx': 1,
-};
+const isEffectProperty = (node, computed = false) =>
+  (computed || node?.type === 'Literal' ? node?.value : node?.name) === 'useEffect';
 
-const pageSchedulingPlugin = {
+const pageEffectPlugin = {
   rules: {
-    'use-effect-limit': {
-      meta: { schema: [{ type: 'object', additionalProperties: { type: 'integer' } }] },
+    'no-use-effect': {
+      meta: { schema: [] },
       create(context) {
         const { sourceCode } = context;
-        const filename = path.relative(projectRoot, context.filename).split(path.sep).join('/');
-        const limit = context.options[0][filename] ?? 0;
-        const imports = [];
+        const report = (node) => context.report({ node, message: pageUseEffectMessage });
         return {
           ImportDeclaration(node) {
-            if (node.source.value === 'react') imports.push(...node.specifiers);
-          },
-          'Program:exit'(program) {
-            const effects = [];
-            for (const specifier of imports) {
-              const [binding] = sourceCode.getDeclaredVariables(specifier);
-              if (!binding) continue;
-              const references = binding.references.map((reference) => reference.identifier);
+            if (node.source.value !== 'react') return;
+            for (const specifier of node.specifiers) {
               if (specifier.type === 'ImportSpecifier') {
-                if ((specifier.imported.name ?? specifier.imported.value) === 'useEffect') {
-                  effects.push(...(references.length === 0 ? [specifier] : references));
+                if (isEffectProperty(specifier.imported)) report(specifier);
+                continue;
+              }
+              const [binding] = sourceCode.getDeclaredVariables(specifier);
+              for (const { identifier } of binding?.references ?? []) {
+                const access = identifier.parent;
+                if (
+                  access.type === 'MemberExpression' &&
+                  access.object === identifier &&
+                  isEffectProperty(access.property, access.computed)
+                ) {
+                  report(access);
                 }
-              } else {
-                for (const reference of references) {
-                  const access = reference.parent;
+                const destructured =
+                  access.type === 'VariableDeclarator' && access.init === identifier
+                    ? access.id
+                    : access.type === 'AssignmentExpression' && access.right === identifier
+                      ? access.left
+                      : undefined;
+                if (destructured?.type !== 'ObjectPattern') continue;
+                for (const property of destructured.properties) {
                   if (
-                    access.type === 'MemberExpression' &&
-                    access.object === reference &&
-                    (access.computed ? access.property.value : access.property.name) === 'useEffect'
-                  ) {
-                    effects.push(access);
-                  }
+                    property.type === 'Property' &&
+                    isEffectProperty(property.key, property.computed)
+                  )
+                    report(property);
                 }
               }
             }
-            effects.sort((left, right) => left.range[0] - right.range[0]);
-            for (const node of effects.slice(limit)) {
-              context.report({ node, message: pageUseEffectMessage });
-            }
-            if (effects.length < limit) {
-              context.report({
-                node: program,
-                message: `Reduce the legacy useEffect limit for ${filename} from ${limit} to ${effects.length}.`,
-              });
+          },
+          ExportNamedDeclaration(node) {
+            if (node.source?.value !== 'react') return;
+            for (const specifier of node.specifiers) {
+              if (isEffectProperty(specifier.local)) report(specifier);
             }
           },
         };
@@ -586,10 +540,24 @@ module.exports = defineConfig([
     },
   },
   {
+    files: [
+      'src/**/*.{js,jsx,ts,tsx}',
+      'packages/ai-runtime/src/provider/**/*.{js,jsx,ts,tsx}',
+      'packages/ui/src/**/*.{js,jsx,ts,tsx}',
+    ],
+    rules: { 'no-restricted-syntax': ['error', eagerReExport] },
+  },
+  {
     files: ['src/**/*.{ts,tsx}'],
     rules: {
       'no-restricted-imports': ['error', { paths: retiredImports, patterns: tombstonePatterns }],
+      'no-restricted-syntax': ['error', ...appRestrictedSyntax],
     },
+  },
+  {
+    files: ['src/**/*.{ts,tsx}'],
+    ignores: ['**/__tests__/**', '**/*.test.{ts,tsx}', 'src/shared/core/logger/LoggerService.ts'],
+    rules: { 'no-console': 'error' },
   },
   {
     // src/shared/data/types re-exports the entity declarations that stay in
@@ -614,6 +582,22 @@ module.exports = defineConfig([
         'error',
         {
           paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
+          patterns: tombstonePatterns,
+        },
+      ],
+    },
+  },
+  {
+    name: 'open-external-url-web-browser-owner',
+    files: [
+      'src/frontend/utils/openExternalUrl.ts',
+      'src/frontend/utils/__tests__/openExternalUrl.test.ts',
+    ],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: retiredImports.filter((entry) => entry !== directExpoWebBrowserImport),
           patterns: tombstonePatterns,
         },
       ],
@@ -647,12 +631,22 @@ module.exports = defineConfig([
     ],
   ),
   restrictedImports(
+    ['src/bootstrap/profile/**/*.{ts,tsx}'],
+    [
+      layerPattern(
+        ['app', 'bootstrap/preboot'],
+        'Bootstrap profile code must not depend on app routes or rerun preboot modules.',
+      ),
+    ],
+  ),
+  restrictedImports(
     ['src/app/**/*.{ts,tsx}'],
     [
       layerPattern(
         ['app', 'backend'],
         'Expo Router files may depend only on bootstrap, frontend, and shared modules.',
       ),
+      frontendImplementationPackages,
     ],
   ),
   {
@@ -684,6 +678,7 @@ module.exports = defineConfig([
       enterpriseIsolation,
       runtimeContractLayer,
       sharedPlatformIndependence,
+      aiSdkGenerationPrivacy,
       ...piIsolation,
     ]),
   },
@@ -704,20 +699,22 @@ module.exports = defineConfig([
       enterpriseIsolation,
       runtimeContractLayer,
       sharedPlatformIndependence,
+      aiSdkGenerationPrivacy,
     ]),
   },
   // `piModelResolver.ts` bridges app model records to Pi; `PiProviderAccountAdapter`
   // bridges native account storage, fetch, and crypto. The model resolver
   // reads Provider and Model records and materializes an Expo-backed fetch,
   // which is precisely what the contract layer may not do. Pi runtime tests
-  // arrange fixtures with node builtins. These files keep only the backend layer rule.
+  // arrange fixtures with node builtins. These files are exempt from the
+  // Runtime contract restrictions but still respect the backend boundaries.
   restrictedImports(
     [
       'src/backend/ai/agent/runtime/pi/piModelResolver.ts',
       'src/backend/ai/agent/runtime/pi/PiProviderAccountAdapter.ts',
       'src/backend/ai/agent/runtime/pi/__tests__/**/*.{ts,tsx}',
     ],
-    [backendLayer, enterpriseIsolation],
+    [backendLayer, enterpriseIsolation, aiSdkGenerationPrivacy],
   ),
   restrictedImports(
     ['src/backend/services/**/*.{ts,tsx}'],
@@ -775,21 +772,21 @@ module.exports = defineConfig([
     name: 'page-use-effect-guardrail',
     files: ['src/app/**/*.{ts,tsx}', 'src/frontend/features/**/*.{ts,tsx}'],
     ignores: ['**/__tests__/**/*.{ts,tsx}', '**/*.test.{ts,tsx}'],
-    plugins: { 'cherry-page': pageSchedulingPlugin },
+    plugins: { 'cherry-page': pageEffectPlugin },
     rules: {
-      'cherry-page/use-effect-limit': ['error', legacyPageUseEffectLimits],
+      'cherry-page/no-use-effect': 'error',
     },
   },
   restrictedImports(['src/shared/**/*.{ts,tsx}'], [sharedLayer]),
   restrictedImports(
-    ['src/shared/{contracts,data,utils}/**/*.{ts,tsx}'],
+    ['src/shared/{backgroundActivity,contracts,core,data,notifications,utils}/**/*.{ts,tsx}'],
     [sharedLayer, sharedPlatformIndependence],
   ),
   restrictedImports(
     ['packages/universal/src/**/*.{ts,tsx}'],
     [
       {
-        group: ['@/*', '@/*/**', '@src/*', '@src/*/**', '@logger'],
+        group: ['@/*', '@/*/**', '@logger'],
         message:
           '@cherrystudio/universal must not depend on app code; the dependency direction is app -> package.',
       },
@@ -806,5 +803,6 @@ module.exports = defineConfig([
         message: 'Packages must not depend on app code.',
       },
     ],
+    [],
   ),
 ]);

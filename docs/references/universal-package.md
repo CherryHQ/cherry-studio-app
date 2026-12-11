@@ -33,8 +33,8 @@ synchronized with desktop; change them like any other mobile code.
 | Directory | Contents |
 |---|---|
 | `src/ai` | Remaining portable AI vocabulary with current package consumers |
-| `src/types` | Portable value types (`aiSdk`, `error`, `serializable`) |
-| `src/utils` | Portable pure helpers (`conversationTitle`, `keywordSearch`, `model`, `text`, `url`, plus the mobile-only `fnv1a` used by `mcpToolName`) |
+| `src/types` | AI SDK value types (`aiSdk`) |
+| `src/utils` | Portable pure helpers (`conversationTitle`, `keywordSearch`, `model`, `text`, `url`, plus `fnv1a` used by the MCP runtime adapter and Pi Code Mode) |
 
 `src/data` is described in `packages/universal/src/data/README.md`.
 

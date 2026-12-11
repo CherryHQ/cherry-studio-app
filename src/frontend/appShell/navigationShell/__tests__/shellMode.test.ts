@@ -1,4 +1,5 @@
 import {
+  DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT,
   resolveFloatingDockBottomPadding,
   resolveFloatingDockClearance,
   resolveNavigationShellMode,
@@ -131,21 +132,23 @@ describe('floating dock bottom padding and clearance', () => {
   test('gives Android system gesture and 3-button bars extra breathing room', () => {
     // Android gesture navigation (~24dp inset)
     expect(resolveFloatingDockBottomPadding(24, 'android')).toBe(32);
-    expect(resolveFloatingDockClearance(46, 24, 'android')).toBe(66);
+    expect(resolveFloatingDockClearance(46, 24, 'android')).toBe(70);
 
     // Android 3-button navigation (~48dp inset)
     expect(resolveFloatingDockBottomPadding(48, 'android')).toBe(56);
-    expect(resolveFloatingDockClearance(46, 48, 'android')).toBe(66);
+    expect(resolveFloatingDockClearance(46, 48, 'android')).toBe(70);
 
     // Zero bottom inset still maintains minimum padding
     expect(resolveFloatingDockBottomPadding(0, 'android')).toBe(12);
-    expect(resolveFloatingDockClearance(46, 0, 'android')).toBe(70);
+    expect(resolveFloatingDockClearance(46, 0, 'android')).toBe(74);
   });
 
-  test('preserves compact home-indicator offset on iOS', () => {
+  test('positions the borderless iOS dock above the home indicator and keeps Web clearance', () => {
     expect(resolveFloatingDockBottomPadding(34, 'ios')).toBe(18);
-    expect(resolveFloatingDockClearance(46, 34, 'ios')).toBe(42);
-    expect(resolveFloatingDockBottomPadding(0, 'ios')).toBe(12);
-    expect(resolveFloatingDockClearance(46, 0, 'ios')).toBe(70);
+    expect(resolveFloatingDockBottomPadding(0, 'ios')).toBe(10);
+    expect(resolveFloatingDockClearance(DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT, 34, 'ios')).toBe(42);
+    expect(resolveFloatingDockClearance(DEFAULT_IOS_FLOATING_DOCK_ROW_HEIGHT, 0, 'ios')).toBe(68);
+    expect(resolveFloatingDockClearance(46, 34, 'web')).toBe(46);
+    expect(resolveFloatingDockClearance(46, 0, 'web')).toBe(74);
   });
 });

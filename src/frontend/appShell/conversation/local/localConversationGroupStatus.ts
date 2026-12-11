@@ -38,7 +38,7 @@ export function createLocalConversationGroupStatus(input: {
     entry.request?.abort();
     entry.releaseReadMark?.();
   };
-  const refresh = (invalidatePaths = false) => {
+  const refresh = (invalidatePaths?: true | ReadonlySet<string>) => {
     const ids = new Set(input.agent.getSessionStatusIds());
     for (const [id, entry] of paths) {
       if (ids.has(id)) continue;
@@ -47,6 +47,13 @@ export function createLocalConversationGroupStatus(input: {
     }
     for (const id of ids) {
       let entry = paths.get(id);
+      if (
+        invalidatePaths &&
+        invalidatePaths !== true &&
+        !invalidatePaths.has(id) &&
+        !entry?.path?.some((session) => invalidatePaths.has(session.id))
+      )
+        continue;
       if (!entry) {
         entry = {};
         paths.set(id, entry);
@@ -121,8 +128,13 @@ export function createLocalConversationGroupStatus(input: {
           if (listeners.size === 1) {
             unstatus = input.agent.subscribeSessionStatuses(() => refresh());
             unchanges = input.api.subscribeChanges?.((changed) => {
-              if (changed.some((path) => /^\/agent-sessions(?:\/[^/]+)?$/.test(path)))
-                refresh(true);
+              const changedIds = new Set<string>();
+              for (const path of changed) {
+                const id = /^\/agent-sessions\/([^/]+)$/.exec(path)?.[1];
+                if (id) changedIds.add(id);
+              }
+              if (changedIds.size) refresh(changedIds);
+              else if (changed.includes('/agent-sessions')) refresh(true);
             });
             refresh();
           }

@@ -10,6 +10,7 @@ import {
   userModelTable,
 } from '@/backend/data/db/schemas';
 import type { PreferenceService } from '@/backend/data/PreferenceService';
+import { CLOUD_PROVIDER_ID, isCloudModelDefinitelyUnavailable } from '@/shared/contracts/cloud';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import {
   type CreateAgentDto,
@@ -33,6 +34,7 @@ import { deepEqual } from '@/shared/utils/deepEqual';
 import { agentGlobalSkillService } from './AgentGlobalSkillService';
 import { assertAgentUpdate, denyUnless, guardMethods } from './managedResources';
 import { modelService } from './ModelService';
+import { requireActiveFolder } from './utils/fileLibraryRows';
 import { applyMoves, insertWithOrderKey } from './utils/orderKey';
 import { timestampToISO } from './utils/rowMappers';
 
@@ -48,6 +50,8 @@ function rowToAgent(row: AgentRow, modelName: null | string = null): Agent {
     avatar: row.avatar,
     avatarUri: null,
     createdAt: timestampToISO(row.createdAt),
+    defaultSshProfileId: row.defaultSshProfileId,
+    defaultWorkspaceFolderId: row.defaultWorkspaceFolderId,
     // Old switch values stay in storage but no longer constrain task-driven tools.
     disabledCapabilities: [],
     id: row.id,
@@ -84,21 +88,19 @@ export class AgentService {
     return this.hostPreferenceService ?? application.get('PreferenceService');
   }
 
-  private get db() {
-    return this.dbService.getDb();
-  }
-
   async getById(id: string, options: { includeDeleted?: boolean } = {}): Promise<Agent> {
     const conditions: SQL[] = [eq(agentTable.id, id)];
     if (!options.includeDeleted) {
       conditions.push(isNull(agentTable.deletedAt));
     }
 
-    const [row] = await this.db
-      .select()
-      .from(agentTable)
-      .where(and(...conditions))
-      .limit(1);
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select()
+        .from(agentTable)
+        .where(and(...conditions))
+        .limit(1),
+    );
 
     if (!row) {
       throw DataApiErrorFactory.notFound('Agent', id);
@@ -109,6 +111,57 @@ export class AgentService {
 
   get(id: string): Promise<Agent> {
     return this.getById(id);
+  }
+
+  async getDefaultSshProfileId(id: string): Promise<string | null> {
+    const [row] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ profileId: agentTable.defaultSshProfileId })
+        .from(agentTable)
+        .where(
+          and(eq(agentTable.id, id), eq(agentTable.mode, 'standard'), isNull(agentTable.deletedAt)),
+        )
+        .limit(1),
+    );
+    return row?.profileId ?? null;
+  }
+
+  async clearDefaultSshProfile(id: string, profileId: string): Promise<boolean> {
+    const [updated] = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(
+          and(
+            eq(agentTable.id, id),
+            isNull(agentTable.deletedAt),
+            eq(agentTable.defaultSshProfileId, profileId),
+          ),
+        )
+        .returning({ id: agentTable.id }),
+    );
+    if (updated) publishDataApiChanges(['/agents', `/agents/${id}`]);
+    return Boolean(updated);
+  }
+
+  async clearDefaultSshProfiles(profileId: string): Promise<number> {
+    const updated = await this.dbService.withWriteTx((tx) =>
+      tx
+        .update(agentTable)
+        .set({
+          defaultSshProfileId: null,
+          updatedAt: monotonicUpdateTimestamp(agentTable.updatedAt),
+        })
+        .where(and(isNull(agentTable.deletedAt), eq(agentTable.defaultSshProfileId, profileId)))
+        .returning({ id: agentTable.id }),
+    );
+    if (updated.length) {
+      publishDataApiChanges(['/agents', ...updated.map(({ id }) => `/agents/${id}`)]);
+    }
+    return updated.length;
   }
 
   async list(params: ListAgentsQueryParams = {}): Promise<OffsetPaginationResponse<Agent>> {
@@ -140,19 +193,21 @@ export class AgentService {
       sortBy === 'updatedAt'
         ? [orderFn(sortColumn), asc(agentTable.id)]
         : [orderFn(sortColumn), asc(agentTable.createdAt)];
-    const [rows, countRows] = await Promise.all([
-      this.db
-        .select()
-        .from(agentTable)
-        .where(whereClause)
-        .orderBy(...orderByClauses)
-        .limit(query.limit)
-        .offset(offset),
-      this.db
-        .select({ count: sql<number>`count(*)` })
-        .from(agentTable)
-        .where(whereClause),
-    ]);
+    const [rows, countRows] = await this.dbService.withReadDb((db) =>
+      Promise.all([
+        db
+          .select()
+          .from(agentTable)
+          .where(whereClause)
+          .orderBy(...orderByClauses)
+          .limit(query.limit)
+          .offset(offset),
+        db
+          .select({ count: sql<number>`count(*)` })
+          .from(agentTable)
+          .where(whereClause),
+      ]),
+    );
 
     const modelNames = await modelService.getNamesByUniqueIds(rows.map((row) => row.model));
 
@@ -174,12 +229,25 @@ export class AgentService {
     return rowToAgent(row, await this.getModelName(row.model));
   }
 
+  /** Includes deleted local Agents so startup can honor a user's decision to remove one. */
+  async hasLocalAgent(): Promise<boolean> {
+    const [existing] = await this.dbService.withReadDb((db) =>
+      db
+        .select({ id: agentTable.id })
+        .from(agentTable)
+        .where(isNull(agentTable.managedRemoteId))
+        .limit(1),
+    );
+    return existing !== undefined;
+  }
+
   /**
    * Seeds the profile's own Agent without recreating one the user deleted. Organization-managed
    * Agents are not the user's, so they never replace it.
    */
   async createInitialAgent(dto: CreateAgentDto): Promise<Agent | null> {
     this.validateName(dto.name);
+    if (await this.hasLocalAgent()) return null;
 
     const row = await this.dbService.withWriteTx(async (tx) => {
       const [existing] = await tx
@@ -251,6 +319,9 @@ export class AgentService {
           `Agent model '${updates.model}' is not registered - add the model first or pass null`,
         );
       }
+
+      if (updates.defaultWorkspaceFolderId != null)
+        await requireActiveFolder(tx, updates.defaultWorkspaceFolderId);
 
       const [updated] = await tx
         .update(agentTable)
@@ -434,17 +505,29 @@ export class AgentService {
     }
 
     const [row] = await tx
-      .select({ id: userModelTable.id })
+      .select({ providerId: userModelTable.providerId, modelId: userModelTable.modelId })
       .from(userModelTable)
       .where(eq(userModelTable.id, preferred))
       .limit(1);
 
-    return row ? preferred : null;
+    if (!row) return null;
+    if (
+      row.providerId === CLOUD_PROVIDER_ID &&
+      isCloudModelDefinitelyUnavailable(
+        application.get('CloudRuntime').getState(),
+        row.modelId,
+        'agent',
+      )
+    )
+      return null;
+    return preferred;
   }
 
   /** Atomic content imports reuse creation defaults; the caller publishes changes after commit. */
   async createTx(tx: Database, dto: CreateAgentDto): Promise<AgentRow> {
     this.validateName(dto.name);
+    if (dto.defaultWorkspaceFolderId != null)
+      await requireActiveFolder(tx, dto.defaultWorkspaceFolderId);
     const modelId = await this.resolveCreateModelId(tx, dto.model);
     return (await insertWithOrderKey(
       tx,

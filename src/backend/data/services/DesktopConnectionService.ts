@@ -3,6 +3,8 @@ import {
   configuredEndpointsSchema,
   directEndpointSchema,
   directEndpointUrl,
+  relayEndpointSchema,
+  type RelayEndpoint,
   type DirectEndpoint,
 } from '@cherrystudio/remote-protocol';
 import { loggerService } from '@logger';
@@ -294,7 +296,7 @@ function mapModel(
   }
 
   const input: CreateModelInput = {
-    capabilities: model.capabilities,
+    capabilities: model.capabilities?.length ? model.capabilities : undefined,
     contextWindow: model.contextWindow,
     description: model.description,
     endpointTypes: model.endpointTypes,
@@ -315,7 +317,11 @@ function mapModel(
     registryData,
     supportsStreaming: model.supportsStreaming,
   };
-  return { ...buildModelInsertValues(input), reasoning: model.reasoning ?? null };
+  return {
+    ...buildModelInsertValues(input),
+    notes: model.remark ?? null,
+    reasoning: model.reasoning ?? null,
+  };
 }
 
 export class DesktopConnectionService {
@@ -358,7 +364,9 @@ export class DesktopConnectionService {
   }
 
   async savePair(
-    input: Pick<DesktopConnectionRow, 'id' | 'desktopIdentity' | 'deviceId' | 'grants' | 'name'>,
+    input: Pick<DesktopConnectionRow, 'id' | 'desktopIdentity' | 'deviceId' | 'grants' | 'name'> & {
+      relay?: RelayEndpoint | null;
+    },
     replace: boolean,
     signal: AbortSignal,
   ): Promise<DesktopConnection> {
@@ -372,6 +380,7 @@ export class DesktopConnectionService {
         deviceId,
         desktopIdentity,
         grants,
+        relay: input.relay == null ? null : relayEndpointSchema.parse(input.relay),
         learnedEndpoints: [],
         status: 'paired' as const,
       };
@@ -410,7 +419,9 @@ export class DesktopConnectionService {
     input: DirectEndpoint[],
     expected: Pick<DesktopConnectionRow, 'deviceId' | 'desktopIdentity' | 'grants'>,
     signal: AbortSignal,
+    relay?: RelayEndpoint | null,
   ): Promise<DirectEndpoint[]> {
+    const parsedRelay = relay == null ? relay : relayEndpointSchema.parse(relay);
     const learnedEndpoints = [
       ...new Map(
         input.slice(0, 32).map((value) => {
@@ -436,11 +447,13 @@ export class DesktopConnectionService {
         JSON.stringify(row.grants) !== JSON.stringify(expected.grants)
       )
         throw desktopError('auth-revoked', 'Pairing changed while syncing addresses');
-      const changed = JSON.stringify(row.learnedEndpoints) !== JSON.stringify(learnedEndpoints);
+      const changed =
+        JSON.stringify(row.learnedEndpoints) !== JSON.stringify(learnedEndpoints) ||
+        (parsedRelay !== undefined && JSON.stringify(row.relay) !== JSON.stringify(parsedRelay));
       if (changed)
         await tx
           .update(desktopConnectionTable)
-          .set({ learnedEndpoints })
+          .set({ learnedEndpoints, ...(parsedRelay !== undefined ? { relay: parsedRelay } : {}) })
           .where(eq(desktopConnectionTable.id, id));
       signal.throwIfAborted();
       return changed;
@@ -505,10 +518,12 @@ export class DesktopConnectionService {
 
   async updateStatus(
     id: string,
-    values: Partial<Pick<DesktopConnectionRow, 'status' | 'grants' | 'lastFetchedAt'>>,
+    values: Partial<Pick<DesktopConnectionRow, 'status' | 'grants' | 'lastFetchedAt' | 'relay'>>,
     signal: AbortSignal,
     expected?: Pick<DesktopConnectionRow, 'deviceId' | 'desktopIdentity' | 'grants'>,
   ): Promise<void> {
+    if (values.relay != null)
+      values = { ...values, relay: relayEndpointSchema.parse(values.relay) };
     await this.dbService.withWriteTx(async (tx) => {
       signal.throwIfAborted();
       const [row] = await tx
@@ -541,11 +556,11 @@ export class DesktopConnectionService {
           id: userProviderTable.providerId,
         })
         .from(userProviderTable),
-      this.db.select({ id: userModelTable.id }).from(userModelTable),
+      this.db.select({ id: userModelTable.id, notes: userModelTable.notes }).from(userModelTable),
     ]);
     // Retained mobile endpoints widen what an update accepts, so judge against them.
     const existingProviders = new Map(providerRows.map((row) => [row.id, row.endpointConfigs]));
-    const existingModels = new Set(modelRows.map((row) => row.id));
+    const existingNotesById = new Map(modelRows.map((row) => [row.id, row.notes]));
     return {
       providers: getEnabledDesktopProviders(snapshot).map((provider) => {
         const account = this.accountCapabilities?.(provider);
@@ -557,13 +572,19 @@ export class DesktopConnectionService {
         return {
           action: existingProviders.has(provider.id) ? 'update' : 'add',
           id: provider.id,
-          models: models.map((model) => ({
-            action: existingModels.has(createUniqueModelId(provider.id, model.modelId))
-              ? 'skip'
-              : 'add',
-            modelId: model.modelId,
-            name: model.name ?? model.modelId,
-          })),
+          models: models.map((model) => {
+            const notes = existingNotesById.get(createUniqueModelId(provider.id, model.modelId));
+            return {
+              action:
+                notes === undefined
+                  ? 'add'
+                  : model.remark !== undefined && model.remark !== notes
+                    ? 'update'
+                    : 'skip',
+              modelId: model.modelId,
+              name: model.name ?? model.modelId,
+            };
+          }),
           name: provider.name,
           ...(unavailableReason ? { unavailableReason } : {}),
           ...(!unavailableReason && account?.balance && provider.authType === 'oauth'
@@ -604,6 +625,7 @@ export class DesktopConnectionService {
       const result: DesktopImportResult = {
         modelsAdded: 0,
         modelsSkipped: 0,
+        modelsUpdated: 0,
         providersAdded: 0,
         providersUpdated: 0,
       };
@@ -653,23 +675,34 @@ export class DesktopConnectionService {
         }
         if (mode !== 'provider-models') continue;
 
-        const existingModelIds = new Set(
+        const existingNotesById = new Map(
           (
             await tx
-              .select({ id: userModelTable.id })
+              .select({ id: userModelTable.id, notes: userModelTable.notes })
               .from(userModelTable)
               .where(eq(userModelTable.providerId, providerId))
-          ).map((row) => row.id),
+          ).map((row) => [row.id, row.notes]),
         );
         const models = configuration.presetProviderId
           ? provider.models
           : routeCustomProviderModels(provider.models, configuration.endpointConfigs);
-        const missingModels = models.filter(
-          (model) => !existingModelIds.has(createUniqueModelId(providerId, model.modelId)),
-        );
-        result.modelsSkipped += models.length - missingModels.length;
-        const newModels = missingModels.map((model) => mapModel(provider, model, configuration));
-        for (const model of missingModels) {
+        const newModels = [];
+        for (const model of models) {
+          const modelId = createUniqueModelId(providerId, model.modelId);
+          const notes = existingNotesById.get(modelId);
+          if (notes !== undefined) {
+            if (model.remark !== undefined && model.remark !== notes) {
+              signal.throwIfAborted();
+              await tx
+                .update(userModelTable)
+                .set({ notes: model.remark })
+                .where(eq(userModelTable.id, modelId));
+              result.modelsUpdated += 1;
+            } else {
+              result.modelsSkipped += 1;
+            }
+            continue;
+          }
           if (!configuration.presetProviderId) {
             assertCustomProviderModelEndpointTypes({
               defaultChatEndpoint: configuration.defaultChatEndpoint,
@@ -677,6 +710,7 @@ export class DesktopConnectionService {
               endpointTypes: model.endpointTypes ?? [],
             });
           }
+          newModels.push(mapModel(provider, model, configuration));
         }
         // Keep each statement within SQLite's conservative variable limit.
         const batchSize = newModels[0]

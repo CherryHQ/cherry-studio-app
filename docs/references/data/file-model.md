@@ -10,7 +10,9 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
 ## Invariants
 
 1. **Files are first-class.** A file is a peer of the Agent message or painting that uses it, not a
-   dependent of it. Every entry belongs in the file library.
+   dependent of it. Ordinary entries belong in the file library; conversation-only entries (such as
+   files downloaded for inline conversation display via `download_file` with `saveToLibrary: false`)
+   omit a `library_file` row (`library_file_id = null`) until the user promotes them.
 2. **Content is immutable once its turn ends.** An entry produced by an Agent turn is that turn's
    draft and may be rewritten in place by the same turn's `edit_file` or `write_file`; the moment the turn ends,
    or for any entry the turn did not produce, bytes never change and an "edit" creates a new
@@ -25,8 +27,12 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
    once to a 2048-pixel long edge (an oversized PNG becomes a JPEG and is renamed to match), so the
    managed blob is already what a model request can carry and no request path compresses, caches a
    derivative, or retries on a provider size error. GIFs, generated images, and images that cannot
-   be re-encoded are stored untouched; send-time attachment limits remain their guard. Copying an
-   existing file into a workspace is not an import: the copy keeps its bytes and provenance.
+   be re-encoded are stored untouched; send-time attachment limits remain their guard. Camera
+   imports carrying a crop region are decode-bounded, cropped to the requested frame, and encoded
+   once as a bounded JPEG during import (preserving any source AI content declaration); unlike
+   uncropped ordinary imports, failure to decode or render the crop rejects the import rather than
+   storing the uncropped frame. Copying an existing file into a workspace is not an import: the
+   copy keeps its bytes and provenance.
 5. **Business-object deletion never deletes files.** Deleting an Agent Session or painting leaves
    every file it pointed at in place.
 6. **The user decides which files to delete.** Removing a composer attachment removes its reference,
@@ -80,7 +86,10 @@ hashing, and per-file cleanup policies have no mobile consumer. Mobile uses the
 
 `file_folder` stores parent, display name, normalized name key, timestamps, and trash membership.
 `library_file` stores a stable logical file id, folder id, display name, and `currentEntryId`.
-Every `file_entry.libraryFileId` joins one immutable version to that file. The current pointer and
+Every non-null `file_entry.libraryFileId` joins one immutable version to that file; active
+conversation-only entries keep `libraryFileId = null`, are excluded from library listings and trash,
+are included in backups (passing validation while active and un-trashed), and can be promoted into
+`library_file` via `saveEntryToLibrary` while preserving `updatedAt`. The current pointer and
 new version are committed in one serialized write transaction; messages and paintings continue
 referencing exact version ids. The library shows only current versions; older versions are kept
 for those references and are not listed to users. The current version is deleted by trashing the

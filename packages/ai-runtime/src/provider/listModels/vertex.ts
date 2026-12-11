@@ -1,8 +1,9 @@
+import { ENDPOINT_TYPE } from '@cherrystudio/universal/data/types/model';
 import type { AuthConfig, Provider } from '@cherrystudio/universal/data/types/provider';
 
 import { getBaseUrl } from '../../utils/provider';
 import { emitProviderRuntimeDiagnostic, type ProviderRuntimeDiagnostics } from '../diagnostics';
-import { normalizeVertexCredentials, resolveVertexUrls } from '../vertex';
+import { normalizeVertexCredentials, resolveVertexImageModel, resolveVertexUrls } from '../vertex';
 
 export const DEFAULT_VERTEX_MODEL_PUBLISHERS = [
   'google',
@@ -90,7 +91,10 @@ export async function createVertexModelListRequest(
 
   let baseUrl: string;
   try {
-    baseUrl = resolveVertexUrls(getBaseUrl(provider), project, location).serviceUrl;
+    const serviceBaseUrl =
+      provider.endpointConfigs?.[ENDPOINT_TYPE.GOOGLE_GENERATE_CONTENT]?.baseUrl?.trim() ||
+      getBaseUrl({ ...provider, authType: authConfig.type });
+    baseUrl = resolveVertexUrls(serviceBaseUrl, project, location).serviceUrl;
   } catch {
     return failOrSkip('project, location or base URL is invalid');
   }
@@ -167,7 +171,8 @@ export function isSupportedVertexPublisherModel(modelId: string): boolean {
     return false;
   }
 
-  return SUPPORTED_VERTEX_PUBLISHER_MODEL_PATTERNS.some((pattern) =>
-    pattern.test(normalizedModelId),
+  return (
+    resolveVertexImageModel(normalizedModelId) !== undefined ||
+    SUPPORTED_VERTEX_PUBLISHER_MODEL_PATTERNS.some((pattern) => pattern.test(normalizedModelId))
   );
 }

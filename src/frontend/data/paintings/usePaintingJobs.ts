@@ -1,9 +1,12 @@
 import type { ParamValues } from '@cherrystudio/provider-registry';
-import { useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef } from 'react';
+import { focusManager, matchQuery, type QueryClient, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
 
-import { queryKeys, useQuery } from '@/frontend/data';
+import { AiFailureSnapshotSchema } from '@/shared/contracts/aiFailure';
 import type { JobSnapshot } from '@/shared/data/api/schemas/jobs';
+
+import { useQuery } from '../hooks/useDataApi';
+import { queryKeys } from '../queryKeys';
 
 export const PAINTING_GENERATE_JOB_TYPE = 'painting.generate';
 
@@ -16,6 +19,90 @@ const JOB_POLL_INTERVAL_MS = 1000;
  * long since been buried under a hundred newer generations.
  */
 const INTERRUPTED_JOB_LIMIT = 100;
+
+const activeJobsQuery = { status: ACTIVE_JOB_STATUSES, type: PAINTING_GENERATE_JOB_TYPE };
+const interruptedJobsQuery = {
+  limit: INTERRUPTED_JOB_LIMIT,
+  status: INTERRUPTED_JOB_STATUSES,
+  type: PAINTING_GENERATE_JOB_TYPE,
+};
+const activeJobsFilter = { queryKey: ['/jobs', activeJobsQuery], exact: true } as const;
+
+type JobPollingCoordinator = { subscribers: number; stop: () => void };
+const jobPollingByClient = new WeakMap<QueryClient, JobPollingCoordinator>();
+
+function startJobPolling(queryClient: QueryClient): JobPollingCoordinator {
+  let previousActiveIds = new Set<string>();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  const stopTimer = () => {
+    if (timer === undefined) return;
+    clearInterval(timer);
+    timer = undefined;
+  };
+  const update = (jobs: readonly JobSnapshot[]) => {
+    const currentIds = new Set(jobs.map((job) => job.id));
+    const started = [...currentIds].some((id) => !previousActiveIds.has(id));
+    const settled = [...previousActiveIds].some((id) => !currentIds.has(id));
+    previousActiveIds = currentIds;
+
+    if (currentIds.size > 0) {
+      timer ??= setInterval(() => {
+        if (!focusManager.isFocused()) return;
+        void queryClient.refetchQueries(
+          { ...activeJobsFilter, type: 'active' },
+          { cancelRefetch: false },
+        );
+      }, JOB_POLL_INTERVAL_MS);
+    } else {
+      stopTimer();
+    }
+
+    // New receipts and terminal outputs both change what the board renders.
+    if (started || settled) {
+      void queryClient.invalidateQueries({
+        predicate: (query) => queryKeys.paintings.isBoardQuery(query.queryKey),
+      });
+    }
+    if (settled) {
+      void queryClient.invalidateQueries({
+        queryKey: ['/jobs', interruptedJobsQuery],
+        exact: true,
+      });
+    }
+  };
+
+  const unsubscribe = queryClient.getQueryCache().subscribe((event) => {
+    if (
+      event.type === 'updated' &&
+      event.action.type === 'success' &&
+      matchQuery(activeJobsFilter, event.query)
+    ) {
+      update(event.query.state.data as JobSnapshot[]);
+    }
+  });
+  const cachedJobs = queryClient.getQueryData<JobSnapshot[]>(activeJobsFilter.queryKey);
+  if (cachedJobs) update(cachedJobs);
+  return {
+    subscribers: 0,
+    stop() {
+      stopTimer();
+      unsubscribe();
+    },
+  };
+}
+
+function subscribeToJobPolling(queryClient: QueryClient) {
+  const coordinator = jobPollingByClient.get(queryClient) ?? startJobPolling(queryClient);
+  jobPollingByClient.set(queryClient, coordinator);
+  coordinator.subscribers += 1;
+
+  return () => {
+    coordinator.subscribers -= 1;
+    if (coordinator.subscribers > 0) return;
+    coordinator.stop();
+    jobPollingByClient.delete(queryClient);
+  };
+}
 
 export type PaintingJobs = {
   /** Newest still-running job per painting; a painting listed here is generating. */
@@ -44,18 +131,14 @@ export type PaintingJobInterruptionReason = 'failed' | 'interrupted';
 export function usePaintingJobs(): PaintingJobs {
   const queryClient = useQueryClient();
   const activeQuery = useQuery('/jobs', {
-    query: { status: ACTIVE_JOB_STATUSES, type: PAINTING_GENERATE_JOB_TYPE },
-    refetchInterval: (jobs) => (jobs && jobs.length > 0 ? JOB_POLL_INTERVAL_MS : false),
-    staleTime: 0,
+    query: activeJobsQuery,
+    staleTime: JOB_POLL_INTERVAL_MS,
   });
   const interruptedQuery = useQuery('/jobs', {
-    query: {
-      limit: INTERRUPTED_JOB_LIMIT,
-      status: INTERRUPTED_JOB_STATUSES,
-      type: PAINTING_GENERATE_JOB_TYPE,
-    },
-    staleTime: 0,
+    query: interruptedJobsQuery,
+    staleTime: JOB_POLL_INTERVAL_MS,
   });
+  useEffect(() => subscribeToJobPolling(queryClient), [queryClient]);
 
   const activeJobs = activeQuery.data;
   const activeByPaintingId = useMemo(() => indexByPaintingId(activeJobs), [activeJobs]);
@@ -63,41 +146,11 @@ export function usePaintingJobs(): PaintingJobs {
     () => indexByPaintingId(interruptedQuery.data),
     [interruptedQuery.data],
   );
-
-  // The active set changing is the only signal the gallery gets — nothing else
-  // invalidates `/paintings` while the user sits on the list. Both edges matter:
-  // a job entering means a receipt was just written that has to show up as
-  // generating, and a job leaving means its images (or its failure) have landed.
-  // Refetching once the active list is in hand also keeps the two in step, so a
-  // fresh receipt is never read as interrupted for want of its job.
-  const previousActiveIds = useRef<ReadonlySet<string>>(new Set());
-  useEffect(() => {
-    if (!activeJobs) {
-      return;
-    }
-    const currentIds = new Set(activeJobs.map((job) => job.id));
-    const previousIds = previousActiveIds.current;
-    const settled = [...previousIds].some((id) => !currentIds.has(id));
-    const started = [...currentIds].some((id) => !previousIds.has(id));
-    previousActiveIds.current = currentIds;
-    if (!settled && !started) {
-      return;
-    }
-    void queryClient.invalidateQueries({
-      predicate: (query) => queryKeys.paintings.isBoardQuery(query.queryKey),
-    });
-    if (settled) {
-      // Only a terminal row explains an interruption, and the active poll never
-      // carries one.
-      void queryClient.invalidateQueries({ queryKey: queryKeys.jobs.all() });
-    }
-  }, [activeJobs, queryClient]);
-
-  return {
-    activeByPaintingId,
-    isLoading: activeQuery.isLoading || interruptedQuery.isLoading,
-    interruptedByPaintingId,
-  };
+  const isLoading = activeQuery.isLoading || interruptedQuery.isLoading;
+  return useMemo(
+    () => ({ activeByPaintingId, isLoading, interruptedByPaintingId }),
+    [activeByPaintingId, isLoading, interruptedByPaintingId],
+  );
 }
 
 /**
@@ -108,6 +161,10 @@ export function paintingJobInterruptionReason(
   job: JobSnapshot | undefined,
 ): PaintingJobInterruptionReason {
   return job?.status === 'failed' ? 'failed' : 'interrupted';
+}
+
+export function readPaintingJobFailure(job: JobSnapshot | undefined) {
+  return AiFailureSnapshotSchema.safeParse(job?.error?.params?.failure).data;
 }
 
 export function paintingJobParamValues(job: JobSnapshot | undefined): ParamValues | undefined {

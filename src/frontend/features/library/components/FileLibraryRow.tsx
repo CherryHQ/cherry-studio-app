@@ -9,11 +9,7 @@ import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import {
-  fileEntryPreviewKind,
-  FileEntrySkeleton,
-  LoadedFileEntryPreview,
-} from '@/frontend/components/FileEntryPreview';
+import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import type { ResolvedFile } from '@/shared/contracts/file';
 
 import type { FileLibraryEntry } from '../hooks/useFileEntries';
@@ -77,7 +73,7 @@ export const FileLibraryRow = memo(function FileLibraryRow({
           }}
           testID={`file-library-entry-${item.entry.id}`}
           preview={
-            item.uri && fileEntryPreviewKind(item.entry) === 'image' && !item.previewUri ? (
+            item.isPreviewLoading ? (
               <FileEntrySkeleton size={PREVIEW_SIZE} variant="icon" />
             ) : (
               <LoadedFileEntryPreview
@@ -90,7 +86,9 @@ export const FileLibraryRow = memo(function FileLibraryRow({
             )
           }
         >
-          {isEditing ? <SelectionIndicator selected={isSelected} /> : null}
+          {isEditing ? (
+            <SelectionIndicator recyclingKey={item.entry.id} selected={isSelected} />
+          ) : null}
         </FileBrowserRow>
       </View>
     </ContextMenu>

@@ -20,8 +20,16 @@ function driver(code: string, store: Record<string, string> = { previous: '7' })
     clock,
     JSON.stringify({
       code,
-      tools: [{ name: 'echo', jsName: 'echo', description: 'Echo' }],
-      globals: [],
+      tools: [
+        { name: 'echo', jsName: 'echo', description: 'Echo' },
+        { name: 'bash', jsName: 'bash', description: 'Shell tool stub' },
+        {
+          name: 'mcp__calendar__list_events',
+          jsName: 'mcp__calendar__list_events',
+          description: 'List events',
+        },
+      ],
+      globals: [{ name: 'api', spread: true }],
       store,
       deterministic: { startedAt: 100, seed: 1 },
       fingerprint: 'test',
@@ -150,6 +158,70 @@ test('does not expose native callbacks or nondeterministic collection APIs to sc
     type: 'done',
     ok: true,
     value: '["undefined","undefined","undefined","undefined","undefined"]',
+  });
+});
+
+test.each(['tools', 'console', 'api'])('lets a script shadow the global %s binding', (name) => {
+  const vm = driver(`
+    const ${name} = 'local';
+    return [${name}, typeof globalThis.tools.echo, typeof globalThis.console.log];
+  `);
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.at(-1)).toMatchObject({
+    type: 'done',
+    ok: true,
+    value: '["local","function","function"]',
+  });
+});
+
+test('resolves unshadowed tools and console from the sandbox globals', () => {
+  const vm = driver('return [tools === globalThis.tools, console === globalThis.console];');
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.at(-1)).toMatchObject({ type: 'done', ok: true, value: '[true,true]' });
+});
+
+test('routes discovery and normalized tool members through the native bridge', () => {
+  const vm = driver(`
+    return Promise.all([
+      api('calendar.list_events'),
+      tools.Bash({ command: 'example' }),
+      tools.mcp.calendar.ListEvents({ date: '2026-12-11' }),
+    ]);
+  `);
+  expect(vm.drain()).toBe('idle');
+  const calls = vm.messages.filter((message) => message.type === 'call');
+  expect(calls.map(({ target, name, args }) => [target, name, JSON.parse(args!)])).toEqual([
+    ['global', 'api', ['calendar.list_events']],
+    ['tool', 'bash', { command: 'example' }],
+    ['tool', 'mcp__calendar__list_events', { date: '2026-12-11' }],
+  ]);
+  const results = ['list_events(args): Event[]', { exitCode: 0 }, ['meeting']];
+  for (const [index, call] of calls.entries()) {
+    vm.deliver({
+      type: 'result',
+      id: call.id,
+      seq: index + 1,
+      ok: true,
+      payload: JSON.stringify(results[index]),
+    });
+  }
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.at(-1)).toMatchObject({
+    type: 'done',
+    ok: true,
+    value: JSON.stringify(results),
+  });
+});
+
+test('a local api initializer fails without making a discovery call', () => {
+  const vm = driver('const api = await api("calendar");');
+  expect(vm.drain()).toBe('done');
+  expect(vm.messages.some((message) => message.type === 'call')).toBe(false);
+  const done = vm.messages.at(-1);
+  if (done?.type !== 'done' || done.ok) throw new Error('Expected a failed script');
+  expect(JSON.parse(done.error)).toMatchObject({
+    name: 'ReferenceError',
+    message: expect.stringContaining("Cannot access 'api' before initialization"),
   });
 });
 

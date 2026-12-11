@@ -118,6 +118,8 @@ export type SpeakOptions = VoiceRequestOptions & {
   key?: string;
   /** Defaults to Markdown. Use plainText for prose that has already been extracted. */
   inputFormat?: 'markdown' | 'plainText';
+  /** Foreground settings audition with a request-scoped voice. Empty voiceId means system default. */
+  preview?: { engine: VoiceEngineId; voiceId: string };
   /** In-app conversation and agent presentation for the reading capsule. */
   metadata?: SpeechMetadata;
   /** Localized system media controls for an opted-in background reading. */
@@ -150,6 +152,7 @@ export type VoiceActivity =
       kind: 'speaking';
       key: string | null;
       phase: SpeechPhase;
+      preview?: true;
       metadata?: SpeechMetadata;
       progress?: SpeechProgress;
     };

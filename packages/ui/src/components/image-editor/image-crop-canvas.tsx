@@ -1,20 +1,21 @@
-import { Canvas, Group, Image as SkiaImage, useImage } from '@shopify/react-native-skia';
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   type SharedValue,
   useAnimatedStyle,
   useSharedValue,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
-import { FULL_IMAGE_CROP, moveCrop, type CropHandle } from './crop-geometry';
+import { moveCrop, type CropHandle } from './crop-geometry';
+import { ImageCropPreview } from './image-crop-preview/image-crop-preview';
 import type {
   ImageCrop,
   ImageEdit,
   ImageEditGeometry,
   ImageEditorLabels,
 } from './image-editor.types';
-import { useImagePanResponder } from './use-image-pan-responder';
 
 const HANDLES: readonly CropHandle[] = [
   'left',
@@ -37,10 +38,11 @@ export function ImageCropCanvas({
   width,
   height,
   disabled,
+  isDragging,
   onChange,
-  onPreview,
-  onCancel,
+  onDragStateChange,
   onError,
+  onPreviewReadyChange,
 }: {
   edit: ImageEdit;
   geometry: ImageEditGeometry;
@@ -50,12 +52,12 @@ export function ImageCropCanvas({
   width: number;
   height: number;
   disabled: boolean;
+  isDragging: boolean;
   onChange: (crop: ImageCrop) => void;
-  onPreview: (crop: ImageCrop) => void;
-  onCancel: () => void;
+  onDragStateChange: (isDragging: boolean) => void;
   onError: () => void;
+  onPreviewReadyChange?: (isReady: boolean) => void;
 }) {
-  const image = useImage(source.uri, onError);
   const rotatedWidth = geometry.width;
   const rotatedHeight = geometry.height;
   const scale = Math.min(width / rotatedWidth, height / rotatedHeight);
@@ -63,8 +65,9 @@ export function ImageCropCanvas({
   const frameHeight = rotatedHeight * scale;
   const crop = useSharedValue(edit.crop);
   useEffect(() => {
-    crop.value = edit.crop;
-  }, [crop, edit.crop]);
+    if (!isDragging) crop.value = edit.crop;
+  }, [crop, edit.crop, isDragging]);
+  useEffect(() => () => onDragStateChange(false), [onDragStateChange]);
   const minWidth = Math.min(
     edit.crop.width,
     Math.max(1 / rotatedWidth, Math.min(0.1, TARGET_SIZE / frameWidth)),
@@ -76,33 +79,26 @@ export function ImageCropCanvas({
   const shared = {
     crop,
     disabled,
+    isDragging,
     frameWidth,
     frameHeight,
     minWidth,
     minHeight,
     onChange,
-    onPreview,
-    onCancel,
+    onDragStateChange,
     bounds: geometry.bounds,
     ratio,
   };
 
   return (
     <View style={{ width: frameWidth, height: frameHeight }}>
-      <Canvas accessible={false} style={StyleSheet.absoluteFill}>
-        <Group transform={[{ scale }]}>
-          <Group matrix={geometry.matrix}>
-            <SkiaImage
-              image={image}
-              x={0}
-              y={0}
-              width={source.width}
-              height={source.height}
-              fit="fill"
-            />
-          </Group>
-        </Group>
-      </Canvas>
+      <ImageCropPreview
+        matrix={geometry.matrix}
+        onError={onError}
+        onReadyChange={onPreviewReadyChange}
+        scale={scale}
+        source={source}
+      />
       <CropShade crop={crop} height={frameHeight} width={frameWidth} />
       <CropControl {...shared} handle="move" />
       {HANDLES.map((handle) => (
@@ -180,13 +176,13 @@ function CropShade({
 function CropControl({
   crop,
   disabled,
+  isDragging,
   frameWidth,
   frameHeight,
   minWidth,
   minHeight,
   onChange,
-  onPreview,
-  onCancel,
+  onDragStateChange,
   handle,
   label,
   value,
@@ -195,61 +191,136 @@ function CropControl({
 }: {
   crop: SharedValue<ImageCrop>;
   disabled: boolean;
+  isDragging: boolean;
   frameWidth: number;
   frameHeight: number;
   minWidth: number;
   minHeight: number;
   onChange: (crop: ImageCrop) => void;
-  onPreview: (crop: ImageCrop) => void;
-  onCancel: () => void;
+  onDragStateChange: (isDragging: boolean) => void;
   handle: CropHandle;
   label?: string;
   value?: number;
   bounds: ImageCrop;
   ratio?: number;
 }) {
-  const drag = useRef({ start: FULL_IMAGE_CROP, latest: FULL_IMAGE_CROP, cancelled: false });
-  const nextCrop = (dx: number, dy: number) =>
-    moveCrop(
-      drag.current.start,
-      handle,
-      dx / frameWidth,
-      dy / frameHeight,
-      minWidth,
-      minHeight,
-      bounds,
-      ratio,
-    );
-  const panHandlers = useImagePanResponder({
-    onStartShouldSetPanResponder: () => !disabled,
-    onPanResponderGrant: () => {
-      drag.current = { start: crop.value, latest: crop.value, cancelled: false };
-    },
-    onPanResponderMove: (_event, gesture) => {
-      if (gesture.numberActiveTouches > 1) {
-        drag.current.cancelled = true;
-        crop.value = drag.current.start;
-        onCancel();
-      } else if (!drag.current.cancelled) {
-        const next = nextCrop(gesture.dx, gesture.dy);
-        drag.current.latest = next;
-        crop.value = next;
-        onPreview(next);
-      }
-    },
-    onPanResponderRelease: () => {
-      if (!drag.current.cancelled) {
-        const next = drag.current.latest;
-        crop.value = next;
-        onChange(next);
-      }
-    },
-    onPanResponderTerminationRequest: () => true,
-    onPanResponderTerminate: () => {
-      crop.value = drag.current.start;
-      onCancel();
-    },
-  });
+  const drag = useSharedValue<{
+    startCrop: ImageCrop;
+    frameWidth: number;
+    frameHeight: number;
+    minWidth: number;
+    minHeight: number;
+    bounds: ImageCrop;
+    ratio?: number;
+  } | null>(null);
+  const origin = useSharedValue<{ x: number; y: number } | null>(null);
+  const cancelled = useSharedValue(false);
+  const gesture = useMemo(() => {
+    const cancelDrag = () => {
+      'worklet';
+      const start = drag.value;
+      if (!start) return;
+      cancelled.value = true;
+      crop.value = start.startCrop;
+    };
+
+    return Gesture.Pan()
+      .enabled(!disabled)
+      .minDistance(0)
+      .maxPointers(1)
+      .onBegin((event) => {
+        'worklet';
+        if (Number.isFinite(event.absoluteX) && Number.isFinite(event.absoluteY)) {
+          origin.value = { x: event.absoluteX, y: event.absoluteY };
+        }
+      })
+      .onStart(() => {
+        'worklet';
+        drag.value = {
+          startCrop: crop.value,
+          frameWidth,
+          frameHeight,
+          minWidth,
+          minHeight,
+          bounds,
+          ratio,
+        };
+        cancelled.value = false;
+        scheduleOnRN(onDragStateChange, true);
+      })
+      .onTouchesDown((event) => {
+        'worklet';
+        if (event.numberOfTouches > 1) {
+          origin.value = null;
+          cancelDrag();
+          return;
+        }
+        const touch = event.changedTouches?.[0];
+        if (
+          event.numberOfTouches === 1 &&
+          touch &&
+          Number.isFinite(touch.absoluteX) &&
+          Number.isFinite(touch.absoluteY)
+        ) {
+          origin.value = { x: touch.absoluteX, y: touch.absoluteY };
+        }
+      })
+      .onUpdate((event) => {
+        'worklet';
+        if (event.numberOfPointers > 1) {
+          cancelDrag();
+          return;
+        }
+        const start = drag.value;
+        if (!start || cancelled.value) return;
+        const dx =
+          origin.value && Number.isFinite(event.absoluteX)
+            ? event.absoluteX - origin.value.x
+            : event.translationX;
+        const dy =
+          origin.value && Number.isFinite(event.absoluteY)
+            ? event.absoluteY - origin.value.y
+            : event.translationY;
+        crop.value = moveCrop(
+          start.startCrop,
+          handle,
+          dx / start.frameWidth,
+          dy / start.frameHeight,
+          start.minWidth,
+          start.minHeight,
+          start.bounds,
+          start.ratio,
+        );
+      })
+      .onEnd((_event, success) => {
+        'worklet';
+        if (success && drag.value && !cancelled.value) scheduleOnRN(onChange, crop.value);
+      })
+      .onFinalize((_event, success) => {
+        'worklet';
+        origin.value = null;
+        const start = drag.value;
+        if (!start) return;
+        if (!success || cancelled.value) crop.value = start.startCrop;
+        drag.value = null;
+        scheduleOnRN(onDragStateChange, false);
+      });
+  }, [
+    bounds,
+    cancelled,
+    crop,
+    disabled,
+    drag,
+    frameHeight,
+    frameWidth,
+    handle,
+    minHeight,
+    minWidth,
+    onChange,
+    onDragStateChange,
+    origin,
+    ratio,
+  ]);
   const style = useAnimatedStyle(() => {
     const { x, y, width, height } = crop.value;
     if (handle === 'move')
@@ -282,36 +353,38 @@ function CropControl({
       height: TARGET_SIZE,
     };
   });
+  const adjustmentDisabled = disabled || isDragging;
   const adjust = (increment: boolean) => {
-    if (disabled) return;
+    if (adjustmentDisabled) return;
     const delta = increment ? 0.02 : -0.02;
     const next = moveCrop(crop.value, handle, delta, delta, minWidth, minHeight, bounds, ratio);
     crop.value = next;
     onChange(next);
   };
   return (
-    <Animated.View
-      {...panHandlers}
-      accessible={Boolean(label)}
-      accessibilityLabel={label}
-      accessibilityRole={label ? 'adjustable' : undefined}
-      accessibilityState={{ disabled }}
-      accessibilityValue={
-        label && value !== undefined
-          ? { min: 0, max: 100, now: Math.round(value * 100) }
-          : undefined
-      }
-      accessibilityActions={label ? [{ name: 'increment' }, { name: 'decrement' }] : undefined}
-      onAccessibilityAction={({ nativeEvent }) => adjust(nativeEvent.actionName === 'increment')}
-      className={
-        handle === 'move'
-          ? 'absolute border border-constant-white'
-          : 'absolute items-center justify-center'
-      }
-      style={style}
-    >
-      {handle === 'move' ? <CropGrid /> : null}
-    </Animated.View>
+    <GestureDetector gesture={gesture}>
+      <Animated.View
+        accessible={Boolean(label)}
+        accessibilityLabel={label}
+        accessibilityRole={label ? 'adjustable' : undefined}
+        accessibilityState={{ disabled: adjustmentDisabled }}
+        accessibilityValue={
+          label && value !== undefined
+            ? { min: 0, max: 100, now: Math.round(value * 100) }
+            : undefined
+        }
+        accessibilityActions={label ? [{ name: 'increment' }, { name: 'decrement' }] : undefined}
+        onAccessibilityAction={({ nativeEvent }) => adjust(nativeEvent.actionName === 'increment')}
+        className={
+          handle === 'move'
+            ? 'absolute border border-constant-white'
+            : 'absolute items-center justify-center'
+        }
+        style={style}
+      >
+        {handle === 'move' ? <CropGrid /> : null}
+      </Animated.View>
+    </GestureDetector>
   );
 }
 

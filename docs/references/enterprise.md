@@ -1,7 +1,8 @@
 # Enterprise Edition
 
 Cloud users sign in with Accounts Portal; private deployments use their own username and password
-through `/auth/login`. A community account keeps the installation's local data. An enterprise
+through `/auth/login`, or single sign-on through `/auth/casdoor` when the deployment offers it. A
+community account keeps the installation's local data. An enterprise
 account, on the cloud service or a private deployment, opens its own data and receives
 model providers, models, default models, Agents, Skills and MCP servers from its organization's
 enterprise server.
@@ -34,7 +35,9 @@ Each enterprise identity owns a separate data profile; local data is the `local`
 community accounts and use without an account. An identity is the enterprise server id
 (`serverUniqueId`), the IdP issuer and subject, and the Accounts Portal organization profile id.
 A private password identity consists of the server id, user id and password authentication kind,
-so it never shares a profile with a cloud identity. Existing cloud identities keep their shape.
+so it never shares a profile with a cloud identity. Single sign-on to a private deployment uses the
+same identity, so a user reaches the same profile with either method. Existing cloud identities keep
+their shape.
 Tokens, roles and display names are not part of it. The registry also records the address each
 enterprise profile was last reached at, so a moved server keeps its data.
 
@@ -50,7 +53,7 @@ models and organization configuration are not inherited. Community accounts keep
 | Owner | Location |
 | --- | --- |
 | Installation directory of profiles (`ProfileRegistry`) | MMKV `cherry-installation-profiles` |
-| Accounts Portal session and the sign-in prompt flag | SecureStore (registration and scoped SDK credentials), MMKV `cherry-installation-account` |
+| Accounts Portal session and the sign-in prompt flag | SecureStore (the SDK's region and per-region credentials), MMKV `cherry-installation-account` |
 | Private access and refresh tokens (never the password) | SecureStore `profile.<id>.private-account` |
 | Local profile | Original Documents, SQLite, MMKV and SecureStore names |
 | Enterprise profile | `Documents/profiles/<id>/`; MMKV stores and SecureStore keys prefixed `profile.<id>.` |
@@ -79,16 +82,33 @@ restore replaces authorization references before the imported database opens.
 ## Account
 
 `AccountRuntime` (`src/backend/services/enterprise/account`, exposed as `Backend.account`) owns the
-installation's cloud session. On a fresh official-cloud login the app calls Config Service before
-opening the system browser. The selected registration supplies the issuer, Portal, native client ID,
-callback, scopes and enterprise API. The Accounts Portal SDK owns PKCE, identity tokens, refresh
-and candidate admission. Private password sign-in uses the server address entered by the user.
+installation's cloud session. Community and organization accounts share one Accounts Portal SDK
+`createCherryAccount` instance (`src/bootstrap/profile/installationAccount.ts`). On a fresh
+official-cloud login the SDK asks Config Service for the region before the system browser opens.
+The region's registration supplies the issuer, Portal, native client ID, callback, scopes and
+product addresses. When Config Service resolves the international region but the device's locale
+settings indicate mainland China, the international login page offers to continue in the domestic
+region; the sign-in completes in whichever region the browser returns from. The SDK owns PKCE,
+identity tokens, refresh, the signed-in region and candidate admission. A candidate carries its
+region, so enterprise admission uses that region's enterprise API. Private sign-in uses the server
+address entered by the user.
 
-The app stores the selected registration before opening the browser. Cold callbacks, token refresh
-and workspace switches use that registration even when the network changes. Credentials and pending
-PKCE state are scoped to the issuer, Portal, client ID and callback. Builds that used the old
-unscoped token store require one fresh cloud login after upgrade. Local profiles remain available
-under their existing identities. An existing enterprise profile reauthenticates against its saved issuer.
+The SDK keeps the region it signed in to. Cold callbacks, token refresh, workspace switches,
+account switches and reauthentication stay in that region even when the network changes. An
+enterprise profile without a session reauthenticates at its own issuer when the installation knows
+that issuer's region. Every region's registration must call back into the installed build.
+Credentials and pending PKCE state are kept per region in SecureStore, under a namespace for the
+Config Service origin and callback. A sign-in stored by a single-region build moves to its issuer's
+region on first start, using the registration that build saved, without signing in again. Builds
+that used the old unscoped token store require one fresh cloud login after upgrade. Local profiles
+remain available under their existing identities.
+
+The SDK's requests go through an allowlist of exact URLs: Config Service `POST /v1/resolve`, and
+the IdP, Portal and enterprise API endpoints the SDK uses in each known region. A region is known
+from a Config Service answer (including its switch target) whose registration calls back into the
+installed build, the SDK's signed-in region or the single-region registration. The latest answer is
+kept in MMKV, so a sign-in started before a restart, or one using the SDK's copy of that answer
+while Config Service is unreachable, can still complete.
 
 `AccountSessionContext` supplies product addresses for the selected session. The required
 `endpoints.api_base_url` is the enterprise API. The optional community subscription API origin
@@ -102,12 +122,8 @@ issuer, subject, product profile and sign-in generation. Reads
 check the key before and after awaiting the SDK, and sign-out withdraws the identity before waiting
 for the server. Subscription consumers use this account boundary without owning SDK storage or login.
 
-Community consumers may also request a backend-only service-metadata refresh. The installation
-adapter queries using the saved region and issuer, verifies the Portal and
-client binding, and persists only the community API origin. It keeps the SDK instance,
-authentication registration and enterprise routing. Late discovery cannot update a replaced login
-or a stopped consumer. Changed addresses notify the existing identity subscribers, allowing a
-consumer to recover missing metadata without requiring another sign-in.
+Product addresses come from the signed-in region's registration and stay fixed until the next
+sign-in.
 
 The account UI offers sign-in, organization switching, account switching and sign-out. The
 portal lists the community account and organizations to switch between; the app selects a local data profile only after admission succeeds. The settings page's profile header is the entry: it shows a sign-in button, the signed-in
@@ -121,10 +137,20 @@ profile, only a community session counts as signed in.
 
 - **Sign-in page:** `LoginScreen` (`src/frontend/appShell/account`) serves sign-in and switching from settings, and an
   expired session. Onboarding consumes the shared account form and owns first-use continuation. Cloud sign-in opens the portal in the external
-  browser, where the user picks the community account or an organization. A private deployment
-  enters its server address, username and password on the same page and signs in directly; an
-  expired private session keeps its server and the server-returned username when known. A missing
-  username remains editable; display names and user IDs never become login names.
+  browser, where the user picks the community account or an organization. Private sign-in first
+  reaches the entered server address, then shows that server with its sign-in methods: single
+  sign-on first when the server offers it, then username and password. Changing the server returns
+  to address entry. An expired private session keeps its server and the server-returned username
+  when known. A missing username remains editable; display names and user IDs never become login
+  names.
+- **Private single sign-on:** the app reads whether a server offers single sign-on from
+  `GET /auth/casdoor`: a redirect to Casdoor's `/login/oauth/authorize` means it does. Sign-in opens
+  `/auth/casdoor?client=web&redirect_uri=<scheme>://auth/private-callback/<state>` in the auth
+  browser; the server returns its access token to that address. A callback must carry the state of
+  the open attempt and is redeemed once; after an app restart the attempt is gone and the user
+  signs in again. The token is verified through `/users/me` and `/configurations` like a password
+  sign-in. Single sign-on returns no refresh token, so its session ends when the access token
+  expires.
 - **Organization name:** cloud enterprise sign-in reads the organization's display name from the
   portal's profile list and records it in the registry; failing to read it never blocks sign-in.
 - **New installation:** `FirstUseGate` sends an eligible local installation to `/onboarding` and
@@ -151,7 +177,8 @@ profile, only a community session counts as signed in.
   `maskedIdentifier` supplies a phone/email fallback; `username` is never displayed as a substitute
   for a missing name. The SDK supplements ID-token claims with issuer-bound, subject-checked
   userinfo. The profile's local nickname and avatar remain independent.
-- **Callback recovery:** the account App Shell owns `/login` and `/auth/callback`. Sign-in records
+- **Callback recovery:** the account App Shell owns `/login`, `/auth/callback` and
+  `/auth/private-callback/<state>`. Sign-in records
   its non-secret `returnTo` in the active profile's persistent UI cache before opening the browser;
   settings and onboarding supply their own targets. Both completion paths dismiss the whole login
   flow to that target, preserving an already mounted source page, with an explicit cold-entry
@@ -174,7 +201,8 @@ profile, only a community session counts as signed in.
   same login boundary.
 - **Private refresh:** on a 401 the interceptor rotates credentials through `/auth/refresh` and the
   client replays the request once. Concurrent rejections share one rotation. Refresh cannot change
-  the user or server identity. Sign-out waits for pending rotation and deletes that profile's
+  the user or server identity. A single sign-on session has no refresh token, so its 401 asks the
+  user to sign in again. Sign-out waits for pending rotation and deletes that profile's
   credentials; cloud sessions remain independent.
 - **Expiry:** a refused session, an Accounts Portal `signed_out`, or a session that no longer
   matches hides the restricted content and opens `/login` for reauthentication (`AccountSessionGate`).
@@ -189,9 +217,9 @@ profile, only a community session counts as signed in.
   `managedResources.ts` by bootstrap), so no model request can start without a session. When the
   session is refused, bootstrap interrupts the Agent Host as background expiry does; interrupted
   turns reopen with the host and fail admission until the user signs in again.
-- **Switching organizations:** a cloud account opens the portal chooser using the existing browser
-  session; the user chooses community or an organization there. Private accounts have no portal
-  choice and switch accounts instead. Refused sessions and a previously unsuccessful
+- **Switching organizations:** a cloud account opens its region's portal chooser using the existing
+  browser session; the user chooses community or an organization there. Private accounts have no
+  portal choice and switch accounts instead. Refused sessions and a previously unsuccessful
   browser logout still force authentication. Choosing the open identity keeps the app in place;
   another organization or returning to community reloads into its existing data directory.
   Returning A → B → A reuses A's profile, and community always reuses the installation's single
@@ -217,11 +245,14 @@ profile, only a community session counts as signed in.
 
 Set `CONFIG_SERVICE_ORIGIN` to the public HTTPS origin in the selected EAS environment or in
 `.env.local` for a local build. It is the only build input for official cloud login.
-The app sends an anonymous `POST /v1/resolve` with `{"client":"mobile","platform":"ios"}`
-or `"platform":"android"`. Configure each region's native registration with the exact callback
-for the installed build, the SDK's `openid profile offline_access` scopes, and any required product
-audience scopes. A missing registration, incompatible callback or unavailable discovery service
-stops a fresh login before the browser opens.
+The SDK sends an anonymous `POST /v1/resolve` with `"client":"mobile"`, `"platform":"ios"` or
+`"android"`, the app version and the device's locale settings read through `expo-localization`
+(`signals`: time zone, Region setting, languages, script, currency and calendar).
+Configure each region's native registration with the exact callback for the installed build, the
+SDK's `openid profile offline_access` scopes, and any required product audience scopes. A missing
+registration or incompatible callback stops a fresh login before the browser opens. When Config
+Service cannot be reached, the SDK uses its last answer, then the registration a single-region
+build saved; without either, a fresh login stops before the browser opens.
 
 ## Synchronization
 
