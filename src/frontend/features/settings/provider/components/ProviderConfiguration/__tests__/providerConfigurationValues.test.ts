@@ -43,6 +43,7 @@ describe('provider form values', () => {
         'openai-chat-completions': 'https://chat.example.com',
         'openai-responses': '',
       },
+      logoKey: null,
       name: 'Example',
     });
   });
@@ -90,6 +91,7 @@ describe('provider form values', () => {
     expect(isDirty(initialValues)).toBe(false);
     expect(isDirty({ ...initialValues, name: 'Renamed' })).toBe(true);
     expect(isDirty({ ...initialValues, avatarUri: 'file:///picked.png' })).toBe(true);
+    expect(isDirty({ ...initialValues, logoKey: 'icon:openai' })).toBe(true);
     expect(
       isDirty({
         ...initialValues,
@@ -107,6 +109,7 @@ describe('provider form values', () => {
       avatarUri: null,
       defaultChatEndpoint: 'openai-chat-completions',
       endpointUrls: {},
+      logoKey: null,
       name: '',
     });
   });

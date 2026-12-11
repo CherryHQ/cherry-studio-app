@@ -1,3 +1,4 @@
+import { useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { usePathname, useRouter } from 'expo-router';
@@ -10,8 +11,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import type { ConversationRef } from '@/frontend/appShell/conversation';
 import { mainHeaderRowHeight } from '@/frontend/appShell/header';
 import { conversationHref, useConversationTarget } from '@/frontend/appShell/navigation/chat';
-import { useBackendModule } from '@/frontend/data';
-import type { SpeechSourceRef } from '@/shared/contracts/voice';
+import { useBackendModule, usePreference } from '@/frontend/data';
+import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechSourceRef } from '@/shared/contracts/voice';
 
 import { SpeechPlaybackBar } from './SpeechPlaybackBar';
 import { useSetSpeechPlaybackInset } from './SpeechPlaybackInset';
@@ -63,7 +64,9 @@ function toConversationRef(source: SpeechSourceRef | undefined): ConversationRef
 /** App-wide floating control capsule shown inside the active content column during read-aloud. */
 export function SpeechPlaybackOverlay() {
   const { t } = useTranslation();
+  const { toast } = useToast();
   const voice = useBackendModule('voice');
+  const [playbackRate, setPlaybackRate] = usePreference(SPEECH_PLAYBACK_RATE_PREFERENCE);
   const activity = useSyncExternalStore(
     voice.subscribeActivity,
     voice.getActivity,
@@ -138,9 +141,15 @@ export function SpeechPlaybackOverlay() {
       <SpeechPlaybackBar
         canReturnToSource={canReturnToSource}
         onReturnToSource={handleReturnToSource}
+        onSelectPlaybackRate={(rate) => {
+          void setPlaybackRate(rate, { optimistic: false }).catch(() => {
+            toast.show({ label: t('settings.voice.saveFailed'), variant: 'danger' });
+          });
+        }}
         onStop={handleStop}
         onTogglePause={handleTogglePause}
         phase={activity.phase}
+        playbackRate={playbackRate}
         progress={activity.progress}
         subtitle={subtitle}
         title={title}

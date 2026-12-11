@@ -61,6 +61,7 @@ const ProviderListRowView = memo(function ProviderListRow({
       locked={false}
       leading={
         <ProviderAvatar
+          logoKey={provider.logoKey}
           presetProviderId={provider.presetProviderId}
           providerId={provider.id}
           providerName={provider.name}

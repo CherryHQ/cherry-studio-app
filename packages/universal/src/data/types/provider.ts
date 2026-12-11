@@ -179,6 +179,7 @@ export type Provider = {
   fastMode?: { serviceTier?: string; transport: 'openai-priority' };
   id: string;
   isEnabled: boolean;
+  logoKey?: string | null;
   modelListSource?: ProviderModelListSource;
   name: string;
   presetProviderId?: string;

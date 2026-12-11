@@ -113,6 +113,13 @@ export type {
   FilePreviewTransfer,
   FilePreviewVariant,
 } from './file-preview';
+export { IconPickerBottomSheet } from './icon-picker-bottom-sheet';
+export type {
+  IconPickerBottomSheetProps,
+  IconPickerItem,
+  IconPickerSearchConfig,
+  IconPickerSection,
+} from './icon-picker-bottom-sheet';
 export { Image } from './image';
 export { ImageEditor } from './image-editor';
 export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';

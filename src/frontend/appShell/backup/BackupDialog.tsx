@@ -1,5 +1,4 @@
 import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/shell';
-import { Directory, File } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
@@ -10,11 +9,14 @@ import { useBackupState } from '@/frontend/hooks/useBackupState';
 import type { BackupExport, BackupPreview, BackupState } from '@/shared/contracts/backup';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 
+import { canSaveBackupToDownloads, saveBackupExport } from './saveBackupExport';
 import { useBackupErrorReporter } from './useBackupErrorReporter';
 
 const RUNNING_PHASE_TITLES: Partial<Record<BackupState['phase'], string>> = {
   capturing: 'backup.progress.export',
   packing: 'backup.progress.export',
+  uploading: 'backup.progress.upload',
+  downloading: 'backup.progress.download',
   validating: 'backup.progress.import',
   staging: 'backup.progress.restore',
 };
@@ -48,18 +50,27 @@ export function BackupDialog() {
         ? t('backup.confirm.title')
         : '';
 
-  const runExportAction = async (action: ExportAction, uri: string) => {
+  const canSaveToDownloads = canSaveBackupToDownloads();
+  const usesSystemSheet =
+    pendingAction === 'share' || (pendingAction === 'save' && !canSaveToDownloads);
+
+  const runExportAction = async (
+    action: ExportAction,
+    target: Pick<BackupExport, 'uri' | 'filename'>,
+  ) => {
     setPendingAction(action);
     try {
       if (action === 'save') {
-        const directory = await Directory.pickDirectoryAsync();
-        await new File(uri).copy(directory);
-        toast.show({ label: t('backup.saved'), variant: 'success' });
+        const destination = await saveBackupExport(target);
+        toast.show({
+          label: t(destination === 'downloads' ? 'backup.savedToDownloads' : 'backup.saved'),
+          variant: 'success',
+        });
         // The saved copy is the result; the temporary export is no longer needed.
         backup.cancel();
       } else {
         if (!(await Sharing.isAvailableAsync())) throw new Error('sharing unavailable');
-        await Sharing.shareAsync(uri, {
+        await Sharing.shareAsync(target.uri, {
           dialogTitle: t('backup.save'),
           mimeType: 'application/zip',
           UTI: 'public.zip-archive',
@@ -86,7 +97,7 @@ export function BackupDialog() {
       }}
       // The dialog draws above presented system sheets, so it steps aside while the folder picker
       // or share sheet is open and returns when that sheet closes.
-      open={title !== '' && !pendingAction}
+      open={title !== '' && !usesSystemSheet}
       testID="backup-dialog"
       title={title}
     >
@@ -101,9 +112,10 @@ export function BackupDialog() {
         <BackupExportResult
           exported={exported}
           onDiscard={backup.cancel}
-          onSave={() => void runExportAction('save', exported.uri)}
-          onShare={() => void runExportAction('share', exported.uri)}
+          onSave={() => void runExportAction('save', exported)}
+          onShare={() => void runExportAction('share', exported)}
           pendingAction={pendingAction}
+          saveLabel={t(canSaveToDownloads ? 'backup.saveToDownloads' : 'backup.saveToFiles')}
         />
       ) : preview ? (
         <BackupRestorePreview
@@ -213,12 +225,14 @@ function BackupExportResult({
   onSave,
   onShare,
   pendingAction,
+  saveLabel,
 }: {
   exported: BackupExport;
   onDiscard: () => void;
   onSave: () => void;
   onShare: () => void;
   pendingAction: ExportAction | undefined;
+  saveLabel: string;
 }) {
   const { t } = useTranslation();
   const rows = useCountRows(exported);
@@ -230,7 +244,7 @@ function BackupExportResult({
       <Text className="text-sm text-muted-foreground">{t(backupContentNoticeKey())}</Text>
       <View className="gap-2">
         <Button disabled={isPending} loading={pendingAction === 'save'} onPress={onSave}>
-          {t('backup.saveToFiles')}
+          {saveLabel}
         </Button>
         <Button
           disabled={isPending}

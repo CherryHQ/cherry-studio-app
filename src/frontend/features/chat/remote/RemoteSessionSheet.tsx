@@ -26,6 +26,7 @@ import {
 import {
   remoteDraftKey,
   useConversation,
+  useRemoteAgentAvatarUri,
   useRemoteConversationSource,
 } from '@/frontend/appShell/conversation/remote';
 import {
@@ -59,6 +60,7 @@ const SheetConnectionContext = createContext<string | undefined>(undefined);
 
 const ModalHeaderContext = createContext<{
   agentEmoji?: string;
+  agentAvatarUri?: string;
   title?: string;
   connectionName?: string;
   status?: string;
@@ -250,6 +252,7 @@ function RemoteSession({
   const conversation = useRemoteConversation(opened);
   const { snapshot } = conversation;
   const { agent, agents } = useResolvedConversationAgent(snapshot.agentId ?? target.agentId, false);
+  const agentAvatarUri = useRemoteAgentAvatarUri(agent?.remoteAvatar, source.catalog);
   const { connection } = useDesktopConnection(connectionId);
   const identity = `session:${sessionId}`;
 
@@ -290,6 +293,7 @@ function RemoteSession({
   const header = useMemo(
     () => ({
       agentEmoji,
+      agentAvatarUri,
       title,
       connectionName,
       status,
@@ -300,6 +304,7 @@ function RemoteSession({
     }),
     [
       agentEmoji,
+      agentAvatarUri,
       title,
       connectionName,
       status,
@@ -351,6 +356,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
   const { t } = useTranslation();
   const {
     agentEmoji,
+    agentAvatarUri,
     title,
     connectionName,
     status,
@@ -387,7 +393,7 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
   return (
     <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
       <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
-        <AgentAvatar emoji={agentEmoji} name={displayTitle} size={28} />
+        <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={28} />
         <View className="min-w-0 flex-1">
           <Text
             accessibilityRole="header"

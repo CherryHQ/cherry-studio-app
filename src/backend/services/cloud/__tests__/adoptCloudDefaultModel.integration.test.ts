@@ -469,3 +469,81 @@ test('rolls back writes and skips Data API publication when assertCurrent aborts
     unsubscribeData();
   }
 });
+
+test.each([
+  {
+    preferenceModel: null,
+    agentModel: DEFAULT_UNIQUE_MODEL_ID,
+    changePreference: true,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: DEFAULT_UNIQUE_MODEL_ID,
+    agentModel: null,
+    changePreference: true,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: 'openai::gpt-4o',
+    agentModel: DEFAULT_UNIQUE_MODEL_ID,
+    changePreference: false,
+    changeAgent: true,
+  },
+  {
+    preferenceModel: DEFAULT_UNIQUE_MODEL_ID,
+    agentModel: 'openai::gpt-4o',
+    changePreference: true,
+    changeAgent: false,
+  },
+  {
+    preferenceModel: 'openai::gpt-4o',
+    agentModel: 'cherryai-subscription::another-paid',
+    changePreference: false,
+    changeAgent: false,
+  },
+] as const)(
+  'activation replaces only unset or free defaults ($preferenceModel, $agentModel)',
+  async ({ preferenceModel, agentModel, changePreference, changeAgent }) => {
+    const paidModel = cloudSnapshot().models[0]!;
+    const paidId = createUniqueModelId(CLOUD_PROVIDER_ID, paidModel.id);
+    await db.dbService.withWriteTx((tx) =>
+      projectCloudModels(
+        tx,
+        'https://cloud.example',
+        [defaultCloudModel, paidModel, { ...paidModel, id: 'another-paid' }],
+        () => {},
+      ),
+    );
+    await db.database.insert(userModelTable).values({
+      id: 'openai::gpt-4o',
+      providerId: 'openai',
+      modelId: 'gpt-4o',
+      presetModelId: 'gpt-4o',
+      name: 'GPT-4o',
+      isEnabled: true,
+      isHidden: false,
+      orderKey: 'a0',
+    });
+    await preference.set('agent.default_model_id', preferenceModel);
+    await db.database
+      .update(agentTable)
+      .set({ model: agentModel })
+      .where(eq(agentTable.id, initialAgentId));
+    await expect(
+      adoptCloudDefaultModel(
+        { db: db.dbService, preference },
+        paidModel.id,
+        () => {},
+        new Set([DEFAULT_UNIQUE_MODEL_ID]),
+      ),
+    ).resolves.toBe(changePreference || changeAgent);
+    expect(preference.readCached('agent.default_model_id')).toBe(
+      changePreference ? paidId : preferenceModel,
+    );
+    const [initial] = await db.database
+      .select()
+      .from(agentTable)
+      .where(eq(agentTable.id, initialAgentId));
+    expect(initial?.model).toBe(changeAgent ? paidId : agentModel);
+  },
+);

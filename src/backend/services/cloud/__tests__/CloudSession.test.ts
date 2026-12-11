@@ -296,6 +296,28 @@ test('re-entry replaces an in-flight credential rotation before later signed req
   ]);
 });
 
+test('a queued re-entry stops when the in-flight rotation reports ACCOUNT_CLOSED', async () => {
+  const { session } = setup();
+  const rotation = Promise.withResolvers<never>();
+  mockRequest.mockResolvedValueOnce(entry(1)).mockReturnValueOnce(rotation.promise);
+  await session.headers('GET', '/api/v1/account');
+
+  const rotating = session.headers('GET', '/api/v1/account');
+  const reentering = session.reenter();
+  const refusal = Object.assign(new Error('ACCOUNT_CLOSED'), {
+    name: 'HttpError',
+    status: 401,
+    code: 'ACCOUNT_CLOSED',
+  });
+  rotation.reject(refusal);
+  await expect(rotating).rejects.toBe(refusal);
+  await expect(reentering).rejects.toBe(refusal);
+  expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
+    '/accounts-portal/v1/enter',
+    '/api/v1/product-sessions/refresh',
+  ]);
+});
+
 test('serializes a signed JSON POST once and retries it with a fresh signature', async () => {
   const { session } = setup();
   const path = '/api/v1/account/billing/web-checkout';
@@ -420,7 +442,7 @@ test.each(['SESSION_EXPIRED', 'REAUTH_REQUIRED', 'REQUEST_REPLAYED'])(
   },
 );
 
-test('falls back to device entry when refresh returns 401, except for disabled accounts', async () => {
+test('falls back to device entry when refresh returns SESSION_EXPIRED', async () => {
   const { session } = setup();
   mockRequest
     .mockResolvedValueOnce(entry(1))
@@ -441,24 +463,38 @@ test('falls back to device entry when refresh returns 401, except for disabled a
     '/api/v1/product-sessions/refresh',
     '/accounts-portal/v1/enter',
   ]);
+});
 
-  const disabled = setup();
-  mockRequest.mockReset();
-  mockRequest.mockResolvedValueOnce(entry(1)).mockRejectedValueOnce(
-    Object.assign(new Error('ACCOUNT_DISABLED'), {
-      name: 'HttpError',
-      status: 401,
-      code: 'ACCOUNT_DISABLED',
-    }),
-  );
-  await disabled.session.headers('GET', '/api/v1/account');
-  await expect(disabled.session.headers('GET', '/api/v1/account')).rejects.toMatchObject({
+test.each(['ACCOUNT_DISABLED', 'ACCOUNT_CLOSED'])(
+  'stops the signed request when refresh returns %s',
+  async (code) => {
+    const { session } = setup();
+    mockRequest
+      .mockResolvedValueOnce(entry(1))
+      .mockRejectedValueOnce(
+        Object.assign(new Error(code), { name: 'HttpError', status: 401, code }),
+      );
+    await session.headers('GET', '/api/v1/account');
+    await expect(session.get('/api/v1/account')).rejects.toMatchObject({ status: 401, code });
+    expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
+      '/accounts-portal/v1/enter',
+      '/api/v1/product-sessions/refresh',
+    ]);
+  },
+);
+
+test('does not retry an account read refused with ACCOUNT_CLOSED', async () => {
+  const { session } = setup();
+  const error = Object.assign(new Error('ACCOUNT_CLOSED'), {
+    name: 'HttpError',
     status: 401,
-    code: 'ACCOUNT_DISABLED',
+    code: 'ACCOUNT_CLOSED',
   });
+  mockRequest.mockResolvedValueOnce(entry()).mockRejectedValueOnce(error);
+  await expect(session.get('/api/v1/account')).rejects.toBe(error);
   expect(mockRequest.mock.calls.map(([request]) => request.path)).toEqual([
     '/accounts-portal/v1/enter',
-    '/api/v1/product-sessions/refresh',
+    '/api/v1/account',
   ]);
 });
 

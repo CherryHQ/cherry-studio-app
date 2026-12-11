@@ -1,5 +1,5 @@
 diff --git a/dist/codemode/codemode.d.ts b/dist/codemode/codemode.d.ts
-index 05ee22665d..c28be351f4 100644
+index 7cf835d763..c954346660 100644
 --- a/dist/codemode/codemode.d.ts
 +++ b/dist/codemode/codemode.d.ts
 @@ -36,9 +36,10 @@
@@ -14,7 +14,7 @@ index 05ee22665d..c28be351f4 100644
  import type { JsonObject } from "../types.ts";
  /**
   * Version of everything in this module that turns stored results into what a script sees: result mapping, globals,
-@@ -155,6 +156,10 @@ declare const codemodeSchema: import("@earendil-works/pi-schema").Schema<{
+@@ -145,6 +146,10 @@ declare const codemodeSchema: import("@earendil-works/pi-schema").Schema<{
  }>;
  export type CodemodeToolInput = Static<typeof codemodeSchema>;
  export type CodemodeToolOptions = {
@@ -24,12 +24,12 @@ index 05ee22665d..c28be351f4 100644
 +    readonly maxStoreCharacters?: number;
      /** Runs the scripts: `CodemodeSandbox` on Node, `RemoteCodemodeSandbox` on Cloudflare. */
      readonly sandbox: CodemodeSandboxBase;
-     /** Estimated tokens the tool declarations in the `codemode` section may use. Default 3000. */
+     /** Estimated tokens the tool declarations in the `codemode` section may use. Default 0: namespaces and names only. */
 diff --git a/dist/codemode/codemode.js b/dist/codemode/codemode.js
-index 6fafd93d0c..8cb319f9a3 100644
+index b002cc3a7f..7b49251f5b 100644
 --- a/dist/codemode/codemode.js
 +++ b/dist/codemode/codemode.js
-@@ -347,6 +347,7 @@ class CodemodeCall {
+@@ -337,6 +337,7 @@ class CodemodeCall {
      /** The script's own outcome, stored with its store writes in one transaction. */
      async complete(result) {
          const details = this.details();
@@ -37,7 +37,7 @@ index 6fafd93d0c..8cb319f9a3 100644
          const diagnostics = this.truncations.map(({ message }) => ({
              severity: "warn",
              code: "nested_output_truncated",
-@@ -365,7 +366,7 @@ class CodemodeCall {
+@@ -355,7 +356,7 @@ class CodemodeCall {
              maxOutputTokens: this.start.maxOutputTokens,
              calls: details.calls,
              limits: OUTPUT_LIMITS,
@@ -46,7 +46,7 @@ index 6fafd93d0c..8cb319f9a3 100644
          });
          const tool = {
              output: formatted.content,
-@@ -376,24 +377,41 @@ class CodemodeCall {
+@@ -366,24 +367,41 @@ class CodemodeCall {
                  ...(formatted.fullOutputPath === undefined ? {} : { fullOutputPath: formatted.fullOutputPath }),
              },
          };
@@ -149,7 +149,7 @@ index 02d9e3d..ae02936 100644
  export declare function summarizedMessages(view: ContextView, cut: number): Message[];
  /**
 diff --git a/dist/harness/compaction.js b/dist/harness/compaction.js
-index c403297..8c93557 100644
+index a3b43dff65..fd4a95fc82 100644
 --- a/dist/harness/compaction.js
 +++ b/dist/harness/compaction.js
 @@ -67,8 +67,8 @@ export const CompactionTask = defineTask({
@@ -189,7 +189,7 @@ index c403297..8c93557 100644
              if (decision?.kind === "decline")
                  return complete(runtime, context);
              if (decision?.kind === "summary")
-@@ -226,7 +245,9 @@ export function compactionPolicy(settings, model, conversation) {
+@@ -227,7 +246,9 @@ export function compactionPolicy(settings, model, conversation) {
   * that entry: an entry whose contribution starts with a user or assistant message, never a tool result, and never a
   * user entry that a result of the preceding assistant's calls still follows.
   */
@@ -200,7 +200,7 @@ index c403297..8c93557 100644
      const { contributions } = view;
      const start = view.head === undefined ? 0 : 1;
      const candidates = [];
-@@ -251,6 +272,37 @@ export function selectCut(view, keepRecentTokens) {
+@@ -252,6 +273,37 @@ export function selectCut(view, keepRecentTokens) {
              return cut;
      return undefined;
  }
@@ -278,7 +278,7 @@ index ed1f22b..873a609 100644
      /** Absent in checkpoints of earlier versions. */
      thinkingLevel?: ModelThinkingLevel;
 diff --git a/dist/harness/generation.js b/dist/harness/generation.js
-index cb9461c..2f41299 100644
+index e456da6c6d..62cf3f1b9c 100644
 --- a/dist/harness/generation.js
 +++ b/dist/harness/generation.js
 @@ -48,10 +48,13 @@ export const GenerationTask = defineTask({
@@ -366,7 +366,7 @@ index cb9461c..2f41299 100644
              await classify(runtime, request, message, context);
          },
          tools: async (task, runtime, context) => {
-@@ -371,15 +378,28 @@ function compactionFailure(outcome) {
+@@ -372,15 +379,28 @@ function compactionFailure(outcome) {
              return "Compaction was aborted";
      }
  }
@@ -398,7 +398,7 @@ index cb9461c..2f41299 100644
          };
      }, context);
  }
-@@ -389,7 +409,7 @@ async function failModelError(runtime, text, context) {
+@@ -390,7 +410,7 @@ async function failModelError(runtime, text, context) {
   * poll's by polling its deferred response again, or, with no retry left, the run ends `interrupted`.
   */
  async function interrupted(runtime, checkpoint, context) {
@@ -406,8 +406,8 @@ index cb9461c..2f41299 100644
 +    const { attempt, compacted, payloadCompactionStage } = checkpoint;
      const policy = runtime.settings.retry;
      const retry = policy.enabled && attempt <= policy.maxRetries;
-     const until = retry ? runtime.now() + retryDelayMs(policy, attempt) : 0;
-@@ -417,7 +437,14 @@ async function interrupted(runtime, checkpoint, context) {
+     const from = runtime.now();
+@@ -419,7 +439,14 @@ async function interrupted(runtime, checkpoint, context) {
                          handle: polled.handle,
                      },
                  };
@@ -423,7 +423,7 @@ index cb9461c..2f41299 100644
              return { status: "sleeping", checkpoint: next, until };
          }
          await endFailedRun(tx, runtime, live, failure, { status: "unanswered", reason: "interrupted", detail: text });
-@@ -615,7 +642,7 @@ async function classify(runtime, request, message, context) {
+@@ -617,7 +644,7 @@ async function classify(runtime, request, message, context) {
      // An abort mark or close: the abort invocation or the reopened run handles the committed state.
      runtime.signal.throwIfAborted();
      const conversationId = runtime.conversationId;
@@ -432,7 +432,7 @@ index cb9461c..2f41299 100644
      // Record the requested level, as pi-agent-core's agent loop does.
      if (thinkingLevel !== undefined)
          message.thinkingLevel = thinkingLevel;
-@@ -628,6 +655,7 @@ async function classify(runtime, request, message, context) {
+@@ -630,6 +657,7 @@ async function classify(runtime, request, message, context) {
                  phase: "poll",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -440,7 +440,7 @@ index cb9461c..2f41299 100644
                  model: ref,
                  ...(thinkingLevel === undefined ? {} : { thinkingLevel }),
                  cutoff,
-@@ -648,20 +676,42 @@ async function classify(runtime, request, message, context) {
+@@ -650,20 +678,42 @@ async function classify(runtime, request, message, context) {
      }
      // The retry and compaction policies govern the next attempt, so they are read now rather than pinned at preparation.
      const settings = runtime.settings;
@@ -488,7 +488,7 @@ index cb9461c..2f41299 100644
                  return { status: "waiting", checkpoint, on: [child], policy: "allSettled" };
              }, context);
              return;
-@@ -671,6 +721,7 @@ async function classify(runtime, request, message, context) {
+@@ -673,6 +723,7 @@ async function classify(runtime, request, message, context) {
      // An overflow is never retried: only a compaction can make the next request fit.
      const retry = message.stopReason === "error" &&
          !overflow &&
@@ -496,7 +496,7 @@ index cb9461c..2f41299 100644
          isRetryableAssistantError(message) &&
          policy.enabled &&
          attempt <= policy.maxRetries;
-@@ -686,6 +737,7 @@ async function classify(runtime, request, message, context) {
+@@ -689,6 +740,7 @@ async function classify(runtime, request, message, context) {
                  phase: "retry",
                  attempt,
                  ...(compacted === undefined ? {} : { compacted }),
@@ -505,10 +505,10 @@ index cb9461c..2f41299 100644
              };
              return { status: "sleeping", checkpoint, until };
 diff --git a/dist/harness/types.d.ts b/dist/harness/types.d.ts
-index b122613..835baf6 100644
+index 922c4cbe3a..4cdd07cc04 100644
 --- a/dist/harness/types.d.ts
 +++ b/dist/harness/types.d.ts
-@@ -1023,6 +1023,11 @@ export interface GenerationHooks {
+@@ -1032,6 +1032,11 @@ export interface GenerationHooks {
      }>;
      /** Every terminal provider message, before classification. */
      afterResponse(message: AssistantMessage, api: HookApi, context: Context): void | Promise<void>;
@@ -520,7 +520,7 @@ index b122613..835baf6 100644
      /**
       * A final answer; the first result wins. Kind `continue` appends a user message and continues the run. `tasks` decide
       * whether the answer stands (spec suspendable §6): the answer is appended, the run's inputs stay open
-@@ -1140,6 +1145,10 @@ export interface CompactionHooks {
+@@ -1149,6 +1154,10 @@ export interface CompactionHooks {
      } | {
          readonly kind: "summary";
          readonly summary: string;
@@ -531,40 +531,6 @@ index b122613..835baf6 100644
      }>;
  }
  export {};
-diff --git a/dist/search.js b/dist/search.js
-index 7b05ef0be2..3d53359e9d 100644
---- a/dist/search.js
-+++ b/dist/search.js
-@@ -79,7 +79,10 @@ function indexDocument(document) {
-         namespaceTerms: new Set(tokenize(document.namespaceText ?? "")),
-     };
- }
--const wordSegmenter = new Intl.Segmenter(undefined, { granularity: "word" });
-+// Native runtimes without Segmenter still support the existing Unicode/Han search contract.
-+const wordSegmenter = typeof Intl.Segmenter === "function"
-+    ? new Intl.Segmenter(undefined, { granularity: "word" })
-+    : undefined;
- const STOP_WORDS = new Set([
-     "a",
-     "an",
-@@ -113,10 +116,15 @@ export function tokenize(text) {
-         .replace(/[^\p{L}\p{M}\p{N}]+/gu, " ");
-     // The segmenter costs about 15 times a split. Plain ASCII splits into the same words at spaces, so only other
-     // text, such as Chinese written without spaces, goes through it.
--    const words = /^[a-z0-9 ]*$/.test(normalized)
-+    const words = /^[a-z0-9 ]*$/.test(normalized) || wordSegmenter === undefined
-         ? normalized.split(" ")
-         : Array.from(wordSegmenter.segment(normalized), (segment) => (segment.isWordLike ? segment.segment : ""));
--    return words
-+    // Retain whole Han names and adjacent pairs independently of dictionary segmentation.
-+    const hanTerms = (normalized.match(/\p{Script=Han}+/gu) ?? []).flatMap((term) => {
-+        const chars = [...term];
-+        return chars.length > 2 ? [term, ...chars.slice(1).map((next, index) => chars[index] + next)] : [term];
-+    });
-+    return [...words, ...hanTerms.filter((term) => !words.includes(term))]
-         .filter((word) => word.length > 0 && !STOP_WORDS.has(word))
-         .map((word) => (/^[a-z0-9]+$/.test(word) ? stem(word) : word));
- }
 diff --git a/dist/session/session.js b/dist/session/session.js
 index 9167948312..5fe7d355db 100644
 --- a/dist/session/session.js
@@ -1077,17 +1043,18 @@ index 047a2a4e88..f7a27b03c0 100644
      candidateNextId(writes) {
          let nextId = this.nextId;
 diff --git a/dist/tool-search/tool-search.js b/dist/tool-search/tool-search.js
-index 117f75ef28..aa9d25d82d 100644
+index be49e37cba..f0a67b4278 100644
 --- a/dist/tool-search/tool-search.js
 +++ b/dist/tool-search/tool-search.js
-@@ -71,7 +71,9 @@ export function createToolSearchTool() {
-                 throw new Error("limit must be a positive integer");
-             const candidates = (await api.agent(context)).deferred;
-             const documents = candidates.map((tool) => ({ name: tool.name, text: searchText(tool) }));
--            const loaded = rankDocuments(query, documents, max);
+@@ -29,7 +29,10 @@ export function createToolSearchTool() {
+                 description: tool.description,
+                 inputSchema: tool.parameters,
+             }));
+-            const loaded = searchCatalog({ tools, namespaces: [] }, query, max).map((tool) => tool.name);
 +            // Explicit deferred names are admitted before ranked matches, even when their count exceeds limit.
 +            const named = [...new Set(query.split(/[\s,]+/))].filter((term) => candidates.some((tool) => tool.name === term));
-+            const loaded = [...named, ...rankDocuments(query, documents, max).filter((name) => !named.includes(name))].slice(0, Math.max(max, named.length));
++            const ranked = searchCatalog({ tools, namespaces: [] }, query, max).map((tool) => tool.name);
++            const loaded = [...named, ...ranked.filter((name) => !named.includes(name))].slice(0, Math.max(max, named.length));
              const text = loaded.length === 0
                  ? "No matching tools found."
                  : `Loaded ${loaded.length} tool${loaded.length === 1 ? "" : "s"}. They are available from your next call:\n${loaded

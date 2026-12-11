@@ -75,6 +75,31 @@ export function useSavedProviderConfiguration(providerId: string) {
   const [optimisticApiKeys, setOptimisticApiKeys] = useState<ApiKeyEntry[] | null>(null);
   const queuedApiKeys = useRef<ApiKeyEntry[] | null>(null);
   const apiKeyWrite = useRef<Promise<boolean> | null>(null);
+  const avatarOpStateRef = useRef<{ logoKey: string | null; pending: number; providerId: string }>({
+    logoKey: null,
+    pending: 0,
+    providerId: '',
+  });
+  const avatarOpQueueRef = useRef<Promise<unknown>>(Promise.resolve());
+
+  function enqueueAvatarOp<T>(
+    initialLogoKey: string | null,
+    work: (state: { logoKey: string | null }) => Promise<T>,
+  ): Promise<T> {
+    const state = avatarOpStateRef.current;
+    if (state.pending === 0 || state.providerId !== providerId) {
+      state.providerId = providerId;
+      state.logoKey = initialLogoKey;
+    }
+    state.pending += 1;
+    const run = avatarOpQueueRef.current
+      .then(() => work(state))
+      .finally(() => {
+        state.pending -= 1;
+      });
+    avatarOpQueueRef.current = run.catch(() => undefined);
+    return run;
+  }
   const savedApiKeys = queries.apiKeys;
   const apiKeys = optimisticApiKeys ?? savedApiKeys ?? [];
   const isLoading =
@@ -289,21 +314,42 @@ export function useSavedProviderConfiguration(providerId: string) {
             if (!trimmed || trimmed === provider.name) return Boolean(trimmed);
             return save({ name: trimmed });
           },
-          setAvatar: async (uri) => {
-            try {
-              await track(async () => {
-                if (uri) await providerAvatars.persist(providerId, uri);
-                else providerAvatars.remove(providerId);
-              });
-              return true;
-            } catch {
-              toast.show({
-                label: t('settings.provider.apiService.saveFailed'),
-                variant: 'danger',
-              });
-              return false;
-            }
-          },
+          setAvatar: (uri) =>
+            enqueueAvatarOp(provider.logoKey ?? null, async (state) => {
+              try {
+                await track(async () => {
+                  if (uri) {
+                    await providerAvatars.persist(providerId, uri);
+                    if (state.logoKey !== null) {
+                      await queries.saveProviderMutation.mutateAsync({ logoKey: null });
+                      state.logoKey = null;
+                    }
+                  } else {
+                    providerAvatars.remove(providerId);
+                  }
+                });
+                return true;
+              } catch {
+                toast.show({
+                  label: t('settings.provider.apiService.saveFailed'),
+                  variant: 'danger',
+                });
+                return false;
+              }
+            }),
+          setLogoKey: (logoKey) =>
+            enqueueAvatarOp(provider.logoKey ?? null, async (state) => {
+              if (logoKey === null && state.logoKey === null) {
+                providerAvatars.remove(providerId);
+                return true;
+              }
+              const saved = await save({ logoKey });
+              if (saved) {
+                state.logoKey = logoKey;
+                providerAvatars.remove(providerId);
+              }
+              return saved;
+            }),
           setBaseUrl: async (baseUrl) => {
             try {
               return await save(buildProviderPrimaryBaseUrlUpdates({ baseUrl, provider }));
@@ -332,6 +378,7 @@ export function useSavedProviderConfiguration(providerId: string) {
         apiKeyUrl: provider.websites?.apiKey ?? provider.websites?.official,
         avatarUri,
         isBusy: pendingCount > 0 || isAccountBusy,
+        logoKey: provider.logoKey ?? null,
         models,
         name: provider.name,
         presetProviderId: provider.presetProviderId,

@@ -9,12 +9,8 @@ imports all conversations into it without a destination or model picker. The pag
 input and progress; leaving it cancels pending work. The signed link is never persisted. Existing
 data remains in place. See [DeepSeek import](../../../../backend/services/deepseekImport/README.md).
 
-Backup exposes local full export and replacement restore through `Backend.backup`. This page only
-starts an export and selects an archive to restore; the app-wide `BackupDialog` in
-`appShell/backup` shows progress, the finished export with Save to Files and Share, and the restore
-preview that doubles as the destructive confirmation.
-The backend owns validation, operation lifetime and storage transitions. The app bootstrap gate
-owns the global restart surface after durable staging.
+Backup exposes local full export and replacement restore through `Backend.backup`, as well as manual cloud backup and phone-migration restore through `data/webdav` and `data/s3`. This page starts local exports, selects local archives, or opens the WebDAV / S3 configuration and backup list pages; the app-wide `BackupDialog` in `appShell/backup` shows capture, packing, upload, download, validation, and restore progress, the finished local export actions, and the restore preview confirmation.
+The backend owns validation, cloud storage credentials in SecureStore, operation lifetime and storage transitions. The app bootstrap gate owns the global restart surface after durable staging.
 
 Storage shows the size of the Agent's disposable execution file and clears it through
 `Backend.agent.clearWorkingStorage()` after a confirmation. Chats and files are unaffected; the

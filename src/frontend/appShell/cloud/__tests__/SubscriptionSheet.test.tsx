@@ -16,6 +16,7 @@ import {
   CloudAlipayPurchaseSchema,
   CloudAlipayQuoteSchema,
   CloudModelSchema,
+  type CloudDefaultModelSwitch,
   type CloudState,
   type CloudStoreProvider,
 } from '@/shared/contracts/cloud';
@@ -581,6 +582,25 @@ async function renderHost() {
   });
   return renderer.root;
 }
+
+test('shows one non-blocking toast when activation switches the default model', async () => {
+  setupHost();
+  closeSubscriptionSheet();
+  let notify: ((model: CloudDefaultModelSwitch) => void) | undefined;
+  const subscribeDefaultModelSwitch = (listener: typeof notify) => {
+    notify = listener;
+    return () => {
+      notify = undefined;
+    };
+  };
+  Object.assign(mockStore.cloud, { subscribeDefaultModelSwitch });
+  const root = await renderHost();
+  expect(mockShowToast).not.toHaveBeenCalled();
+  act(() => notify?.({ modelId: 'paid', modelName: 'Plus Model' }));
+  expect(mockShowToast).toHaveBeenCalledTimes(1);
+  expect(mockShowToast).toHaveBeenCalledWith({ label: 'Switched default model to Plus Model' });
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+});
 
 test('mounts the sheet only for an open request and keeps it mounted until dismissal settles', async () => {
   setupHost();

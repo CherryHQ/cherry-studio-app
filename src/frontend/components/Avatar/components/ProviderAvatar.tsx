@@ -4,6 +4,7 @@ import { BrandAvatar, BrandAvatarPhoto } from './BrandAvatar';
 import { ProviderBrandAvatar } from './ProviderBrandAvatar';
 
 type ProviderAvatarProps = {
+  logoKey?: string | null;
   presetProviderId?: string;
   providerId: string;
   providerName: string;
@@ -15,10 +16,11 @@ type ProviderAvatarProps = {
 
 /**
  * Provider logo with three-tier fallback (mirrors desktop `ProviderAvatar`):
- * ① uploaded custom avatar → ② built-in brand icon (`resolveProviderIcon`) →
+ * ① uploaded custom avatar → ② built-in brand icon (`logoKey` / `resolveProviderIcon`) →
  * ③ first-character placeholder.
  */
 export function ProviderAvatar({
+  logoKey,
   presetProviderId,
   providerId,
   providerName,
@@ -38,6 +40,7 @@ export function ProviderAvatar({
 
   return (
     <ProviderBrandAvatar
+      logoKey={logoKey}
       presetProviderId={presetProviderId}
       providerId={providerId}
       providerName={providerName}
