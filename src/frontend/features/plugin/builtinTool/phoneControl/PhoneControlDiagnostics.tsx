@@ -1,6 +1,4 @@
-import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
-import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
-import { Button, Section } from '@cherrystudio/ui/components';
+import { Button, DisclosureChevron, Section } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -22,27 +20,27 @@ export function PhoneControlDiagnostics({
   const rows = [
     {
       id: 'accessibility',
-      label: t('phoneControl.selfCheck.accessibility', 'Accessibility service'),
+      label: t('phoneControl.selfCheck.accessibility'),
       ready: selfCheck?.accessibilityEnabled,
     },
     {
       id: 'overlay',
-      label: t('phoneControl.selfCheck.overlay', 'Floating capsule'),
+      label: t('phoneControl.selfCheck.overlay'),
       ready: selfCheck?.overlayPermissionGranted,
     },
     {
       id: 'battery',
-      label: t('phoneControl.selfCheck.battery', 'Unrestricted battery'),
+      label: t('phoneControl.selfCheck.battery'),
       ready: selfCheck?.batteryOptimizationIgnored,
     },
     {
       id: 'display',
-      label: t('phoneControl.selfCheck.virtualDisplay', 'Virtual display support'),
+      label: t('phoneControl.selfCheck.virtualDisplay'),
       ready: selfCheck?.canCreateVirtualDisplay,
     },
     {
       id: 'focus',
-      label: t('phoneControl.selfCheck.independentFocus', 'Independent focus'),
+      label: t('phoneControl.selfCheck.independentFocus'),
       ready: selfCheck?.supportsIndependentFocus,
     },
     {
@@ -52,21 +50,19 @@ export function PhoneControlDiagnostics({
     },
     {
       id: 'touch',
-      label: t('phoneControl.selfCheck.touch', 'Touch input'),
+      label: t('phoneControl.selfCheck.touch'),
       ready: selfCheck?.canDispatchTouch,
     },
     {
       id: 'capture',
-      label: t('phoneControl.selfCheck.capture', 'Screen capture'),
+      label: t('phoneControl.selfCheck.capture'),
       ready: selfCheck?.canCaptureScreen,
     },
   ];
   const statusLabel = (ready: boolean | null | undefined) => {
-    if (isChecking) return t('phoneControl.selfCheck.checking', 'Checking…');
-    if (ready == null) return t('phoneControl.selfCheck.unchecked', 'Unchecked');
-    return ready
-      ? t('phoneControl.selfCheck.ready', 'Ready')
-      : t('phoneControl.selfCheck.missing', 'Not ready');
+    if (isChecking) return t('phoneControl.selfCheck.checking');
+    if (failed || ready == null) return t('phoneControl.selfCheck.unchecked');
+    return ready ? t('phoneControl.selfCheck.ready') : t('phoneControl.selfCheck.missing');
   };
 
   return (
@@ -76,13 +72,7 @@ export function PhoneControlDiagnostics({
         label={t('phoneControl.selfCheck.title')}
         onPress={() => setExpanded(!expanded)}
         showChevron={false}
-        trailing={
-          expanded ? (
-            <ChevronUpIcon className="size-4 text-muted-foreground" />
-          ) : (
-            <ChevronDownIcon className="size-4 text-muted-foreground" />
-          )
-        }
+        trailing={<DisclosureChevron expanded={expanded} />}
       />
       {expanded ? (
         <>

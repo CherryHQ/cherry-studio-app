@@ -10,30 +10,15 @@ import type { PhoneControlModule } from '@/shared/contracts/phoneControl';
 function getPairingError(message: string, t: TFunction) {
   switch (message) {
     case 'pairing_unauthorized':
-      return t(
-        'phoneControl.setup.pairing.unauthorized',
-        'Debugging authorization was rejected. Enter a fresh wireless pairing code and tap Reset pairing key & reconnect, or approve the USB debugging prompt for a USB setup.',
-      );
+      return t('phoneControl.setup.pairing.unauthorized');
     case 'pairing_service_unavailable':
-      return t(
-        'phoneControl.setup.pairing.pairingServiceUnavailable',
-        'Could not find the pairing service. Keep the pairing dialog open and enter the port shown with the code.',
-      );
+      return t('phoneControl.setup.pairing.pairingServiceUnavailable');
     case 'connect_service_unavailable':
-      return t(
-        'phoneControl.setup.pairing.connectServiceUnavailable',
-        'Could not find the connection service. Enter the port from the main Wireless debugging screen.',
-      );
+      return t('phoneControl.setup.pairing.connectServiceUnavailable');
     case 'manual_pairing_required':
-      return t(
-        'phoneControl.setup.pairing.manualPairingRequired',
-        'Pair with a fresh six-digit code or enter a connection port if debugging is already set up.',
-      );
+      return t('phoneControl.setup.pairing.manualPairingRequired');
     default:
-      return t(
-        'phoneControl.setup.pairing.failed',
-        'Could not connect. Check that debugging is enabled and retry with a fresh pairing code or the current connection port.',
-      );
+      return t('phoneControl.setup.pairing.failed');
   }
 }
 
@@ -44,11 +29,11 @@ function isInvalidPort(port: number | undefined) {
 export function WirelessPairingForm({
   onPair,
   onSettled,
-  wirelessAvailable,
+  allowUsbReset,
 }: {
   onPair: PhoneControlModule['pairAndConnectWirelessShell'];
   onSettled: () => void;
-  wirelessAvailable: boolean;
+  allowUsbReset: boolean;
 }) {
   const { t } = useTranslation();
   const [pairingCode, setPairingCode] = useState('');
@@ -56,28 +41,18 @@ export function WirelessPairingForm({
   const [connectPortText, setConnectPortText] = useState('');
   const [error, setError] = useState<string | null>(null);
   const { isRunning, kind, run } = useAsyncAction<'connect' | 'reset'>();
-  const pairingPort = wirelessAvailable && pairingPortText ? Number(pairingPortText) : undefined;
+  const pairingPort = pairingPortText ? Number(pairingPortText) : undefined;
   const connectPort = connectPortText ? Number(connectPortText) : undefined;
   const invalidPairingPort = isInvalidPort(pairingPort);
   const invalidConnectPort = isInvalidPort(connectPort);
-  const code = wirelessAvailable ? pairingCode : '';
   const canConnect =
-    (code.length === 6 || (code.length === 0 && pairingPort === undefined)) &&
+    (pairingCode.length === 6 || (pairingCode.length === 0 && pairingPort === undefined)) &&
     !invalidPairingPort &&
     !invalidConnectPort;
-  const codeLabel = t(
-    'phoneControl.setup.pairing.code',
-    'Six-digit pairing code (optional with a connection port)',
-  );
-  const pairingPortLabel = t('phoneControl.setup.pairing.port', 'Pairing port (optional)');
-  const connectPortLabel = t(
-    'phoneControl.setup.pairing.connectPort',
-    'Connection port (optional)',
-  );
-  const invalidPortLabel = t(
-    'phoneControl.setup.pairing.invalidPort',
-    'Enter a port from 1 to 65535.',
-  );
+  const codeLabel = t('phoneControl.setup.pairing.code');
+  const pairingPortLabel = t('phoneControl.setup.pairing.port');
+  const connectPortLabel = t('phoneControl.setup.pairing.connectPort');
+  const invalidPortLabel = t('phoneControl.setup.pairing.invalidPort');
 
   const pair = async (resetPairing: boolean) => {
     Keyboard.dismiss();
@@ -86,7 +61,7 @@ export function WirelessPairingForm({
         setError(null);
         try {
           return await onPair({
-            pairingCode: code || undefined,
+            pairingCode: pairingCode || undefined,
             pairingPort,
             connectPort,
             resetPairing,
@@ -111,35 +86,31 @@ export function WirelessPairingForm({
   };
 
   return (
-    <View className="gap-3 px-4 py-3">
-      {wirelessAvailable ? (
-        <TextField disabled={isRunning}>
-          <TextField.Label>{codeLabel}</TextField.Label>
-          <Input
-            accessibilityLabel={codeLabel}
-            autoComplete="off"
-            keyboardType="number-pad"
-            maxLength={6}
-            onChangeText={(value) => setPairingCode(value.replace(/\D/g, ''))}
-            testID="phone-control-pairing-code"
-            value={pairingCode}
-          />
-        </TextField>
-      ) : null}
-      {wirelessAvailable ? (
-        <TextField disabled={isRunning} invalid={invalidPairingPort}>
-          <TextField.Label>{pairingPortLabel}</TextField.Label>
-          <Input
-            accessibilityLabel={pairingPortLabel}
-            keyboardType="number-pad"
-            maxLength={5}
-            onChangeText={(value) => setPairingPortText(value.replace(/\D/g, ''))}
-            testID="phone-control-pairing-port"
-            value={pairingPortText}
-          />
-          <TextField.Error>{invalidPortLabel}</TextField.Error>
-        </TextField>
-      ) : null}
+    <View className="gap-4">
+      <TextField disabled={isRunning}>
+        <TextField.Label>{codeLabel}</TextField.Label>
+        <Input
+          accessibilityLabel={codeLabel}
+          autoComplete="off"
+          keyboardType="number-pad"
+          maxLength={6}
+          onChangeText={(value) => setPairingCode(value.replace(/\D/g, ''))}
+          testID="phone-control-pairing-code"
+          value={pairingCode}
+        />
+      </TextField>
+      <TextField disabled={isRunning} invalid={invalidPairingPort}>
+        <TextField.Label>{pairingPortLabel}</TextField.Label>
+        <Input
+          accessibilityLabel={pairingPortLabel}
+          keyboardType="number-pad"
+          maxLength={5}
+          onChangeText={(value) => setPairingPortText(value.replace(/\D/g, ''))}
+          testID="phone-control-pairing-port"
+          value={pairingPortText}
+        />
+        <TextField.Error>{invalidPortLabel}</TextField.Error>
+      </TextField>
       <TextField disabled={isRunning} invalid={invalidConnectPort}>
         <TextField.Label>{connectPortLabel}</TextField.Label>
         <Input
@@ -157,23 +128,22 @@ export function WirelessPairingForm({
         loading={kind === 'connect'}
         onPress={() => void pair(false)}
         testID="phone-control-pair-and-connect"
-      >
-        <Button.Label>
-          {code
-            ? t('phoneControl.setup.pairing.connect', 'Pair & Connect')
-            : t('phoneControl.setup.pairing.connectOnly', 'Connect')}
-        </Button.Label>
-      </Button>
-      <Button
-        disabled={!canConnect || isRunning || (wirelessAvailable && code.length !== 6)}
-        loading={kind === 'reset'}
-        onPress={() => void pair(true)}
-        testID="phone-control-reset-pairing"
         variant="secondary"
       >
         <Button.Label>
-          {t('phoneControl.setup.pairing.reset', 'Reset pairing key & reconnect')}
+          {pairingCode
+            ? t('phoneControl.setup.pairing.connect')
+            : t('phoneControl.setup.pairing.connectOnly')}
         </Button.Label>
+      </Button>
+      <Button
+        disabled={!canConnect || isRunning || (!allowUsbReset && pairingCode.length !== 6)}
+        loading={kind === 'reset'}
+        onPress={() => void pair(true)}
+        testID="phone-control-reset-pairing"
+        variant="ghost"
+      >
+        <Button.Label>{t('phoneControl.setup.pairing.reset')}</Button.Label>
       </Button>
       {error !== null ? (
         <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">

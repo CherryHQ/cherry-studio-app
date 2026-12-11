@@ -1,7 +1,7 @@
-import { Section, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Section, Spinner, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { FlatList, Text, View } from 'react-native';
 
 import { InlineSearch, useInlineSearch } from '@/frontend/components/InlineSearch';
 import { usePreference } from '@/frontend/data';
@@ -18,7 +18,7 @@ export function PhoneControlAppAccess({
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
-  const [expanded, setExpanded] = useState(false);
+  const [open, setOpen] = useState(false);
   const [apps, setApps] = useState<PhoneControlAppInfo[] | 'failed' | null>(null);
   const [blocked, setBlocked] = usePreference('feature.phone_control.blocked_packages');
   const load = useAsyncAction();
@@ -44,53 +44,78 @@ export function PhoneControlAppAccess({
       toast.show({ label: t('phoneControl.settings.saveFailed'), variant: 'danger' });
   };
 
+  const summary = blocked.length
+    ? t('phoneControl.appAccess.count', { count: blocked.length })
+    : t('phoneControl.appAccess.none');
+
   return (
-    <Section title={t('phoneControl.appAccess.title')}>
+    <>
       <Section.Item
-        accessibilityState={{ expanded }}
-        description={t('phoneControl.appAccess.description')}
+        accessibilityHint={summary}
         label={t('phoneControl.appAccess.blockedApps')}
         onPress={() => {
-          setExpanded(!expanded);
-          if (!expanded) void refresh();
+          setQuery('');
+          setOpen(true);
+          void refresh();
         }}
+        showChevron
         testID="phone-control-blocked-apps"
+        trailing={<Text className="text-sm text-muted-foreground">{summary}</Text>}
       />
-      {expanded && !load.isRunning && apps === 'failed' ? (
-        <Section.Item
-          description={t('phoneControl.appAccess.loadFailed')}
-          label={t('common.retry')}
-          onPress={refresh}
-          showChevron={false}
-        />
-      ) : null}
-      {expanded && load.isRunning ? (
-        <Text accessibilityLiveRegion="polite" className="px-4 py-3 text-sm text-muted-foreground">
-          {t('phoneControl.appAccess.loading')}
-        </Text>
-      ) : null}
-      {expanded && !load.isRunning && Array.isArray(apps) ? (
-        <>
-          <View className="px-4 py-2">
-            <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
-          </View>
-          {results.map(({ label, packageName }) => (
-            <Section.SwitchItem
-              description={packageName}
-              disabled={save.isRunning}
-              key={packageName}
-              label={label}
-              onValueChange={(value) => void changeAccess(packageName, value)}
-              value={blocked.includes(packageName)}
+      <BottomSheet
+        avoidKeyboard
+        closeAction={{ accessibilityLabel: t('common.close') }}
+        onClose={() => setOpen(false)}
+        open={open}
+        size="large"
+        title={t('phoneControl.appAccess.blockedApps')}
+      >
+        <View className="flex-1 gap-3 px-4 pt-2">
+          <Text className="text-sm text-muted-foreground">
+            {t('phoneControl.appAccess.description')}
+          </Text>
+          <InlineSearch layout="embedded" onChangeText={setQuery} value={query} />
+          {load.isRunning ? (
+            <View accessibilityLiveRegion="polite" className="flex-row items-center gap-2 py-3">
+              <Spinner size="sm" />
+              <Text className="shrink text-sm text-muted-foreground">
+                {t('phoneControl.appAccess.loading')}
+              </Text>
+            </View>
+          ) : apps === 'failed' ? (
+            <Section.Item
+              description={t('phoneControl.appAccess.loadFailed')}
+              label={t('common.retry')}
+              onPress={refresh}
             />
-          ))}
-          {results.length === 0 ? (
-            <Text className="px-4 py-3 text-sm text-muted-foreground">
-              {t(isFiltering ? 'phoneControl.appAccess.noMatches' : 'phoneControl.appAccess.empty')}
-            </Text>
-          ) : null}
-        </>
-      ) : null}
-    </Section>
+          ) : (
+            <FlatList
+              data={results}
+              keyboardShouldPersistTaps="handled"
+              keyExtractor={(app) => app.packageName}
+              renderItem={({ item }) => (
+                <Section.SwitchItem
+                  inset="none"
+                  description={item.packageName}
+                  disabled={save.isRunning}
+                  label={item.label}
+                  onValueChange={(value) => void changeAccess(item.packageName, value)}
+                  value={blocked.includes(item.packageName)}
+                />
+              )}
+              ListEmptyComponent={
+                <Text className="py-3 text-sm text-muted-foreground">
+                  {t(
+                    isFiltering
+                      ? 'phoneControl.appAccess.noMatches'
+                      : 'phoneControl.appAccess.empty',
+                  )}
+                </Text>
+              }
+            />
+          )}
+        </View>
+      </BottomSheet>
+    </>
   );
 }

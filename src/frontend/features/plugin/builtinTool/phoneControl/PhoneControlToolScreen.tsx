@@ -1,8 +1,8 @@
-import { Button, OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
+import { Button, Chip, Section, Surface, useToast } from '@cherrystudio/ui/components';
 import { Redirect } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, View } from 'react-native';
+import { Platform, Text, View } from 'react-native';
 
 import { useOpenProviderSetup } from '@/frontend/appShell/navigation';
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -16,17 +16,35 @@ import { matchesModelPickerBadges } from '@/frontend/components/ModelPicker/badg
 import { usePreference } from '@/frontend/data';
 import { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import type { PhoneControlMode } from '@/shared/contracts/phoneControl';
 
 import { isPhoneControlAvailable } from '../../../../../../modules/phone-control';
 import { BUILTIN_TOOLS } from '../builtinTools';
 import { BuiltinToolPage } from '../components/BuiltinToolPage';
+import { PhoneControlAdvancedSettings } from './PhoneControlAdvancedSettings';
 import { PhoneControlAppAccess } from './PhoneControlAppAccess';
-import { PhoneControlBackgroundSetup } from './PhoneControlBackgroundSetup';
-import { PhoneControlDiagnostics } from './PhoneControlDiagnostics';
-import { PhoneControlForegroundSetup } from './PhoneControlForegroundSetup';
+import { PhoneControlPairingSheet } from './PhoneControlPairingSheet';
 import { getPhoneControlReadiness, PHONE_CONTROL_READINESS_KEYS } from './phoneControlReadiness';
 import { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
+
+const READINESS_DESCRIPTIONS = {
+  off: 'phoneControl.readiness.offDescription',
+  setup: 'phoneControl.readiness.setupDescription',
+  foreground: 'phoneControl.readiness.foregroundDescription',
+  background: 'phoneControl.readiness.backgroundDescription',
+} as const;
+
+function ModeLabel({ label, status }: { label: string; status?: string }) {
+  return (
+    <View className="flex-row flex-wrap items-center justify-between gap-2">
+      <Text className="shrink text-base font-medium text-foreground">{label}</Text>
+      {status ? (
+        <Chip.Tag className="max-w-full self-center border-0 px-2 py-0.5">
+          <Chip.Label className="text-xs text-muted-foreground">{status}</Chip.Label>
+        </Chip.Tag>
+      ) : null}
+    </View>
+  );
+}
 
 function isVisionModel({ model }: ModelPickerModelItem) {
   return matchesModelPickerBadges(model, ['vision']);
@@ -52,8 +70,7 @@ function PhoneControlSettings() {
   const [floatingCapsule, setFloatingCapsule] = usePreference(
     'feature.phone_control.floating_capsule_enabled',
   );
-  const [picker, setPicker] = useState<'mode' | 'model' | null>(null);
-  const [expanded, setExpanded] = useState<boolean | null>(null);
+  const [picker, setPicker] = useState<'guided' | 'manual' | 'model' | null>(null);
   const { isRunning: isSaving, run: save } = useAsyncAction();
   const { getModelItem } = useModelPickerData({ modelType: 'all' });
   const model = getModelItem(visionModelId);
@@ -62,17 +79,10 @@ function PhoneControlSettings() {
     (selfCheck?.androidApiLevel ?? Number(Platform.Version)) >= 31 &&
     selfCheck?.canCreateVirtualDisplay !== false;
   const readiness = getPhoneControlReadiness(enabled, mode, floatingCapsule, selfCheck);
-  const foregroundOption = {
-    description: t('phoneControl.mode.foreground.description'),
-    label: t('phoneControl.mode.foreground.label'),
-    value: 'foreground_accessibility',
-  } as const;
-  const backgroundOption = {
-    description: t('phoneControl.mode.virtualDisplay.description'),
-    label: t('phoneControl.mode.virtualDisplay.label'),
-    value: 'virtual_display',
-  } as const;
-  const modeLabel = t('phoneControl.mode.title');
+  const isBackground = mode === 'virtual_display';
+  const connected = selfCheck?.helperStatus === 'connected';
+  const foregroundLabel = t('phoneControl.mode.foreground.label');
+  const backgroundLabel = t('phoneControl.mode.virtualDisplay.label');
   const modelLabel = t('phoneControl.visionModel.title');
   const followChatLabel = t('phoneControl.visionModel.followChat');
   const closePicker = () => setPicker(null);
@@ -94,9 +104,16 @@ function PhoneControlSettings() {
   };
   let nextStep: { label: string; onPress(): void } | undefined;
   if (readiness === 'setup') {
-    if (!selfCheck) {
+    if (!selfCheck?.platformSupported) {
       nextStep = { label: t('phoneControl.selfCheck.recheck'), onPress: check.refresh };
-    } else if (!selfCheck.accessibilityEnabled) {
+    } else if (isBackground && !supportsBackground) {
+      nextStep = {
+        label: t('phoneControl.mode.useForeground'),
+        onPress: () => void savePreference(() => setMode('foreground_accessibility')),
+      };
+    } else if (isBackground && !connected) {
+      nextStep = { label: t('phoneControl.guided.setUp'), onPress: () => setPicker('guided') };
+    } else if (!isBackground && !selfCheck.accessibilityEnabled) {
       nextStep = {
         label: t('phoneControl.setup.accessibility.open'),
         onPress: () => openSettings(phone.openAccessibilitySettings),
@@ -106,67 +123,97 @@ function PhoneControlSettings() {
         label: t('phoneControl.setup.capsule.open'),
         onPress: () => openSettings(phone.openOverlaySettings),
       };
-    } else if (!selfCheck.canDispatchTouch) {
+    } else {
       nextStep = { label: t('phoneControl.selfCheck.recheck'), onPress: check.refresh };
-    } else if (mode === 'virtual_display' && !supportsBackground) {
-      nextStep = {
-        label: foregroundOption.label,
-        onPress: () => void savePreference(() => setMode('foreground_accessibility')),
-      };
-    } else if (mode === 'virtual_display' && selfCheck.helperStatus !== 'connected') {
-      nextStep = {
-        label: t('phoneControl.helper.setUp'),
-        onPress: () => {
-          setExpanded(true);
-          openSettings(phone.openWirelessDebuggingSettings);
-        },
-      };
     }
   }
+  const backgroundStatus =
+    selfCheck == null
+      ? t('phoneControl.selfCheck.unchecked')
+      : t(connected ? 'phoneControl.helper.connected' : 'phoneControl.mode.needsPairing');
+  const statusTitle = t(PHONE_CONTROL_READINESS_KEYS[readiness]);
+  const statusDescription = t(READINESS_DESCRIPTIONS[readiness]);
 
   return (
     <>
       <BuiltinToolPage toolId="phoneControl">
-        <Section>
+        <Surface shape="card" className="gap-1 px-4 py-2">
           <Section.SwitchItem
-            description={t(PHONE_CONTROL_READINESS_KEYS[readiness])}
+            accessibilityLabel={t('phoneControl.settings.enabled')}
+            accessibilityHint={statusDescription}
+            density="comfortable"
+            inset="none"
+            description={statusDescription}
             disabled={isSaving}
-            label={t('phoneControl.settings.enabled')}
+            label={
+              <View className="flex-row items-center gap-2">
+                <View
+                  className={`size-2 rounded-full ${readiness === 'off' ? 'bg-muted-foreground' : readiness === 'setup' ? 'bg-warning' : 'bg-success'}`}
+                />
+                <Text className="min-w-0 shrink text-xl font-semibold text-foreground">
+                  {statusTitle}
+                </Text>
+              </View>
+            }
             onValueChange={(value) => void savePreference(() => setEnabled(value))}
             testID="phone-control-enable"
             value={enabled}
           />
           {nextStep ? (
-            <View className="items-start px-4 py-3">
-              <Button disabled={isSaving || check.isChecking} onPress={nextStep.onPress} size="sm">
+            <View className="pb-2">
+              <Button
+                disabled={isSaving || (!selfCheck && check.isChecking)}
+                onPress={nextStep.onPress}
+              >
                 <Button.Label>{nextStep.label}</Button.Label>
               </Button>
             </View>
           ) : null}
-        </Section>
-        <PhoneControlForegroundSetup
-          openSettings={openSettings}
-          phone={phone}
-          refresh={check.refresh}
-        />
-        <PhoneControlBackgroundSetup
-          expanded={supportsBackground && (expanded ?? mode === 'virtual_display')}
-          openSettings={openSettings}
-          phone={phone}
-          refresh={check.refresh}
-          setExpanded={setExpanded}
-          supported={supportsBackground}
-        >
-          <Section.SelectItem
-            description={
-              !supportsBackground ? t('phoneControl.setup.background.unavailable') : undefined
+        </Surface>
+        <Section title={t('phoneControl.mode.title')}>
+          <Section.RadioItem
+            description={t(
+              supportsBackground
+                ? 'phoneControl.mode.virtualDisplay.description'
+                : 'phoneControl.setup.background.unavailable',
+            )}
+            disabled={isSaving || !supportsBackground}
+            label={
+              <ModeLabel
+                label={backgroundLabel}
+                status={supportsBackground ? backgroundStatus : undefined}
+              />
             }
-            disabled={isSaving}
-            label={modeLabel}
-            onPress={() => setPicker('mode')}
-            value={mode === 'virtual_display' ? backgroundOption.label : foregroundOption.label}
+            onPress={() => void savePreference(() => setMode('virtual_display'))}
+            selected={isBackground}
           />
-        </PhoneControlBackgroundSetup>
+          <Section.RadioItem
+            description={t('phoneControl.mode.foreground.description')}
+            disabled={isSaving}
+            label={
+              <ModeLabel
+                label={foregroundLabel}
+                status={
+                  !isBackground && selfCheck?.accessibilityEnabled === false
+                    ? t('phoneControl.mode.needsPermission')
+                    : undefined
+                }
+              />
+            }
+            onPress={() => {
+              if (isBackground) void savePreference(() => setMode('foreground_accessibility'));
+              else if (selfCheck?.accessibilityEnabled === false)
+                openSettings(phone.openAccessibilitySettings);
+            }}
+            selected={!isBackground}
+          />
+          {isBackground && supportsBackground && !connected ? (
+            <Section.Item
+              label={t('phoneControl.guided.title')}
+              onPress={() => setPicker('guided')}
+            />
+          ) : null}
+        </Section>
         <Section title={t('phoneControl.settings.modelAndSafety')}>
           <Section.SelectItem
             disabled={isSaving}
@@ -196,32 +243,30 @@ function PhoneControlSettings() {
           />
           <Section.SwitchItem
             disabled={isSaving}
-            label={t('phoneControl.settings.keepScreenAwake')}
-            onValueChange={(value) => void savePreference(() => setScreenAwake(value))}
-            value={screenAwake}
-          />
-          <Section.SwitchItem
-            disabled={isSaving}
             label={t('phoneControl.settings.floatingCapsule')}
             onValueChange={(value) => void savePreference(() => setFloatingCapsule(value))}
             value={floatingCapsule}
           />
+          <PhoneControlAppAccess listInstalledApps={phone.listInstalledApps} />
         </Section>
-        <PhoneControlAppAccess listInstalledApps={phone.listInstalledApps} />
-        <PhoneControlDiagnostics check={check} selfCheck={selfCheck} />
+        <PhoneControlAdvancedSettings
+          diagnostic={check}
+          onManualPairing={() => setPicker('manual')}
+          onScreenAwakeChange={(value) => void savePreference(() => setScreenAwake(value))}
+          openSettings={openSettings}
+          phone={phone}
+          saving={isSaving}
+          screenAwake={screenAwake}
+        />
       </BuiltinToolPage>
-      <OptionPickerBottomSheet<PhoneControlMode>
-        onClose={closePicker}
-        onValueChange={(value) => {
-          setExpanded(value === 'virtual_display');
-          void savePreference(() => setMode(value));
-        }}
-        open={picker === 'mode'}
-        options={supportsBackground ? [foregroundOption, backgroundOption] : [foregroundOption]}
-        selectedValue={mode}
-        size="compact"
-        title={modeLabel}
-      />
+      {picker === 'guided' || picker === 'manual' ? (
+        <PhoneControlPairingSheet
+          initialManual={picker === 'manual'}
+          onClosed={closePicker}
+          state={phone.state}
+          refresh={check.refresh}
+        />
+      ) : null}
       {picker === 'model' ? (
         <ModelPickerDrawer
           emptyText={t('phoneControl.visionModel.empty')}

@@ -27,20 +27,68 @@ const ready: PhoneControlSelfCheck = {
   checkedAt: 1,
 };
 
-test('readiness reports the selected mode from permissions and capability checks', () => {
-  expect(getPhoneControlReadiness(false, 'virtual_display', true, ready)).toBe('off');
-  expect(getPhoneControlReadiness(true, 'foreground_accessibility', true, null)).toBe('setup');
-  const noOverlay = { ...ready, overlayPermissionGranted: false };
-  expect(getPhoneControlReadiness(true, 'foreground_accessibility', true, noOverlay)).toBe('setup');
-  expect(getPhoneControlReadiness(true, 'foreground_accessibility', false, noOverlay)).toBe(
-    'foreground',
-  );
-  expect(getPhoneControlReadiness(true, 'virtual_display', true, ready)).toBe('background');
+describe.each(['virtual_display', 'foreground_accessibility'] as const)('%s', (mode) => {
+  test('switching off takes precedence over missing capabilities', () => {
+    expect(getPhoneControlReadiness(false, mode, true, null)).toBe('off');
+    expect(getPhoneControlReadiness(false, mode, false, ready)).toBe('off');
+  });
+
+  test('requires a supported platform and a completed self-check', () => {
+    expect(getPhoneControlReadiness(true, mode, false, null)).toBe('setup');
+    expect(
+      getPhoneControlReadiness(true, mode, false, { ...ready, platformSupported: false }),
+    ).toBe('setup');
+  });
+
+  test('overlay permission is required only when the capsule is enabled', () => {
+    const check = { ...ready, overlayPermissionGranted: false };
+    expect(getPhoneControlReadiness(true, mode, true, check)).toBe('setup');
+    expect(getPhoneControlReadiness(true, mode, false, check)).toBe(
+      mode === 'virtual_display' ? 'background' : 'foreground',
+    );
+  });
+});
+
+test('background tasks work without accessibility or foreground touch input', () => {
+  const check = { ...ready, accessibilityEnabled: false, canDispatchTouch: false };
+  expect(getPhoneControlReadiness(true, 'virtual_display', true, check)).toBe('background');
   expect(
     getPhoneControlReadiness(true, 'virtual_display', true, {
-      ...ready,
-      helperConnected: false,
-      helperStatus: 'disconnected',
+      ...check,
+      canCreateVirtualDisplay: false,
+    }),
+  ).toBe('setup');
+});
+
+test.each(['disconnected', 'unavailable'] as const)(
+  'background setup is incomplete when the helper is %s',
+  (helperStatus) => {
+    expect(
+      getPhoneControlReadiness(true, 'virtual_display', true, { ...ready, helperStatus }),
+    ).toBe('setup');
+  },
+);
+
+test('on-screen tasks require accessibility and touch, independently of background pairing', () => {
+  const check = {
+    ...ready,
+    helperConnected: false,
+    helperStatus: 'disconnected' as const,
+    canCreateVirtualDisplay: false,
+  };
+  expect(getPhoneControlReadiness(true, 'foreground_accessibility', true, check)).toBe(
+    'foreground',
+  );
+  expect(
+    getPhoneControlReadiness(true, 'foreground_accessibility', true, {
+      ...check,
+      accessibilityEnabled: false,
+    }),
+  ).toBe('setup');
+  expect(
+    getPhoneControlReadiness(true, 'foreground_accessibility', true, {
+      ...check,
+      canDispatchTouch: false,
     }),
   ).toBe('setup');
 });

@@ -14,15 +14,13 @@ export function getPhoneControlReadiness(
   check: PhoneControlSelfCheck | null,
 ): keyof typeof PHONE_CONTROL_READINESS_KEYS {
   if (!enabled) return 'off';
-  if (
-    !check?.platformSupported ||
-    !check.accessibilityEnabled ||
-    !check.canDispatchTouch ||
-    (floatingCapsule && !check.overlayPermissionGranted)
-  )
+  if (!check?.platformSupported || (floatingCapsule && !check.overlayPermissionGranted)) {
     return 'setup';
-  if (mode === 'foreground_accessibility') return 'foreground';
-  return check.canCreateVirtualDisplay && check.helperStatus === 'connected'
-    ? 'background'
-    : 'setup';
+  }
+  if (mode === 'virtual_display') {
+    return check.canCreateVirtualDisplay && check.helperStatus === 'connected'
+      ? 'background'
+      : 'setup';
+  }
+  return check.accessibilityEnabled && check.canDispatchTouch ? 'foreground' : 'setup';
 }
