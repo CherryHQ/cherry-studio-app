@@ -6,7 +6,6 @@ import { readCherryToolMetadata } from '@/shared/data/types/uiParts';
 import { replaceInlineTextRanges } from '@/shared/utils/replaceInlineTextRanges';
 
 const CITABLE_TOOL_NAMES = new Set(['web_search', 'web_fetch', 'kb_search', 'kb_read']);
-const SCOPED_CITATION_ID_PATTERN = /^[0-9a-f]{8}-[1-9]\d*$/i;
 const CIRCLED_CITATION_MARKERS = [
   '❶',
   '❷',
@@ -48,33 +47,56 @@ export type ResolvedMessageCitations = {
 };
 
 const CITATION_ID = '[A-Za-z0-9_-]+';
-const WEB_CITATION_ID = '[0-9A-Fa-f]{8}-[1-9][0-9]*';
-const CITATION_LIST_SEPARATOR = String.raw`[\t\p{Zs},;]+`;
+const WEB_CITATION_SCOPE = '[0-9A-Fa-f]{8}';
+const WEB_CITATION_NUMBER = '[1-9][0-9]*';
+const WEB_CITATION_ID = `${WEB_CITATION_SCOPE}-${WEB_CITATION_NUMBER}`;
+const SCOPED_CITATION_ID_PATTERN = new RegExp(`^${WEB_CITATION_ID}$`);
+const CITATION_LIST_SEPARATOR = String.raw`[\t\p{Zs},;]`;
 const SELECTION_PADDING = String.raw`[\t\p{Zs}]*`;
 const SELECTION_END = `(?=${SELECTION_PADDING}$)`;
 
-function citationList(id: string) {
-  const item = `(?:cite:)?${id}`;
-  return `${item}(?:${CITATION_LIST_SEPARATOR}${item})*`;
+function citationList(id: string, finalId = id) {
+  return `(?:(?:cite:)?${id}${CITATION_LIST_SEPARATOR}+)*(?:cite:)?${finalId}`;
 }
 
+const WEB_CITATION_SELECTION_LIST = citationList(
+  WEB_CITATION_ID,
+  `${WEB_CITATION_SCOPE}(?:-(?:${WEB_CITATION_NUMBER})?)?`,
+);
 const INTERNAL_CITATION_TOKEN = new RegExp(
   [
-    String.raw`\[cite:${citationList(CITATION_ID)}\]`,
-    String.raw`^${SELECTION_PADDING}cite:${citationList(WEB_CITATION_ID)}(?:\]|${SELECTION_END})`,
-    String.raw`\[cite:(?:${citationList(WEB_CITATION_ID)}|${CITATION_ID})?${SELECTION_END}`,
+    String.raw`\[cite:${SELECTION_PADDING}${citationList(CITATION_ID)}${CITATION_LIST_SEPARATOR}*\]`,
+    String.raw`^${SELECTION_PADDING}cite:(?:${citationList(WEB_CITATION_ID)}\]|${WEB_CITATION_SELECTION_LIST}${SELECTION_END})`,
+    String.raw`\[cite:(?:${SELECTION_PADDING}${WEB_CITATION_SELECTION_LIST}|${CITATION_ID})?${SELECTION_END}`,
     String.raw`(?:\uE200|^${SELECTION_PADDING})cite\uE202${CITATION_ID}(?:\uE202${CITATION_ID})*(?:\uE201|${SELECTION_END})`,
   ].join('|'),
   'gu',
 );
 
-/** Remove internal citation tokens from a plain-text quote selection. */
-export function stripInternalCitationTokens(text: string): string {
+/** Remove internal citation tokens, preserving code examples when the input is Markdown. */
+export function stripInternalCitationTokens(
+  text: string,
+  format: 'plain' | 'markdown' = 'plain',
+): string {
   const edits = Array.from(text.matchAll(INTERNAL_CITATION_TOKEN), (match) => ({
     start: match.index,
     end: match.index + match[0].length,
   }));
-  return edits.length ? replaceInlineTextRanges(text, edits) : text;
+  if (!edits.length) return text;
+  if (format === 'plain') return replaceInlineTextRanges(text, edits);
+
+  // Match against the full input first so a prose segment cannot introduce selection boundaries.
+  const proseEdits: typeof edits = [];
+  let index = 0;
+  mapMarkdownOutsideCode(text, (prose, start) => {
+    const end = start + prose.length;
+    while (index < edits.length && edits[index].start < end) {
+      const edit = edits[index++];
+      if (edit.start >= start && edit.end <= end) proseEdits.push(edit);
+    }
+    return prose;
+  });
+  return replaceInlineTextRanges(text, proseEdits);
 }
 
 type TextPart = Extract<CherryMessagePart, { type: 'text' }>;
