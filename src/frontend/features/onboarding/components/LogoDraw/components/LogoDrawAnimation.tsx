@@ -99,27 +99,22 @@ export function LogoDrawAnimation({
 
   useImperativeHandle(ref, () => ({ play: replay, replay, finish }), [finish, replay]);
 
-  const leftTrim = useDerivedValue(
-    () =>
-      segmentProgress(
-        master.value,
-        LOGO_DRAW_SEGMENTS.swirlLeft.from,
-        LOGO_DRAW_SEGMENTS.swirlLeft.to,
-      ),
-    [master],
+  const leftTrim = useDerivedValue(() =>
+    segmentProgress(
+      master.value,
+      LOGO_DRAW_SEGMENTS.swirlLeft.from,
+      LOGO_DRAW_SEGMENTS.swirlLeft.to,
+    ),
   );
-  const rightTrim = useDerivedValue(
-    () =>
-      segmentProgress(
-        master.value,
-        LOGO_DRAW_SEGMENTS.swirlRight.from,
-        LOGO_DRAW_SEGMENTS.swirlRight.to,
-      ),
-    [master],
+  const rightTrim = useDerivedValue(() =>
+    segmentProgress(
+      master.value,
+      LOGO_DRAW_SEGMENTS.swirlRight.from,
+      LOGO_DRAW_SEGMENTS.swirlRight.to,
+    ),
   );
-  const checkTrim = useDerivedValue(
-    () => segmentProgress(master.value, LOGO_DRAW_SEGMENTS.check.from, LOGO_DRAW_SEGMENTS.check.to),
-    [master],
+  const checkTrim = useDerivedValue(() =>
+    segmentProgress(master.value, LOGO_DRAW_SEGMENTS.check.from, LOGO_DRAW_SEGMENTS.check.to),
   );
   // The landing spring overshoots past 1; the check group converts that tail
   // into a small scale rebound around the tick's center.
@@ -137,7 +132,7 @@ export function LogoDrawAnimation({
       { translateX: -CHECK_PIVOT.x },
       { translateY: -CHECK_PIVOT.y },
     ];
-  }, [master]);
+  });
 
   const height = size;
   const width = size * LOGO_ASPECT_RATIO;

@@ -2,7 +2,6 @@ import type { CanvasRef } from '@shopify/react-native-skia';
 import { useCallback, useRef } from 'react';
 import {
   cancelAnimation,
-  runOnJS,
   type SharedValue,
   useAnimatedReaction,
   useReducedMotion,
@@ -10,6 +9,7 @@ import {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
@@ -60,7 +60,7 @@ export function useLogoDrawProgress({
       withTiming(LOGO_DRAW_SEGMENTS.check.from, logoDrawTiming),
       withSpring(1, checkSpringConfig, (settled) => {
         if (settled) {
-          runOnJS(settle)();
+          scheduleOnRN(settle);
         }
       }),
     );
@@ -93,19 +93,17 @@ export function useLogoDrawProgress({
   useAnimatedReaction(
     () => ({ enabled: autoPlay && !controlled, reducedMotion }),
     ({ enabled }) => {
-      if (enabled) runOnJS(playAttached)();
+      if (enabled) scheduleOnRN(playAttached);
     },
-    [autoPlay, controlled, progress, reducedMotion],
   );
 
   useAnimatedReaction(
     () => progress.value >= 1,
     (atEnd, previous) => {
       if (controlled && atEnd && previous === false) {
-        runOnJS(settle)();
+        scheduleOnRN(settle);
       }
     },
-    [controlled, progress],
   );
 
   return { play, finish, attachCanvas };

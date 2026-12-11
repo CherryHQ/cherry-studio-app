@@ -98,7 +98,6 @@ export function useComposerPresentation(
     (visible, previous) => {
       if (visible !== (previous ?? false)) scheduleOnRN(handleKeyboardVisibilityChange, visible);
     },
-    [handleKeyboardVisibilityChange, keyboardVisible],
   );
 
   const isComposerKeyboardVisible = useCallback(
