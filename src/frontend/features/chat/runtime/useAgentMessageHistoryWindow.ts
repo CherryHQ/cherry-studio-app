@@ -64,10 +64,11 @@ function flattenMessagePages(
   return messages;
 }
 
-type MessageHistoryData = InfiniteData<
-  AgentSessionMessagePage,
-  ListAgentSessionMessagesQueryParams
-> & {
+type MessageHistoryPageParam = ListAgentSessionMessagesQueryParams & {
+  boundaryMessageId?: string;
+};
+
+type MessageHistoryData = InfiniteData<AgentSessionMessagePage, MessageHistoryPageParam> & {
   /** Committed deletions still present in cached server pages. */
   deletedIds?: readonly string[];
 };
@@ -147,6 +148,23 @@ export function markDeletedMessagesInHistory(
       (data) => {
         if (!data) return data;
         const deletedIds = deletedIdsInPages(data.pages, data.deletedIds, messageIds);
+        const headParam = data.pageParams[0];
+        if (headParam?.boundaryMessageId && messageIds.includes(headParam.boundaryMessageId)) {
+          const excluded = new Set(deletedIds);
+          const survivingPage = data.pages
+            .find((page) => page.items.some((item) => !excluded.has(item.id)))
+            ?.items.filter((item) => !excluded.has(item.id));
+          // A centered page of twice the usual size covers the surviving head in both directions.
+          const anchor = survivingPage?.[Math.floor(survivingPage.length / 2)];
+          const replacement: MessageHistoryPageParam = anchor
+            ? {
+                aroundMessageId: anchor.id,
+                boundaryMessageId: anchor.id,
+                limit: messageWindowPolicy.initialFetchCount * 2,
+              }
+            : {};
+          return { ...data, deletedIds, pageParams: [replacement, ...data.pageParams.slice(1)] };
+        }
         return !deletedIds.length || deepEqual(deletedIds, data.deletedIds)
           ? data
           : { ...data, deletedIds };
@@ -221,7 +239,7 @@ export function useAgentMessageHistoryWindow(
     (!aroundMode || navigation.preparedPage.items.some((item) => item.id === aroundMessageId))
       ? navigation.preparedPage
       : undefined;
-  const initialPageParam: ListAgentSessionMessagesQueryParams = {
+  const initialPageParam: MessageHistoryPageParam = {
     aroundMessageId,
     ...(aroundMessageId && aroundMode ? { aroundMode } : {}),
   };
@@ -244,21 +262,20 @@ export function useAgentMessageHistoryWindow(
   const preparedNavigationKey = useRef<string>(undefined);
   const query = useInfiniteQuery({
     enabled: Boolean(sessionId),
-    getNextPageParam: (
-      page: AgentSessionMessagePage,
-    ): ListAgentSessionMessagesQueryParams | undefined =>
+    getNextPageParam: (page: AgentSessionMessagePage): MessageHistoryPageParam | undefined =>
       page.nextCursor ? { cursor: page.nextCursor, direction: 'older' } : undefined,
-    getPreviousPageParam: (
-      page: AgentSessionMessagePage,
-    ): ListAgentSessionMessagesQueryParams | undefined =>
-      page.previousCursor ? { cursor: page.previousCursor, direction: 'newer' } : undefined,
+    getPreviousPageParam: (page: AgentSessionMessagePage): MessageHistoryPageParam | undefined =>
+      page.previousCursor
+        ? { cursor: page.previousCursor, direction: 'newer', boundaryMessageId: page.items[0]?.id }
+        : undefined,
     initialPageParam,
     ...(preparedPage && aroundMessageId
       ? { initialData: { pages: [preparedPage], pageParams: [initialPageParam] } }
       : {}),
-    queryFn: async ({ pageParam, signal }) => {
+    queryFn: async ({ pageParam: { boundaryMessageId, ...pageParam }, signal }) => {
       if (
         pageParam.aroundMessageId &&
+        !boundaryMessageId &&
         !preparedPage &&
         preparedNavigationKey.current !== navigationKey
       ) {
@@ -290,7 +307,7 @@ export function useAgentMessageHistoryWindow(
       if (isBranchReset || !previousPage0 || !anchorId) {
         const page = await fetchPage({
           ...pageParam,
-          limit: messageWindowPolicy.initialFetchCount,
+          limit: pageParam.limit ?? messageWindowPolicy.initialFetchCount,
           settledOnly,
         });
         if (isBranchReset) pendingHeadResets.delete(previous);

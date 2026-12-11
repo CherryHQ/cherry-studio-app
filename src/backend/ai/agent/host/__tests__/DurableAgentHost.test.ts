@@ -7203,6 +7203,40 @@ describe('Cherry-owned transcript and disposable execution recovery', () => {
     }
   });
 
+  test('does not attach a working copy after turn deletion overtakes its revision check', async () => {
+    const state = fixture();
+    const { sessionId } = state;
+    const turn = await state.reserve();
+    await state.host.initialize();
+    const revisionStarted = Promise.withResolvers<void>();
+    const releaseRevision = Promise.withResolvers<void>();
+    const readRevision = state.conversations.revision;
+    jest.spyOn(state.conversations, 'revision').mockImplementationOnce(async (lane) => {
+      const revision = await readRevision(lane);
+      revisionStarted.resolve();
+      await releaseRevision.promise;
+      return revision;
+    });
+    const observe = jest.spyOn(state.conversations, 'observe');
+    const observation = state.host.observeSession(sessionId, jest.fn());
+    try {
+      await revisionStarted.promise;
+      await state.host.deleteTurn({ sessionId, turnId: turn.identity.turnId });
+      await expect(state.store.getMessage(sessionId, turn.assistantMessageId)).resolves.toBeNull();
+      expect(state.copies.has(sessionId)).toBe(true);
+
+      releaseRevision.resolve();
+      const { unsubscribe } = await observation;
+      unsubscribe();
+      expect(observe).not.toHaveBeenCalled();
+      expect(state.listeners.has(sessionId)).toBe(false);
+    } finally {
+      releaseRevision.resolve();
+      await Promise.allSettled([observation]);
+      await state.host.close();
+    }
+  });
+
   test('turn deletion waits for pending observation and unsubscribe before session deletion retires the copy', async () => {
     const state = fixture();
     const { sessionId } = state;

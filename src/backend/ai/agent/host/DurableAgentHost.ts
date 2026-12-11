@@ -253,6 +253,8 @@ export class DurableAgentHost implements AgentProtocol {
   /** Keyed by {@link laneKey}. */
   private readonly live = new Map<string, LiveSession>();
   private readonly attachments = new Map<string, Promise<LiveSession>>();
+  /** Null while a turn deletion can invalidate the revision read by an observation. */
+  private readonly attachmentGenerations = new Map<string, symbol | null>();
   /** Keep unreadable Sessions' receipts and deny further execution. */
   private readonly recoveryFailures = new Map<
     string,
@@ -734,6 +736,7 @@ export class DurableAgentHost implements AgentProtocol {
       for (const state of this.live.values()) state.background?.retire();
       this.live.clear();
       this.attachments.clear();
+      this.attachmentGenerations.clear();
       this.recoveryFailures.clear();
       this.admissions.clear();
       this.branchSiblings.clear();
@@ -2292,7 +2295,10 @@ export class DurableAgentHost implements AgentProtocol {
       await this.syncSession(parsed.sessionId, true, { retireObsolete: false });
       const removed = await this.store.listTurnMessages(parsed.sessionId, parsed.turnId);
       const affectedParents = new Set(removed.map((row) => row.parentId ?? null));
-      const result = await this.store.deleteTurn(parsed);
+      this.attachmentGenerations.set(parsed.sessionId, null);
+      const result = await this.store.deleteTurn(parsed).finally(() => {
+        this.attachmentGenerations.delete(parsed.sessionId);
+      });
       if (result.status === 'session-not-found')
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
       if (result.status === 'turn-not-found')
@@ -2366,6 +2372,7 @@ export class DurableAgentHost implements AgentProtocol {
       await this.conversations.drainUsage();
       if (!(await this.store.deleteSession(sessionId)))
         fail('SESSION_NOT_FOUND', 'The session no longer exists.');
+      this.attachmentGenerations.delete(sessionId);
       this.recoveryFailures.delete(sessionId);
       this.forksToName.delete(sessionId);
       this.storedContextUsageCache.delete(sessionId);
@@ -2445,8 +2452,16 @@ export class DurableAgentHost implements AgentProtocol {
     this.assertSessionRecovered(sessionId);
     const first = runtimeLane(sessionId);
     try {
-      if (!this.live.has(laneKey(first)) && (await this.isCurrentConversation(first)))
-        await this.attach(first);
+      const currentGeneration = this.attachmentGenerations.get(sessionId);
+      if (!this.live.has(laneKey(first)) && currentGeneration !== null) {
+        const generation = currentGeneration ?? Symbol();
+        this.attachmentGenerations.set(sessionId, generation);
+        if (
+          (await this.isCurrentConversation(first)) &&
+          this.attachmentGenerations.get(sessionId) === generation
+        )
+          await this.attach(first);
+      }
     } catch (error) {
       if (!isStorageOutOfMemoryError(error)) throw error;
       await this.isolateInvalidSession(first, error, 'ai.observe');
