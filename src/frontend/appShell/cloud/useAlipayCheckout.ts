@@ -83,7 +83,7 @@ export function useAlipayCheckout({
   const [state, setState] = useState<{
     scopeKey: string;
     busy: boolean;
-    view: AlipayCheckoutView;
+    view?: AlipayCheckoutView;
   }>();
   if (state && state.scopeKey !== activeScopeKey) setState(undefined);
   const view = state?.scopeKey === activeScopeKey ? state?.view : undefined;
@@ -121,7 +121,7 @@ export function useAlipayCheckout({
     };
     active.current = current;
     const { signal } = current.abort;
-    if (initial) setState({ scopeKey: targetScopeKey, busy: true, view: initial });
+    setState({ scopeKey: targetScopeKey, busy: true, ...(initial ? { view: initial } : {}) });
     void operation(signal, targetScopeKey).then(
       (outcome) => {
         if (signal.aborted || active.current !== current) return;
