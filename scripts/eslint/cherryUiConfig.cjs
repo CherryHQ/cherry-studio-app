@@ -71,7 +71,6 @@ const legacyUiAllowlist = {
       'src/frontend/appShell/cloud/CloudAvatarRing.tsx',
       'src/frontend/appShell/navigationShell/FloatingNavDock.tsx',
       'src/frontend/appShell/navigationShell/VerticalNavRail.tsx',
-      'src/frontend/features/chat/components/ChatInput/effortSlider/hooks/useEffortSliderGesture.ts',
       'src/frontend/features/chat/voice/slotMotion.ts',
     ],
   },
@@ -106,7 +105,8 @@ function uiRuleBlocks(files) {
 const nativeUiRestriction = {
   name: 'react-native',
   importNames: ['Animated', 'TouchableOpacity', 'TouchableHighlight'],
-  message: 'Use Reanimated, React Native Gesture Handler, or a CherryUI pressable primitive.',
+  message:
+    "Standard actions use Button; custom press surfaces use TactilePressable from '@cherrystudio/ui/components' (or Reanimated/Gesture Handler for custom gestures).",
 };
 
 const symbolImportRestrictions = [
