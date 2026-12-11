@@ -214,6 +214,8 @@ export type {
   ProgressiveBlurEdge,
   ProgressiveBlurProps,
 } from './progressive-blur';
+export { RadioGroup } from './radio-group';
+export type { RadioGroupItemProps, RadioGroupItemState, RadioGroupProps } from './radio-group';
 export { RollingNumber } from './rolling-number';
 export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';

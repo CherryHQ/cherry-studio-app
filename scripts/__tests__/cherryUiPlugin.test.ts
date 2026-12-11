@@ -388,6 +388,10 @@ describe('React Native UI imports', () => {
     'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
     'src/frontend/utils/openExternalUrl.ts',
   ];
+  const flatListReplacement =
+    "Use LegendList from '@legendapp/list/react-native' for vertical/paginated lists (specialized pagers/grids require an explicit allowlist entry).";
+  const sectionListReplacement =
+    "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.";
 
   async function lintImports(filePath: string, names: string[], source = 'react-native') {
     const imports = names.join(', ');
@@ -409,6 +413,8 @@ describe('React Native UI imports', () => {
       TextInput: textInputReplacement,
       Modal:
         "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
+      FlatList: flatListReplacement,
+      SectionList: sectionListReplacement,
     };
     const messages = await lintImports(filePath, Object.keys(replacements));
     const restricted = messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports');
@@ -418,6 +424,24 @@ describe('React Native UI imports', () => {
           `'${name}' import from 'react-native' is restricted. ${replacement}`,
       ),
     );
+  });
+
+  it('exempts the image pager from list restrictions while preserving other import rules', async () => {
+    const filePath =
+      'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx';
+    const messages = await lintImports(filePath, ['FlatList', 'Button']);
+    expect(messages).toEqual([
+      expect.objectContaining({
+        ruleId: 'no-restricted-imports',
+        message: expect.stringContaining("'Button' import"),
+      }),
+    ]);
+  });
+
+  it('allows native lists inside CherryUI', async () => {
+    expect(
+      await lintImports('packages/ui/src/components/list.tsx', ['FlatList', 'SectionList']),
+    ).toEqual([]);
   });
 
   it.each([

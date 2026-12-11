@@ -1,6 +1,7 @@
+import { RadioGroup } from '@cherrystudio/ui/components';
 import { useId } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Svg, { Circle, ClipPath, Defs, G, Path, Rect } from 'react-native-svg';
 import { ScopedTheme } from 'uniwind';
 
@@ -21,45 +22,48 @@ export function ThemePreviewSelector({ onThemeChange, selectedTheme }: ThemePrev
   const { t } = useTranslation();
 
   return (
-    <View className="flex-row gap-3 py-2">
-      {previewOptions.map((theme) => {
-        const selected = theme === selectedTheme;
-
-        return (
-          <Pressable
-            accessibilityLabel={t(`settings.options.theme.${theme}`)}
-            accessibilityRole="radio"
-            accessibilityState={{ checked: selected }}
-            className="min-w-0 flex-1 items-center gap-2 active:opacity-70"
-            key={theme}
-            onPress={() => onThemeChange(theme)}
-            testID={`theme-preview-${theme}`}
-          >
-            <View
-              className={
-                selected
-                  ? 'overflow-hidden rounded-2xl border-2 border-foreground p-1'
-                  : 'overflow-hidden rounded-2xl border-2 border-transparent p-1'
-              }
-            >
-              <View className="overflow-hidden rounded-2xl">
-                <ThemePreview mode={theme} />
+    <RadioGroup<ThemeMode>
+      accessibilityLabel={t('settings.items.theme')}
+      className="flex-row gap-3 py-2"
+      onValueChange={onThemeChange}
+      value={selectedTheme}
+    >
+      {previewOptions.map((theme) => (
+        <RadioGroup.Item
+          accessibilityLabel={t(`settings.options.theme.${theme}`)}
+          className="min-w-0 flex-1 items-center gap-2 active:opacity-70"
+          key={theme}
+          testID={`theme-preview-${theme}`}
+          value={theme}
+        >
+          {({ selected }) => (
+            <>
+              <View
+                className={
+                  selected
+                    ? 'overflow-hidden rounded-2xl border-2 border-foreground p-1'
+                    : 'overflow-hidden rounded-2xl border-2 border-transparent p-1'
+                }
+              >
+                <View className="overflow-hidden rounded-2xl">
+                  <ThemePreview mode={theme} />
+                </View>
               </View>
-            </View>
-            <Text
-              className={
-                selected
-                  ? 'text-center text-base text-foreground'
-                  : 'text-center text-base text-muted-foreground'
-              }
-              numberOfLines={1}
-            >
-              {t(`settings.options.theme.${theme}`)}
-            </Text>
-          </Pressable>
-        );
-      })}
-    </View>
+              <Text
+                className={
+                  selected
+                    ? 'text-center text-base text-foreground'
+                    : 'text-center text-base text-muted-foreground'
+                }
+                numberOfLines={1}
+              >
+                {t(`settings.options.theme.${theme}`)}
+              </Text>
+            </>
+          )}
+        </RadioGroup.Item>
+      ))}
+    </RadioGroup>
   );
 }
 
