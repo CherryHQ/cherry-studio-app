@@ -4,7 +4,7 @@ import {
   getComposerKeyboardStickyOffset,
 } from '@cherrystudio/ui/components';
 import { useFocusEffect, useIsFocused, useIsPreview, useLocalSearchParams } from 'expo-router';
-import { useCallback, useLayoutEffect, useMemo, useState } from 'react';
+import { type ComponentProps, memo, useCallback, useLayoutEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import { useSharedValue } from 'react-native-reanimated';
@@ -19,6 +19,7 @@ import {
   parseChatRoute,
   getChatComposerHandoff,
   useRestoreChatRoute,
+  useStartNewChat,
 } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 import {
@@ -36,6 +37,7 @@ import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
 import { useFileWorkspace } from '@/frontend/hooks/file';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 import { citationIds, collectCitationSources } from '@/frontend/utils/messageCitations';
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
@@ -124,6 +126,18 @@ function ChatScreenFocusObserver({
     onFocusChange(focused && !isPreview);
   }, [focused, isPreview, onFocusChange]);
   return null;
+}
+
+const MemoizedChatWorkspace = memo(ChatWorkspace);
+
+/** Keep the new-chat navigation focus subscription outside the transcript and composer. */
+function LocalChatWorkspace({
+  isNewChatEnabled,
+  ...props
+}: Omit<ComponentProps<typeof ChatWorkspace>, 'onNewChat'> & { isNewChatEnabled: boolean }) {
+  const startNewChat = useStartNewChat();
+  const onNewChat = useCommittedCallback(startNewChat);
+  return <MemoizedChatWorkspace {...props} onNewChat={isNewChatEnabled ? onNewChat : undefined} />;
 }
 
 function ResolvedChatContent({
@@ -393,6 +407,15 @@ function ResolvedChatContent({
       usageTokens,
     ],
   );
+  const compactMessageId = contextUsage?.canCompact ? contextUsage.messageId : undefined;
+  const { compactContext } = controls;
+  const contextCompaction = useMemo(
+    () =>
+      compactMessageId
+        ? { messageId: compactMessageId, run: () => compactContext(compactMessageId) }
+        : undefined,
+    [compactContext, compactMessageId],
+  );
   const imageResult = useMemo(
     () =>
       messageWindow.hasNewerMessages
@@ -414,6 +437,7 @@ function ResolvedChatContent({
           contextUsage={contextUsage}
           dismissKeyboardOnSend
           imageResult={imageResult}
+          onCompactContext={contextCompaction?.run}
           placeholder={inputPlaceholder}
           sessionId={sessionId}
           sshDraftId={sshDraftId}
@@ -423,6 +447,7 @@ function ResolvedChatContent({
       </View>
     ),
     [
+      contextCompaction,
       contextUsage,
       controls,
       imageResult,
@@ -502,11 +527,13 @@ function ResolvedChatContent({
                           </View>
                         </ChatComposerClearance>
                       ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
-                        <ChatWorkspace
+                        <LocalChatWorkspace
                           executionSource="local"
                           subscriptionModelSource={
                             hasComposer ? subscriptionModelSource : undefined
                           }
+                          contextCompaction={hasComposer ? contextCompaction : undefined}
+                          isNewChatEnabled={!isPreview}
                           turnNavigator={turnNavigator}
                           onQuoteTargetRestored={
                             quoteNavigation.navigation

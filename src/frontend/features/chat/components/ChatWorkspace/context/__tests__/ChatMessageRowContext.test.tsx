@@ -50,6 +50,7 @@ describe('ChatMessageRowContext', () => {
     disclaimerMessageId?: string,
     subscriptionPrompt?: ComponentProps<typeof ChatMessageRowProvider>['subscriptionPrompt'],
     failureModelSwitch?: ComponentProps<typeof ChatMessageRowProvider>['failureModelSwitch'],
+    failureRecovery?: ComponentProps<typeof ChatMessageRowProvider>['failureRecovery'],
   ) => {
     const element = (
       <ChatMessageRowProvider
@@ -60,6 +61,7 @@ describe('ChatMessageRowContext', () => {
         disclaimerMessageId={disclaimerMessageId}
         subscriptionPrompt={subscriptionPrompt}
         failureModelSwitch={failureModelSwitch}
+        failureRecovery={failureRecovery}
       >
         {probes}
       </ChatMessageRowProvider>
@@ -109,6 +111,29 @@ describe('ChatMessageRowContext', () => {
     expect(seen.get('a')).toHaveLength(1);
     expect(seen.get('b')).toHaveLength(2);
     expect(latest('b')?.attachments).toEqual([{ key: 'f', name: 'f.pdf' }]);
+  });
+
+  test('notifies only the affected rows as failure recovery moves', () => {
+    const rows = [message('a'), message('b'), message('pending')];
+    const timestamps = new Set<string>();
+    const actions = { onNewChat: jest.fn() };
+    const withRecovery = (messageId: string) =>
+      render(rows, timestamps, undefined, undefined, undefined, undefined, undefined, {
+        messageId,
+        actions,
+      });
+
+    withRecovery('b');
+    expect(latest('b')?.failureRecovery).toBe(actions);
+    withRecovery('b');
+    expect(seen.get('b')).toHaveLength(1);
+
+    withRecovery('pending');
+    expect(latest('b')?.failureRecovery).toBeUndefined();
+    expect(latest('pending')?.failureRecovery).toBe(actions);
+    expect(seen.get('a')).toHaveLength(1);
+    expect(seen.get('b')).toHaveLength(2);
+    expect(seen.get('pending')).toHaveLength(2);
   });
 
   test('only wakes the targeted row when the subscription prompt appears or clears', () => {

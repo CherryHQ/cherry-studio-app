@@ -11,6 +11,7 @@ import {
   type ConversationSnapshot,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
+import type { AiFailureRecovery } from '@/frontend/components/AiFailure';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -45,6 +46,8 @@ const subscribeToNoModelChoice = () => () => {};
 
 type ChatWorkspaceProps = {
   subscriptionModelSource?: ChatSubscriptionModelSource;
+  contextCompaction?: { messageId: string; run: NonNullable<AiFailureRecovery['onCompact']> };
+  onNewChat?: AiFailureRecovery['onNewChat'];
   executionSource: 'local' | 'desktop';
   onQuoteTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
   onQuoteWindowReady?: () => void;
@@ -87,6 +90,8 @@ type ChatWorkspaceProps = {
 export function ChatWorkspace({
   executionSource,
   subscriptionModelSource,
+  contextCompaction,
+  onNewChat,
   onQuoteTargetRestored,
   onQuoteWindowReady,
   onQuoteTakeover,
@@ -200,16 +205,33 @@ export function ChatWorkspace({
     latestMessage: latestProjectedMessage,
     modelChoice: currentModelChoice,
   });
-  const failureModelSwitchMessageId =
-    executionSource === 'local' &&
-    !isEnterprise &&
+  const latestFailedMessageId =
     !hasNewerMessages &&
-    currentModelChoice &&
-    !currentModelChoice.isUsingSubscriptionModel &&
     latestProjectedMessage?.role === 'assistant' &&
     latestProjectedMessage.status === 'error'
       ? latestProjectedMessage.id
       : undefined;
+  const failureModelSwitchMessageId =
+    executionSource === 'local' &&
+    !isEnterprise &&
+    currentModelChoice &&
+    !currentModelChoice.isUsingSubscriptionModel
+      ? latestFailedMessageId
+      : undefined;
+  const onCompact =
+    contextCompaction && !editing && contextCompaction.messageId === latestFailedMessageId
+      ? contextCompaction.run
+      : undefined;
+  const failureRecovery = useMemo(
+    () =>
+      latestFailedMessageId && (onCompact || onNewChat)
+        ? {
+            messageId: latestFailedMessageId,
+            actions: { canCompact: Boolean(onCompact), onCompact, onNewChat },
+          }
+        : undefined,
+    [latestFailedMessageId, onCompact, onNewChat],
+  );
   // Pagination may not have loaded the persisted boundary yet. Rendering no
   // divider is more accurate than attaching it to the current page edge.
   const forkBoundaryIndex =
@@ -392,6 +414,7 @@ export function ChatWorkspace({
                   }
                 : undefined
             }
+            failureRecovery={failureRecovery}
             editingMessageId={editing?.messageId}
             messages={mergedMessages}
             timestampMessageIds={timestampMessageIds}

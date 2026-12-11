@@ -1,6 +1,9 @@
 import { memo, type ReactNode } from 'react';
 
-import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
+import {
+  AiFailureModelSwitchContext,
+  AiFailureRecoveryContext,
+} from '@/frontend/components/AiFailure';
 import type { MessageListItem } from '@/frontend/components/Message';
 
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
@@ -29,28 +32,30 @@ export const ChatMessageRow = memo(function ChatMessageRow({
   const isSelecting = useIsChatShareSelecting();
   return (
     <AiFailureModelSwitchContext value={isSelecting ? undefined : row.failureModelSwitch}>
-      <ConversationMessageContent
-        messageState={row.messageState}
-        tools={row.tools}
-        attachments={row.attachments}
-      >
-        <ChatMessage
-          assistantPresentation={assistantPresentation}
-          editingContext={row.editingContext}
-          startsEditingContinuation={row.startsEditingContinuation}
-          attachments={
-            message.role === 'user' && row.attachments?.length ? (
-              <ConversationAttachments attachments={row.attachments} />
-            ) : undefined
-          }
-          isMessageActionsEnabled={isMessageActionsEnabled}
-          message={message}
-          renderUsage={renderUsage}
-          shouldShowDisclaimer={row.showsDisclaimer}
-          subscriptionPrompt={row.subscriptionPrompt}
-          shouldShowTimestamp={row.showsTimestamp}
-        />
-      </ConversationMessageContent>
+      <AiFailureRecoveryContext value={isSelecting ? undefined : row.failureRecovery}>
+        <ConversationMessageContent
+          messageState={row.messageState}
+          tools={row.tools}
+          attachments={row.attachments}
+        >
+          <ChatMessage
+            assistantPresentation={assistantPresentation}
+            editingContext={row.editingContext}
+            startsEditingContinuation={row.startsEditingContinuation}
+            attachments={
+              message.role === 'user' && row.attachments?.length ? (
+                <ConversationAttachments attachments={row.attachments} />
+              ) : undefined
+            }
+            isMessageActionsEnabled={isMessageActionsEnabled}
+            message={message}
+            renderUsage={renderUsage}
+            shouldShowDisclaimer={row.showsDisclaimer}
+            subscriptionPrompt={row.subscriptionPrompt}
+            shouldShowTimestamp={row.showsTimestamp}
+          />
+        </ConversationMessageContent>
+      </AiFailureRecoveryContext>
     </AiFailureModelSwitchContext>
   );
 });

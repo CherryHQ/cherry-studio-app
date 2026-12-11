@@ -145,6 +145,7 @@ jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) =>
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('@/frontend/components/AiFailure', () => ({
   AiFailureModelSwitchContext: ({ children }: { children: ReactNode }) => children,
+  AiFailureRecoveryContext: ({ children }: { children: ReactNode }) => children,
 }));
 
 const mockQuoteSelection = jest.fn();

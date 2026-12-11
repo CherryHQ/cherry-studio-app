@@ -28,6 +28,7 @@ jest.mock('@/frontend/data/hooks', () => ({
       .DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
     jest.fn(),
   ],
+  useQuery: () => ({ data: [] }),
 }));
 jest.mock('../components/AssistantToolbarManageSheet', () => ({
   AssistantToolbarManageSheet: () => null,
@@ -167,6 +168,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Error: (props: object) => createElement('ContentState.Error', props),
     },
     ContextMenuExclusion: ({ children }: { children: ReactNode }) => children,
+    MessagePart: { Error: (props: object) => createElement('MessagePartError', props) },
     useComposerExpansion: () => null,
     useAlert: () => ({ alert: { confirm: jest.fn() } }),
     useToast: () => ({ toast: { show: mockToastShow } }),
@@ -184,7 +186,14 @@ jest.mock('@/frontend/components/Message', () => ({
   MessageFailureReportProvider: ({ children }: { children: ReactNode }) => children,
   AssistantMessage: ({ children, message }: { children: ReactNode; message: MessageListItem }) => {
     const { createElement } = jest.requireActual('react');
-    return createElement('AssistantMessage', { message }, children);
+    const { ErrorPart } = jest.requireActual('@/frontend/components/Message/parts/ErrorPart');
+    const error = message.data.parts?.find((part) => part.type === 'data-error');
+    return createElement(
+      'AssistantMessage',
+      { message },
+      children,
+      error && createElement(ErrorPart, { part: error, messageId: message.id }),
+    );
   },
   MessageList: (props: MessageListProps) => {
     const { createElement, Fragment } = jest.requireActual('react');
@@ -404,9 +413,11 @@ function createWorkspaceElement(
   fork?: { boundaryMessageId: string; sourceSessionId: string },
   hasNewerMessages = false,
   subscriptionModelSource?: ChatSubscriptionModelSource,
+  recovery?: Pick<ComponentProps<typeof Workspace>, 'contextCompaction' | 'onNewChat'>,
 ) {
   return (
     <ChatWorkspace
+      {...recovery}
       onPendingSendDisplayed={mockPendingSendDisplayed}
       subscriptionModelSource={subscriptionModelSource}
       contentBottomInset={isPreview ? 12 : 96}
@@ -970,6 +981,79 @@ describe('ChatWorkspace message rendering integration', () => {
     expect(prompts()).toHaveLength(0);
     act(() => renderer!.update(render([...messages, createMessage('new-send', 'user')])));
     expect(prompts()).toHaveLength(0);
+  });
+
+  test('scopes recovery to the failed tail and compacts only the matching context', async () => {
+    const failed = (id: string): AgentMessageView => ({
+      ...createMessage(id, 'assistant', 'error'),
+      parts: [
+        {
+          id: `${id}-error`,
+          type: 'data-error',
+          data: {
+            code: 'EXECUTION_FAILED',
+            message: 'Request rejected',
+            retryable: false,
+            failure: {
+              version: 1,
+              reasonCode: 'unknown',
+              source: { layer: 'provider', code: 'invalid_request_error' },
+              context: { statusCode: 400, providerId: 'deepseek' },
+            },
+          },
+        },
+      ],
+    });
+    const messages = [
+      createMessage('question', 'user'),
+      failed('old-failure'),
+      createMessage('next-question', 'user'),
+      failed('latest-failure'),
+    ];
+    const run = jest.fn(async () => 'compacted');
+    const onNewChat = jest.fn();
+    const render = (messageId: string, hasNewerMessages = false, input = messages) =>
+      createWorkspaceElement(
+        false,
+        input,
+        'session-1',
+        false,
+        undefined,
+        hasNewerMessages,
+        undefined,
+        {
+          contextCompaction: { messageId, run },
+          onNewChat,
+        },
+      );
+    const actions = (testID: string) =>
+      renderer!.root.findAllByProps({ testID }).filter((node) => typeof node.type === 'string');
+
+    act(() => {
+      renderer = create(render('old-failure'));
+    });
+    expect(actions('ai-failure-compact-context')).toHaveLength(0);
+    expect(actions('ai-failure-new-chat')).toHaveLength(1);
+
+    act(() => renderer!.update(render('latest-failure')));
+    const compact = actions('ai-failure-compact-context');
+    expect(compact).toHaveLength(1);
+    await act(async () => compact[0]?.props.onPress());
+    expect(run).toHaveBeenCalledTimes(1);
+    act(() => actions('ai-failure-new-chat')[0]?.props.onPress());
+    expect(onNewChat).toHaveBeenCalledTimes(1);
+
+    act(() => renderer!.update(render('latest-failure', true)));
+    expect(actions('ai-failure-compact-context')).toHaveLength(0);
+    expect(actions('ai-failure-new-chat')).toHaveLength(0);
+
+    act(() =>
+      renderer!.update(
+        render('latest-failure', false, [...messages, createMessage('new-send', 'user')]),
+      ),
+    );
+    expect(actions('ai-failure-compact-context')).toHaveLength(0);
+    expect(actions('ai-failure-new-chat')).toHaveLength(0);
   });
 
   test('surfaces a retryable history error banner even when live messages are visible', async () => {

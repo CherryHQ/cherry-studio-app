@@ -1021,6 +1021,7 @@ test('falls back from removed or disallowed draftModel to agent.model and clears
 });
 
 test('disables manual compaction on ChatInputSurface when canSend is false even while idle', async () => {
+  const onCompactContext = jest.fn(async () => 'compacted' as const);
   mockControls.isBusy = false;
   mockControls.canSend = false;
   await act(async () => {
@@ -1038,12 +1039,13 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
           canCompact: true,
         }}
         controls={mockControls as never}
+        onCompactContext={onCompactContext}
       />,
     );
   });
   const surface = renderer.root.findByType('TextSurface' as never);
   expect(surface.props.compactDisabled).toBe(true);
-  expect(surface.props.onCompactContext).toEqual(expect.any(Function));
+  expect(surface.props.onCompactContext).toBe(onCompactContext);
 
   mockControls.canSend = true;
   await act(async () => {
@@ -1061,6 +1063,7 @@ test('disables manual compaction on ChatInputSurface when canSend is false even 
           canCompact: true,
         }}
         controls={{ ...mockControls } as never}
+        onCompactContext={onCompactContext}
       />,
     );
   });

@@ -221,6 +221,7 @@ export function RemoteConversationBody({
   header,
   headerPlacement,
   surface = 'default',
+  onNewChat,
 }: ReturnType<typeof useRemoteConversation> &
   Pick<ComponentProps<typeof ChatScreenFrame>, 'header' | 'headerPlacement'> & {
     source: RemoteConversationSource;
@@ -231,6 +232,7 @@ export function RemoteConversationBody({
     draftKey: string;
     identity: string;
     onSessionCreated?(created: RemoteDraftHandoff): boolean;
+    onNewChat?: () => void;
     agents: ReturnType<typeof useConversationAgents>;
     surface?: 'default' | 'sheet';
   }) {
@@ -419,6 +421,7 @@ export function RemoteConversationBody({
                 ) : (
                   <ChatWorkspace
                     executionSource="desktop"
+                    onNewChat={isPreview ? undefined : onNewChat}
                     contentTopInset={headerPlacement === 'inline' ? 0 : undefined}
                     surface={surface}
                     turnNavigator={turns.navigator}

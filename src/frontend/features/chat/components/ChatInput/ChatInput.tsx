@@ -3,7 +3,15 @@ import XIcon from '@cherrystudio/app-icons/icons/x';
 import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
-import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import {
+  type ComponentProps,
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -92,6 +100,7 @@ type ChatInputProps = {
   controls: ReturnType<typeof useAgentChatControls>;
   dismissKeyboardOnSend?: boolean;
   imageResult?: ConversationImageResult;
+  onCompactContext?: ComponentProps<typeof ChatInputSurface>['onCompactContext'];
   /** Replaces the default prompt, as when it names the answer the next message continues. */
   placeholder?: string;
   sessionId?: string;
@@ -108,6 +117,7 @@ export const ChatInput = memo(function ChatInput({
   controls,
   dismissKeyboardOnSend,
   imageResult,
+  onCompactContext,
   placeholder,
   sessionId,
   sshDraftId,
@@ -437,6 +447,7 @@ export const ChatInput = memo(function ChatInput({
             skillAction={skillAction}
             controls={textControls}
             dismissKeyboardOnSend={dismissKeyboardOnSend}
+            onCompactContext={onCompactContext}
             placeholder={placeholder}
             providerSetupReturnTo={providerSetupReturnTo}
             reasoningEfforts={reasoningEfforts}
@@ -485,6 +496,7 @@ const TextChatInput = memo(function TextChatInput({
   skillAction,
   controls,
   dismissKeyboardOnSend,
+  onCompactContext,
   placeholder,
   providerSetupReturnTo,
   reasoningEfforts,
@@ -525,8 +537,7 @@ const TextChatInput = memo(function TextChatInput({
   const ssh = useBackendModule('ssh');
   const sshContextId = sessionId ?? (sshDraftId ? `draft:${sshDraftId}` : undefined);
   const [sshPickerContext, setSshPickerContext] = useState<string | null>(null);
-  const { cancel, canSend, compactContext, editMessage, isApprovalPending, isBusy, sendMessage } =
-    controls;
+  const { cancel, canSend, editMessage, isApprovalPending, isBusy, sendMessage } = controls;
   const { editing, submitEdit } = edit;
   const mcpApps = useMcpAppConversation();
   const openProviderSetup = useOpenProviderSetup(providerSetupReturnTo);
@@ -600,12 +611,6 @@ const TextChatInput = memo(function TextChatInput({
   const handleStop = useCallback(() => {
     void cancel();
   }, [cancel]);
-  const compactMessageId =
-    sessionId && contextUsage?.canCompact && !editing ? contextUsage.messageId : undefined;
-  const handleCompactContext = useMemo(
-    () => (compactMessageId ? () => compactContext(compactMessageId) : undefined),
-    [compactContext, compactMessageId],
-  );
   const handleAddProvider = useCallback(() => {
     closeModelPicker();
     openProviderSetup();
@@ -789,7 +794,7 @@ const TextChatInput = memo(function TextChatInput({
               contextUsageSessionId={sessionId}
               contextUsageMessageId={contextUsage?.messageId}
               contextStatus={contextUsage?.contextStatus}
-              onCompactContext={handleCompactContext}
+              onCompactContext={editing ? undefined : onCompactContext}
               compactDisabled={isBusy || controls.canSend === false}
               onLinkPress={quoteActions?.previewQuote}
               streaming={isBusy}

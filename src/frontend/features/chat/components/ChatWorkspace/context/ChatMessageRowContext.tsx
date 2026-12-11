@@ -9,6 +9,7 @@ import {
 } from 'react';
 
 import type { ConversationMessage } from '@/frontend/appShell/conversation';
+import type { AiFailureRecovery } from '@/frontend/components/AiFailure';
 
 /**
  * The feature-owned state a transcript row renders beyond its `MessageListItem`.
@@ -19,6 +20,7 @@ export type ChatSubscriptionPrompt = Readonly<{ planName?: string; open: () => v
 
 type KeyedSubscriptionPrompt = ChatSubscriptionPrompt & { messageId: string };
 type KeyedFailureModelSwitch = Readonly<{ messageId: string; open: () => void }>;
+type KeyedFailureRecovery = Readonly<{ messageId: string; actions: AiFailureRecovery }>;
 
 export type ChatMessageRowState = Readonly<
   Pick<ConversationMessage, 'attachments' | 'tools'> & {
@@ -39,6 +41,7 @@ export type ChatMessageRowState = Readonly<
     showsDisclaimer: boolean;
     subscriptionPrompt?: ChatSubscriptionPrompt;
     failureModelSwitch?: () => void;
+    failureRecovery?: AiFailureRecovery;
     /** Editing highlights a question and quiets its visible original continuation. */
     editingContext?: 'question' | 'continuation';
     startsEditingContinuation?: boolean;
@@ -94,6 +97,7 @@ function isSameRow(left: ChatMessageRowState, right: ChatMessageRowState) {
     left.subscriptionPrompt?.planName === right.subscriptionPrompt?.planName &&
     left.subscriptionPrompt?.open === right.subscriptionPrompt?.open &&
     left.failureModelSwitch === right.failureModelSwitch &&
+    left.failureRecovery === right.failureRecovery &&
     left.showsTimestamp === right.showsTimestamp &&
     left.previousMessageId === right.previousMessageId &&
     left.nextMessageId === right.nextMessageId &&
@@ -113,6 +117,7 @@ function reconcileRows(
   disclaimerMessageId?: string,
   subscriptionPrompt?: KeyedSubscriptionPrompt,
   failureModelSwitch?: KeyedFailureModelSwitch,
+  failureRecovery?: KeyedFailureRecovery,
 ): ChatMessageRows {
   const next = new Map<string, ChatMessageRowState>();
   const visibleMessages = messages.filter((message) => message.display.role !== 'system');
@@ -157,6 +162,8 @@ function reconcileRows(
         message.key === subscriptionPrompt?.messageId ? subscriptionPrompt : undefined,
       failureModelSwitch:
         message.key === failureModelSwitch?.messageId ? failureModelSwitch.open : undefined,
+      failureRecovery:
+        message.key === failureRecovery?.messageId ? failureRecovery.actions : undefined,
       showsTimestamp: timestampMessageIds.has(message.key),
       tools: message.tools,
       previousMessageId:
@@ -196,6 +203,7 @@ type ChatMessageRowSource = Readonly<{
     disclaimerMessageId?: string,
     subscriptionPrompt?: KeyedSubscriptionPrompt,
     failureModelSwitch?: KeyedFailureModelSwitch,
+    failureRecovery?: KeyedFailureRecovery,
   ) => void;
   /** Wakes only rows whose state changed since the last publish. */
   publish: () => void;
@@ -217,6 +225,7 @@ function createChatMessageRowSource(): ChatMessageRowSource {
       disclaimerMessageId,
       subscriptionPrompt,
       failureModelSwitch,
+      failureRecovery,
     ) => {
       rows = reconcileRows(
         rows,
@@ -228,6 +237,7 @@ function createChatMessageRowSource(): ChatMessageRowSource {
         disclaimerMessageId,
         subscriptionPrompt,
         failureModelSwitch,
+        failureRecovery,
       );
     },
     publish: () => {
@@ -266,6 +276,7 @@ export function ChatMessageRowProvider({
   disclaimerMessageId,
   subscriptionPrompt,
   failureModelSwitch,
+  failureRecovery,
 }: PropsWithChildren<{
   messages: readonly ConversationMessage[];
   timestampMessageIds: ReadonlySet<string>;
@@ -274,6 +285,7 @@ export function ChatMessageRowProvider({
   disclaimerMessageId?: string;
   subscriptionPrompt?: KeyedSubscriptionPrompt;
   failureModelSwitch?: KeyedFailureModelSwitch;
+  failureRecovery?: KeyedFailureRecovery;
 }>) {
   const [source] = useState(createChatMessageRowSource);
   const actionPolicy = use(ChatMessageRowActionPolicy);
@@ -288,6 +300,7 @@ export function ChatMessageRowProvider({
     disclaimerMessageId,
     subscriptionPrompt,
     failureModelSwitch,
+    failureRecovery,
   );
   // The policy also changes when observation fails while a history page keeps its messages.
   useLayoutEffect(() => {
@@ -298,6 +311,7 @@ export function ChatMessageRowProvider({
     disclaimerMessageId,
     editingMessageId,
     failureModelSwitch,
+    failureRecovery,
     messages,
     source,
     subscriptionPrompt,

@@ -1,17 +1,24 @@
 import { createInstance } from 'i18next';
 import { I18nextProvider } from 'react-i18next';
 import { Platform } from 'react-native';
-import { act, create } from 'react-test-renderer';
+import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
 import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '@/shared/utils/languages';
 
-import { AiFailureMessage, AiFailureModelSwitchContext } from '../AiFailureMessage';
+import type { AiFailureData } from '../aiFailureDetail';
+import {
+  AiFailureMessage,
+  AiFailureModelSwitchContext,
+  type AiFailureRecovery,
+  AiFailureRecoveryContext,
+} from '../AiFailureMessage';
 
 const mockPush = jest.fn();
 const mockOpenSubscriptionSheet = jest.fn();
 const mockUseCloud = jest.fn();
+const mockToastShow = jest.fn();
 
 jest.mock('expo-router', () => ({ router: { push: (...args: unknown[]) => mockPush(...args) } }));
 jest.mock('@/frontend/appShell/cloud/subscriptionSheetStore', () => ({
@@ -25,6 +32,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     Button: (props: object) => createElement('Button', props),
     MessagePart: { Error: (props: object) => createElement('MessagePartError', props) },
+    useToast: () => ({ toast: { show: mockToastShow } }),
   };
 });
 
@@ -49,12 +57,129 @@ async function createTestI18n(language: string, catalog: typeof englishCatalog) 
   return i18n;
 }
 
+const rejectedRequest: AiFailureData = {
+  code: 'EXECUTION_FAILED',
+  reasonCode: 'unknown',
+  source: { layer: 'provider', code: 'invalid_request_error' },
+  context: { statusCode: 400, providerId: 'deepseek' },
+};
+
+async function renderFailure(data: AiFailureData, recovery?: AiFailureRecovery) {
+  const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <I18nextProvider i18n={i18n}>
+        <AiFailureRecoveryContext value={recovery}>
+          <AiFailureMessage data={data} />
+        </AiFailureRecoveryContext>
+      </I18nextProvider>,
+    );
+  });
+  return renderer;
+}
+
 describe('AiFailureMessage', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockUseCloud.mockReturnValue({ state: emptyCloud });
   });
   afterEach(() => jest.restoreAllMocks());
+
+  test('offers compaction and a new chat for a provider-rejected request', async () => {
+    const onCompact = jest.fn(async () => 'compacted');
+    const onNewChat = jest.fn();
+    const renderer = await renderFailure(rejectedRequest, {
+      canCompact: true,
+      onCompact,
+      onNewChat,
+    });
+    try {
+      const [compact, newChat] = renderer.root.findAllByType('Button' as never);
+      expect(renderer.root.findByType('MessagePartError').props.title).toBe(
+        englishCatalog['chat.errorPart.reason.requestRejected'],
+      );
+      expect(compact?.props).toMatchObject({
+        children: 'Compact context',
+        shape: 'pill',
+        size: 'xs',
+      });
+      expect(newChat?.props).toMatchObject({ children: 'New chat', shape: 'pill', size: 'xs' });
+      await act(async () => {
+        compact?.props.onPress();
+      });
+      act(() => newChat?.props.onPress());
+      expect(onCompact).toHaveBeenCalledWith();
+      expect(onCompact).toHaveBeenCalledTimes(1);
+      expect(mockToastShow).toHaveBeenCalledWith({
+        label: englishCatalog['chat.compaction.compacted_plain'],
+        variant: 'success',
+      });
+      expect(onNewChat).toHaveBeenCalledTimes(1);
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  test('keeps new chat available when the context-length error cannot be compacted', async () => {
+    const renderer = await renderFailure(
+      { reasonCode: 'context_length' },
+      { canCompact: false, onCompact: jest.fn(), onNewChat: jest.fn() },
+    );
+    expect(
+      renderer.root.findAllByType('Button' as never).map((button) => button.props.children),
+    ).toEqual(['New chat']);
+    act(() => renderer.unmount());
+  });
+
+  test('disables compaction while it is pending and makes it available again on failure', async () => {
+    let rejectCompaction!: (error: Error) => void;
+    const result = new Promise<never>((_, reject) => {
+      rejectCompaction = reject;
+    });
+    const onCompact = jest.fn(() => result);
+    const renderer = await renderFailure(
+      { reasonCode: 'context_length' },
+      { canCompact: true, onCompact },
+    );
+    try {
+      const compact = renderer.root.findByType('Button' as never);
+      act(() => {
+        compact.props.onPress();
+        compact.props.onPress();
+      });
+      expect(onCompact).toHaveBeenCalledTimes(1);
+      expect(compact.props).toMatchObject({ disabled: true, loading: true });
+      await act(async () => {
+        rejectCompaction(new Error('Compaction failed'));
+      });
+      expect(mockToastShow).toHaveBeenCalledWith({
+        label: englishCatalog['chat.compaction.failed'],
+        variant: 'danger',
+      });
+      expect(compact.props).toMatchObject({ disabled: false, loading: false });
+    } finally {
+      act(() => renderer.unmount());
+    }
+  });
+
+  test.each<[string, AiFailureData, string[]]>([
+    ['an unrelated failure', { reasonCode: 'auth' }, []],
+    [
+      'a cloud failure',
+      { code: 'cloud_quota_exhausted', reasonCode: 'context_length' },
+      ['View usage'],
+    ],
+  ])('omits local recovery for %s', async (_, data, labels) => {
+    const renderer = await renderFailure(data, {
+      canCompact: true,
+      onCompact: jest.fn(),
+      onNewChat: jest.fn(),
+    });
+    const buttons = renderer.root.findAllByType('Button' as never);
+    expect(buttons.map((button) => button.props.children)).toEqual(labels);
+    act(() => renderer.unmount());
+  });
 
   test.each([
     ['attachment_model_unsupported', DEFAULT_APP_LANGUAGE, 'attachments.issue.model-unsupported'],

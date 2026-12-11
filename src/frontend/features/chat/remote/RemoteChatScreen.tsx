@@ -23,6 +23,7 @@ import {
 } from '@/frontend/appShell/navigation/chat';
 import { useSidebarPresence } from '@/frontend/appShell/sidebar';
 import { AgentPickerSheet } from '@/frontend/components/AgentPicker';
+import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
 
 import { ChatScreenFrame } from '../components/ChatScreenFrame';
 import { RemoteConversationBody, useRemoteConversation } from './RemoteConversationBody';
@@ -92,13 +93,14 @@ const HeaderContext = createContext<{
   agent?: AgentSummary;
   agents: ComponentProps<typeof AgentPickerSheet>['catalog'];
   navigation?: ReturnType<typeof useRemoteChatNavigation>;
+  onNewChat?: () => void;
 } | null>(null);
 function RemoteHeader(props: {
   blurTarget: RefObject<ViewInstance | null>;
   hidden?: boolean;
   selection?: { selectedCount: number; onExit(): void };
 }) {
-  const { agent, agents, navigation } = use(HeaderContext)!;
+  const { agent, agents, navigation, onNewChat } = use(HeaderContext)!;
   const [pickerOpen, setPickerOpen] = useState(false);
   if (!navigation) return <MainHeaderView {...props} agent={agent} />;
   return (
@@ -106,7 +108,7 @@ function RemoteHeader(props: {
       <MainHeaderView
         {...props}
         agent={agent}
-        onNewChat={() => navigation.startNewChat(agent?.id)}
+        onNewChat={onNewChat}
         onAgentPress={() => {
           Keyboard.dismiss();
           setPickerOpen(true);
@@ -153,6 +155,8 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
     conversation.snapshot.agentId ?? target.agentId,
     !target.sessionId,
   );
+  const startNewChat = useCommittedCallback(() => navigation?.startNewChat(agent?.id));
+  const onNewChat = navigation ? startNewChat : undefined;
   const sessionKey = `session:${target.sessionId}`;
   const identity = navigation?.identity ?? sessionKey;
   const draftKey = remoteDraftKey(source, target.sessionId ? sessionKey : identity);
@@ -171,6 +175,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
         fetchNextPage,
       },
       navigation,
+      onNewChat,
     }),
     [
       agent,
@@ -182,6 +187,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
       isFetchingNextPage,
       fetchNextPage,
       navigation,
+      onNewChat,
     ],
   );
   return (
@@ -197,6 +203,7 @@ export function RemoteChatSession({ target, opened, navigation }: RemoteChatSess
         draftKey={draftKey}
         identity={identity}
         onSessionCreated={navigation?.onSessionCreated}
+        onNewChat={onNewChat}
         header={RemoteHeader}
       />
     </HeaderContext>

@@ -43,7 +43,10 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
-import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
+import {
+  AiFailureModelSwitchContext,
+  AiFailureRecoveryContext,
+} from '@/frontend/components/AiFailure';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import {
   AssistantMessage,
@@ -559,15 +562,17 @@ function AnswerPage({
     >
       {answer ? (
         <AiFailureModelSwitchContext value={row.failureModelSwitch}>
-          <ConversationMessageContent
-            messageState={row.messageState}
-            tools={row.tools}
-            attachments={row.attachments}
-          >
-            <AssistantMessage message={answer}>
-              <MessageTranslationContent message={answer} />
-            </AssistantMessage>
-          </ConversationMessageContent>
+          <AiFailureRecoveryContext value={row.failureRecovery}>
+            <ConversationMessageContent
+              messageState={row.messageState}
+              tools={row.tools}
+              attachments={row.attachments}
+            >
+              <AssistantMessage message={answer}>
+                <MessageTranslationContent message={answer} />
+              </AssistantMessage>
+            </ConversationMessageContent>
+          </AiFailureRecoveryContext>
         </AiFailureModelSwitchContext>
       ) : (
         <View className="gap-2 py-1">

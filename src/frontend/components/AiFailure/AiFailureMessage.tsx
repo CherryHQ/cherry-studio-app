@@ -13,6 +13,7 @@ import { openSubscriptionSheet } from '@/frontend/appShell/cloud/subscriptionShe
 import { MessageDetailText } from '@/frontend/components/MessageDetail';
 import { useQuery } from '@/frontend/data';
 import { useCloud } from '@/frontend/hooks/useCloud';
+import { useContextCompaction } from '@/frontend/hooks/useContextCompaction';
 import type { AiFailureReason } from '@/shared/contracts/aiFailure';
 import { type CloudState, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
@@ -26,6 +27,14 @@ import {
 } from './aiFailureDetail';
 
 export const AiFailureModelSwitchContext = createContext<(() => void) | undefined>(undefined);
+
+export type AiFailureRecovery = {
+  canCompact?: boolean;
+  onCompact?: () => Promise<unknown> | void;
+  onNewChat?: () => void;
+};
+
+export const AiFailureRecoveryContext = createContext<AiFailureRecovery | undefined>(undefined);
 
 const DETAIL_SIZES = ['compact', 'large'] as const;
 
@@ -167,6 +176,8 @@ export function AiFailureMessage({
           errorProps={errorProps}
           modelId={modelId}
         />
+      ) : rejectedRequest || reasonCode === 'context_length' ? (
+        <RecoverableAiFailureMessage errorProps={errorProps} />
       ) : (
         <MessagePart.Error {...errorProps} />
       )}
@@ -179,6 +190,59 @@ export function AiFailureMessage({
         />
       ) : null}
     </>
+  );
+}
+
+function RecoverableAiFailureMessage({
+  errorProps,
+}: {
+  errorProps: ComponentProps<typeof MessagePart.Error>;
+}) {
+  const { t } = useTranslation();
+  const recovery = use(AiFailureRecoveryContext);
+  const onCompact = recovery?.canCompact ? recovery.onCompact : undefined;
+  const onNewChat = recovery?.onNewChat;
+  if (!onCompact && !onNewChat) return <MessagePart.Error {...errorProps} />;
+
+  return (
+    <View className="gap-2">
+      <MessagePart.Error {...errorProps} />
+      <View className="flex-row flex-wrap gap-2">
+        {onCompact ? <AiFailureCompactionButton onCompact={onCompact} /> : null}
+        {onNewChat ? (
+          <Button
+            onPress={onNewChat}
+            shape="pill"
+            size="xs"
+            testID="ai-failure-new-chat"
+            variant="tonal"
+          >
+            {t('navigation.newChat')}
+          </Button>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+function AiFailureCompactionButton({
+  onCompact,
+}: {
+  onCompact: NonNullable<AiFailureRecovery['onCompact']>;
+}) {
+  const { t } = useTranslation();
+  const { isCompacting, onPress } = useContextCompaction(onCompact);
+  return (
+    <Button
+      disabled={isCompacting}
+      loading={isCompacting}
+      onPress={onPress}
+      shape="pill"
+      size="xs"
+      testID="ai-failure-compact-context"
+    >
+      {t('chat.compaction.action')}
+    </Button>
   );
 }
 

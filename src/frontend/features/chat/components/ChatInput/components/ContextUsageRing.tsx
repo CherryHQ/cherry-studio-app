@@ -4,16 +4,15 @@ import {
   Button,
   Composer,
   type InfoPopoverAnchor,
-  useToast,
 } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
-import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
+import { useContextCompaction } from '@/frontend/hooks/useContextCompaction';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-import { AgentProtocolError, type AgentSessionSnapshot } from '@/shared/contracts/agent';
+import type { AgentSessionSnapshot } from '@/shared/contracts/agent';
 
 import { type ContextUsage, formatContextUsagePercent } from '../utils/contextUsage';
 import { ContextUsageProgress } from './ContextUsageProgress';
@@ -149,45 +148,16 @@ function ContextCompactionButton({
   label: string;
   onDone: () => void;
 }) {
-  const { t } = useTranslation();
-  const { toast } = useToast();
-  const [compacting, setCompacting] = useState(false);
-
-  async function compact() {
-    if (compacting || disabled) return;
-    setCompacting(true);
-    try {
-      const result = await onCompact();
-      if (result === 'compacted') {
-        onDone();
-        toast.show({ label: t('chat.compaction.compacted_plain'), variant: 'success' });
-      } else if (result === 'unchanged') {
-        toast.show({ label: t('chat.compaction.unchanged') });
-      } else {
-        toast.show({ label: t('chat.compaction.unavailable'), variant: 'danger' });
-      }
-    } catch (error) {
-      let messageKey = 'chat.compaction.failed';
-      if (error instanceof AgentProtocolError) {
-        if (error.view.code === 'CANCELLED') return;
-        if (error.view.code === 'SESSION_BUSY') {
-          toast.show({ label: t('chat.compaction.unavailable') });
-          return;
-        }
-        const reason = error.view.failure?.reasonCode;
-        if (reason !== 'unknown') messageKey = aiFailureReasonTitleKey(reason) ?? messageKey;
-      }
-      toast.show({ label: t(messageKey), variant: 'danger' });
-    } finally {
-      setCompacting(false);
-    }
-  }
+  const { isCompacting, onPress } = useContextCompaction(onCompact, {
+    disabled,
+    onCompacted: onDone,
+  });
 
   return (
     <Button
       disabled={disabled}
-      loading={compacting}
-      onPress={() => void compact()}
+      loading={isCompacting}
+      onPress={onPress}
       size="sm"
       testID="chat-compact-context"
       variant="secondary"
