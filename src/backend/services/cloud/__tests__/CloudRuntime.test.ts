@@ -34,7 +34,12 @@ const mockIdempotencyKey = jest.fn();
 const mockClientSignatureHeaders = jest.fn();
 const appStateListeners = new Set<(status: AppStateStatus) => void>();
 const mockAdoptDefaultModel = jest.fn(
-  async (_dependencies: unknown, _modelId: string, assertCurrent: () => void) => {
+  async (
+    _dependencies: unknown,
+    _modelId: string,
+    assertCurrent: () => void,
+    _freeIds?: ReadonlySet<string>,
+  ) => {
     assertCurrent();
     return true;
   },
@@ -1753,6 +1758,105 @@ describe('default model adoption scheduling', () => {
       await runtime.refresh('manual');
       expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
     } finally {
+      await runtime._doStop();
+    }
+  });
+
+  test.each(['sign-in', 'activation', 'cold-start', 'preserved'] as const)(
+    'uses the paid default during %s only when adoption is allowed',
+    async (scenario) => {
+      const activating = scenario === 'activation' || scenario === 'preserved';
+      let paid = !activating;
+      const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+      mockGet.mockImplementation(async (account: string, path: string) => {
+        if (path === '/v1/models?limit=1000&catalog=full')
+          return { data: [defaultFreeModel, paidModel] };
+        if (path === '/api/v1/account') {
+          const state = cloudSnapshot(account).account!;
+          return { ...state, entitlements: paid ? state.entitlements : [] };
+        }
+        return reply(account, path);
+      });
+      const { runtime, change } = await setup(scenario === 'sign-in' ? null : service);
+      const switched = jest.fn();
+      const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+      try {
+        if (scenario === 'sign-in') {
+          change({ key: 'a', profileId: 'account-a', ...service, justSignedIn: true });
+        }
+        await runtime.refresh();
+        if (activating) {
+          expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+          if (scenario === 'preserved') mockAdoptDefaultModel.mockResolvedValueOnce(false);
+          paid = true;
+          await runtime.refresh();
+          expect(mockAdoptDefaultModel.mock.calls[0]?.[3]).toEqual(
+            new Set(['cherryai-subscription::deepseek-free']),
+          );
+        }
+        await runtime.refresh();
+        if (scenario === 'cold-start') {
+          expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+        } else {
+          expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+          expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+        }
+        if (scenario === 'activation') {
+          expect(switched).toHaveBeenCalledTimes(1);
+          expect(switched).toHaveBeenCalledWith({
+            modelId: paidModel.id,
+            modelName: paidModel.display_name,
+          });
+        } else {
+          expect(switched).not.toHaveBeenCalled();
+        }
+      } finally {
+        unsubscribe();
+        await runtime._doStop();
+      }
+    },
+  );
+
+  test('completes pending plan-activation adoption when the paid default arrives on a later refresh', async () => {
+    let paid = false;
+    let catalogHasPaidDefault = false;
+    const paidModel = { ...cloudSnapshot().models[0]!, is_default: true };
+    mockGet.mockImplementation(async (account: string, path: string) => {
+      if (path === '/v1/models?limit=1000&catalog=full') {
+        return { data: catalogHasPaidDefault ? [defaultFreeModel, paidModel] : [defaultFreeModel] };
+      }
+      if (path === '/api/v1/account') {
+        const state = cloudSnapshot(account).account!;
+        return { ...state, entitlements: paid ? state.entitlements : [] };
+      }
+      return reply(account, path);
+    });
+    const { runtime } = await setup(service);
+    const switched = jest.fn();
+    const unsubscribe = runtime.subscribeDefaultModelSwitch(switched);
+    try {
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+
+      paid = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).not.toHaveBeenCalled();
+      expect(switched).not.toHaveBeenCalled();
+
+      catalogHasPaidDefault = true;
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+      expect(mockAdoptDefaultModel.mock.calls[0]?.[1]).toBe(paidModel.id);
+      expect(switched).toHaveBeenCalledTimes(1);
+      expect(switched).toHaveBeenCalledWith({
+        modelId: paidModel.id,
+        modelName: paidModel.display_name,
+      });
+
+      await runtime.refresh();
+      expect(mockAdoptDefaultModel).toHaveBeenCalledTimes(1);
+    } finally {
+      unsubscribe();
       await runtime._doStop();
     }
   });

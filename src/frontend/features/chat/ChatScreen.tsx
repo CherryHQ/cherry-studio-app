@@ -40,6 +40,7 @@ import { citationIds, collectCitationSources } from '@/frontend/utils/messageCit
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
+import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
 import { createSelectionMention } from './components/ChatInput/utils/selectionMentions';
@@ -139,6 +140,9 @@ function ResolvedChatContent({
   const ssh = useBackendModule('ssh');
   const isPreview = useIsPreview();
   const [focusSource] = useState(() => createComposerValue(false));
+  const [subscriptionModelSource] = useState(() =>
+    createComposerValue<ChatSubscriptionModelChoice | undefined>(undefined),
+  );
   const agentId = target.kind === 'draft' ? target.agentId : undefined;
   const sessionId = target.kind === 'session' ? target.sessionId : undefined;
   const draftHandoff = useAgentChatDraftHandoff(sessionId);
@@ -414,6 +418,7 @@ function ResolvedChatContent({
           sessionId={sessionId}
           sshDraftId={sshDraftId}
           selectionHandoff={selectionHandoff}
+          subscriptionModelSource={subscriptionModelSource}
         />
       </View>
     ),
@@ -426,6 +431,7 @@ function ResolvedChatContent({
       selectionHandoff,
       sessionId,
       sshDraftId,
+      subscriptionModelSource,
     ],
   );
   const contentBottomInset = hasComposer ? composerContentGap : PREVIEW_CONTENT_BOTTOM_INSET;
@@ -498,6 +504,9 @@ function ResolvedChatContent({
                       ) : (isSessionAvailable && sessionId) || target.kind === 'draft' ? (
                         <ChatWorkspace
                           executionSource="local"
+                          subscriptionModelSource={
+                            hasComposer ? subscriptionModelSource : undefined
+                          }
                           turnNavigator={turnNavigator}
                           onQuoteTargetRestored={
                             quoteNavigation.navigation
