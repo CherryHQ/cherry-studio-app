@@ -379,6 +379,28 @@ describe('planChangedChecks', () => {
     expect(formatPlan.lint.mode).toBe('skip');
   });
 
+  it('runs the UI boundary check for a capabilities reference edit', () => {
+    const plan = planChangedChecks([{ path: 'docs/references/ui-capabilities.md', exists: true }]);
+
+    expect(plan.specialized.uiBoundaries).toBe(true);
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'UI boundary check',
+      command: 'pnpm',
+      args: ['ui:check-boundaries'],
+    });
+  });
+
+  it('runs the full lint command for an ESLint rule change', () => {
+    const plan = planChangedChecks([{ path: 'scripts/eslint/cherryUiPlugin.cjs', exists: true }]);
+
+    expect(plan.lint.mode).toBe('full');
+    expect(buildExecutionCommands(plan).lint).toContainEqual({
+      label: 'Full lint (oxlint + expo lint + todo eslint)',
+      command: 'pnpm',
+      args: ['lint'],
+    });
+  });
+
   it('handles deleted and ignored files safely', () => {
     const plan = planChangedChecks([
       { path: 'src/frontend/utils/removed.ts', exists: false },

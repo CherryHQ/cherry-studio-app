@@ -25,6 +25,12 @@ When requirements conflict, protect in this order:
 
 Earlier items do not yield to later ones.
 
+### One Hero + One Primary Interaction Zone
+
+Give each screen one focal object and one predictable place for its main interaction. In chat,
+the transcript is the focal object and the composer is the primary interaction zone. Keep
+secondary actions quieter and near the content they affect.
+
 ## Colour
 
 ### Single Source
@@ -195,6 +201,13 @@ that image as its backdrop: heavily blurred and covered by a `background` scrim 
 stays readable in both themes. The colour is the content's own, not decoration; do not put it behind
 lists, forms, or other screens.
 
+### Visual Blacklist & Material Aesthetics Lineage
+
+Avoid stock AI decoration such as purple-blue gradient washes, halo glows, and stacked frosted
+cards. Use Apple's Liquid Glass as a reference for restrained floating chrome with a legible edge,
+and Braun industrial design for matte reading surfaces and clear controls. **Rest = Silent.**
+Settled surfaces stay still and reserve optical effects for purposeful layers.
+
 ### Floating Chrome And Capsule Affordances
 
 High-frequency mobile controls — composers, primary action triggers, mode pills, and floating
@@ -219,7 +232,11 @@ Expressive treatments remain scoped so they never compete with active reading, m
 **4.5:1** contrast for foreground text (**3:1** for graphics) in both light and dark themes, and
 provide a clean static presentation under Reduce Motion.
 
-When a screen feels cluttered, separate **volume** from **loudness**. Volume is fixed by removing, merging, or reordering content. Loudness is fixed by reducing competing colours, sizes, weights, borders, surfaces, and motion. Keep one deliberate anchor — restraint is not flattening everything into having no focus.
+### Visual Noise Purge
+
+Remove repeated headings, decorative badges, filler copy, and feedback that repeats a visible outcome.
+Merge related groups and reduce competing type weights, borders, fills, and movement. Preserve the
+primary focal point and the labels and state cues the user needs to act.
 
 ## Motion
 

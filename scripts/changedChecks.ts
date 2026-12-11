@@ -753,7 +753,9 @@ export function planChangedChecks(
     }
   }
 
-  const lintTriggers = paths.filter((p) => LINT_FULL_FILES.has(p));
+  const lintTriggers = paths.filter(
+    (p) => LINT_FULL_FILES.has(p) || p.startsWith('scripts/eslint/'),
+  );
   for (const trigger of lintTriggers) {
     fullReasons.push(`lint config changed: ${trigger}`);
   }
@@ -906,6 +908,7 @@ export function planChangedChecks(
       forcedFull ||
       paths.some(
         (p) =>
+          p === 'docs/references/ui-capabilities.md' ||
           p.startsWith('packages/ui/') ||
           (p.startsWith('src/') && TSX_OR_TS_RE.test(p) && !isTestPath(p)),
       ),
