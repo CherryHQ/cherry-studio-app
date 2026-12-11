@@ -183,6 +183,29 @@ Do not wrap every section in a card or nest cards. The four border tiers (`borde
 
 In dark mode, temporary drawers use `sidebar` above `background`, and bottom sheets use `popover` with a `secondary` overlay and matching sheet footer fill. Scroll fades match their host surface. A full-screen single-image stage (such as the painting template stage) may blur that image behind a `background` scrim so `foreground` text stays readable; do not put it behind lists, forms, or other screens.
 
+#### Optical Material Constitution
+
+Reserve animated optical material for four focal slots, bounded by the surface they belong to.
+
+| Focal slot | Scope |
+|---|---|
+| **Composer** | The input surface during direct composer interaction |
+| **Voice** | The live voice surface during capture or playback |
+| **Active Thinking** | The current pending or reasoning indicator during Agent activity |
+| **Attention Frame** | The perimeter of the element that currently requires attention |
+
+- **Light.** Use multiply blending and restrained refraction to prevent highlights from clipping
+  to white and preserve a legible edge.
+- **Dark.** Use controlled emission within the slot and preserve contrast against the reading
+  surface.
+- **Zero-Cost Default and Reduce Motion.** Mount zero Skia canvases on settled transcript rows.
+  The `default` material mode and system Reduce Motion enforce the same zero-canvas rule across
+  all four slots. Keep status legible with static, token-backed cues.
+
+**Active Energy Signal.** Composer → Voice → Thinking → Settled quiet prose. Carry a consistent
+activity cue between the stages a turn actually uses. Each stage yields as the next takes over,
+and the signal ends when the response settles into prose.
+
 ### Floating Chrome And Capsule Affordances
 
 High-frequency mobile controls — composers, primary action triggers, mode pills, and floating
@@ -261,6 +284,20 @@ Repeated motion is reserved for communicating active progress or another changin
 when inactive and has a nonmoving presentation. Reject motion that competes with content, attracts
 attention without conveying new information, replays needlessly during frequent actions, obscures
 causality, or moves an interaction target unpredictably.
+
+### Sensory Choreography Matrix
+
+Use the primitive that owns the interaction and its shared `@cherrystudio/ui/motion` tokens.
+Semantic haptics use `@cherrystudio/ui/haptics` on a commit or detent frame. Keep `onPressIn`
+visual only.
+
+| Interaction | CherryUI primitive | Motion token | Semantic haptic frame | Reduce Motion fallback |
+|---|---|---|---|---|
+| Tactile Press | `TactilePressable` / `Button` | `pressMotion` | Optional `selection` or `light` on press commit | Immediate pressed state without scale |
+| In-Place Morph | `MorphSlot` | `spring.morph` + `duration.fast` | Optional haptic on the initiating action's commit | Instant swap in the same slot |
+| Anchored Inhale Drawer | `AnchoredDrawer` | `spring.settle` | Optional `light` on committed toggle | Immediate reveal or collapse at the anchor |
+| Detent / Slide-to-Confirm | `SlideToConfirm` | `spring.settle` + release `velocity` | One `medium` at the confirming detent or on direct activation | Direct confirmation button |
+| Active Ambient | Focal slots / `MessagePart.Pending` | `ambientMotion` | Silent | Static activity indicator without an optical canvas |
 
 ### Implementation Guardrails
 

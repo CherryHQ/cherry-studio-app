@@ -74,6 +74,14 @@ This complements the single-owner spacing rule in [`DESIGN.md`](../../DESIGN.md#
 the visual specification defines how spacing is chosen, while this guide defines which component
 owns it.
 
+## One-Hero & Visual Noise Purge Checklist
+
+- Give each screen one hero object. Keep support controls visually subordinate.
+- Collapse secondary configuration into an `AnchoredDrawer` or an inline swap at its trigger.
+- Remove redundant trailing chevrons and decorative micro-copy. Keep cues that explain an action.
+- Keep avatars and covers clear of overlaid text and badges. Place essential labels beside the image.
+- Use in-place feedback for visible outcomes. Skip a toast that repeats the same result.
+
 ## Report Outcomes
 
 Choose feedback from this four-level hierarchy by whether the user can already see the result, must

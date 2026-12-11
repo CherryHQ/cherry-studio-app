@@ -1,17 +1,11 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import MicIcon from '@cherrystudio/app-icons/icons/mic';
-import { Composer, Spinner } from '@cherrystudio/ui/components';
+import { Composer, MorphSlot, Spinner } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
-import Animated, {
-  LayoutAnimationConfig,
-  useAnimatedStyle,
-  useReducedMotion,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import {
@@ -19,7 +13,6 @@ import {
   useComposerIsSubmitting,
 } from '@/frontend/components/Composer';
 
-import { slotEnter, slotExit } from './slotMotion';
 import type { useDictation } from './useDictation';
 
 type Dictation = ReturnType<typeof useDictation>;
@@ -42,24 +35,14 @@ export function ChatInputPrimaryAction({
 }) {
   const hasSendableContent = useComposerHasSendableContent();
   const isSubmitting = useComposerIsSubmitting();
-  const reducedMotion = useReducedMotion();
   const showsDictation =
     dictation.state !== 'idle' ||
     (canDictate && !streaming && !isSubmitting && !hasSendableContent);
-  const motion = reducedMotion ? {} : { entering: slotEnter, exiting: slotExit };
 
   return (
-    <LayoutAnimationConfig skipEntering>
-      <View className="size-8">
-        <Animated.View
-          className="absolute inset-0"
-          key={showsDictation ? 'dictation' : 'send'}
-          {...motion}
-        >
-          {showsDictation ? <DictationButton {...dictation} /> : send}
-        </Animated.View>
-      </View>
-    </LayoutAnimationConfig>
+    <MorphSlot className="size-8" slotKey={showsDictation ? 'dictation' : 'send'}>
+      {showsDictation ? <DictationButton {...dictation} /> : send}
+    </MorphSlot>
   );
 }
 

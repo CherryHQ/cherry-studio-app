@@ -14,17 +14,13 @@ let mockIsSubmitting = false;
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: {},
-  spring: { morph: {} },
 }));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ color: '#fff' }) }));
 jest.mock('react-native-reanimated', () => {
-  const { Fragment } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
   return {
     __esModule: true,
     default: { View },
-    LayoutAnimationConfig: Fragment,
-    ReduceMotion: { System: 'system' },
     useAnimatedStyle: () => ({}),
     useReducedMotion: () => true,
     useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),
@@ -43,6 +39,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         <Pressable {...props}>{children}</Pressable>
       ),
     },
+    MorphSlot: ({ children }: { children: ReactNode }) => children,
     Spinner: (props: object) => <Pressable {...props} />,
   };
 });
