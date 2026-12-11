@@ -1,6 +1,7 @@
 import * as z from 'zod';
 
 import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
+import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
 
 import { raceAbort, type RuntimeModel, type RuntimeTool, type RuntimeToolResult } from '../runtime';
 import { toRuntimeInputSchema } from './runtimeToolSchema';
@@ -60,7 +61,8 @@ export function createPhoneListAppsTool(phoneControl: PhoneControlToolPort): Run
 export function createPhoneRunTaskTool(
   phoneControl: PhoneControlToolPort,
   model: RuntimeModel,
-  conversationId?: string,
+  conversationId: string | undefined,
+  provenance: ActionRunProvenance,
 ): RuntimeTool {
   return {
     ref: { source: 'builtin', capabilityId: 'phone_run_task' },
@@ -84,6 +86,7 @@ export function createPhoneRunTaskTool(
             maxSteps: parsed.data.max_steps ?? 12,
             conversationId,
             model,
+            provenance,
           },
           signal,
         );

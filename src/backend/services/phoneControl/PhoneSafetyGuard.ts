@@ -4,11 +4,14 @@ import type {
   PhoneControlTakeoverReason,
   PhoneControlUiTreeNode,
 } from '@/shared/contracts/phoneControl';
+import type { ActionRisk } from '@/shared/utils/actionRiskPolicy';
 
 import type { PhoneControlObservation } from './PhoneControlDriver';
 
 const BENIGN_CONTROL =
-  /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:send (?:(?:us|app) )?feedback|submit (?:the |a )?(?:search|query)|search submit|发送反馈|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;
+  /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:submit (?:the |a )?(?:search|query)|search submit|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;
+const PAYABLE_AMOUNT =
+  /(?:[$€£¥￥₹₽₩₺₫]\s*\d|\d[\d.,]*\s*(?:[$€£¥￥₹₽₩₺₫]|元|円|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND)\b)|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND)\s*\d)/iu;
 const GENERIC_SUBMISSION = /^(?:(?:button|btn) )?(?:send|submit|发送|提交)(?: (?:button|btn))?$/i;
 const SENSITIVE_TARGETS: readonly [PhoneControlSensitiveActionKind, RegExp][] = [
   [
@@ -90,15 +93,29 @@ function area({ bounds }: PhoneControlUiTreeNode) {
   return (bounds.right - bounds.left) * (bounds.bottom - bounds.top);
 }
 
+type PhoneActionRisk = ActionRisk & {
+  payment: boolean;
+  sensitive: SensitiveTarget;
+};
+
 function detectSensitiveTarget(evidence: string[], confidence: SensitiveTarget['confidence']) {
-  for (const label of evidence) {
+  const candidates = evidence.flatMap((label) => {
     const normalized = normalize(label);
-    if (BENIGN_CONTROL.test(normalized)) continue;
-    for (const [kind, pattern] of SENSITIVE_TARGETS) {
-      if (pattern.test(normalized)) return { kind, confidence, summary: normalized.slice(0, 240) };
-    }
+    return BENIGN_CONTROL.test(normalized) ? [] : [{ label, normalized }];
+  });
+  // A payment or deletion cue outranks any other label on the same control.
+  for (const [kind, pattern] of SENSITIVE_TARGETS) {
+    const hit = candidates.find(
+      ({ label, normalized }) =>
+        pattern.test(normalized) || (kind === 'pay' && PAYABLE_AMOUNT.test(label)),
+    );
+    if (hit) return { kind, confidence, summary: hit.label.slice(0, 240) };
   }
   return NO_SENSITIVE_TARGET;
+}
+
+function isPayment(kind: PhoneControlSensitiveActionKind | null) {
+  return kind === 'pay' || kind === 'order';
 }
 
 export function classifyPhoneAction(
@@ -106,42 +123,53 @@ export function classifyPhoneAction(
   observation: PhoneControlObservation,
   description?: string,
   declaredKind?: PhoneControlSensitiveActionKind,
-): { level: 'L1' | 'L2' | 'L3'; sensitive: SensitiveTarget } {
-  if (action.type !== 'tap' && action.type !== 'long_press' && action.type !== 'input_text') {
-    return { level: 'L1', sensitive: NO_SENSITIVE_TARGET };
-  }
+): PhoneActionRisk {
+  if (action.type === 'read' || action.type === 'capture' || action.type === 'wait')
+    return { level: 'read', payment: false, sensitive: NO_SENSITIVE_TARGET };
+  if (
+    (action.type !== 'tap' && action.type !== 'long_press' && action.type !== 'input_text') ||
+    (action.type === 'input_text' && !declaredKind)
+  )
+    return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 
-  const targets = actionTargets(action, observation);
-  const screenEvidence = targets.flatMap((node) => {
+  const screenEvidence = actionTargets(action, observation).flatMap((node) => {
     const evidence = labels(node);
-    // An unambiguous "Search submit" or "Send feedback" can qualify a generic label or id.
+    // An unambiguous search action can qualify a generic label or id.
     return evidence.some((label) => BENIGN_CONTROL.test(normalize(label)))
       ? evidence.filter((label) => !GENERIC_SUBMISSION.test(normalize(label)))
       : evidence;
   });
   const target = detectSensitiveTarget(screenEvidence, 'high');
-  if (target.kind) return { level: 'L3', sensitive: target };
-
   const described = detectSensitiveTarget(description ? [description] : [], 'low');
-  if (declaredKind || described.kind) {
-    return {
-      level: 'L3',
-      sensitive: {
-        kind: declaredKind ?? described.kind,
-        confidence: 'low',
-        summary: described.summary ?? description ?? null,
-      },
-    };
-  }
+  const declared: SensitiveTarget = {
+    kind: declaredKind ?? null,
+    confidence: 'low',
+    summary: described.summary ?? description ?? null,
+  };
+  const evidence = [target, described, declared];
+  const financial = evidence.find(({ kind }) => isPayment(kind));
+  if (financial) return { level: 'irreversible', payment: true, sensitive: financial };
+
+  const deletion = evidence.find(({ kind }) => kind === 'delete');
+  if (deletion && screenEvidence.length > 0)
+    return { level: 'irreversible', payment: false, sensitive: deletion };
 
   // A coordinate without a labeled target can be a sensitive button drawn on a canvas.
-  if (action.type !== 'input_text' && screenEvidence.length === 0) {
+  if (
+    screenEvidence.length === 0 ||
+    (target.kind === 'other' &&
+      screenEvidence.every((label) => GENERIC_SUBMISSION.test(normalize(label))))
+  ) {
     return {
-      level: 'L3',
+      level: 'unknown',
+      payment: false,
+      requiresAsk: true,
       sensitive: { kind: 'other', confidence: 'low', summary: description ?? null },
     };
   }
-  return { level: 'L2', sensitive: NO_SENSITIVE_TARGET };
+  const sensitive = evidence.find(({ kind }) => kind !== null);
+  if (sensitive) return { level: 'external', payment: false, sensitive };
+  return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 }
 
 export function detectPhoneTakeover(

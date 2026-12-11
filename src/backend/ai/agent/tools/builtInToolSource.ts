@@ -437,7 +437,10 @@ async function createCatalog(
     ...(phoneControl
       ? [
           createPhoneListAppsTool(phoneControl),
-          createPhoneRunTaskTool(phoneControl, model, sessionId),
+          createPhoneRunTaskTool(phoneControl, model, sessionId, {
+            origin: 'ui',
+            attendance: 'interactive',
+          }),
         ]
       : []),
     createDownloadFileTool(fileAccess.folderId),

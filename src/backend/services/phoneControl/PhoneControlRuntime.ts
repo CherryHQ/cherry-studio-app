@@ -12,6 +12,7 @@ import type {
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { parseUniqueModelId, UniqueModelIdSchema } from '@/shared/data/types/model';
 
+import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type {
   PhoneControlDriver,
   PhoneControlObservation,
@@ -28,6 +29,7 @@ import { TaskGate } from './TaskGate';
 const logger = loggerService.withContext('PhoneControl');
 const LEASE_TAG = 'phone-control';
 const ENABLED = 'feature.phone_control.enabled';
+const BLOCKED_PACKAGES = 'feature.phone_control.blocked_packages';
 const MAX_RECENT_STEPS = 8;
 const FOREGROUND = { mode: 'foreground_accessibility', displayId: 0 } as const;
 
@@ -120,6 +122,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
   pairAndConnectWirelessShell: PhoneControlModule['pairAndConnectWirelessShell'] = (options) =>
     this.deps.driver.pairAndConnectWirelessShell(options);
 
+  grantRecommendedPermissions = () => this.deps.driver.grantRecommendedPermissions();
+
   pauseTask = async () => {
     this.active?.gate.pause('manual');
   };
@@ -134,15 +138,27 @@ export class PhoneControlRuntime implements PhoneControlModule {
     if (gate.generation !== generation) return false;
 
     const { targetPackageName } = this.snapshot;
+    if (targetPackageName && this.isAppBlocked(targetPackageName)) {
+      gate.blockApp(targetPackageName);
+      return false;
+    }
     if (task.surface.mode === 'foreground_accessibility' && targetPackageName) {
       if (targetPackageName === this.deps.ownPackageName) return false;
       const handoff =
         task.restoringForeground ??
-        this.deps.driver.restoreForeground(targetPackageName, gate.observationSignal);
+        this.deps.driver.restoreForeground(
+          targetPackageName,
+          gate.observationSignal,
+          this.isAppBlocked,
+        );
       task.restoringForeground = handoff;
       const restored = await handoff;
       if (task.restoringForeground === handoff) task.restoringForeground = undefined;
       if (gate.generation !== generation) return false;
+      if (restored?.packageName && this.isAppBlocked(restored.packageName)) {
+        gate.blockApp(restored.packageName);
+        return false;
+      }
       if (restored?.blockedReason === 'keyguard') {
         gate.stop();
         return false;
@@ -171,13 +187,18 @@ export class PhoneControlRuntime implements PhoneControlModule {
     this.publish({ pipState });
   };
 
-  respondToConfirmation = async (id: string, approved: boolean) => {
-    this.active?.gate.respondToConfirmation(id, approved);
+  respondToConfirmation: PhoneControlModule['respondToConfirmation'] = async (id, choice) => {
+    this.active?.gate.respondToConfirmation(id, choice);
   };
 
   bringTargetAppToForeground = async () => {
     const { targetPackageName } = this.snapshot;
-    if (!targetPackageName || targetPackageName === this.deps.ownPackageName || this.disposal)
+    if (
+      !targetPackageName ||
+      targetPackageName === this.deps.ownPackageName ||
+      this.isAppBlocked(targetPackageName) ||
+      this.disposal
+    )
       return false;
     const task = this.active;
     if (!task) return this.deps.driver.bringAppToForeground(targetPackageName);
@@ -187,7 +208,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
     // Keep a resume from racing a change of display. The operator reobserves after the switch.
     const handoff = Promise.resolve().then(async () => {
-      if (task.gate.isFinished) return false;
+      if (task.gate.isFinished || this.isAppBlocked(targetPackageName)) return false;
       const launched = await this.deps.driver.bringAppToForeground(targetPackageName);
       if (launched && task.surface.mode === 'virtual_display') {
         await this.deps.driver.destroyVirtualDisplay();
@@ -206,7 +227,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   listApps = async () => {
     await this.assertEnabled();
-    return this.listInstalledApps();
+    const apps = await this.listInstalledApps();
+    return apps.filter((app) => !this.isAppBlocked(app.packageName));
   };
 
   runTask = (
@@ -226,19 +248,30 @@ export class PhoneControlRuntime implements PhoneControlModule {
         steps: [],
       });
 
+    if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
+      return Promise.resolve({ ...phoneControlAppBlocked(request.targetPackageName), steps: [] });
+
     const controller = new AbortController();
     let publishedGeneration = 0;
-    const gate = new TaskGate((state) => {
-      if (gate.isFinished) controller.abort(new Error('Phone Control task ended.'));
-      const shouldClearScreenshot = publishedGeneration !== gate.generation;
-      publishedGeneration = gate.generation;
-      this.publish({
-        ...state,
-        ...(shouldClearScreenshot
-          ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
-          : {}),
-      });
-    });
+    const gate = new TaskGate(
+      (state) => {
+        if (gate.isFinished) controller.abort(new Error('Phone Control task ended.'));
+        const shouldClearScreenshot = publishedGeneration !== gate.generation;
+        publishedGeneration = gate.generation;
+        this.publish({
+          ...state,
+          ...(shouldClearScreenshot
+            ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
+            : {}),
+        });
+      },
+      request.provenance,
+      {
+        autonomous:
+          this.deps.preference.readCached('feature.phone_control.confirm_sensitive_actions') ===
+          false,
+      },
+    );
     const abort = () => gate.stop();
     const task: ActiveTask = {
       gate,
@@ -296,24 +329,30 @@ export class PhoneControlRuntime implements PhoneControlModule {
           if (!isEnabled()) gate.stop();
         }),
       });
+      subscriptions.push({
+        remove: preference.subscribeChange(BLOCKED_PACKAGES)(() => {
+          for (const packageName of [request.targetPackageName, task.lastPackageName]) {
+            if (packageName && this.isAppBlocked(packageName)) {
+              gate.blockApp(packageName);
+              return;
+            }
+          }
+        }),
+      });
+      if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
+        gate.blockApp(request.targetPackageName);
+
       await this.assertEnabled();
-      const [
-        preferredMode,
-        shouldStayAwake,
-        shouldShowCapsule,
-        confirmSensitiveActions,
-        visionModelId,
-        check,
-        apps,
-      ] = await Promise.all([
-        preference.get('feature.phone_control.mode'),
-        preference.get('feature.phone_control.keep_screen_awake'),
-        preference.get('feature.phone_control.floating_capsule_enabled'),
-        preference.get('feature.phone_control.confirm_sensitive_actions'),
-        preference.get('feature.phone_control.vision_model_id'),
-        this.runSelfCheck(),
-        driver.listInstalledApps(),
-      ]);
+      signal.throwIfAborted();
+      const [preferredMode, shouldStayAwake, shouldShowCapsule, visionModelId, check, apps] =
+        await Promise.all([
+          preference.get('feature.phone_control.mode'),
+          preference.get('feature.phone_control.keep_screen_awake'),
+          preference.get('feature.phone_control.floating_capsule_enabled'),
+          preference.get('feature.phone_control.vision_model_id'),
+          this.runSelfCheck(),
+          driver.listInstalledApps(),
+        ]);
       signal.throwIfAborted();
       if (!check.platformSupported || !check.accessibilityEnabled || !check.canDispatchTouch)
         throw new Error(
@@ -361,6 +400,10 @@ export class PhoneControlRuntime implements PhoneControlModule {
               return;
             }
             if (displayId !== task.surface.displayId) return;
+            if (packageName && this.isAppBlocked(packageName)) {
+              gate.blockApp(packageName);
+              return;
+            }
             if (gate.status === 'confirming') {
               // Cherry is brought to display 0 to ask for confirmation. Revalidate the target
               // after returning. Only an unexpected package change on the task display ends review.
@@ -407,9 +450,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
         visionModel: visionModel.success ? parseUniqueModelId(visionModel.data) : undefined,
         gate,
         signal,
-        confirmSensitiveActions,
         ownPackageName,
         isEnabled,
+        isAppBlocked: this.isAppBlocked,
         targetApp,
         apps,
         getSurface: () => task.surface,
@@ -431,10 +474,14 @@ export class PhoneControlRuntime implements PhoneControlModule {
         onAction: (currentActionLabel) => this.publish({ currentActionLabel }),
         onStep: (step) => this.recordStep(step),
       });
-      if (result.status === 'error') gate.stop(new Error(result.summary));
+      if (gate.appBlocked)
+        return { ...phoneControlAppBlocked(gate.appBlocked), steps: result.steps };
+      if (result.status === 'error' || result.status === 'action_denied')
+        gate.stop(new Error(result.summary));
       if (result.status === 'stopped') gate.stop();
       return result;
     } catch (error) {
+      if (gate.appBlocked) return { ...phoneControlAppBlocked(gate.appBlocked), steps: [] };
       if (gate.status === 'stopped')
         return { status: 'stopped', summary: 'Phone Control task stopped.', steps: [] };
       const summary = error instanceof Error ? error.message : 'Phone Control task failed.';
@@ -463,6 +510,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
       });
     }
   }
+
+  private isAppBlocked = (packageName: string) =>
+    this.deps.preference.readCached(BLOCKED_PACKAGES).includes(packageName);
 
   private async assertEnabled() {
     if (

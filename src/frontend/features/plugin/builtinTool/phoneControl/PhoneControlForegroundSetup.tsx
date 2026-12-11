@@ -1,9 +1,10 @@
-import { Section } from '@cherrystudio/ui/components';
+import { Section, useToast } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
 import type { usePhoneControl } from '@/frontend/hooks/phoneControl';
+import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PhoneControlOemFamily } from '@/shared/contracts/phoneControl';
 
 function getOemBackgroundItem(oemFamily: PhoneControlOemFamily | undefined, t: TFunction) {
@@ -56,12 +57,31 @@ function getOemBackgroundItem(oemFamily: PhoneControlOemFamily | undefined, t: T
 export function PhoneControlForegroundSetup({
   phone,
   openSettings,
+  refresh,
 }: {
   phone: ReturnType<typeof usePhoneControl>;
   openSettings(open: () => Promise<boolean>): void;
+  refresh(): void;
 }) {
   const { t } = useTranslation();
+  const { toast } = useToast();
+  const grant = useAsyncAction();
   const check = phone.state.lastSelfCheck;
+  const grantPermissions = async () => {
+    const outcome = await grant.run(phone.grantRecommendedPermissions);
+    if (outcome.status !== 'completed' && outcome.status !== 'failed') return;
+    refresh();
+    const result = outcome.status === 'completed' ? outcome.value : undefined;
+    if (result?.ok && result.accessibilityGranted && result.batteryWhitelisted) return;
+    toast.show({
+      label: t(
+        result?.message === 'shell_grant_unavailable'
+          ? 'phoneControl.setup.helperGrant.unavailable'
+          : 'phoneControl.setup.helperGrant.incomplete',
+      ),
+      variant: 'danger',
+    });
+  };
   const oemSettings = getOemBackgroundItem(check?.oemFamily, t);
   const permission = (ready: boolean | undefined) => (
     <Text className="text-sm text-muted-foreground">
@@ -103,6 +123,16 @@ export function PhoneControlForegroundSetup({
         testID="phone-control-open-battery-optimization"
         trailing={permission(check?.batteryOptimizationIgnored)}
       />
+      {check?.helperStatus === 'connected' &&
+      (!check.accessibilityEnabled || !check.batteryOptimizationIgnored) ? (
+        <Section.Item
+          disabled={grant.isRunning}
+          label={t('phoneControl.setup.helperGrant.action')}
+          onPress={() => void grantPermissions()}
+          showChevron={false}
+          testID="phone-control-grant-recommended-permissions"
+        />
+      ) : null}
       {oemSettings ? (
         <Section.Item
           {...oemSettings}

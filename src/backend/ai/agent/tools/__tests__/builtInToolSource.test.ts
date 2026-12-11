@@ -180,6 +180,7 @@ describe('createSystemCapabilitySource', () => {
         goal: 'Check the weather',
         targetPackageName: 'com.example.weather',
         model: MODEL,
+        provenance: { origin: 'ui', attendance: 'interactive' },
         conversationId: 'conversation',
         maxSteps: 12,
       },

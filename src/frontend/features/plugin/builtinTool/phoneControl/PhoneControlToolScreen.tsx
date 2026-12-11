@@ -21,6 +21,7 @@ import type { PhoneControlMode } from '@/shared/contracts/phoneControl';
 import { isPhoneControlAvailable } from '../../../../../../modules/phone-control';
 import { BUILTIN_TOOLS } from '../builtinTools';
 import { BuiltinToolPage } from '../components/BuiltinToolPage';
+import { PhoneControlAppAccess } from './PhoneControlAppAccess';
 import { PhoneControlBackgroundSetup } from './PhoneControlBackgroundSetup';
 import { PhoneControlDiagnostics } from './PhoneControlDiagnostics';
 import { PhoneControlForegroundSetup } from './PhoneControlForegroundSetup';
@@ -143,7 +144,11 @@ function PhoneControlSettings() {
             </View>
           ) : null}
         </Section>
-        <PhoneControlForegroundSetup openSettings={openSettings} phone={phone} />
+        <PhoneControlForegroundSetup
+          openSettings={openSettings}
+          phone={phone}
+          refresh={check.refresh}
+        />
         <PhoneControlBackgroundSetup
           expanded={supportsBackground && (expanded ?? mode === 'virtual_display')}
           openSettings={openSettings}
@@ -184,7 +189,8 @@ function PhoneControlSettings() {
           ) : null}
           <Section.SwitchItem
             disabled={isSaving}
-            label={t('phoneControl.settings.confirmSensitiveActions')}
+            description={t('phoneControl.settings.confirmExternalActionsDescription')}
+            label={t('phoneControl.settings.confirmExternalActions')}
             onValueChange={(value) => void savePreference(() => setConfirmSensitive(value))}
             value={confirmSensitive}
           />
@@ -201,6 +207,7 @@ function PhoneControlSettings() {
             value={floatingCapsule}
           />
         </Section>
+        <PhoneControlAppAccess listInstalledApps={phone.listInstalledApps} />
         <PhoneControlDiagnostics check={check} selfCheck={selfCheck} />
       </BuiltinToolPage>
       <OptionPickerBottomSheet<PhoneControlMode>

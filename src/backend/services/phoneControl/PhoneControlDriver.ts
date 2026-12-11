@@ -5,6 +5,7 @@ import type {
   PhoneControlPairingOptions,
   PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
+  PhoneControlShellGrantResult,
 } from '@/shared/contracts/phoneControl';
 
 import {
@@ -120,18 +121,32 @@ export class PhoneControlDriver {
     this.native.bringCherryToForeground?.() ??
     (ownPackageName ? this.bringAppToForeground(ownPackageName) : Promise.resolve(false));
 
+  grantRecommendedPermissions = async (): Promise<PhoneControlShellGrantResult> =>
+    (await this.native.grantRecommendedPermissions?.()) ?? {
+      ok: false,
+      accessibilityGranted: false,
+      batteryWhitelisted: false,
+      message: 'shell_grant_unavailable',
+    };
+
   getHelperLaunchCommand = () => this.native.getHelperLaunchCommand?.() ?? Promise.resolve(null);
 
-  async restoreForeground(packageName: string, signal: AbortSignal) {
+  async restoreForeground(
+    packageName: string,
+    signal: AbortSignal,
+    isAppBlocked?: (packageName: string) => boolean,
+  ) {
     const budget = AbortSignal.any([signal, AbortSignal.timeout(2_500)]);
     try {
       budget.throwIfAborted();
+      if (isAppBlocked?.(packageName)) return null;
       if (!(await raceAbort(this.bringAppToForeground(packageName), budget))) return null;
       while (!budget.aborted) {
         const screen = await raceAbort(this.captureState(0, false), budget);
         if (
           screen?.displayId === 0 &&
-          (screen.blockedReason === 'system_dialog' ||
+          ((screen.packageName && isAppBlocked?.(screen.packageName)) ||
+            screen.blockedReason === 'system_dialog' ||
             screen.blockedReason === 'keyguard' ||
             (!screen.blockedReason && screen.packageName === packageName))
         ) {

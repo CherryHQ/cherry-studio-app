@@ -1,3 +1,5 @@
+import type { ActionApprovalChoice, ActionRiskLevel } from '@/shared/utils/actionRiskPolicy';
+
 export type PhoneControlMode = 'foreground_accessibility' | 'virtual_display';
 
 export type PhoneControlTaskStatus =
@@ -151,6 +153,9 @@ export interface PhoneControlActionResult {
 export interface PhoneControlPendingConfirmation {
   id: string;
   actionKind: PhoneControlSensitiveActionKind;
+  riskLevel: ActionRiskLevel;
+  isPayment: boolean;
+  allowTaskWide: boolean;
   title: string;
   summary: string;
   appLabel?: string;
@@ -179,6 +184,13 @@ export interface PhoneControlPairingResult {
   paired: boolean;
   connected: boolean;
   method?: 'auto_dialog' | 'manual_code' | 'existing_shell';
+  message?: string;
+}
+
+export interface PhoneControlShellGrantResult {
+  ok: boolean;
+  accessibilityGranted: boolean;
+  batteryWhitelisted: boolean;
   message?: string;
 }
 
@@ -224,10 +236,11 @@ export interface PhoneControlModule {
   pairAndConnectWirelessShell(
     options?: PhoneControlPairingOptions,
   ): Promise<PhoneControlPairingResult>;
+  grantRecommendedPermissions(): Promise<PhoneControlShellGrantResult>;
   pauseTask(): Promise<void>;
   resumeTask(): Promise<boolean>;
   stopTask(): Promise<void>;
   setPipState(state: PhoneControlPipState): void;
-  respondToConfirmation(id: string, approved: boolean): Promise<void>;
+  respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean): Promise<void>;
   bringTargetAppToForeground(): Promise<boolean>;
 }

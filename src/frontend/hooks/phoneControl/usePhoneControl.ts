@@ -21,6 +21,7 @@ export function usePhoneControl() {
     setPipState: phoneControl.setPipState,
     respondToConfirmation: phoneControl.respondToConfirmation,
     bringTargetAppToForeground: phoneControl.bringTargetAppToForeground,
+    grantRecommendedPermissions: phoneControl.grantRecommendedPermissions,
     pairAndConnectWirelessShell: phoneControl.pairAndConnectWirelessShell,
     openAccessibilitySettings: phoneControl.openAccessibilitySettings,
     openOverlaySettings: phoneControl.openOverlaySettings,

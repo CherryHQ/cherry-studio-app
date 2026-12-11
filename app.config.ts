@@ -3,6 +3,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import reportingServices from './src/frontend/appShell/observability/reportingServices.json';
 import { isCloudDistributionChannel } from './src/shared/contracts/cloudDistributionChannel';
+import { resolveAndroidApkPhoneControlEnabled } from './src/shared/utils/distributionCapabilities';
 import { APP_LANGUAGES } from './src/shared/utils/languages';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
@@ -32,17 +33,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     throw new Error(`Invalid REPORTING_ENABLED: ${reportingSetting}. Expected true or false.`);
   }
 
-  const buildProfile = process.env.EAS_BUILD_PROFILE;
-  const storeProfile = [
-    'production-google-play',
-    'production-test-google-play',
-    'production-domestic-stores',
-  ].includes(buildProfile ?? '');
-  const phoneControlSetting = process.env.PHONE_CONTROL_APK_ENABLED;
-  const androidPhoneControlEnabled =
-    !storeProfile &&
-    (phoneControlSetting === 'true' ||
-      (!buildProfile && profile === 'development' && phoneControlSetting !== 'false'));
+  const androidPhoneControlEnabled = resolveAndroidApkPhoneControlEnabled(
+    profile,
+    process.env.EAS_BUILD_PROFILE,
+    process.env.PHONE_CONTROL_APK_ENABLED,
+  );
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;

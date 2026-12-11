@@ -37,10 +37,11 @@ describe('classifyPhoneAction', () => {
     { type: 'launch_app', packageName: 'com.example.notes' },
     { type: 'wait', durationMs: 100 },
   ] satisfies (PhoneControlActionRequest | { type: 'read' | 'capture' })[])(
-    'classifies $type as L1 even if the screen contains a payment button',
+    'classifies $type as low risk even if the screen contains a payment button',
     (action) => {
       expect(classifyPhoneAction(action, screen(node({ text: 'Pay' })))).toMatchObject({
-        level: 'L1',
+        level: ['read', 'capture', 'wait'].includes(action.type) ? 'read' : 'change',
+        payment: false,
         sensitive: { kind: null },
       });
     },
@@ -63,11 +64,12 @@ describe('classifyPhoneAction', () => {
     ['delete', { contentDescription: 'Delete note' }, { resourceId: 'com.example:id/删除' }],
     ['publish', { resourceId: 'com.example:id/publish_post' }, { text: '发布' }],
   ])(
-    'classifies %s as L3 from either English or Chinese target evidence',
+    'classifies %s as sensitive from either English or Chinese target evidence',
     (kind, english, chinese) => {
       for (const fields of [english, chinese]) {
         expect(classifyPhoneAction(tap, screen(node(fields)), 'Tap the control')).toMatchObject({
-          level: 'L3',
+          level: ['pay', 'order', 'delete'].includes(kind) ? 'irreversible' : 'external',
+          payment: kind === 'pay' || kind === 'order',
           sensitive: { kind, confidence: 'high' },
         });
       }
@@ -75,14 +77,12 @@ describe('classifyPhoneAction', () => {
   );
 
   test.each([
-    { text: 'Send feedback', resourceId: 'com.example:id/sendButton' },
-    { text: '发送反馈', resourceId: 'com.example:id/发送' },
     { text: 'Search submit', resourceId: 'com.example:id/submit' },
     { text: '提交搜索', resourceId: 'com.example:id/提交' },
     { text: 'Open draft' },
-  ])('classifies an ordinary target as L2: %j', (fields) => {
+  ])('classifies an ordinary target as change: %j', (fields) => {
     expect(classifyPhoneAction(tap, screen(node(fields)), fields.text)).toMatchObject({
-      level: 'L2',
+      level: 'change',
       sensitive: { kind: null },
     });
   });
@@ -100,7 +100,7 @@ describe('classifyPhoneAction', () => {
       clickable: false,
       bounds: { left: 0, top: 0, right: 300, bottom: 100 },
     });
-    expect(classifyPhoneAction(tap, screen(container, selected, adjacent)).level).toBe('L2');
+    expect(classifyPhoneAction(tap, screen(container, selected, adjacent)).level).toBe('change');
   });
 
   test('uses a label nested inside a long-pressed clickable control', () => {
@@ -115,32 +115,36 @@ describe('classifyPhoneAction', () => {
         { type: 'long_press', x: 50, y: 25 },
         screen(node({ resourceId: 'com.example:id/row' }), label),
       ),
-    ).toMatchObject({ level: 'L3', sensitive: { kind: 'delete', confidence: 'high' } });
+    ).toMatchObject({
+      level: 'irreversible',
+      payment: false,
+      sensitive: { kind: 'delete', confidence: 'high' },
+    });
   });
 
-  test('treats typing into a focused draft as L2 even when a send button is visible', () => {
-    const draft = node({ text: 'Draft', editable: true, focused: true });
+  test('treats typing into a focused draft as change even when a send button is visible', () => {
+    const draft = node({ text: 'Draft mentions $19.99', editable: true, focused: true });
     const send = node({ index: 1, text: 'Send' });
     expect(
       classifyPhoneAction(
         { type: 'input_text', text: 'Please send the notes' },
         screen(draft, send),
       ),
-    ).toMatchObject({ level: 'L2', sensitive: { kind: null } });
+    ).toMatchObject({ level: 'change', sensitive: { kind: null } });
   });
 
-  test('requires L3 confirmation when a target is ambiguous or the decision signals risk', () => {
+  test('requires confirmation when a target is ambiguous or the decision signals risk', () => {
     const neutral = screen(node({ text: 'Continue' }));
     expect(classifyPhoneAction(tap, screen())).toMatchObject({
-      level: 'L3',
+      level: 'unknown',
       sensitive: { kind: 'other', confidence: 'low' },
     });
     expect(classifyPhoneAction(tap, neutral, '转发消息')).toMatchObject({
-      level: 'L3',
+      level: 'external',
       sensitive: { kind: 'send', confidence: 'low' },
     });
     expect(classifyPhoneAction(tap, neutral, 'Continue', 'order')).toMatchObject({
-      level: 'L3',
+      level: 'irreversible',
       sensitive: { kind: 'order', confidence: 'low' },
     });
   });
@@ -201,3 +205,22 @@ test.each([
     ).toBe(takeover);
   },
 );
+
+test.each(['Pay €19,99', 'Confirm • ¥50', 'Continue for 19.99 USD', '确认 39 元'])(
+  'keeps monetary evidence ahead of a generic or external label in %s',
+  (text) => {
+    const observation = screen(node({ text, contentDescription: 'Send', resourceId: 'send' }));
+    expect(classifyPhoneAction(tap, observation, 'Send the draft')).toMatchObject({
+      level: 'irreversible',
+      payment: true,
+      sensitive: { kind: 'pay' },
+    });
+  },
+);
+
+test('treats feedback submission as an external action', () => {
+  expect(classifyPhoneAction(tap, screen(node({ text: 'Send feedback' })))).toMatchObject({
+    level: 'external',
+    payment: false,
+  });
+});

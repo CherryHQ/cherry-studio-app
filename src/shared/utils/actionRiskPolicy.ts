@@ -1,0 +1,45 @@
+export type ActionRiskLevel = 'read' | 'change' | 'external' | 'irreversible' | 'unknown';
+export type ActionApprovalChoice = 'once' | 'task' | 'deny';
+export type ActionRunOrigin = 'ui' | 'remote' | 'scheduled' | 'mcp';
+export type ActionAttendance = 'interactive' | 'unattended';
+export type ActionApprovalDecision = 'allow' | 'ask' | 'deny';
+
+export type ActionRisk = Readonly<{
+  level: ActionRiskLevel;
+  payment?: boolean;
+  requiresAsk?: boolean;
+}>;
+
+export type ActionRunProvenance = Readonly<{
+  origin: ActionRunOrigin;
+  attendance: ActionAttendance;
+}>;
+
+export type ActionApprovalSettings = Readonly<{ autonomous?: boolean }>;
+
+export type ActionApprovalPolicy = Readonly<{
+  decision: ActionApprovalDecision;
+  allowTaskWide: boolean;
+}>;
+
+export function decideActionApproval(
+  risk: ActionRisk,
+  provenance: ActionRunProvenance,
+  settings: ActionApprovalSettings = {},
+): ActionApprovalPolicy {
+  const onDevice = provenance.origin === 'ui' && provenance.attendance === 'interactive';
+  const { level, payment, requiresAsk } = risk;
+  if (!onDevice && (payment || level === 'irreversible' || requiresAsk))
+    return { decision: 'deny', allowTaskWide: false };
+
+  if (payment || level === 'unknown') return { decision: 'ask', allowTaskWide: false };
+  if (requiresAsk || level === 'irreversible' || level === 'external') {
+    if (onDevice && settings.autonomous && level === 'external' && !requiresAsk)
+      return { decision: 'allow', allowTaskWide: false };
+    return {
+      decision: 'ask',
+      allowTaskWide: level === 'external' || level === 'irreversible',
+    };
+  }
+  return { decision: 'allow', allowTaskWide: false };
+}

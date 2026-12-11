@@ -7,7 +7,13 @@ import type {
   PhoneControlTakeoverReason,
   PhoneControlTaskStep,
 } from '@/shared/contracts/phoneControl';
+import {
+  type ActionApprovalChoice,
+  type ActionRunProvenance,
+  decideActionApproval,
+} from '@/shared/utils/actionRiskPolicy';
 
+import { phoneControlAppBlocked } from './phoneControlAppAccess';
 import type {
   PhoneControlDriver,
   PhoneControlObservation,
@@ -54,10 +60,11 @@ export type PhoneControlTaskRequest = {
   conversationId?: string;
   targetPackageName?: string;
   maxSteps: number;
+  provenance: ActionRunProvenance;
 };
 
 export type PhoneControlTaskResult = {
-  status: 'completed' | 'paused' | 'stopped' | 'error';
+  status: 'completed' | 'paused' | 'stopped' | 'error' | 'app_blocked' | 'action_denied';
   summary: string;
   steps: PhoneControlTaskStep[];
   pauseReason?: PhoneControlTakeoverReason;
@@ -92,7 +99,7 @@ type OperatorTask = {
   visionModel?: PhoneOperatorModel;
   targetApp?: PhoneControlAppInfo;
   apps: readonly PhoneControlAppInfo[];
-  confirmSensitiveActions: boolean;
+  isAppBlocked(packageName: string): boolean;
   ownPackageName?: string;
   isEnabled(): boolean;
   gate: TaskGate;
@@ -106,6 +113,7 @@ type OperatorTask = {
 
 const CAPTURE_RETRY_MS = 250;
 const MAX_CAPTURE_ATTEMPTS = 4;
+const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
 
 export class PhoneOperatorAgent {
   constructor(
@@ -116,6 +124,9 @@ export class PhoneOperatorAgent {
   async run(task: OperatorTask): Promise<PhoneControlTaskResult> {
     const { request, gate, signal, targetApp, apps } = task;
     const steps: PhoneControlTaskStep[] = [];
+    const mayReviewPayment =
+      decideActionApproval({ level: 'irreversible', payment: true }, request.provenance)
+        .decision === 'ask';
     let observedApp: PhoneControlAppInfo | undefined;
     const finish = (
       status: PhoneControlTaskResult['status'],
@@ -129,6 +140,10 @@ export class PhoneOperatorAgent {
         ...(gate.pauseReason ? { pauseReason: gate.pauseReason } : {}),
         ...(app ? { targetAppLabel: app.label, targetPackageName: app.packageName } : {}),
       };
+    };
+    const blocked = (packageName: string): PhoneControlTaskResult => {
+      gate.blockApp(packageName);
+      return { ...phoneControlAppBlocked(packageName), steps };
     };
     const record = (action: PhoneControlActionRequest, detail: string) => {
       const step = {
@@ -174,6 +189,7 @@ export class PhoneOperatorAgent {
           const app = pendingLaunch;
           task.onAction(`Open ${app.label}`);
           if (!gate.isCurrent(generation)) continue;
+          if (task.isAppBlocked(app.packageName)) return blocked(app.packageName);
           pendingLaunch = undefined;
           const launched = await this.driver.launchApp(app.packageName, surface.displayId);
           record(
@@ -196,11 +212,15 @@ export class PhoneOperatorAgent {
         const screen = await this.driver.captureState(surface.displayId, wantsScreenshot);
         if (!gate.isCurrent(generation)) continue;
         if (screen?.displayId === surface.displayId) {
+          if (screen.packageName && task.isAppBlocked(screen.packageName))
+            return blocked(screen.packageName);
           if (screen.blockedReason === 'keyguard') {
             gate.stop();
             return finish('stopped', 'The phone was locked.');
           }
           const takeover = detectPhoneTakeover(screen);
+          if (takeover === 'payment' && !mayReviewPayment)
+            return finish('action_denied', RESTRICTED_ACTION);
           if (takeover || (screen.packageName && screen.packageName === task.ownPackageName)) {
             gate.pause(takeover ?? 'app_conflict');
             continue;
@@ -248,7 +268,7 @@ export class PhoneOperatorAgent {
             {
               goal: request.goal,
               targetApp,
-              apps: targetApp ? [] : apps,
+              apps: targetApp ? [] : apps.filter((app) => !task.isAppBlocked(app.packageName)),
               observation: screen,
               recentSteps: steps.slice(-8),
               remainingActions: request.maxSteps - steps.length,
@@ -262,8 +282,11 @@ export class PhoneOperatorAgent {
           throw error;
         }
         if (!gate.isCurrent(generation)) continue;
+        if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
 
         if (decision.type === 'takeover') {
+          if (decision.reason === 'payment' && !mayReviewPayment)
+            return finish('action_denied', RESTRICTED_ACTION);
           gate.pause(decision.reason);
           continue;
         }
@@ -294,6 +317,8 @@ export class PhoneOperatorAgent {
         }
 
         const proposed = decision.action;
+        if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
+          return blocked(proposed.packageName);
         if (
           proposed.type === 'input_text' &&
           !screen.uiTree.some((node) => node.editable && node.focused)
@@ -323,10 +348,16 @@ export class PhoneOperatorAgent {
           proposed.type === 'tap' ||
           proposed.type === 'long_press' ||
           proposed.type === 'input_text';
-        const confirmationKind = task.confirmSensitiveActions ? risk.sensitive.kind : null;
-        const checkImage = Boolean(confirmationKind && !hasLabeledTarget(proposed, screen));
-        let confirmationToken: string | undefined;
-        if (confirmationKind) {
+        const actionKind = risk.sensitive.kind ?? 'other';
+        const approval = gate.approval.evaluate(risk, {
+          actionKind,
+          scopeKey: actionScopeKey(proposed, screen),
+        });
+        if (approval.decision === 'deny') return finish('action_denied', RESTRICTED_ACTION);
+        const checkImage = approval.decision === 'ask' && !hasLabeledTarget(proposed, screen);
+        let choice: ActionApprovalChoice | undefined;
+        let confirmationToken = approval.grantedForTask ? uuid() : undefined;
+        if (approval.decision === 'ask') {
           if (checkImage && !screen.screenshotBase64) {
             wantsScreenshot = true;
             feedback = 'An unlabeled control needs a screenshot before confirmation.';
@@ -335,10 +366,13 @@ export class PhoneOperatorAgent {
           const id = uuid();
           let returnedToTarget = surface.mode === 'virtual_display';
           const targetPackageName = screen.packageName;
-          const approved = await gate.requestConfirmation(
+          choice = await gate.requestConfirmation(
             {
               id,
-              actionKind: confirmationKind,
+              actionKind,
+              riskLevel: risk.level,
+              isPayment: risk.payment,
+              allowTaskWide: approval.allowTaskWide,
               title: 'Confirm Android phone action',
               summary: decision.description,
               packageName: screen.packageName,
@@ -349,12 +383,19 @@ export class PhoneOperatorAgent {
             signal,
             surface.mode === 'foreground_accessibility'
               ? async () => {
+                  if (task.isAppBlocked(targetPackageName)) {
+                    gate.blockApp(targetPackageName);
+                    return;
+                  }
                   const foreground = await this.driver.restoreForeground(
                     targetPackageName,
                     observationSignal,
+                    task.isAppBlocked,
                   );
                   if (observationSignal.aborted || !foreground) return;
-                  if (foreground.blockedReason === 'keyguard') {
+                  if (foreground.packageName && task.isAppBlocked(foreground.packageName)) {
+                    gate.blockApp(foreground.packageName);
+                  } else if (foreground.blockedReason === 'keyguard') {
                     gate.stop();
                   } else if (foreground.blockedReason) {
                     gate.pause(detectPhoneTakeover(foreground) ?? 'app_conflict');
@@ -365,7 +406,7 @@ export class PhoneOperatorAgent {
               : undefined,
           );
           if (!gate.isCurrent(generation)) continue;
-          if (!approved) {
+          if (choice === 'deny') {
             gate.stop();
             return finish('stopped', 'The user declined the sensitive action.');
           }
@@ -381,12 +422,16 @@ export class PhoneOperatorAgent {
         if (needsTargetCheck) {
           const current = await this.driver.captureState(surface.displayId, checkImage);
           if (!gate.isCurrent(generation)) continue;
+          if (current?.packageName && task.isAppBlocked(current.packageName))
+            return blocked(current.packageName);
           if (current?.blockedReason === 'keyguard') {
             gate.stop();
             return finish('stopped', 'The phone was locked.');
           }
           const reason = current && detectPhoneTakeover(current);
           if (reason) {
+            if (reason === 'payment' && !mayReviewPayment)
+              return finish('action_denied', RESTRICTED_ACTION);
             gate.pause(reason);
             continue;
           }
@@ -404,6 +449,10 @@ export class PhoneOperatorAgent {
           gate.stop();
           return finish('stopped', 'Phone Control task stopped.');
         }
+        if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
+        if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
+          return blocked(proposed.packageName);
+        if (choice === 'task') approval.record(choice);
         const targetBounds = confirmationToken
           ? actionTargets(proposed, screen)[0]?.bounds
           : undefined;
@@ -437,6 +486,7 @@ export class PhoneOperatorAgent {
         'Phone Control reached its decision limit before verifying the result.',
       );
     } catch (error) {
+      if (gate.appBlocked) return { ...phoneControlAppBlocked(gate.appBlocked), steps };
       if (signal.aborted || gate.status === 'stopped')
         return finish('stopped', 'Phone Control task stopped.');
       return finish('error', error instanceof Error ? error.message : 'Phone Control task failed.');
@@ -485,8 +535,21 @@ function isSameActionTarget(
   );
 }
 
+function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  // Use observed window and control identity. The model's description cannot widen a grant.
+  const targets = actionTargets(action, screen).map(
+    ({ resourceId, text, contentDescription, bounds }) => [
+      resourceId,
+      text,
+      contentDescription,
+      bounds,
+    ],
+  );
+  return JSON.stringify([screen.packageName, screen.activityName, action.type, targets]);
+}
+
 function hasLabeledTarget(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
   return actionTargets(action, screen).some(
-    (node) => node.text || node.contentDescription || node.resourceId,
+    (node) => node.text?.trim() || node.contentDescription?.trim() || node.resourceId?.trim(),
   );
 }

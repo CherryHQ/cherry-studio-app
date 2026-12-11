@@ -23,6 +23,7 @@ const request = {
   targetPackageName: app.packageName,
   model: { providerId: 'chat', modelId: 'turn' },
   maxSteps: 12,
+  provenance: { origin: 'ui', attendance: 'interactive' } as const,
 };
 const available: PhoneControlSelfCheck = {
   platformSupported: true,
@@ -149,6 +150,10 @@ function setup({
     disable() {
       values['feature.phone_control.enabled'] = false;
       events.emit('feature.phone_control.enabled');
+    },
+    block(packageName: string) {
+      values['feature.phone_control.blocked_packages'] = [packageName];
+      events.emit('feature.phone_control.blocked_packages');
     },
     async start() {
       const result = runtime.runTask(request, new AbortController().signal);
@@ -573,3 +578,117 @@ test.each(['target changed', 'device locked'] as const)(
     unsubscribe();
   },
 );
+
+test('filters blocked apps for the model and rejects a blocked target before native setup', async () => {
+  const task = setup({
+    preferences: { 'feature.phone_control.blocked_packages': [app.packageName] },
+  });
+  await expect(task.runtime.listApps()).resolves.toEqual([]);
+  await expect(task.runtime.listInstalledApps()).resolves.toEqual([app]);
+  await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'app_blocked',
+    targetPackageName: app.packageName,
+    steps: [],
+  });
+  expect(task.native.getSelfCheck).not.toHaveBeenCalled();
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.captureState).not.toHaveBeenCalled();
+});
+
+test('rejects a blocked observation before publishing a preview or contacting the model', async () => {
+  const task = setup({
+    preferences: { 'feature.phone_control.blocked_packages': [app.packageName] },
+  });
+  const screenshots: (string | null)[] = [];
+  const unsubscribe = task.runtime.subscribe(() => {
+    screenshots.push(task.runtime.getSnapshot().latestScreenshotBase64);
+  });
+  const result = await task.runtime.runTask(
+    { ...request, targetPackageName: undefined },
+    new AbortController().signal,
+  );
+  unsubscribe();
+  expect(result).toMatchObject({ status: 'app_blocked', targetPackageName: app.packageName });
+  expect(screenshots.every((screenshot) => screenshot === null)).toBe(true);
+  expect(task.decide).not.toHaveBeenCalled();
+  expect(task.native.performAction).not.toHaveBeenCalled();
+});
+
+test('revokes access immediately when the user blocks the current app during a decision', async () => {
+  const task = setup();
+  const { result } = await task.start();
+  task.block(app.packageName);
+  await expect(result).resolves.toMatchObject({
+    status: 'app_blocked',
+    steps: [{ action: 'launch_app' }],
+  });
+  expect(task.runtime.getSnapshot().latestScreenshotBase64).toBeNull();
+  expect(task.native.performAction).not.toHaveBeenCalled();
+  await expect(task.runtime.bringTargetAppToForeground()).resolves.toBe(false);
+});
+
+test('returns a safe permission recovery result on APKs without the bridge method', async () => {
+  const task = setup();
+  await expect(task.runtime.grantRecommendedPermissions()).resolves.toEqual({
+    ok: false,
+    accessibilityGranted: false,
+    batteryWhitelisted: false,
+    message: 'shell_grant_unavailable',
+  });
+});
+
+test('denies payments from non-UI runs even when external confirmations are disabled', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.confirm_sensitive_actions': false } });
+  task.decide.mockResolvedValue({
+    type: 'action',
+    action: { type: 'tap', x: 5, y: 5 },
+    description: 'Pay €10',
+  });
+
+  await expect(
+    task.runtime.runTask(
+      { ...request, provenance: { origin: 'remote', attendance: 'interactive' } },
+      new AbortController().signal,
+    ),
+  ).resolves.toMatchObject({ status: 'action_denied' });
+  expect(task.runtime.getSnapshot().pendingConfirmation).toBeNull();
+  expect(task.native.performAction).not.toHaveBeenCalled();
+});
+
+test('rejects a blocked launch explicitly even though it was omitted from the model app list', async () => {
+  const blockedPackage = 'com.example.private';
+  const task = setup({
+    preferences: { 'feature.phone_control.blocked_packages': [blockedPackage] },
+  });
+  task.decide.mockResolvedValue({
+    type: 'action',
+    action: { type: 'launch_app', packageName: blockedPackage },
+    description: 'Open the private app',
+  });
+
+  await expect(
+    task.runtime.runTask(
+      { ...request, targetPackageName: undefined },
+      new AbortController().signal,
+    ),
+  ).resolves.toMatchObject({ status: 'app_blocked', targetPackageName: blockedPackage, steps: [] });
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.performAction).not.toHaveBeenCalled();
+});
+
+test('stops on a blocked window event without requesting another observation', async () => {
+  const blockedPackage = 'com.example.private';
+  const task = setup({
+    preferences: { 'feature.phone_control.blocked_packages': [blockedPackage] },
+  });
+  const { result } = await task.start();
+  task.events.emit('onWindowStateEvent', { displayId: 0, packageName: blockedPackage });
+
+  await expect(result).resolves.toMatchObject({
+    status: 'app_blocked',
+    targetPackageName: blockedPackage,
+  });
+  expect(task.native.captureState).toHaveBeenCalledTimes(1);
+  expect(task.decide).toHaveBeenCalledTimes(1);
+  expect(task.native.performAction).not.toHaveBeenCalled();
+});

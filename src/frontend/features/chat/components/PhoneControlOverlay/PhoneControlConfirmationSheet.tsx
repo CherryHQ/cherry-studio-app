@@ -9,6 +9,7 @@ import type {
   PhoneControlPendingConfirmation,
   PhoneControlSensitiveActionKind,
 } from '@/shared/contracts/phoneControl';
+import type { ActionApprovalChoice, ActionRiskLevel } from '@/shared/utils/actionRiskPolicy';
 
 const ACTION_KINDS = {
   send: ['phoneControl.confirmation.kind.send', 'Send'],
@@ -18,6 +19,14 @@ const ACTION_KINDS = {
   publish: ['phoneControl.confirmation.kind.publish', 'Publish'],
   other: ['phoneControl.confirmation.kind.other', 'Sensitive action'],
 } as const satisfies Record<PhoneControlSensitiveActionKind, readonly [string, string]>;
+
+const RISK_LEVELS = {
+  read: 'phoneControl.confirmation.risk.read',
+  change: 'phoneControl.confirmation.risk.change',
+  external: 'phoneControl.confirmation.risk.external',
+  irreversible: 'phoneControl.confirmation.risk.irreversible',
+  unknown: 'phoneControl.confirmation.risk.unknown',
+} as const satisfies Record<ActionRiskLevel, string>;
 
 const ignoreClose = () => undefined;
 
@@ -71,8 +80,8 @@ function ConfirmationSheet({
   const { toast } = useToast();
   const { isRunning, run } = useAsyncAction();
   const [kindKey, kindLabel] = ACTION_KINDS[confirmation.actionKind];
-  const submit = async (approved: boolean) => {
-    const outcome = await run(() => onRespond(confirmation.id, approved));
+  const submit = async (choice: ActionApprovalChoice) => {
+    const outcome = await run(() => onRespond(confirmation.id, choice));
     if (outcome.status === 'failed') {
       toast.show({
         label: t('phoneControl.confirmation.responseFailed', 'Could not send your decision'),
@@ -85,21 +94,32 @@ function ConfirmationSheet({
     <BottomSheet
       dismissible={false}
       footer={
-        <View className="flex-row gap-3">
-          <View className="flex-1">
+        <View className="gap-2">
+          <Button disabled={!open || isRunning} onPress={() => void submit('once')}>
+            <Button.Label>
+              {t(
+                confirmation.isPayment
+                  ? 'phoneControl.confirmation.confirmOnce'
+                  : 'phoneControl.confirmation.allowOnce',
+              )}
+            </Button.Label>
+          </Button>
+          {confirmation.allowTaskWide && !confirmation.isPayment ? (
             <Button
               disabled={!open || isRunning}
-              onPress={() => void submit(false)}
+              onPress={() => void submit('task')}
               variant="secondary"
             >
-              <Button.Label>{t('common.cancel')}</Button.Label>
+              <Button.Label>{t('phoneControl.confirmation.allowTask')}</Button.Label>
             </Button>
-          </View>
-          <View className="flex-1">
-            <Button disabled={!open || isRunning} onPress={() => void submit(true)}>
-              <Button.Label>{t('phoneControl.confirmation.confirm', 'Confirm')}</Button.Label>
-            </Button>
-          </View>
+          ) : null}
+          <Button
+            disabled={!open || isRunning}
+            onPress={() => void submit('deny')}
+            variant="secondary"
+          >
+            <Button.Label>{t('common.cancel')}</Button.Label>
+          </Button>
         </View>
       }
       onClose={ignoreClose}
@@ -117,6 +137,18 @@ function ConfirmationSheet({
             {confirmation.appLabel ?? confirmation.packageName ?? appLabel}
           </Text>
         </View>
+        <Text className="text-sm font-medium text-foreground">
+          {t(RISK_LEVELS[confirmation.riskLevel])}
+        </Text>
+        {confirmation.isPayment ? (
+          <Text className="text-sm text-muted-foreground">
+            {t('phoneControl.confirmation.paymentNotice')}
+          </Text>
+        ) : confirmation.allowTaskWide ? (
+          <Text className="text-sm text-muted-foreground">
+            {t('phoneControl.confirmation.taskNotice')}
+          </Text>
+        ) : null}
         <Text className="text-base text-foreground" selectable>
           {confirmation.summary}
         </Text>

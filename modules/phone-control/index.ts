@@ -12,7 +12,9 @@ import type {
   PhoneControlPairingResult,
   PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
+  PhoneControlShellGrantResult,
 } from '@/shared/contracts/phoneControl';
+import { isAndroidApkPhoneControlEnabled } from '@/shared/utils/distributionCapabilities';
 
 export type * from '@/shared/contracts/phoneControl';
 
@@ -74,6 +76,8 @@ export interface PhoneControlNativeModule extends Pick<
   pairAndConnectWirelessShell(
     options: PhoneControlPairingOptions,
   ): Promise<PhoneControlPairingResult>;
+  /** Optional until the linked APK implements permission recovery. */
+  grantRecommendedPermissions?(): Promise<PhoneControlShellGrantResult>;
   startPairingCodeWatch(): Promise<boolean>;
   stopPairingCodeWatch(): Promise<void>;
   updateCapsule(update: PhoneControlCapsuleUpdate): Promise<boolean>;
@@ -160,7 +164,7 @@ const fallback: PhoneControlNativeModule = {
 };
 
 function getLinkedPhoneControl() {
-  if (Platform.OS === 'android' && Constants.expoConfig?.extra?.androidPhoneControl === true) {
+  if (isAndroidApkPhoneControlEnabled(Platform.OS, Constants.expoConfig?.extra)) {
     return requireOptionalNativeModule<PhoneControlNativeModule>('PhoneControl');
   }
   return null;

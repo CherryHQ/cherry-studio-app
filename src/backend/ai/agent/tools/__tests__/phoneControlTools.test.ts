@@ -32,7 +32,13 @@ function setup() {
     controller,
     list: (input: RuntimeJsonValue = {}) => execute(createPhoneListAppsTool(port), input),
     run: (input: RuntimeJsonValue) =>
-      execute(createPhoneRunTaskTool(port, model, 'conversation'), input),
+      execute(
+        createPhoneRunTaskTool(port, model, 'conversation', {
+          origin: 'ui',
+          attendance: 'interactive',
+        }),
+        input,
+      ),
   };
 }
 
@@ -102,6 +108,7 @@ test('delegates the normalized goal, package, action budget, model, conversation
       maxSteps: 30,
       conversationId: 'conversation',
       model,
+      provenance: { origin: 'ui', attendance: 'interactive' },
     },
     tool.controller.signal,
   );
@@ -135,4 +142,19 @@ test('propagates cancellation without executing the tool or wrapping it as an er
   await expect(tool.run({ goal: 'Read a note' })).rejects.toThrow('Turn cancelled');
   expect(tool.listApps).not.toHaveBeenCalled();
   expect(tool.runTask).not.toHaveBeenCalled();
+});
+
+test('returns app access denial as structured feedback to the calling model', async () => {
+  const tool = setup();
+  const result = {
+    status: 'app_blocked',
+    summary: 'The device owner blocked this app.',
+    targetPackageName: 'com.example.notes',
+    steps: [],
+  } as const;
+  tool.runTask.mockResolvedValueOnce({ ...result, steps: [] });
+  await expect(tool.run({ goal: 'Open the notes' })).resolves.toEqual({
+    value: result,
+    artifacts: [],
+  });
 });

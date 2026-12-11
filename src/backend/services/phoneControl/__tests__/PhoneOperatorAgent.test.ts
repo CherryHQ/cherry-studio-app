@@ -10,6 +10,7 @@ import {
 import { TaskGate } from '../TaskGate';
 
 const packageName = 'com.example.notes';
+const provenance = { origin: 'ui', attendance: 'interactive' } as const;
 const turnModel = { providerId: 'chat', modelId: 'turn' };
 const preferredModel = { providerId: 'vision', modelId: 'preferred' };
 const complete = { type: 'complete', summary: 'Verified the requested screen' } as const;
@@ -59,12 +60,12 @@ function setup() {
   jest.spyOn(driver, 'bringAppToForeground').mockResolvedValue(true);
   const perform = jest.spyOn(driver, 'performAction').mockResolvedValue({ ok: true });
   const onChange = jest.fn<void, Parameters<ConstructorParameters<typeof TaskGate>[0]>>();
-  const gate = new TaskGate(onChange);
+  const gate = new TaskGate(onChange, provenance);
   const controller = new AbortController();
   const options: Parameters<PhoneOperatorAgent['run']>[0] = {
-    request: { goal: 'Find the notes', model: turnModel, maxSteps: 12 },
+    request: { goal: 'Find the notes', model: turnModel, maxSteps: 12, provenance },
     apps: [{ packageName, label: 'Notes' }],
-    confirmSensitiveActions: true,
+    isAppBlocked: () => false,
     isEnabled: () => true,
     gate,
     signal: controller.signal,
@@ -303,4 +304,35 @@ test('discards approval when Android cannot restore the foreground target', asyn
   expect(task.capture).toHaveBeenCalledTimes(1);
   task.gate.stop();
   await expect(result).resolves.toMatchObject({ status: 'stopped' });
+});
+
+test('reuses task approval for the same observed control and asks again when it changes', async () => {
+  const task = setup();
+  const action = { type: 'action', action: tap, description: 'Tap the button' } as const;
+  const approvals: PhoneControlPendingConfirmation[] = [];
+  task.onChange.mockImplementation(({ pendingConfirmation }) => {
+    if (!pendingConfirmation) return;
+    approvals.push(pendingConfirmation);
+    task.gate.respondToConfirmation(pendingConfirmation.id, 'task');
+  });
+  task.setLabel('Send message');
+  task.decide
+    .mockResolvedValueOnce(action)
+    .mockResolvedValueOnce(action)
+    .mockImplementationOnce(async (input) => {
+      // Obtain a fresh snapshot of a different control before acting on it.
+      expect(input.observation.uiTree[0]?.text).toBe('Send message');
+      task.setLabel('Send attachment');
+      return { type: 'capture' };
+    })
+    .mockResolvedValueOnce(action)
+    .mockResolvedValue(complete);
+
+  await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(task.perform).toHaveBeenCalledTimes(3);
+  expect(approvals.map(({ targetDescription }) => targetDescription)).toEqual([
+    'Send message',
+    'Send attachment',
+  ]);
+  expect(task.perform.mock.calls[1]?.[0].confirmationToken).not.toBe(approvals[0]?.id);
 });

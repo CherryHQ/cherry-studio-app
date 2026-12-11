@@ -12,6 +12,9 @@ it already exists.
 
 | Need | Owner |
 | --- | --- |
+| Classifying approval requirements from action risk and run provenance | `decideActionApproval` in `src/shared/utils/actionRiskPolicy.ts`; capability owners supply the risk evidence and trusted run provenance |
+| Action approvals scoped to one running task | `ActionApprovalGate` in `src/backend/services/actionApproval`; callers supply a capability-specific scope key and record a grant only after revalidating the target |
+| Whether a distribution enables Android Phone Control | `isAndroidApkPhoneControlEnabled` in `src/shared/utils/distributionCapabilities.ts`; Expo config emits the flag and the native module adapter also verifies the module is linked |
 | Pure within-array reordering | `reorderLocally` in `src/shared/utils/reorder.ts`; the frontend `data/utils/reorder.ts` entry re-exports it alongside query-cache ordering helpers |
 | Parse JSON with an explicit success or error result | `safeParseJson` in `src/shared/utils/safeParseJson.ts`; callers own schema validation and domain errors |
 | Installed-package updates | `appUpdate` in `src/backend/services/appUpdate`; app-shell `appUpdate` owns the update dialog, cold-start offer and entry state |
@@ -93,6 +96,22 @@ it already exists.
 
 Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScript), `expo-crypto`
 (random bytes and native digests), `fflate` (ZIP and deflate), and `yaml`.
+
+### Android device surfaces and Phone Control
+
+`modules/system-integration` owns general Android device integration. If it gains independent
+callers for settings navigation, it may expose app details, the standard battery optimization
+list, and OEM background or autostart settings as Play-safe intents. Phone Control currently
+owns those setup entry points through its APK-only driver. Accessibility, overlays, battery
+exemption requests, and shell-assisted permission recovery stay in `modules/phone-control`.
+The operator owns task execution and consumes checked observations and action results through
+that driver.
+
+The device-local app block list applies before launch and dispatch. The Phone Control runtime
+checks window events and rejects blocked snapshots before they reach the model or preview. The native
+capture API returns the package with the snapshot. To prevent the native accessibility service
+itself from reading blocked content, the native bridge needs to check the current window's package
+against the block list before collecting its UI tree or screenshot.
 
 ## Frontend
 

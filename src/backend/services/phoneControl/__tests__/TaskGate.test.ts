@@ -2,9 +2,13 @@ import type { PhoneControlPendingConfirmation } from '@/shared/contracts/phoneCo
 
 import { TaskGate } from '../TaskGate';
 
+const provenance = { origin: 'ui', attendance: 'interactive' } as const;
 const pending: PhoneControlPendingConfirmation = {
   id: 'confirmation-1',
   actionKind: 'send',
+  riskLevel: 'external',
+  allowTaskWide: true,
+  isPayment: false,
   title: 'Confirm action',
   summary: 'Send the draft',
   createdAt: 1,
@@ -12,7 +16,7 @@ const pending: PhoneControlPendingConfirmation = {
 
 test('invalidates observations monotonically on pause, takeover and stop', () => {
   const onChange = jest.fn();
-  const gate = new TaskGate(onChange);
+  const gate = new TaskGate(onChange, provenance);
   expect(gate.status).toBe('idle');
   gate.start();
 
@@ -52,7 +56,7 @@ test('invalidates observations monotonically on pause, takeover and stop', () =>
 });
 
 test('waits while paused and releases all waiters on resume', async () => {
-  const gate = new TaskGate(jest.fn());
+  const gate = new TaskGate(jest.fn(), provenance);
   const { signal } = new AbortController();
   const resumed = jest.fn();
   gate.start();
@@ -76,7 +80,7 @@ test('waits while paused and releases all waiters on resume', async () => {
 });
 
 test('rejects a cancelled waiter while allowing other callers to resume', async () => {
-  const gate = new TaskGate(jest.fn());
+  const gate = new TaskGate(jest.fn(), provenance);
   const cancelled = new AbortController();
   const other = new AbortController();
   gate.start();
@@ -93,7 +97,7 @@ test('rejects a cancelled waiter while allowing other callers to resume', async 
 test.each([undefined, new Error('Execution revoked')])(
   'rejects a waiter when the task stops (%s)',
   async (error) => {
-    const gate = new TaskGate(jest.fn());
+    const gate = new TaskGate(jest.fn(), provenance);
     gate.start();
     gate.pause('manual');
     const waiting = expect(gate.waitForResume(new AbortController().signal)).rejects.toThrow(
@@ -109,7 +113,7 @@ test.each([true, false])(
   'accepts only the matching confirmation response (%s)',
   async (approved) => {
     const onChange = jest.fn();
-    const gate = new TaskGate(onChange);
+    const gate = new TaskGate(onChange, provenance);
     gate.start();
     const generation = gate.generation;
     const response = gate.requestConfirmation(pending, new AbortController().signal);
@@ -123,7 +127,7 @@ test.each([true, false])(
     gate.respondToConfirmation('stale-id', !approved);
     expect(gate.status).toBe('confirming');
     gate.respondToConfirmation(pending.id, approved);
-    await expect(response).resolves.toBe(approved);
+    await expect(response).resolves.toBe(approved ? 'once' : 'deny');
     expect(gate.isCurrent(generation)).toBe(true);
     expect(onChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ status: 'running', pauseReason: null, pendingConfirmation: null }),
@@ -133,7 +137,7 @@ test.each([true, false])(
 
 test('aborting confirmation clears the prompt and permits a new request', async () => {
   const onChange = jest.fn();
-  const gate = new TaskGate(onChange);
+  const gate = new TaskGate(onChange, provenance);
   const controller = new AbortController();
   gate.start();
   const response = expect(gate.requestConfirmation(pending, controller.signal)).rejects.toThrow(
@@ -153,7 +157,7 @@ test('aborting confirmation clears the prompt and permits a new request', async 
 });
 
 test('consumes a response while holding the gate closed until the approved handoff settles', async () => {
-  const gate = new TaskGate(jest.fn());
+  const gate = new TaskGate(jest.fn(), provenance);
   gate.start();
   const generation = gate.generation;
   const handoff = Promise.withResolvers<void>();
@@ -164,7 +168,18 @@ test('consumes a response while holding the gate closed until the approved hando
   expect(gate.status).toBe('confirming');
   expect(gate.isCurrent(generation)).toBe(false);
   handoff.resolve();
-  await expect(request).resolves.toBe(true);
+  await expect(request).resolves.toBe('once');
   expect(restore).toHaveBeenCalledTimes(1);
   expect(gate.isCurrent(generation)).toBe(true);
+});
+
+test.each([
+  { riskLevel: 'irreversible', isPayment: true },
+  { riskLevel: 'unknown', isPayment: false },
+] as const)('rejects a task-wide response for %j', async (risk) => {
+  const gate = new TaskGate(jest.fn(), provenance);
+  gate.start();
+  const response = gate.requestConfirmation({ ...pending, ...risk }, new AbortController().signal);
+  gate.respondToConfirmation(pending.id, 'task');
+  await expect(response).resolves.toBe('deny');
 });

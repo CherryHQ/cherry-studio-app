@@ -1,9 +1,17 @@
+import { ActionApprovalGate } from '@/backend/services/actionApproval';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type {
   PhoneControlPendingConfirmation,
   PhoneControlTakeoverReason,
   PhoneControlTaskStatus,
 } from '@/shared/contracts/phoneControl';
+import type {
+  ActionApprovalChoice,
+  ActionApprovalSettings,
+  ActionRunProvenance,
+} from '@/shared/utils/actionRiskPolicy';
+
+import { phoneControlAppBlocked } from './phoneControlAppAccess';
 
 type GateState = Readonly<{
   status: PhoneControlTaskStatus;
@@ -20,9 +28,27 @@ export class TaskGate {
   private epoch = 0;
   private observation = new AbortController();
   private readonly waiters = new Set<() => void>();
-  private confirmation?: { id: string; resolve(approved: boolean): void };
+  private confirmation?: { id: string; resolve(choice: ActionApprovalChoice): void };
+  private blockedPackage?: string;
+  readonly approval: ActionApprovalGate;
 
-  constructor(private readonly onChange: (state: GateState) => void) {}
+  constructor(
+    private readonly onChange: (state: GateState) => void,
+    provenance: ActionRunProvenance,
+    settings?: ActionApprovalSettings,
+  ) {
+    this.approval = new ActionApprovalGate(provenance, settings);
+  }
+
+  get appBlocked() {
+    return this.blockedPackage;
+  }
+
+  blockApp(packageName: string) {
+    if (this.isFinished) return;
+    this.blockedPackage = packageName;
+    this.stop(new Error(phoneControlAppBlocked(packageName).summary));
+  }
 
   get status() {
     return this.state.status;
@@ -108,7 +134,7 @@ export class TaskGate {
   ) {
     signal.throwIfAborted();
     if (this.status !== 'running') throw new Error('Phone Control is not ready for confirmation.');
-    const response = new Promise<boolean>((resolve) => {
+    const response = new Promise<ActionApprovalChoice>((resolve) => {
       this.confirmation = { id: pending.id, resolve };
     });
     this.publish({
@@ -117,10 +143,10 @@ export class TaskGate {
       pendingConfirmation: pending,
     });
     try {
-      const approved = await raceAbort(response, signal);
+      const choice = await raceAbort(response, signal);
       if (this.isFinished) throw new Error(this.state.errorMessage ?? 'Phone Control task ended.');
-      if (approved && this.confirmation?.id === pending.id) await onApproved?.();
-      return approved;
+      if (choice !== 'deny' && this.confirmation?.id === pending.id) await onApproved?.();
+      return choice;
     } finally {
       if (this.confirmation?.id === pending.id) {
         this.confirmation = undefined;
@@ -129,11 +155,17 @@ export class TaskGate {
     }
   }
 
-  respondToConfirmation(id: string, approved: boolean) {
-    if (this.status === 'confirming' && this.state.pendingConfirmation?.id === id) {
-      this.confirmation?.resolve(approved);
-      this.publish({ pendingConfirmation: null });
-    }
+  respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean) {
+    const pending = this.state.pendingConfirmation;
+    if (this.status !== 'confirming' || pending?.id !== id) return;
+    const allowed = choice === true || choice === 'once';
+    const taskWide =
+      choice === 'task' &&
+      pending.allowTaskWide &&
+      !pending.isPayment &&
+      pending.riskLevel !== 'unknown';
+    this.confirmation?.resolve(taskWide ? 'task' : allowed ? 'once' : 'deny');
+    this.publish({ pendingConfirmation: null });
   }
 
   private invalidate(patch: Partial<GateState>) {
@@ -142,9 +174,11 @@ export class TaskGate {
     this.observation = new AbortController();
     const confirmation = this.confirmation;
     this.confirmation = undefined;
+    if (patch.status === 'completed' || patch.status === 'stopped' || patch.status === 'error')
+      this.approval.clear();
     this.publish({ ...patch, pendingConfirmation: null });
     previous.abort(new Error('Phone Control observation expired.'));
-    confirmation?.resolve(false);
+    confirmation?.resolve('deny');
   }
 
   private publish(patch: Partial<GateState>) {

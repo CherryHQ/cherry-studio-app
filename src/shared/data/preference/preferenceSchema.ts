@@ -117,6 +117,7 @@ export interface PreferenceSchema {
 
   'feature.paintings.default_model_id': string | null;
   'feature.phone_control.enabled': boolean;
+  'feature.phone_control.blocked_packages': string[];
   'feature.phone_control.mode': PhoneControlMode;
   'feature.phone_control.vision_model_id': string | null;
   'feature.phone_control.confirm_sensitive_actions': boolean;
@@ -193,6 +194,7 @@ export const PreferenceDefaults = {
 
   'feature.paintings.default_model_id': null,
   'feature.phone_control.enabled': false,
+  'feature.phone_control.blocked_packages': [],
   'feature.phone_control.mode': 'foreground_accessibility',
   'feature.phone_control.vision_model_id': null,
   'feature.phone_control.confirm_sensitive_actions': true,
@@ -267,6 +269,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'chat.completion_notifications.enabled',
   'desktop.dispatch.last_target',
   'feature.phone_control.enabled',
+  'feature.phone_control.blocked_packages',
   'feature.phone_control.mode',
   'feature.phone_control.vision_model_id',
   'feature.phone_control.confirm_sensitive_actions',

@@ -255,6 +255,7 @@ export type {
   PhoneControlPipState,
   PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
+  PhoneControlShellGrantResult,
   PhoneControlSensitiveActionKind,
   PhoneControlState,
   PhoneControlTakeoverReason,
