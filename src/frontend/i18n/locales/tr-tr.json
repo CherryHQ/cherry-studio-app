@@ -1,6 +1,11 @@
 {
+  "account.accountClosedToast": "Cloud hesabı kapatıldı. Yerel verileriniz bu cihazda kalır.",
   "account.address": "Sunucu adresi",
   "account.cloudAccount": "Cherry Studio hesabı",
+  "account.deleteAccount": "Hesabı sil",
+  "account.deleteAccountConfirm.continue": "Cloud Hesap Merkezi’ne git",
+  "account.deleteAccountConfirm.description": "Cherry Cloud hesabınız kalıcı olarak kapatılacaktır. Yerel sohbetler, bilgi tabanları ve dosyalar bu cihazda kalır. SMS doğrulamasını ve faturalandırma kontrollerini Cloud Hesap Merkezi web sitesinde tamamlayın.",
+  "account.deleteAccountOpenError": "Cloud Hesap Merkezi açılamadı. Lütfen tekrar deneyin.",
   "account.enterprise": "Kurumsal",
   "account.error.address": "Sunucu adresi geçersiz.",
   "account.error.connection": "Hesap hizmetine ulaşılamadı. Bağlantınızı kontrol edip yeniden deneyin.",

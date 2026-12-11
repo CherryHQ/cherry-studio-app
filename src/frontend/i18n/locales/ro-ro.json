@@ -1,6 +1,11 @@
 {
+  "account.accountClosedToast": "Contul Cloud a fost închis. Datele locale rămân pe acest dispozitiv.",
   "account.address": "Adresa serverului",
   "account.cloudAccount": "Cont Cherry Studio",
+  "account.deleteAccount": "Șterge contul",
+  "account.deleteAccountConfirm.continue": "Continuă la Centrul de cont Cloud",
+  "account.deleteAccountConfirm.description": "Contul tău Cherry Cloud va fi închis definitiv. Conversațiile, bazele de cunoștințe și fișierele locale vor rămâne pe acest dispozitiv. Finalizează verificarea prin SMS și verificările de facturare pe site-ul Centrului de cont Cloud.",
+  "account.deleteAccountOpenError": "Centrul de cont Cloud nu a putut fi deschis. Încearcă din nou.",
   "account.enterprise": "Enterprise",
   "account.error.address": "Adresa serverului nu este validă.",
   "account.error.connection": "Nu s-a putut contacta serviciul de conturi. Verifică conexiunea și încearcă din nou.",

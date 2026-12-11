@@ -22,6 +22,8 @@ import {
   CLOUD_PROVIDER_ID,
   CloudAccessError,
   CloudAccountSchema,
+  type CloudAccountClosureStatus,
+  type CloudAccountClosureTarget,
   type CloudAlipayCreatePurchaseInput,
   type CloudAlipayPurchase,
   CloudAlipayPurchaseEnvelopeSchema,
@@ -64,6 +66,7 @@ import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
   cloudSessionIssue,
+  isTerminalCloudAccountCode,
   readCloudGatewayCode,
   readCloudUpstreamErrorBody,
 } from './cloudGatewayError';
@@ -83,6 +86,9 @@ const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
 const ALIPAY_PURCHASES_PATH = '/api/v1/account/billing/alipay/purchases';
 const BILLING_METHODS_STALE_MS = 30_000;
+const ACCOUNT_PATH = '/api/v1/account';
+const WEB_ACCOUNT_CONFIG_PATH = '/api/v1/web-account/config';
+const AccountClosureConfigSchema = z.object({ account_closure: z.literal(true) });
 
 const EMPTY: CloudState = {
   phase: 'signed_out',
@@ -122,6 +128,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private session: CloudSession | undefined;
   private device: Promise<CloudDevice> | undefined;
   private refreshing: Promise<void> | undefined;
+  private checkingAccountClosure: Promise<boolean> | undefined;
   private guestOrigin: string | undefined;
   private guestRetryUntil = 0;
   private loadingPlans: Promise<void> | undefined;
@@ -194,9 +201,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
   private changeIdentity(): void {
     if (this.stopped) return;
     const identity = this.source?.getIdentity();
-    const key = identity
-      ? JSON.stringify([identity.key, identity.apiOrigin, this.distributionChannel])
-      : null;
+    const key = identity ? this.getIdentityKey(identity) : null;
     if (key === this.identityKey) return;
     this.lifetime.abort();
     void this.session?.revoke().catch(() => {});
@@ -215,6 +220,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       identity?.justSignedIn || this.distributionChannel === 'production-google-play',
     );
     this.refreshing = undefined;
+    this.checkingAccountClosure = undefined;
     this.loadingPlans = undefined;
     this.loadingBillingMethods = undefined;
     this.billingRefreshedAt = 0;
@@ -229,7 +235,15 @@ export class CloudRuntime extends BaseService implements CloudModule {
         ? {
             ...EMPTY,
             phase: 'loading',
-            ...(this.configuration && { apiOrigin: this.configuration.apiOrigin }),
+            ...(this.configuration && {
+              apiOrigin: this.configuration.apiOrigin,
+              ...(identity?.region === 'CN' && {
+                accountClosure: {
+                  target: { apiOrigin: this.configuration.apiOrigin },
+                  enabled: false,
+                },
+              }),
+            }),
             distributionChannel: this.distributionChannel,
             billing: { phase: 'idle' },
           }
@@ -241,6 +255,99 @@ export class CloudRuntime extends BaseService implements CloudModule {
     void this.refreshState('background').catch(() => {});
     this.relayAccessChanges.fire();
   }
+
+  private getIdentityKey(identity: CloudIdentity): string {
+    return JSON.stringify([
+      identity.key,
+      identity.apiOrigin,
+      identity.region,
+      this.distributionChannel,
+    ]);
+  }
+
+  private getAccountClosureIdentity(target: CloudAccountClosureTarget): CloudIdentity | undefined {
+    if (
+      !this.started ||
+      this.stopped ||
+      this.snapshot.accountClosure?.target !== target ||
+      this.configuration?.apiOrigin !== target.apiOrigin
+    )
+      return;
+    const identity = this.source?.getIdentity();
+    if (identity?.region === 'CN' && this.getIdentityKey(identity) === this.identityKey)
+      return identity;
+  }
+
+  readonly refreshAccountClosure: CloudModule['refreshAccountClosure'] = (target) => {
+    if (!this.getAccountClosureIdentity(target)) return Promise.resolve(false);
+    if (this.checkingAccountClosure) return this.checkingAccountClosure;
+    const { signal } = this.lifetime;
+    const attempt = this.loadAccountClosure(target, signal).finally(() => {
+      if (this.checkingAccountClosure === attempt) this.checkingAccountClosure = undefined;
+    });
+    this.checkingAccountClosure = attempt;
+    return attempt;
+  };
+
+  private async loadAccountClosure(
+    target: CloudAccountClosureTarget,
+    signal: AbortSignal,
+  ): Promise<boolean> {
+    const http = createHttpClient({
+      baseUrl: target.apiOrigin,
+      serviceName: 'CloudRuntime',
+      operation: 'cloud.accountClosureConfig',
+      timeoutMs: 10_000,
+    });
+    const enabled = await http
+      .request({
+        method: 'GET',
+        path: WEB_ACCOUNT_CONFIG_PATH,
+        credentials: 'omit',
+        redirect: 'error',
+        headers: { 'cache-control': 'no-cache, no-store' },
+        maxResponseBytes: 32 * 1024,
+        signal,
+      })
+      .then(
+        ({ data }) => AccountClosureConfigSchema.safeParse(data).success,
+        () => false,
+      );
+    if (signal.aborted || !this.getAccountClosureIdentity(target)) return false;
+    if (enabled !== this.snapshot.accountClosure?.enabled)
+      this.publish({ ...this.snapshot, accountClosure: { target, enabled } });
+    return enabled;
+  }
+
+  /** Reads the exact account from Cloud before and after the browser visit. */
+  readonly readAccountClosureStatus = async (
+    target: CloudAccountClosureTarget,
+  ): Promise<CloudAccountClosureStatus | undefined> => {
+    const source = this.source;
+    const identity = this.getAccountClosureIdentity(target);
+    if (!source || !identity) return;
+    const { signal } = this.lifetime;
+    try {
+      const session = await this.getSession(source, identity, target.apiOrigin, signal);
+      const account = CloudAccountSchema.parse(await session.get(ACCOUNT_PATH, { fresh: true }));
+      if (
+        !signal.aborted &&
+        this.getAccountClosureIdentity(target) &&
+        account.account.id === identity.profileId &&
+        account.account.status === 'active'
+      )
+        return 'active';
+    } catch (error) {
+      if (
+        !signal.aborted &&
+        this.getAccountClosureIdentity(target) &&
+        isHttpError(error) &&
+        error.status === 401 &&
+        isTerminalCloudAccountCode(error.code)
+      )
+        return error.code;
+    }
+  };
 
   readonly refresh: CloudModule['refresh'] = (mode = 'manual') => {
     if (mode === 'manual') return this.refreshState('manual');
@@ -819,7 +926,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
     const session = await this.getSession(this.source, identity, configuration.apiOrigin, signal);
     const quotaRevision = this.quotaRevision;
     const [accountRead, catalogRead] = await Promise.allSettled([
-      session.get('/api/v1/account'),
+      session.get(ACCOUNT_PATH),
       session.get(MODEL_CATALOG_PATH),
     ]);
     signal.throwIfAborted();
@@ -867,6 +974,7 @@ export class CloudRuntime extends BaseService implements CloudModule {
       plans: this.snapshot.plans,
       amd: this.snapshot.amd,
       distributionChannel: this.snapshot.distributionChannel,
+      accountClosure: this.snapshot.accountClosure,
       billing: this.snapshot.billing,
     });
   }

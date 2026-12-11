@@ -1,6 +1,11 @@
 {
+  "account.accountClosedToast": "Cloud-Konto geschlossen. Deine lokalen Daten bleiben auf diesem Gerät.",
   "account.address": "Serveradresse",
   "account.cloudAccount": "Cherry Studio-Konto",
+  "account.deleteAccount": "Konto löschen",
+  "account.deleteAccountConfirm.continue": "Weiter zur Cloud-Kontoverwaltung",
+  "account.deleteAccountConfirm.description": "Dein Cherry Cloud-Konto wird dauerhaft geschlossen. Lokale Unterhaltungen, Wissensdatenbanken und Dateien bleiben auf diesem Gerät. Schließe die SMS-Verifizierung und die Abrechnungsprüfungen auf der Website der Cloud-Kontoverwaltung ab.",
+  "account.deleteAccountOpenError": "Die Cloud-Kontoverwaltung konnte nicht geöffnet werden. Bitte versuche es erneut.",
   "account.enterprise": "Enterprise",
   "account.error.address": "Die Serveradresse ist ungültig.",
   "account.error.connection": "Der Kontodienst ist nicht erreichbar. Prüfe deine Verbindung und versuche es erneut.",

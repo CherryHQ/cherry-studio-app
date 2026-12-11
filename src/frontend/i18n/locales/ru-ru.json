@@ -1,6 +1,11 @@
 {
+  "account.accountClosedToast": "Аккаунт Cloud закрыт. Локальные данные остались на этом устройстве.",
   "account.address": "Адрес сервера",
   "account.cloudAccount": "Аккаунт Cherry Studio",
+  "account.deleteAccount": "Удалить аккаунт",
+  "account.deleteAccountConfirm.continue": "Перейти в Центр аккаунта Cloud",
+  "account.deleteAccountConfirm.description": "Ваш аккаунт Cherry Cloud будет закрыт навсегда. Локальные чаты, базы знаний и файлы останутся на этом устройстве. Пройдите проверку по SMS и проверку расчётов на сайте Центра аккаунта Cloud.",
+  "account.deleteAccountOpenError": "Не удалось открыть Центр аккаунта Cloud. Попробуйте ещё раз.",
   "account.enterprise": "Корпоративная версия",
   "account.error.address": "Неверный адрес сервера.",
   "account.error.connection": "Не удалось подключиться к сервису аккаунтов. Проверьте соединение и повторите попытку.",

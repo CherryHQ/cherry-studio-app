@@ -1,6 +1,11 @@
 {
+  "account.accountClosedToast": "Cloud account closed. Your local data is still on this device.",
   "account.address": "Server address",
   "account.cloudAccount": "Cherry Studio account",
+  "account.deleteAccount": "Delete Account",
+  "account.deleteAccountConfirm.continue": "Continue to Cloud Account Center",
+  "account.deleteAccountConfirm.description": "Your Cherry Cloud account will be permanently closed. Local conversations, knowledge bases, and files will stay on this device. Complete SMS verification and billing checks on the Cloud Account Center website.",
+  "account.deleteAccountOpenError": "Could not open the Cloud Account Center. Please try again.",
   "account.enterprise": "Enterprise",
   "account.error.address": "The server address is invalid.",
   "account.error.connection": "Couldn’t reach the account service. Check your connection and try again.",

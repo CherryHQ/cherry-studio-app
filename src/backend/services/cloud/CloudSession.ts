@@ -3,6 +3,7 @@ import * as z from 'zod';
 
 import { createHttpClient, type HttpClient, isHttpError } from '@/backend/services/http';
 import { defaultAppHeaders } from '@/backend/utils/defaultAppHeaders';
+import type { AccountRegion } from '@/shared/contracts/account';
 import {
   CloudAccessError,
   CloudAccountSchema,
@@ -16,6 +17,7 @@ import {
   CloudGatewayRequestError,
   cloudRetryDeadline,
   decodeCloudControlPlaneError,
+  isTerminalCloudAccountCode,
 } from './cloudGatewayError';
 import {
   officialRelayCloudOrigin,
@@ -33,13 +35,14 @@ const TokenSetSchema = z.object({
   expires_in: z.number().positive(),
 });
 type Tokens = z.infer<typeof TokenSetSchema> & { expiresAt: number; deviceId: string };
-type SignedRequestOptions = { logPath?: string; timeoutMs?: number };
+type SignedRequestOptions = { fresh?: boolean; logPath?: string; timeoutMs?: number };
 type SignedRequest = SignedRequestOptions &
   ({ method: 'GET'; path: string } | { method: 'POST'; path: string; body?: string });
 export interface CloudIdentity {
   key: string;
   profileId: string;
   apiOrigin?: string;
+  region?: AccountRegion;
   justSignedIn?: boolean;
 }
 export interface CloudIdentitySource {
@@ -117,7 +120,9 @@ export class CloudSession {
     if (this.entering?.refreshing) {
       // A rotation already on the wire must finish before device entry replaces its tokens.
       const promise = this.entering.promise
-        .catch(() => {})
+        .catch((error: unknown) => {
+          if (isHttpError(error) && isTerminalCloudAccountCode(error.code)) throw error;
+        })
         .then(() => {
           this.assertCurrent();
           this.tokens = undefined;
@@ -161,7 +166,7 @@ export class CloudSession {
     return { value: grant.value, signal: this.signal };
   }
 
-  private async requestSigned<T>(request: SignedRequest): Promise<T> {
+  private async requestSigned<T>({ fresh, ...request }: SignedRequest): Promise<T> {
     const { method, path } = request;
     const retryKey = request.logPath ?? path;
     const body = request.method === 'POST' ? request.body : undefined;
@@ -169,6 +174,7 @@ export class CloudSession {
       throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
     for (let attempt = 0; ; attempt++) {
       const headers = await this.headers(method, path, body);
+      if (fresh) headers['cache-control'] = 'no-cache, no-store';
       if (body !== undefined) headers['content-type'] = 'application/json';
       try {
         const response = await this.http.request<T>({
@@ -300,7 +306,7 @@ export class CloudSession {
         this.assertCurrent();
         // A lost refresh response may have rotated its token; fall back to device entry on 401.
         this.tokens = undefined;
-        if (!isHttpError(error) || error.status !== 401 || error.code === 'ACCOUNT_DISABLED')
+        if (!isHttpError(error) || error.status !== 401 || isTerminalCloudAccountCode(error.code))
           throw error;
       }
     }
