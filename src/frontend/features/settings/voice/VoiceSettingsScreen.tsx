@@ -4,7 +4,11 @@ import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useBackendModule, usePreference } from '@/frontend/data';
-import { VOICE_ENGINE_PREFERENCE, type VoiceCapability } from '@/shared/contracts/voice';
+import {
+  VOICE_ENGINE_PREFERENCE,
+  isMinimaxSpeechEngine,
+  type VoiceCapability,
+} from '@/shared/contracts/voice';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { BackgroundReadingSetting } from './components/BackgroundReadingSetting';
@@ -55,7 +59,9 @@ export default function VoiceSettingsScreen() {
         ) : null}
       </VoiceEngineSection>
       <VoiceEngineSection capability="speech" effectiveEngine={speechEngine ?? null}>
-        {speechEngine ? <SpeechVoiceSetting engine={speechEngine} key={speechEngine} /> : null}
+        {speechEngine && !isMinimaxSpeechEngine(speechEngine) ? (
+          <SpeechVoiceSetting engine={speechEngine} key={speechEngine} />
+        ) : null}
         <BackgroundReadingSetting />
       </VoiceEngineSection>
     </SettingsScrollPage>

@@ -2907,6 +2907,8 @@
   "settings.voice.dictation.title": "Nhập bằng giọng nói",
   "settings.voice.dictationLanguage": "Ngôn ngữ nhận dạng",
   "settings.voice.engine.deepseek": "DeepSeek (đám mây)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Tắt",
   "settings.voice.engine.sensevoice": "Ngoại tuyến",
   "settings.voice.engine.system": "Hệ thống",

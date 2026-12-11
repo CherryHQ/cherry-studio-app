@@ -2934,6 +2934,8 @@
   "settings.voice.dictation.title": "Spracheingabe",
   "settings.voice.dictationLanguage": "Erkennungssprache",
   "settings.voice.engine.deepseek": "DeepSeek (Cloud)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Aus",
   "settings.voice.engine.sensevoice": "Offline",
   "settings.voice.engine.system": "System",

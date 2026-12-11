@@ -2988,6 +2988,8 @@
   "settings.voice.dictation.title": "Голосовой ввод",
   "settings.voice.dictationLanguage": "Язык распознавания",
   "settings.voice.engine.deepseek": "DeepSeek (облако)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Выключено",
   "settings.voice.engine.sensevoice": "Офлайн",
   "settings.voice.engine.system": "Система",

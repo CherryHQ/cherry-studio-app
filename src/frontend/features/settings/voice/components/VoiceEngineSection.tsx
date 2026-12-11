@@ -10,6 +10,7 @@ import { useDictationSetup } from '@/frontend/hooks/useDictationSetup';
 import {
   VOICE_ENGINE_PREFERENCE,
   VOICE_ENGINES,
+  isMinimaxSpeechEngine,
   type VoiceEngineId,
   type VoiceEngineStatus,
 } from '@/shared/contracts/voice';
@@ -38,8 +39,8 @@ export function VoiceEngineSection({
   );
   const showDictationSetup = useDictationSetup();
   const [isPickerOpen, setIsPickerOpen] = useState(false);
-  const engines = VOICE_ENGINES.filter(
-    (engine) => capability !== 'speech' || engine !== 'sensevoice',
+  const engines = VOICE_ENGINES.filter((engine) =>
+    capability === 'speech' ? engine !== 'sensevoice' : !isMinimaxSpeechEngine(engine),
   );
   const engineLabel = t(
     capability === 'speech' ? 'settings.voice.speech.engine' : 'settings.voice.engine.title',
@@ -61,6 +62,8 @@ export function VoiceEngineSection({
   });
   const describe = (engine: VoiceEngineId) => {
     const status = statuses.data?.[engine];
+    if (status === 'needs-service' && isMinimaxSpeechEngine(engine))
+      return t('settings.provider.setup.issues.missing-api-key');
     if (status === 'needs-service') return t('deepseek.setupRequired');
     if (status === 'needs-setup')
       return t(
@@ -109,6 +112,12 @@ export function VoiceEngineSection({
           }
         />
         {children}
+        {effectiveEngine && isMinimaxSpeechEngine(effectiveEngine) ? (
+          <ProviderCredentialsLink
+            providerId={effectiveEngine}
+            providerName={t(`settings.voice.engine.${effectiveEngine}`)}
+          />
+        ) : null}
         {effectiveEngine === 'deepseek' ? (
           <ProviderCredentialsLink providerId="deepseek" providerName="DeepSeek" />
         ) : null}

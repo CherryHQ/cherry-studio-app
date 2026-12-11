@@ -2961,6 +2961,8 @@
   "settings.voice.dictation.title": "Introducere vocală",
   "settings.voice.dictationLanguage": "Limba de recunoaștere",
   "settings.voice.engine.deepseek": "DeepSeek (cloud)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Dezactivat",
   "settings.voice.engine.sensevoice": "Offline",
   "settings.voice.engine.system": "Sistem",

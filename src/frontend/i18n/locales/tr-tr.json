@@ -2934,6 +2934,8 @@
   "settings.voice.dictation.title": "Sesle yazma",
   "settings.voice.dictationLanguage": "Tanıma dili",
   "settings.voice.engine.deepseek": "DeepSeek (bulut)",
+  "settings.voice.engine.minimax": "MiniMax (api.minimaxi.com)",
+  "settings.voice.engine.minimax-global": "MiniMax (api.minimax.io)",
   "settings.voice.engine.off": "Kapalı",
   "settings.voice.engine.sensevoice": "Çevrimdışı",
   "settings.voice.engine.system": "Sistem",
