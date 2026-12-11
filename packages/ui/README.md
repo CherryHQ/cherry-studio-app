@@ -478,6 +478,17 @@ are available from the component entry point for controls that own their press t
 `className` and `style` apply to the persistent slot container. Pass `animated={false}` for
 instant swaps. The slot also swaps instantly when system Reduce Motion is enabled.
 
+```tsx
+<TactilePressable
+  accessibilityLabel={isStreaming ? stopLabel : sendLabel}
+  onPress={isStreaming ? stop : send}
+>
+  <MorphSlot slotKey={isStreaming ? 'stop' : 'send'}>
+    {isStreaming ? <StopIcon /> : <SendIcon />}
+  </MorphSlot>
+</TactilePressable>
+```
+
 `Section.Header` owns its intrinsic row, typography, and minimum height. A header nested directly in
 `Section` receives the grouped title inset from the root; a standalone header receives placement
 from its immediate parent. `Section.Item` and its semantic row variants use `density="compact"`,
