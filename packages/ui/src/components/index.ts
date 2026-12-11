@@ -10,6 +10,8 @@ export type {
   DialogAction,
   DialogActionRole,
 } from './alert';
+export { AnchoredDrawer } from './anchored-drawer';
+export type { AnchoredDrawerProps } from './anchored-drawer';
 export { Avatar } from './avatar';
 export type {
   AvatarBadgePlacement,
@@ -212,6 +214,8 @@ export type {
   ProgressiveBlurEdge,
   ProgressiveBlurProps,
 } from './progressive-blur';
+export { RollingNumber } from './rolling-number';
+export type { RollingNumberProps } from './rolling-number';
 export { Surface } from './surface';
 export type { SurfaceProps, SurfaceShape, SurfaceTone } from './surface';
 export { SearchField } from './search-field';
@@ -251,6 +255,8 @@ export { ShimmerText } from './shimmer-text';
 export type { ShimmerTextProps } from './shimmer-text';
 export { Skeleton } from './skeleton';
 export type { SkeletonAnimation, SkeletonAnimationContextValue, SkeletonProps } from './skeleton';
+export { SlideToConfirm } from './slide-to-confirm';
+export type { SlideToConfirmProps } from './slide-to-confirm';
 export { Slider } from './slider';
 export type { SliderProps } from './slider';
 export {

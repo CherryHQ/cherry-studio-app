@@ -42,6 +42,9 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Scroll edge fades and blur | `ScrollShadow`, `ProgressiveBlur` |
 | Return-to-bottom action and layout size | `ScrollToBottomButton`, `scrollToBottomButtonSize` |
 | Expandable content and disclosure indicator | `DisclosureContent`, `DisclosureChevron` |
+| Inline drawer with a top or bottom anchor and optional emphasis pulse | `AnchoredDrawer` |
+| Drag-to-confirm control with direct accessible activation | `SlideToConfirm` |
+| Directional transitions for changing numbers with tabular digits | `RollingNumber` |
 | Drag reordering and scroll integration | `Sortable`, `useSortableScrollController` |
 | Sortable geometry and gesture calculations | `computeDropSlotDelta`, `computeRubberBandOffset`, `computeSiblingShift`, `computeSlotMetrics`, `computeTargetIndex`, `exceedsDragSlop`, `computeAutoScrollDelta` |
 | Sortable gesture and scroll thresholds | `SORTABLE_DRAG_SLOP`, `SORTABLE_LONG_PRESS_MS`, `SORTABLE_AUTO_SCROLL_EDGE`, `SORTABLE_AUTO_SCROLL_MAX_SPEED` |

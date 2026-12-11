@@ -4,7 +4,7 @@ const appSourceFiles = ['src/**/*.{ts,tsx}'];
 const uiPackageFiles = ['packages/ui/src/**/*.{ts,tsx}'];
 const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'];
 
-// Existing violations only. Remove each exact path as its caller is migrated.
+// Exact legacy paths and owned CherryUI layout clipping exceptions.
 const legacyUiAllowlist = {
   directExpoHaptics: ['src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx'],
   imports: {
@@ -30,6 +30,8 @@ const legacyUiAllowlist = {
       'src/frontend/hooks/useImageZoom.ts',
     ],
     'no-layout-animated-style': [
+      // Like DisclosureContent, AnchoredDrawer owns the measured layout clip in CherryUI.
+      'packages/ui/src/components/anchored-drawer/anchored-drawer.tsx',
       'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
       'packages/ui/src/components/composer/components/composer-dock.tsx',
       'packages/ui/src/components/composer/components/composer-editor.tsx',
