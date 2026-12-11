@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { AccessibilityInfo, Text, View } from 'react-native';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -15,11 +15,15 @@ type Pan = {
 
 let mockReducedMotion = false;
 const mockMedium = jest.fn();
-const mockWithSpring = jest.fn((target: number, _config: object) => target);
+const mockWithSpring = jest.fn(
+  (target: number, _config: object, onFinish?: (finished: boolean) => void) => {
+    onFinish?.(true);
+    return target;
+  },
+);
 
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('../../../haptics', () => ({ haptics: { medium: () => mockMedium() } }));
-jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
 jest.mock('heroui-native/utils', () => ({
   cn: (...values: unknown[]) => values.filter(Boolean).join(' '),
 }));
@@ -66,6 +70,7 @@ jest.mock('react-native-reanimated', () => ({
   clamp: (value: number, min: number, max: number) => Math.max(min, Math.min(value, max)),
   useAnimatedStyle: (readStyle: () => object) => readStyle,
   useDerivedValue: (readValue: () => number) => ({ get: readValue }),
+  useReducedMotion: () => mockReducedMotion,
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useRef({
       value: initial,
@@ -81,10 +86,12 @@ jest.mock('react-native-reanimated', () => ({
 
 describe('SlideToConfirm', () => {
   let renderer: ReactTestRenderer | undefined;
-  const onConfirm = jest.fn(() => expect(mockMedium).toHaveBeenCalledTimes(1));
+  const onConfirm = jest.fn(() => {
+    expect(mockMedium).toHaveBeenCalledTimes(onConfirm.mock.calls.length);
+  });
 
-  function renderSlider(disabled = false) {
-    act(() => {
+  async function renderSlider(disabled = false) {
+    await act(async () => {
       renderer = create(
         <SlideToConfirm
           confirmAccessibilityLabel="Confirm"
@@ -110,15 +117,20 @@ describe('SlideToConfirm', () => {
     });
   }
 
+  beforeEach(() => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+  });
+
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
     jest.clearAllMocks();
+    jest.restoreAllMocks();
   });
 
-  it('commits with one medium haptic on the threshold frame', () => {
-    renderSlider();
+  it('commits with one medium haptic on the threshold frame', async () => {
+    await renderSlider();
     startDrag();
     act(() => pan().onUpdate({ translationX: 159 }));
     expect(thumb().props.style().transform).toEqual([{ translateX: 159 }]);
@@ -136,8 +148,29 @@ describe('SlideToConfirm', () => {
     expect(mockMedium).toHaveBeenCalledTimes(1);
   });
 
-  it('springs back from an incomplete slide with release velocity', () => {
-    renderSlider();
+  it('requires a new 80% drag when interrupted during a confirmed return', async () => {
+    await renderSlider();
+    startDrag();
+    mockWithSpring.mockReturnValueOnce(155);
+    act(() => {
+      pan().onUpdate({ translationX: 160 });
+      pan().onEnd({ velocityX: 0 }, true);
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(thumb().props.style().transform).toEqual([{ translateX: 155 }]);
+
+    act(() => {
+      pan().onStart();
+      pan().onUpdate({ translationX: 10 });
+    });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(thumb().props.style().transform).toEqual([{ translateX: 10 }]);
+    act(() => pan().onUpdate({ translationX: 160 }));
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('springs back from an incomplete slide with release velocity', async () => {
+    await renderSlider();
     startDrag();
     act(() => {
       pan().onUpdate({ translationX: 120 });
@@ -154,8 +187,8 @@ describe('SlideToConfirm', () => {
     expect(mockMedium).not.toHaveBeenCalled();
   });
 
-  it('disables the drag and accessible activation', () => {
-    renderSlider(true);
+  it('disables the drag and accessible activation', async () => {
+    await renderSlider(true);
     expect(pan().enabled).toBe(false);
     expect(track().props.disabled).toBe(true);
     expect(track().props.accessibilityActions).toBeUndefined();
@@ -165,8 +198,8 @@ describe('SlideToConfirm', () => {
     expect(mockMedium).not.toHaveBeenCalled();
   });
 
-  it('exposes a localized button action with motion enabled', () => {
-    renderSlider();
+  it('exposes a localized button action with motion enabled', async () => {
+    await renderSlider();
     expect(track().props).toMatchObject({
       accessibilityRole: 'button',
       accessibilityLabel: 'Confirm',
@@ -177,9 +210,29 @@ describe('SlideToConfirm', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('uses a static tap target with Reduce Motion', () => {
+  it('keeps ordinary taps inactive until a pending Reduce Motion read resolves to true', async () => {
+    let resolveRead!: (enabled: boolean) => void;
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValue(
+      new Promise<boolean>((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    await renderSlider();
+    expect(track().props.onPress).toBeUndefined();
+    act(() => track().props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+
+    await act(async () => resolveRead(true));
+    act(() => track().props.onPress());
+    expect(onConfirm).toHaveBeenCalledTimes(2);
+  });
+
+  it('uses a static tap target when Reduce Motion is enabled at startup', async () => {
     mockReducedMotion = true;
-    renderSlider();
+    jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockReturnValue(new Promise<boolean>(() => {}));
+    await renderSlider();
     expect(pan().enabled).toBe(false);
     expect(renderer!.root.findByType(Text).props.children).toBe('Confirm');
     act(() => track().props.onPress());

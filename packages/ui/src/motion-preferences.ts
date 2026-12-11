@@ -61,8 +61,9 @@ function subscribeMotion(listener: () => void) {
   };
 }
 
-/** Tracks the native setting while mounted, staying static until the first read settles. */
-export function useLiveReducedMotion() {
+/** Tracks the native setting while mounted, defaulting to reduced motion during the first read. */
+export function useLiveReducedMotion(options?: { pendingValue?: boolean }) {
+  const { pendingValue = true } = options ?? {};
   const initialReducedMotion = useReducedMotion();
   const preference = useSyncExternalStore(
     subscribeMotion,
@@ -72,7 +73,7 @@ export function useLiveReducedMotion() {
   // Reanimated's startup snapshot can be stale while the native read is pending.
   const waitingForNativeRead =
     preference === undefined && typeof AccessibilityInfo?.isReduceMotionEnabled === 'function';
-  return preference ?? (waitingForNativeRead || Boolean(initialReducedMotion));
+  return preference ?? (Boolean(initialReducedMotion) || (waitingForNativeRead && pendingValue));
 }
 
 /** Runs ambient motion only while its owner is active and the system allows it. */
