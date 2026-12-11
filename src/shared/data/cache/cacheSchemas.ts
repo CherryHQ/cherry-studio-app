@@ -82,8 +82,6 @@ export const BOUNDED_USE_CACHE_PREFIX_LIMITS = {
  * observable as `undefined`; entries are not initialized from defaults.
  */
 export type BackendCacheSchema = {
-  // Successfully detected egress region; expires after ten minutes.
-  'region.egress_region': 'CN' | 'GLOBAL';
   // Round-robin cursor for enabled provider API keys.
   'settings.provider.${providerId}.last_used_key_id': string;
 };

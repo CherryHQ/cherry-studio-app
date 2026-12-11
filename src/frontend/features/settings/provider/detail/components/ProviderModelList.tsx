@@ -29,6 +29,7 @@ type ProviderModelListProps = {
   isFiltered?: boolean;
   isLoading: boolean;
   isSearchActive?: boolean;
+  loadingTitle?: string;
   supportedModelIds?: ReadonlySet<string>;
   management?: ReturnType<typeof useProviderModelManagement>;
   models: Model[];
@@ -44,6 +45,7 @@ export function ProviderModelList({
   isFiltered = false,
   isLoading,
   isSearchActive = false,
+  loadingTitle,
   management,
   supportedModelIds,
   models,
@@ -108,7 +110,10 @@ export function ProviderModelList({
           ) : (
             <ProviderModelStateCard>
               {isLoading ? (
-                <ContentState.Loading layout="row" title={t('settings.provider.models.loading')} />
+                <ContentState.Loading
+                  layout="row"
+                  title={loadingTitle ?? t('settings.provider.models.loading')}
+                />
               ) : (
                 <ContentState.Empty
                   description={t('settings.provider.models.emptyDescription')}

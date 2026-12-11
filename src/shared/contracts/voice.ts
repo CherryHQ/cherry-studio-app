@@ -102,6 +102,19 @@ export interface VoiceModelModule {
 
 export type SpeechVoice = { id: string; name: string; language?: string };
 
+export const SPEECH_PLAYBACK_RATES = [0.75, 1, 1.25, 1.5, 2] as const;
+export type SpeechPlaybackRate = (typeof SPEECH_PLAYBACK_RATES)[number];
+export const DEFAULT_SPEECH_PLAYBACK_RATE: SpeechPlaybackRate = 1;
+export const SPEECH_PLAYBACK_RATE_PREFERENCE = 'feature.voice.speech_playback_rate';
+
+export function normalizeSpeechPlaybackRate(value: unknown): SpeechPlaybackRate {
+  return SPEECH_PLAYBACK_RATES.find((rate) => rate === value) ?? DEFAULT_SPEECH_PLAYBACK_RATE;
+}
+
+export function formatSpeechPlaybackRate(rate: SpeechPlaybackRate): string {
+  return `${rate}×`;
+}
+
 export type VoiceRequestOptions = { signal?: AbortSignal };
 
 export type AudioTranscriptionInput = {

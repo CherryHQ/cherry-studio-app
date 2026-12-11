@@ -16,7 +16,14 @@ import {
   type DocumentParserMode,
   type OcrEngine,
 } from '@/shared/contracts/fileAttachment';
-import type { RealtimeAudioRoute, VoiceEngineId, VoiceSelectionId } from '@/shared/contracts/voice';
+import {
+  DEFAULT_SPEECH_PLAYBACK_RATE,
+  type RealtimeAudioRoute,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type SpeechPlaybackRate,
+  type VoiceEngineId,
+  type VoiceSelectionId,
+} from '@/shared/contracts/voice';
 import {
   type AssistantMessageToolbarConfig,
   DEFAULT_ASSISTANT_MESSAGE_TOOLBAR_CONFIG,
@@ -124,6 +131,7 @@ export interface PreferenceSchema {
   /** Null uses the first engine this device supports. */
   'feature.voice.speech_engine': VoiceSelectionId | null;
   'feature.voice.speech_voice_id': string;
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: SpeechPlaybackRate;
   'feature.voice.realtime_model_id': UniqueModelId | null;
   'feature.voice.realtime_voice_id': string;
   'feature.voice.realtime_audio_route': RealtimeAudioRoute;
@@ -197,6 +205,7 @@ export const PreferenceDefaults = {
   'feature.voice.dictation_language': null,
   'feature.voice.speech_engine': null,
   'feature.voice.speech_voice_id': '',
+  [SPEECH_PLAYBACK_RATE_PREFERENCE]: DEFAULT_SPEECH_PLAYBACK_RATE,
   'feature.voice.realtime_model_id': null,
   'feature.voice.realtime_voice_id': '',
   'feature.voice.realtime_audio_route': 'speaker',
@@ -268,6 +277,7 @@ export const DEVICE_LOCAL_PREFERENCE_KEYS = [
   'feature.voice.dictation_engine',
   'feature.voice.speech_engine',
   'feature.voice.speech_voice_id',
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
   'feature.voice.realtime_model_id',
   'feature.voice.realtime_voice_id',
   'feature.voice.realtime_audio_route',

@@ -1,3 +1,4 @@
+import type { SpeechPlaybackRate } from '@/shared/contracts/voice';
 import {
   createUniqueModelId,
   ENDPOINT_TYPE,
@@ -8,28 +9,35 @@ import { DEFAULT_API_FEATURES, type Provider } from '@/shared/data/types/provide
 
 import { getVoiceInput, type VoiceRecordingResult } from '../../../../../modules/voice-input';
 import { createCloudVoiceAdapters } from '../cloudVoiceAdapters';
-import { createNativePcmAudioSink } from '../nativeDuplexAudio';
+import type { SpeechPlaybackControls } from '../engines';
 
 jest.mock('../../../../../modules/voice-input', () => ({ getVoiceInput: jest.fn() }));
-jest.mock('../nativeDuplexAudio', () => ({
-  createNativePcmAudioSink: jest.fn(),
-  isNativeDuplexAudioAvailable: () => true,
-}));
+const mockCreatePlayer = jest.fn();
 jest.mock('expo-audio', () => ({
+  createAudioPlayer: () => mockCreatePlayer(),
   getRecordingPermissionsAsync: async () => ({ granted: true, canAskAgain: true }),
   requestRecordingPermissionsAsync: jest.fn(),
 }));
+jest.mock('../audioSession', () => ({
+  voiceAudioSession: { acquire: async () => async () => {}, playback: async () => {} },
+}));
 const mockDelete = jest.fn();
+const mockWrite = jest.fn();
 jest.mock('expo-file-system', () => ({
   File: class {
     exists = true;
+    uri = 'file:///cache/speech.wav';
     bytes() {
       return Promise.resolve(new Uint8Array([1, 2, 3, 4]));
+    }
+    writeSync(bytes: Uint8Array) {
+      mockWrite(bytes);
     }
     delete() {
       mockDelete();
     }
   },
+  Paths: { cache: 'file:///cache' },
 }));
 
 const permissions = {
@@ -73,14 +81,6 @@ function setup(
   const getRotatedApiKey = jest.fn(async () => 'selected-key');
   const fetch = jest.fn<ReturnType<typeof global.fetch>, Parameters<typeof global.fetch>>();
   const speechVoiceId = jest.fn(async () => 'saved-voice');
-  const sink = {
-    write: jest.fn(),
-    waitForBuffer: jest.fn(),
-    flush: jest.fn(),
-    finish: jest.fn(),
-    dispose: jest.fn(),
-  };
-  jest.mocked(createNativePcmAudioSink).mockResolvedValue(sink);
   const adapters = createCloudVoiceAdapters({
     models: { getById: async () => model },
     providers: { getByProviderId: async () => provider, getRotatedApiKey },
@@ -88,10 +88,35 @@ function setup(
     transport: { fetch },
     speechVoiceId,
   });
-  return { provider, model, adapters, getRotatedApiKey, fetch, speechVoiceId, sink };
+  return { provider, model, adapters, getRotatedApiKey, fetch, speechVoiceId };
 }
 
-beforeEach(() => jest.clearAllMocks());
+function audioPlayer(autoFinish = true) {
+  let notify!: (status: { playing?: boolean; didJustFinish?: boolean }) => void;
+  const { promise: started, resolve: start } = Promise.withResolvers<void>();
+  const finish = () => notify({ didJustFinish: true });
+  const player = {
+    setPlaybackRate: jest.fn(),
+    play: jest.fn(() => {
+      start();
+      if (autoFinish) finish();
+      else notify({ playing: true });
+    }),
+    pause: jest.fn(),
+    currentStatus: { playbackState: 'ready' },
+    addListener: jest.fn((_event, listener: typeof notify) => {
+      notify = listener;
+      return { remove: jest.fn() };
+    }),
+    release: jest.fn(),
+  };
+  return { player, started, finish };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockCreatePlayer.mockReset().mockImplementation(() => audioPlayer().player);
+});
 
 test('records a WAV and uploads to the provider STT endpoint with the wire model and selected key', async () => {
   let finish: (event: VoiceRecordingResult) => void = () => {};
@@ -163,11 +188,13 @@ test('rechecks provider enablement after recording before uploading audio', asyn
   expect(mockDelete).toHaveBeenCalledTimes(1);
 });
 
-test('auditions with a request voice and drains PCM before releasing playback', async () => {
-  const { model, adapters, fetch, speechVoiceId, sink } = setup(
+test('auditions a requested voice at normal speed through a WAV made from provider PCM', async () => {
+  const { model, adapters, fetch, speechVoiceId } = setup(
     MODEL_CAPABILITY.AUDIO_GENERATION,
     'gpt-4o-mini-tts',
   );
+  const { player } = audioPlayer();
+  mockCreatePlayer.mockReturnValueOnce(player);
   fetch.mockResolvedValue(new Response(new Uint8Array([12, 34])));
   const signal = new AbortController().signal;
   await adapters
@@ -181,20 +208,66 @@ test('auditions with a request voice and drains PCM before releasing playback', 
     voice: 'coral',
     response_format: 'pcm',
   });
-  expect(sink.write).toHaveBeenCalledWith(
-    expect.objectContaining({
-      data: new Uint8Array([12, 34]),
-      encoding: 'pcm16',
-      sampleRate: 24000,
-    }),
-  );
-  expect(sink.finish.mock.invocationCallOrder[0]).toBeLessThan(
-    sink.dispose.mock.invocationCallOrder[0]!,
+  const wav: Uint8Array = mockWrite.mock.calls[0]![0];
+  const header = new DataView(wav.buffer);
+  expect(String.fromCharCode(...wav.subarray(0, 4))).toBe('RIFF');
+  expect(header.getUint32(24, true)).toBe(24000);
+  expect(header.getUint32(40, true)).toBe(2);
+  expect(wav.subarray(44)).toEqual(new Uint8Array([12, 34]));
+  expect(player.setPlaybackRate).toHaveBeenCalledWith(1);
+  expect(player.release.mock.invocationCallOrder[0]).toBeLessThan(
+    mockDelete.mock.invocationCallOrder[0]!,
   );
 });
 
+test('applies the current rate on start, adjusts live audio in place and waits for explicit resume', async () => {
+  const { model, adapters, fetch } = setup(MODEL_CAPABILITY.AUDIO_GENERATION, 'gpt-4o-mini-tts');
+  const first = audioPlayer(false);
+  const resumed = audioPlayer(false);
+  mockCreatePlayer.mockReturnValueOnce(first.player).mockReturnValueOnce(resumed.player);
+  fetch.mockResolvedValue(new Response(new Uint8Array([12, 34])));
+  let rate: SpeechPlaybackRate = 1.25;
+  const controls: { current: SpeechPlaybackControls | null } = { current: null };
+  const onPhase = jest.fn();
+  const reading = adapters.speech(model.id).speak({
+    text: 'Sample',
+    language: 'en-US',
+    signal: new AbortController().signal,
+    getPlaybackRate: () => rate,
+    playback: {
+      onControls: (value) => {
+        controls.current = value;
+      },
+      onPhase,
+      onProgress: jest.fn(),
+    },
+  });
+  await first.started;
+  expect(first.player.setPlaybackRate).toHaveBeenCalledWith(1.25);
+  expect(first.player.setPlaybackRate.mock.invocationCallOrder[0]).toBeLessThan(
+    first.player.play.mock.invocationCallOrder[0]!,
+  );
+  controls.current?.setPlaybackRate?.((rate = 2));
+  expect(first.player.setPlaybackRate).toHaveBeenLastCalledWith(2);
+  expect(first.player.play).toHaveBeenCalledTimes(1);
+
+  controls.current?.pause();
+  controls.current?.setPlaybackRate?.((rate = 0.75));
+  expect(first.player.setPlaybackRate).toHaveBeenCalledTimes(2);
+  expect(mockCreatePlayer).toHaveBeenCalledTimes(1);
+  expect(onPhase).toHaveBeenLastCalledWith('paused');
+
+  controls.current?.resume();
+  await resumed.started;
+  expect(resumed.player.setPlaybackRate).toHaveBeenCalledWith(0.75);
+  expect(onPhase).toHaveBeenLastCalledWith('playing');
+  resumed.finish();
+  await reading;
+  expect(fetch).toHaveBeenCalledTimes(1);
+});
+
 test('selects the Volcengine Seed 2.0 speech resource for PCM synthesis', async () => {
-  const { model, adapters, fetch, sink } = setup(
+  const { model, adapters, fetch } = setup(
     MODEL_CAPABILITY.AUDIO_GENERATION,
     'seed-tts-2.0',
     'volcengine-speech',
@@ -220,9 +293,7 @@ test('selects the Volcengine Seed 2.0 speech resource for PCM synthesis', async 
       }),
     }),
   );
-  expect(sink.write).toHaveBeenCalledWith(
-    expect.objectContaining({ data: new Uint8Array([12, 34]) }),
-  );
+  expect(mockWrite.mock.calls[0]![0].subarray(44)).toEqual(new Uint8Array([12, 34]));
 });
 
 test('does not acquire audio or resolve a key for a disabled provider', async () => {
@@ -238,7 +309,7 @@ test('does not acquire audio or resolve a key for a disabled provider', async ()
     adapters.speech(model.id).speak({ text: 'Sample', language: 'en-US', signal }),
   ).rejects.toMatchObject({ code: 'provider-not-configured' });
   expect(getRotatedApiKey).not.toHaveBeenCalled();
-  expect(createNativePcmAudioSink).not.toHaveBeenCalled();
+  expect(mockCreatePlayer).not.toHaveBeenCalled();
 });
 
 test('uses the ElevenLabs voice endpoint without duplicating the API version', async () => {

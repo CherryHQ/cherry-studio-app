@@ -44,10 +44,15 @@ export type AgentSessionChatState = {
   status: AgentSessionChatStatus;
 };
 
+export type AgentTranscriptDeletedEvent = Extract<
+  AgentEvent,
+  { type: 'turn.deleted' | 'messages.deleted' }
+>;
+
 type AgentSessionChatClientOptions = {
   onSessionChanged?: (sessionId: string) => void;
   onBranchSelected?: (sessionId: string) => void;
-  onTranscriptChanged?: (sessionId: string) => void;
+  onTranscriptChanged?: (sessionId: string, event?: AgentTranscriptDeletedEvent) => void;
   onSnapshotInstalled?: (
     sessionId: string,
     snapshot: AgentSessionSnapshot,
@@ -898,7 +903,7 @@ export class AgentSessionChatClient {
             ? { enteringUserMessageId: undefined }
             : {}),
         });
-        this.options.onTranscriptChanged?.(entry.state.sessionId);
+        this.options.onTranscriptChanged?.(entry.state.sessionId, event);
         this.options.onSessionChanged?.(entry.state.sessionId);
         return;
       }

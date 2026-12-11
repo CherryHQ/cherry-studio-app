@@ -80,6 +80,8 @@ test.each([false, true])(
   'streams and settles one keyed bubble with reduced motion %s',
   (reducedMotion) => {
     mockReducedMotion = reducedMotion;
+    const callId = `voice-call-${reducedMotion}`;
+    update({ id: callId });
     act(() => {
       renderer = create(<RealtimeVoiceLiveMessages messages={[]} sessionId="session" />);
     });
@@ -89,17 +91,23 @@ test.each([false, true])(
     update({ transcript: [{ ...draft, text: 'Complete', isDraft: false }] });
     expect(textShown('Complete')).toBe(true);
     expect(mockWithSpring).toHaveBeenCalledTimes(reducedMotion ? 0 : 1);
-    update({ phase: 'closed', transcriptMessageId: 'voice-call' });
+    update({ phase: 'closed', transcriptMessageId: callId });
     expect(textShown('Complete')).toBe(true);
 
     act(() =>
       renderer!.update(
         <RealtimeVoiceLiveMessages
-          messages={[{ id: 'voice-call', data: {}, role: 'user', status: 'success' }]}
+          messages={[{ id: callId, data: {}, role: 'user', status: 'success' }]}
           sessionId="session"
         />,
       ),
     );
+    expect(renderer?.toJSON()).toBeNull();
+
+    act(() => {
+      renderer?.unmount();
+      renderer = create(<RealtimeVoiceLiveMessages messages={[]} sessionId="session" />);
+    });
     expect(renderer?.toJSON()).toBeNull();
   },
 );

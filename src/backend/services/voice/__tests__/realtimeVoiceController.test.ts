@@ -81,6 +81,7 @@ function fixture(vendor: 'openai' | 'gemini' | 'volcengine' = 'gemini') {
   const runtime = createVoiceRuntime({
     engines: { dictation: {}, speech: {}, transcription: {} },
     preference: { get: async () => null },
+    playbackRate: { get: () => 1, subscribe: () => () => {} },
     language: () => 'en-US',
     dictationLanguage: () => 'en-US',
     onBackground(handler) {

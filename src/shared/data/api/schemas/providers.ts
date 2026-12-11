@@ -17,6 +17,7 @@ export type CreateProviderInput = {
   authConfig?: AuthConfig | null;
   defaultChatEndpoint?: EndpointType | null;
   endpointConfigs?: EndpointConfigs | null;
+  logoKey?: string | null;
   name: string;
   presetProviderId?: string | null;
   providerId: string;
@@ -30,6 +31,7 @@ export type UpdateProviderInput = {
   defaultChatEndpoint?: EndpointType | null;
   endpointConfigs?: EndpointConfigs | null;
   isEnabled?: boolean;
+  logoKey?: string | null;
   name?: string;
   providerSettings?: ProviderSettings | null;
 };

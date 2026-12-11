@@ -13,9 +13,15 @@ import Animated, {
 
 import type { MessageListItem } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
-import type { RealtimeVoiceCall, RealtimeVoiceTurn } from '@/shared/contracts/voice';
+import type {
+  RealtimeVoiceCall,
+  RealtimeVoiceModule,
+  RealtimeVoiceTurn,
+} from '@/shared/contracts/voice';
 
 import { useRealtimeCall } from './useRealtimeCall';
+
+const handedOffTranscripts = new WeakMap<RealtimeVoiceModule, string>();
 
 function selectCall(call: RealtimeVoiceCall | null) {
   return call;
@@ -30,9 +36,16 @@ export function RealtimeVoiceLiveMessages({
 }) {
   const { realtime } = useBackendModule('voice');
   const call = useRealtimeCall(realtime, selectCall);
+  const callId = call?.id;
+  const hasSavedMessage = callId !== undefined && messages.some((message) => message.id === callId);
+  useLayoutEffect(() => {
+    // A later branch change or deletion cannot make the live copy visible again.
+    if (hasSavedMessage) handedOffTranscripts.set(realtime, callId);
+  }, [callId, hasSavedMessage, realtime]);
   if (
     call?.sessionId !== sessionId ||
-    messages.some((message) => message.id === call.id) ||
+    hasSavedMessage ||
+    handedOffTranscripts.get(realtime) === call.id ||
     (call.phase === 'closed' && !call.transcriptMessageId && !call.persistFailed) ||
     !call.transcript.length
   )

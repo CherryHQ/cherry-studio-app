@@ -1,14 +1,21 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { PROVIDER_LIST_PAGE_SIZE, PROVIDER_LIST_STALE_TIME } from '../../providerListQuery';
+import { PROVIDER_LIST_STALE_TIME } from '../../providerListQuery';
 import { useProviderListNavigation } from '../useProviderListNavigation';
 
 const mockRouter = { prefetch: jest.fn(), push: jest.fn() };
-const mockPrefetchInfiniteQuery = jest.fn();
+const mockPrefetchQuery = jest.fn();
+const mockApi = { get: jest.fn() };
+const mockProviders = { listCatalog: jest.fn() };
 
 jest.mock('expo-router', () => ({ useRouter: () => mockRouter }));
-jest.mock('@/frontend/data/hooks', () => ({
-  usePrefetchInfiniteQuery: () => mockPrefetchInfiniteQuery,
+jest.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ prefetchQuery: mockPrefetchQuery }),
+}));
+jest.mock('@/frontend/data', () => ({
+  ...jest.requireActual('@/frontend/data/queryKeys'),
+  useApiClient: () => mockApi,
+  useBackendModule: () => mockProviders,
 }));
 
 describe('provider list navigation', () => {
@@ -22,7 +29,7 @@ describe('provider list navigation', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    mockPrefetchInfiniteQuery.mockResolvedValue(undefined);
+    mockPrefetchQuery.mockResolvedValue(undefined);
     act(() => {
       renderer = create(<Probe />);
     });
@@ -32,19 +39,25 @@ describe('provider list navigation', () => {
     act(() => renderer.unmount());
   });
 
-  it('warms provider data on press-in without preloading or opening a route', () => {
+  it('warms both provider list sources on press-in without preloading or opening a route', () => {
     act(() => navigation.prepareProviderList());
 
-    expect(mockPrefetchInfiniteQuery).toHaveBeenCalledWith('/providers/page', {
-      limit: PROVIDER_LIST_PAGE_SIZE,
-      staleTime: PROVIDER_LIST_STALE_TIME,
-    });
+    expect(mockPrefetchQuery.mock.calls.map(([options]) => options.queryKey)).toEqual([
+      ['/providers'],
+      ['providers', 'catalog'],
+    ]);
+    for (const [options] of mockPrefetchQuery.mock.calls) {
+      expect(options.staleTime).toBe(PROVIDER_LIST_STALE_TIME);
+      options.queryFn();
+    }
+    expect(mockApi.get).toHaveBeenCalledWith('/providers');
+    expect(mockProviders.listCatalog).toHaveBeenCalledTimes(1);
     expect(mockRouter.prefetch).not.toHaveBeenCalled();
     expect(mockRouter.push).not.toHaveBeenCalled();
   });
 
   it('pushes once on press without waiting for data or preloading the native screen', () => {
-    mockPrefetchInfiniteQuery.mockReturnValue(new Promise(() => undefined));
+    mockPrefetchQuery.mockReturnValue(new Promise(() => undefined));
 
     act(() => {
       navigation.prepareProviderList();

@@ -417,6 +417,7 @@ function ModelPickerFastScrollAnchorIcon({
       <View className="size-5 overflow-hidden rounded-sm">
         <ProviderAvatar
           builtinOnly={anchor.provider.builtinOnly}
+          logoKey={anchor.provider.logoKey}
           presetProviderId={anchor.provider.presetProviderId}
           providerId={anchor.provider.id}
           providerName={anchor.provider.name}

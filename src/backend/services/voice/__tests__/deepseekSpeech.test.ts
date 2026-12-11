@@ -1,6 +1,8 @@
 import { File } from 'expo-file-system';
 import { Platform } from 'react-native';
 
+import type { SpeechPlaybackRate } from '@/shared/contracts/voice';
+
 import { createDeepseekSpeech } from '../deepseekSpeech';
 import type { SpeechPlaybackControls } from '../engines';
 
@@ -10,6 +12,7 @@ const mockPlayer = {
   addListener: jest.fn(),
   play: jest.fn(),
   pause: jest.fn(),
+  setPlaybackRate: jest.fn(),
   release: jest.fn(),
 };
 const mockCreatePlayer = jest.fn(() => mockPlayer);
@@ -71,12 +74,14 @@ test('auditions the requested DeepSeek voice and uses the saved voice for later 
 
   const preview = engine.speak({ ...request, voiceId: 'tide' });
   await previewStarted.promise;
+  expect(mockPlayer.setPlaybackRate).toHaveBeenLastCalledWith(1);
   updatePlayback({ didJustFinish: true });
   await preview;
   expect(savedVoice).not.toHaveBeenCalled();
 
-  const reading = engine.speak(request);
+  const reading = engine.speak({ ...request, getPlaybackRate: () => 1.5 });
   await readingStarted.promise;
+  expect(mockPlayer.setPlaybackRate).toHaveBeenLastCalledWith(1.5);
   updatePlayback({ didJustFinish: true });
   await reading;
   expect(mockRequest.mock.calls.map(([options]) => options.body.voice_id)).toEqual([
@@ -289,6 +294,7 @@ test('on Android pause detaches player so stale events cannot re-pause resumed p
     }),
     play: jest.fn(),
     pause: jest.fn(),
+    setPlaybackRate: jest.fn(),
     seekTo: jest.fn(async () => {}),
     release: jest.fn(),
   });
@@ -526,6 +532,7 @@ test('on iOS pause releases the player so expo-audio cannot resume on interrupti
       }),
       play: jest.fn(),
       pause: jest.fn(),
+      setPlaybackRate: jest.fn(),
       seekTo: jest.fn(customSeek ?? (async () => {})),
       replace: jest.fn(() => {
         lifecycleEvents.push(`replace:${idx}`);
@@ -555,16 +562,18 @@ test('on iOS pause releases the player so expo-audio cannot resume on interrupti
     .mockImplementation(() => players[index++]!);
 
   mockRequest.mockResolvedValueOnce(wav());
-  const controlsHolder: { current: { pause(): void; resume(): string | void } | null } = {
+  const controlsHolder: { current: SpeechPlaybackControls | null } = {
     current: null,
   };
 
   try {
     const speech = createDeepseekSpeech(async () => 'stella');
+    let rate: SpeechPlaybackRate = 1.25;
     const speaking = speech.speak({
       text: 'Hello.',
       language: 'en-US',
       signal: new AbortController().signal,
+      getPlaybackRate: () => rate,
       playback: {
         onPhase: (phase) => phases.push(phase),
         onProgress: jest.fn(),
@@ -576,8 +585,20 @@ test('on iOS pause releases the player so expo-audio cannot resume on interrupti
 
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(players[0]!.play).toHaveBeenCalledTimes(1);
+    expect(players[0]!.setPlaybackRate).toHaveBeenCalledWith(1.25);
+    expect(players[0]!.setPlaybackRate.mock.invocationCallOrder[0]).toBeLessThan(
+      players[0]!.play.mock.invocationCallOrder[0]!,
+    );
     listeners[0]?.({ isLoaded: true, playing: true, isBuffering: false, didJustFinish: false });
     expect(phases.at(-1)).toBe('playing');
+
+    rate = 2;
+    controlsHolder.current!.setPlaybackRate?.(rate);
+    expect(players[0]!.setPlaybackRate).toHaveBeenLastCalledWith(2);
+    expect(players[0]!.currentTime).toBe(3.25);
+    expect(players[0]!.seekTo).not.toHaveBeenCalled();
+    expect(players[0]!.play).toHaveBeenCalledTimes(1);
+    expect(players[0]!.pause).not.toHaveBeenCalled();
 
     // Pausing on iOS captures position, mutes & strips AVPlayerItem before release so a concurrent snapshot cannot emit sound.
     controlsHolder.current!.pause();
@@ -587,6 +608,13 @@ test('on iOS pause releases the player so expo-audio cannot resume on interrupti
     expect(players[0]!.replace).toHaveBeenCalledWith(null);
     expect(players[0]!.release).toHaveBeenCalledTimes(1);
     expect(lifecycleEvents.slice(0, 2)).toEqual(['replace:0', 'release:0']);
+    expect(phases.at(-1)).toBe('paused');
+
+    rate = 0.75;
+    controlsHolder.current!.setPlaybackRate?.(rate);
+    expect(players[0]!.setPlaybackRate).toHaveBeenCalledTimes(2);
+    expect(players[0]!.play).toHaveBeenCalledTimes(1);
+    expect(audioModule.createAudioPlayer).toHaveBeenCalledTimes(1);
     expect(phases.at(-1)).toBe('paused');
 
     // Resuming spawns player 1 in preparing state and seeks to 3.25s; pausing again while seekTo is pending cancels play.
@@ -606,8 +634,10 @@ test('on iOS pause releases the player so expo-audio cannot resume on interrupti
     // Resuming again preserves captured 3.25s position onto player 2 and only marks playing once native confirms.
     expect(controlsHolder.current!.resume()).toBe('preparing');
     expect(phases.at(-1)).toBe('preparing');
+    rate = 1.5;
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(players[2]!.seekTo).toHaveBeenCalledWith(3.25);
+    expect(players[2]!.setPlaybackRate).toHaveBeenCalledWith(1.5);
     expect(players[2]!.play).toHaveBeenCalledTimes(1);
     expect(phases.at(-1)).toBe('preparing');
     listeners[2]?.({ isLoaded: true, playing: false, isBuffering: false, didJustFinish: true });

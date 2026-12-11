@@ -4,6 +4,7 @@ import {
   type AudioTranscriptionResult,
   type DictationSession,
   type SpeechPhase,
+  type SpeechPlaybackRate,
   type VoiceEngineId,
   type VoiceEngineStatus,
   type VoiceSelectionId,
@@ -64,6 +65,7 @@ function setup({
   canSpeakInBackground,
   isBackgrounded,
   beginBackgroundPlayback,
+  playbackRate = { get: () => 1, subscribe: () => () => {} },
 }: {
   transcription?: TranscriptionEngine;
   systemTranscription?: TranscriptionEngine;
@@ -75,6 +77,7 @@ function setup({
   canSpeakInBackground?: () => boolean;
   isBackgrounded?: () => boolean;
   beginBackgroundPlayback?: VoiceRuntimeDependencies['beginBackgroundPlayback'];
+  playbackRate?: VoiceRuntimeDependencies['playbackRate'];
 }) {
   let background: (() => void) | undefined;
   const runtime = createVoiceRuntime({
@@ -96,6 +99,7 @@ function setup({
             ? selected.transcription
             : selected.speech) ?? null,
     },
+    playbackRate,
     language: () => 'zh-CN',
     dictationLanguage: () => 'en-US',
     canSpeakInBackground,
@@ -112,6 +116,74 @@ function setup({
 }
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+test.each(['system', 'openai::gpt-4o-mini-tts'] as const)(
+  'forwards committed rates only to current non-preview speech on %s, preserving pause and progress',
+  async (selection) => {
+    const { engine } = speechEngine();
+    let rate: SpeechPlaybackRate = 0.75;
+    let onCommit: (() => void) | undefined;
+    const unsubscribe = jest.fn();
+    const runtime = setup({
+      selected: { speech: selection },
+      ...(selection === 'system'
+        ? { speech: { system: engine } }
+        : { cloud: { dictation: jest.fn(), speech: () => engine, listVoices: jest.fn() } }),
+      playbackRate: {
+        get: () => rate,
+        subscribe(listener) {
+          onCommit = listener;
+          return unsubscribe;
+        },
+      },
+    });
+    const commitRate = (next: SpeechPlaybackRate) => {
+      rate = next;
+      onCommit?.();
+    };
+    const controls = { pause: jest.fn(), resume: jest.fn(), setPlaybackRate: jest.fn() };
+
+    const reading = runtime.module.speak('Answer.');
+    await flush();
+    const [request] = jest.mocked(engine.speak).mock.calls[0]!;
+    expect(request.getPlaybackRate?.()).toBe(0.75);
+    request.playback?.onControls(controls);
+    request.playback?.onPhase('playing');
+    request.playback?.onProgress({ completedChunks: 2, totalChunks: 3 });
+
+    commitRate(1.25);
+    expect(request.getPlaybackRate?.()).toBe(1.25);
+    runtime.module.pauseSpeaking();
+    const paused = runtime.module.getActivity();
+    commitRate(2);
+    expect(controls.setPlaybackRate.mock.calls).toEqual([[1.25], [2]]);
+    expect(controls.pause).toHaveBeenCalledTimes(1);
+    expect(controls.resume).not.toHaveBeenCalled();
+    expect(runtime.module.getActivity()).toBe(paused);
+
+    runtime.module.stopSpeaking();
+    commitRate(1.5);
+    expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
+    await reading;
+
+    const audition = runtime.module.speak('Sample.', {
+      preview: { engine: selection, voiceId: '' },
+    });
+    await flush();
+    const [preview] = jest.mocked(engine.speak).mock.calls[1]!;
+    expect(preview.getPlaybackRate).toBeUndefined();
+    const previewSetRate = jest.fn();
+    preview.playback?.onControls({ ...controls, setPlaybackRate: previewSetRate });
+    preview.playback?.onPhase('playing');
+    commitRate(1);
+    expect(previewSetRate).not.toHaveBeenCalled();
+    expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
+
+    await runtime.dispose();
+    await audition;
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('a preview reuses speech cancellation and cleanup, and stops on backgrounding even after opt-in', async () => {
   const cleanup = deferred();

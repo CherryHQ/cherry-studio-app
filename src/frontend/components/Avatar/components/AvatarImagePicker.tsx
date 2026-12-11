@@ -9,6 +9,7 @@ import { useCameraAccess } from '@/frontend/hooks/useCameraAccess';
 type AvatarImagePickerProps = {
   accessibilityLabel: string;
   children: ReactElement;
+  extraMenuItems?: readonly MenuItem[];
   onBeforeOpen?: () => void;
   onError: (error: unknown) => void;
   onSelect: (sourceUri: string) => Promise<void> | void;
@@ -30,6 +31,7 @@ type PickerSource = 'camera' | 'photos';
 export function AvatarImagePicker({
   accessibilityLabel,
   children,
+  extraMenuItems,
   onBeforeOpen,
   onError,
   onSelect,
@@ -77,6 +79,7 @@ export function AvatarImagePicker({
   );
   const menuItems = useMemo<readonly MenuItem[]>(
     () => [
+      ...(extraMenuItems ?? []),
       {
         id: 'camera',
         label: t('chat.media.camera'),
@@ -88,7 +91,7 @@ export function AvatarImagePicker({
         onPress: () => void selectImage('photos'),
       },
     ],
-    [selectImage, t],
+    [extraMenuItems, selectImage, t],
   );
 
   return (

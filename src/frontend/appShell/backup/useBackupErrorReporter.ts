@@ -16,6 +16,11 @@ const ERROR_KEYS: Record<BackupErrorCode, string> = {
   'missing-files': 'backup.error.missing',
   storage: 'backup.error.storage',
   'restart-required': 'backup.restart.description',
+  'cloud-config': 'backup.cloud.error.config',
+  'cloud-auth': 'backup.cloud.error.auth',
+  'cloud-not-found': 'backup.cloud.error.notFound',
+  'cloud-payload-too-large': 'backup.cloud.error.payloadTooLarge',
+  'cloud-network': 'backup.cloud.error.network',
 };
 
 /** Shows a backup failure; cancellation and the restart boundary have their own surfaces. */

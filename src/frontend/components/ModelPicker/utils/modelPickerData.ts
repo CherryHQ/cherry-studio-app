@@ -16,7 +16,7 @@ export type ModelPickerModelItem = {
 export type ModelPickerGroup = {
   items: ModelPickerModelItem[];
   key: string;
-  provider: Pick<Provider, 'id' | 'name' | 'presetProviderId'>;
+  provider: Pick<Provider, 'id' | 'logoKey' | 'name' | 'presetProviderId'>;
   title: string;
 };
 

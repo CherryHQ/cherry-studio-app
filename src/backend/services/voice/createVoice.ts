@@ -7,13 +7,15 @@ import { fileContent } from '@/backend/services/file/fileContent';
 import type { NetworkRegion } from '@/backend/services/region';
 import type { AgentProtocol } from '@/shared/contracts/agent';
 import {
+  type AudioTranscriptionOptions,
+  type RealtimeAudioRoute,
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type SpeechPlaybackRate,
   VoiceError,
   type VOICE_ENGINE_PREFERENCE,
   type VoiceCapability,
-  type VoiceSelectionId,
   type VoiceEngineStatus,
-  type AudioTranscriptionOptions,
-  type RealtimeAudioRoute,
+  type VoiceSelectionId,
 } from '@/shared/contracts/voice';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import type { AppLanguage } from '@/shared/utils/languages';
@@ -50,7 +52,10 @@ type VoicePreferences = {
   readCached(key: 'feature.voice.background_reading'): boolean;
   readCached(key: 'feature.voice.speech_engine'): VoiceSelectionId | null;
   readCached(key: 'feature.voice.speech_voice_id'): string;
-  subscribeChange?(key: 'feature.voice.background_reading'): (listener: () => void) => () => void;
+  readCached(key: typeof SPEECH_PLAYBACK_RATE_PREFERENCE): SpeechPlaybackRate;
+  subscribeChange(
+    key: 'feature.voice.background_reading' | typeof SPEECH_PLAYBACK_RATE_PREFERENCE,
+  ): (listener: () => void) => () => void;
 };
 
 /**
@@ -141,6 +146,10 @@ export function createVoice({
       dictation: (id) => bindDictation(cloud.dictation(id)),
     },
     preference,
+    playbackRate: {
+      get: () => preference.readCached(SPEECH_PLAYBACK_RATE_PREFERENCE),
+      subscribe: preference.subscribeChange(SPEECH_PLAYBACK_RATE_PREFERENCE),
+    },
     language,
     dictationLanguage,
     canSpeakInBackground: () => Platform.OS === 'ios' && isBackgroundReadingAllowed(),
@@ -258,7 +267,7 @@ export function createVoice({
       ),
   });
 
-  const unsubscribePreference = preference.subscribeChange?.('feature.voice.background_reading')(
+  const unsubscribePreference = preference.subscribeChange('feature.voice.background_reading')(
     () => {
       if (!isBackgroundReadingAllowed()) runtime.revokeBackgroundPlayback();
     },
@@ -267,7 +276,7 @@ export function createVoice({
   return {
     module: { ...runtime.module, localModel: model.module, realtime },
     async dispose() {
-      unsubscribePreference?.();
+      unsubscribePreference();
       // Stop admission/downloads immediately; runtime joins native recognition before disposal ends.
       await Promise.all([runtime.dispose(), model.dispose(), realtime.end()]);
     },

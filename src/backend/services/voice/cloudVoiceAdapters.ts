@@ -36,13 +36,39 @@ import {
 import { getVoiceInput } from '../../../../modules/voice-input';
 import type { DictationEngine, SpeechEngine } from './engines';
 import type { SystemPromptQueue } from './microphoneAccess';
-import { createNativePcmAudioSink, isNativeDuplexAudioAvailable } from './nativeDuplexAudio';
 import { createRecordedDictationEngine } from './recordedDictation';
-import { createSpeechPauseGate } from './speechPauseGate';
+import { playSpeechChunks } from './speechPlayback';
 import { splitSpeechText } from './speechText';
 
 const PCM_SAMPLE_RATE = 24000;
-const PCM_BLOCK_FRAMES = PCM_SAMPLE_RATE / 5;
+const WAV_HEADER_BYTES = 44;
+
+function wrapSpeechPcmAsWave(chunks: readonly Uint8Array[], byteLength: number): Uint8Array {
+  if (byteLength === 0 || byteLength % 2 !== 0) {
+    throw new VoiceError('failed', 'The provider returned invalid speech audio.');
+  }
+  const wav = new Uint8Array(WAV_HEADER_BYTES + byteLength);
+  const header = new DataView(wav.buffer);
+  header.setUint32(0, 0x52494646); // RIFF
+  header.setUint32(4, wav.length - 8, true);
+  header.setUint32(8, 0x57415645); // WAVE
+  header.setUint32(12, 0x666d7420); // fmt
+  header.setUint32(16, 16, true);
+  header.setUint16(20, 1, true); // PCM
+  header.setUint16(22, 1, true); // mono
+  header.setUint32(24, PCM_SAMPLE_RATE, true);
+  header.setUint32(28, PCM_SAMPLE_RATE * 2, true);
+  header.setUint16(32, 2, true);
+  header.setUint16(34, 16, true);
+  header.setUint32(36, 0x64617461); // data
+  header.setUint32(40, byteLength, true);
+  let offset = WAV_HEADER_BYTES;
+  for (const chunk of chunks) {
+    wav.set(chunk, offset);
+    offset += chunk.length;
+  }
+  return wav;
+}
 
 type CloudVoiceDependencies = {
   models: Pick<ModelService, 'getById'>;
@@ -182,8 +208,7 @@ export function createCloudVoiceAdapters({
     capability: 'dictation' | 'speech',
     signal: AbortSignal,
   ): Promise<VoiceEngineStatus> {
-    if (capability === 'dictation' ? !getVoiceInput() : !isNativeDuplexAudioAvailable())
-      return 'unsupported';
+    if (capability === 'dictation' && !getVoiceInput()) return 'unsupported';
     return (await getTarget(id, capability, signal)) ? 'ready' : 'needs-service';
   }
 
@@ -257,7 +282,10 @@ export function createCloudVoiceAdapters({
       return {
         status: (signal) => status(id, 'speech', signal),
         listVoices: (_language, signal) => listVoices(id, 'speech', signal),
-        async speak({ text, voiceId, playback, signal }) {
+        async speak(input) {
+          const { text, voiceId, signal } = input;
+          const chunks = splitSpeechText(text, 1000, 140);
+          if (!chunks.length) return;
           const { vendor, modelId, credential } = await connect(id, 'speech', signal);
           const catalog = getVoiceVendor(vendor);
           const defaultVoice =
@@ -269,59 +297,25 @@ export function createCloudVoiceAdapters({
             (vendor === 'openai' && /^tts-1(?:$|-)/i.test(modelId) ? 'alloy' : defaultVoice);
           if (!selectedVoice) throw new VoiceError('invalid-voice', 'Select a speech voice.');
           const adapter = createSpeechAdapter(vendor, credential, transport);
-          const chunks = splitSpeechText(text, 1000);
-          if (!chunks.length) return;
-          const pause = createSpeechPauseGate(signal);
-          const sink = await createNativePcmAudioSink({ sampleRate: PCM_SAMPLE_RATE, signal });
           try {
-            let phase: 'preparing' | 'playing' = 'preparing';
-            playback?.onControls({
-              pause: () => {
-                pause.pause();
-              },
-              resume: () => {
-                pause.resume();
-                return phase;
-              },
-            });
-            for (const [index, text] of chunks.entries()) {
-              await pause.waitIfPaused();
-              let hasAudio = false;
+            await playSpeechChunks(chunks, input, async (text, requestSignal) => {
+              const pcm: Uint8Array[] = [];
+              let byteLength = 0;
               for await (const audio of adapter.synthesizeStream({
                 text,
                 model: modelId,
                 voiceId: selectedVoice,
                 format: 'pcm16',
                 sampleRate: PCM_SAMPLE_RATE,
-                signal,
+                signal: requestSignal,
               })) {
-                for (let offset = 0; offset < audio.data.length; offset += PCM_BLOCK_FRAMES * 2) {
-                  await sink.waitForBuffer(PCM_BLOCK_FRAMES);
-                  await pause.waitIfPaused();
-                  signal.throwIfAborted();
-                  await sink.write({
-                    ...audio,
-                    data: audio.data.subarray(offset, offset + PCM_BLOCK_FRAMES * 2),
-                  });
-                  if (!hasAudio) {
-                    hasAudio = true;
-                    phase = 'playing';
-                    playback?.onPhase(phase);
-                  }
-                }
+                pcm.push(audio.data);
+                byteLength += audio.data.length;
               }
-              signal.throwIfAborted();
-              if (!hasAudio)
-                throw new VoiceError('failed', 'The provider returned no speech audio.');
-              await sink.finish?.();
-              playback?.onProgress({ completedChunks: index + 1, totalChunks: chunks.length });
-            }
+              return wrapSpeechPcmAsWave(pcm, byteLength);
+            });
           } catch (error) {
             providerVoiceError(error, signal);
-          } finally {
-            pause.release();
-            playback?.onControls(null);
-            await sink.dispose();
           }
         },
       };

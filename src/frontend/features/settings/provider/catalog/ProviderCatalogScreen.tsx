@@ -86,20 +86,17 @@ function ProviderCatalogRow({
   const accounts = useBackendModule('providers').accounts;
   const supportsSignIn = accounts.getCapabilities(entry).signIn;
   const onPress = onChoose ?? (entry.isInstalled ? onImport : undefined);
-  const statusLabel = entry.isEnabled ? t('settings.provider.status.enabled') : undefined;
 
   return (
     <SettingsServiceRow
       accessibilityLabel={
         supportsSignIn
-          ? [entry.name, statusLabel, t('settings.provider.account.signInSupported')]
-              .filter(Boolean)
-              .join(', ')
+          ? [entry.name, t('settings.provider.account.signInSupported')].join(', ')
           : undefined
       }
       avatar={
         <ProviderAvatar
-          presetProviderId={entry.id}
+          presetProviderId={entry.presetProviderId ?? entry.id}
           providerId={entry.id}
           providerName={entry.name}
         />
@@ -109,8 +106,7 @@ function ProviderCatalogRow({
       name={entry.name}
       nameAccessory={supportsSignIn ? <ProviderAccountBadge /> : undefined}
       onPress={onPress ? () => onPress(entry) : undefined}
-      statusLabel={statusLabel}
-      statusTone="success"
+      showChevron={false}
       testID={`provider-catalog-entry-${entry.id}`}
       trailingAction={
         onChoose ? (

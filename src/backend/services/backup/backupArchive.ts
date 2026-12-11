@@ -137,7 +137,13 @@ export async function unpackBackup(
   progress(inputSize, inputSize);
   if (!entries.has('manifest.json')) throw new BackupError('invalid');
   const manifestBytes = await archiveFile(root, 'manifest.json').bytes();
-  const manifest = validateManifest(JSON.parse(strFromU8(manifestBytes)));
+  let decodedManifest: unknown;
+  try {
+    decodedManifest = JSON.parse(strFromU8(manifestBytes));
+  } catch {
+    throw new BackupError('invalid');
+  }
+  const manifest = validateManifest(decodedManifest);
   if (entries.size !== manifest.entries.length + 1) throw new BackupError('invalid');
   for (const entry of manifest.entries) {
     signal.throwIfAborted();
