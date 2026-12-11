@@ -1,10 +1,11 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
-import { resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
+import { PROVIDER_ICONS, resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
 import {
   CLOUD_SUBSCRIPTION_ICON,
   resolveAppProviderIcon,
   resolveModelIconSources,
+  resolveProviderBrandIcon,
 } from '../modelIcons';
 
 describe('model icon identity', () => {
@@ -59,5 +60,23 @@ describe('model icon identity', () => {
     const makerModel = resolveModelIconSources('deepseek-chat', 'cherryai-subscription');
     expect(makerModel.iconSource).toBe(resolveModelAssetIcon('deepseek'));
     expect(makerModel.isProviderFallback).toBe(false);
+  });
+
+  test('resolves explicit logoKey verbatim without alias remapping while keeping default fallback aliased', () => {
+    expect(resolveProviderBrandIcon('icon:doubao', 'volcengine', 'custom-1')).toBe(
+      PROVIDER_ICONS.doubao,
+    );
+    expect(resolveProviderBrandIcon(null, 'doubao', 'custom-1')).toBe(
+      resolveProviderAssetIcon('volcengine'),
+    );
+
+    const modelFallback = resolveModelIconSources(
+      'custom/unknown-model',
+      'custom-1',
+      'model',
+      'icon:doubao',
+    );
+    expect(modelFallback.iconSource).toBe(PROVIDER_ICONS.doubao);
+    expect(modelFallback.isProviderFallback).toBe(true);
   });
 });
