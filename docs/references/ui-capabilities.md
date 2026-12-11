@@ -17,11 +17,12 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Background taps and excluded targets | `BackgroundPressArea`, `BackgroundPressExclusion` |
 | Tags, removable chips, and selectable chips | `Chip` |
 | Check or radio selection marks | `SelectionIndicator` |
+| Single selection in cards and custom layouts | `RadioGroup` |
 | Native-adapted on/off control | `Switch` |
 | Adjustable values | `Slider` |
 | Field input and field text state | `Input`, `useFieldText` |
 | Labeled text fields and validation | `TextField` |
-| Search input | `SearchField` |
+| Embedded search field (use the app’s `InlineSearch` for screen-level search) | `SearchField` |
 | Labeled option selection | `SelectField` |
 | Controlled calendar range | `DateRangePicker` |
 | Groups and settings rows | `Section` |
