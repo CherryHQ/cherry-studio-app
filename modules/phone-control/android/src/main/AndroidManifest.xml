@@ -1,12 +1,46 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
-  <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.INTERNET" />
   <uses-permission android:name="android.permission.WAKE_LOCK" />
   <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
+  <queries>
+    <intent>
+      <action android:name="android.intent.action.MAIN" />
+      <category android:name="android.intent.category.LAUNCHER" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.SETTINGS" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.WIFI_DEBUGGING_SETTINGS" />
+    </intent>
+    <intent>
+      <action android:name="android.settings.APPLICATION_DEVELOPMENT_SETTINGS" />
+    </intent>
+    <package android:name="com.miui.securitycenter" />
+    <package android:name="com.miui.powerkeeper" />
+    <package android:name="com.coloros.safecenter" />
+    <package android:name="com.oplus.safecenter" />
+    <package android:name="com.oneplus.security" />
+    <package android:name="com.oplus.battery" />
+    <package android:name="com.coloros.oppoguardelf" />
+    <package android:name="com.iqoo.secure" />
+    <package android:name="com.vivo.permissionmanager" />
+    <package android:name="com.vivo.abe" />
+    <package android:name="com.hihonor.systemmanager" />
+    <package android:name="com.huawei.systemmanager" />
+    <package android:name="com.samsung.android.lool" />
+    <package android:name="com.samsung.android.sm_cn" />
+  </queries>
+
   <application>
+    <provider
+      android:name=".HelperHandoffProvider"
+      android:authorities="${applicationId}.phonecontrol.handoff"
+      android:exported="true"
+      android:permission="android.permission.DUMP" />
     <service
       android:name=".PhoneControlAccessibilityService"
       android:label="@string/phone_control_service_label"

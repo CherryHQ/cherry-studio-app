@@ -38,7 +38,13 @@ internal class FloatingCapsuleOverlay(
   private var dockY = 0.38f
   private var current: Update? = null
 
-  private data class Update(val state: String, val detail: String?, val busy: Boolean, val needUser: Boolean)
+  private data class Update(
+    val state: String,
+    val detail: String?,
+    val busy: Boolean,
+    val needUser: Boolean,
+    val confirming: Boolean,
+  )
   private data class Palette(val surface: Int, val text: Int, val warning: Int, val ripple: Int)
 
   fun update(values: Map<String, Any?>): Boolean {
@@ -53,7 +59,7 @@ internal class FloatingCapsuleOverlay(
     }
     val update = Update(
       state, (values["detail"] as? String)?.take(240),
-      values["busy"] == true, values["needUser"] == true,
+      values["busy"] == true, values["needUser"] == true, values["confirming"] == true,
     )
     val existing = root
     if (update == current && existing?.isAttachedToWindow == true) return true
@@ -146,7 +152,10 @@ internal class FloatingCapsuleOverlay(
         if (isCard) {
           row.addView(actionButton(R.string.phone_control_stop, "stop", palette),
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
-          row.addView(actionButton(R.string.phone_control_user_done, "user_done", palette),
+          val primary = if (update.confirming) {
+            actionButton(R.string.phone_control_review_confirm, "review_confirm", palette)
+          } else actionButton(R.string.phone_control_user_done, "user_done", palette)
+          row.addView(primary,
             LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.MATCH_PARENT))
         }
         view.addView(row, FrameLayout.LayoutParams(-1, -1))
@@ -243,6 +252,11 @@ internal class FloatingCapsuleOverlay(
     private var originX = 0
     private var originY = 0
     private var dragging = false
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+      PhoneControlAccessibilityService.lastCherryOverlayTouchAt = event.eventTime
+      return super.dispatchTouchEvent(event)
+    }
 
     override fun onInterceptTouchEvent(event: MotionEvent): Boolean {
       if (event.actionMasked == MotionEvent.ACTION_DOWN) {

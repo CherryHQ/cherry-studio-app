@@ -8,7 +8,11 @@ version = '1.0.0'
 
 android {
   namespace 'expo.modules.phonecontrol'
+  buildFeatures {
+    aidl true
+  }
   defaultConfig {
+    consumerProguardFiles 'proguard-rules.pro'
     versionCode 1
     versionName '1.0.0'
   }
@@ -29,5 +33,6 @@ rootProject.allprojects {
 
 dependencies {
   implementation 'com.github.MuntashirAkon:libadb-android:3.1.1'
+  implementation 'org.bouncycastle:bcprov-jdk15to18:1.81'
   implementation 'org.conscrypt:conscrypt-android:2.5.3'
 }

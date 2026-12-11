@@ -14,6 +14,8 @@ import android.graphics.Point
 import android.graphics.Rect
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Base64
@@ -31,10 +33,19 @@ import kotlin.math.roundToInt
 
 @Suppress("DEPRECATION") // Node and window recycling is still required on API 30–32.
 class PhoneControlAccessibilityService : AccessibilityService() {
-  internal data class Window(val id: Int, val packageName: String, val activityName: String?, val bounds: Rect)
+  internal data class Window(
+    val id: Int,
+    val packageName: String?,
+    val activityName: String?,
+    val bounds: Rect,
+    val blockedReason: String? = null,
+    val visibleSinceMs: Long = 0,
+  )
   internal data class Screen(val window: Window, val nodes: List<Map<String, Any>>, val hasPasswordField: Boolean)
 
+  private val handler = Handler(Looper.getMainLooper())
   private val activities = mutableMapOf<Int, Pair<String, String>>()
+  private val observedWindows = mutableMapOf<Int, Window>()
   private var injectedTouchStartedAt = Long.MIN_VALUE
   private var injectedTouchEndsAt = Long.MIN_VALUE
   private var lastTouchAt = Long.MIN_VALUE
@@ -68,15 +79,18 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) {
           val pkg = event.packageName?.toString()
           val activity = event.className?.toString()
-          if (pkg != null && activity != null && activities[displayId] != (pkg to activity) &&
-            isActivity(pkg, activity)) activities[displayId] = pkg to activity
+          if (pkg != null && activity != null && event.windowId >= 0 && isActivity(pkg, activity)) {
+            if (activities.size >= MAX_TRACKED_WINDOWS) activities.remove(activities.keys.first())
+            activities[event.windowId] = pkg to activity
+          }
         }
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && Build.VERSION.SDK_INT >= 28 &&
+          event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) activities.remove(event.windowId)
         val window = currentWindow(displayId)
         val payload = mutableMapOf<String, Any>("displayId" to displayId)
-        window?.let {
-          payload["packageName"] = it.packageName
-          it.activityName?.let { activity -> payload["activityName"] = activity }
-        }
+        window?.packageName?.let { payload["packageName"] = it }
+        window?.activityName?.let { payload["activityName"] = it }
+        window?.blockedReason?.let { payload["blockedReason"] = it }
         emit("onWindowStateEvent", payload)
         if (displayId != Display.DEFAULT_DISPLAY) return
         val foregroundPackage = window?.packageName
@@ -87,14 +101,31 @@ class PhoneControlAccessibilityService : AccessibilityService() {
         lastForegroundPackage = foregroundPackage
       }
       AccessibilityEvent.TYPE_TOUCH_INTERACTION_START, AccessibilityEvent.TYPE_VIEW_CLICKED -> {
-        // Click events provide a fallback on devices that omit unmodified touchscreen starts.
-        if (displayId != Display.DEFAULT_DISPLAY ||
-          event.eventTime in injectedTouchStartedAt..injectedTouchEndsAt ||
-          (lastTouchAt != Long.MIN_VALUE && event.eventTime - lastTouchAt < 450)) return
-        lastTouchAt = event.eventTime
-        emit("onUserTouchInterrupt", mapOf("displayId" to displayId, "reason" to "user_interrupt"))
+        if (displayId != Display.DEFAULT_DISPLAY || event.packageName?.toString() == packageName) return
+        val time = event.eventTime
+        if (event.eventType == AccessibilityEvent.TYPE_TOUCH_INTERACTION_START) {
+          // On some releases touch-start precedes delivery to the overlay and carries no package.
+          handler.postDelayed({ reportUserTouch(time, emit) }, CHERRY_TOUCH_GRACE_MS)
+        } else {
+          reportUserTouch(time, emit)
+        }
       }
     }
+  }
+
+  private fun reportUserTouch(time: Long, emit: (String, Map<String, Any>) -> Unit) {
+    if (instance !== this || eventListener !== emit ||
+      time in injectedTouchStartedAt..injectedTouchEndsAt ||
+      (lastCherryOverlayTouchAt != Long.MIN_VALUE &&
+        time in (lastCherryOverlayTouchAt - CHERRY_TOUCH_GRACE_MS)..(lastCherryOverlayTouchAt + CHERRY_TOUCH_GRACE_MS)) ||
+      currentWindow(Display.DEFAULT_DISPLAY)?.packageName == packageName ||
+      (lastTouchAt != Long.MIN_VALUE && time - lastTouchAt < 450)) return
+    lastTouchAt = time
+    emit("onUserTouchInterrupt", mapOf("displayId" to Display.DEFAULT_DISPLAY, "reason" to "user_interrupt"))
+  }
+
+  internal fun forgetDisplay(displayId: Int) {
+    observedWindows.remove(displayId)?.let { activities.remove(it.id) }
   }
 
   private fun isActivity(packageName: String, className: String): Boolean = try {
@@ -123,6 +154,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     withCurrentRoot(displayId) { window, _ -> window }
 
   internal fun readScreen(displayId: Int): Screen? = withCurrentRoot(displayId) { window, root ->
+    if (root == null) return@withCurrentRoot Screen(window, emptyList(), false)
     val nodes = mutableListOf<Map<String, Any>>()
     var hasPasswordField = false
     visit(root) { node ->
@@ -155,7 +187,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   internal fun setText(displayId: Int, expectedWindow: Window, text: String): Boolean =
     withCurrentRoot(displayId) { window, root ->
-      if (window != expectedWindow || text.length > MAX_INPUT_TEXT) return@withCurrentRoot false
+      if (root == null || window != expectedWindow || text.length > MAX_INPUT_TEXT) return@withCurrentRoot false
       val focused = root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
       if (focused != null) {
         try {
@@ -270,38 +302,89 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     }
   }
 
+  internal fun mayExposeScreenshot(displayId: Int, expectedWindow: Window): Boolean =
+    withCurrentRoot(displayId) { window, root ->
+      if (window != expectedWindow || root == null) return@withCurrentRoot false
+      var sensitive = false
+      visit(root) { node ->
+        if (node.isPassword || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) sensitive = true
+      }
+      !sensitive
+    } ?: false
+
+  internal fun matchesTarget(displayId: Int, expectedWindow: Window, target: Rect, focusedEditor: Boolean): Boolean =
+    withCurrentRoot(displayId) { window, root ->
+      if (root == null || window != expectedWindow) return@withCurrentRoot false
+      var matched = false
+      visit(root) { node ->
+        if (!matched && node.isVisibleToUser && !node.isPassword &&
+          (!focusedEditor || (node.isEditable && node.isFocused)) &&
+          (Build.VERSION.SDK_INT < 34 || !node.isAccessibilityDataSensitive)) {
+          val bounds = Rect().also(node::getBoundsInScreen)
+          val overlap = Rect(bounds)
+          // A full-screen ancestor should not match a small control that has disappeared.
+          if (overlap.intersect(target)) {
+            val area = overlap.width().toLong() * overlap.height()
+            val larger = maxOf(bounds.width().toLong() * bounds.height(), target.width().toLong() * target.height())
+            matched = area >= (larger + 1) / 2
+          }
+        }
+      }
+      matched
+    } ?: false
+
   private inline fun <T> withCurrentRoot(
     displayId: Int,
-    read: (Window, AccessibilityNodeInfo) -> T,
+    read: (Window, AccessibilityNodeInfo?) -> T,
   ): T? {
-    if (getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
-    val displayWindows = if (displayId == Display.DEFAULT_DISPLAY) windows else {
-      val displays = windowsOnAllDisplays
-      for (index in 0 until displays.size()) {
-        if (displays.keyAt(index) != displayId) displays.valueAt(index).forEach { it.recycle() }
-      }
-      displays[displayId] ?: return null
+    if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
+      return read(observe(displayId, Window(-1, null, null, Rect(), "keyguard")), null)
     }
+    val displays = windowsOnAllDisplays
     try {
-      val blocking = displayWindows.any {
+      val displayWindows = displays[displayId].orEmpty()
+      val blocker = displayWindows.firstOrNull {
         it.type == AccessibilityWindowInfo.TYPE_SYSTEM && (it.isActive || it.isFocused)
       }
-      if (blocking) return null
-      val apps = displayWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
-      val selected = apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: return null
-      val root = selected.root ?: return null
+      if (blocker != null) {
+        val root = blocker.root
+        val owner = try { root?.packageName?.toString() } finally { root?.recycle() }
+        if (owner != packageName) {
+          return read(observe(displayId, Window(blocker.id, owner, null, Rect(), "system_dialog")), null)
+        }
+      }
+      val apps = displayWindows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
+      val selected = if (displayId == Display.DEFAULT_DISPLAY) {
+        apps.firstOrNull { it.isActive } ?: apps.firstOrNull { it.isFocused } ?: apps.firstOrNull()
+      } else apps.firstOrNull()
+      val root = selected?.root
+      if (selected == null || root == null) {
+        observedWindows.remove(displayId)
+        return null
+      }
       try {
-        val packageName = root.packageName?.toString() ?: return null
-        if (packageName == settingsPackage || isProtectedPhoneControlPackage(packageName)) return null
-        val activity = activities[displayId]?.takeIf { it.first == packageName }?.second
+        val owner = root.packageName?.toString() ?: return null
+        val blocked = when {
+          isSystemDialogPackage(owner) -> "system_dialog"
+          owner == settingsPackage || owner == packageName || isProtectedPhoneControlPackage(owner) -> "protected_app"
+          else -> null
+        }
+        val activity = activities[selected.id]?.takeIf { it.first == owner }?.second
         val bounds = Rect().also(selected::getBoundsInScreen)
-        return read(Window(selected.id, packageName, activity, bounds), root)
+        val window = observe(displayId, Window(selected.id, owner, activity, bounds, blocked))
+        return read(window, root.takeIf { blocked == null })
       } finally {
         root.recycle()
       }
     } finally {
-      displayWindows.forEach { it.recycle() }
+      for (index in 0 until displays.size()) displays.valueAt(index).forEach { it.recycle() }
     }
+  }
+
+  private fun observe(displayId: Int, window: Window): Window {
+    val previous = observedWindows[displayId]
+    if (previous != null && window == previous.copy(visibleSinceMs = 0)) return previous
+    return window.copy(visibleSinceMs = SystemClock.elapsedRealtime()).also { observedWindows[displayId] = it }
   }
 
   private fun visit(root: AccessibilityNodeInfo, accept: (AccessibilityNodeInfo) -> Unit) {
@@ -325,11 +408,14 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     private const val MAX_INPUT_TEXT = 16_384
     private const val MAX_VISITED_NODES = 1_500
     private const val MAX_DEPTH = 35
+    private const val MAX_TRACKED_WINDOWS = 64
+    private const val CHERRY_TOUCH_GRACE_MS = 140L
 
     internal var instance: PhoneControlAccessibilityService? = null
       private set
     internal var eventListener: ((String, Map<String, Any>) -> Unit)? = null
     internal var watchedVirtualPackage: String? = null
+    internal var lastCherryOverlayTouchAt = Long.MIN_VALUE
   }
 }
 
@@ -341,9 +427,27 @@ private val PROTECTED_PACKAGES = setOf(
   "com.google.android.permissioncontroller",
   "com.miui.securitycenter",
   "com.miui.securityadd",
+  "com.miui.powerkeeper",
+  "com.coloros.safecenter",
+  "com.oplus.safecenter",
+  "com.oneplus.security",
+  "com.oplus.battery",
+  "com.coloros.oppoguardelf",
+  "com.iqoo.secure",
+  "com.vivo.permissionmanager",
+  "com.vivo.abe",
+  "com.hihonor.systemmanager",
+  "com.huawei.systemmanager",
+  "com.samsung.android.lool",
+  "com.samsung.android.sm_cn",
+  "com.android.packageinstaller",
+  "com.google.android.packageinstaller",
 )
 
-internal fun isProtectedPhoneControlPackage(packageName: String): Boolean = packageName in PROTECTED_PACKAGES
+private fun isSystemDialogPackage(packageName: String): Boolean =
+  packageName.substringAfterLast('.') in setOf("permissioncontroller", "packageinstaller")
+
+internal fun isProtectedPhoneControlPackage(packageName: String): Boolean = packageName in PROTECTED_PACKAGES || isSystemDialogPackage(packageName)
 
 internal fun encodePhoneControlJpeg(bitmap: Bitmap): String? {
   val width = bitmap.width.coerceAtMost(960)

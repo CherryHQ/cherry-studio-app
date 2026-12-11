@@ -5,4 +5,5 @@
   <string name="phone_control_takeover_label">Action needed</string>
   <string name="phone_control_stop">Stop</string>
   <string name="phone_control_user_done">Done</string>
+  <string name="phone_control_review_confirm">Review</string>
 </resources>

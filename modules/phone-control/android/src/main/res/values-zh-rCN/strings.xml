@@ -5,4 +5,5 @@
   <string name="phone_control_takeover_label">需要你处理</string>
   <string name="phone_control_stop">不做了</string>
   <string name="phone_control_user_done">处理好了</string>
+  <string name="phone_control_review_confirm">查看确认</string>
 </resources>

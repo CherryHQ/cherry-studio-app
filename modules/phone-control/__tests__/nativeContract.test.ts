@@ -20,17 +20,30 @@ beforeEach(() => {
 });
 afterEach(() => jest.restoreAllMocks());
 
-const android = join(__dirname, '../android/src/main');
+const androidRoot = join(__dirname, '../android');
+const android = join(androidRoot, 'src/main');
+const gradle = readFileSync(join(androidRoot, 'build.gradle'), 'utf8');
+const proguard = readFileSync(join(androidRoot, 'proguard-rules.pro'), 'utf8');
+const aidl = readFileSync(
+  join(android, 'aidl/expo/modules/phonecontrol/IPhoneControlShell.aidl'),
+  'utf8',
+);
 const manifest = readFileSync(join(android, 'AndroidManifest.xml'), 'utf8');
 const config = readFileSync(
   join(android, 'res/xml/phone_control_accessibility_service.xml'),
   'utf8',
 );
 const kotlin = join(android, 'java/expo/modules/phonecontrol');
-const bridge = readFileSync(join(kotlin, 'PhoneControlModule.kt'), 'utf8');
-const oemSetup = readFileSync(join(kotlin, 'AndroidOemSetup.kt'), 'utf8');
-const virtualDisplay = readFileSync(join(kotlin, 'VirtualDisplayShellBridge.kt'), 'utf8');
-const service = readFileSync(join(kotlin, 'PhoneControlAccessibilityService.kt'), 'utf8');
+const kotlinSource = (name: string) => readFileSync(join(kotlin, `${name}.kt`), 'utf8');
+const bridge = kotlinSource('PhoneControlModule');
+const oemSetup = kotlinSource('AndroidOemSetup');
+const virtualDisplay = kotlinSource('VirtualDisplayShellBridge');
+const service = kotlinSource('PhoneControlAccessibilityService');
+const shell = kotlinSource('PhoneControlShellService');
+const helper = kotlinSource('PhoneControlHelperProcess');
+const hub = kotlinSource('HelperHub');
+const provider = kotlinSource('HelperHandoffProvider');
+const frames = kotlinSource('AgentDisplay');
 
 test('declares the Android capabilities and binds the configured accessibility service', () => {
   const permissions = [
@@ -39,13 +52,13 @@ test('declares the Android capabilities and binds the configured accessibility s
   expect(permissions).toEqual(
     expect.arrayContaining([
       'SYSTEM_ALERT_WINDOW',
-      'QUERY_ALL_PACKAGES',
       'FOREGROUND_SERVICE',
       'INTERNET',
       'WAKE_LOCK',
       'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
     ]),
   );
+  expect(permissions).not.toContain('QUERY_ALL_PACKAGES');
   const declaration = manifest.match(/<service\b[^>]*>[\s\S]*?<\/service>/)?.[0];
   expect(declaration).toContain('android:name=".PhoneControlAccessibilityService"');
   expect(declaration).toContain(
@@ -66,6 +79,88 @@ test('declares the Android capabilities and binds the configured accessibility s
   expect(config).toContain('typeTouchInteractionStart');
 });
 
+test('declares narrow visibility for launchable apps and OEM setup', () => {
+  const queries = manifest.match(/<queries>([\s\S]*?)<\/queries>/)?.[1];
+  expect(queries).toMatch(
+    /<intent>\s*<action android:name="android\.intent\.action\.MAIN" \/>\s*<category android:name="android\.intent\.category\.LAUNCHER" \/>\s*<\/intent>/,
+  );
+  for (const action of [
+    'SETTINGS',
+    'WIFI_DEBUGGING_SETTINGS',
+    'APPLICATION_DEVELOPMENT_SETTINGS',
+  ]) {
+    expect(queries).toContain(`<action android:name="android.settings.${action}" />`);
+  }
+  const oemPackages = new Set(
+    [
+      ...oemSetup.matchAll(/(?:activity|samsungSleepingApps|setPackage)\("(com\.[a-zA-Z0-9_.]+)"/g),
+    ].map(([, name]) => name),
+  );
+  expect(
+    [...queries!.matchAll(/<package android:name="([^"]+)"/g)].map(([, name]) => name).sort(),
+  ).toEqual([...oemPackages].sort());
+});
+
+test('gates the helper handoff on shell identity, the installed APK and a single-use nonce', () => {
+  const declaration = manifest.match(/<provider\b[^>]*\/>/)?.[0];
+  expect(declaration).toContain('android:name=".HelperHandoffProvider"');
+  expect(declaration).toContain('android:authorities="${applicationId}.phonecontrol.handoff"');
+  expect(declaration).toContain('android:exported="true"');
+  expect(declaration).toContain('android:permission="android.permission.DUMP"');
+  expect(provider).toContain('Binder.getCallingUid() != Process.SHELL_UID');
+  expect(provider).toContain('app.applicationInfo.sourceDir');
+  expect(provider).toContain('archive.signerFingerprint() != fingerprint');
+  expect(hub).toMatch(/ByteArray\(32\)\.also\(random::nextBytes\)/);
+  expect(hub).toMatch(
+    /@Synchronized\s+fun attach[\s\S]*?pending\.remove\(nonce\)[\s\S]*?elapsedRealtime\(\) >= expires/,
+  );
+  expect(helper).toMatch(
+    /Os\.setgid\(Process\.SHELL_UID\)[\s\S]*?Os\.setuid\(Process\.SHELL_UID\)[\s\S]*?ProcessBuilder/,
+  );
+  expect(helper).toContain('val nonce = readNonce()');
+  expect(helper).toMatch(
+    /token\.linkToDeath[\s\S]*?service\.releaseAll\(\)[\s\S]*?exitProcess\(0\)/,
+  );
+  expect(hub).toMatch(/binder\.linkToDeath[\s\S]*?connection\.value = null/);
+});
+
+test('ships the AIDL protocol and retains all runtime entry points under R8', () => {
+  expect(gradle).toMatch(/buildFeatures\s*\{\s*aidl true/);
+  expect(gradle).toContain("consumerProguardFiles 'proguard-rules.pro'");
+  expect(
+    aidl
+      .split('interface IPhoneControlShell {')[1]
+      ?.match(/[^\n{}]+;/g)
+      ?.map((line) => line.trim()),
+  ).toEqual([
+    'int getVersion();',
+    'Bundle getCapabilities();',
+    'int createDisplay(in Surface surface, int width, int height, int densityDpi, boolean trusted);',
+    'void destroyDisplay(int displayId);',
+    'boolean launchApp(int displayId, String packageName, String componentName);',
+    'boolean bringToFront(String packageName);',
+    'boolean injectTap(int displayId, int x, int y);',
+    'boolean injectSwipe(int displayId, int x1, int y1, int x2, int y2, int durationMs);',
+    'boolean injectKey(int displayId, int keyCode);',
+    'boolean setImePolicy(int displayId, int policy);',
+    'boolean pokeDisplay(int displayId);',
+    'Bundle grantRecommendedPermissions(String packageName, String accessibilityComponent);',
+  ]);
+  for (const name of [
+    'IPhoneControlShell',
+    'IPhoneControlShell$Stub',
+    'IPhoneControlShell$Stub$Proxy',
+    'HelperHandoffProvider',
+    'PhoneControlModule',
+    'PhoneControlAccessibilityService',
+  ]) {
+    expect(proguard).toContain(`expo.modules.phonecontrol.${name} {`);
+  }
+  expect(proguard).toMatch(
+    /class expo\.modules\.phonecontrol\.PhoneControlHelperProcess\s*\{\s*public static void main\(java\.lang\.String\[\]\);/,
+  );
+});
+
 test('keeps touch exploration disabled in XML and all phone-control Kotlin sources', () => {
   const touchExploration = /flagRequestTouchExplorationMode|FLAG_REQUEST_TOUCH_EXPLORATION_MODE/;
   expect(manifest).not.toMatch(touchExploration);
@@ -82,7 +177,6 @@ test('keeps touch exploration disabled in XML and all phone-control Kotlin sourc
   }
 });
 
-// Methods implemented by the current Kotlin bridge. Phase B adds the two methods below.
 const methods = [
   'getSelfCheck',
   'listInstalledApps',
@@ -107,14 +201,23 @@ const methods = [
   'openOemBackgroundSettings',
   'openOemDeveloperSecuritySettings',
   'bringAppToForeground',
-] as const satisfies readonly Exclude<keyof PhoneControlNativeModule, 'addListener'>[];
+  'bringCherryToForeground',
+  'getHelperLaunchCommand',
+  'grantRecommendedPermissions',
+] as const satisfies readonly NativeMethod[];
+
+type NativeMethod = Exclude<keyof PhoneControlNativeModule, 'addListener'>;
+const contractIsExhaustive: Exclude<NativeMethod, (typeof methods)[number]> extends never
+  ? true
+  : false = true;
 
 test('registers the methods and event names used by the JavaScript bridge', () => {
   expect(bridge).toMatch(/Name\("PhoneControl"\)/);
   const registered = [...bridge.matchAll(/\b(?:Async)?Function\("([^"]+)"\)/g)].map(
     ([, name]) => name,
   );
-  expect(registered).toEqual(expect.arrayContaining(methods));
+  expect(contractIsExhaustive).toBe(true);
+  expect(registered.sort()).toEqual([...methods].sort());
   const events = bridge.match(/\bEvents\(([\s\S]*?)\)/)?.[1];
   expect(events?.match(/"[^"]+"/g)?.map((name) => name.slice(1, -1))).toEqual(
     expect.arrayContaining([
@@ -136,7 +239,10 @@ test('lists distinct launchable apps and filters protected packages before produ
     /Intent\(Intent\.ACTION_MAIN\)\.addCategory\(Intent\.CATEGORY_LAUNCHER\)/,
   );
   expect(listing).toMatch(
-    /queryIntentActivities\(launcher, 0\)[\s\S]*?distinctBy\s*\{ it\.packageName \}[\s\S]*?filterNot\s*\{ isProtectedPhoneControlPackage\(it\.packageName\) \}[\s\S]*?mapOf\(/,
+    /queryIntentActivities\(launcher, 0\)[\s\S]*?distinctBy\s*\{ it\.packageName \}/,
+  );
+  expect(listing).toMatch(
+    /filterNot\s*\{[\s\S]*?it\.packageName == app\.packageName[\s\S]*?isProtectedPhoneControlPackage\(it\.packageName\)/,
   );
   expect(listing).toMatch(/"packageName" to application\.packageName/);
   expect(listing).toMatch(/"label" to application\.loadLabel/);
@@ -178,55 +284,108 @@ test('detects each OEM family and falls back to accessible Android settings', ()
   expect(oemSetup).toContain('catch (_: ActivityNotFoundException)');
 });
 
-test('supports Android 12 virtual displays and attempts trusted focus flags on Android 14+', () => {
+test('creates displays through the helper and gates input on the owned display', () => {
   expect(virtualDisplay).toMatch(
     /val supportsVirtualDisplay: Boolean\s+get\(\) = Build.VERSION.SDK_INT >= 31/,
   );
-  expect(virtualDisplay).toMatch(
-    /val trustedDisplay = if \(Build.VERSION.SDK_INT >= 34\) \{[\s\S]*?val trustedFlags = baseFlags or VIRTUAL_DISPLAY_FLAG_TRUSTED or\s+VIRTUAL_DISPLAY_FLAG_OWN_FOCUS/,
+  expect(virtualDisplay).not.toMatch(/\.createVirtualDisplay\(/);
+  expect(frames).toContain('owner.createDisplay(reader.surface, width, height, dpi, trusted)');
+  expect(shell).toContain('Binder.getCallingUid() != allowedUid');
+  expect(shell).toMatch(
+    /if \(trusted && Build.VERSION.SDK_INT >= 34\)[\s\S]*?VIRTUAL_DISPLAY_FLAG_OWN_FOCUS/,
   );
-  expect(virtualDisplay).toMatch(
-    /val display = trustedDisplay \?: displayManager\.createVirtualDisplay\([\s\S]*?target\.surface, baseFlags/,
-  );
+  expect(shell).toContain('trustedDisplay ?: create(baseFlags)');
+  expect(shell).toMatch(/putBoolean\("independentFocus"[\s\S]*?DISPLAY_FLAG_OWN_FOCUS/);
+  expect(shell).toContain('applyImePolicy(displayId, DISPLAY_IME_POLICY_HIDE)');
+  for (const method of ['injectTap', 'injectSwipe', 'injectKey']) {
+    expect(shell.split(`override fun ${method}(`)[1]?.split('override fun')[0]).toContain(
+      'owned(displayId)',
+    );
+  }
+  expect(shell).toContain('val display = displays[displayId] ?: return@synchronized false');
+  expect(shell).toContain('"/system/bin/input", "-d", displayId.toString()');
 });
 
-test('accepts explicit loopback ports and can recover from rejected pairing authorization', () => {
+test('reports helper connectivity and actual display capabilities independently of ADB', () => {
+  const check = bridge.split('private suspend fun selfCheck()')[1]?.split('private fun')[0];
+  expect(check).toContain('bridge?.helperCapabilities()');
+  expect(check).toContain('"helperConnected" to helperConnected');
+  expect(check).toContain('"helperStatus" to when');
+  // The setup UI must remain reachable before the first helper handoff.
+  expect(check).toContain('"canCreateVirtualDisplay" to displaySupported');
+  expect(check).toContain('"supportsIndependentFocus" to independentFocus');
+  expect(check).toContain('"supportsImeIsolation" to imeIsolation');
+  expect(check).not.toMatch(/"wirelessShellConnected"|"independentFocusSupported" to/);
+});
+
+test('accepts explicit loopback ports and rotates the TLS identity in process', () => {
   expect(bridge).toContain('requestedPairingPort = requestedPort(options["pairingPort"])');
   expect(bridge).toContain('requestedConnectPort = requestedPort(options["connectPort"])');
   expect(bridge).toContain('resetPairing = options["resetPairing"] == true');
-  expect(virtualDisplay).toMatch(
-    /discoverLocalPort\(PAIRING_SERVICE, [\d_]+, requestedPairingPort\) \?: requestedPairingPort/,
-  );
+  expect(virtualDisplay).toContain('requestedPairingPort ?: discoverLocalPort(PAIRING_SERVICE');
   expect(virtualDisplay).toContain('it.pair(LOOPBACK, port, code)');
-  expect(virtualDisplay).toMatch(/requestedConnectPort \?: discoverLocalPort\(CONNECT_SERVICE/);
+  expect(virtualDisplay).toContain('requestedConnectPort ?: discoverLocalPort(CONNECT_SERVICE');
   expect(virtualDisplay).toContain('client.connect(LOOPBACK, port)');
   expect(virtualDisplay).toContain('if (resetPairing && !clearPairing())');
   expect(virtualDisplay).toMatch(
-    /fun clearPairing\(\)[\s\S]*?disconnect\(\)[\s\S]*?remove\("paired"\)\.remove\("lastConnectPort"\)[\s\S]*?KeyStore\.getInstance\("AndroidKeyStore"\)[^\n]*?\.deleteEntry\(KEY_ALIAS\)/,
+    /fun clearPairing\(\)[\s\S]*?disconnectLocked\(\)[\s\S]*?clearTlsIdentity\(\)[\s\S]*?identity\.reset\(\)/,
+  );
+  expect(virtualDisplay).toMatch(/getDeclaredField\("sslContext"\)[\s\S]*?field.set\(null, null\)/);
+  expect(virtualDisplay).toMatch(
+    /openStream\("exec:\$\{launch.exec\}"\)[\s\S]*?openOutputStream\(\)[\s\S]*?HelperHub.connections.first/,
   );
   expect(virtualDisplay).toMatch(
     /ShellConnection\.UNAUTHORIZED -> \{[\s\S]*?putBoolean\("paired", false\)[\s\S]*?"pairing_unauthorized"/,
   );
+  const keys = kotlinSource('LocalAdbKeyStore');
+  expect(keys).toContain('context.noBackupFilesDir');
+  expect(keys).toContain('initialize(2048, random)');
+  expect(keys).toContain('AES/GCM/NoPadding');
+  expect(keys).toContain('cipher.doFinal(privateBytes)');
 });
 
-test('rejects blank display frames and omits screenshots when a password field is present', () => {
-  expect(virtualDisplay).toContain(
-    'if (isBlankFrame(bitmap)) null else encodePhoneControlJpeg(bitmap)',
+test('uses the latest valid virtual frame and only waits for an explicit freshness request', () => {
+  expect(frames).toContain('HandlerThread("cherry-agent-display")');
+  expect(frames).toContain('reader.acquireLatestImage()?.use(::copyFrame)');
+  expect(frames).toContain('if (isBlankFrame(bitmap)) return null');
+  expect(frames).toMatch(/if \(requireFreshAfterMs != null\) \{\s*withTimeoutOrNull/);
+  expect(frames).toMatch(/it\.frameTimeMs >= minimumFrameTimeMs/);
+});
+
+test('returns blocked windows without UI content and rejects screenshots for sensitive nodes', () => {
+  expect(service).toMatch(
+    /root == null\) return@withCurrentRoot Screen\(window, emptyList\(\), false\)/,
   );
-  const capture = bridge.match(/private suspend fun capture\([\s\S]*?(?=\n  private )/)?.[0];
-  expect(capture).toContain('if (includeScreenshot && !screen.hasPasswordField)');
-  expect(capture).toContain('put("hasPasswordField", screen.hasPasswordField)');
+  expect(service).toContain('window?.blockedReason?.let { payload["blockedReason"] = it }');
+  expect(service).toContain('event.packageName?.toString() == packageName');
+  expect(service).toMatch(
+    /sortedByDescending \{ it.layer \}[\s\S]*?if \(displayId == Display.DEFAULT_DISPLAY\)[\s\S]*?else apps.firstOrNull\(\)/,
+  );
+  const capture = bridge.split('private suspend fun capture(')[1]?.split('private fun')[0];
+  expect(capture).toContain('includeScreenshot && !screen.hasPasswordField');
+  expect(capture).toMatch(
+    /if \(current.blockedReason != null\) \{\s*put\("blockedReason", current.blockedReason\)\s*\} else \{\s*put\("uiTree", screen.nodes\)/,
+  );
 });
 
-test.each([
-  ['sendTap', 'tap'],
-  ['sendSwipe', 'swipe'],
-  ['sendHome', 'keyevent KEYCODE_HOME'],
-] as const)('%s sends shell input only to the owned secondary display', (method, command) => {
-  const action = virtualDisplay.split(`suspend fun ${method}(`)[1]?.split('\n  }')[0];
-  expect(action).toContain('requestedDisplay != displayId');
-  expect(action).toContain(`input -d $requestedDisplay ${command}`);
-  expect(bridge).toMatch(new RegExp(`\\b${method}\\(`));
+test('reviews a pending action in Cherry and validates one-time approval before dispatch', () => {
+  const overlay = kotlinSource('FloatingCapsuleOverlay');
+  expect(overlay).toMatch(/if \(update.confirming\)[\s\S]*?"review_confirm"[\s\S]*?"user_done"/);
+  expect(bridge).toMatch(
+    /if \(action == "open" \|\| action == "review_confirm"\) bringCherryToForeground\(\)/,
+  );
+  expect(bridge).toContain('request["expectedPackageName"]?.let { it != current.packageName }');
+  expect(bridge).toContain('request["expectedActivityName"]?.let { it != current.activityName }');
+  expect(bridge).toContain('accessibility?.matchesTarget(id, window, bounds');
+  expect(bridge).toMatch(
+    /synchronized\(consumedTokens\)[\s\S]*?"confirmation_token_reused"[\s\S]*?consumedTokens.add\(token\)/,
+  );
+  const grant = kotlinSource('PhoneControlPermissionGrant');
+  expect(grant).toMatch(
+    /get secure enabled_accessibility_services[\s\S]*?case[\s\S]*?put secure enabled_accessibility_services/,
+  );
+  expect(grant).toContain('put secure accessibility_enabled 1');
+  expect(grant).toContain('cmd deviceidle whitelist');
 });
 
 test('returns a stable inert bridge when the Expo native module is unavailable', async () => {
@@ -235,7 +394,9 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
   expect(requireOptionalNativeModule).toHaveBeenCalledWith('PhoneControl');
   expect(getPhoneControl()).toBe(fallback);
   expect(isPhoneControlAvailable()).toBe(false);
-  for (const method of methods) expect(fallback[method]).toEqual(expect.any(Function));
+  for (const method of methods.filter((method) => method !== 'grantRecommendedPermissions')) {
+    expect(fallback[method]).toEqual(expect.any(Function));
+  }
 
   await expect(fallback.getSelfCheck()).resolves.toMatchObject({
     platformSupported: false,
