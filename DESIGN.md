@@ -199,8 +199,8 @@ Reserve animated optical material for four focal slots, bounded by the surface t
 - **Dark.** Use controlled emission within the slot and preserve contrast against the reading
   surface.
 - **Zero-Cost Default and Reduce Motion.** Mount zero Skia canvases on settled transcript rows.
-  The `default` material mode and system Reduce Motion enforce the same zero-canvas rule across
-  all four slots. Keep status legible with static, token-backed cues.
+  Default rendering and system Reduce Motion enforce the same zero-canvas rule across all four
+  slots. Keep status legible with static, token-backed cues.
 
 **Active Energy Signal.** Composer → Voice → Thinking → Settled quiet prose. Carry a consistent
 activity cue between the stages a turn actually uses. Each stage yields as the next takes over,

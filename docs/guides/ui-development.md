@@ -78,6 +78,8 @@ owns it.
 
 - Give each screen one hero object. Keep support controls visually subordinate.
 - Collapse secondary configuration into an `AnchoredDrawer` or an inline swap at its trigger.
+  `AnchoredDrawer` keeps its subtree mounted while closed, preserving state such as form inputs.
+  `DisclosureContent` unmounts its content once closed.
 - Remove redundant trailing chevrons and decorative micro-copy. Keep cues that explain an action.
 - Keep avatars and covers clear of overlaid text and badges. Place essential labels beside the image.
 - Use in-place feedback for visible outcomes. Skip a toast that repeats the same result.
