@@ -149,7 +149,8 @@ export function markDeletedMessagesInHistory(
         if (!data) return data;
         const deletedIds = deletedIdsInPages(data.pages, data.deletedIds, messageIds);
         const headParam = data.pageParams[0];
-        if (headParam?.boundaryMessageId && messageIds.includes(headParam.boundaryMessageId)) {
+        const invalidatedHeadId = headParam?.boundaryMessageId ?? headParam?.aroundMessageId;
+        if (invalidatedHeadId && messageIds.includes(invalidatedHeadId)) {
           const excluded = new Set(deletedIds);
           const survivingPage = data.pages
             .find((page) => page.items.some((item) => !excluded.has(item.id)))

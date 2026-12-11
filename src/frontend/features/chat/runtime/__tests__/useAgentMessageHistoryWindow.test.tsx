@@ -808,6 +808,39 @@ describe('useAgentMessageHistoryWindow', () => {
     },
   );
 
+  test('re-anchors an around-message window onto a surviving message when its target is deleted', async () => {
+    const sessionId = 'delete-around-target';
+    const messages = makeTestMessages(sessionId, 6);
+    let remaining = messages;
+    mockGet.mockImplementation(async (_url, options) => {
+      const { aroundMessageId } = options?.query ?? {};
+      if (aroundMessageId && !remaining.some(({ id }) => id === aroundMessageId)) {
+        const error = new Error('Message not found') as Error & { code: string };
+        error.code = 'NOT_FOUND';
+        throw error;
+      }
+      return { items: remaining.toReversed() };
+    });
+    const history = await mountHistoryWindow(sessionId, {
+      messageId: 'm-0',
+      aroundMode: 'exact',
+    });
+    expect(history.visibleIds()).toEqual(messages.map(({ id }) => id));
+
+    remaining = messages.slice(2);
+    mockGet.mockClear();
+    await act(async () => {
+      markDeletedMessagesInHistory(queryClient, sessionId, ['m-0', 'm-1']);
+      await history.refresh();
+      await settle();
+    });
+    expect(history.window().error).toBeUndefined();
+    expect(mockGet.mock.calls.map(([, options]) => options?.query?.aroundMessageId)).not.toContain(
+      'm-0',
+    );
+    expect(history.visibleIds()).toEqual(remaining.map(({ id }) => id));
+  });
+
   test('marks a cached around-message window without changing sibling query results', async () => {
     const sessionId = 'history-query-filters';
     const messages = makeTestMessages(sessionId, 2);
@@ -836,7 +869,7 @@ describe('useAgentMessageHistoryWindow', () => {
     expect(history.data()?.deletedIds).toEqual(['m-0']);
     expect(queryClient.getQueryData(aroundKey)).toEqual({
       pages: [{ items: messages }],
-      pageParams: [{ aroundMessageId: 'm-0' }],
+      pageParams: [{ aroundMessageId: 'm-1', boundaryMessageId: 'm-1', limit: 24 }],
       deletedIds: ['m-0'],
     });
     for (const { filter, data } of siblingQueries) {
