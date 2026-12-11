@@ -148,6 +148,7 @@ export type AlipayReturnCheckResult = Readonly<
   | { status: 'paid' }
   | { status: 'already_active'; reason?: string }
   | { status: 'awaiting_payment'; purchase: CloudAlipayPurchase }
+  | { status: 'verification_pending'; purchase: CloudAlipayPurchase }
   | { status: 'closed' }
   | { status: 'failed'; code?: string }
 >;
@@ -271,8 +272,8 @@ export function createAlipayCheckoutController({
 }: {
   cloud: AlipayCloud;
   openAlipayUrl?: typeof openAlipayAppUrl;
-  markReturnPending?: (purchase: CloudAlipayPurchase) => void;
-  clearReturnPending?: () => void;
+  markReturnPending?: (purchase: CloudAlipayPurchase) => unknown;
+  clearReturnPending?: (token?: unknown) => void;
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
   generateFlowId?: () => string;
 }) {
@@ -302,12 +303,12 @@ export function createAlipayCheckoutController({
     signal?: AbortSignal,
   ): Promise<AlipayLaunchResult> {
     signal?.throwIfAborted();
-    markReturnPending?.(purchase);
+    const pendingToken = markReturnPending?.(purchase);
     try {
       const opened = await openAlipayUrl(link);
       signal?.throwIfAborted();
       if (opened === 'opened') return { status: 'opened', purchase };
-      clearReturnPending?.();
+      clearReturnPending?.(pendingToken);
       logAlipayFailure({
         operation: 'alipay.launch',
         phase: 'open_url',
@@ -315,7 +316,7 @@ export function createAlipayCheckoutController({
       });
       return { status: 'alipay_not_installed' };
     } catch (error) {
-      clearReturnPending?.();
+      clearReturnPending?.(pendingToken);
       if (signal?.aborted) throw error;
       const protocol = classifyLaunchLinkProtocol(link);
       if (protocol !== 'alipays') {
@@ -834,27 +835,32 @@ export function createAlipayCheckoutController({
 
   async function checkPurchaseOnReturn({
     purchaseId,
+    planId,
     signal,
-    poll = true,
   }: {
     purchaseId: string;
+    planId?: string;
     signal?: AbortSignal;
-    poll?: boolean;
   }): Promise<AlipayReturnCheckResult> {
     signal?.throwIfAborted();
     const reader = cloud.checkAlipayPurchase ?? cloud.getAlipayPurchase;
     if (!reader) {
-      await refreshAccountState();
-      signal?.throwIfAborted();
-      return hasActiveEntitlement() ? { status: 'paid' } : { status: 'failed' };
+      logAlipayFailure({
+        operation: 'alipay.return',
+        phase: 'check_return',
+        reasonCode: 'method_unavailable',
+      });
+      return { status: 'failed' };
     }
 
+    const maxChecks = RETURN_POLL_DELAYS_MS.length + 1;
     let currentId = purchaseId;
     const visited = new Set<string>([purchaseId]);
-    let attempts = 0;
+    let checks = 0;
 
-    while (true) {
+    while (checks < maxChecks) {
       signal?.throwIfAborted();
+      checks += 1;
       let purchase: CloudAlipayPurchase;
       try {
         purchase = await reader(currentId);
@@ -866,9 +872,8 @@ export function createAlipayCheckoutController({
           signal?.throwIfAborted();
           return { status: 'already_active', reason: http.reason };
         }
-        if (isTransientReturnError(http) && poll && attempts < RETURN_POLL_DELAYS_MS.length) {
-          await sleep(RETURN_POLL_DELAYS_MS[attempts], signal);
-          attempts += 1;
+        if (isTransientReturnError(http) && checks < maxChecks) {
+          await sleep(RETURN_POLL_DELAYS_MS[checks - 1], signal);
           continue;
         }
         logCaughtAlipayError({
@@ -881,6 +886,15 @@ export function createAlipayCheckoutController({
       }
 
       signal?.throwIfAborted();
+      if (planId && purchase.plan_id && purchase.plan_id !== planId) {
+        logAlipayFailure({
+          operation: 'alipay.return',
+          phase: 'check_return',
+          reasonCode: 'plan_mismatch',
+          outcome: purchase.status,
+        });
+        return { status: 'failed' };
+      }
       if (purchase.status === 'paid') {
         if (!hasActiveEntitlement()) {
           await refreshAccountState();
@@ -890,22 +904,24 @@ export function createAlipayCheckoutController({
       }
 
       const replacement = replacementId(purchase);
+      const verificationPending = Boolean(
+        purchase.recovery_pending || purchase.reason === 'payment_verification_pending',
+      );
       if (replacement && !visited.has(replacement)) {
-        visited.add(replacement);
-        currentId = replacement;
-        continue;
+        if (checks < maxChecks) {
+          visited.add(replacement);
+          currentId = replacement;
+          continue;
+        }
+        await refreshAccountState();
+        signal?.throwIfAborted();
+        return verificationPending
+          ? { status: 'verification_pending', purchase }
+          : { status: 'awaiting_payment', purchase };
       }
 
       if (isAlipayClosedForRetry(purchase.status)) {
         return { status: 'closed' };
-      }
-
-      const verificationPending =
-        purchase.recovery_pending || purchase.reason === 'payment_verification_pending';
-      if (verificationPending) {
-        await refreshAccountState();
-        signal?.throwIfAborted();
-        if (hasActiveEntitlement()) return { status: 'paid' };
       }
 
       if (
@@ -913,18 +929,14 @@ export function createAlipayCheckoutController({
         purchase.status === 'awaiting_payment' ||
         isAlipayInProgressStatus(purchase.status)
       ) {
-        if (poll && attempts < RETURN_POLL_DELAYS_MS.length) {
-          await sleep(RETURN_POLL_DELAYS_MS[attempts], signal);
-          attempts += 1;
+        if (checks < maxChecks) {
+          await sleep(RETURN_POLL_DELAYS_MS[checks - 1], signal);
           continue;
         }
-        if (!verificationPending) {
-          await refreshAccountState();
-          signal?.throwIfAborted();
-          if (hasActiveEntitlement()) return { status: 'paid' };
-        }
+        await refreshAccountState();
+        signal?.throwIfAborted();
         return verificationPending
-          ? { status: 'already_active', reason: 'payment_verification_pending' }
+          ? { status: 'verification_pending', purchase }
           : { status: 'awaiting_payment', purchase };
       }
 
@@ -937,6 +949,8 @@ export function createAlipayCheckoutController({
       });
       return purchase.reason ? { status: 'failed', code: purchase.reason } : { status: 'failed' };
     }
+
+    return { status: 'failed' };
   }
 
   return {

@@ -8,10 +8,17 @@ import { getAppLogo } from '@/frontend/appShell/branding';
 import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-import type { CloudAlipayQuote } from '@/shared/contracts/cloud';
+import type { CloudAlipayPurchase, CloudAlipayQuote } from '@/shared/contracts/cloud';
 
 import { formatCnyFen, hasValidAlipayAgreements } from './alipayCheckoutController';
-import type { AlipayCheckoutView } from './useAlipayCheckout';
+import type { AlipayCheckoutView, AlipayQuoteSelection } from './useAlipayCheckout';
+
+export type AlipayAwaitingReturnView = Readonly<{
+  type: 'awaiting_return';
+  purchase: CloudAlipayPurchase;
+  selection: AlipayQuoteSelection;
+  phase: 'waiting' | 'checking' | 'pending';
+}>;
 
 function AlipayOrderForm({
   firstCycleAmountFen,
@@ -207,7 +214,7 @@ export function AlipayAwaitingReturnFooter({
   busy: boolean;
   canConfirm: boolean;
   onCheckStatus: () => void;
-  onReopenAlipay: () => void;
+  onReopenAlipay?: () => void;
 }) {
   const { t } = useTranslation();
   const actionDisabled = !canConfirm || busy;
@@ -217,9 +224,7 @@ export function AlipayAwaitingReturnFooter({
       <Button
         disabled={actionDisabled}
         loading={busy}
-        onPress={() => {
-          if (!actionDisabled) onCheckStatus();
-        }}
+        onPress={onCheckStatus}
         shape="pill"
         size="lg"
         testID="alipay-checkout-check-status"
@@ -227,19 +232,19 @@ export function AlipayAwaitingReturnFooter({
       >
         {t('cloud.alipay.checkPaymentNow')}
       </Button>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityState={{ disabled: actionDisabled }}
-        className="self-center py-1 active:opacity-60"
-        disabled={actionDisabled}
-        hitSlop={6}
-        onPress={() => {
-          if (!actionDisabled) onReopenAlipay();
-        }}
-        testID="alipay-checkout-reopen"
-      >
-        <Text className="text-xs text-muted-foreground">{t('cloud.alipay.reopenAlipay')}</Text>
-      </Pressable>
+      {onReopenAlipay ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityState={{ disabled: actionDisabled }}
+          className="self-center py-1 active:opacity-60"
+          disabled={actionDisabled}
+          hitSlop={6}
+          onPress={onReopenAlipay}
+          testID="alipay-checkout-reopen"
+        >
+          <Text className="text-xs text-muted-foreground">{t('cloud.alipay.reopenAlipay')}</Text>
+        </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -264,7 +269,7 @@ export function AlipayCheckoutPanel({
   intervalLabel,
   onDismiss,
 }: {
-  view: AlipayCheckoutView;
+  view: AlipayCheckoutView | AlipayAwaitingReturnView;
   intervalLabel?: string;
   onDismiss: () => void;
 }) {

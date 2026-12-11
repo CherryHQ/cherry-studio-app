@@ -8,20 +8,14 @@ import { getLowerBaseModelName } from '@cherrystudio/universal/utils/model';
 
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 
-let cloudSubscriptionIcon: IconSource | undefined;
-
-/** Returns the Cherry Studio icon source for the managed subscription provider. */
-export function getCloudSubscriptionIcon(): IconSource {
-  cloudSubscriptionIcon ??= {
-    dark: require('@/assets/icon-dark.png'),
-    light: require('@/assets/cherry-studio-logo.png'),
-  };
-  return cloudSubscriptionIcon;
-}
+export const CLOUD_SUBSCRIPTION_ICON: IconSource = {
+  dark: require('@/assets/icon-dark.png'),
+  light: require('@/assets/cherry-studio-logo.png'),
+};
 
 /** Resolves a provider icon, mapping the managed subscription provider to Cherry Studio's logo. */
 export function resolveAppProviderIcon(providerId: string): IconSource | undefined {
-  if (providerId === CLOUD_PROVIDER_ID) return getCloudSubscriptionIcon();
+  if (providerId === CLOUD_PROVIDER_ID) return CLOUD_SUBSCRIPTION_ICON;
   return resolveProviderIcon(providerId);
 }
 

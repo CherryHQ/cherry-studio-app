@@ -1029,4 +1029,74 @@ test('checkPurchaseOnReturn polls checkAlipayPurchase with short backoff until p
     status: 'paid',
   });
   expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1500]);
+
+  // Rejects mismatched plan_id when following replacement_id during return check.
+  sleep.mockClear();
+  cloud.checkAlipayPurchase
+    .mockResolvedValueOnce({ ...purchase, status: 'superseded', replacement_id: 'pro-rep' })
+    .mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: 'pro-rep',
+      plan_id: 'pro',
+      status: 'paid',
+    });
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: 'purchase', planId: 'plus' }),
+  ).resolves.toEqual({ status: 'failed' });
+  expect(sleep).not.toHaveBeenCalled();
+
+  // Returns verification_pending after exhausting budget without refreshing mid-loop.
+  sleep.mockClear();
+  cloud.refreshProvider.mockClear();
+  const pendingVerification = { ...purchase, recovery_pending: true };
+  cloud.checkAlipayPurchase.mockResolvedValue(pendingVerification);
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: 'purchase', planId: 'plus' }),
+  ).resolves.toEqual({
+    status: 'verification_pending',
+    purchase: pendingVerification,
+  });
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([1500, 3000, 5000]);
+  expect(cloud.refreshProvider).toHaveBeenCalledTimes(1);
+
+  // Replacement hops count against the single total request budget (4 max checks).
+  sleep.mockClear();
+  cloud.checkAlipayPurchase
+    .mockResolvedValueOnce({ ...purchase, status: 'superseded', replacement_id: 'hop-1' })
+    .mockResolvedValueOnce({ ...purchase, purchase_id: 'hop-1', status: 'awaiting_payment' })
+    .mockResolvedValueOnce({
+      ...purchase,
+      purchase_id: 'hop-1',
+      status: 'superseded',
+      replacement_id: 'hop-2',
+    })
+    .mockResolvedValueOnce({ ...purchase, purchase_id: 'hop-2', status: 'awaiting_payment' });
+  await expect(
+    controller.checkPurchaseOnReturn({ purchaseId: 'purchase', planId: 'plus' }),
+  ).resolves.toEqual({
+    status: 'awaiting_payment',
+    purchase: { ...purchase, purchase_id: 'hop-2', status: 'awaiting_payment' },
+  });
+  expect(sleep.mock.calls.map(([ms]) => ms)).toEqual([3000]);
+});
+
+test('passes launch pending token into clearReturnPending when launch fails or is unavailable', async () => {
+  const token = Symbol('launch-1');
+  const markReturnPending = jest.fn().mockReturnValue(token);
+  const clearReturnPending = jest.fn();
+  const { cloud, openAlipayUrl } = setup();
+  const customController = createAlipayCheckoutController({
+    cloud,
+    openAlipayUrl,
+    markReturnPending,
+    clearReturnPending,
+    generateFlowId: () => flowId,
+  });
+
+  openAlipayUrl.mockResolvedValueOnce('unavailable');
+  await expect(customController.submitPurchase(submitParams)).resolves.toEqual({
+    status: 'alipay_not_installed',
+  });
+  expect(markReturnPending).toHaveBeenCalledWith(purchase);
+  expect(clearReturnPending).toHaveBeenCalledWith(token);
 });

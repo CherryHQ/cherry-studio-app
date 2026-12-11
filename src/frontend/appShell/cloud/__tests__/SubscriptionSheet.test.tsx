@@ -1308,7 +1308,54 @@ test('enters awaiting-return panel after launching Alipay, checks purchase on ge
   );
 });
 
-test('supports manual return check, reopening Alipay, and background completion if sheet is dismissed', async () => {
+test('keeps single in-flight check across sheet dismissal or back navigation and settles on return before launch resolves', async () => {
+  const cloud = setupAlipayHost({ web: true });
+  const appLifecycle = simulateAppLifecycle();
+  const root = await renderHost();
+
+  await act(async () =>
+    root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+  );
+  await act(async () =>
+    root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+  );
+
+  // Fast Android background -> active before openAlipayAppUrl resolves still starts checking without dropping state.
+  const slowLaunch = Promise.withResolvers<'opened'>();
+  jest.mocked(openAlipayAppUrl).mockReturnValueOnce(slowLaunch.promise);
+  const pendingFastCheck = Promise.withResolvers<typeof alipayPurchase>();
+  cloud.checkAlipayPurchase.mockReturnValueOnce(pendingFastCheck.promise);
+
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+  await act(async () => appLifecycle.returnToApp());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
+  expect(allTextStrings(root)).toContain(en['cloud.alipay.checkingPayment']);
+
+  await act(async () => slowLaunch.resolve('opened'));
+  expect(allTextStrings(root)).toContain(en['cloud.alipay.checkingPayment']);
+
+  // Pressing Back mid-check hides the panel without cancelling or duplicating the single HTTP check.
+  await act(async () => root.findByProps({ testID: 'alipay-checkout-back' }).props.onPress());
+  expect(root.findAllByProps({ testID: 'alipay-checkout-awaiting-status' })).toHaveLength(0);
+  await act(async () => {
+    mockSnapshot = {
+      ...mockSnapshot,
+      account: {
+        ...mockSnapshot.account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+    };
+    pendingFastCheck.resolve({ ...alipayPurchase, status: 'paid' });
+  });
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
+  expect(mockShowToast).toHaveBeenCalledWith({
+    label: en['cloud.billing.purchaseSuccess'],
+    variant: 'success',
+  });
+  expect(mockHapticsSuccess).toHaveBeenCalledTimes(1);
+});
+
+test('supports manual return check, reopening Alipay, and single-request background completion if dismissed', async () => {
   const cloud = setupAlipayHost({ web: true });
   const returnToApp = simulateAppReturn();
   const root = await renderHost();
@@ -1326,7 +1373,7 @@ test('supports manual return check, reopening Alipay, and background completion 
   expect(openAlipayAppUrl).toHaveBeenCalledTimes(2);
   expect(root.findByProps({ testID: 'alipay-checkout-awaiting-status' })).toBeDefined();
 
-  // Tapping "I've paid, check status" enters checking state and hands off to background if dismissed mid-check.
+  // Tapping "I've paid, check status" enters checking state and keeps the exact same single request if dismissed mid-check.
   const pendingCheck = Promise.withResolvers<typeof alipayPurchase>();
   cloud.checkAlipayPurchase.mockReturnValueOnce(pendingCheck.promise);
   await act(async () =>
@@ -1334,8 +1381,13 @@ test('supports manual return check, reopening Alipay, and background completion 
   );
   expect(allTextStrings(root)).toContain(en['cloud.alipay.checkingPayment']);
   expect(root.findByProps({ testID: 'alipay-checkout-check-status' }).props.disabled).toBe(true);
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
 
-  cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
+  await act(async () => root.findByType(BottomSheet).props.onClose());
+  act(() => root.findByType(BottomSheet).props.onClosed());
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
+
+  await act(async () => {
     mockSnapshot = {
       ...mockSnapshot,
       account: {
@@ -1343,13 +1395,10 @@ test('supports manual return check, reopening Alipay, and background completion 
         entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
       },
     };
-    return { ...alipayPurchase, status: 'paid' };
+    pendingCheck.resolve({ ...alipayPurchase, status: 'paid' });
   });
-  await act(async () => root.findByType(BottomSheet).props.onClose());
-  act(() => root.findByType(BottomSheet).props.onClosed());
-  await act(async () => pendingCheck.resolve(alipayPurchase));
 
-  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(2);
+  expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
   expect(mockShowToast).toHaveBeenCalledWith({
     label: en['cloud.billing.purchaseSuccess'],
     variant: 'success',
@@ -1395,6 +1444,62 @@ test('supports manual return check, reopening Alipay, and background completion 
     variant: 'success',
   });
   expect(mockHapticsSuccess).toHaveBeenCalledTimes(1);
+});
+
+test('keeps existing order checkable when new_purchase_available becomes false or verification is pending, and prioritizes reauth', async () => {
+  jest.useFakeTimers();
+  try {
+    const cloud = setupAlipayHost({ web: true });
+    const appLifecycle = simulateAppLifecycle();
+    const root = await renderHost();
+
+    await act(async () =>
+      root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
+    );
+    await act(async () =>
+      root.findAllByProps({ testID: 'alipay-checkout-consent' })[0].props.onPress(),
+    );
+    await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
+
+    // Simulate new_purchase_available becoming false while verification_pending is returned.
+    mockSnapshot = {
+      ...mockSnapshot,
+      billing: {
+        phase: 'ready',
+        data: {
+          client_platform: 'android',
+          distribution_channel: 'production-apk',
+          region: 'cn',
+          channel_status: 'recognized',
+          new_purchase_available: false,
+          payment_methods: [],
+        },
+      },
+    };
+    cloud.checkAlipayPurchase.mockResolvedValue({
+      ...alipayPurchase,
+      recovery_pending: true,
+    });
+
+    await act(async () => {
+      appLifecycle.returnToApp();
+      await jest.advanceTimersByTimeAsync(10_000);
+    });
+
+    expect(mockShowToast).toHaveBeenCalledWith({ label: en['cloud.alipay.confirmingTimeout'] });
+    expect(root.findByProps({ testID: 'alipay-checkout-check-status' }).props.disabled).toBe(false);
+    expect(root.findAllByProps({ testID: 'alipay-checkout-reopen' })).toHaveLength(0);
+
+    // If reauth_required occurs, re-sign-in CTA overrides any awaiting panel.
+    mockSnapshot = { ...mockSnapshot, accountIssue: 'reauth_required' };
+    await act(async () => openSubscriptionSheet({ source: 'settings' }));
+    expect(root.findAllByProps({ testID: 'alipay-checkout-check-status' })).toHaveLength(0);
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      en['account.login.reSignIn'],
+    );
+  } finally {
+    jest.useRealTimers();
+  }
 });
 
 test('returns to normal sheet with appUnavailable toast and no pending foreground refresh when Alipay cannot open', async () => {
