@@ -24,6 +24,7 @@ export {
 export { useConversationDraft } from './useConversationDraft';
 export { useRemoteModels } from './useRemoteModelCatalog';
 export { useRemoteConversationSource } from './useRemoteConversationSource';
+export { useRemoteAgentAvatarUri } from './useRemoteAgentAvatarUri';
 export { useRemoteTasks, useRemoteTaskSessions } from './useRemoteTaskCatalog';
 export {
   readRemoteDraft,
