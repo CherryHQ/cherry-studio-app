@@ -447,7 +447,7 @@ function CloudSubscriptionSheetContent({
   const { toast } = useToast();
   const { t, i18n } = useTranslation();
   const { isEnterprise, isSignedIn } = account;
-  const iosLaunchedSessionRef = useRef(false);
+  const directManageLaunchedRef = useRef(false);
   const [selectedPlanState, setSelectedPlanState] = useState<{
     request: typeof sheet.request;
     id: string;
@@ -569,21 +569,35 @@ function CloudSubscriptionSheetContent({
   });
   const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
   const nativeStore = getNativeStoreBilling();
+  const webManageUrl =
+    supportsAlipay &&
+    !storeChannel &&
+    alipayOrigin &&
+    resolution.unavailableReason !== 'invalid_channel'
+      ? `${alipayOrigin}/account`
+      : undefined;
+  const effectiveManageUrl = resolution.manageUrl ?? webManageUrl;
+  const requiresSignIn =
+    cloudState.accountIssue === 'reauth_required' ||
+    (resolution.unavailableReason === 'legacy_session' &&
+      cloudState.accountIssue !== 'account_disabled');
   const useIosNativeManage = Boolean(
-    Platform.OS === 'ios' &&
-    storeChannel === 'app_store' &&
+    Platform.OS === 'ios' && storeChannel === 'app_store' && nativeStore?.showManageSubscriptions,
+  );
+  const canAutoOpenManage = Boolean(
     isSignedIn &&
     !isEnterprise &&
     !cloudState.accountIssue &&
+    !requiresSignIn &&
     summary.isSubscribed &&
-    nativeStore?.showManageSubscriptions,
+    (useIosNativeManage || effectiveManageUrl),
   );
   const wasSubscribedOnOpen =
     presentation?.request === sheet.request
       ? presentation.wasSubscribedOnOpen
       : summary.isSubscribed;
-  const shouldAutoOpenIosManage = sheet.open && useIosNativeManage && wasSubscribedOnOpen;
-  const showSheet = !isEnterprise && isSignedIn && !shouldAutoOpenIosManage && !hideUpgradeSheet;
+  const shouldAutoOpenManage = sheet.open && canAutoOpenManage && wasSubscribedOnOpen;
+  const showSheet = !isEnterprise && isSignedIn && !shouldAutoOpenManage && !hideUpgradeSheet;
   useLayoutEffect(() => {
     if (sheet.open && sheet.request) {
       if (presentation?.request !== sheet.request || presentation.isPresented !== showSheet) {
@@ -604,13 +618,6 @@ function CloudSubscriptionSheetContent({
     showSheet,
     wasSubscribedOnOpen,
   ]);
-  const webManageUrl =
-    supportsAlipay &&
-    !storeChannel &&
-    alipayOrigin &&
-    resolution.unavailableReason !== 'invalid_channel'
-      ? `${alipayOrigin}/account`
-      : undefined;
   const hasSecondaryWebCheckoutMethod =
     secondaryMethods.includes('alipay_web') || secondaryMethods.includes('stripe_web');
   const storeProductsKey =
@@ -619,7 +626,7 @@ function CloudSubscriptionSheetContent({
     isSignedIn &&
     accountId &&
     storeChannel &&
-    !shouldAutoOpenIosManage &&
+    !shouldAutoOpenManage &&
     mappings.length > 0 &&
     isNativeStoreBillingAvailable(Platform.OS)
       ? JSON.stringify([accountId, storeChannel, mappings])
@@ -699,23 +706,23 @@ function CloudSubscriptionSheetContent({
     };
   }, [setCachedStoreProducts, storeProductsKey, storeProductsRetry]);
 
-  const launchIosNativeManage = useEffectEvent(async () => {
+  const launchDirectManage = useEffectEvent(async () => {
     await runBillingAction('submitting', () =>
       createCheckoutAdapter().openManageSubscription({
-        manageUrl: resolution.manageUrl,
-        storeChannel: 'app_store',
+        manageUrl: effectiveManageUrl,
+        storeChannel,
       }),
     );
     closeSubscriptionSheet();
   });
   useEffect(() => {
     if (!sheet.open) {
-      iosLaunchedSessionRef.current = false;
-    } else if (shouldAutoOpenIosManage && !iosLaunchedSessionRef.current) {
-      iosLaunchedSessionRef.current = true;
-      void launchIosNativeManage();
+      directManageLaunchedRef.current = false;
+    } else if (shouldAutoOpenManage && !directManageLaunchedRef.current) {
+      directManageLaunchedRef.current = true;
+      void launchDirectManage();
     }
-  }, [sheet.open, shouldAutoOpenIosManage]);
+  }, [sheet.open, shouldAutoOpenManage]);
 
   function createCheckoutAdapter() {
     return createCloudBillingCheckoutAdapter({
@@ -815,9 +822,6 @@ function CloudSubscriptionSheetContent({
       priceOverrideLabel: formattedStorePrice?.combinedLabel,
       storeIntervalLabel: formattedStorePrice?.intervalLabel,
     };
-    const requiresSignIn =
-      cloudState.accountIssue === 'reauth_required' ||
-      (unavailableReason === 'legacy_session' && cloudState.accountIssue !== 'account_disabled');
     if (requiresSignIn) {
       return {
         ...sharedActions,
@@ -911,7 +915,6 @@ function CloudSubscriptionSheetContent({
     }
 
     if (summary.isSubscribed) {
-      const effectiveManageUrl = manageUrl ?? webManageUrl;
       return {
         ...sharedActions,
         isPrimaryDisabled: !effectiveManageUrl,

@@ -1873,9 +1873,18 @@ test('clears quote view and shows purchaseSuccess toast on synchronous paid purc
   });
   expect(allTextStrings(root)).not.toContain(en['cloud.billing.channelAlipayApp']);
   expect(allTextStrings(root)).not.toContain('Open account center');
+  expect(openSystemBrowserUrl).not.toHaveBeenCalled();
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
     en['cloud.sheet.manageSubscription'],
   );
+
+  // Reopening once already subscribed jumps straight to the web account center without showing the drawer.
+  act(closeSubscriptionSheet);
+  act(() => root.findByType(BottomSheet).props.onClosed());
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(openSystemBrowserUrl).toHaveBeenCalledWith(`${alipayOrigin}/account`);
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
 test('aborts in-flight quote requests on back or close and leaves no sticky state on reopen', async () => {
@@ -1912,8 +1921,9 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   );
 });
 
-test('opens the web account center in the system browser for subscribed APK builds even when new purchases are disabled', async () => {
+test('opens the web account center directly in the system browser for subscribed APK builds without rendering the sheet', async () => {
   setupAlipayHost({ web: true });
+  jest.mocked(openSystemBrowserUrl).mockReset().mockResolvedValue(undefined);
   mockSnapshot = {
     ...mockSnapshot,
     account: {
@@ -1935,18 +1945,22 @@ test('opens the web account center in the system browser for subscribed APK buil
     },
   };
   const root = await renderHost();
-  const manage = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(manage.props.disabled).toBe(false);
-  expect(manage.props.icon).toBeUndefined();
-  expect(allTextStrings(root)).toContain(
-    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']}`,
-  );
-
-  await act(async () => manage.props.onPress());
   expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([[`${alipayOrigin}/account`]]);
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+
+  // When re-sign-in is required, keep showing the sheet prompt instead of jumping away.
+  mockSnapshot = { ...mockSnapshot, accountIssue: 'reauth_required' };
+  jest.mocked(openSystemBrowserUrl).mockClear();
+  await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(openSystemBrowserUrl).not.toHaveBeenCalled();
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    en['account.login.reSignIn'],
+  );
 });
 
-test('keeps Play subscription management on Google Play instead of falling back to the web center', async () => {
+test('opens Play subscription management directly on Google Play without rendering the sheet or falling back to web', async () => {
   setupHost('google_play');
   jest.mocked(openSystemBrowserUrl).mockReset().mockResolvedValue(undefined);
   mockSnapshot = {
@@ -1958,21 +1972,16 @@ test('keeps Play subscription management on Google Play instead of falling back 
     },
   };
   const root = await renderHost();
-  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.disabled).toBe(false);
-  expect(primary.props.icon).toBeUndefined();
-  expect(allTextStrings(root)).toContain(
-    `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.privacyPolicy']}`,
-  );
-
-  await act(async () => primary.props.onPress());
   expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([
     ['https://play.google.com/store/account/subscriptions'],
   ]);
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
 test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google Play builds without redirecting to login', async () => {
   setupHost('google_play');
+  jest.mocked(openSystemBrowserUrl).mockReset().mockResolvedValue(undefined);
   mockSnapshot = {
     ...mockSnapshot,
     billing: {
@@ -2006,6 +2015,9 @@ test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google 
     },
   };
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
-  expect(getSubscriptionSheetState().open).toBe(true);
-  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+  expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([
+    ['https://play.google.com/store/account/subscriptions'],
+  ]);
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
