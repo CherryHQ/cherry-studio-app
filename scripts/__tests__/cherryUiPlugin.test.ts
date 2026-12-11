@@ -175,6 +175,73 @@ tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
 
 const hooks =
   "import { useAnimatedStyle, useAnimatedReaction, useDerivedValue } from 'react-native-reanimated'; ";
+const pressableImport = "import { Pressable } from 'react-native';";
+const manualScale = 'scale.set(withTiming(pressMotion.subtleScale, pressMotion.pressIn))';
+const pressHook = `function useCardPress() {
+  const shrink = useCallback(() => pressScale.set(withTiming(0.98)), []);
+  return { shrink, track: () => trackPress() };
+}`;
+const manualPressScaleRule = 'cherry-motion/no-manual-press-scale';
+tester.run(manualPressScaleRule, rules['no-manual-press-scale'], {
+  valid: [
+    ...[
+      '<Pressable onPress={() => submit()} />;',
+      '<Pressable onPressIn={() => onPressedChange?.(true)} onPressOut={() => onPressedChange?.(false)} />;',
+      'const handleTrack = () => track(); <Pressable onPressIn={handleTrack} />;',
+      'const wash = useCallback(() => opacity.set(withTiming(1, config)), []); <Pressable onPressIn={wash} />;',
+      '<Pressable onPressIn={() => { scale.set(0.98); }} onPressOut={() => { scale.value = 1; }} />;',
+      `<Pressable onPress={() => ${manualScale}} />;`,
+      `function Card({ Pressable }) { return <Pressable onPressIn={() => ${manualScale}} />; }`,
+      `const AnimatedPressable = Animated.createAnimatedComponent(View); <AnimatedPressable onPressIn={() => ${manualScale}} />;`,
+      `const track = () => ${manualScale}; function Row({ track }) { return <Pressable onPressIn={track} />; }`,
+      `let handle = () => ${manualScale}; handle = track; <Pressable onPressIn={handle} />;`,
+      '<Pressable onPressIn={() => opacity.set(withTiming(1, config.pressMotion))} />;',
+      `<Pressable onPressIn={() => { const shrink = () => ${manualScale}; track(); }} />;`,
+      `${pressHook} const { track } = useCardPress(); <Pressable onPressIn={track} />;`,
+      "import { useTactilePress } from '@cherrystudio/ui/components'; const press = useTactilePress(); <Pressable onPressIn={press.handlePressIn} />;",
+    ].map((body) => `${pressableImport}\n${body}`),
+    `import { Pressable } from './custom'; <Pressable onPressIn={() => ${manualScale}} />;`,
+  ],
+  invalid: [
+    `${pressableImport} <Pressable onPressIn={() => ${manualScale}} />;`,
+    `${pressableImport}
+      const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
+      const handlePressIn = useCallback(() => { pressScale.value = withSpring(0.98); }, []);
+      <AnimatedPressable onPressIn={handlePressIn} />;`,
+    `import { Pressable as Surface } from 'react-native-gesture-handler';
+      function reset() { scale.set(withSpring(1, pressMotion.pressOut)); }
+      <Surface onPressOut={() => reset()} />;`,
+    `${pressableImport} function release() { progress.set(withSpring(1, pressMotion.pressOut)); }
+      <Pressable onPressOut={release} />;`,
+    `${pressableImport} ${pressHook} const press = useCardPress(); <Pressable onPressIn={press.shrink} />;`,
+    `${pressableImport} ${pressHook} const shrink = useCardPress().shrink; <Pressable onPressIn={() => shrink()} />;`,
+    `${pressableImport} ${pressHook} const { shrink: pressIn } = useCardPress(); <Pressable onPressIn={pressIn} />;`,
+  ].map((code) => ({ code, errors: [{ messageId: 'manualPressScale' }] })),
+});
+
+it('enables the manual press-scale guard only in product source', async () => {
+  const eslint = new ESLint({ cwd: root, overrideConfig: eslintConfig, overrideConfigFile: true });
+  const [app] = await eslint.lintText(
+    `${pressableImport}
+      function useCardPress() {
+        const handlers = { shrink() { ${manualScale}; } } as const;
+        return handlers;
+      }
+      export function Card() {
+        const { shrink } = useCardPress();
+        return <Pressable onPressIn={shrink} />;
+      }`,
+    { filePath: 'src/frontend/components/Card.tsx' },
+  );
+  expect(app.messages.filter(({ ruleId }) => ruleId === manualPressScaleRule)).toMatchObject([
+    { messageId: 'manualPressScale', severity: 2 },
+  ]);
+  const ui = await eslint.calculateConfigForFile(
+    'packages/ui/src/components/tactile-pressable/tactile-pressable.tsx',
+  );
+  expect(ui.rules[manualPressScaleRule]).toBeUndefined();
+});
+
 const dependencies =
   '[cherry-reanimated] Explicit dependency array is ignored on native and logs Metro warnings -> Remove the dependency array argument -> See DESIGN.md#implementation-guardrails.';
 tester.run('no-native-deps-array', rules['no-native-deps-array'], {
