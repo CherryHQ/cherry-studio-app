@@ -24,6 +24,7 @@ export function ChatSubscriptionModelPicker({
   agentId,
   sessionId,
   modelId,
+  replyModels,
   modelType,
   onSelect,
 }: {
@@ -32,6 +33,7 @@ export function ChatSubscriptionModelPicker({
   agentId: string;
   sessionId?: string;
   modelId: UniqueModelId | null;
+  replyModels?: readonly UniqueModelId[] | null;
   modelType: ModelTypeFilter;
   onSelect: (modelId: UniqueModelId) => void;
 }) {
@@ -60,18 +62,26 @@ export function ChatSubscriptionModelPicker({
     : undefined;
 
   const cloudPrefix = CLOUD_PROVIDER_ID + UNIQUE_MODEL_ID_SEPARATOR;
+  const activeModelIds = replyModels?.length ? replyModels : modelId ? [modelId] : [];
+  const effectiveModelId =
+    activeModelIds.length === 1
+      ? activeModelIds[0]!
+      : (activeModelIds.find((id) => !id.startsWith(cloudPrefix)) ?? activeModelIds[0] ?? null);
   const isUsingSubscriptionModel =
-    modelId !== null &&
-    modelId.startsWith(cloudPrefix) &&
-    availableIds.has(modelId.slice(cloudPrefix.length));
+    activeModelIds.length > 0 &&
+    activeModelIds.every(
+      (id) => id.startsWith(cloudPrefix) && availableIds.has(id.slice(cloudPrefix.length)),
+    );
 
   const open = useCallback(() => setOpenScope(scope), [scope]);
   useLayoutEffect(() => () => source.set(undefined), [source]);
   useLayoutEffect(() => {
     source.set(
-      canSwitch ? { sessionId, modelId, isUsingSubscriptionModel, planName, open } : undefined,
+      canSwitch
+        ? { sessionId, modelId: effectiveModelId, isUsingSubscriptionModel, planName, open }
+        : undefined,
     );
-  }, [canSwitch, isUsingSubscriptionModel, modelId, open, planName, sessionId, source]);
+  }, [canSwitch, effectiveModelId, isUsingSubscriptionModel, open, planName, sessionId, source]);
 
   if (openScope !== undefined && (openScope !== scope || !canSwitch)) setOpenScope(undefined);
   return (

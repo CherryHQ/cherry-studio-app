@@ -457,6 +457,7 @@ export const ChatInput = memo(function ChatInput({
             agentId={agentId}
             sessionId={sessionId}
             modelId={selectedModelId}
+            replyModels={replyModels}
             modelType={mode === 'minimal' ? 'text' : 'all'}
             onSelect={(modelId) => {
               setReplyModels(null);

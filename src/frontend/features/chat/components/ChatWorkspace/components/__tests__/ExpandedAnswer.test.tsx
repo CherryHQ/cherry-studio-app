@@ -143,6 +143,9 @@ jest.mock('@cherrystudio/ui/motion', () => ({
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
+jest.mock('@/frontend/components/AiFailure', () => ({
+  AiFailureModelSwitchContext: ({ children }: { children: ReactNode }) => children,
+}));
 
 const mockQuoteSelection = jest.fn();
 jest.mock('@/frontend/components/Message', () => {
