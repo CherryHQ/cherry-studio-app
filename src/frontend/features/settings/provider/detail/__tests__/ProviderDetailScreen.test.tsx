@@ -5,20 +5,20 @@ import ProviderDetailSettingsScreen from '../ProviderDetailScreen';
 
 const mockRefetch = jest.fn();
 const mockRequestClose = jest.fn();
+const mockOpenSetup = jest.fn();
 
 jest.mock('expo-router', () => {
   const { createElement } = jest.requireActual('react');
   return {
     Redirect: (props: object) => createElement('Redirect', props),
     useLocalSearchParams: () => ({ providerId: 'openai', providerName: 'OpenAI' }),
-    useNavigation: () => ({ isFocused: () => true }),
     useRouter: () => ({ push: jest.fn(), setParams: jest.fn() }),
   };
 });
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));
-jest.mock('@cherrystudio/app-icons/icons/plus', () => jest.requireActual('react-native').View);
+jest.mock('@cherrystudio/app-icons/icons/ellipsis', () => jest.requireActual('react-native').View);
 jest.mock(
   '@cherrystudio/app-icons/icons/refresh-cw',
   () => jest.requireActual('react-native').View,
@@ -26,13 +26,10 @@ jest.mock(
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Button: (props: object) => createElement('Button', props),
     ContentState: {
       Error: (props: object) => createElement('ContentStateError', props),
     },
-    Section: Object.assign((props: object) => createElement('Section', props), {
-      Item: (props: object) => createElement('SectionItem', props),
-    }),
-    useToast: () => ({ toast: { show: jest.fn() } }),
   };
 });
 jest.mock('@/frontend/appShell/header', () => {
@@ -57,29 +54,17 @@ jest.mock('@/frontend/components/Selection', () => ({
 jest.mock('@/frontend/data', () => ({
   useQuery: () => ({ data: [], isError: false, isPending: false, refetch: jest.fn() }),
 }));
-jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
-  useProviderRegistryRefresh: jest.fn(),
-}));
 jest.mock('../../apiService', () => ({
   useProviderApiServiceSheetClose: () => ({
     allowNavigation: jest.fn(),
     requestClose: mockRequestClose,
   }),
 }));
-jest.mock('../../components/ProviderConfiguration', () => ({
-  ProviderConfiguration: () => null,
-  useSavedProviderConfiguration: () => ({
-    isSaving: false,
-    provider: undefined,
-    providerQuery: { isError: true, refetch: mockRefetch },
-    value: undefined,
-  }),
-}));
 jest.mock('../../hooks/useProviderDeletion', () => ({
   useProviderDeletion: () => ({ isDeleting: false, requestDelete: jest.fn() }),
 }));
 jest.mock('../../hooks/useProviderSetup', () => ({
-  useProviderSetup: () => ({ isPreparing: false, openSetup: jest.fn() }),
+  useProviderSetup: () => ({ isPreparing: false, openSetup: mockOpenSetup }),
 }));
 jest.mock('../../models/hooks/useProviderModelManagement', () => ({
   useProviderModelManagement: () => ({
@@ -96,13 +81,44 @@ jest.mock('../../models/hooks/useProviderModelManagement', () => ({
 jest.mock('../hooks/useProviderDetailSettings', () => ({
   useProviderDetailSettings: () => ({ models: [], modelsQuery: { data: [] } }),
 }));
+jest.mock('../hooks/useProviderDetailConfiguration', () => ({
+  useProviderDetailConfiguration: () => ({
+    ensurePresetImported: jest.fn(),
+    isConfigured: false,
+    isLoadError: true,
+    isSaving: false,
+    isVirtualPreset: false,
+    provider: undefined,
+    providerQuery: { isError: true, refetch: mockRefetch },
+    value: undefined,
+  }),
+}));
+jest.mock('../hooks/useProviderAutoSync', () => ({
+  useProviderAutoSync: () => ({
+    authErrorKey: null,
+    cleanupStaleModels: jest.fn(),
+    hasAuthError: false,
+    isCleaningStale: false,
+    isSyncing: false,
+    staleModels: [],
+    triggerPostConfigureSync: jest.fn(),
+  }),
+}));
 jest.mock('../components/CloudProviderDetail', () => ({ CloudProviderDetail: () => null }));
-jest.mock('../components/DeepseekSafetySetting', () => ({ DeepseekSafetySetting: () => null }));
 jest.mock('../components/ManagedProviderDetail', () => ({ ManagedProviderDetail: () => null }));
-jest.mock('../components/ProviderDetailTabs/ProviderDetailTabs', () => ({
-  ProviderDetailTabs: () => null,
+jest.mock('../components/ProviderDetailConfigPanel', () => ({
+  ProviderDetailConfigPanel: () => null,
+}));
+jest.mock('../components/ProviderDetailHeaderTitle', () => ({
+  ProviderDetailHeaderTitle: () => null,
+}));
+jest.mock('../components/ProviderDetailMoreSheet', () => ({
+  ProviderDetailMoreSheet: () => null,
 }));
 jest.mock('../components/ProviderModelList', () => ({ ProviderModelList: () => null }));
+jest.mock('../components/ProviderStaleModelsBanner', () => ({
+  ProviderStaleModelsBanner: () => null,
+}));
 
 describe('ProviderDetailScreen error recovery', () => {
   test('renders a recoverable ContentState.Error with Retry instead of redirecting when loading fails', () => {
