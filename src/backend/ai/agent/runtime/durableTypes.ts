@@ -329,6 +329,8 @@ export type RuntimeDurableTurn = {
   hasAssistant: boolean;
   /** A provider attempt failed and the engine is retrying it automatically. */
   isRetrying?: boolean;
+  /** Scheduled retry deadline in epoch milliseconds. */
+  retryAt?: number;
   /** Repeated process interruptions paused execution; the input is still durable. */
   isPaused?: boolean;
 };

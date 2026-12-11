@@ -18,6 +18,9 @@ dependencies include `@google/genai` `3.6.1`, `@anthropic-ai/sdk` `0.129.0`, and
   backoffs record their actual scheduling time. Pi 1.8.0 rejects a persisted v4 document, so opening
   the upgraded working file with 1.8.0 is unsupported. Cherry remains the owner of the saved
   transcript and can rebuild working copies through the existing cache lifecycle.
+  Mobile logs the generation retry delay from `retry.at - retry.from` and projects `retryAt` on
+  the turn contract while a backoff is scheduled, clearing it when Pi starts the next request.
+  Retry countdown UI remains deferred.
 - **Code Mode.** Mobile already requests `inlineBudget: 0`. The new upstream prompt lists
   namespaces and eligible tool names and supplies `api()` to look up signatures. Existing scripts
   can still call `searchTools()`, `describeTool()`, and `describeNamespace()`. The upstream prelude

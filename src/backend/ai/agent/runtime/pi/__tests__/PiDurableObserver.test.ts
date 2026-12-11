@@ -517,15 +517,28 @@ test('projects immutable streamed values without changing earlier snapshots', as
 
 test('retains retry feedback until response content arrives or a tool round commits', async () => {
   const fixture = attach(view({ run }), [input()]);
+  const records: LogRecord[] = [];
+  const dispose = installLogWriter((record) => records.push(record));
   try {
     expect((await fixture.observer.start()).activeTurn?.isRetrying).toBeUndefined();
     await fixture.advance(
       view({
         run,
-        generation: { attempt: 1, retry: { from: 2, at: 3, error: 'private timeout' } },
+        generation: { attempt: 1, retry: { from: 1000, at: 3500, error: 'private timeout' } },
       }),
     );
+    expect(fixture.latest()).toMatchObject({ isRetrying: true, retryAt: 3500 });
+    expect(records).toContainEqual(
+      expect.objectContaining({
+        level: 'warn',
+        message: 'Pi durable generation retry scheduled',
+        retryAttempt: 1,
+        retryDelayMs: 2500,
+      }),
+    );
+    await fixture.advance(view({ run, generation: { attempt: 1 } }));
     expect(fixture.latest().isRetrying).toBe(true);
+    expect(fixture.latest()).not.toHaveProperty('retryAt');
     await fixture.advance(
       view({
         run,
@@ -543,9 +556,11 @@ test('retains retry feedback until response content arrives or a tool round comm
     await fixture.advance(
       view({
         run,
-        generation: { attempt: 2, retry: { from: 3, at: 4, error: 'private timeout' } },
+        generation: { attempt: 2, retry: { from: 4000, at: 4000, error: 'private timeout' } },
       }),
     );
+    expect(fixture.latest()).toMatchObject({ isRetrying: true, retryAt: 4000 });
+    expect(records).toContainEqual(expect.objectContaining({ retryAttempt: 2, retryDelayMs: 0 }));
     const tool: EntryRecord = {
       ...entry(2, ''),
       model: [
@@ -564,7 +579,9 @@ test('retains retry feedback until response content arrives or a tool round comm
       parts: [{ type: 'tool', state: 'input-available' }],
     });
     expect(fixture.latest().isRetrying).toBeUndefined();
+    expect(fixture.latest()).not.toHaveProperty('retryAt');
   } finally {
+    dispose();
     await fixture.observer.stop();
   }
 });
