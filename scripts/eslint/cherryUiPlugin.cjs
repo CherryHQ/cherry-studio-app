@@ -16,7 +16,42 @@ const reduceMotionNames = new Set([
   'useAmbientMotion',
   'useButtonReducedMotion',
   'ReduceMotion',
+  'reducedMotion',
+  'isReducedMotion',
 ]);
+
+function isReduceMotionUsage(node) {
+  const { parent } = node;
+  if (!parent) return false;
+  if (
+    parent.type === 'ImportSpecifier' ||
+    parent.type === 'ImportDefaultSpecifier' ||
+    parent.type === 'ImportNamespaceSpecifier' ||
+    parent.type === 'ArrayPattern' ||
+    parent.type === 'RestElement' ||
+    parent.type === 'TSPropertySignature' ||
+    parent.type === 'TSTypeReference'
+  ) {
+    return false;
+  }
+  if (
+    parent.type === 'Property' &&
+    (parent.key === node || parent.parent?.type === 'ObjectPattern')
+  ) {
+    return Boolean(parent.computed && parent.key === node);
+  }
+  if (parent.type === 'AssignmentPattern' && parent.left === node) return false;
+  if (parent.type === 'VariableDeclarator' && parent.id === node) return false;
+  if (functionTypes.has(parent.type) && parent.params.includes(node)) return false;
+  return true;
+}
+
+function isStaticLiteral(node) {
+  return (
+    node?.type === 'Literal' ||
+    (node?.type === 'UnaryExpression' && node.argument?.type === 'Literal')
+  );
+}
 const layoutProperties = new Set([
   'width',
   'height',
@@ -92,7 +127,7 @@ module.exports = {
         schema: [],
         messages: {
           missing:
-            "[cherry-motion] Animation file lacks Reduce Motion handling -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences' or useReducedMotion / ReduceMotion -> See DESIGN.md#motion.",
+            "[cherry-motion] Animation file lacks Reduce Motion handling -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences', ReduceMotion, or a caller-passed reducedMotion boolean -> See DESIGN.md#motion.",
         },
       },
       create(context) {
@@ -104,7 +139,9 @@ module.exports = {
         let hasReduceMotion = false;
         return {
           Identifier(node) {
-            if (reduceMotionNames.has(node.name)) hasReduceMotion = true;
+            if (reduceMotionNames.has(node.name) && isReduceMotionUsage(node)) {
+              hasReduceMotion = true;
+            }
           },
           CallExpression(node) {
             if (node.callee.type === 'Identifier' && animationNames.has(node.callee.name)) {
@@ -124,7 +161,7 @@ module.exports = {
         schema: [],
         messages: {
           layout:
-            '[cherry-motion] Animating layout property "{{prop}}" in useAnimatedStyle triggers per-frame Yoga relayout -> Prefer transform/opacity or a CherryUI primitive -> See DESIGN.md#implementation-guardrails.',
+            '[cherry-motion] Animating layout property "{{prop}}" in useAnimatedStyle triggers per-frame Yoga relayout -> Prefer transform/opacity, or DisclosureContent from \'@cherrystudio/ui/components\' for collapsible height -> See DESIGN.md#implementation-guardrails.',
         },
       },
       create(context) {
@@ -148,7 +185,7 @@ module.exports = {
 
             for (const property of node.properties) {
               const prop = propertyName(property);
-              if (layoutProperties.has(prop)) {
+              if (layoutProperties.has(prop) && !isStaticLiteral(property.value)) {
                 context.report({ node: property, messageId: 'layout', data: { prop } });
               }
             }
@@ -210,7 +247,7 @@ module.exports = {
         schema: [],
         messages: {
           radius:
-            '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) derived from --radius -> See DESIGN.md#shape-and-spacing.',
+            '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) or useResolveClassNames(...) for style-object APIs -> See DESIGN.md#shape-and-spacing.',
         },
       },
       create(context) {
