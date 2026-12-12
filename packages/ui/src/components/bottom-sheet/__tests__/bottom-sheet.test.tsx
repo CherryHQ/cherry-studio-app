@@ -212,6 +212,29 @@ describe('BottomSheet', () => {
     expect(navigated).toHaveBeenCalledWith(true);
   });
 
+  test('reopening before settlement cancels navigation waiting on a controlled close', async () => {
+    const { navigation, setOpen } = renderControlledSheet();
+    setOpen(false);
+    expect(mockBottomSheetProps.index).toBe(0);
+    expect(navigation.hasOverlays()).toBe(true);
+
+    const finished = jest.fn();
+    await act(async () => {
+      void navigation.prepareForNavigation(new AbortController().signal).then(finished);
+    });
+    expect(finished).not.toHaveBeenCalled();
+
+    setOpen(true);
+    await Promise.resolve();
+    expect(finished.mock.calls).toEqual([[false]]);
+    expect(navigation.hasOverlays()).toBe(true);
+
+    setOpen(false);
+    await act(async () => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(navigation.hasOverlays()).toBe(false);
+    expect(finished.mock.calls).toEqual([[false]]);
+  });
+
   test('reopening during dismissal disarms stale close events until the next close', () => {
     const { navigation, onClose, onClosed, setOpen } = renderControlledSheet();
     setOpen(false);

@@ -74,7 +74,7 @@ describe('menu overlay native boundary', () => {
     jest.clearAllMocks();
   });
 
-  it('keeps navigation pending until the native overlay actually dismisses', async () => {
+  function renderWithNavigation() {
     let prepare!: ReturnType<typeof useOverlayNavigation>['prepareForNavigation'];
     function Probe() {
       const navigation = useOverlayNavigation();
@@ -83,13 +83,18 @@ describe('menu overlay native boundary', () => {
       });
       return null;
     }
-    const tree = (open: boolean) => (
+    const tree = (open: boolean, visible = open) => (
       <OverlayNavigationProvider>
         <Probe />
-        {render(open, open)}
+        {render(open, visible)}
       </OverlayNavigationProvider>
     );
     act(() => renderer.update(tree(true)));
+    return { prepare, tree };
+  }
+
+  it('keeps navigation pending until the native overlay actually dismisses', async () => {
+    const { prepare, tree } = renderWithNavigation();
     const navigate = jest.fn();
     let pending!: Promise<void>;
     await act(async () => {
@@ -101,6 +106,20 @@ describe('menu overlay native boundary', () => {
     await act(async () => renderer.root.findByType(Modal).props.onDismiss());
     await pending;
     expect(navigate).toHaveBeenCalledWith(true);
+  });
+
+  it('cancels pending navigation when a still-visible menu reopens', async () => {
+    const { prepare, tree } = renderWithNavigation();
+    act(() => renderer.update(tree(false, true)));
+    const finished = jest.fn();
+    await act(async () => {
+      void prepare(new AbortController().signal).then(finished);
+    });
+    expect(finished).not.toHaveBeenCalled();
+
+    act(() => renderer.update(tree(true)));
+    await Promise.resolve();
+    expect(finished.mock.calls).toEqual([[false]]);
   });
 
   it('routes native Back/Escape and outside presses through the same close without completing dismissal early', () => {
