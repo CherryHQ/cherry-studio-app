@@ -77,7 +77,7 @@ function WaveformBar({
 
   return (
     <Animated.View
-      className={`h-3.5 w-[2.5px] rounded-full ${paused ? 'bg-muted-foreground' : 'bg-primary'}`}
+      className={`h-3.5 w-0.75 rounded-full ${paused ? 'bg-muted-foreground' : 'bg-primary'}`}
       style={animatedStyle}
     />
   );

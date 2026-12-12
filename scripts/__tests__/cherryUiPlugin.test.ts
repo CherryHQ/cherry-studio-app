@@ -416,6 +416,63 @@ it.each([
   );
 });
 
+const arbitrarySize = { messageId: 'arbitrarySize' };
+tester.run('no-arbitrary-pixel-size', rules['no-arbitrary-pixel-size'], {
+  valid: [
+    '<View className="w-full max-w-180 h-11.5 size-4.5 ios:size-6.75 w-0.75" />;',
+    '<View className="max-w-[45%] min-h-[50%] md:w-[86%]! size-[25%]" />;',
+    'cn("max-w-1/2 max-h-[90vh] w-[50vw] min-w-[calc(100%_-_5%)]");',
+    '<View accessibilityLabel="size-[18px]" className="border-[1px] text-[2rem]" />;',
+    "useResolveClassNames('max-w-[60%] h-auto');",
+  ],
+  invalid: [
+    ...[
+      'size-[18px]',
+      'max-w-[720px]',
+      'h-[2.5rem]',
+      'min-w-[1em]',
+      'ios:!min-h-[31px]',
+      'md:max-h-[46px]!',
+      'dark:!-w-[2.5px]',
+      'w-[248]',
+      'h-[20pt]',
+      'size-[var(--diameter)]',
+      'max-w-[calc(100%_-_16px)]',
+    ].map((token) => ({ code: `<View className="flex-1 ${token}" />;`, errors: [arbitrarySize] })),
+    {
+      code: 'const column = "max-w-[880px]"; <ScrollView contentContainerClassName={column} />;',
+      errors: [arbitrarySize],
+    },
+    {
+      code: 'cn({ "w-[94px]": active }, ["size-[17px]", dim && "max-h-[3em]"]);',
+      errors: [arbitrarySize, arbitrarySize, arbitrarySize],
+    },
+    {
+      code: 'useResolveClassNames(active ? `w-[88px] ${base} h-[70px]` : "w-full");',
+      errors: [arbitrarySize, arbitrarySize],
+    },
+  ],
+});
+
+it.each([
+  ['src/frontend/components/Row.tsx', true],
+  ['src/shared/Row.tsx', true],
+  ['packages/ui/src/components/row.tsx', false],
+] as const)('checks fixed sizes independently of spacing and radius in %s', (filename, product) => {
+  const messages = new Linter({ cwd: root }).verify(
+    '<View className="p-[3px] rounded-[17px] h-[34px] max-w-[45%]" />;',
+    eslintConfig,
+    { filename },
+  );
+  expect(messages.filter(({ fatal }) => fatal)).toEqual([]);
+  expect(
+    messages.filter(({ ruleId }) => ruleId === 'cherry-ui/no-arbitrary-pixel-size'),
+  ).toMatchObject([{ severity: 2, message: expect.stringContaining('h-[34px]') }]);
+  expect(
+    messages.filter(({ ruleId }) => ruleId === 'cherry-ui/no-arbitrary-spacing-radius'),
+  ).toHaveLength(product ? 2 : 0);
+});
+
 const staticStyle = { messageId: 'staticStyle' };
 tester.run('no-static-inline-style', rules['no-static-inline-style'], {
   valid: [

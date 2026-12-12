@@ -62,7 +62,7 @@ export function StartupMigrationScreen({
     >
       <View className="flex-1 items-center justify-center">
         <View className="w-full -translate-y-3.5 items-center">
-          <View className="mb-6 size-[72px] overflow-hidden rounded-3xl border border-border">
+          <View className="mb-6 size-18 overflow-hidden rounded-3xl border border-border">
             <Image
               accessibilityIgnoresInvertColors
               className="size-full"
@@ -72,11 +72,11 @@ export function StartupMigrationScreen({
           </View>
           <View className="items-center gap-2">
             <Text className="text-center text-xl font-semibold text-foreground">{title}</Text>
-            <Text className="max-w-[284px] text-center text-sm text-muted-foreground">
+            <Text className="max-w-71 text-center text-sm text-muted-foreground">
               {description}
             </Text>
           </View>
-          <View className="mt-7 min-h-11 w-[248px] items-center">
+          <View className="mt-7 min-h-11 w-62 items-center">
             <MigrationProgressIndicator
               percent={percent}
               preparingLabel={preparingLabel}
@@ -86,9 +86,7 @@ export function StartupMigrationScreen({
         </View>
       </View>
       <View className="items-center pb-2">
-        <Text className="max-w-[288px] text-center text-xs text-muted-foreground">
-          {resumeHint}
-        </Text>
+        <Text className="max-w-72 text-center text-xs text-muted-foreground">{resumeHint}</Text>
       </View>
     </View>
   );
@@ -153,8 +151,8 @@ function IndeterminateProgressBar({ label }: { label: string }) {
       accessibilityRole="progressbar"
       className="w-full items-center"
     >
-      <View className="h-1.5 w-[248px] overflow-hidden rounded-full bg-secondary">
-        <Animated.View className="h-full w-[94px] rounded-full bg-foreground" style={pillStyle} />
+      <View className="h-1.5 w-62 overflow-hidden rounded-full bg-secondary">
+        <Animated.View className="h-full w-23.5 rounded-full bg-foreground" style={pillStyle} />
       </View>
       <Text className="mt-2.5 text-center text-xs font-medium text-muted-foreground">{label}</Text>
     </View>
@@ -192,8 +190,8 @@ function DeterminateProgressBar({ percent, title }: { percent: number; title: st
       accessibilityValue={{ max: 100, min: 0, now: percent }}
       className="w-full items-center"
     >
-      <View className="h-1.5 w-[248px] overflow-hidden rounded-full bg-secondary">
-        <Animated.View className="h-full w-[248px] rounded-full bg-foreground" style={fillStyle} />
+      <View className="h-1.5 w-62 overflow-hidden rounded-full bg-secondary">
+        <Animated.View className="h-full w-62 rounded-full bg-foreground" style={fillStyle} />
       </View>
       <Text className="mt-2.5 text-center text-xs font-medium tabular-nums text-muted-foreground">
         {percent}%

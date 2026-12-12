@@ -1,4 +1,4 @@
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { CONTENT_WIDTH_CLASSES, layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import type { ReactElement } from 'react';
 import { View } from 'react-native';
@@ -34,7 +34,7 @@ export function MarketplaceList({
   const columns = useMarketplaceColumns();
   const isCardLayout = columns >= 2;
   const listStyle = useResolveClassNames(
-    isCardLayout ? 'w-full max-w-[880px] flex-1 self-center' : 'flex-1',
+    isCardLayout ? `${CONTENT_WIDTH_CLASSES.gallery} flex-1 self-center` : 'flex-1',
   );
   const contentStyle = useResolveClassNames(isCardLayout ? 'px-2 pt-1' : 'pt-1');
 

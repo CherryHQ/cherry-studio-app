@@ -38,6 +38,7 @@ jest.mock('expo-router', () => ({
   useRouter: () => ({ push: jest.fn() }),
 }));
 jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));

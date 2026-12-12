@@ -1,5 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { ContentState, TactilePressable } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -109,7 +110,7 @@ function LibraryPreview({
   const { t } = useTranslation();
 
   return (
-    <View className="mx-auto w-full max-w-[880px] gap-2 px-4" testID={testID}>
+    <PageContainer className="gap-2" maxWidth="gallery" testID={testID}>
       <TactilePressable
         accessibilityLabel={title}
         accessibilityRole="link"
@@ -141,7 +142,7 @@ function LibraryPreview({
           )}
         </View>
       )}
-    </View>
+    </PageContainer>
   );
 }
 

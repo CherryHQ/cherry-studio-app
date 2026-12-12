@@ -1,5 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ActionMenu, Button, ContentState, type MenuItem } from '@cherrystudio/ui/components';
+import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import {
   LegendList,
   type LegendListRef,
@@ -176,7 +177,7 @@ export function FileLibraryList({
     ],
   );
 
-  const listStyle = useResolveClassNames('w-full max-w-[800px] flex-1 self-center');
+  const listStyle = useResolveClassNames(`${CONTENT_WIDTH_CLASSES.wide} flex-1 self-center`);
   const contentContainerStyle = useMemo(
     () => ({
       paddingBottom: bottomInset,

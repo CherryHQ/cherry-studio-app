@@ -1,5 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import { TactilePressable } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
 
@@ -42,8 +43,10 @@ export function MarketplaceSection({
   );
 
   return (
-    <View
-      className={isCardLayout ? 'mx-auto w-full max-w-[880px] gap-2 px-4' : 'gap-1'}
+    <PageContainer
+      className={isCardLayout ? 'gap-2' : 'gap-1'}
+      gutter={isCardLayout ? 'default' : 'none'}
+      maxWidth={isCardLayout ? 'gallery' : undefined}
       testID={testID}
     >
       {hasMoreEntries ? (
@@ -82,6 +85,6 @@ export function MarketplaceSection({
           </View>
         ))}
       </View>
-    </View>
+    </PageContainer>
   );
 }

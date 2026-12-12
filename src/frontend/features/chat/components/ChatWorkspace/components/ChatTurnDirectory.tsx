@@ -7,6 +7,7 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { layoutWidths } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -203,9 +204,13 @@ export function ChatTurnDirectory({
   const { onLayout, width: containerWidth } = useLayoutWidth();
   const { height, progress } = useReanimatedKeyboardAnimation();
   const triggerRightInset =
-    containerWidth >= 832 ? Math.max(8, Math.floor((containerWidth - 720) / 2) - 24) : 2;
+    containerWidth >= 832
+      ? Math.max(8, Math.floor((containerWidth - layoutWidths.reading) / 2) - 24)
+      : 2;
   const panelRightInset =
-    containerWidth >= 832 ? Math.max(16, Math.floor((containerWidth - 720) / 2)) : 16;
+    containerWidth >= 832
+      ? Math.max(16, Math.floor((containerWidth - layoutWidths.reading) / 2))
+      : 16;
   const position = useAnimatedStyle(() => ({
     transform: [
       {
