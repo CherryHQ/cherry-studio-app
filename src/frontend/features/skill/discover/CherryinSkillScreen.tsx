@@ -1,4 +1,10 @@
-import { Button, ContentState, Section, SelectionIndicator } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  Section,
+  SelectionIndicator,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -110,9 +116,7 @@ function CherryinSkill({ id }: { id: string }) {
               <View accessibilityRole="alert" accessibilityLiveRegion="polite" className="gap-0.5">
                 <Text className="text-sm font-medium text-error">{operationMessage.title}</Text>
                 {operationMessage.description ? (
-                  <Text className="text-xs text-muted-foreground">
-                    {operationMessage.description}
-                  </Text>
+                  <Typography.Caption>{operationMessage.description}</Typography.Caption>
                 ) : null}
               </View>
             ) : null}
@@ -139,25 +143,23 @@ function CherryinSkill({ id }: { id: string }) {
         )
       }
     >
-      <Text className="text-base text-foreground" selectable>
-        {description}
-      </Text>
+      <Typography.Body selectable>{description}</Typography.Body>
       <Section title={t('skills.detail.about')}>
         <Section.Item
           label={t('skills.detail.author')}
-          trailing={<Text className="text-sm text-muted-foreground">{data.author}</Text>}
+          trailing={<Typography.Description>{data.author}</Typography.Description>}
         />
         <Section.Item
           label={t('skills.detail.version')}
-          trailing={<Text className="text-sm text-muted-foreground">{data.version}</Text>}
+          trailing={<Typography.Description>{data.version}</Typography.Description>}
         />
         {data.packageSize === null ? null : (
           <Section.Item
             label={t('skills.marketplace.packageSize')}
             trailing={
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {formatByteSize(data.packageSize, language)}
-              </Text>
+              </Typography.Description>
             }
           />
         )}
@@ -216,21 +218,19 @@ function CherryinSkill({ id }: { id: string }) {
                 }
                 description={
                   <View className="gap-1">
-                    <Text className="text-sm text-muted-foreground" numberOfLines={2}>
+                    <Typography.Description numberOfLines={2}>
                       {item.description}
-                    </Text>
+                    </Typography.Description>
                     {installedId ? (
-                      <Text className="text-sm text-muted-foreground">
+                      <Typography.Description>
                         {t('skills.candidate.openInstalled')}
-                      </Text>
+                      </Typography.Description>
                     ) : null}
                     {message ? (
                       <View className="gap-0.5">
                         <Text className="text-xs font-medium text-error">{message.title}</Text>
                         {message.description ? (
-                          <Text className="text-xs text-muted-foreground">
-                            {message.description}
-                          </Text>
+                          <Typography.Caption>{message.description}</Typography.Caption>
                         ) : null}
                       </View>
                     ) : null}
