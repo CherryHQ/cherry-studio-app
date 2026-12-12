@@ -70,10 +70,11 @@ export function useLiveReducedMotion(options?: { pendingValue?: boolean }) {
     getMotionPreference,
     getMotionPreference,
   );
-  // Reanimated's startup snapshot can be stale while the native read is pending.
+  // A stale startup snapshot can guide visuals, but must never enable tap confirmation.
+  if (!pendingValue) return preference === true;
   const waitingForNativeRead =
     preference === undefined && typeof AccessibilityInfo?.isReduceMotionEnabled === 'function';
-  return preference ?? (Boolean(initialReducedMotion) || (waitingForNativeRead && pendingValue));
+  return preference ?? (waitingForNativeRead || Boolean(initialReducedMotion));
 }
 
 /** Runs ambient motion only while its owner is active and the system allows it. */

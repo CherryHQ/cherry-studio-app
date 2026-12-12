@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { type StyleProp, Text, type TextStyle, View } from 'react-native';
 import Animated, {
   ReduceMotion,
@@ -7,6 +7,7 @@ import Animated, {
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
+import { scheduleOnRN } from 'react-native-worklets';
 
 import { duration, easing, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
@@ -38,36 +39,29 @@ export function RollingNumber({ value, className, style, testID }: RollingNumber
   const reducedMotion = useLiveReducedMotion();
   const text = String(value);
   const [roll, setRoll] = useState({ current: text, previous: '', direction: 0 });
+  const clearPrevious = useCallback(() => {
+    setRoll((current) => ({ ...current, previous: '' }));
+  }, []);
+
   if (roll.current !== text) {
-    setRoll({
-      current: text,
-      previous: roll.current,
-      direction: reducedMotion ? 0 : getDirection(roll.current, text),
-    });
+    const direction = reducedMotion ? 0 : getDirection(roll.current, text);
+    setRoll({ current: text, previous: direction === 0 ? '' : roll.current, direction });
   } else if (reducedMotion && roll.direction !== 0) {
     setRoll({ current: text, previous: '', direction: 0 });
   }
 
+  const lineProps = { className, direction: roll.direction, reducedMotion, style };
   return (
     <View accessible accessibilityLabel={text} className="overflow-hidden" testID={testID}>
-      {roll.direction !== 0 && (
+      {roll.previous !== '' && (
         <NumberLine
-          className={className}
-          direction={roll.direction}
-          isCurrent={false}
+          {...lineProps}
           key={roll.previous}
-          style={style}
+          onExit={clearPrevious}
           value={roll.previous}
         />
       )}
-      <NumberLine
-        className={className}
-        direction={roll.direction}
-        isCurrent
-        key={roll.current}
-        style={style}
-        value={roll.current}
-      />
+      <NumberLine {...lineProps} key={roll.current} value={roll.current} />
     </View>
   );
 }
@@ -75,20 +69,46 @@ export function RollingNumber({ value, className, style, testID }: RollingNumber
 function NumberLine({
   className,
   direction,
-  isCurrent,
+  onExit,
+  reducedMotion,
   style,
   value,
-}: Omit<RollingNumberProps, 'testID'> & { direction: number; isCurrent: boolean }) {
-  const offset = direction * ROLL_DISTANCE;
+}: Omit<RollingNumberProps, 'testID'> & {
+  direction: number;
+  onExit?: () => void;
+  reducedMotion: boolean;
+}) {
+  const isCurrent = !onExit;
+  const generationRef = useRef(0);
+  const offset = reducedMotion ? 0 : direction * ROLL_DISTANCE;
   const translateY = useSharedValue(offset);
-  const opacity = useSharedValue(direction === 0 ? 1 : 0);
+  const opacity = useSharedValue(offset === 0 ? 1 : 0);
 
   useLayoutEffect(() => {
-    const targetY = isCurrent ? 0 : -offset;
-    const targetOpacity = isCurrent ? 1 : 0;
-    translateY.set(direction === 0 ? targetY : withSpring(targetY, ROLL_SPRING));
-    opacity.set(direction === 0 ? targetOpacity : withTiming(targetOpacity, FADE_TIMING));
-  }, [direction, isCurrent, offset, opacity, translateY]);
+    if (offset === 0) {
+      translateY.set(0);
+      opacity.set(1);
+      return;
+    }
+    translateY.set(withSpring(isCurrent ? 0 : -offset, ROLL_SPRING));
+    if (isCurrent) {
+      opacity.set(withTiming(1, FADE_TIMING));
+      return;
+    }
+
+    const generation = generationRef.current;
+    const finishExit = () => {
+      if (generationRef.current === generation) onExit();
+    };
+    opacity.set(
+      withTiming(0, FADE_TIMING, (finished) => {
+        if (finished) scheduleOnRN(finishExit);
+      }),
+    );
+    return () => {
+      generationRef.current += 1;
+    };
+  }, [isCurrent, offset, onExit, opacity, translateY]);
 
   const animatedStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),

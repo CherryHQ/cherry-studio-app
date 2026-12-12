@@ -129,7 +129,7 @@ describe('SlideToConfirm', () => {
     jest.restoreAllMocks();
   });
 
-  it('commits with one medium haptic on the threshold frame', async () => {
+  it('dispatches confirmation and one medium haptic on the first threshold crossing', async () => {
     await renderSlider();
     startDrag();
     act(() => pan().onUpdate({ translationX: 159 }));
@@ -210,33 +210,46 @@ describe('SlideToConfirm', () => {
     expect(onConfirm).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps ordinary taps inactive until a pending Reduce Motion read resolves to true', async () => {
-    let resolveRead!: (enabled: boolean) => void;
-    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValue(
-      new Promise<boolean>((resolve) => {
-        resolveRead = resolve;
-      }),
-    );
+  it.each([false, true])(
+    'waits for live Reduce Motion before enabling taps with startup snapshot %s',
+    async (initialReducedMotion) => {
+      mockReducedMotion = initialReducedMotion;
+      const read = Promise.withResolvers<boolean>();
+      jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValue(read.promise);
+      await renderSlider();
+      expect(track().props.onPress).toBeUndefined();
+      expect(pan().enabled).toBe(true);
+      expect(renderer!.root.findByType(Text).props.children).toBe('Slide to confirm');
+      act(() => track().props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
+      expect(onConfirm).toHaveBeenCalledTimes(1);
+
+      await act(async () => read.resolve(true));
+      expect(pan().enabled).toBe(false);
+      expect(renderer!.root.findByType(Text).props.children).toBe('Confirm');
+      act(() => track().props.onPress());
+      expect(onConfirm).toHaveBeenCalledTimes(2);
+      expect(mockWithSpring).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps the slide when Reduce Motion was turned off after startup', async () => {
+    mockReducedMotion = true;
+    const read = Promise.withResolvers<boolean>();
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValue(read.promise);
     await renderSlider();
     expect(track().props.onPress).toBeUndefined();
-    act(() => track().props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } }));
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-
-    await act(async () => resolveRead(true));
-    act(() => track().props.onPress());
-    expect(onConfirm).toHaveBeenCalledTimes(2);
+    await act(async () => read.resolve(false));
+    expect(track().props.onPress).toBeUndefined();
+    expect(pan().enabled).toBe(true);
   });
 
-  it('uses a static tap target when Reduce Motion is enabled at startup', async () => {
+  it('does not enable taps from a stale snapshot when the native read fails', async () => {
     mockReducedMotion = true;
     jest
       .mocked(AccessibilityInfo.isReduceMotionEnabled)
-      .mockReturnValue(new Promise<boolean>(() => {}));
+      .mockRejectedValue(new Error('Unavailable'));
     await renderSlider();
-    expect(pan().enabled).toBe(false);
-    expect(renderer!.root.findByType(Text).props.children).toBe('Confirm');
-    act(() => track().props.onPress());
-    expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(mockWithSpring).not.toHaveBeenCalled();
+    expect(track().props.onPress).toBeUndefined();
+    expect(pan().enabled).toBe(true);
   });
 });
