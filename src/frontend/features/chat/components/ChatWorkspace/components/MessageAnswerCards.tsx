@@ -8,6 +8,7 @@ import {
   Spinner,
 } from '@cherrystudio/ui/components';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -24,7 +25,6 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import { useReducedMotion } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
@@ -125,7 +125,7 @@ export const MessageAnswerCards = memo(function MessageAnswerCards({
   const group = useAnswerGroup(message, answers);
   const { siblings } = group;
   const { height: windowHeight } = useWindowDimensions();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useLiveReducedMotion();
   const [width, setWidth] = useState(0);
   const scrollRef = useRef<ScrollViewInstance>(null);
   // Once horizontal scrolling wins, the drawer must not take over the same touch.

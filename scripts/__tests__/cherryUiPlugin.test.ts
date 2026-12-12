@@ -619,6 +619,11 @@ describe('React Native UI imports', () => {
 
   it.each([
     ['expo-image', 'Image', '@cherrystudio/ui/components'],
+    [
+      'react-native-reanimated',
+      'useReducedMotion',
+      "useLiveReducedMotion or useAmbientMotion from '@cherrystudio/ui/motion-preferences'",
+    ],
     ['expo-blur', 'BlurView', '@cherrystudio/ui/materials'],
     ['expo-linear-gradient', 'LinearGradient', '@cherrystudio/ui/materials'],
   ])('blocks %s in product UI', async (source, name, replacement) => {
@@ -626,6 +631,33 @@ describe('React Native UI imports', () => {
     expect(messages).toMatchObject([
       { ruleId: 'no-restricted-imports', message: expect.stringContaining(replacement) },
     ]);
+  });
+
+  it('blocks aliased startup reads even where other product imports are exempt', async () => {
+    const [result] = await eslint.lintText(
+      "import { useReducedMotion as useMotion } from 'react-native-reanimated'; export { useMotion };",
+      { filePath: 'src/backend/services/file/filePreviewStorage.ts' },
+    );
+    expect(result.messages).toMatchObject([
+      { ruleId: 'no-restricted-imports', message: expect.stringContaining('useReducedMotion') },
+    ]);
+  });
+
+  it('allows live product preferences and the native read inside CherryUI', async () => {
+    expect(
+      await lintImports(
+        productFiles[0],
+        ['useAmbientMotion', 'useLiveReducedMotion'],
+        '@cherrystudio/ui/motion-preferences',
+      ),
+    ).toEqual([]);
+    expect(
+      await lintImports(
+        'packages/ui/src/motion-preferences.ts',
+        ['useReducedMotion'],
+        'react-native-reanimated',
+      ),
+    ).toEqual([]);
   });
 
   it.each([

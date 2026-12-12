@@ -1,7 +1,7 @@
 import { Spinner } from '@cherrystudio/ui/components';
+import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 import Svg, { Line } from 'react-native-svg';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -10,10 +10,10 @@ import type { CompactionAnchorData } from '@/shared/data/types/uiParts';
 export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
   const { t } = useTranslation();
   const color = useThemeColor('muted-foreground');
-  const reducedMotion = useReducedMotion();
+  const isCompacting = data.status === 'compacting';
+  const showSpinner = useAmbientMotion(isCompacting);
   if (data.status === 'skipped') return null;
 
-  const isCompacting = data.status === 'compacting';
   const isInLoop = data.phase === 'in-loop';
   const saved =
     data.preTokens !== undefined &&
@@ -37,7 +37,7 @@ export function CompactionAnchorPart({ data }: { data: CompactionAnchorData }) {
       className="w-full flex-row items-center gap-2"
     >
       {!isInLoop ? <CompactionRule /> : null}
-      {isCompacting && !reducedMotion ? (
+      {showSpinner ? (
         <Spinner className="size-3" color={color} size="sm" />
       ) : isInLoop || !showLabel || isCompacting ? (
         <View className="size-1.5 rounded-full bg-border" />

@@ -46,7 +46,7 @@ function content() {
   return renderer.root.findByType(Animated.View);
 }
 
-test('preserves content with the same key and morphs a replacement on key change', async () => {
+test('mounts settled, preserves the same key and morphs only a replacement', async () => {
   const timingConfig = {
     duration: duration.fast,
     easing: easing.settle,
@@ -56,6 +56,8 @@ test('preserves content with the same key and morphs a replacement on key change
   await act(async () => {
     renderer = create(slot('send', 'Send'));
   });
+  const boundary = renderer.root.findByType(LayoutAnimationConfig);
+  expect(boundary.props.skipEntering).toBe(true);
   const send = content();
   expect(send.props.exiting()).toEqual({
     initialValues: { opacity: 1, transform: [{ scale: 1 }] },
@@ -69,6 +71,7 @@ test('preserves content with the same key and morphs a replacement on key change
   expect(content()).toBe(send);
 
   act(() => renderer.update(slot('stop', 'Stop')));
+  expect(renderer.root.findByType(LayoutAnimationConfig)).toBe(boundary);
   const stop = content();
   expect(stop).not.toBe(send);
   expect(stop.findByType(Text).props.children).toBe('Stop');

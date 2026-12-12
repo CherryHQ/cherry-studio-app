@@ -5,6 +5,7 @@ import {
   type TextAnimationDirection,
 } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import {
   type ComponentProps,
   createContext,
@@ -33,10 +34,10 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { OverKeyboardView, useKeyboardState } from 'react-native-keyboard-controller';
 import Animated, {
   Extrapolation,
+  ReduceMotion,
   interpolate,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
@@ -60,6 +61,11 @@ import { ChatInputEffortBackdrop } from './ChatInputEffortBackdrop/ChatInputEffo
 import { ChatInputEffortGauge } from './ChatInputEffortGauge';
 
 const openDurationMs = 150;
+const openTiming = {
+  duration: openDurationMs,
+  easing: easing.settle,
+  reduceMotion: ReduceMotion.Never,
+} as const;
 const openMountSettleMs = 34;
 const maxCloseDurationMs = duration.fast;
 const EFFORT_BACKDROP_FADE_INSET = 96;
@@ -230,7 +236,7 @@ function EffortOverlayHost({
     height: state.height,
     isVisible: state.isVisible,
   }));
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const progress = useSharedValue(0);
   const closeFrame = useSharedValue<CloseFrame | null>(null);
   const closeId = useRef(0);
@@ -306,7 +312,11 @@ function EffortOverlayHost({
       progress.set(
         withTiming(
           0,
-          { duration: maxCloseDurationMs * start, easing: easing.settle },
+          {
+            duration: maxCloseDurationMs * start,
+            easing: easing.settle,
+            reduceMotion: ReduceMotion.Never,
+          },
           (finished) => {
             if (finished) {
               scheduleOnRN(finishClose, id);
@@ -325,7 +335,7 @@ function EffortOverlayHost({
 
     if (reopening && !reducedMotion) {
       // Keep the exit's opacity and reveal origin until the morph returns to its resting frame.
-      progress.set(withTiming(1, { duration: openDurationMs, easing: easing.settle }));
+      progress.set(withTiming(1, openTiming));
     } else {
       closeFrame.set(null);
       progress.set(reducedMotion ? 1 : 0);
@@ -397,12 +407,11 @@ function EffortOverlayHost({
 
     revealPendingRef.current = false;
     progress.set(
-      withDelay(
-        openMountSettleMs,
-        withTiming(1, { duration: openDurationMs, easing: easing.settle }),
-      ),
+      reducedMotion
+        ? 1
+        : withDelay(openMountSettleMs, withTiming(1, openTiming), ReduceMotion.Never),
     );
-  }, [progress]);
+  }, [progress, reducedMotion]);
 
   const updateSelection = useCommittedCallback(
     (source: ActiveEffortLayout | null, value: string, commit: boolean) => {

@@ -68,6 +68,7 @@ jest.mock('react-native-gesture-handler', () => ({
 
 jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => 'bezier' },
+  ReduceMotion: { Never: 'never' },
   useAnimatedReaction: () => {},
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useState(() => ({
@@ -91,12 +92,12 @@ const onCommit = jest.fn();
 const onCancel = jest.fn();
 const onStopChange = jest.fn();
 
-function Probe() {
+function Probe({ reducedMotion = false }: { reducedMotion?: boolean }) {
   const gestureState = useEffortSliderGesture({
     stopCount: 3,
     initialIndex: 0,
     disabled: false,
-    reducedMotion: false,
+    reducedMotion,
     thumbCenterInset: 10,
     onCommit,
     onCancel,
@@ -144,6 +145,24 @@ it('commits tapped stop on Android when Pan fails without activating and Tap suc
   );
   expect(onCancel).not.toHaveBeenCalled();
   expect(result.position.value).toBe(1);
+});
+
+it('uses the latest preference when snapping without changing the committed stop', () => {
+  act(() => renderer.update(createElement(Probe, { reducedMotion: true })));
+  pair().pan.callbacks.begin?.({ x: 85 });
+  pair().tap.callbacks.end?.({ x: 85 }, true);
+  pair().tap.callbacks.finalize?.({ x: 85 }, true);
+  expect(result.position.value).toBe(0.5);
+  expect(onCommit).toHaveBeenCalledWith(1);
+  expect(mockWithTiming).not.toHaveBeenCalled();
+
+  act(() => renderer.update(createElement(Probe, { reducedMotion: false })));
+  pair().pan.callbacks.begin?.({ x: 85 });
+  pair().tap.callbacks.end?.({ x: 85 }, true);
+  pair().tap.callbacks.finalize?.({ x: 85 }, true);
+  expect(mockWithTiming).toHaveBeenCalledWith(0.5);
+  expect(onCommit).toHaveBeenLastCalledWith(1);
+  expect(onCommit).toHaveBeenCalledTimes(2);
 });
 
 it.each(['pan', 'tap'])(

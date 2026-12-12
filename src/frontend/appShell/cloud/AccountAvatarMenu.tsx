@@ -4,11 +4,11 @@ import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
+import { useAmbientMotion, useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useRouter } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, AppState, Platform, Pressable, Text, View } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
+import { AppState, Platform, Pressable, Text, View } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
@@ -328,22 +328,8 @@ function AccountTriggerAvatar({
   isSubscribed: boolean;
   quotas: readonly CloudQuotaWindowEntry[];
 }>) {
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
-
-  useEffect(() => {
-    const foreground = AppState.addEventListener('change', (status) => {
-      setIsForeground(status === 'active');
-    });
-    const motion = AccessibilityInfo.addEventListener('reduceMotionChanged', setReducedMotion);
-    return () => {
-      foreground.remove();
-      motion.remove();
-    };
-  }, []);
-
-  const ringActive = active && isForeground && !reducedMotion;
+  const reducedMotion = useLiveReducedMotion();
+  const ringActive = useAmbientMotion(active);
   // Frame 0 renders the rainbow subscription rim; subsequent frames step through quota windows.
   const [activeIndex, setActiveIndex] = useState(0);
   const frameCount = quotas.length + 1;

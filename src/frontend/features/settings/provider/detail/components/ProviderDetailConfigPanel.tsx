@@ -2,32 +2,24 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import {
   Button,
+  DisclosureContent,
   ScrollInteractionBoundary,
   Section,
   Sortable,
   useSortableScrollController,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { spring } from '@cherrystudio/ui/motion';
 import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   Keyboard,
-  type LayoutChangeEvent,
   ScrollView,
   type ScrollViewInstance,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
-import { scheduleOnRN } from 'react-native-worklets';
 
 import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -47,8 +39,6 @@ import { ProviderApiKeysSection } from '../../components/ProviderConfiguration/c
 import { ProviderVertexAuthSection } from '../../components/ProviderConfiguration/components/ProviderVertexAuthSection';
 import { isProviderConfigurationReady } from '../utils/providerDetailAutoSync';
 
-const COLLAPSED_SCALE = 0.94;
-const COLLAPSED_TRANSLATE_Y = -8;
 const MAX_DRAWER_SCROLL_HEIGHT = 420;
 
 export type ProviderDetailConfigPanelProps = {
@@ -62,17 +52,6 @@ export type ProviderDetailConfigPanelProps = {
   value: ProviderConfigurationValue | undefined;
 };
 
-/**
- * Unconfigured top setup card + configured inline dropdown drawer with real Reanimated spring
- * inhale-collapse (`0px` clip height, `scale: 1 -> 0.94`, `opacity: 1 -> 0`).
- *
- * Motion contract:
- * - Trigger: credential completion (inhale collapse into header) or header title tap (toggle).
- * - Physics: `spring.settle` (critically damped, zero overshoot) with Fabric-safe measured height
- *   clipping; releases to `'auto'` when settled open so inner error banners / OAuth prompts expand
- *   without clipping.
- * - Reduced motion: instant snap without spring.
- */
 export function ProviderDetailConfigPanel({
   inlineError,
   isConfigured,
@@ -92,181 +71,28 @@ export function ProviderDetailConfigPanel({
   // editors mounted across that gap, especially an OAuth login already in progress.
   const drawerValue = value ?? (virtualValue && { ...virtualValue, isBusy: true });
   const [isCompletingSetup, setIsCompletingSetup] = useState(false);
-  const [hasBeenConfigured, setHasBeenConfigured] = useState(isConfigured);
-  if (isConfigured && !hasBeenConfigured) {
-    setHasBeenConfigured(true);
-  }
-  const expanded = Boolean(drawerValue) && (!isConfigured || isOpen || isCompletingSetup);
-  const reducedMotion = useReducedMotion();
-  const [mounted, setMounted] = useState(expanded);
-  if (expanded && !mounted) {
-    setMounted(true);
-  }
-  const [measuredHeight, setMeasuredHeight] = useState(0);
-  const [isSettledOpen, setIsSettledOpen] = useState(() => expanded);
-  if (!expanded && isSettledOpen) {
-    setIsSettledOpen(false);
-  } else if (!isConfigured && expanded && !isSettledOpen && !hasBeenConfigured) {
-    // Open unconfigured setup cards directly at auto height on frame 1 so async saved/virtual
-    // transitions never get caught in a 0px Fabric layout measurement race.
-    setIsSettledOpen(true);
-  }
-
-  const clipHeight = useSharedValue(expanded ? 1 : 0);
-  const isHeightControlled = useSharedValue(!isSettledOpen);
-  const opacity = useSharedValue(isSettledOpen ? 1 : 0);
-  const scale = useSharedValue(isSettledOpen ? 1 : COLLAPSED_SCALE);
-  const translateY = useSharedValue(isSettledOpen ? 0 : COLLAPSED_TRANSLATE_Y);
-
-  const measuredRef = useRef(0);
-  const wasSettledOpenRef = useRef(isSettledOpen);
-  const isMeasuringOpen = expanded && !isSettledOpen;
-
-  useLayoutEffect(() => {
-    let active = true;
-    const finishOpen = () => {
-      if (!active) return;
-      setIsSettledOpen(true);
-    };
-    const finishClose = () => {
-      if (!active) return;
-      measuredRef.current = 0;
-      setMounted(false);
-      setMeasuredHeight(0);
-    };
-
-    if (!mounted) {
-      isHeightControlled.set(true);
-      clipHeight.set(0);
-      opacity.set(0);
-      scale.set(COLLAPSED_SCALE);
-      translateY.set(COLLAPSED_TRANSLATE_Y);
-      wasSettledOpenRef.current = false;
-      return;
-    }
-
-    if (expanded) {
-      if (isSettledOpen) {
-        isHeightControlled.set(false);
-        opacity.set(1);
-        scale.set(1);
-        translateY.set(0);
-        wasSettledOpenRef.current = true;
-        return;
-      }
-      const targetHeight = measuredHeight > 0 ? measuredHeight : measuredRef.current;
-      if (targetHeight <= 0) return;
-
-      if (reducedMotion) {
-        clipHeight.set(targetHeight);
-        opacity.set(1);
-        scale.set(1);
-        translateY.set(0);
-        finishOpen();
-      } else {
-        isHeightControlled.set(true);
-        opacity.set(withSpring(1, spring.settle));
-        scale.set(withSpring(1, spring.settle));
-        translateY.set(withSpring(0, spring.settle));
-        clipHeight.set(
-          withSpring(targetHeight, spring.settle, (finished) => {
-            if (finished) scheduleOnRN(finishOpen);
-          }),
-        );
-      }
-      wasSettledOpenRef.current = false;
-    } else {
-      const startHeight = wasSettledOpenRef.current ? measuredRef.current : undefined;
-      wasSettledOpenRef.current = false;
-      if (reducedMotion) {
-        isHeightControlled.set(true);
-        clipHeight.set(0);
-        opacity.set(0);
-        scale.set(COLLAPSED_SCALE);
-        translateY.set(COLLAPSED_TRANSLATE_Y);
-        finishClose();
-      } else {
-        if (startHeight !== undefined && startHeight > 0) {
-          clipHeight.set(startHeight);
-        }
-        isHeightControlled.set(true);
-        opacity.set(withSpring(0, spring.settle));
-        scale.set(withSpring(COLLAPSED_SCALE, spring.settle));
-        translateY.set(withSpring(COLLAPSED_TRANSLATE_Y, spring.settle));
-        clipHeight.set(
-          withSpring(0, spring.settle, (finished) => {
-            if (finished) scheduleOnRN(finishClose);
-          }),
-        );
-      }
-    }
-
-    return () => {
-      active = false;
-    };
-  }, [
-    clipHeight,
-    expanded,
-    isHeightControlled,
-    isSettledOpen,
-    measuredHeight,
-    mounted,
-    opacity,
-    reducedMotion,
-    scale,
-    translateY,
-  ]);
-
-  const clipStyle = useAnimatedStyle(() => ({
-    height: isSettledOpen || !isHeightControlled.get() ? 'auto' : clipHeight.get(),
-  }));
-
-  const innerStyle = useAnimatedStyle(() => ({
-    opacity: opacity.get(),
-    transform: [{ translateY: translateY.get() }, { scale: scale.get() }],
-  }));
-
-  const handleMeasure = useCallback(
-    (event: LayoutChangeEvent) => {
-      const next = Math.ceil(event.nativeEvent.layout.height);
-      measuredRef.current = next;
-      if (isMeasuringOpen) {
-        setMeasuredHeight((previous) => (Math.abs(previous - next) <= 1 ? previous : next));
-      }
-    },
-    [isMeasuringOpen],
-  );
+  // Mount with the first available draft so initial setup has natural height even after loading.
+  if (!drawerValue) return null;
+  const expanded = !isConfigured || isOpen || isCompletingSetup;
 
   return (
-    <Animated.View
-      accessibilityElementsHidden={!expanded}
-      className="overflow-hidden"
-      importantForAccessibility={expanded ? 'auto' : 'no-hide-descendants'}
-      pointerEvents={expanded ? 'auto' : 'none'}
-      style={clipStyle}
-      testID="provider-detail-config-panel"
-    >
-      {mounted && drawerValue ? (
-        <View
-          className={isMeasuringOpen ? 'absolute top-0 right-0 left-0' : undefined}
-          onLayout={handleMeasure}
-        >
-          <Animated.View className="gap-3 px-4 pt-2 pb-3" style={innerStyle}>
-            {inlineError ? <ConfigInlineErrorBanner message={inlineError} /> : null}
-            <ConfigDrawer
-              isConfigured={isConfigured}
-              isOpen={isOpen}
-              isVirtualPreset={isVirtualPreset}
-              onClose={onClose}
-              onCredentialsCommitted={onCredentialsCommitted}
-              onEnsurePresetImported={onEnsurePresetImported}
-              onSetupPendingChange={setIsCompletingSetup}
-              value={isCompletingSetup ? { ...drawerValue, isBusy: true } : drawerValue}
-            />
-          </Animated.View>
+    <DisclosureContent animateOnMount={false} testID="provider-detail-config-panel">
+      {expanded ? (
+        <View className="gap-3 px-4 pt-2 pb-3">
+          {inlineError ? <ConfigInlineErrorBanner message={inlineError} /> : null}
+          <ConfigDrawer
+            isConfigured={isConfigured}
+            isOpen={isOpen}
+            isVirtualPreset={isVirtualPreset}
+            onClose={onClose}
+            onCredentialsCommitted={onCredentialsCommitted}
+            onEnsurePresetImported={onEnsurePresetImported}
+            onSetupPendingChange={setIsCompletingSetup}
+            value={isCompletingSetup ? { ...drawerValue, isBusy: true } : drawerValue}
+          />
         </View>
       ) : null}
-    </Animated.View>
+    </DisclosureContent>
   );
 }
 
