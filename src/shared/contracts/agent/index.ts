@@ -20,8 +20,10 @@
  */
 
 export {
+  isActiveSubagentRun,
   SubagentCommandSchema,
   SubagentTaskSchema,
+  type SubagentActivity,
   type SubagentCommand,
   type SubagentRun,
   type SubagentTask,

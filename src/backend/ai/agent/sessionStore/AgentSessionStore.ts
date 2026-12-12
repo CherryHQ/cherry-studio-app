@@ -176,7 +176,8 @@ export type FinalizeAssistantMessageInput = {
 
 export interface SubagentStore {
   get(id: string): Promise<SubagentTask | null>;
-  list(parentId: string): Promise<SubagentTask[]>;
+  list(parentId: string, through?: string): Promise<SubagentTask[]>;
+  isAnswerOpen(parentId: string, originId: string): Promise<boolean>;
   pending(): Promise<SubagentTask[]>;
   save(task: SubagentTask): Promise<void>;
 }

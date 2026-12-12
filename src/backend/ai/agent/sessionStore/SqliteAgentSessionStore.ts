@@ -72,6 +72,7 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
+  isActiveSubagentRun,
   SubagentTaskSchema,
   type SubagentTask,
   AgentMessageSiblingSchema,
@@ -145,14 +146,33 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
   readonly subagents = {
     get: async (id: string) => (await this.tasksWhere(eq(agentSubagentTable.id, id)))[0] ?? null,
-    list: (parentId: string) => this.tasksWhere(eq(agentSubagentTable.parentId, parentId)),
+    list: async (parentId: string, through?: string) => {
+      const tasks = await this.tasksWhere(eq(agentSubagentTable.parentId, parentId));
+      if (!through || !tasks.length) return tasks;
+      // Never bring a private conversation continued on another branch into this one.
+      const path = await this.dbService
+        .getDb()
+        .all<{ id: string }>(messagePathIdsSql(parentId, through));
+      const ids = new Set(path.map(({ id }) => id));
+      return tasks.filter((task) => task.runs.every((run) => ids.has(run.originId)));
+    },
+    isAnswerOpen: async (parentId: string, originId: string) => {
+      const [row] = await this.dbService
+        .getDb()
+        .select({ status: agentSessionMessageTable.status })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, parentId),
+            eq(agentSessionMessageTable.id, originId),
+          ),
+        );
+      return !!row && (UNSETTLED_MESSAGE_STATUSES as readonly string[]).includes(row.status);
+    },
     pending: () => this.tasksWhere(eq(agentSubagentTable.pending, true)),
     save: async (task: SubagentTask) => {
       const data = JSON.stringify(SubagentTaskSchema.parse(task));
-      const pending = task.runs.some(
-        (run) =>
-          ['queued', 'running', 'stopping'].includes(run.state) || run.delivery?.sent === false,
-      );
+      const pending = task.runs.some(isActiveSubagentRun);
       await this.dbService.withWriteTx(async (tx) => {
         await tx
           .insert(agentSubagentTable)

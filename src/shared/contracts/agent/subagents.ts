@@ -8,7 +8,6 @@ export const SubagentCommandSchema = z.discriminatedUnion('action', [
     description: z.string().trim().min(1).max(120),
     prompt: z.string().trim().min(1).max(32_000),
     fork: z.boolean().default(false),
-    background: z.boolean().default(false),
     model: z.string().trim().min(1).optional(),
   }),
   z.strictObject({
@@ -23,20 +22,22 @@ export const SubagentCommandSchema = z.discriminatedUnion('action', [
 export type SubagentCommand = z.infer<typeof SubagentCommandSchema>;
 
 export const SubagentRunSchema = z.object({
-  key: z.string(),
+  originId: z.string(),
+  callId: z.string(),
   userId: z.uuid(),
   answerId: z.uuid(),
   prompt: z.string(),
-  background: z.boolean(),
   state: z.enum(['queued', 'running', 'stopping', 'stopped', 'completed', 'failed', 'interrupted']),
   createdAt: z.number(),
   endedAt: z.number().optional(),
   error: z.string().optional(),
   stopKey: z.string().optional(),
-  // Allocated before admission, so recovery can recognize an already delivered report.
-  delivery: z.object({ userId: z.uuid(), answerId: z.uuid(), sent: z.boolean() }).optional(),
 });
 export type SubagentRun = z.infer<typeof SubagentRunSchema>;
+
+export function isActiveSubagentRun(run: Pick<SubagentRun, 'state'>) {
+  return run.state === 'running' || run.state === 'queued' || run.state === 'stopping';
+}
 
 export const SubagentTaskSchema = z.object({
   id: z.uuid(),
@@ -59,12 +60,12 @@ export type SubagentSummary = SubagentTask & {
   report?: string;
   files: { fileEntryId: string; mediaType: string; filename?: string }[];
 };
+// The transcript only needs a live status and a durable address for opening a particular result.
+export type SubagentActivity = Pick<SubagentRun, 'originId' | 'callId' | 'answerId' | 'state'> & {
+  id: string;
+  description: string;
+};
 export interface SubagentProtocol {
-  list(parentId: string): Promise<SubagentSummary[]>;
-  get(id: string): Promise<SubagentTask | null>;
-  control(
-    parentId: string,
-    command: Exclude<SubagentCommand, { action: 'start' | 'list' }>,
-  ): Promise<void>;
-  subscribe(listener: () => void): () => void;
+  activity(parentId: string): Promise<SubagentActivity[]>;
+  subscribe(listener: (parentId: string) => void): () => void;
 }
