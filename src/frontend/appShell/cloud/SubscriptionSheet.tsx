@@ -6,7 +6,6 @@ import { Trans, useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { ModelAvatar } from '@/frontend/components/Avatar';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
@@ -58,7 +57,8 @@ type SubscriptionSheetProps = {
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
 };
 
-const APPLE_TERMS_URL = 'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/';
+const SUBSCRIPTION_SERVICE_AGREEMENT_URL =
+  'https://cloud.cherryai.com.cn/login/legal/cn/subscription-service/v1';
 const CN_QUOTA_DETAILS_URL = 'https://cherryai.com.cn/subscription#plus-rates-title';
 const GLOBAL_QUOTA_DETAILS_URL = 'https://cherryai.com/subscription/usage';
 
@@ -161,7 +161,7 @@ export function SubscriptionSheet({
 
       <ScrollView
         className="flex-1"
-        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-6 pt-3"
+        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-6"
         contentInsetAdjustmentBehavior="never"
       >
         {checkout ? (
@@ -198,12 +198,7 @@ export function SubscriptionSheet({
               </View>
             ) : null}
 
-            {isLoading ||
-            resolvedPriceLabel ||
-            badge ||
-            isSubscribed ||
-            contextualSubtitle ||
-            storeDescription ? (
+            {badge || isSubscribed || contextualSubtitle || storeDescription ? (
               <View className="items-center gap-2 pt-2">
                 {badge ? (
                   <View className="max-w-full rounded-full bg-brand/10 px-2.5 py-0.5">
@@ -212,26 +207,21 @@ export function SubscriptionSheet({
                     </Text>
                   </View>
                 ) : null}
-                {isLoading ? (
-                  <View
-                    accessibilityElementsHidden
-                    className="h-11 w-36 rounded-xl bg-secondary"
-                    importantForAccessibility="no-hide-descendants"
-                    testID="subscription-sheet-price-placeholder"
-                  />
-                ) : resolvedPriceLabel ? (
-                  <Text className="text-center text-4xl font-bold tracking-tight text-foreground tabular-nums">
-                    {resolvedPriceLabel}
-                  </Text>
-                ) : null}
                 {isSubscribed ? (
-                  <View className="flex-row items-center justify-center gap-1.5">
-                    <View className="size-2 shrink-0 rounded-full bg-success" />
-                    <Text className="shrink text-center text-sm leading-5 text-muted-foreground tabular-nums">
-                      {expiryDate
-                        ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                        : t('cloud.sheet.activeStatus')}
-                    </Text>
+                  <View className="flex-row flex-wrap items-center justify-center gap-x-2 gap-y-1">
+                    <View className="flex-row items-center justify-center gap-1.5">
+                      <View className="size-2 shrink-0 rounded-full bg-success" />
+                      <Text className="shrink text-center text-sm leading-5 text-muted-foreground tabular-nums">
+                        {expiryDate
+                          ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                          : t('cloud.sheet.activeStatus')}
+                      </Text>
+                    </View>
+                    {resolvedPriceLabel ? (
+                      <Text className="text-sm font-medium text-muted-foreground tabular-nums">
+                        {resolvedPriceLabel}
+                      </Text>
+                    ) : null}
                   </View>
                 ) : contextualSubtitle ? (
                   <Text
@@ -252,22 +242,31 @@ export function SubscriptionSheet({
             ) : null}
 
             {highlights.length > 0 || hasAllowance ? (
-              <View className="gap-5">
+              <View className="gap-8">
                 {highlights.length > 0 ? (
-                  <View className="gap-3">
+                  <View className="gap-4">
                     {highlights.map((text) => (
                       <View className="flex-row items-start gap-2.5" key={text}>
-                        <View className="h-6 justify-center">
-                          <CheckIcon className="size-[18px] text-brand" />
+                        <View className="h-[26px] justify-center">
+                          <CheckIcon className="size-5 text-brand" />
                         </View>
-                        <Text className="flex-1 text-base leading-6 text-foreground">{text}</Text>
+                        <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
+                          {text}
+                        </Text>
                       </View>
                     ))}
                   </View>
                 ) : null}
 
-                {hasAllowance ? <PlanAllowanceList groups={summary.planAllowanceGroups} /> : null}
-                {hasAllowance ? <PlanAllowanceNotes groups={summary.planAllowanceGroups} /> : null}
+                {hasAllowance ? (
+                  <View className="gap-5">
+                    <PlanAllowanceList groups={summary.planAllowanceGroups} />
+                    <PlanAllowanceNotes
+                      groups={summary.planAllowanceGroups}
+                      quotaDetailsUrl={quotaDetailsUrl}
+                    />
+                  </View>
+                ) : null}
               </View>
             ) : null}
           </>
@@ -292,7 +291,7 @@ export function SubscriptionSheet({
                 }
                 plan={actionPlan}
                 planTitle={planTitle}
-                quotaDetailsUrl={quotaDetailsUrl}
+                priceLabel={resolvedPriceLabel}
               />
             )}
           </View>
@@ -352,71 +351,116 @@ function PlanAllowanceList({ groups }: { groups: readonly CloudPlanAllowanceGrou
   const showWindowHeading = columns.size > 1 || hasRollingWindow || hasDailyWindow;
 
   return (
-    <View className="gap-3">
-      <Text accessibilityRole="header" className="text-lg font-semibold text-foreground">
-        {hasRollingWindow || hasDailyWindow
-          ? t('cloud.sheet.singleModelUsageLimits')
-          : t('cloud.sheet.monthlyUsageLimits')}
-      </Text>
+    <View className="gap-4">
+      <View className="flex-row items-center justify-between gap-2">
+        <Text accessibilityRole="header" className="text-base font-semibold text-foreground">
+          {t('cloud.sheet.modelColumn')}
+        </Text>
+        <Text
+          accessibilityRole="header"
+          className="shrink text-right text-base font-semibold text-foreground"
+        >
+          {hasRollingWindow || hasDailyWindow
+            ? t('cloud.sheet.singleModelUsageLimits')
+            : t('cloud.sheet.monthlyUsageLimits')}
+        </Text>
+      </View>
 
       <View className="gap-4">
-        {Array.from(columns, ([label, models]) => (
-          <View className="gap-3.5" key={label}>
-            {showWindowHeading ? (
-              <Text className="text-[13px] font-medium text-muted-foreground">{label}</Text>
-            ) : null}
-            {models.map(({ id, catalogModel, displayName, allowance, ratio }) => {
-              const amount = allowance && formatPlanModelAllowance(allowance, language, t);
-              return (
-                <View className="gap-2" key={id}>
-                  <View className="flex-row items-center gap-2">
-                    {catalogModel ? (
-                      <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
-                    ) : null}
-                    <Text className="flex-1 text-base font-medium text-foreground">
-                      {displayName}
-                    </Text>
-                    <Text className="shrink text-right text-[15px] font-medium text-muted-foreground tabular-nums">
-                      {amount === undefined
-                        ? t('cloud.usage.sharedQuota')
-                        : allowance?.measurement_kind === 'requests'
-                          ? amount
-                          : t('cloud.sheet.usageMaximum', { amount })}
-                    </Text>
-                  </View>
-                  {amount !== undefined && ratio !== undefined ? (
-                    <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
-                      <View
-                        className="h-full rounded-full bg-brand"
-                        style={{ width: `${Math.round(ratio * 100)}%` }}
-                      />
+        {Array.from(columns, ([label, models]) => {
+          const hasLowerAllowance = models.some(
+            (entry) => entry.ratio !== undefined && entry.ratio < 1,
+          );
+          return (
+            <View className="gap-5" key={label}>
+              {showWindowHeading ? (
+                <Text className="text-[13px] font-medium text-muted-foreground">{label}</Text>
+              ) : null}
+              {models.map(({ id, catalogModel, displayName, allowance, ratio }) => {
+                const amount = allowance && formatPlanModelAllowance(allowance, language, t);
+                const isTopAllowance = amount !== undefined && ratio === 1 && hasLowerAllowance;
+                return (
+                  <View className="gap-2" key={id}>
+                    <View className="flex-row items-center gap-2">
+                      {catalogModel ? (
+                        <ModelAvatar model={toCloudModelPreview(catalogModel)} size={22} />
+                      ) : null}
+                      <Text className="flex-1 text-base font-medium text-foreground">
+                        {displayName}
+                      </Text>
+                      <Text
+                        className={`shrink text-right tabular-nums ${
+                          isTopAllowance
+                            ? 'text-base font-semibold text-brand'
+                            : 'text-[15px] font-medium text-muted-foreground'
+                        }`}
+                      >
+                        {amount === undefined
+                          ? t('cloud.usage.sharedQuota')
+                          : allowance?.measurement_kind === 'requests'
+                            ? amount
+                            : t('cloud.sheet.usageMaximum', { amount })}
+                      </Text>
                     </View>
-                  ) : null}
-                </View>
-              );
-            })}
-          </View>
-        ))}
+                    {amount !== undefined && ratio !== undefined ? (
+                      <View className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                        <View
+                          className="h-full rounded-full bg-brand"
+                          style={{ width: `${Math.round(ratio * 100)}%` }}
+                        />
+                      </View>
+                    ) : null}
+                  </View>
+                );
+              })}
+            </View>
+          );
+        })}
       </View>
     </View>
   );
 }
 
-function PlanAllowanceNotes({ groups }: { groups: readonly CloudPlanAllowanceGroup[] }) {
+function PlanAllowanceNotes({
+  groups,
+  quotaDetailsUrl,
+}: {
+  groups: readonly CloudPlanAllowanceGroup[];
+  quotaDetailsUrl?: string;
+}) {
   const { t } = useTranslation();
   const { hasRollingWindow, hasNonRollingAllowance } = summarizeAllowanceFlags(groups);
   if (!hasNonRollingAllowance && !hasRollingWindow) return null;
+
+  const renderDetailsLink = (withTestId: boolean) => (
+    <Text
+      accessibilityRole="link"
+      className="text-foreground underline"
+      onPress={() => {
+        if (quotaDetailsUrl) void openExternalUrl(quotaDetailsUrl);
+      }}
+      testID={withTestId ? 'subscription-quota-details-link' : undefined}
+    />
+  );
 
   return (
     <View className="gap-1.5">
       {hasNonRollingAllowance ? (
         <Text className="text-[13px] leading-5 text-muted-foreground">
-          {t('cloud.sheet.monthlyAllowanceNote')}
+          <Trans
+            components={{ details: renderDetailsLink(true) }}
+            i18nKey="cloud.sheet.monthlyAllowanceNote"
+            t={t}
+          />
         </Text>
       ) : null}
       {hasRollingWindow ? (
         <Text className="text-[13px] leading-5 text-muted-foreground">
-          {t('cloud.sheet.rollingAllowanceNote')}
+          <Trans
+            components={{ details: renderDetailsLink(!hasNonRollingAllowance) }}
+            i18nKey="cloud.sheet.rollingAllowanceNote"
+            t={t}
+          />
         </Text>
       ) : null}
     </View>
@@ -430,7 +474,7 @@ function SubscriptionSheetFooter({
   onToggleAgreement,
   planTitle,
   plan,
-  quotaDetailsUrl,
+  priceLabel,
 }: {
   actionProps?: SubscriptionSheetActionProps;
   agreed: boolean;
@@ -438,9 +482,9 @@ function SubscriptionSheetFooter({
   onToggleAgreement: () => void;
   planTitle: string;
   plan?: CloudPlanSummary;
-  quotaDetailsUrl?: string;
+  priceLabel?: string;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
   const actionsBusy = Boolean(actionProps?.isPrimaryBusy || actionProps?.isRestoreBusy);
   const showAgreement = !isSubscribed && !actionProps?.requiresSignIn;
@@ -456,20 +500,20 @@ function SubscriptionSheetFooter({
     actionProps?.primaryCtaLabel ??
     (isSubscribed
       ? t('cloud.sheet.manageSubscription')
-      : t('cloud.sheet.subscribeToPlan', { plan: planTitle }));
+      : priceLabel
+        ? t('cloud.sheet.subscribeWithPrice', { price: priceLabel })
+        : t('cloud.sheet.subscribeToPlan', { plan: planTitle }));
   const footnote =
     actionProps?.legalFootnote ?? (isSubscribed ? t('cloud.sheet.manageFootnote') : undefined);
-  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
-  const showAppleTerms = actionProps?.storeChannel === 'app_store';
   const onRestore = !isSubscribed ? actionProps?.onRestore : undefined;
   const onWebCheckout = !isSubscribed ? actionProps?.onWebCheckout : undefined;
-  const privacyLink = (
+  const agreementLink = (
     <Text
       accessibilityRole="link"
       className="text-link underline"
       onPress={(event) => {
         event.stopPropagation();
-        void openExternalUrl(privacyUrl);
+        void openExternalUrl(SUBSCRIPTION_SERVICE_AGREEMENT_URL);
       }}
     />
   );
@@ -508,86 +552,33 @@ function SubscriptionSheetFooter({
               <Text
                 accessibilityRole="link"
                 className="text-link underline"
-                onPress={() => void openExternalUrl(privacyUrl)}
+                onPress={() => void openExternalUrl(SUBSCRIPTION_SERVICE_AGREEMENT_URL)}
               >
-                {t('cloud.sheet.privacyPolicy')}
+                {t('cloud.sheet.subscriptionServiceAgreement')}
               </Text>
-              {quotaDetailsUrl ? (
-                <>
-                  {' · '}
-                  <Text
-                    accessibilityRole="link"
-                    className="text-link underline"
-                    onPress={() => void openExternalUrl(quotaDetailsUrl)}
-                    testID="subscription-quota-details-link"
-                  >
-                    {t('cloud.sheet.quotaDetailsLink')}
-                  </Text>
-                </>
-              ) : null}
             </>
           ) : null}
         </Text>
       ) : null}
       {showAgreement ? (
-        <View className="flex-row flex-wrap items-center justify-center gap-x-2">
-          <Pressable
-            accessibilityRole="radio"
-            accessibilityState={{ checked: agreed, disabled: actionsBusy }}
-            className="min-h-9 max-w-full flex-row items-center justify-center gap-2 active:opacity-60"
-            disabled={actionsBusy}
-            hitSlop={4}
-            onPress={onToggleAgreement}
-            testID="subscription-agreement-toggle"
-          >
-            <SelectionIndicator control="radio" disabled={actionsBusy} selected={agreed} />
-            <Text className="shrink text-xs text-muted-foreground">
-              {showAppleTerms ? (
-                <Trans
-                  components={{
-                    privacy: privacyLink,
-                    terms: (
-                      <Text
-                        accessibilityRole="link"
-                        className="text-link underline"
-                        onPress={(event) => {
-                          event.stopPropagation();
-                          void openExternalUrl(APPLE_TERMS_URL);
-                        }}
-                      />
-                    ),
-                  }}
-                  i18nKey="cloud.sheet.consentWithAppleTerms"
-                  t={t}
-                />
-              ) : (
-                <Trans
-                  components={{ privacy: privacyLink }}
-                  i18nKey="cloud.sheet.consentWithPrivacy"
-                  t={t}
-                />
-              )}
-            </Text>
-          </Pressable>
-          {quotaDetailsUrl ? (
-            <>
-              <Text className="text-xs text-muted-foreground">·</Text>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityState={{ disabled: actionsBusy }}
-                className="min-h-9 justify-center active:opacity-60"
-                disabled={actionsBusy}
-                hitSlop={4}
-                onPress={() => void openExternalUrl(quotaDetailsUrl)}
-                testID="subscription-quota-details-link"
-              >
-                <Text className="text-xs text-link underline">
-                  {t('cloud.sheet.quotaDetailsLink')}
-                </Text>
-              </Pressable>
-            </>
-          ) : null}
-        </View>
+        <Pressable
+          accessibilityRole="radio"
+          accessibilityState={{ checked: agreed, disabled: actionsBusy }}
+          className="min-h-9 max-w-full flex-row items-center justify-center gap-2 self-center active:opacity-60"
+          disabled={actionsBusy}
+          hitSlop={4}
+          onPress={onToggleAgreement}
+          testID="subscription-agreement-toggle"
+        >
+          <SelectionIndicator control="radio" disabled={actionsBusy} selected={agreed} />
+          <Text className="shrink text-xs text-muted-foreground">
+            <Trans
+              components={{ agreement: agreementLink }}
+              i18nKey="cloud.sheet.consentWithServiceAgreement"
+              t={t}
+            />
+          </Text>
+        </Pressable>
       ) : null}
       {onRestore || onWebCheckout ? (
         <View className="flex-row flex-wrap items-center justify-center gap-x-2">

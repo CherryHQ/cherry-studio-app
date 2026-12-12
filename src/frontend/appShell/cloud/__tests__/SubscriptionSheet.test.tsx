@@ -211,6 +211,7 @@ const mockShowToast = jest.fn();
 beforeAll(async () => {
   await i18n.init({
     lng: 'en-US',
+    interpolation: { escapeValue: false },
     keySeparator: false,
     resources: { 'en-US': { translation: en }, 'zh-CN': { translation: zh } },
   });
@@ -250,6 +251,15 @@ function allTextStrings(root: ReactTestRenderer['root']): string[] {
   return root.findAllByType(Text).map(({ props }) => flattenText(props.children));
 }
 
+function flattenRenderedNode(node: unknown): string {
+  if (typeof node === 'string' || typeof node === 'number') return String(node);
+  if (Array.isArray(node)) return node.map(flattenRenderedNode).join('');
+  if (node && typeof node === 'object' && 'children' in node) {
+    return flattenRenderedNode((node as { children?: unknown }).children);
+  }
+  return '';
+}
+
 function acceptAgreement(root: ReactTestRenderer['root']) {
   const radio = root.findAllByProps({ testID: 'subscription-agreement-toggle' })[0];
   if (!radio.props.accessibilityState.checked) act(() => radio.props.onPress());
@@ -276,7 +286,7 @@ test('shows live plan details and submits that plan through the default pill but
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
 
   expect(primary.props).toMatchObject({
-    children: 'Subscribe to Cherry Plus',
+    children: 'Subscribe · $9.99/mo',
     shape: 'pill',
     size: 'lg',
     variant: 'default',
@@ -285,17 +295,21 @@ test('shows live plan details and submits that plan through the default pill but
   expect(texts).toEqual(
     expect.arrayContaining([
       'Cherry Plus',
-      '$9.99/mo',
+      en['cloud.sheet.modelColumn'],
+      en['cloud.sheet.monthlyUsageLimits'],
       'Model Alpha',
       'Model Beta',
       'Up to ¥60',
       en['cloud.usage.sharedQuota'],
-      en['cloud.sheet.monthlyAllowanceNote'],
     ]),
+  );
+  expect(flattenRenderedNode(renderer.toJSON())).toContain(
+    'These are the equivalent limits when using only the corresponding model for the entire month, not separate allowances for each model (billed at official rates, view).',
   );
   const headers = root.findAllByProps({ accessibilityRole: 'header' });
   expect(headers.map(({ props }) => flattenText(props.children))).toContain('Cherry Plus');
   expect(texts.filter((item) => item === 'Cherry Plus')).toHaveLength(1);
+  expect(texts).not.toContain('$9.99/mo');
   expect(texts).not.toContain(en['cloud.subscription']);
   expect(texts).not.toContain(en['cloud.sheet.monthlyUsageColumn']);
 
@@ -354,14 +368,52 @@ test('shows a rolling request window and a bar scaled to the request group', () 
       '600 requests',
       en['cloud.sheet.monthlyRequestsColumn'],
       '1,200 requests',
-      en['cloud.sheet.rollingAllowanceNote'],
     ]),
+  );
+  expect(flattenRenderedNode(renderer.toJSON())).toContain(
+    'These are equivalents for using only one model in the rolling window. Shared amounts cannot be added together, and shorter limits may still apply (billed at official rates, view).',
   );
   expect(
     root
       .findAllByProps({ className: 'h-full rounded-full bg-brand' })
       .some(({ props }) => props.style?.width === '50%'),
   ).toBe(true);
+});
+
+test('highlights the highest allowance amount in brand red when tiers differ', () => {
+  const moneyAllowance = freeSummary.planAllowanceGroups[0].models[0].allowance!;
+  const root = renderSheet({
+    summary: {
+      ...freeSummary,
+      planAllowanceGroups: [
+        {
+          kind: 'CNY',
+          scale: 60_000_000,
+          hasRollingWindow: false,
+          models: [
+            {
+              id: 'top-model',
+              displayName: 'Top Model',
+              allowance: moneyAllowance,
+              displayUnits: 60_000_000,
+              ratio: 1,
+            },
+            {
+              id: 'base-model',
+              displayName: 'Base Model',
+              allowance: { ...moneyAllowance, display_limit_units: 30_000_000 },
+              displayUnits: 30_000_000,
+              ratio: 0.5,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  const topAmount = root.findAllByType(Text).find(({ props }) => props.children === 'Up to ¥60')!;
+  const baseAmount = root.findAllByType(Text).find(({ props }) => props.children === 'Up to ¥30')!;
+  expect(topAmount.props.className).toContain('text-brand');
+  expect(baseAmount.props.className).toContain('text-muted-foreground');
 });
 
 test('names the locked model in the contextual subtitle', () => {
@@ -383,13 +435,13 @@ test('starts with the requested plan and switches the price and action to the se
   const plusTab = root.findByProps({ accessibilityLabel: 'Cherry Plus', accessibilityRole: 'tab' });
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(proTab.props.accessibilityState.selected).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('CN¥19.99/mo');
+  expect(primary.props.children).toBe('Subscribe · CN¥19.99/mo');
   act(() => plusTab.props.onPress());
   expect(plusTab.props.accessibilityState.selected).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('$9.99/mo');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
 
-  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   acceptAgreement(root);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
@@ -424,7 +476,7 @@ test('updates the billing action presentation when the selected plan changes', (
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
-  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(primary.props.icon).toBeUndefined();
 
   act(() => proTab.props.onPress());
@@ -457,7 +509,7 @@ test('shows the active plan and merges footnote with privacy policy hyperlink', 
       `Active · Expires ${date}`,
       plusPlan.display_name,
       '$9.99/mo',
-      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.privacyPolicy']} · ${en['cloud.sheet.quotaDetailsLink']}`,
+      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.subscriptionServiceAgreement']}`,
     ]),
   );
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
@@ -484,18 +536,14 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
   expect(onRestore).toHaveBeenCalledTimes(1);
 
   const links = root.findAllByType(Text).filter(({ props }) => props.accessibilityRole === 'link');
-  const privacyLink = links.find(({ props }) => flattenText(props.children) === 'Privacy Policy')!;
-  act(() => privacyLink.props.onPress({ stopPropagation: jest.fn() }));
-  expect(openExternalUrl).toHaveBeenCalledWith(
-    'https://cherryai.com.cn/docs/en/about/privacypolicy/',
-  );
-
-  const termsLink = links.find(
-    ({ props }) => flattenText(props.children) === 'Terms of Use (including auto-renewal)',
+  const agreementLink = links.find(
+    ({ props }) =>
+      flattenText(props.children) ===
+      'Subscription Service Agreement (including auto-renewal rules)',
   )!;
-  act(() => termsLink.props.onPress({ stopPropagation: jest.fn() }));
+  act(() => agreementLink.props.onPress({ stopPropagation: jest.fn() }));
   expect(openExternalUrl).toHaveBeenCalledWith(
-    'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
+    'https://cloud.cherryai.com.cn/login/legal/cn/subscription-service/v1',
   );
 });
 
@@ -509,7 +557,7 @@ test('shows the web management footnote without an external icon for an active A
   });
 
   expect(allTextStrings(root)).toContain(
-    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']} · ${en['cloud.sheet.quotaDetailsLink']}`,
+    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.subscriptionServiceAgreement']}`,
   );
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeUndefined();
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
@@ -551,8 +599,12 @@ test('renders a store-supplied price and dynamic metadata without hardcoded mark
   });
   const text = root.findAllByType(Text).map(({ props }) => props.children);
   expect(text).toEqual(
-    expect.arrayContaining(['Play Console description', '€8.49/mo', 'Model Alpha', 'Model Beta']),
+    expect.arrayContaining(['Play Console description', 'Model Alpha', 'Model Beta']),
   );
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · €8.49/mo',
+  );
+  expect(text).not.toContain('€8.49/mo');
   expect(text).not.toContain('Pricing unavailable');
   expect(text).not.toContain('Higher cloud quotas');
   expect(text).not.toContain('Key benefits');
@@ -789,24 +841,32 @@ test('switches an open page to guest preview on sign-out without auto-opening lo
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
   expect(mockRouterBack).not.toHaveBeenCalled();
   expect(mockRouterPush).toHaveBeenCalledTimes(1);
-  expect(allTextStrings(root)).toContain('$9.99/mo');
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · $9.99/mo',
+  );
 });
 
 test('retains loaded store prices across dismissal and refetches for a different account', async () => {
   setupHost();
   mockStore.native.getProducts.mockResolvedValueOnce([localPrice]);
   const root = await renderHost();
-  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    `Subscribe · ${localPrice.displayPrice}`,
+  );
 
   act(closeSubscriptionSheet);
   await act(async () => openSubscriptionSheet({ source: 'usage' }));
-  expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    `Subscribe · ${localPrice.displayPrice}`,
+  );
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
 
   mockSnapshot = { ...mockSnapshot, account: storeState('other').account };
   await updateHost();
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
-  expect(allTextStrings(root)).not.toContain(localPrice.displayPrice);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe to Cherry Plus',
+  );
 });
 
 test.each(['incomplete', 'stale'] as const)(
@@ -837,17 +897,23 @@ test.each(['incomplete', 'stale'] as const)(
       .mockResolvedValueOnce([localPrice])
       .mockReturnValueOnce(prices.promise);
     const root = await renderHost();
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      `Subscribe · ${localPrice.displayPrice}`,
+    );
 
     act(closeSubscriptionSheet);
     if (cacheState === 'stale') clock.mockReturnValue(now + 60_000);
     await act(async () => openSubscriptionSheet({ source: 'usage' }));
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      `Subscribe · ${localPrice.displayPrice}`,
+    );
     expect(allTextStrings(root)).not.toContain(en['cloud.billing.loadingStoreProducts']);
 
     await act(async () => prices.resolve([{ ...localPrice, displayPrice: '9,49 €' }]));
-    expect(allTextStrings(root)).toContain('9,49 €');
+    expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+      'Subscribe · 9,49 €',
+    );
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
   },
 );
@@ -864,12 +930,12 @@ test('loads localized store pricing and allows a plan with web purchasing disabl
   );
   await act(async () => prices.resolve([localPrice]));
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([{ productId: 'store-plus' }]);
-  expect(primary.props).toMatchObject({ disabled: true, children: 'Subscribe to Cherry Plus' });
+  expect(primary.props).toMatchObject({ disabled: true, children: 'Subscribe · 8,49 €' });
   acceptAgreement(root);
   expect(primary.props.disabled).toBe(false);
   expect(primary.props.icon).toBeUndefined();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
-  expect(labels).toContain('8,49 €');
+  expect(labels).not.toContain('8,49 €');
   expect(labels).not.toContain('$9.99/mo');
 
   await act(async () => primary.props.onPress());
@@ -910,8 +976,10 @@ test.each(['retry button', 'foreground'] as const)(
     });
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
     expect(mockStore.native.purchase).not.toHaveBeenCalled();
-    expect(primary.props).toMatchObject({ children: 'Subscribe to Cherry Plus', disabled: true });
-    expect(allTextStrings(root)).toContain(localPrice.displayPrice);
+    expect(primary.props).toMatchObject({
+      children: `Subscribe · ${localPrice.displayPrice}`,
+      disabled: true,
+    });
   },
 );
 
@@ -946,8 +1014,8 @@ test('discards a store price that resolves after the sheet closes', async () => 
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(true);
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).not.toContain(
-    localPrice.displayPrice,
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe to Cherry Plus',
   );
 });
 
@@ -988,8 +1056,11 @@ test('uses the mapped Play base plan and dynamic store metadata when multiple of
   ]);
   const root = await renderHost();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
-  expect(labels).toEqual(expect.arrayContaining(['8,49 €/mo', 'Play Store monthly tier']));
+  expect(labels).toContain('Play Store monthly tier');
   expect(labels).not.toContain('99,90 €');
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · 8,49 €/mo',
+  );
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([
     { productId: 'store-plus', basePlanId: 'monthly' },
   ]);
@@ -1018,13 +1089,11 @@ test('uses unified native SubscriptionSheet + StoreKit 2 purchase on iOS and kee
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · ¥19.90/mo');
   expect(allTextStrings(root)).toEqual(
     expect.arrayContaining([
-      '¥19.90/mo',
       en['cloud.sheet.restorePurchases'],
-      'Privacy Policy',
-      'Terms of Use (including auto-renewal)',
+      'Subscription Service Agreement (including auto-renewal rules)',
     ]),
   );
 
@@ -1106,9 +1175,9 @@ test('opens /subscription directly while signed out, shows public plan details, 
   expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
   expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
   expect(root.findByType(SubscriptionSheet)).toBeTruthy();
-  expect(allTextStrings(root)).toContain('$9.99/mo');
 
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(primary.props.disabled).toBe(true);
   acceptAgreement(root);
   expect(primary.props.disabled).toBe(false);
@@ -1359,7 +1428,7 @@ test('prioritizes native Alipay app checkout on APK and opens system browser fro
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   expect(primary.props.icon).toBeUndefined();
   expect(createWebCheckout).not.toHaveBeenCalled();
 
@@ -1438,7 +1507,7 @@ test('makes app Alipay primary, omits web link inside quote form, and requests f
   cloud.createAlipayPurchase.mockRejectedValueOnce({ status: 409, code: 'ALIPAY_QUOTE_EXPIRED' });
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe · $9.99/mo');
   acceptAgreement(root);
   await act(async () => primary.props.onPress());
   expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
@@ -2049,7 +2118,7 @@ test.each([
           ? { label: en['cloud.alipay.confirmingTimeout'] }
           : { label: en['cloud.billing.restoreFailed'], variant: 'danger' },
       );
-      expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+      expect(primary.props.children).toBe('Subscribe · $9.99/mo');
     }
   },
 );
@@ -2129,7 +2198,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(root.findAllByProps({ testID: 'alipay-checkout-confirm' })).toHaveLength(0);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
-    'Subscribe to Cherry Plus',
+    'Subscribe · $9.99/mo',
   );
 });
 
