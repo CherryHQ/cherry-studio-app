@@ -337,7 +337,7 @@ export function BottomSheet(props: BottomSheetProps) {
     if (active && childCount === 0) dismiss();
   }, [active, childCount, dismiss]);
 
-  useNavigationOverlay(open || isPresented, dismissible ? dismiss : undefined);
+  useNavigationOverlay(open || isPresented, dismissible ? dismiss : undefined, open);
 
   const handleHardwareBackPress = useEffectEvent(() => {
     if (!active || childCount > 0) return false;
