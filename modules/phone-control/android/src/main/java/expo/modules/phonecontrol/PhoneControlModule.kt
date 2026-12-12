@@ -12,7 +12,6 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
-import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
 import expo.modules.kotlin.functions.Coroutine
@@ -623,7 +622,7 @@ class PhoneControlModule : Module() {
       if (!ownsDisplay(id)) return "display_unavailable"
       if (virtual && !hasUnlockedDevice()) return "keyguard"
       val failure = consumeConfirmation(token)
-      if (failure == null) displayBridge?.requestFreshFrame(id, SystemClock.elapsedRealtime())
+      if (failure == null) displayBridge?.requestFreshFrame(id)
       return failure
     }
 
@@ -679,9 +678,18 @@ class PhoneControlModule : Module() {
       }
       "input_text" -> {
         val text = request["text"] as? String ?: return actionResult(false, "invalid_text")
+        // Reuse the complete window scan: passwords, data-sensitive nodes and incomplete scans
+        // all fail closed. Recheck after setText, which can itself move the input focus.
+        fun safeToType(): Boolean = hasUnlockedDevice() && service === accessibility && if (window == null) {
+          accessibility?.currentWindow(id) == null
+        } else {
+          accessibility?.mayExposeScreenshot(id, window, fullDisplay = false) == true
+        }
+        if (virtual && !safeToType()) return actionResult(false, "target_changed")
         beforeDispatch()?.let { return actionResult(false, it) }
-        if (window != null && accessibility != null) accessibility.setText(id, window, text)
-        else virtual && currentPackage != null && displayBridge?.inputTextViaClipboard(id, text, currentPackage) == true
+        val applied = window != null && accessibility != null && accessibility.setText(id, window, text)
+        applied || (virtual && currentPackage != null &&
+          displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::safeToType) == true)
       }
       "back", "home", "recents" -> {
         if (type == "recents" && id != Display.DEFAULT_DISPLAY) {

@@ -98,7 +98,11 @@ function AgentPip({
   }));
 
   const needsHandoff =
-    waiting && state.mode === 'virtual_display' && Boolean(state.targetPackageName);
+    waiting &&
+    state.mode === 'virtual_display' &&
+    state.displayId !== null &&
+    state.pauseReason !== 'shell_disconnected' &&
+    Boolean(state.targetPackageName);
   const canResume = status === 'paused' || (waiting && !needsHandoff);
   const taskActionLabel = needsHandoff
     ? t('phoneControl.overlay.bringToFront', 'Bring app to front')

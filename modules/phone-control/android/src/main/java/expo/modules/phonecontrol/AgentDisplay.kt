@@ -39,6 +39,7 @@ internal class AgentDisplay(
   private var scratch: Bitmap? = null
   private val paint = Paint(Paint.FILTER_BITMAP_FLAG)
   private var lastReadAt = 0L
+  private var frameTimeMs = 0L
   private val readLatest = Runnable(::readLatestImage)
 
   var id: Int = android.view.Display.INVALID_DISPLAY
@@ -49,7 +50,10 @@ internal class AgentDisplay(
     private set
 
   init {
+    // Timestamp notifications on the same clock as actions and window changes. Image.timestamp
+    // is producer-specific, and the throttled copy below may run after a later action.
     reader.setOnImageAvailableListener({
+      frameTimeMs = SystemClock.elapsedRealtime()
       if (!handler.hasCallbacks(readLatest)) {
         handler.postAtTime(readLatest, maxOf(SystemClock.uptimeMillis(), lastReadAt + FRAME_INTERVAL_MS))
       }
@@ -67,9 +71,9 @@ internal class AgentDisplay(
 
   private fun readLatestImage() {
     lastReadAt = SystemClock.uptimeMillis()
-    val arrivedAt = SystemClock.elapsedRealtime()
+    val arrivedAt = frameTimeMs
     val bitmap = runCatching {
-      reader.acquireLatestImage()?.use(::copyFrame)
+      synchronized(reader) { reader.acquireLatestImage() }?.use(::copyFrame)
     }.getOrNull() ?: return
 
     synchronized(lock) {
@@ -133,12 +137,19 @@ internal class AgentDisplay(
     }
   }
 
+  // A pre-action buffer can still be queued with its notification pending on the reader thread.
+  // Already acquired images retain their earlier callback time even if the copy is in flight.
+  fun discardPendingImages() {
+    synchronized(reader) { reader.acquireLatestImage()?.close() }
+  }
+
   suspend fun capture(requireFreshAfterMs: Long? = null, minimumFrameTimeMs: Long = 0): String? {
+    val threshold = maxOf(requireFreshAfterMs ?: 0L, minimumFrameTimeMs)
     if (requireFreshAfterMs != null) {
-      withTimeoutOrNull(240) {
+      withTimeoutOrNull(500L) {
         frameUpdates.first {
           synchronized(lock) {
-            closed || (latest?.frameTimeMs ?: 0L) >= requireFreshAfterMs
+            closed || (latest?.frameTimeMs ?: 0L) >= threshold
           }
         }
       }
@@ -146,7 +157,7 @@ internal class AgentDisplay(
     return withContext(Dispatchers.Default) {
       synchronized(lock) {
         latest?.takeIf {
-          !closed && it.displayGeneration == displayGeneration && it.frameTimeMs >= minimumFrameTimeMs
+          !closed && it.displayGeneration == displayGeneration && it.frameTimeMs >= threshold
         }?.let { encodePhoneControlJpeg(it.bitmap) }
       }
     }

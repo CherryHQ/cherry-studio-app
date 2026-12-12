@@ -3,6 +3,7 @@ import * as z from 'zod';
 
 import type {
   PhoneControlActionRequest,
+  PhoneControlActionResult,
   PhoneControlAppInfo,
   PhoneControlTakeoverReason,
   PhoneControlTaskStep,
@@ -95,10 +96,10 @@ type DecisionInput = {
   feedback?: string;
 };
 
-export type PhoneOperatorDecider = (
-  input: DecisionInput,
-  signal: AbortSignal,
-) => Promise<z.infer<typeof phoneOperatorDecisionSchema>>;
+export type PhoneOperatorDecider = {
+  (input: DecisionInput, signal: AbortSignal): Promise<z.infer<typeof phoneOperatorDecisionSchema>>;
+  readonly acceptsImages?: boolean;
+};
 
 export type PreparePhoneOperatorDecider = (
   model: PhoneOperatorModel,
@@ -117,7 +118,7 @@ type OperatorTask = {
   gate: TaskGate;
   signal: AbortSignal;
   getSurface(): PhoneControlSurface;
-  onSurface(surface: PhoneControlSurface): void;
+  onLaunchSettling?(until: number): void;
   onObservation(observation: PhoneControlObservation): void;
   onAction(description: string): void;
   onStep(step: PhoneControlTaskStep): void;
@@ -126,6 +127,10 @@ type OperatorTask = {
 const CAPTURE_RETRY_MS = 250;
 const MAX_CAPTURE_ATTEMPTS = 4;
 const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
+
+function waitForCapture() {
+  return new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
+}
 
 function normalizeGesture(action: PhoneControlActionRequest): PhoneControlActionRequest {
   if (action.type !== 'swipe') return action;
@@ -200,9 +205,22 @@ export class PhoneOperatorAgent {
       const decide = await this.prepareDecision(request.model, signal, task.visionModel);
       let pendingLaunch = targetApp;
       let launchSettlesAt = 0;
+      const markLaunch = () => {
+        launchSettlesAt = Date.now() + MAX_CAPTURE_ATTEMPTS * CAPTURE_RETRY_MS;
+        task.onLaunchSettling?.(launchSettlesAt);
+      };
       let attempts = 0;
       let captureFailures = 0;
-      let wantsScreenshot = true;
+      let wantsScreenshot: boolean;
+      wantsScreenshot = true;
+      const retryCapture = async () => {
+        wantsScreenshot = true;
+        if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {
+          gate.pause('unknown', 'Open an accessible app on the selected display, then resume.');
+        } else {
+          await waitForCapture();
+        }
+      };
       let isVerifying = false;
       let feedback: string | undefined;
       let previousGeneration = gate.generation;
@@ -231,6 +249,7 @@ export class PhoneOperatorAgent {
           if (!gate.isCurrent(generation)) continue;
           if (task.isAppBlocked(app.packageName)) return blocked(app.packageName);
           pendingLaunch = undefined;
+          markLaunch();
           const launched = await this.driver.launchApp(app.packageName, surface.displayId);
           record(
             { type: 'launch_app', packageName: app.packageName },
@@ -245,11 +264,13 @@ export class PhoneOperatorAgent {
             }
             return finish('error', `Could not open ${app.label}.`);
           }
-          launchSettlesAt = Date.now() + MAX_CAPTURE_ATTEMPTS * CAPTURE_RETRY_MS;
+          markLaunch();
         }
 
         if (!gate.isCurrent(generation)) continue;
-        const captured = await this.driver.captureState(surface.displayId, wantsScreenshot);
+        const captured: PhoneControlObservation | null = await this.driver
+          .captureState(surface.displayId, wantsScreenshot)
+          .catch(() => null);
         if (!gate.isCurrent(generation)) continue;
         const startingOnCherry = isInitialCherryWindow(
           surface,
@@ -258,7 +279,7 @@ export class PhoneOperatorAgent {
           task.ownPackageName,
           captured?.packageName,
         );
-        const screen =
+        const screen: PhoneControlObservation | null =
           startingOnCherry && captured
             ? { ...captured, uiTree: [], screenshotBase64: undefined }
             : captured;
@@ -277,6 +298,16 @@ export class PhoneOperatorAgent {
             (screen.packageName && screen.packageName === task.ownPackageName
               ? 'app_conflict'
               : null);
+          if (
+            pauseReason === 'app_conflict' &&
+            surface.mode === 'foreground_accessibility' &&
+            screen.packageName &&
+            screen.packageName === task.ownPackageName &&
+            Date.now() < launchSettlesAt
+          ) {
+            await waitForCapture();
+            continue;
+          }
           if (pauseReason && !(startingOnCherry && pauseReason === 'app_conflict')) {
             gate.pause(pauseReason);
             continue;
@@ -284,37 +315,40 @@ export class PhoneOperatorAgent {
         }
         if (!screen?.packageName || screen.displayId !== surface.displayId) {
           if (await this.recoverSurface(task, surface, generation)) continue;
-          if (!gate.isCurrent(generation)) continue;
-          if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {
-            gate.pause('unknown', 'Open an accessible app on the selected display, then resume.');
-          } else {
-            await new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
-          }
+          if (gate.isCurrent(generation)) await retryCapture();
           continue;
         }
-        captureFailures = 0;
         if (targetApp && screen.packageName !== targetApp.packageName) {
           if (Date.now() < launchSettlesAt) {
-            await new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
+            await waitForCapture();
             continue;
           }
           gate.pause('app_conflict', `Return to ${targetApp.label}, then resume.`);
           continue;
         }
+        const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
+        if (needsPixels && decide.acceptsImages === false) {
+          return finish(
+            'error',
+            'Selected model cannot inspect screens without UI text; select a vision-capable model.',
+          );
+        }
+        const availableApps = targetApp
+          ? []
+          : apps.filter((app) => !task.isAppBlocked(app.packageName));
+        // Only the initial app chooser can use the installed-app list as its entire input.
+        const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
+        if (!choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
+          if (wantsScreenshot) await retryCapture();
+          else wantsScreenshot = true;
+          continue;
+        }
+        captureFailures = 0;
         if (!startingOnCherry) {
           observedApp = {
             packageName: screen.packageName,
             label: screen.appLabel ?? screen.packageName,
           };
-        }
-        if (
-          !wantsScreenshot &&
-          !screen.uiTree.some(({ text, contentDescription, resourceId }) =>
-            Boolean(text || contentDescription || resourceId),
-          )
-        ) {
-          wantsScreenshot = true;
-          continue;
         }
         task.onObservation(screen);
         if (!gate.isCurrent(generation)) continue;
@@ -326,7 +360,7 @@ export class PhoneOperatorAgent {
             {
               goal: request.goal,
               targetApp,
-              apps: targetApp ? [] : apps.filter((app) => !task.isAppBlocked(app.packageName)),
+              apps: availableApps,
               observation: screen,
               recentSteps: steps.slice(-8),
               remainingActions: request.maxSteps - steps.length,
@@ -349,6 +383,15 @@ export class PhoneOperatorAgent {
           continue;
         }
         if (decision.type === 'error') return finish('error', decision.summary);
+        // The protected launcher exposes only installed apps. It cannot verify a screen result.
+        if (
+          choosingApp &&
+          (decision.type !== 'action' ||
+            (decision.action.type !== 'launch_app' && decision.action.type !== 'home'))
+        ) {
+          feedback = 'Choose an installed app with launch_app or use home to leave Cherry.';
+          continue;
+        }
         if (decision.type === 'complete') {
           if (isVerifying) {
             gate.complete();
@@ -375,16 +418,11 @@ export class PhoneOperatorAgent {
         }
 
         const proposed = normalizeGesture(decision.action);
-        if (startingOnCherry && proposed.type !== 'launch_app' && proposed.type !== 'home') {
-          feedback = 'Choose an installed app with launch_app or use home to leave Cherry.';
-          continue;
-        }
         if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
           return blocked(proposed.packageName);
-        const visionOnly = surface.mode === 'virtual_display' && screen.uiTree.length === 0;
         if (
           proposed.type === 'input_text' &&
-          !visionOnly &&
+          surface.mode === 'foreground_accessibility' &&
           !screen.uiTree.some((node) => node.editable && node.focused)
         ) {
           wantsScreenshot = true;
@@ -424,13 +462,15 @@ export class PhoneOperatorAgent {
           gate.pause('payment');
           continue;
         }
-        const checkImage = approval.decision === 'ask' && !hasLabeledTarget(proposed, screen);
         let choice: ActionApprovalChoice | undefined;
         let confirmationToken = approval.grantedForTask ? uuid() : undefined;
         if (approval.decision === 'ask') {
-          if (checkImage && !screen.screenshotBase64) {
+          if (
+            !screen.screenshotBase64?.trim() &&
+            (!wantsScreenshot || !hasMeaningfulUiTree(actionTargets(proposed, screen)))
+          ) {
             wantsScreenshot = true;
-            feedback = 'An unlabeled control needs a screenshot before confirmation.';
+            feedback = 'Check the target on the fresh screen before requesting confirmation.';
             continue;
           }
           const id = uuid();
@@ -448,6 +488,7 @@ export class PhoneOperatorAgent {
               packageName: screen.packageName,
               appLabel: screen.appLabel,
               targetDescription: risk.sensitive.summary ?? undefined,
+              ...confirmationPreview(proposed, screen),
               ...(txBefore && { transactionSummary: txBefore.summary }),
               createdAt: Date.now(),
             },
@@ -490,8 +531,8 @@ export class PhoneOperatorAgent {
           }
           confirmationToken = id;
         }
-        if (needsTargetCheck) {
-          const current = await this.driver.captureState(surface.displayId, checkImage);
+        if (needsTargetCheck || confirmationToken) {
+          const current = await this.driver.captureState(surface.displayId, false);
           if (!gate.isCurrent(generation)) continue;
           if (current?.packageName && task.isAppBlocked(current.packageName))
             return blocked(current.packageName);
@@ -519,7 +560,7 @@ export class PhoneOperatorAgent {
               continue;
             }
           }
-          if (!current || !isSameActionTarget(proposed, screen, current, checkImage)) {
+          if (!current || !isSameActionTarget(proposed, screen, current)) {
             wantsScreenshot = true;
             isVerifying = false;
             feedback = 'The Android action target changed. Re-evaluate it on the fresh screen.';
@@ -546,7 +587,8 @@ export class PhoneOperatorAgent {
             }
           : proposed;
         // launch_app can start an installed app without targeting Cherry's protected window.
-        const dispatchResult =
+        if (proposed.type === 'launch_app') markLaunch();
+        const dispatchResult: Promise<PhoneControlActionResult> =
           startingOnCherry && proposed.type === 'home'
             ? this.driver.openHomeFromCherry(screen.packageName, signal)
             : this.driver.performAction(
@@ -554,7 +596,7 @@ export class PhoneOperatorAgent {
                 surface.displayId,
                 startingOnCherry ? undefined : screen.packageName,
               );
-        const result = await dispatchResult.catch(() => ({
+        const result: PhoneControlActionResult = await dispatchResult.catch(() => ({
           ok: false,
           message: 'native_action_failed',
         }));
@@ -562,7 +604,8 @@ export class PhoneOperatorAgent {
           proposed,
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
         );
-        wantsScreenshot = visionOnly || !result.ok;
+        if (proposed.type === 'launch_app' && result.ok) markLaunch();
+        wantsScreenshot = needsPixels || !result.ok;
         isVerifying = false;
         feedback = result.ok
           ? 'The action was dispatched. Check the screen to determine what happened.'
@@ -592,12 +635,10 @@ export class PhoneOperatorAgent {
     if (surface.mode !== 'virtual_display') return false;
     if (await this.driver.isSurfaceAvailable(surface).catch(() => false)) return false;
     if (!task.gate.isCurrent(generation)) return false;
-    task.gate.pause(
-      'shell_disconnected',
-      'The virtual display was lost. Open the app on the phone to resume.',
-    );
     await this.driver.destroyVirtualDisplay().catch(() => undefined);
-    task.onSurface({ mode: 'foreground_accessibility', displayId: 0 });
+    if (task.gate.isCurrent(generation)) {
+      task.gate.pause('shell_disconnected', 'Reconnect the helper to resume on a virtual display.');
+    }
     return true;
   }
 }
@@ -640,24 +681,20 @@ function isSameActionTarget(
   action: PhoneControlActionRequest,
   original: PhoneControlObservation,
   current: PhoneControlObservation,
-  checkImage: boolean,
 ) {
   if (
+    current.blockedReason ||
+    current.hasPasswordField ||
     original.displayId !== current.displayId ||
     original.packageName !== current.packageName ||
-    original.activityName !== current.activityName ||
+    (original.activityName ?? null) !== (current.activityName ?? null) ||
     original.width !== current.width ||
     original.height !== current.height
   )
     return false;
   const before = actionTargets(action, original).map(({ index: _index, ...node }) => node);
   const after = actionTargets(action, current).map(({ index: _index, ...node }) => node);
-  return (
-    JSON.stringify(before) === JSON.stringify(after) &&
-    (!checkImage ||
-      (Boolean(original.screenshotBase64) &&
-        original.screenshotBase64 === current.screenshotBase64))
-  );
+  return JSON.stringify(before) === JSON.stringify(after);
 }
 
 function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
@@ -673,8 +710,34 @@ function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlO
   return JSON.stringify([screen.packageName, screen.activityName, action.type, targets]);
 }
 
-function hasLabeledTarget(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
-  return actionTargets(action, screen).some(
-    (node) => node.text?.trim() || node.contentDescription?.trim() || node.resourceId?.trim(),
+function hasMeaningfulUiTree(nodes: PhoneControlObservation['uiTree']) {
+  return nodes.some(
+    (node) =>
+      node.text?.trim() ||
+      node.contentDescription?.trim() ||
+      ((node.clickable || node.editable) && node.resourceId?.trim()),
   );
+}
+
+function confirmationPreview(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  if (!screen.screenshotBase64) return {};
+  const point =
+    action.type === 'tap' || action.type === 'long_press'
+      ? action
+      : action.type === 'swipe'
+        ? action.from
+        : actionTargets(action, screen)[0]?.center;
+  return {
+    screenshotBase64: screen.screenshotBase64,
+    ...(point &&
+      screen.width > 0 &&
+      screen.height > 0 && {
+        targetPoint: {
+          x: point.x,
+          y: point.y,
+          displayWidth: screen.width,
+          displayHeight: screen.height,
+        },
+      }),
+  };
 }

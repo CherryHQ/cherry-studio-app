@@ -183,22 +183,26 @@ internal class VirtualDisplayShellBridge(
     if (framesRedacted || (framePackage != null && framePackage != owner)) {
       // Frames may have arrived while the previous owner or password field was still visible.
       target.invalidate()
-      requestFreshFrame(id, SystemClock.elapsedRealtime())
+      requestFreshFrame(id)
     }
     framePackage = owner
     framesRedacted = false
   }
 
-  fun requestFreshFrame(id: Int, afterMs: Long) {
-    if (id == displayId) freshAfterMs = afterMs
+  fun requestFreshFrame(id: Int) {
+    val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return
+    target.discardPendingImages()
+    // Exclude the entire dispatch millisecond, including frames cached just before the action.
+    freshAfterMs = SystemClock.elapsedRealtime() + 1L
   }
 
   suspend fun capture(id: Int, windowSinceMs: Long): String? {
     val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return null
     val threshold = freshAfterMs
+    val frame = target.capture(threshold, windowSinceMs) ?: return null
+    if (target !== activeDisplay || id != displayId || framesRedacted || freshAfterMs != threshold) return null
     freshAfterMs = null
-    val frame = target.capture(threshold, windowSinceMs)
-    return frame.takeIf { target === activeDisplay && id == displayId }
+    return frame
   }
 
   suspend fun launch(intent: Intent, requestedDisplay: Int, activityContext: Context): Boolean {
@@ -211,7 +215,7 @@ internal class VirtualDisplayShellBridge(
     val target = activeDisplay?.takeIf { it.id == requestedDisplay && displayId == requestedDisplay } ?: return false
     val component = intent.component ?: return false
     target.invalidate()
-    requestFreshFrame(requestedDisplay, SystemClock.elapsedRealtime())
+    requestFreshFrame(requestedDisplay)
     return callHelper(target.owner, false) {
       it.launchApp(requestedDisplay, component.packageName, component.flattenToShortString())
     }
@@ -241,15 +245,19 @@ internal class VirtualDisplayShellBridge(
       ?.takeIf { activeDisplay === target && displayId == id }
   }
 
-  suspend fun inputTextViaClipboard(id: Int, text: String, expectedPackage: String): Boolean {
+  suspend fun inputTextViaClipboard(
+    id: Int, text: String, expectedPackage: String, safeToType: () -> Boolean,
+  ): Boolean {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
-    if (text.length > 16_384 || topPackage(id) != expectedPackage) return false
+    if (text.length > 16_384 || topPackage(id) != expectedPackage || !safeToType()) return false
     var pasted: Boolean
     var restored: Boolean
     try {
       if (callHelper(target.owner, -1) { it.setClipText(text) } != 0) return false
       delay(80)
-      pasted = topPackage(id) == expectedPackage && onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_V) }
+      if (topPackage(id) != expectedPackage || !safeToType()) return false
+      requestFreshFrame(id)
+      pasted = onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_V) }
       if (pasted) delay(150)
     } finally {
       restored = withContext(NonCancellable) { callHelper(target.owner, false) { it.restoreClip() } }

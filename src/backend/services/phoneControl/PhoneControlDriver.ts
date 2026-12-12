@@ -22,7 +22,6 @@ export type PhoneControlObservation = PhoneControlScreenSnapshot;
 export type PhoneControlSurface = {
   mode: PhoneControlMode;
   displayId: number;
-  degradedReason?: string;
 };
 
 export class PhoneControlDriver {
@@ -70,24 +69,27 @@ export class PhoneControlDriver {
     keepScreenAwake: boolean;
     selfCheck?: PhoneControlSelfCheck;
   }): Promise<PhoneControlSurface> {
-    const foreground = { mode: 'foreground_accessibility', displayId: 0 } as const;
-    if (preferredMode !== 'virtual_display') return foreground;
+    if (preferredMode === 'foreground_accessibility') return { mode: preferredMode, displayId: 0 };
 
     const check = selfCheck ?? (await this.runSelfCheck().catch(() => null));
-    if (!check) return { ...foreground, degradedReason: 'self_check_failed' };
-    if (!check.helperConnected) {
-      return { ...foreground, degradedReason: 'wireless_shell_disconnected' };
-    }
-    if (!check.canCreateVirtualDisplay) {
-      return { ...foreground, degradedReason: 'virtual_display_unavailable' };
-    }
+    if (!check) throw new Error('Cannot verify background mode (self_check_failed).');
+    if (!check.helperConnected)
+      throw new Error('Reconnect the Phone Control helper (wireless_shell_disconnected).');
+    if (!check.canCreateVirtualDisplay)
+      throw new Error(
+        'This device does not support background mode (virtual_display_unavailable).',
+      );
 
     const display = await this.native.createVirtualDisplay({ keepScreenAwake }).catch(() => null);
-    if (display?.displayId != null && display.displayId > 0) {
+    if (
+      display?.displayId != null &&
+      Number.isSafeInteger(display.displayId) &&
+      display.displayId > 0
+    ) {
       return { mode: 'virtual_display', displayId: display.displayId };
     }
     await this.destroyVirtualDisplay().catch(() => undefined);
-    return { ...foreground, degradedReason: 'virtual_display_creation_failed' };
+    throw new Error('Could not create a virtual display (virtual_display_creation_failed).');
   }
 
   async isSurfaceAvailable(surface: PhoneControlSurface) {

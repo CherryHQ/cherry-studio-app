@@ -1,4 +1,4 @@
-import { BottomSheet, Button, useToast } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Image, useToast } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -80,7 +80,8 @@ function ConfirmationSheet({
   const { toast } = useToast();
   const { isRunning, run } = useAsyncAction();
   const [kindKey, kindLabel] = ACTION_KINDS[confirmation.actionKind];
-  const { targetDescription, transactionSummary } = confirmation;
+  const { screenshotBase64, targetPoint, targetDescription, transactionSummary } = confirmation;
+  const aspectRatio = targetPoint && targetPoint.displayWidth / targetPoint.displayHeight;
   const showTarget =
     targetDescription && !transactionSummary?.split('\n').includes(targetDescription);
   const submit = async (choice: ActionApprovalChoice) => {
@@ -155,6 +156,40 @@ function ConfirmationSheet({
         <Text className="text-base text-foreground" selectable>
           {confirmation.summary}
         </Text>
+        {screenshotBase64 ? (
+          <View className="items-center rounded-lg border border-border bg-secondary p-3">
+            <View
+              className="max-w-full"
+              style={
+                aspectRatio
+                  ? { aspectRatio, width: Math.min(288, 208 * aspectRatio) }
+                  : { width: '100%', height: 208 }
+              }
+            >
+              <Image
+                accessible
+                accessibilityLabel={t('phoneControl.overlay.preview')}
+                cachePolicy="none"
+                className="size-full"
+                contentFit="contain"
+                source={`data:image/jpeg;base64,${screenshotBase64}`}
+              />
+              {targetPoint ? (
+                <View
+                  pointerEvents="none"
+                  className="absolute size-5 items-center justify-center rounded-full border-2 border-primary-foreground"
+                  style={{
+                    left: `${(100 * targetPoint.x) / targetPoint.displayWidth}%`,
+                    top: `${(100 * targetPoint.y) / targetPoint.displayHeight}%`,
+                    transform: [{ translateX: -10 }, { translateY: -10 }],
+                  }}
+                >
+                  <View className="size-full rounded-full border-2 border-primary bg-primary/20" />
+                </View>
+              ) : null}
+            </View>
+          </View>
+        ) : null}
         {targetDescription || transactionSummary ? (
           <View className="gap-1">
             <Text className="font-medium text-xs text-muted-foreground">

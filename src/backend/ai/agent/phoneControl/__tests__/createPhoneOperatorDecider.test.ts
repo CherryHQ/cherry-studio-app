@@ -146,6 +146,7 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
       signal,
       capability === 'unset' ? undefined : preferredModel,
     );
+    expect(decide.acceptsImages).toBe(capability !== 'unset');
     for (const isVerifying of [false, true]) {
       await expect(
         decide(

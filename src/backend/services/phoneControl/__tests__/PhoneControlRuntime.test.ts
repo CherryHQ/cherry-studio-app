@@ -243,36 +243,46 @@ test('runs on the helper display when accessibility and foreground touch are una
   expect(task.native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
 });
 
-test.each(['foreground', 'missing target', 'disconnected helper', 'creation failed'] as const)(
-  'requires foreground accessibility when the execution surface is foreground (%s)',
-  async (scenario) => {
-    const task = setup({
-      preferences: {
-        'feature.phone_control.mode':
-          scenario === 'foreground' ? 'foreground_accessibility' : 'virtual_display',
-      },
-      selfCheck: {
-        accessibilityEnabled: scenario === 'foreground',
-        canDispatchTouch: false,
-        helperConnected: scenario !== 'disconnected helper',
-      },
-    });
-    if (scenario === 'creation failed')
-      task.native.createVirtualDisplay.mockRejectedValueOnce(new Error('Unavailable'));
-    const targetPackageName = scenario === 'missing target' ? undefined : app.packageName;
-    await expect(
-      task.runtime.runTask({ ...request, targetPackageName }, new AbortController().signal),
-    ).resolves.toMatchObject({
-      status: 'error',
-      summary:
-        'Phone Control requires a supported Android device with its accessibility service enabled.',
-    });
-    expect(task.native.launchApp).not.toHaveBeenCalled();
-    expect(task.native.captureState).not.toHaveBeenCalled();
-    if (scenario === 'creation failed')
-      expect(task.native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
-  },
-);
+test('requires foreground accessibility and touch for explicit foreground execution', async () => {
+  const task = setup({ selfCheck: { canDispatchTouch: false } });
+  await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'error',
+    summary:
+      'Phone Control requires a supported Android device with its accessibility service enabled.',
+  });
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.captureState).not.toHaveBeenCalled();
+});
+
+test('a resume during background setup cannot restore the target on the main screen', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  const result = runtime.runTask(request, new AbortController().signal);
+  await runtime.pauseTask();
+  await expect(runtime.resumeTask()).resolves.toBe(true);
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(native.bringAppToForeground).not.toHaveBeenCalled();
+  expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
+});
+
+test('requires an explicit package for background tasks before opening any display', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  task.complete();
+  const result = await task.runtime.runTask(
+    { ...request, targetPackageName: undefined },
+    new AbortController().signal,
+  );
+  expect(result).toMatchObject({
+    status: 'error',
+    summary: expect.stringMatching(/package_name.*phone_list_apps/),
+    steps: [],
+  });
+  expect(task.native.createVirtualDisplay).not.toHaveBeenCalled();
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.captureState).not.toHaveBeenCalled();
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+});
 
 test.each(['stop', 'dispose'] as const)(
   'publishes guided pairing progress, refreshes capabilities on connection and releases the listener on %s',
@@ -410,92 +420,183 @@ test('a protected Cherry window event permits an untargeted foreground launch', 
   });
 });
 
-test.each([
-  [
-    'the Android 12 shell is disconnected',
-    { androidApiLevel: 31, helperConnected: false, helperStatus: 'disconnected' },
-    'wireless_shell_disconnected',
-  ],
-  [
-    'the device lacks secondary display support',
-    { androidApiLevel: 31, canCreateVirtualDisplay: false },
-    'virtual_display_unavailable',
-  ],
-] as const)('falls back to the foreground when %s', async (_scenario, selfCheck, reason) => {
-  const task = setup({
-    selfCheck,
-    preferences: { 'feature.phone_control.mode': 'virtual_display' },
-  });
-  const surfaces: unknown[] = [];
-  const unsubscribe = task.runtime.subscribe(() => {
-    const { mode, displayId, currentActionLabel } = task.runtime.getSnapshot();
-    surfaces.push({ mode, displayId, currentActionLabel });
-  });
-  task.complete();
-  const result = await task.runtime.runTask(request, new AbortController().signal);
-  unsubscribe();
-
-  expect(result).toMatchObject({ status: 'completed' });
-  expect(surfaces).toContainEqual({
-    mode: 'foreground_accessibility',
+test('ignores protected Cherry window events and captures during foreground cold start', async () => {
+  const { runtime, native, events, complete, decide } = setup();
+  const cherry = {
     displayId: 0,
-    currentActionLabel: reason,
+    packageName: ownPackageName,
+    blockedReason: 'protected_app' as const,
+  };
+  native.launchApp.mockImplementationOnce(async () => {
+    events.emit('onWindowStateEvent', cherry);
+    return true;
   });
-  expect(task.native.createVirtualDisplay).not.toHaveBeenCalled();
-  expect(task.native.launchApp).toHaveBeenCalledWith(app.packageName, 0);
-  expect(task.native.captureState.mock.calls.every(([displayId]) => displayId === 0)).toBe(true);
-});
-
-test('falls back and cleans up when Android 12 virtual display creation fails', async () => {
-  const task = setup({
-    selfCheck: { androidApiLevel: 31 },
-    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  native.captureState.mockResolvedValueOnce({
+    ...cherry,
+    uiTree: [],
+    width: 360,
+    height: 640,
+    capturedAt: 1,
   });
-  task.native.createVirtualDisplay.mockRejectedValueOnce(new Error('Virtual display unavailable'));
-  task.complete();
-  await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+  complete();
+  const unsubscribe = runtime.subscribe(() => {
+    if (runtime.getSnapshot().status === 'waiting_user') void runtime.stopTask();
+  });
+  await expect(runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
     status: 'completed',
   });
-  expect(task.native.createVirtualDisplay).toHaveBeenCalledWith({ keepScreenAwake: true });
-  expect(task.native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
-  expect(task.native.launchApp).toHaveBeenCalledWith(app.packageName, 0);
+  unsubscribe();
+  expect(decide.mock.calls[0]?.[0].observation.packageName).toBe(app.packageName);
 });
 
-test('waits for the user and resumes on the foreground display after losing the shell', async () => {
+test.each([
+  [{ helperConnected: false, helperStatus: 'disconnected' }, 'wireless_shell_disconnected'],
+  [{ canCreateVirtualDisplay: false }, 'virtual_display_unavailable'],
+  [{}, 'virtual_display_creation_failed'],
+] as const)(
+  'never runs background work on display zero when setup fails (%j)',
+  async (selfCheck, reason) => {
+    const task = setup({
+      selfCheck,
+      preferences: { 'feature.phone_control.mode': 'virtual_display' },
+    });
+    const { native, runtime } = task;
+    native.createVirtualDisplay.mockRejectedValueOnce(new Error('Unavailable'));
+    task.complete();
+    await expect(runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+      status: 'error',
+      summary: expect.stringContaining(reason),
+      steps: [],
+    });
+    expect(native.createVirtualDisplay).toHaveBeenCalledTimes(
+      reason === 'virtual_display_creation_failed' ? 1 : 0,
+    );
+    expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(
+      reason === 'virtual_display_creation_failed' ? 1 : 0,
+    );
+    expect(native.launchApp).not.toHaveBeenCalled();
+    expect(native.captureState).not.toHaveBeenCalled();
+    expect(task.prepareDecision).not.toHaveBeenCalled();
+  },
+);
+
+test.each(['lost display', 'handoff'] as const)(
+  'recreates the virtual display before resuming after %s',
+  async (scenario) => {
+    const task = setup({
+      preferences: {
+        'feature.phone_control.mode': 'virtual_display',
+        'feature.phone_control.keep_screen_awake': false,
+      },
+      selfCheck: { accessibilityEnabled: false, canDispatchTouch: false },
+    });
+    const { runtime, native, events } = task;
+    const { result } = await task.start();
+    const disconnected = {
+      ...available,
+      helperConnected: false,
+      helperStatus: 'disconnected' as const,
+    };
+    if (scenario === 'lost display') {
+      const paused = Promise.withResolvers<void>();
+      const unsubscribe = runtime.subscribe(() => {
+        if (runtime.getSnapshot().pauseReason === 'shell_disconnected') paused.resolve();
+      });
+      native.getSelfCheck.mockResolvedValueOnce(disconnected);
+      native.captureState.mockResolvedValueOnce(null);
+      events.emit('onWindowStateEvent', {
+        displayId: 8,
+        packageName: app.packageName,
+        activityName: 'NewWindow',
+      });
+      await paused.promise;
+      unsubscribe();
+      expect(runtime.getSnapshot()).toMatchObject({
+        status: 'waiting_user',
+        mode: 'virtual_display',
+      });
+    } else {
+      events.emit('onWindowStateEvent', { displayId: 8, blockedReason: 'system_dialog' });
+      await expect(runtime.bringTargetAppToForeground()).resolves.toBe(true);
+      expect(runtime.getSnapshot()).toMatchObject({
+        status: 'waiting_user',
+        mode: 'foreground_accessibility',
+        displayId: 0,
+        pipState: 'expanded',
+      });
+    }
+    native.getSelfCheck.mockResolvedValueOnce(disconnected);
+    await expect(runtime.resumeTask()).resolves.toBe(false);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: 'waiting_user',
+      pauseReason: 'shell_disconnected',
+    });
+    expect(native.launchApp).toHaveBeenCalledTimes(1);
+    expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+    native.createVirtualDisplay.mockResolvedValueOnce({
+      displayId: 9,
+      independentFocusSupported: true,
+      imeIsolationSupported: true,
+    });
+    const launched = Promise.withResolvers<boolean>();
+    const launching = Promise.withResolvers<void>();
+    native.launchApp.mockImplementationOnce(async () => {
+      launching.resolve();
+      return launched.promise;
+    });
+    const resume = runtime.resumeTask();
+    const again = runtime.resumeTask();
+    await launching.promise;
+    expect(runtime.getSnapshot().status).toBe('waiting_user');
+    expect(native.createVirtualDisplay).toHaveBeenCalledTimes(2);
+    expect(native.createVirtualDisplay).toHaveBeenLastCalledWith({ keepScreenAwake: false });
+    expect(native.launchApp).toHaveBeenLastCalledWith(app.packageName, 9);
+    expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
+    launched.resolve(true);
+    await expect(resume).resolves.toBe(true);
+    await again;
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: 'running',
+      mode: 'virtual_display',
+      displayId: 9,
+    });
+    task.complete();
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(native.captureState).toHaveBeenLastCalledWith(9, true);
+    expect(native.captureState.mock.calls.every(([id]) => id > 0)).toBe(true);
+    expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(2);
+  },
+);
+
+test.each([
+  'launch failed',
+  'create failed',
+  'blocked during creation',
+  'stop during creation',
+] as const)('does not resume a failed or expired virtual restoration (%s)', async (scenario) => {
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
-  const { runtime, native, events } = task;
+  const { runtime, native } = task;
   const { result } = await task.start();
-  const switched = Promise.withResolvers<void>();
-  const unsubscribe = runtime.subscribe(() => {
-    if (runtime.getSnapshot().displayId === 0) switched.resolve();
+  await runtime.bringTargetAppToForeground();
+  native.createVirtualDisplay.mockImplementationOnce(async () => {
+    if (scenario === 'create failed') throw new Error('offline');
+    if (scenario === 'blocked during creation') task.block(app.packageName);
+    if (scenario === 'stop during creation') void runtime.stopTask();
+    return { displayId: 9, independentFocusSupported: true, imeIsolationSupported: true };
   });
-  native.getSelfCheck.mockResolvedValueOnce({
-    ...available,
-    helperConnected: false,
-    helperStatus: 'disconnected',
-  });
-  native.captureState.mockResolvedValueOnce(null);
-  events.emit('onWindowStateEvent', {
-    displayId: 8,
-    packageName: app.packageName,
-    activityName: 'NewWindow',
-  });
-
-  await switched.promise;
-  unsubscribe();
-  expect(runtime.getSnapshot()).toMatchObject({
-    mode: 'foreground_accessibility',
-    status: 'waiting_user',
-    pauseReason: 'shell_disconnected',
-  });
-  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
-  expect(native.captureState.mock.calls.every(([displayId]) => displayId === 8)).toBe(true);
-
-  task.complete();
-  await runtime.resumeTask();
-  await expect(result).resolves.toMatchObject({ status: 'completed' });
-  expect(native.captureState).toHaveBeenLastCalledWith(0, true);
-  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  native.launchApp.mockResolvedValueOnce(false);
+  await expect(runtime.resumeTask()).resolves.toBe(false);
+  if (scenario === 'launch failed' || scenario === 'create failed') {
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: 'waiting_user',
+      pauseReason: scenario === 'launch failed' ? 'app_conflict' : 'shell_disconnected',
+    });
+  }
+  await runtime.stopTask();
+  await result;
+  expect(native.launchApp).toHaveBeenCalledTimes(scenario === 'launch failed' ? 2 : 1);
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(2);
+  expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
 });
 
 test.each([

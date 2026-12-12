@@ -164,6 +164,9 @@ export interface PhoneControlPendingConfirmation {
   packageName?: string;
   targetDescription?: string;
   transactionSummary?: string;
+  /** Bound to this approval, never filled from a previous preview. */
+  screenshotBase64?: string;
+  targetPoint?: PhoneControlPoint & { displayWidth: number; displayHeight: number };
   createdAt: number;
 }
 

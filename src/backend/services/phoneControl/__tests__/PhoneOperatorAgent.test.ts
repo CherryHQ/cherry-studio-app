@@ -76,7 +76,6 @@ function setup(
     gate,
     signal: controller.signal,
     getSurface: () => ({ mode: 'foreground_accessibility', displayId: 0 }),
-    onSurface: jest.fn(),
     onObservation: jest.fn(),
     onAction: jest.fn(),
     onStep: jest.fn(),
@@ -178,13 +177,10 @@ test('opens Android Home without interacting with the protected Cherry window', 
   }
 });
 
-test.each(['mid-task', 'explicit target', 'another protected app'] as const)(
+test.each(['mid-task', 'another protected app'] as const)(
   'keeps app conflict takeover for %s',
   async (scenario) => {
-    const task = setup({
-      ownPackageName,
-      targetApp: scenario === 'explicit target' ? { packageName, label: 'Notes' } : undefined,
-    });
+    const task = setup({ ownPackageName });
     jest.spyOn(task.driver, 'launchApp').mockResolvedValue(true);
     task.onChange.mockImplementation(({ pauseReason, status }) => {
       if (status === 'waiting_user' && pauseReason === 'app_conflict') task.gate.stop();
@@ -210,6 +206,122 @@ test.each(['mid-task', 'explicit target', 'another protected app'] as const)(
     expect(task.decide).toHaveBeenCalledTimes(scenario === 'mid-task' ? 1 : 0);
   },
 );
+
+const cherryWindow: PhoneControlObservation = {
+  ...observe('', false, 1),
+  packageName: ownPackageName,
+  blockedReason: 'protected_app',
+  uiTree: [],
+};
+
+test.each(['target appeared', 'still Cherry', 'keyguard', 'system_dialog', 'payment'] as const)(
+  'waits only for Cherry during a foreground launch (%s)',
+  async (scenario) => {
+    const task = setup({ ownPackageName, targetApp: { packageName, label: 'Notes' } });
+    jest.spyOn(task.driver, 'launchApp').mockResolvedValue(true);
+    task.onChange.mockImplementation(({ status }) => {
+      if (status === 'waiting_user') task.gate.stop();
+    });
+    task.decide.mockResolvedValue(complete);
+    if (scenario === 'still Cherry') task.capture.mockResolvedValue(cherryWindow);
+    else if (scenario === 'target appeared') task.capture.mockResolvedValueOnce(cherryWindow);
+    else if (scenario === 'payment')
+      task.capture.mockResolvedValueOnce(observe('Confirm payment', true, 1));
+    else task.capture.mockResolvedValueOnce({ ...cherryWindow, blockedReason: scenario });
+
+    jest.useFakeTimers();
+    try {
+      const result = task.run();
+      await jest.advanceTimersByTimeAsync(1000);
+      if (scenario === 'target appeared') {
+        await expect(result).resolves.toMatchObject({ status: 'completed' });
+        expect(task.capture).toHaveBeenCalledTimes(3);
+        expect(task.decide.mock.calls[0]?.[0].observation.packageName).toBe(packageName);
+      } else {
+        await expect(result).resolves.toMatchObject({
+          status: 'stopped',
+          ...(scenario !== 'keyguard' && {
+            pauseReason: scenario === 'still Cherry' ? 'app_conflict' : scenario,
+          }),
+        });
+        expect(task.capture).toHaveBeenCalledTimes(scenario === 'still Cherry' ? 5 : 1);
+        expect(task.decide).not.toHaveBeenCalled();
+      }
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('refuses a text-only model on a screen with only an unnamed container', async () => {
+  const task = setup();
+  Object.assign(task.decide, { acceptsImages: false });
+  const screen = observe('  ', true, 1);
+  screen.uiTree[0] = { ...screen.uiTree[0]!, clickable: false, resourceId: 'android:id/content' };
+  task.capture.mockResolvedValue(screen);
+  task.decide.mockResolvedValue(complete);
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'error',
+    summary:
+      'Selected model cannot inspect screens without UI text; select a vision-capable model.',
+  });
+  expect(task.decide).not.toHaveBeenCalled();
+});
+
+test.each([true, false])(
+  'retries missing vision input before deciding (recovered: %s)',
+  async (recovers) => {
+    const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
+    const blank = { ...observe('', false, 1), displayId: 8, uiTree: [], screenshotBase64: '' };
+    const valid = { ...blank, screenshotBase64: screenshot };
+    task.capture
+      .mockResolvedValueOnce(blank)
+      .mockResolvedValueOnce(blank)
+      .mockResolvedValue(recovers ? valid : blank);
+    jest.spyOn(task.driver, 'isSurfaceAvailable').mockResolvedValue(true);
+    task.onChange.mockImplementation(({ status }) => {
+      if (status === 'waiting_user') task.gate.stop();
+    });
+    task.decide.mockResolvedValue(complete);
+    jest.useFakeTimers();
+    try {
+      const result = task.run();
+      await jest.advanceTimersByTimeAsync(1000);
+      await expect(result).resolves.toMatchObject(
+        recovers ? { status: 'completed' } : { status: 'stopped', pauseReason: 'unknown' },
+      );
+      expect(task.capture.mock.calls).toEqual(Array.from({ length: 4 }, () => [8, true]));
+      expect(task.decide.mock.calls.map(([input]) => input.observation.screenshotBase64)).toEqual(
+        recovers ? [screenshot, screenshot] : [],
+      );
+      expect(task.perform).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('does not verify completion from a missing screenshot or a failed capture', async () => {
+  const task = setup();
+  task.decide.mockResolvedValue(complete);
+  task.capture
+    .mockResolvedValueOnce(observe('Saved', true, 1))
+    .mockRejectedValueOnce(new Error('Capture failed'))
+    .mockResolvedValue({ ...observe('', false, 2), uiTree: [] });
+  task.onChange.mockImplementation(({ status }) => {
+    if (status === 'waiting_user') task.gate.stop();
+  });
+  jest.useFakeTimers();
+  try {
+    const result = task.run();
+    await jest.advanceTimersByTimeAsync(1000);
+    await expect(result).resolves.toMatchObject({ status: 'stopped', pauseReason: 'unknown' });
+    expect(task.capture).toHaveBeenCalledTimes(5);
+    expect(task.decide).toHaveBeenCalledTimes(1);
+  } finally {
+    jest.useRealTimers();
+  }
+});
 
 test('types with the helper and requests fresh pixels on every vision-only observation', async () => {
   const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
@@ -246,7 +358,7 @@ test('types with the helper and requests fresh pixels on every vision-only obser
 });
 
 test.each(['foreground_accessibility', 'virtual_display'] as const)(
-  'rejects unfocused text input on %s when focus is required',
+  'requires a focused editable node only in the foreground (%s)',
   async (mode) => {
     const displayId = mode === 'virtual_display' ? 8 : 0;
     const task = setup({ getSurface: () => ({ mode, displayId }) });
@@ -254,7 +366,7 @@ test.each(['foreground_accessibility', 'virtual_display'] as const)(
     task.capture.mockResolvedValue({
       ...screen,
       displayId,
-      uiTree: displayId ? screen.uiTree : [],
+      uiTree: screen.uiTree,
     });
     task.decide
       .mockResolvedValueOnce({
@@ -263,9 +375,17 @@ test.each(['foreground_accessibility', 'virtual_display'] as const)(
         description: 'Type',
       })
       .mockResolvedValue(complete);
-    await expect(task.run()).resolves.toMatchObject({ status: 'completed', steps: [] });
-    expect(task.decide.mock.calls[1]?.[0].feedback).toContain('Focus an editable field');
-    expect(task.perform).not.toHaveBeenCalled();
+    await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+    if (mode === 'virtual_display') {
+      expect(task.perform).toHaveBeenCalledWith(
+        { type: 'input_text', text: 'Note' },
+        8,
+        packageName,
+      );
+    } else {
+      expect(task.decide.mock.calls[1]?.[0].feedback).toContain('Focus an editable field');
+      expect(task.perform).not.toHaveBeenCalled();
+    }
   },
 );
 
@@ -483,6 +603,42 @@ function observeRows(
     })),
   };
 }
+
+test.each([
+  ['blinking cursor', { screenshotBase64: 'changed' }, true],
+  ['other activity', { activityName: 'Other' }, false],
+  ['other package', { packageName: 'com.example.other' }, false],
+  ['other display', { displayId: 0 }, false],
+  ['password', { hasPasswordField: true }, false],
+  ['system dialog', { blockedReason: 'system_dialog' }, false],
+] as const)(
+  'binds a vision-only approval to its window (%s)',
+  async (_scenario, change, allowed) => {
+    const { task, confirmations } = setupReview(8);
+    const screen = { ...observe('', true, 1), displayId: 8, activityName: 'Notes', uiTree: [] };
+    task.capture
+      .mockResolvedValueOnce(screen)
+      .mockResolvedValueOnce({ ...screen, ...change })
+      .mockResolvedValue(screen);
+    task.decide
+      .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Tap the icon' })
+      .mockResolvedValue(complete);
+    await task.run();
+    expect(confirmations).toMatchObject([
+      {
+        screenshotBase64: screenshot,
+        targetPoint: { x: 50, y: 25, displayWidth: 360, displayHeight: 640 },
+      },
+    ]);
+    if (allowed) {
+      expect(task.perform).toHaveBeenCalledWith(
+        { ...tap, confirmationToken: confirmations[0]!.id, expectedActivityName: 'Notes' },
+        8,
+        packageName,
+      );
+    } else expect(task.perform).not.toHaveBeenCalled();
+  },
+);
 
 test.each([
   [0, undefined, 'tap'],

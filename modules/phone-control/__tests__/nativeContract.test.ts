@@ -468,7 +468,9 @@ test('checks the virtual display task owner independently of the accessibility w
   expect(capture).toContain('currentOwner != shellPackage');
   expect(bridge).toContain('if (!virtual && accessibility == null)');
   expect(bridge).toContain('if (virtual) Rect(0, 0, size.x, size.y)');
-  expect(bridge).toContain('displayBridge?.inputTextViaClipboard(id, text, currentPackage)');
+  expect(bridge).toContain(
+    'displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::safeToType)',
+  );
   expect(virtualDisplay).toMatch(
     /finally\s*\{\s*restored = withContext\(NonCancellable\)[^\n]*restoreClip\(\)/,
   );
@@ -570,12 +572,50 @@ test('bounds paired helper recovery at setup boundaries without retrying agent a
   expect(bridge.split('private suspend fun performAction(')[1]).not.toContain('reconnectHelper');
 });
 
-test('uses the latest valid virtual frame and only waits for an explicit freshness request', () => {
+test('validates both frame deadlines again after a bounded wait, including timeout', () => {
   expect(frames).toContain('HandlerThread("cherry-agent-display")');
-  expect(frames).toContain('reader.acquireLatestImage()?.use(::copyFrame)');
+  expect(frames).toContain(
+    'synchronized(reader) { reader.acquireLatestImage() }?.use(::copyFrame)',
+  );
+  expect(frames).toContain('synchronized(reader) { reader.acquireLatestImage()?.close() }');
+  expect(virtualDisplay).toMatch(
+    /target.discardPendingImages\(\)[\s\S]*?freshAfterMs = SystemClock.elapsedRealtime\(\) \+ 1L/,
+  );
   expect(frames).toMatch(/if \(isBlankFrame\(bitmap\)\) \{\s*invalidate\(\)\s*return null/);
-  expect(frames).toMatch(/if \(requireFreshAfterMs != null\) \{\s*withTimeoutOrNull/);
-  expect(frames).toMatch(/it\.frameTimeMs >= minimumFrameTimeMs/);
+  expect(frames).toMatch(
+    /setOnImageAvailableListener\(\{\s*frameTimeMs = SystemClock.elapsedRealtime\(\)[\s\S]*?handler.postAtTime/,
+  );
+  const capture = frames.split('suspend fun capture(')[1]!.split('fun close(')[0]!;
+  expect(capture).toContain('maxOf(requireFreshAfterMs ?: 0L, minimumFrameTimeMs)');
+  expect(capture).toMatch(
+    /withTimeoutOrNull\(500L\)[\s\S]*?frameUpdates.first[\s\S]*?frameTimeMs[^\n]*>= threshold/,
+  );
+  expect(capture).toMatch(
+    /latest\?\.takeIf[\s\S]*?it.frameTimeMs >= threshold[\s\S]*?encodePhoneControlJpeg/,
+  );
+});
+
+test('retains an unsatisfied or superseded freshness request across captures', () => {
+  const capture = virtualDisplay.split('suspend fun capture(')[1]!.split('suspend fun launch(')[0]!;
+  expect(capture).toMatch(/target.capture\(threshold, windowSinceMs\) \?: return null/);
+  expect(capture).toMatch(
+    /target !== activeDisplay[\s\S]*?freshAfterMs != threshold[\s\S]*?return null\s+freshAfterMs = null/,
+  );
+  expect(capture.indexOf('freshAfterMs = null')).toBeGreaterThan(capture.indexOf('target.capture'));
+});
+
+test('only falls back to clipboard on virtual displays after rechecking window sensitivity', () => {
+  const input = bridge.split('"input_text" -> {')[1]!.split('"back", "home"')[0]!;
+  expect(input).toMatch(/mayExposeScreenshot\(id, window, fullDisplay = false\)/);
+  expect(input).toMatch(
+    /!safeToType\(\)[\s\S]*?accessibility.setText\(id, window, text\)[\s\S]*?applied \|\| \(virtual &&[\s\S]*?inputTextViaClipboard\(id, text, currentPackage, ::safeToType\)/,
+  );
+  const paste = virtualDisplay
+    .split('suspend fun inputTextViaClipboard(')[1]!
+    .split('private suspend fun onDisplay(')[0]!;
+  expect(paste).toMatch(
+    /!safeToType\(\)\) return false[\s\S]*?setClipText[\s\S]*?delay\(80\)[\s\S]*?!safeToType\(\)\) return false[\s\S]*?injectCtrlKey[\s\S]*?finally[\s\S]*?restoreClip/,
+  );
 });
 
 test('returns blocked windows without UI content and rejects screenshots for sensitive nodes', () => {
