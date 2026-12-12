@@ -107,9 +107,6 @@ export interface PreferenceSchema {
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
   'agent.subagents.enabled': boolean;
-  'agent.subagents.model_id': string | null;
-  'agent.subagents.parallelism': number;
-  'agent.subagents.max_turns': number;
   'agent.default_model_id': string | null;
   'chat.web_search.compression.cutoff_limit': number;
   'chat.web_search.compression.method': WebSearchCompressionMethod;
@@ -183,9 +180,6 @@ export const PreferenceDefaults = {
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
   'agent.subagents.enabled': true,
-  'agent.subagents.model_id': null,
-  'agent.subagents.parallelism': 3,
-  'agent.subagents.max_turns': 24,
   'agent.default_model_id': null,
   'chat.web_search.compression.cutoff_limit': 2000,
   'chat.web_search.compression.method': 'cutoff',
