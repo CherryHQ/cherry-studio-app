@@ -13,6 +13,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Button: Object.assign(({ children }: { children: React.ReactNode }) => children, {
     Label: () => null,
   }),
+  TactilePressable: jest.requireActual('react-native').Pressable,
 }));
 jest.mock('@/frontend/components/Avatar', () => ({ AgentAvatar: () => null }));
 jest.mock('@/frontend/components/Policy', () => ({

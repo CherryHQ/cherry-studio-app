@@ -177,6 +177,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Empty: (props: object) => createElement('ContentStateEmpty', props),
     },
     SearchField: (props: object) => createElement('SearchField', props),
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 

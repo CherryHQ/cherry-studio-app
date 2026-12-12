@@ -1,7 +1,7 @@
-import { BackgroundPressExclusion, Image } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Image, TactilePressable } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
@@ -24,10 +24,11 @@ export function WebSourceCard({ source }: WebSourceCardProps) {
 
   return (
     <BackgroundPressExclusion>
-      <Pressable
+      <TactilePressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="link"
-        className="gap-2.5 rounded-2xl border-continuous bg-background-subtle px-3 py-4 active:bg-secondary-active active:opacity-80"
+        className="rounded-2xl border-continuous bg-background-subtle active:bg-secondary-active"
+        contentClassName="gap-2.5 px-3 py-4"
         onPress={() => void openExternalUrl(source.url)}
       >
         <View className="flex-row items-center gap-1.5">
@@ -54,7 +55,7 @@ export function WebSourceCard({ source }: WebSourceCardProps) {
             </Text>
           ) : null}
         </View>
-      </Pressable>
+      </TactilePressable>
     </BackgroundPressExclusion>
   );
 }

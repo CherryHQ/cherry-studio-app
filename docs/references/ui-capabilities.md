@@ -65,6 +65,12 @@ imports here remain available alongside the dedicated entry points below.
 | Small ordered preview stack | `CardStack` |
 | Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
 
+Use `Button` for standard actions and `TactilePressable` for custom rows, cards, and tiles.
+The outer target owns accessibility, `testID`, `disabled`, `hitSlop`, handlers, and pressed classes.
+Use `contentClassName` for layout inside the scaled surface. A child function receives `pressed`
+and owns its visual feedback. Keep gesture-specific targets where cancellation depends on the
+[gesture recognizer](./interaction-and-gesture-arbitration.md).
+
 ## Materials
 
 Import from `@cherrystudio/ui/materials`. The caller owns placement and the surface colors for
@@ -74,15 +80,16 @@ custom gradients. CherryUI owns glass availability, material rendering, and fall
 | --- | --- |
 | Token-backed surface with optional iOS glass | `Surface` |
 | Progressive edge blur and scroll shadows | `ProgressiveBlur`, `ScrollShadow` |
-| Directional fade or a gradient with explicit color stops | `EdgeScrim` |
-| Translucent backdrop and its Android sampling target | `BlurBackdrop`, `BlurTargetView` |
+| Directional fade or explicit gradient stops, with touches passing through by default | `EdgeScrim` |
+| Backdrop blur and the Android target that wraps the sampled content | `BlurBackdrop`, `BlurTargetView` |
 | Check both system support and effect API availability | `supportsLiquidGlass` |
 | Query system glass support alone | `isLiquidGlassAvailable` |
 
 ## Layout
 
 Import from `@cherrystudio/ui/layout`. Page gutters and card padding are independent. Use the
-class maps for list content or other containers that already own their view.
+class maps when a container already owns its view. For numeric styles, `layoutSpacing` provides
+`pageGutter`, `sheetGutter`, `compactGap`, `itemGap`, `sectionGap`, `listTopPadding`, and `listBottomPadding`.
 
 | Use case | Public exports |
 | --- | --- |
@@ -105,11 +112,15 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Press-in scale, timing, and spring recovery | `pressMotion` |
 | Pulse and shimmer timing for active progress | `ambientMotion` |
 | Timing and easing for continuous glyph highlights | `shimmerTextMotion` |
-| Mount and unmount with a fade or a fade and scale | `Presence` |
-| Breathing opacity during active foreground work | `useBreathingOpacity` |
+| Mount and unmount with a fade or fade and scale, instantly under Reduce Motion | `Presence` |
+| Pulse during active foreground work and return to resting opacity otherwise | `useBreathingOpacity` |
 | Press feedback on a wrapped or custom target | `TactilePressable`, `useTactilePress` |
 | Keyed content swaps and anchored inline reveals | `MorphSlot`, `AnchoredDrawer` |
 | Directional digit changes and drag confirmation | `RollingNumber`, `SlideToConfirm` |
+
+Import the [motion presets](../../packages/ui/src/motion/presets.ts) individually. The entry point
+has no `motionPresets` object. Pass each preset directly to `entering`, `exiting`, or `layout` because
+chaining a modifier mutates the shared builder.
 
 ## Motion Preferences
 
@@ -134,16 +145,22 @@ and success, warning, or error for a confirmed outcome.
 
 `pnpm lint` checks UI, motion, and haptics in product code under `src/`.
 
-- Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. The preview
-  service in `filePreviewStorage.ts` uses `expo-image` for bounded decoding with `Image.loadAsync`.
-  Canvas code can still use `useImage` and `ImageRef`.
+- Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint blocks
+  `Image` from `react-native` and `expo-image`, and both display types from `expo-image`. Only
+  `src/backend/services/file/filePreviewStorage.ts` may import Expo's `Image` for bounded decoding
+  with `Image.loadAsync`. Canvas code can still use `useImage` and `ImageRef`.
 - Use `BlurBackdrop`, `ProgressiveBlur`, or `EdgeScrim` from `@cherrystudio/ui/materials` for blur
   and gradients. ESLint flags direct imports from `expo-blur` and `expo-linear-gradient`.
 - Read live motion preferences through `@cherrystudio/ui/motion-preferences`. ESLint blocks
   direct imports of Reanimated's startup snapshot `useReducedMotion` in product code.
-- `cherry-ui/no-arbitrary-spacing-radius` checks literal classes and static template text in
-  `className` and `cn(...)`. Use the [spacing and radius scales](../../DESIGN.md#shape-and-spacing)
-  (for example, `p-2.5` and `rounded-3xl`) and [Layout](#layout) for page gutters and card padding.
+- `cherry-ui/no-arbitrary-spacing-radius` rejects bracket values for padding, margin, gap, and
+  radius in static `className` and `cn(...)` text under `src/`. Use the
+  [spacing and radius scales](../../DESIGN.md#shape-and-spacing) and [Layout](#layout).
+- `cherry-ui/no-numeric-border-radius` checks style literals in `src/app`, `src/frontend`, and
+  `packages/ui/src`. It covers `borderRadius`, all four physical corners (such as
+  `borderTopLeftRadius`), and all four logical corners (such as `borderStartEndRadius`).
+  The rule permits `0` and `9999`. Use `rounded-*` classes or `useResolveClassNames(...)` for
+  style props. The [lint configuration](../../scripts/eslint/cherryUiConfig.cjs) lists package exceptions.
 
 `pnpm ui:check-boundaries` keeps `expo-blur`, `expo-linear-gradient`, and `expo-glass-effect` inside
 CherryUI and checks the **Public exports** cells above. Update them when an entry point changes.

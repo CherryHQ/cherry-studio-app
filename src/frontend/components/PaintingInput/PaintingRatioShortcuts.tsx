@@ -1,7 +1,7 @@
 import type { CanonicalParamKey } from '@cherrystudio/provider-registry';
-import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
+import { Composer, TactilePressable, useComposerExpansion } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import {
   type ImageParamDraft,
@@ -47,7 +47,7 @@ export function PaintingRatioShortcuts({
                 (key) => optionRatioLabel(key as CanonicalParamKey, values[key]) === choice.ratio,
               );
               return (
-                <Pressable
+                <TactilePressable
                   accessibilityLabel={
                     choice.pixels
                       ? t('painting.focus.resizeToPixels', {
@@ -58,11 +58,8 @@ export function PaintingRatioShortcuts({
                   }
                   accessibilityRole="button"
                   accessibilityState={{ selected: isSelected }}
-                  className={
-                    isSelected
-                      ? 'min-h-10 min-w-20 flex-row items-center justify-center gap-2 rounded-full border border-foreground bg-foreground px-3 py-2 active:opacity-70'
-                      : 'min-h-10 min-w-20 flex-row items-center justify-center gap-2 rounded-full border border-border-strong bg-card/95 px-3 py-2 active:opacity-70'
-                  }
+                  className="active:opacity-70"
+                  contentClassName={`min-h-10 min-w-20 flex-row items-center justify-center gap-2 rounded-full border px-3 py-2 ${isSelected ? 'border-foreground bg-foreground' : 'border-border-strong bg-card/95'}`}
                   hitSlop={2}
                   key={choice.ratio}
                   onPress={() => onSelect(choice)}
@@ -91,7 +88,7 @@ export function PaintingRatioShortcuts({
                   >
                     {choice.ratio}
                   </Text>
-                </Pressable>
+                </TactilePressable>
               );
             })}
           </ScrollView>
