@@ -1,6 +1,5 @@
-import { BottomSheet } from '@cherrystudio/ui/components';
 import { createInstance } from 'i18next';
-import type { ComponentProps, ReactNode } from 'react';
+import { type ComponentProps, type ReactNode, useLayoutEffect, useState } from 'react';
 import { I18nextProvider } from 'react-i18next';
 import { AppState, type AppStateStatus, Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -22,6 +21,7 @@ import {
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../../modules/store-billing';
 import { storeMethods, storeMocks, storeState } from '../__fixtures__/storeBillingFixtures';
+import { CloudSubscriptionRoute } from '../CloudSubscriptionRoute';
 import { CloudSubscriptionSheetHost } from '../CloudSubscriptionSheetHost';
 import type { CloudPlanSummary, CloudSubscriptionSummary } from '../cloudSubscriptionSummary';
 import { resetStoreBillingRuntimeState } from '../storeBillingClient';
@@ -37,6 +37,26 @@ const {
 
 const mockRouterPush = jest.fn();
 const mockRouterSetParams = jest.fn();
+const mockRouterReplace = jest.fn();
+const mockRouterBack = jest.fn();
+const mockCanGoBack = jest.fn();
+const mockRouter = {
+  back: mockRouterBack,
+  canGoBack: mockCanGoBack,
+  push: mockRouterPush,
+  replace: mockRouterReplace,
+  setParams: mockRouterSetParams,
+};
+let mockBeforeRemove: (() => void) | undefined;
+const mockNavigation = {
+  addListener: jest.fn((_event: string, listener: () => void) => {
+    mockBeforeRemove = listener;
+    return () => {
+      mockBeforeRemove = undefined;
+    };
+  }),
+  isFocused: () => mockPathname === '/subscription',
+};
 let mockPathname = '/settings';
 let mockGlobalSearchParams: Record<string, string | string[] | undefined> = {};
 let mockSegments: string[] = ['settings'];
@@ -74,14 +94,18 @@ jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openSystemBrowserUrl: jest.fn(),
 }));
 jest.mock('expo-router', () => ({
+  useFocusEffect: (callback: () => void) =>
+    jest.requireActual('react').useEffect(callback, [callback]),
   useGlobalSearchParams: () => mockGlobalSearchParams,
+  useNavigation: () => mockNavigation,
   usePathname: () => mockPathname,
-  useRouter: () => ({ push: mockRouterPush, setParams: mockRouterSetParams }),
+  useRouter: () => mockRouter,
   useSegments: () => mockSegments,
 }));
 jest.mock('react-native-safe-area-context', () => ({
   useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 34, left: 0 }),
 }));
+jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
@@ -97,19 +121,6 @@ jest.mock('@cherrystudio/ui/components', () => {
     Icon: (props: object) => createElement('ContentStateIcon', props),
   };
   return {
-    BottomSheet: ({
-      children,
-      footer,
-      headerAction,
-      open,
-      testID,
-    }: {
-      children: ReactNode;
-      footer?: ReactNode;
-      headerAction?: ReactNode;
-      open: boolean;
-      testID?: string;
-    }) => (open ? createElement('Sheet', { testID }, headerAction, children, footer) : null),
     Button: Object.assign(
       ({ children, ...props }: { children: ReactNode }) => createElement('Button', props, children),
       { Label: ({ children }: { children: ReactNode }) => children },
@@ -150,9 +161,30 @@ const freeSummary: CloudSubscriptionSummary = {
   availablePaidPlans: [plusPlan],
   featuredAvailablePlan: plusPlan,
   activeQuotaWindows: [],
-  includedModels: [
-    CloudModelSchema.parse({ id: 'model-a', display_name: 'Model Alpha' }),
-    CloudModelSchema.parse({ id: 'model-b', display_name: 'Model Beta' }),
+  includedModels: [],
+  planAllowanceGroups: [
+    {
+      kind: 'CNY',
+      scale: 60_000_000,
+      hasRollingWindow: false,
+      models: [
+        {
+          id: 'model-a',
+          displayName: 'Model Alpha',
+          catalogModel: CloudModelSchema.parse({ id: 'model-a' }),
+          allowance: {
+            allocation_id: 'money',
+            measurement_kind: 'money',
+            currency: 'CNY',
+            limit_units: 1_000_000,
+            display_limit_units: 60_000_000,
+          },
+          displayUnits: 60_000_000,
+          ratio: 1,
+        },
+        { id: 'model-b', displayName: 'Model Beta' },
+      ],
+    },
   ],
   freeModels: [],
 };
@@ -185,6 +217,8 @@ beforeAll(async () => {
   });
 });
 
+beforeEach(() => mockCanGoBack.mockReturnValue(true));
+
 afterEach(() => {
   act(() => renderer.unmount());
   closeSubscriptionSheet();
@@ -194,6 +228,10 @@ afterEach(() => {
   mockGlobalSearchParams = {};
   mockSegments = ['settings'];
   mockRouterPush.mockReset();
+  mockRouterReplace.mockReset();
+  mockRouterBack.mockReset();
+  mockCanGoBack.mockReset();
+  mockNavigation.addListener.mockClear();
   mockRouterSetParams.mockReset();
   mockHapticsSuccess.mockReset();
   jest.mocked(openExternalUrl).mockReset();
@@ -211,6 +249,11 @@ function flattenText(children: unknown): string {
 
 function allTextStrings(root: ReactTestRenderer['root']): string[] {
   return root.findAllByType(Text).map(({ props }) => flattenText(props.children));
+}
+
+function acceptAgreement(root: ReactTestRenderer['root']) {
+  const radio = root.findAllByProps({ testID: 'subscription-agreement-toggle' })[0];
+  if (!radio.props.accessibilityState.checked) act(() => radio.props.onPress());
 }
 
 function sheet(overrides: Partial<ComponentProps<typeof SubscriptionSheet>>) {
@@ -234,17 +277,85 @@ test('shows live plan details and submits that plan through the default pill but
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
 
   expect(primary.props).toMatchObject({
-    children: 'Upgrade to Cherry Plus',
+    children: 'Subscribe to Cherry Plus',
     shape: 'pill',
     size: 'lg',
     variant: 'default',
   });
   expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
-    expect.arrayContaining(['Monthly', '$9.99/mo', 'Model Alpha', 'Model Beta']),
+    expect.arrayContaining([
+      '$9.99/mo',
+      'Model Alpha',
+      'Model Beta',
+      'Up to ¥60',
+      en['cloud.usage.sharedQuota'],
+      en['cloud.sheet.monthlyAllowanceNote'],
+    ]),
   );
 
+  expect(primary.props.disabled).toBe(true);
+  act(() => primary.props.onPress());
+  expect(onPrimaryAction).not.toHaveBeenCalled();
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
+});
+
+test('shows a rolling request window and a bar scaled to the request group', () => {
+  const root = renderSheet({
+    summary: {
+      ...freeSummary,
+      planAllowanceGroups: [
+        {
+          kind: 'requests',
+          hasRollingWindow: true,
+          scale: 1_200,
+          models: [
+            {
+              id: 'rolling',
+              displayName: 'Rolling model',
+              allowance: {
+                allocation_id: 'requests',
+                measurement_kind: 'requests',
+                limit_units: 600,
+                window_type: 'rolling',
+                duration_seconds: 604_800,
+              },
+              displayUnits: 600,
+              ratio: 0.5,
+            },
+            {
+              id: 'monthly',
+              displayName: 'Monthly model',
+              allowance: {
+                allocation_id: 'requests',
+                measurement_kind: 'requests',
+                limit_units: 1_200,
+              },
+              displayUnits: 1_200,
+              ratio: 1,
+            },
+          ],
+        },
+      ],
+    },
+  });
+  expect(allTextStrings(root)).toEqual(
+    expect.arrayContaining([
+      en['cloud.sheet.singleModelUsageLimits'],
+      'Rolling 7-day limit',
+      '600 requests',
+      en['cloud.sheet.monthlyRequestsColumn'],
+      '1,200 requests',
+      en['cloud.sheet.rollingAllowanceNote'],
+    ]),
+  );
+  expect(
+    root
+      .findAllByProps({ className: 'h-full rounded-full bg-brand' })
+      .some(({ props }) => props.style?.width === '50%'),
+  ).toBe(true);
 });
 
 test('names the locked model in the contextual subtitle', () => {
@@ -273,6 +384,7 @@ test('starts with the requested plan and switches the price and action to the se
   expect(root.findAllByType(Text).map(({ props }) => props.children)).toContain('$9.99/mo');
 
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  acceptAgreement(root);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -290,6 +402,7 @@ test('shows the localized cloud.billing.subscribeWeb button without an external-
 
   expect(primary.props.children).toBe(en['cloud.billing.subscribeWeb']);
   expect(primary.props.icon).toBeUndefined();
+  acceptAgreement(root);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -305,7 +418,7 @@ test('updates the billing action presentation when the selected plan changes', (
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   const proTab = root.findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' });
 
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
   expect(primary.props.icon).toBeUndefined();
 
   act(() => proTab.props.onPress());
@@ -336,15 +449,16 @@ test('shows the active plan and merges footnote with privacy policy hyperlink', 
   expect(allTextStrings(root)).toEqual(
     expect.arrayContaining([
       `Active · Expires ${date}`,
-      en['cloud.sheet.currentPlan'],
+      plusPlan.display_name,
       '$9.99/mo',
-      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.privacyPolicy']}`,
+      `${en['cloud.billing.managePlatformNote']} · ${en['cloud.sheet.privacyPolicy']} · ${en['cloud.sheet.quotaDetailsLink']}`,
     ]),
   );
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
 
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
   expect(primary.props.children).toBe('Manage subscription');
+  expect(root.findAllByProps({ testID: 'subscription-agreement-toggle' })).toHaveLength(0);
   act(() => primary.props.onPress());
   expect(onPrimaryAction).toHaveBeenCalledWith(plusPlan);
 });
@@ -363,20 +477,17 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
   act(() => restore.props.onPress());
   expect(onRestore).toHaveBeenCalledTimes(1);
 
-  const privacyLink = root.findByProps({
-    accessibilityRole: 'link',
-    children: en['cloud.sheet.privacyPolicy'],
-  });
-  act(() => privacyLink.props.onPress());
+  const links = root.findAllByType(Text).filter(({ props }) => props.accessibilityRole === 'link');
+  const privacyLink = links.find(({ props }) => flattenText(props.children) === 'Privacy Policy')!;
+  act(() => privacyLink.props.onPress({ stopPropagation: jest.fn() }));
   expect(openExternalUrl).toHaveBeenCalledWith(
     'https://cherryai.com.cn/docs/en/about/privacypolicy/',
   );
 
-  const termsLink = root.findByProps({
-    accessibilityRole: 'link',
-    children: en['cloud.sheet.termsOfUse'],
-  });
-  act(() => termsLink.props.onPress());
+  const termsLink = links.find(
+    ({ props }) => flattenText(props.children) === 'Terms of Use (including auto-renewal)',
+  )!;
+  act(() => termsLink.props.onPress({ stopPropagation: jest.fn() }));
   expect(openExternalUrl).toHaveBeenCalledWith(
     'https://www.apple.com/legal/internet-services/itunes/dev/stdeula/',
   );
@@ -387,11 +498,12 @@ test('shows the web management footnote without an external icon for an active A
     summary: { ...freeSummary, isSubscribed: true, activePlan: plusPlan },
     actionProps: {
       legalFootnote: i18n.t('cloud.billing.manageWebNote'),
+      onPrimaryAction: jest.fn(),
     },
   });
 
   expect(allTextStrings(root)).toContain(
-    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']}`,
+    `${en['cloud.billing.manageWebNote']} · ${en['cloud.sheet.privacyPolicy']} · ${en['cloud.sheet.quotaDetailsLink']}`,
   );
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.icon).toBeUndefined();
   expect(root.findAllByProps({ testID: 'subscription-sheet-restore' })).toHaveLength(0);
@@ -428,19 +540,12 @@ test('renders a store-supplied price and dynamic metadata without hardcoded mark
     summary: { ...freeSummary, availablePaidPlans: [storePlan], featuredAvailablePlan: storePlan },
     actionProps: {
       priceOverrideLabel: '€8.49/mo',
-      storeIntervalLabel: 'Monthly',
       storeDescription: 'Play Console description',
     },
   });
   const text = root.findAllByType(Text).map(({ props }) => props.children);
   expect(text).toEqual(
-    expect.arrayContaining([
-      'Monthly',
-      'Play Console description',
-      '€8.49/mo',
-      'Model Alpha',
-      'Model Beta',
-    ]),
+    expect.arrayContaining(['Play Console description', '€8.49/mo', 'Model Alpha', 'Model Beta']),
   );
   expect(text).not.toContain('Pricing unavailable');
   expect(text).not.toContain('Higher cloud quotas');
@@ -455,10 +560,10 @@ test('shows the subscribed plan without a management button when its link is una
     },
   });
   expect(root.findAllByProps({ testID: 'subscription-sheet-primary-cta' })).toHaveLength(0);
-  expect(allTextStrings(root)).toContain(en['cloud.sheet.currentPlan']);
+  expect(allTextStrings(root)).toContain(plusPlan.display_name);
 });
 
-test('renders Option A inline/stacked badge, subtitle priority, plain-text highlights, and hides marketing copy when subscribed', () => {
+test('renders localized badges and plain-text highlights with a contextual subtitle or active status', () => {
   const shortBadgePlan: CloudPlanSummary = {
     ...plusPlan,
     models: [{ id: 'model-alpha' }],
@@ -478,10 +583,7 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: shortBadgePlan,
     },
   });
-  expect(root.findByProps({ testID: 'subscription-sheet-inline-badge' }).props.children).toBe(
-    'Popular',
-  );
-  expect(root.findAllByProps({ testID: 'subscription-sheet-stacked-badge' })).toHaveLength(0);
+  expect(allTextStrings(root)).toContain('Popular');
   const text = allTextStrings(root);
   expect(text).toEqual(
     expect.arrayContaining(['For everyday use', 'Line 1', 'Plain <b>HTML</b> literal', 'Line 6']),
@@ -527,10 +629,7 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: longBadgePlan,
     },
   });
-  expect(longRoot.findAllByProps({ testID: 'subscription-sheet-inline-badge' })).toHaveLength(0);
-  expect(longRoot.findByProps({ testID: 'subscription-sheet-stacked-badge' }).props.children).toBe(
-    'Very long badge label over ten',
-  );
+  expect(allTextStrings(longRoot)).toContain('Very long badge label over ten');
 
   const subscribedRoot = renderSheet({
     summary: {
@@ -541,11 +640,9 @@ test('renders Option A inline/stacked badge, subtitle priority, plain-text highl
       featuredAvailablePlan: shortBadgePlan,
     },
   });
-  expect(subscribedRoot.findAllByProps({ testID: 'subscription-sheet-inline-badge' })).toHaveLength(
-    0,
-  );
+  expect(allTextStrings(subscribedRoot)).toContain(en['cloud.sheet.activeStatus']);
   expect(allTextStrings(subscribedRoot)).not.toContain('For everyday use');
-  expect(allTextStrings(subscribedRoot)).not.toContain('Line 1');
+  expect(allTextStrings(subscribedRoot)).toContain('Line 1');
 });
 
 const localPrice: StoreProductInfo = { productId: 'store-plus', displayPrice: '8,49 €' };
@@ -571,18 +668,46 @@ function setupHost(provider: CloudStoreProvider = 'app_store') {
   openSubscriptionSheet({ source: 'settings' });
 }
 
+function SubscriptionHost() {
+  const [, setRevision] = useState(0);
+  useLayoutEffect(() => {
+    let previousPath = mockPathname;
+    const moveTo = (pathname: string) => {
+      if (mockPathname === '/subscription') mockBeforeRemove?.();
+      mockPathname = pathname;
+      setRevision((revision) => revision + 1);
+    };
+    mockRouterPush.mockImplementation((href) => {
+      if (href !== '/subscription') return;
+      previousPath = mockPathname;
+      moveTo('/subscription');
+    });
+    mockRouterBack.mockImplementation(() => moveTo(previousPath));
+    mockRouterReplace.mockImplementation((href) =>
+      moveTo(typeof href === 'string' ? href : href.pathname),
+    );
+  }, []);
+
+  return (
+    <>
+      <CloudSubscriptionSheetHost />
+      {mockPathname === '/subscription' ? <CloudSubscriptionRoute /> : null}
+    </>
+  );
+}
+
 async function renderHost() {
   await act(async () => {
     renderer = create(
       <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
+        <SubscriptionHost />
       </I18nextProvider>,
     );
   });
   return renderer.root;
 }
 
-test('mounts the sheet only for an open request and keeps it mounted until dismissal settles', async () => {
+test('pushes the subscription route once and clears the request when leaving it', async () => {
   setupHost();
   closeSubscriptionSheet();
   simulateAppReturn();
@@ -591,13 +716,57 @@ test('mounts the sheet only for an open request and keeps it mounted until dismi
   const listenerRegistrations = jest.mocked(AppState.addEventListener).mock.calls.length;
 
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
   expect(root.findByType(SubscriptionSheet).props.open).toBe(true);
+  acceptAgreement(root);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(
+    root.findAllByProps({ testID: 'subscription-agreement-toggle' })[0].props.accessibilityState
+      .checked,
+  ).toBe(false);
 
-  act(closeSubscriptionSheet);
-  expect(root.findByType(SubscriptionSheet).props.open).toBe(false);
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  act(() => mockRouterBack());
+  expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
   expect(AppState.addEventListener).toHaveBeenCalledTimes(listenerRegistrations);
+});
+
+test('replaces a direct entry without an active request when there is no back history', async () => {
+  setupHost();
+  closeSubscriptionSheet();
+  mockCanGoBack.mockReturnValue(false);
+  mockPathname = '/subscription';
+  await renderHost();
+  expect(mockRouterReplace).toHaveBeenCalledWith('/');
+  expect(getSubscriptionSheetState().open).toBe(false);
+});
+
+async function updateHost() {
+  await act(async () =>
+    renderer.update(
+      <I18nextProvider i18n={i18n}>
+        <SubscriptionHost />
+      </I18nextProvider>,
+    ),
+  );
+}
+
+test('switches an open page to guest preview on sign-out without auto-opening login', async () => {
+  setupHost();
+  const root = await renderHost();
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
+  await updateHost();
+
+  expect(getSubscriptionSheetState().open).toBe(true);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(1);
+  expect(mockRouterBack).not.toHaveBeenCalled();
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
+  expect(allTextStrings(root)).toContain('$9.99/mo');
 });
 
 test('retains loaded store prices across dismissal and refetches for a different account', async () => {
@@ -607,19 +776,12 @@ test('retains loaded store prices across dismissal and refetches for a different
   expect(allTextStrings(root)).toContain(localPrice.displayPrice);
 
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'usage' }));
   expect(allTextStrings(root)).toContain(localPrice.displayPrice);
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
 
   mockSnapshot = { ...mockSnapshot, account: storeState('other').account };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
   expect(allTextStrings(root)).not.toContain(localPrice.displayPrice);
 });
@@ -655,7 +817,6 @@ test.each(['incomplete', 'stale'] as const)(
     expect(allTextStrings(root)).toContain(localPrice.displayPrice);
 
     act(closeSubscriptionSheet);
-    act(() => root.findByType(BottomSheet).props.onClosed());
     if (cacheState === 'stale') clock.mockReturnValue(now + 60_000);
     await act(async () => openSubscriptionSheet({ source: 'usage' }));
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
@@ -680,7 +841,9 @@ test('loads localized store pricing and allows a plan with web purchasing disabl
   );
   await act(async () => prices.resolve([localPrice]));
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([{ productId: 'store-plus' }]);
-  expect(primary.props).toMatchObject({ disabled: false, children: 'Upgrade to Cherry Plus' });
+  expect(primary.props).toMatchObject({ disabled: true, children: 'Subscribe to Cherry Plus' });
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
   expect(primary.props.icon).toBeUndefined();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
   expect(labels).toContain('8,49 €');
@@ -724,7 +887,7 @@ test.each(['retry button', 'foreground'] as const)(
     });
     expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
     expect(mockStore.native.purchase).not.toHaveBeenCalled();
-    expect(primary.props).toMatchObject({ children: 'Upgrade to Cherry Plus', disabled: false });
+    expect(primary.props).toMatchObject({ children: 'Subscribe to Cherry Plus', disabled: true });
     expect(allTextStrings(root)).toContain(localPrice.displayPrice);
   },
 );
@@ -756,7 +919,6 @@ test('discards a store price that resolves after the sheet closes', async () => 
   mockStore.native.getProducts.mockReturnValueOnce(previousPrices.promise);
   const root = await renderHost();
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => previousPrices.resolve([localPrice]));
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
@@ -782,6 +944,7 @@ test.each([
     });
     const root = await renderHost();
     const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+    acceptAgreement(root);
     await act(async () => primary.props.onPress());
     if (toast) expect(mockShowToast).toHaveBeenCalledWith(toast);
     else expect(mockShowToast).not.toHaveBeenCalled();
@@ -802,14 +965,13 @@ test('uses the mapped Play base plan and dynamic store metadata when multiple of
   ]);
   const root = await renderHost();
   const labels = root.findAllByType(Text).map(({ props }) => props.children);
-  expect(labels).toEqual(
-    expect.arrayContaining(['8,49 €/mo', 'Monthly', 'Play Store monthly tier']),
-  );
+  expect(labels).toEqual(expect.arrayContaining(['8,49 €/mo', 'Play Store monthly tier']));
   expect(labels).not.toContain('99,90 €');
   expect(mockStore.native.getProducts).toHaveBeenCalledWith([
     { productId: 'store-plus', basePlanId: 'monthly' },
   ]);
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -833,17 +995,17 @@ test('uses unified native SubscriptionSheet + StoreKit 2 purchase on iOS and kee
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
   expect(allTextStrings(root)).toEqual(
     expect.arrayContaining([
-      'Monthly',
       '¥19.90/mo',
       en['cloud.sheet.restorePurchases'],
-      en['cloud.sheet.privacyPolicy'],
-      en['cloud.sheet.termsOfUse'],
+      'Privacy Policy',
+      'Terms of Use (including auto-renewal)',
     ]),
   );
 
+  acceptAgreement(root);
   await act(async () => primary.props.onPress());
   expect(mockStore.native.purchase).toHaveBeenCalledWith(
     expect.objectContaining({ productId: 'store-plus' }),
@@ -864,6 +1026,7 @@ test('uses unified native SubscriptionSheet + StoreKit 2 purchase on iOS and kee
   };
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
+  expect(mockRouterPush).toHaveBeenCalledTimes(1);
   expect(getSubscriptionSheetState().open).toBe(false);
 });
 
@@ -886,16 +1049,11 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
   });
 
   const root = await renderHost();
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   expect(showManageSubscriptions).not.toHaveBeenCalled();
   expect(openSystemBrowserUrl).not.toHaveBeenCalled();
@@ -905,53 +1063,59 @@ test('updates in place after an iOS purchase without auto-opening Manage Subscri
   );
 
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(showManageSubscriptions).toHaveBeenCalledTimes(1);
   expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
 
-test('redirects signed-out users directly to /login and auto-resumes once after sign-in', async () => {
+test('opens /subscription directly while signed out, shows public plan details, and resumes after sign-in', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+  };
 
   const root = await renderHost();
+  expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
+  expect(root.findByType(SubscriptionSheet)).toBeTruthy();
+  expect(allTextStrings(root)).toContain('$9.99/mo');
+
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.disabled).toBe(true);
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  mockRouterPush.mockClear();
+  act(() => primary.props.onPress());
   expect(getSubscriptionSheetState().open).toBe(false);
-  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
-  expect(mockRouterPush).toHaveBeenCalledTimes(1);
-  const pushed = mockRouterPush.mock.calls[0][0] as {
+  expect(mockRouterReplace).toHaveBeenCalledTimes(1);
+  const pushed = mockRouterReplace.mock.calls[0][0] as {
     pathname: string;
-    params: { returnTo: string; cancelTo: string };
+    params: { purpose: string; returnTo: string; cancelTo: string };
   };
-  expect(pushed.pathname).toBe('/login');
-  expect(pushed.params.cancelTo).toBe('/settings');
+  expect(pushed).toMatchObject({
+    pathname: '/login',
+    params: { purpose: 'sign-in', cancelTo: '/settings' },
+  });
   const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
   expect(token).toBeTruthy();
 
   // Simulate moving to /login then returning signed in with token.
   mockPathname = '/login';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   mockAccount = signedIn;
   mockPathname = '/settings';
   mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
+  expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
   expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
 });
 
@@ -968,7 +1132,7 @@ test('re-sign-in returns to the current route and restores the subscription requ
   act(() => primary.props.onPress());
   expect(getSubscriptionSheetState().open).toBe(false);
 
-  const pushed = mockRouterPush.mock.calls[0][0] as {
+  const pushed = mockRouterReplace.mock.calls[0][0] as {
     pathname: string;
     params: { cancelTo: string; purpose: string; returnTo: string };
   };
@@ -980,90 +1144,78 @@ test('re-sign-in returns to the current route and restores the subscription requ
   expect(path).toBe('/settings/usage');
   const token = new URLSearchParams(query).get('subscriptionReturn');
   expect(token).toBeTruthy();
+  mockPathname = '/settings/usage';
   mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = { ...mockSnapshot, phase: 'ready', accountIssue: undefined };
-  await act(async () =>
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    ),
-  );
+  await updateHost();
   expect(getSubscriptionSheetState()).toEqual({ open: true, request });
 });
 
 test('clears pending subscription login return when signed-out user cancels /login', async () => {
   setupHost('google_play');
   mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
 
-  await renderHost();
-  const pushed = mockRouterPush.mock.calls[0][0] as { params: { returnTo: string } };
+  const root = await renderHost();
+  acceptAgreement(root);
+  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
   const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
 
   mockPathname = '/login';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
   mockPathname = '/settings';
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   mockAccount = signedIn;
   mockGlobalSearchParams = { subscriptionReturn: token! };
   mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
-    );
-  });
+  await updateHost();
 
   expect(getSubscriptionSheetState().open).toBe(false);
 });
 
-test('navigates to /settings/usage when auto-resuming from settings for an already-subscribed account', async () => {
-  setupHost('google_play');
-  mockAccount = { ...signedIn, isSignedIn: false };
-  mockSnapshot = { ...mockSnapshot, phase: 'signed_out', account: null };
+test.each([
+  ['settings', '/settings/usage'],
+  ['sidebar', '/settings/usage'],
+  ['model_picker', '/subscription'],
+] as const)(
+  'resumes %s at %s after signing into an already-subscribed account',
+  async (source, destination) => {
+    setupHost('google_play');
+    openSubscriptionSheet({ source });
+    mockAccount = { ...signedIn, isSignedIn: false };
+    mockSnapshot = { ...mockSnapshot, phase: 'signed_out', guestCatalog: 'ready', account: null };
 
-  await renderHost();
-  const pushed = mockRouterPush.mock.calls[0][0] as { params: { returnTo: string } };
-  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
-  mockRouterPush.mockClear();
-
-  mockAccount = signedIn;
-  mockGlobalSearchParams = { subscriptionReturn: token! };
-  mockSnapshot = {
-    ...storeState(),
-    phase: 'ready',
-    account: {
-      ...storeState().account!,
-      entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
-    },
-    plans: mockSnapshot.plans,
-  };
-  await act(async () => {
-    renderer.update(
-      <I18nextProvider i18n={i18n}>
-        <CloudSubscriptionSheetHost />
-      </I18nextProvider>,
+    const root = await renderHost();
+    acceptAgreement(root);
+    act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+    const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
+    const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get(
+      'subscriptionReturn',
     );
-  });
+    mockRouterPush.mockClear();
 
-  expect(mockRouterPush).toHaveBeenCalledWith('/settings/usage');
-  expect(getSubscriptionSheetState().open).toBe(false);
-});
+    mockPathname = '/login';
+    await updateHost();
+    mockAccount = signedIn;
+    mockPathname = '/settings';
+    mockGlobalSearchParams = { subscriptionReturn: token! };
+    mockSnapshot = {
+      ...storeState(),
+      phase: 'ready',
+      account: {
+        ...storeState().account!,
+        entitlements: [{ plan_id: 'plus', is_free: false, status: 'active', model_ids: [] }],
+      },
+      plans: mockSnapshot.plans,
+    };
+    await updateHost();
+
+    expect(mockRouterPush.mock.calls).toEqual([[destination]]);
+    expect(getSubscriptionSheetState().open).toBe(destination === '/subscription');
+  },
+);
 
 const alipayOrigin = 'https://cloud.example';
 const alipayQuote = CloudAlipayQuoteSchema.parse({
@@ -1161,7 +1313,7 @@ test('prioritizes native Alipay app checkout on APK and opens system browser fro
 
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
   expect(primary.props.icon).toBeUndefined();
   expect(createWebCheckout).not.toHaveBeenCalled();
 
@@ -1240,7 +1392,8 @@ test('makes app Alipay primary, omits web link inside quote form, and requests f
   cloud.createAlipayPurchase.mockRejectedValueOnce({ status: 409, code: 'ALIPAY_QUOTE_EXPIRED' });
   const root = await renderHost();
   const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
-  expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  acceptAgreement(root);
   await act(async () => primary.props.onPress());
   expect(root.findAllByProps({ testID: 'subscription-sheet-secondary-cta' })).toHaveLength(0);
   expect(allTextStrings(root)).not.toContain(en['cloud.billing.subscribeWeb']);
@@ -1272,6 +1425,7 @@ test('enters awaiting-return panel after launching Alipay, checks purchase on ge
   });
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1313,6 +1467,7 @@ test('keeps single in-flight check across sheet dismissal or back navigation and
   const appLifecycle = simulateAppLifecycle();
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1360,6 +1515,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   const returnToApp = simulateAppReturn();
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1383,8 +1539,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   expect(root.findByProps({ testID: 'alipay-checkout-check-status' }).props.disabled).toBe(true);
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
 
-  await act(async () => root.findByType(BottomSheet).props.onClose());
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  await act(async () => root.findByProps({ testID: 'subscription-page-close' }).props.onPress());
   expect(cloud.checkAlipayPurchase).toHaveBeenCalledTimes(1);
 
   await act(async () => {
@@ -1416,6 +1571,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
     },
   };
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1424,8 +1580,7 @@ test('supports manual return check, reopening Alipay, and single-request backgro
   );
   await act(async () => root.findByProps({ testID: 'alipay-checkout-confirm' }).props.onPress());
 
-  await act(async () => root.findByType(BottomSheet).props.onClose());
-  act(() => root.findByType(BottomSheet).props.onClosed());
+  await act(async () => root.findByProps({ testID: 'subscription-page-close' }).props.onPress());
 
   cloud.checkAlipayPurchase.mockImplementationOnce(async () => {
     mockSnapshot = {
@@ -1453,6 +1608,7 @@ test('keeps existing order checkable when new_purchase_available becomes false o
     const appLifecycle = simulateAppLifecycle();
     const root = await renderHost();
 
+    acceptAgreement(root);
     await act(async () =>
       root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
     );
@@ -1508,6 +1664,7 @@ test('returns to normal sheet with appUnavailable toast and no pending foregroun
   jest.mocked(openAlipayAppUrl).mockResolvedValueOnce('unavailable');
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1541,6 +1698,7 @@ test.each([
     cloud.createAlipayPurchase.mockRejectedValueOnce({ code });
   }
   const root = await renderHost();
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1574,6 +1732,7 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
     can_cancel: true,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1649,6 +1808,7 @@ test('handles 409 ALIPAY_PURCHASE_CONFLICT safely across quote consent, same-pla
       .findByProps({ accessibilityLabel: 'Cherry Pro', accessibilityRole: 'tab' })
       .props.onPress(),
   );
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1686,6 +1846,7 @@ test('resumes same-plan awaiting_payment order with confirmation and refreshes e
     alipay_launch_link: 'alipays://pay?resumed=1',
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1731,6 +1892,7 @@ test('recovers create_unknown conflict via checkAlipayPurchase or shows pendingO
     can_cancel: false,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1763,6 +1925,7 @@ test('recovers create_unknown conflict via checkAlipayPurchase or shows pendingO
     can_cancel: false,
   });
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1796,6 +1959,7 @@ test.each([
     mockStore.cloud.refreshProvider.mockReturnValueOnce(refresh.promise);
     const root = await renderHost();
 
+    acceptAgreement(root);
     await act(async () =>
       root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
     );
@@ -1839,7 +2003,7 @@ test.each([
           ? { label: en['cloud.alipay.confirmingTimeout'] }
           : { label: en['cloud.billing.restoreFailed'], variant: 'danger' },
       );
-      expect(primary.props.children).toBe('Upgrade to Cherry Plus');
+      expect(primary.props.children).toBe('Subscribe to Cherry Plus');
     }
   },
 );
@@ -1858,6 +2022,7 @@ test('clears quote view and shows purchaseSuccess toast on synchronous paid purc
   });
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1880,7 +2045,6 @@ test('clears quote view and shows purchaseSuccess toast on synchronous paid purc
 
   // Reopening once already subscribed jumps straight to the web account center without showing the drawer.
   act(closeSubscriptionSheet);
-  act(() => root.findByType(BottomSheet).props.onClosed());
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(openSystemBrowserUrl).toHaveBeenCalledWith(`${alipayOrigin}/account`);
   expect(getSubscriptionSheetState().open).toBe(false);
@@ -1893,6 +2057,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   cloud.getAlipayQuote.mockReturnValueOnce(pendingQuote.promise);
   const root = await renderHost();
 
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1907,6 +2072,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   // Start quoting again, close the sheet while loading, and reopen: normal sheet appears cleanly.
   const secondQuote = Promise.withResolvers<typeof alipayQuote>();
   cloud.getAlipayQuote.mockReturnValueOnce(secondQuote.promise);
+  acceptAgreement(root);
   await act(async () =>
     root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress(),
   );
@@ -1917,7 +2083,7 @@ test('aborts in-flight quote requests on back or close and leaves no sticky stat
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(root.findAllByProps({ testID: 'alipay-checkout-confirm' })).toHaveLength(0);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
-    'Upgrade to Cherry Plus',
+    'Subscribe to Cherry Plus',
   );
 });
 
@@ -2021,3 +2187,54 @@ test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google 
   expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });
+
+test.each([
+  {
+    name: 'CNY',
+    currency: 'CNY' as const,
+    expectedUrl: 'https://cherryai.com.cn/subscription#plus-rates-title',
+  },
+  {
+    name: 'USD',
+    currency: 'USD' as const,
+    expectedUrl: 'https://cherryai.com/subscription/usage',
+  },
+])(
+  'renders quota calculation details link for $name plan and opens $expectedUrl',
+  async ({ currency, expectedUrl }) => {
+    jest.mocked(openExternalUrl).mockClear();
+    const root = renderSheet({
+      summary: {
+        ...freeSummary,
+        planAllowanceGroups: [
+          {
+            kind: currency,
+            scale: 30_000_000,
+            hasRollingWindow: currency === 'USD',
+            models: [
+              {
+                id: 'model-a',
+                displayName: 'Model Alpha',
+                allowance: {
+                  allocation_id: 'pool-a',
+                  measurement_kind: 'money',
+                  currency,
+                  limit_units: 30_000_000,
+                  display_limit_units: 30_000_000,
+                  ...(currency === 'USD'
+                    ? { window_type: 'rolling' as const, duration_seconds: 30 * 86_400 }
+                    : {}),
+                },
+                displayUnits: 30_000_000,
+                ratio: 1,
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const link = root.findByProps({ testID: 'subscription-quota-details-link' });
+    await act(async () => link.props.onPress());
+    expect(jest.mocked(openExternalUrl)).toHaveBeenCalledWith(expectedUrl);
+  },
+);

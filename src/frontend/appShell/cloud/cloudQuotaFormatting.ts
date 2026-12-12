@@ -1,6 +1,10 @@
 import type { TFunction } from 'i18next';
 
-import type { CloudPlans, CloudQuotaWindow } from '@/shared/contracts/cloud';
+import type {
+  CloudPlanMonthlyAllowance,
+  CloudPlans,
+  CloudQuotaWindow,
+} from '@/shared/contracts/cloud';
 
 const MAX_FORMATTERS = 32;
 const numberFormatters = new Map<string, Intl.NumberFormat>();
@@ -82,6 +86,39 @@ export function getQuotaRemainingRatio(window: CloudQuotaWindow): number {
 
 export function formatQuotaPercent(ratio: number, language: string): string {
   return formatCloudNumber(ratio, language, { style: 'percent', maximumFractionDigits: 0 });
+}
+
+export function formatPlanModelAllowance(
+  allowance: CloudPlanMonthlyAllowance,
+  language: string,
+  t: TFunction,
+): string | undefined {
+  if (allowance.measurement_kind === 'requests') {
+    const count = allowance.limit_units;
+    let formattedCount: string;
+    try {
+      formattedCount = formatCloudNumber(count, language);
+    } catch {
+      formattedCount = String(count);
+    }
+    return t('cloud.sheet.requestCount', { count, formattedCount });
+  }
+
+  const { currency, display_limit_units: units } = allowance;
+  if (currency === undefined || units === undefined) return undefined;
+  const amount = units / 1_000_000;
+  const hasSubCent = units % 10_000 !== 0;
+  try {
+    return formatCloudNumber(amount, language, {
+      style: 'currency',
+      currency,
+      currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: 0,
+      maximumFractionDigits: hasSubCent ? 6 : 2,
+    });
+  } catch {
+    return `${currency} ${amount}`;
+  }
 }
 
 export function formatQuotaResetLabel(

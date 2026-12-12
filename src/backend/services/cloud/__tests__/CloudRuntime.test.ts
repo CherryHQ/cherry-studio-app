@@ -913,7 +913,7 @@ test('if-stale refresh can recover a signed-out catalog after a failed cold star
     await runtime.refresh('if-stale');
     expect(runtime.getState().guestCatalog).toBe('ready');
     await runtime.refresh('if-stale');
-    expect(mockPublicRequest).toHaveBeenCalledTimes(2);
+    expect(mockPublicRequest).toHaveBeenCalledTimes(4);
   } finally {
     await runtime._doStop();
   }
@@ -1463,7 +1463,35 @@ test('guest discovery and inference sign the exact request without sending accou
   const paid = { ...cloudSnapshot().models[0], id: 'paid' };
   const headers = { 'X-Client-ID': 'cherry-studio', 'X-Timestamp': '123', 'X-Signature': 'signed' };
   mockClientSignatureHeaders.mockResolvedValue(headers);
-  mockPublicRequest.mockResolvedValue({ data: { data: [open, locked, paid] } });
+  mockPublicRequest.mockImplementation(async (options: { path: string }) => {
+    if (options.path === '/api/v1/public/plans') {
+      return {
+        data: {
+          measured_at: '2026-10-31T00:00:00Z',
+          plans: [
+            {
+              id: 'plus',
+              display_name: 'Cherry Plus',
+              is_free: false,
+              models: [
+                {
+                  id: 'paid',
+                  display_name: 'Paid Model',
+                  monthly_allowance: {
+                    allocation_id: 'pool-1',
+                    measurement_kind: 'money',
+                    currency: 'CNY',
+                    limit_units: 60_000_000,
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      };
+    }
+    return { data: { data: [open, locked, paid] } };
+  });
   const { runtime, change } = await setup(null);
   try {
     await runtime.refresh();
@@ -1481,6 +1509,26 @@ test('guest discovery and inference sign the exact request without sending accou
         redirect: 'error',
       }),
     );
+    expect(mockPublicRequest).toHaveBeenCalledWith(
+      expect.objectContaining({
+        method: 'GET',
+        path: '/api/v1/public/plans',
+        headers: { Accept: 'application/json' },
+        credentials: 'omit',
+        redirect: 'error',
+      }),
+    );
+    expect(runtime.getState().plans?.available_plans[0]).toMatchObject({
+      id: 'plus',
+      display_name: 'Cherry Plus',
+      models: [
+        {
+          id: 'paid',
+          display_name: 'Paid Model',
+          monthly_allowance: { display_limit_units: 60_000_000 },
+        },
+      ],
+    });
     expect(runtime.getState().models.map((m) => m.id)).toEqual(['public', 'member', 'paid']);
     expect(mockProject.mock.lastCall?.[2].map((m) => m.id)).toEqual(['public']);
     const body = JSON.stringify({ model: 'public', stream: true });
@@ -1520,11 +1568,51 @@ test('guest discovery and inference sign the exact request without sending accou
   }
 });
 
-test('a missing guest HMAC stops the catalog request', async () => {
+test('a missing guest HMAC stops the catalog request but still loads public plans', async () => {
+  mockPublicRequest.mockResolvedValue({
+    data: {
+      measured_at: '2026-10-31T00:00:00Z',
+      plans: [
+        {
+          id: 'plus',
+          display_name: 'Cherry Plus',
+          is_free: false,
+          models: [
+            {
+              id: 'paid',
+              display_name: 'Paid Model',
+              monthly_allowance: {
+                allocation_id: 'pool-1',
+                measurement_kind: 'money',
+                currency: 'CNY',
+                limit_units: 60_000_000,
+              },
+            },
+          ],
+        },
+      ],
+    },
+  });
   const { runtime } = await setup(null);
   await expect(runtime.refresh()).rejects.toBeDefined();
-  expect(mockPublicRequest).not.toHaveBeenCalled();
+  expect(mockPublicRequest).not.toHaveBeenCalledWith(
+    expect.objectContaining({ path: '/v1/models?limit=1000&catalog=full' }),
+  );
+  expect(mockPublicRequest).toHaveBeenCalledWith(
+    expect.objectContaining({ path: '/api/v1/public/plans' }),
+  );
   expect(runtime.getState().guestCatalog).toBe('error');
+  expect(runtime.getState().plans?.available_plans[0]).toMatchObject({
+    id: 'plus',
+    display_name: 'Cherry Plus',
+    models: [
+      {
+        id: 'paid',
+        display_name: 'Paid Model',
+        monthly_allowance: { display_limit_units: 60_000_000 },
+      },
+    ],
+  });
   await runtime._doStop();
 });
 

@@ -31,7 +31,9 @@ import {
   CloudBillingMethodsSchema,
   type CloudBillingMethodsState,
   CloudModelCatalogSchema,
+  type CloudPlans,
   CloudPlansSchema,
+  CloudPublicPlansSchema,
   CloudStoreAccountSchema,
   CloudStorePurchaseSchema,
   CloudWebCheckoutSessionSchema,
@@ -78,6 +80,7 @@ import { projectCloudModels } from './projectCloudModels';
 const cloudRuntimeLogger = loggerService.withContext('CloudRuntime');
 
 const MODEL_CATALOG_PATH = '/v1/models?limit=1000&catalog=full';
+const PUBLIC_PLANS_PATH = '/api/v1/public/plans';
 const MODEL_RESPONSE_HEADERS_TIMEOUT_MS = 60_000;
 const BILLING_METHODS_PATH = '/api/v1/account/billing/methods';
 const ALIPAY_QUOTE_PATH = '/api/v1/account/billing/alipay/quote';
@@ -572,8 +575,10 @@ export class CloudRuntime extends BaseService implements CloudModule {
       this.publish({
         ...this.emptyState(),
         guestCatalog: 'loading',
+        plans: this.snapshot.plans,
         isRefreshing: this.snapshot.isRefreshing,
       });
+    let resolvedPlans: CloudPlans | null = this.snapshot.plans;
     try {
       if (this.guestRetryUntil > Date.now())
         throw new CloudGatewayRequestError(429, 'RATE_LIMITED');
@@ -583,27 +588,55 @@ export class CloudRuntime extends BaseService implements CloudModule {
       if (!config.success) throw new CloudAccessError('unavailable');
       const origin = config.data.apiOrigin;
       const path = MODEL_CATALOG_PATH;
-      const headers = await cloudClientSignatureHeaders('GET', path, '');
+      let headers: Record<string, string> | undefined;
+      try {
+        const candidate = await cloudClientSignatureHeaders('GET', path, '');
+        if (candidate['X-Signature']) headers = candidate;
+      } catch {
+        headers = undefined;
+      }
       signal.throwIfAborted();
-      if (!headers['X-Signature']) throw new CloudAccessError('unavailable');
       const http = createHttpClient({
         serviceName: 'CloudRuntime',
         operation: 'cloud.guestCatalog',
         baseUrl: origin,
         timeoutMs: 20_000,
       });
-      const { data } = await http.request({
+      const catalogPromise = headers
+        ? http.request({
+            method: 'GET',
+            path,
+            headers,
+            signal,
+            credentials: 'omit',
+            redirect: 'error',
+            maxResponseBytes: 2 * 1024 * 1024,
+          })
+        : Promise.reject(new CloudAccessError('unavailable'));
+      const plansPromise = http.request({
         method: 'GET',
-        path,
-        headers,
+        path: PUBLIC_PLANS_PATH,
+        headers: { Accept: 'application/json' },
         signal,
         credentials: 'omit',
         redirect: 'error',
-        maxResponseBytes: 2 * 1024 * 1024,
+        maxResponseBytes: 1024 * 1024,
       });
+      const [catalogResult, plansResult] = await Promise.allSettled([catalogPromise, plansPromise]);
       signal.throwIfAborted();
-      const { data: models } = CloudModelCatalogSchema.parse(data);
-      const next: CloudState = { ...this.emptyState(), guestCatalog: 'ready', models };
+      const parsedPlans =
+        plansResult.status === 'fulfilled'
+          ? CloudPublicPlansSchema.safeParse(plansResult.value.data)
+          : undefined;
+      resolvedPlans = parsedPlans?.success ? parsedPlans.data : this.snapshot.plans;
+      if (catalogResult.status === 'rejected') throw catalogResult.reason;
+      const { data: models } = CloudModelCatalogSchema.parse(catalogResult.value.data);
+      const next: CloudState = {
+        ...this.emptyState(),
+        guestCatalog: 'ready',
+        models,
+        plans: resolvedPlans,
+      };
       await this.project(
         models.filter((model) => isCloudModelListed(next, model.id)),
         signal,
@@ -622,12 +655,12 @@ export class CloudRuntime extends BaseService implements CloudModule {
         this.snapshot.guestCatalog === 'ready' &&
         this.guestOrigin
       ) {
-        this.publish({ ...this.snapshot, isRefreshing: false });
+        this.publish({ ...this.snapshot, isRefreshing: false, plans: resolvedPlans });
         throw error;
       }
       this.guestOrigin = undefined;
       this.modelRefreshedAt = 0;
-      this.publish({ ...this.emptyState(), guestCatalog: 'error' });
+      this.publish({ ...this.emptyState(), guestCatalog: 'error', plans: resolvedPlans });
       await this.project([], signal);
       throw error;
     }

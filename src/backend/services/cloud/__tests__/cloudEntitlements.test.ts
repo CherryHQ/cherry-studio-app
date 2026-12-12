@@ -1,6 +1,7 @@
 import {
   CloudAccountSchema,
   CloudPlansSchema,
+  CloudPublicPlansSchema,
   cloudModelUnavailable,
   getActiveCloudEntitlements,
   CloudModelCatalogSchema,
@@ -560,5 +561,95 @@ describe('catalog default model resolution', () => {
     ];
 
     expect(resolveCloudDefaultModelId({ ...state, models }, now)).toBe('usable-free-default');
+  });
+});
+
+test('parses plan model allowances without requiring the new fields on older payloads', () => {
+  const allowance = {
+    allocation_id: 'monthly',
+    measurement_kind: 'money',
+    currency: 'CNY',
+    limit_units: 90_000_000,
+    display_limit_units: 60_000_000,
+    window_type: 'rolling',
+    duration_seconds: 604_800,
+  };
+  const { available_plans: plans } = CloudPlansSchema.parse({
+    measured_at: '2026-10-31T00:00:00Z',
+    entitlements: [],
+    available_plans: [
+      {
+        id: 'plus',
+        display_name: 'Plus',
+        is_free: false,
+        official_relay_included: true,
+        models: [
+          { id: 'display', display_name: '  Plan model  ', monthly_allowance: allowance },
+          { id: 'legacy' },
+          { id: 'invalid', display_name: 12, monthly_allowance: { ...allowance, limit_units: -1 } },
+        ],
+      },
+      { id: 'old', display_name: 'Old', is_free: false, official_relay_included: 'true' },
+    ],
+  });
+  expect(plans[0]).toMatchObject({
+    official_relay_included: true,
+    models: [
+      { id: 'display', display_name: 'Plan model', monthly_allowance: allowance },
+      { id: 'legacy' },
+      { id: 'invalid', display_name: undefined, monthly_allowance: undefined },
+    ],
+  });
+  expect(plans[1]?.official_relay_included).toBeUndefined();
+  expect(plans[1]?.models).toBeUndefined();
+});
+
+test('CloudPublicPlansSchema maps public plans and money allowances for guest previews', () => {
+  const parsed = CloudPublicPlansSchema.parse({
+    measured_at: '2026-10-31T00:00:00Z',
+    plans: [
+      {
+        id: 'plus',
+        display_name: 'Cherry Plus',
+        is_free: false,
+        subscription_price: {
+          product_name: 'Cherry Plus',
+          currency: 'CNY',
+          interval: 'month',
+          unit_amount: 1990,
+        },
+        models: [
+          {
+            id: 'deepseek-v4.1-flash',
+            display_name: 'DeepSeek V4.1 Flash 1017',
+            monthly_allowance: {
+              allocation_id: 'pool-1',
+              measurement_kind: 'money',
+              currency: 'CNY',
+              limit_units: 60_000_000,
+            },
+          },
+          {
+            id: 'requests-model',
+            monthly_allowance: {
+              allocation_id: 'pool-2',
+              measurement_kind: 'requests',
+              limit_units: 300,
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  expect(parsed.entitlements).toEqual([]);
+  expect(parsed.available_plans[0]?.models?.[0]?.monthly_allowance).toMatchObject({
+    currency: 'CNY',
+    limit_units: 60_000_000,
+    display_limit_units: 60_000_000,
+  });
+  expect(parsed.available_plans[0]?.models?.[1]?.monthly_allowance).toMatchObject({
+    measurement_kind: 'requests',
+    limit_units: 300,
   });
 });

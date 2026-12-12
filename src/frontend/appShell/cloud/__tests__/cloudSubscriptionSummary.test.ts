@@ -144,6 +144,7 @@ test('returns an inert summary for enterprise even with a paid account', () => {
     activeQuotaWindows: [],
     primaryQuotaWindow: undefined,
     includedModels: [],
+    planAllowanceGroups: [],
     freeModels: [],
   });
 });
@@ -155,6 +156,7 @@ test('keeps free models visible without claiming paid coverage when signed out w
     availablePaidPlans: [],
     activeQuotaWindows: [],
     includedModels: [],
+    planAllowanceGroups: [],
     freeModels: [freeModel],
   });
 });
@@ -202,6 +204,7 @@ test('can omit model lists without reading the catalog or changing subscription 
   expect(selectCloudSubscriptionSummary(state, { ...options, includeModels: false })).toEqual({
     ...selectCloudSubscriptionSummary(paidState, options),
     includedModels: [],
+    planAllowanceGroups: [],
     freeModels: [],
   });
   expect(readModels).not.toHaveBeenCalled();
@@ -368,4 +371,88 @@ test('resolves localized plan display with per-field and whole-array highlight f
   });
   expect(resolveCloudPlanDisplay({ sort_order: 10 }, 'zh-CN')).toBeUndefined();
   expect(resolveCloudPlanDisplay(undefined, 'en-US')).toBeUndefined();
+});
+
+test('derives independent allowance scales and uses server display money only', () => {
+  const money = {
+    allocation_id: 'money',
+    measurement_kind: 'money',
+    currency: 'CNY',
+    limit_units: 900_000_000,
+    display_limit_units: 60_000_000,
+  } as const;
+  const plan: CloudPlanSummary = {
+    ...proPlan,
+    models: [
+      { id: proModel.id, display_name: 'Plan model name', monthly_allowance: money },
+      { id: 'half', monthly_allowance: { ...money, display_limit_units: 30_000_000 } },
+      { id: 'internal-only', monthly_allowance: { ...money, display_limit_units: undefined } },
+      {
+        id: 'usd',
+        monthly_allowance: { ...money, currency: 'USD', display_limit_units: 1_000_000 },
+      },
+      {
+        id: plusModel.id,
+        monthly_allowance: {
+          ...money,
+          measurement_kind: 'requests',
+          limit_units: 20,
+          window_type: 'rolling',
+          duration_seconds: 604_800,
+        },
+      },
+      { id: 'no-currency', monthly_allowance: { ...money, currency: undefined } },
+    ],
+  };
+  const summary = selectCloudSubscriptionSummary(
+    { ...freeState, plans: { ...freeState.plans!, available_plans: [plusPlan, plan] } },
+    { ...options, selectedPlanId: plan.id },
+  );
+  expect(summary.planAllowanceGroups).toMatchObject([
+    {
+      kind: 'CNY',
+      scale: 60_000_000,
+      hasRollingWindow: false,
+      models: [
+        {
+          id: proModel.id,
+          displayName: 'Plan model name',
+          catalogModel: proModel,
+          displayUnits: 60_000_000,
+          ratio: 1,
+        },
+        { id: 'half', displayName: 'half', displayUnits: 30_000_000, ratio: 0.5 },
+        { id: 'internal-only', displayUnits: undefined, ratio: undefined },
+      ],
+    },
+    { kind: 'USD', scale: 1_000_000, models: [{ ratio: 1 }] },
+    {
+      kind: 'requests',
+      scale: 20,
+      hasRollingWindow: true,
+      models: [{ displayName: plusModel.display_name, displayUnits: 20, ratio: 1 }],
+    },
+    { kind: 'unknown', models: [{ id: 'no-currency' }] },
+  ]);
+});
+
+test('uses active plan models before catalog-only entitlements and falls back for older plans', () => {
+  const summary = selectCloudSubscriptionSummary(paidState, {
+    ...options,
+    selectedPlanId: proPlan.id,
+  });
+  expect(summary.planAllowanceGroups[0]?.models[0]?.id).toBe(plusModel.id);
+
+  const oldEntry = { ...plusEntry, plan: { ...plusPlan, models: [] } };
+  const fallback = selectCloudSubscriptionSummary(
+    { ...paidState, plans: { ...paidState.plans!, entitlements: [oldEntry] } },
+    options,
+  );
+  expect(fallback.planAllowanceGroups).toMatchObject([
+    {
+      kind: 'unknown',
+      scale: 0,
+      models: [{ id: proModel.id, displayUnits: undefined, ratio: undefined }],
+    },
+  ]);
 });
