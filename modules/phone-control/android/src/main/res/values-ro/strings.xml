@@ -1,0 +1,20 @@
+<resources>
+  <string name="phone_control_service_label">Controlul telefonului cu Cherry</string>
+  <string name="phone_control_service_description">Permite aplicației Cherry să citească ecranul și să interacționeze cu aplicațiile când folosești controlul telefonului.</string>
+  <string name="phone_control_capsule_label">Controlul telefonului cu Cherry</string>
+  <string name="phone_control_takeover_label">Este necesară intervenția ta</string>
+  <string name="phone_control_stop">Oprește</string>
+  <string name="phone_control_user_done">Gata</string>
+  <string name="phone_control_review_confirm">Verifică</string>
+  <string name="phone_control_pairing_channel">Coduri de asociere pentru depanare wireless</string>
+  <string name="phone_control_pairing_title">Asociază telefonul cu Cherry pentru control</string>
+  <string name="phone_control_pairing_searching">Deschide depanarea wireless și alege asocierea dispozitivului prin cod.</string>
+  <string name="phone_control_pairing_reply">Introdu codul de asociere din 6 cifre</string>
+  <string name="phone_control_pairing_working">Se efectuează asocierea și conectarea…</string>
+  <string name="phone_control_pairing_success">Asistentul de fundal este conectat</string>
+  <string name="phone_control_pairing_retry">Asocierea a expirat. Atinge pentru a redeschide controlul telefonului și a încerca din nou cu un cod nou.</string>
+  <string name="phone_control_pairing_invalid">Verifică cele șase cifre. Dacă a expirat codul, redeschide dialogul de asociere.</string>
+  <string name="phone_control_pairing_not_found">Serviciul de asociere nu a fost găsit. Deschide dialogul de asociere și răspunde cu codul.</string>
+  <string name="phone_control_pairing_connect_error">Asocierea a reușit, dar conectarea a eșuat. Verifică depanarea wireless și încearcă din nou.</string>
+  <string name="phone_control_pairing_connected">Depanarea wireless este conectată</string>
+</resources>

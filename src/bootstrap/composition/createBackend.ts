@@ -22,6 +22,8 @@ import type {
   DesktopConnectionRuntime,
 } from '@/backend/services/desktopConnections';
 import type { DocumentExportRuntime } from '@/backend/services/documentExport';
+import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { PhoneControlToolPort } from '@/backend/services/phoneControl';
 import type { ProviderAccountRuntime } from '@/backend/services/providers/account';
 import type { ProviderRegistryUpdaterService } from '@/backend/services/providers/ProviderRegistryUpdaterService';
 import type { NetworkRegion } from '@/backend/services/region';
@@ -51,6 +53,7 @@ export type BackendComposition = {
   disposeDeepseekImport(): Promise<void>;
   disposeSkills(): Promise<void>;
   disposeSystemEntry(): Promise<void>;
+  disposePhoneControl(): Promise<void>;
   disposeVoice(): Promise<void>;
   disposeAppUpdate(): Promise<void>;
   disposeAgentTemplates(): Promise<void>;
@@ -74,8 +77,8 @@ function deferModule<T>(create: () => T) {
 export function createBackend(
   services: BackendServices,
   infrastructure: {
-    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice'>;
-    backgroundExecution: BackgroundExecutionModule;
+    agentHostDependencies: Pick<AgentHostDependencies, 'configureVoice' | 'configurePhoneControl'>;
+    backgroundExecution: BackgroundExecutionModule & Pick<KeepAliveSource, 'acquire'>;
     dbService: DbService;
     resourceScopes: ResourceScopeCoordinator;
     screenAwake: ScreenAwakePort;
@@ -523,12 +526,35 @@ export function createBackend(
   const notifyAccepting = () => {
     for (const listener of acceptingListeners) listener();
   };
+  const getPhoneControl = deferModule(() => {
+    const { createPhoneControl }: typeof import('@/backend/services/phoneControl') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
+      require('@/backend/services/phoneControl');
+    const {
+      createPhoneOperatorDecider,
+    }: typeof import('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider') =
+      // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
+      require('@/backend/ai/agent/phoneControl/createPhoneOperatorDecider');
+    return createPhoneControl({
+      preference: services.preference,
+      prepareDecision: (...args) =>
+        createPhoneOperatorDecider(infrastructure.languageServing)(...args),
+      keepAlive: infrastructure.backgroundExecution,
+      screenAwake: infrastructure.screenAwake,
+    });
+  });
+  const phoneControl = createLazyServicePort<Backend['phoneControl']>(
+    () => getPhoneControl().module,
+  );
+  const phoneTools = createLazyServicePort<PhoneControlToolPort>(() => getPhoneControl().tools);
+
   const resolveAgent = () => {
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;
     agent.configureSkills(getSkills());
     infrastructure.agentHostDependencies.configureVoice(voice);
+    infrastructure.agentHostDependencies.configurePhoneControl(phoneTools);
     configuredAgent = agent;
     agent.subscribeAccepting(notifyAccepting);
     if (agent.isAccepting()) notifyAccepting();
@@ -633,6 +659,7 @@ export function createBackend(
 
   return {
     resolveAgent,
+    disposePhoneControl: () => getPhoneControl.peek()?.dispose() ?? Promise.resolve(),
     disposeVoice: () => getVoice.peek()?.dispose() ?? Promise.resolve(),
     disposeAppUpdate: () => getAppUpdate.peek()?.dispose() ?? Promise.resolve(),
     disposeAgentTemplates: () => getAgentTemplates.peek()?.dispose() ?? Promise.resolve(),
@@ -705,6 +732,7 @@ export function createBackend(
       models: createLazyServicePort<Backend['models']>(getModels),
       paintings: createLazyServicePort<Backend['paintings']>(getPaintings),
       permissions: createLazyServicePort<Backend['permissions']>(() => services.devicePermissions),
+      phoneControl,
       get plugins() {
         if (!plugins) {
           const runtime = services.mcpRuntime;

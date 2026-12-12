@@ -3,6 +3,7 @@ import type { ConfigContext, ExpoConfig } from 'expo/config';
 
 import reportingServices from './src/frontend/appShell/observability/reportingServices.json';
 import { isCloudDistributionChannel } from './src/shared/contracts/cloudDistributionChannel';
+import { resolveAndroidApkPhoneControlEnabled } from './src/shared/utils/distributionCapabilities';
 import { APP_LANGUAGES } from './src/shared/utils/languages';
 
 export default ({ config }: ConfigContext): ExpoConfig => {
@@ -31,6 +32,12 @@ export default ({ config }: ConfigContext): ExpoConfig => {
   if (!['true', 'false'].includes(reportingSetting)) {
     throw new Error(`Invalid REPORTING_ENABLED: ${reportingSetting}. Expected true or false.`);
   }
+
+  const androidPhoneControlEnabled = resolveAndroidApkPhoneControlEnabled(
+    profile,
+    process.env.EAS_BUILD_PROFILE,
+    process.env.PHONE_CONTROL_APK_ENABLED,
+  );
 
   const suffix = profile === 'development' ? '.dev' : profile === 'preview' ? '.preview' : '';
   const bundleIdentifier = `${config.ios!.bundleIdentifier}${suffix}`;
@@ -108,7 +115,10 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       './plugins/withCloudSigning',
       ...(profile !== 'development' ? ['./plugins/withAndroidBaselineProfile'] : []),
       './modules/crash-reporting/app.plugin.js',
-      './scripts/withReportingAutolinking.js',
+      ['./scripts/withReportingAutolinking.js', { androidPhoneControlEnabled }] as [
+        string,
+        { androidPhoneControlEnabled: boolean },
+      ],
     ]
       .filter((plugin) => {
         const name = Array.isArray(plugin) ? plugin[0] : plugin;
@@ -158,6 +168,7 @@ export default ({ config }: ConfigContext): ExpoConfig => {
     extra: {
       ...extra,
       ...(cloudDistributionChannel && { cloudDistributionChannel }),
+      androidPhoneControl: androidPhoneControlEnabled,
       configServiceOrigin: process.env.CONFIG_SERVICE_ORIGIN,
       // Packaged builds gate on the native `production-apk` channel; only development reads the flag.
       // Native APK installation capability is separately embedded by withAppUpdates.

@@ -143,6 +143,14 @@ describe('resolved architecture boundaries', () => {
     ['src/frontend/features/chat/probe.ts', "import './components/ChatInput/ChatInput';"],
     ['src/frontend/features/chat/probe.ts', "import '@/frontend/hooks/plugin';"],
     [
+      'src/app/(drawer)/(content)/(main)/(tabs)/plugins/tools/phone-control.tsx',
+      "export { PhoneControlToolScreen as default } from '@/frontend/features/plugin/builtinTool';",
+    ],
+    [
+      'src/frontend/features/chat/probe.ts',
+      "import { usePhoneControl } from '@/frontend/hooks/phoneControl';",
+    ],
+    [
       'src/frontend/features/agents/probe.ts',
       "import { AgentEditor } from '@/frontend/components/AgentEditor';",
     ],

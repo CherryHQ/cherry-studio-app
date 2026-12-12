@@ -1,0 +1,20 @@
+<resources>
+  <string name="phone_control_service_label">Cherry-Gerätesteuerung</string>
+  <string name="phone_control_service_description">Bei der Gerätesteuerung kann Cherry den Bildschirm auslesen und Apps bedienen.</string>
+  <string name="phone_control_capsule_label">Cherry-Gerätesteuerung</string>
+  <string name="phone_control_takeover_label">Aktion erforderlich</string>
+  <string name="phone_control_stop">Stopp</string>
+  <string name="phone_control_user_done">Fertig</string>
+  <string name="phone_control_review_confirm">Prüfen</string>
+  <string name="phone_control_pairing_channel">Kopplungscodes für WLAN-Debugging</string>
+  <string name="phone_control_pairing_title">Cherry-Gerätesteuerung koppeln</string>
+  <string name="phone_control_pairing_searching">Öffne das WLAN-Debugging und wähle die Kopplung per Code.</string>
+  <string name="phone_control_pairing_reply">6-stelligen Kopplungscode eingeben</string>
+  <string name="phone_control_pairing_working">Kopplung und Verbindungsaufbau laufen…</string>
+  <string name="phone_control_pairing_success">Hintergrunddienst verbunden</string>
+  <string name="phone_control_pairing_retry">Kopplung abgelaufen. Tippe hier, um die Gerätesteuerung zu öffnen und es mit einem neuen Code zu versuchen.</string>
+  <string name="phone_control_pairing_invalid">Prüfe den sechsstelligen Code. Ist er abgelaufen, öffne den Kopplungsdialog erneut.</string>
+  <string name="phone_control_pairing_not_found">Kopplungsdienst nicht gefunden. Öffne den Kopplungsdialog und antworte mit dem Code.</string>
+  <string name="phone_control_pairing_connect_error">Gekoppelt, aber keine Verbindung. Prüfe das WLAN-Debugging und versuche es erneut.</string>
+  <string name="phone_control_pairing_connected">WLAN-Debugging verbunden</string>
+</resources>

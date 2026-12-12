@@ -1,0 +1,821 @@
+import { v4 as uuid } from 'uuid';
+import * as z from 'zod';
+
+import type {
+  PhoneControlActionRequest,
+  PhoneControlActionResult,
+  PhoneControlAppInfo,
+  PhoneControlTakeoverReason,
+  PhoneControlTaskStep,
+} from '@/shared/contracts/phoneControl';
+import {
+  type ActionApprovalChoice,
+  type ActionRunProvenance,
+  decideActionApproval,
+} from '@/shared/utils/actionRiskPolicy';
+
+import { phoneControlAppBlocked } from './phoneControlAppAccess';
+import type {
+  PhoneControlDriver,
+  PhoneControlObservation,
+  PhoneControlSurface,
+} from './PhoneControlDriver';
+import {
+  actionTargets,
+  classifyPhoneAction,
+  detectPhoneTakeover,
+  extractTransactionContext,
+  hasMeaningfulUiTree,
+  isShortSwipe,
+  targetsAt,
+} from './PhoneSafetyGuard';
+import type { TaskGate } from './TaskGate';
+
+const point = z.object({ x: z.number().min(0), y: z.number().min(0) });
+const gestureDuration = z.number().int().min(1).max(5_000).optional();
+const action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('tap'), ...point.shape, durationMs: gestureDuration }),
+  z.object({ type: z.literal('long_press'), ...point.shape, durationMs: gestureDuration }),
+  z.object({ type: z.literal('swipe'), from: point, to: point, durationMs: gestureDuration }),
+  z.object({ type: z.literal('input_text'), text: z.string().max(16_384) }),
+  z.object({
+    type: z.literal('launch_app'),
+    packageName: z
+      .string()
+      .max(255)
+      .regex(/^(?:android|[A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z][A-Za-z0-9_]*)+)$/),
+  }),
+  z.object({ type: z.literal('wait'), durationMs: z.number().int().min(0).max(5_000) }),
+  z.object({ type: z.literal('back') }),
+  z.object({ type: z.literal('home') }),
+  z.object({ type: z.literal('recents') }),
+]);
+
+export const phoneOperatorDecisionSchema = z.discriminatedUnion('type', [
+  z.object({
+    type: z.literal('action'),
+    action,
+    description: z.string().trim().min(1).max(240),
+    sensitiveAction: z.enum(['send', 'pay', 'order', 'delete', 'publish', 'other']).optional(),
+  }),
+  z.object({ type: z.literal('capture') }),
+  z.object({
+    type: z.literal('takeover'),
+    reason: z.enum(['login', 'captcha', 'payment', 'system_dialog', 'unknown']),
+  }),
+  z.object({ type: z.literal('complete'), summary: z.string().trim().min(1).max(2_000) }),
+  z.object({ type: z.literal('error'), summary: z.string().trim().min(1).max(2_000) }),
+]);
+
+export type PhoneOperatorModel = { providerId: string; modelId: string };
+
+export type PhoneControlTaskRequest = {
+  goal: string;
+  model: PhoneOperatorModel;
+  conversationId?: string;
+  targetPackageName?: string;
+  maxSteps: number;
+  provenance: ActionRunProvenance;
+};
+
+export type PhoneControlTaskResult = {
+  status: 'completed' | 'paused' | 'stopped' | 'error' | 'app_blocked' | 'action_denied';
+  summary: string;
+  steps: PhoneControlTaskStep[];
+  pauseReason?: PhoneControlTakeoverReason;
+  targetAppLabel?: string;
+  targetPackageName?: string;
+};
+
+type DecisionInput = {
+  goal: string;
+  targetApp?: PhoneControlAppInfo;
+  apps: readonly PhoneControlAppInfo[];
+  observation: PhoneControlObservation;
+  recentSteps: readonly PhoneControlTaskStep[];
+  remainingActions: number;
+  isVerifying: boolean;
+  feedback?: string;
+};
+
+export type PhoneOperatorDecider = {
+  (input: DecisionInput, signal: AbortSignal): Promise<z.infer<typeof phoneOperatorDecisionSchema>>;
+  readonly acceptsImages?: boolean;
+};
+
+export type PreparePhoneOperatorDecider = (
+  model: PhoneOperatorModel,
+  signal: AbortSignal,
+  visionModel?: PhoneOperatorModel,
+) => Promise<PhoneOperatorDecider>;
+
+type OperatorTask = {
+  request: PhoneControlTaskRequest;
+  visionModel?: PhoneOperatorModel;
+  targetApp?: PhoneControlAppInfo;
+  apps: readonly PhoneControlAppInfo[];
+  isAppBlocked(packageName: string): boolean;
+  ownPackageName?: string;
+  isEnabled(): boolean;
+  gate: TaskGate;
+  signal: AbortSignal;
+  getSurface(): PhoneControlSurface;
+  isPreviewActive?(): boolean;
+  onLaunchSettling?(until: number): void;
+  onObservation(observation: PhoneControlObservation): void;
+  onAction(description: string): void;
+  onStep(step: PhoneControlTaskStep): void;
+};
+
+const CAPTURE_RETRY_MS = 250;
+const MAX_CAPTURE_ATTEMPTS = 4;
+const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
+
+function waitForCapture() {
+  return new Promise<void>((resolve) => setTimeout(resolve, CAPTURE_RETRY_MS));
+}
+
+function normalizeGesture(
+  action: PhoneControlActionRequest,
+  screen: PhoneControlObservation,
+): PhoneControlActionRequest {
+  if (action.type !== 'swipe' || !isShortSwipe(action, screen)) return action;
+  const { from, durationMs } = action;
+  return {
+    type: durationMs && durationMs >= 500 ? 'long_press' : 'tap',
+    x: from.x,
+    y: from.y,
+    ...(durationMs ? { durationMs } : {}),
+  };
+}
+
+export function isInitialCherryWindow(
+  surface: PhoneControlSurface,
+  stepCount: number,
+  targetPackageName: string | undefined,
+  ownPackageName: string | undefined,
+  packageName: string | undefined,
+) {
+  return (
+    surface.mode === 'foreground_accessibility' &&
+    stepCount === 0 &&
+    !targetPackageName &&
+    !!ownPackageName &&
+    packageName === ownPackageName
+  );
+}
+
+export class PhoneOperatorAgent {
+  constructor(
+    private readonly driver: PhoneControlDriver,
+    private readonly prepareDecision: PreparePhoneOperatorDecider,
+  ) {}
+
+  async run(task: OperatorTask): Promise<PhoneControlTaskResult> {
+    const { request, gate, signal, targetApp, apps } = task;
+    const steps: PhoneControlTaskStep[] = [];
+    const mayReviewPayment =
+      decideActionApproval({ level: 'irreversible', payment: true }, request.provenance)
+        .decision === 'ask';
+    let observedApp: PhoneControlAppInfo | undefined;
+    const finish = (
+      status: PhoneControlTaskResult['status'],
+      summary: string,
+    ): PhoneControlTaskResult => {
+      const app = targetApp ?? observedApp;
+      return {
+        status,
+        summary,
+        steps,
+        ...(gate.pauseReason ? { pauseReason: gate.pauseReason } : {}),
+        ...(app ? { targetAppLabel: app.label, targetPackageName: app.packageName } : {}),
+      };
+    };
+    const blocked = (packageName: string): PhoneControlTaskResult => {
+      gate.blockApp(packageName);
+      return { ...phoneControlAppBlocked(packageName), steps };
+    };
+    const record = (action: PhoneControlActionRequest, detail: string, failed = false) => {
+      const step = {
+        stepIndex: steps.length + 1,
+        action: action.type,
+        detail,
+        ...(failed && { failed }),
+        timestamp: Date.now(),
+      };
+      steps.push(step);
+      task.onStep(step);
+    };
+
+    try {
+      const decide = await this.prepareDecision(request.model, signal, task.visionModel);
+      let pendingLaunch = targetApp;
+      let launchSettlesAt = 0;
+      const markLaunch = () => {
+        launchSettlesAt = Date.now() + MAX_CAPTURE_ATTEMPTS * CAPTURE_RETRY_MS;
+        task.onLaunchSettling?.(launchSettlesAt);
+      };
+      let attempts = 0;
+      let captureFailures = 0;
+      let wantsScreenshot: boolean;
+      wantsScreenshot = true;
+      const retryCapture = async () => {
+        wantsScreenshot = true;
+        if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {
+          gate.pause('unknown', 'screen_unavailable');
+        } else {
+          await waitForCapture();
+        }
+      };
+      let isVerifying = false;
+      let feedback: string | undefined;
+      let previousGeneration = gate.generation;
+
+      // Read-backs, screenshot requests and rejected actions also consume the decision budget.
+      const decisionBudget = request.maxSteps * 2 + 6;
+      while (attempts < decisionBudget) {
+        await gate.waitForResume(signal);
+        const generation = gate.generation;
+        const observationSignal = gate.observationSignal;
+        const surface = task.getSurface();
+        if (previousGeneration !== generation) {
+          wantsScreenshot = true;
+          isVerifying = false;
+          captureFailures = 0;
+          previousGeneration = generation;
+        }
+
+        if (!task.isEnabled()) {
+          gate.stop();
+          return finish('stopped', 'Phone Control task stopped.');
+        }
+        if (pendingLaunch) {
+          const app = pendingLaunch;
+          task.onAction(app.label);
+          if (!gate.isCurrent(generation)) continue;
+          if (task.isAppBlocked(app.packageName)) return blocked(app.packageName);
+          pendingLaunch = undefined;
+          markLaunch();
+          const launched = await this.driver
+            .launchApp(app.packageName, surface.displayId)
+            .catch(() => false);
+          record(
+            { type: 'launch_app', packageName: app.packageName },
+            launched ? `Opened ${app.label}` : `Could not open ${app.label}`,
+            !launched,
+          );
+          if (!launched) {
+            if (await this.recoverSurface(task, surface, generation)) continue;
+            if (!gate.isCurrent(generation)) continue;
+            if (surface.mode === 'virtual_display') {
+              gate.pause('app_conflict', 'virtual_display_conflict');
+              continue;
+            }
+            return finish('error', `Could not open ${app.label}.`);
+          }
+          markLaunch();
+        }
+
+        if (!gate.isCurrent(generation)) continue;
+        const preview = surface.mode === 'virtual_display' && task.isPreviewActive?.();
+        const captured: PhoneControlObservation | null = await this.driver
+          .captureState(surface.displayId, wantsScreenshot || !!preview)
+          .catch(() => null);
+        if (!gate.isCurrent(generation)) continue;
+        const startingOnCherry = isInitialCherryWindow(
+          surface,
+          steps.length,
+          targetApp?.packageName,
+          task.ownPackageName,
+          captured?.packageName,
+        );
+        const screen: PhoneControlObservation | null =
+          startingOnCherry && captured
+            ? { ...captured, uiTree: [], screenshotBase64: undefined, visualGrid: undefined }
+            : captured;
+        if (screen?.displayId === surface.displayId) {
+          if (screen.packageName && task.isAppBlocked(screen.packageName))
+            return blocked(screen.packageName);
+          if (screen.blockedReason === 'keyguard') {
+            gate.stop();
+            return finish('stopped', 'The phone was locked.');
+          }
+          const takeover = detectPhoneTakeover(screen);
+          if (takeover === 'payment' && !mayReviewPayment)
+            return finish('action_denied', RESTRICTED_ACTION);
+          const pauseReason =
+            takeover ??
+            (screen.packageName && screen.packageName === task.ownPackageName
+              ? 'app_conflict'
+              : null);
+          if (
+            pauseReason === 'app_conflict' &&
+            surface.mode === 'foreground_accessibility' &&
+            screen.packageName &&
+            screen.packageName === task.ownPackageName &&
+            Date.now() < launchSettlesAt
+          ) {
+            await waitForCapture();
+            continue;
+          }
+          if (pauseReason && !(startingOnCherry && pauseReason === 'app_conflict')) {
+            gate.pause(pauseReason);
+            continue;
+          }
+        }
+        if (!screen?.packageName || screen.displayId !== surface.displayId) {
+          if (await this.recoverSurface(task, surface, generation)) continue;
+          if (gate.isCurrent(generation)) await retryCapture();
+          continue;
+        }
+        if (targetApp && screen.packageName !== targetApp.packageName) {
+          if (Date.now() < launchSettlesAt) {
+            await waitForCapture();
+            continue;
+          }
+          gate.pause('app_conflict', 'return_to_app');
+          continue;
+        }
+        const availableApps = targetApp
+          ? []
+          : apps.filter((app) => !task.isAppBlocked(app.packageName));
+        // Only the initial app chooser can use the installed-app list as its entire input.
+        const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
+        const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
+        if (!choosingApp && needsPixels && decide.acceptsImages === false) {
+          return finish(
+            'error',
+            'Selected model cannot inspect screens without UI text; select a vision-capable model.',
+          );
+        }
+        if (!choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
+          if (wantsScreenshot) await retryCapture();
+          else wantsScreenshot = true;
+          continue;
+        }
+        captureFailures = 0;
+        if (!startingOnCherry) {
+          observedApp = {
+            packageName: screen.packageName,
+            label: screen.appLabel ?? screen.packageName,
+          };
+        }
+        task.onObservation(screen);
+        if (!gate.isCurrent(generation)) continue;
+
+        attempts++;
+        let decision: Awaited<ReturnType<PhoneOperatorDecider>>;
+        try {
+          decision = await decide(
+            {
+              goal: request.goal,
+              targetApp,
+              apps: availableApps,
+              // A frame requested only for the local preview need not go to the model.
+              observation:
+                wantsScreenshot || needsPixels
+                  ? screen
+                  : { ...screen, screenshotBase64: undefined, visualGrid: undefined },
+              recentSteps: steps.slice(-8),
+              remainingActions: request.maxSteps - steps.length,
+              isVerifying,
+              feedback,
+            },
+            observationSignal,
+          );
+        } catch (error) {
+          if (!gate.isCurrent(generation)) continue;
+          throw error;
+        }
+        if (!gate.isCurrent(generation)) continue;
+        if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
+
+        if (decision.type === 'takeover') {
+          if (decision.reason === 'payment' && !mayReviewPayment)
+            return finish('action_denied', RESTRICTED_ACTION);
+          gate.pause(decision.reason);
+          continue;
+        }
+        if (decision.type === 'error') return finish('error', decision.summary);
+        // The protected launcher exposes only installed apps. It cannot verify a screen result.
+        if (
+          choosingApp &&
+          (decision.type !== 'action' ||
+            (decision.action.type !== 'launch_app' && decision.action.type !== 'home'))
+        ) {
+          feedback = 'Choose an installed app with launch_app or use home to leave Cherry.';
+          continue;
+        }
+        if (decision.type === 'complete') {
+          if (isVerifying) {
+            gate.complete();
+            return finish('completed', decision.summary);
+          }
+          wantsScreenshot = true;
+          isVerifying = true;
+          feedback =
+            'Verify the requested result against this fresh observation before completing.';
+          continue;
+        }
+        if (decision.type === 'capture') {
+          wantsScreenshot = true;
+          feedback = screen.screenshotBase64
+            ? 'A screenshot was already supplied. Use the next observation or report what you cannot verify.'
+            : 'Use the screenshot if available. Some Android windows block screenshots.';
+          continue;
+        }
+        if (steps.length >= request.maxSteps) {
+          return finish(
+            'error',
+            'Phone Control reached its action limit before verifying the result.',
+          );
+        }
+
+        const proposed = normalizeGesture(decision.action, screen);
+        if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
+          return blocked(proposed.packageName);
+        if (
+          proposed.type === 'input_text' &&
+          surface.mode === 'foreground_accessibility' &&
+          !screen.uiTree.some((node) => node.editable && node.focused)
+        ) {
+          wantsScreenshot = true;
+          feedback = 'Focus an editable field visible in the accessibility tree before typing.';
+          continue;
+        }
+        if (
+          (proposed.type === 'launch_app' &&
+            !apps.some((app) => app.packageName === proposed.packageName)) ||
+          (targetApp &&
+            (proposed.type === 'home' ||
+              proposed.type === 'recents' ||
+              (proposed.type === 'launch_app' && proposed.packageName !== targetApp.packageName)))
+        ) {
+          feedback = 'That action is outside the installed apps or the requested target app.';
+          continue;
+        }
+        // Preserve both endpoints and the original gesture distance for the risk decision.
+        const risk = classifyPhoneAction(
+          decision.action,
+          screen,
+          decision.description,
+          decision.sensitiveAction,
+        );
+        const needsTargetCheck =
+          proposed.type === 'tap' ||
+          proposed.type === 'long_press' ||
+          (proposed.type === 'swipe' && risk.level !== 'change') ||
+          proposed.type === 'input_text';
+        const actionKind = risk.sensitive.kind ?? 'other';
+        const approval = gate.approval.evaluate(risk, {
+          actionKind,
+          scopeKey: actionScopeKey(proposed, screen),
+        });
+        if (approval.decision === 'deny') return finish('action_denied', RESTRICTED_ACTION);
+        const txBefore = risk.transactionContext;
+        if (risk.payment && !txBefore?.amounts.length) {
+          gate.pause('payment');
+          continue;
+        }
+        let choice: ActionApprovalChoice | undefined;
+        let confirmationToken = approval.grantedForTask ? uuid() : undefined;
+        const verifyPixels =
+          (approval.decision === 'ask' || approval.grantedForTask) &&
+          needsVisualTargetCheck(proposed, screen);
+        if (approval.decision === 'ask') {
+          if (!screen.screenshotBase64?.trim() && (!wantsScreenshot || verifyPixels)) {
+            wantsScreenshot = true;
+            feedback = 'Check the target on the fresh screen before requesting confirmation.';
+            continue;
+          }
+          const id = uuid();
+          let returnedToTarget = surface.mode === 'virtual_display';
+          const targetPackageName = screen.packageName;
+          choice = await gate.requestConfirmation(
+            {
+              id,
+              actionKind,
+              riskLevel: risk.level,
+              isPayment: risk.payment,
+              allowTaskWide: approval.allowTaskWide,
+              title: 'Confirm Android phone action',
+              summary: decision.description,
+              packageName: screen.packageName,
+              appLabel: screen.appLabel,
+              targetDescription: risk.sensitive.summary ?? undefined,
+              ...confirmationPreview(proposed, screen),
+              ...(txBefore && {
+                transactionContext: txBefore,
+                transactionSummary: txBefore.summary,
+              }),
+              createdAt: Date.now(),
+            },
+            signal,
+            surface.mode === 'foreground_accessibility'
+              ? async () => {
+                  if (task.isAppBlocked(targetPackageName)) {
+                    gate.blockApp(targetPackageName);
+                    return;
+                  }
+                  const foreground = await this.driver.restoreForeground(
+                    targetPackageName,
+                    observationSignal,
+                    task.isAppBlocked,
+                  );
+                  if (observationSignal.aborted || !foreground) return;
+                  if (foreground.packageName && task.isAppBlocked(foreground.packageName)) {
+                    gate.blockApp(foreground.packageName);
+                  } else if (foreground.blockedReason === 'keyguard') {
+                    gate.stop();
+                  } else if (foreground.blockedReason) {
+                    gate.pause(detectPhoneTakeover(foreground) ?? 'app_conflict');
+                  } else {
+                    returnedToTarget = true;
+                  }
+                }
+              : undefined,
+          );
+          if (!gate.isCurrent(generation)) continue;
+          if (choice === 'deny') {
+            gate.stop();
+            return finish('stopped', 'The user declined the sensitive action.');
+          }
+          if (!returnedToTarget) {
+            gate.pause('app_conflict', 'return_to_app');
+            continue;
+          }
+          confirmationToken = id;
+        }
+        if (needsTargetCheck || confirmationToken) {
+          const current = await this.driver.captureState(surface.displayId, verifyPixels);
+          if (!gate.isCurrent(generation)) continue;
+          if (current?.packageName && task.isAppBlocked(current.packageName))
+            return blocked(current.packageName);
+          if (current?.blockedReason === 'keyguard') {
+            gate.stop();
+            return finish('stopped', 'The phone was locked.');
+          }
+          const reason = current && detectPhoneTakeover(current);
+          if (reason) {
+            if (reason === 'payment' && !mayReviewPayment)
+              return finish('action_denied', RESTRICTED_ACTION);
+            gate.pause(reason);
+            continue;
+          }
+          if (txBefore) {
+            const txAfter =
+              current?.displayId === surface.displayId ? extractTransactionContext(current) : null;
+            if (
+              !current ||
+              !txAfter?.amounts.length ||
+              txAfter.summary !== txBefore.summary ||
+              transactionFields(current) !== transactionFields(screen)
+            ) {
+              gate.pause('payment');
+              continue;
+            }
+          }
+          if (
+            !current ||
+            !isSameActionTarget(proposed, screen, current) ||
+            (verifyPixels && !isSameVisualTarget(proposed, screen, current)) ||
+            (!risk.payment && classifyPhoneAction(decision.action, current).payment)
+          ) {
+            wantsScreenshot = true;
+            isVerifying = false;
+            feedback = 'The Android action target changed. Re-evaluate it on the fresh screen.';
+            continue;
+          }
+        }
+
+        task.onAction(decision.description);
+        if (!gate.isCurrent(generation)) continue;
+        if (!task.isEnabled()) {
+          gate.stop();
+          return finish('stopped', 'Phone Control task stopped.');
+        }
+        if (task.isAppBlocked(screen.packageName)) return blocked(screen.packageName);
+        if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
+          return blocked(proposed.packageName);
+        if (choice === 'task') approval.record(choice);
+        const dispatch = confirmationToken
+          ? {
+              ...proposed,
+              confirmationToken,
+              ...(screen.activityName && { expectedActivityName: screen.activityName }),
+              ...approvedBounds(proposed, screen),
+            }
+          : proposed;
+        // launch_app can start an installed app without targeting Cherry's protected window.
+        if (proposed.type === 'launch_app') markLaunch();
+        const dispatchResult: Promise<PhoneControlActionResult> =
+          startingOnCherry && proposed.type === 'home'
+            ? this.driver.openHomeFromCherry(screen.packageName, signal)
+            : this.driver.performAction(
+                dispatch,
+                surface.displayId,
+                startingOnCherry ? undefined : screen.packageName,
+              );
+        const result: PhoneControlActionResult = await dispatchResult.catch(() => ({
+          ok: false,
+          message: 'native_action_failed',
+        }));
+        record(
+          proposed,
+          result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
+          !result.ok,
+        );
+        if (proposed.type === 'launch_app' && result.ok) markLaunch();
+        wantsScreenshot = needsPixels || !result.ok;
+        isVerifying = false;
+        feedback = result.ok
+          ? 'The action was dispatched. Check the screen to determine what happened.'
+          : result.message === 'no_focused_input'
+            ? 'Android reported no_focused_input. Tap the intended editable field before typing again.'
+            : `Android reported ${result.message ?? 'an action failure'}. Inspect the screen before retrying.`;
+        if (!result.ok && gate.isCurrent(generation)) {
+          if (result.message === 'app_conflict') gate.pause('app_conflict');
+          else await this.recoverSurface(task, surface, generation);
+        }
+      }
+      return finish(
+        'error',
+        'Phone Control reached its decision limit before verifying the result.',
+      );
+    } catch (error) {
+      if (gate.pauseReason === 'confirmation_timeout')
+        return finish('stopped', 'confirmation_timeout');
+      if (gate.appBlocked) return { ...phoneControlAppBlocked(gate.appBlocked), steps };
+      if (signal.aborted || gate.status === 'stopped')
+        return finish('stopped', 'Phone Control task stopped.');
+      return finish('error', error instanceof Error ? error.message : 'Phone Control task failed.');
+    }
+  }
+
+  private async recoverSurface(
+    task: OperatorTask,
+    surface: PhoneControlSurface,
+    generation: number,
+  ) {
+    if (surface.mode !== 'virtual_display') return false;
+    if (await this.driver.isSurfaceAvailable(surface).catch(() => false)) return false;
+    if (!task.gate.isCurrent(generation)) return false;
+    await this.driver.destroyVirtualDisplay().catch(() => undefined);
+    if (task.gate.isCurrent(generation)) {
+      task.gate.pause('shell_disconnected');
+    }
+    return true;
+  }
+}
+
+// Sorting the readable summary loses field assignments. Bind each value to its observed
+// control too, including recipient and order labels in languages the cue matcher may miss.
+function transactionFields(screen: PhoneControlObservation) {
+  return screen.uiTree
+    .filter(
+      ({ text, contentDescription, checked }) =>
+        text || contentDescription || checked !== undefined,
+    )
+    .map(({ text, contentDescription, resourceId, bounds, checked }) =>
+      JSON.stringify([
+        resourceId,
+        bounds.left,
+        bounds.top,
+        bounds.right,
+        bounds.bottom,
+        text,
+        contentDescription,
+        checked,
+      ]),
+    )
+    .sort()
+    .join('\n');
+}
+
+function approvedBounds(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  const start =
+    action.type === 'swipe' ? targetsAt(action.from, screen) : actionTargets(action, screen);
+  const end = action.type === 'swipe' ? targetsAt(action.to, screen) : [];
+  return {
+    ...(start[0] && { expectedTargetBounds: start[0].bounds }),
+    ...(end[0] && { expectedSwipeEndBounds: end[0].bounds }),
+  };
+}
+
+function isSameActionTarget(
+  action: PhoneControlActionRequest,
+  original: PhoneControlObservation,
+  current: PhoneControlObservation,
+) {
+  if (
+    current.blockedReason ||
+    current.hasPasswordField ||
+    original.displayId !== current.displayId ||
+    original.packageName !== current.packageName ||
+    (original.activityName ?? null) !== (current.activityName ?? null) ||
+    original.width !== current.width ||
+    original.height !== current.height
+  )
+    return false;
+  const before = actionTargets(action, original).map(({ index: _index, ...node }) => node);
+  const after = actionTargets(action, current).map(({ index: _index, ...node }) => node);
+  return JSON.stringify(before) === JSON.stringify(after);
+}
+
+function needsVisualTargetCheck(
+  action: PhoneControlActionRequest,
+  screen: PhoneControlObservation,
+) {
+  if (action.type === 'swipe') {
+    return [action.from, action.to].some((point) => !hasMeaningfulUiTree(targetsAt(point, screen)));
+  }
+  return !hasMeaningfulUiTree(actionTargets(action, screen));
+}
+
+const GRID_SIZE = 16;
+const VISUAL_GRID = /^[0-9a-f]{512}$/;
+
+function isSameVisualTarget(
+  action: PhoneControlActionRequest,
+  original: PhoneControlObservation,
+  current: PhoneControlObservation,
+) {
+  if (!original.screenshotBase64?.trim() || !current.screenshotBase64?.trim()) return false;
+  const { visualGrid: before, width, height } = original;
+  const after = current.visualGrid;
+  const points =
+    action.type === 'swipe'
+      ? [action.from, action.to]
+      : action.type === 'tap' || action.type === 'long_press'
+        ? [action]
+        : [];
+  if (
+    !points.length ||
+    !before ||
+    !after ||
+    !VISUAL_GRID.test(before) ||
+    !VISUAL_GRID.test(after)
+  ) {
+    return original.screenshotBase64 === current.screenshotBase64;
+  }
+  if (points.some(({ x, y }) => x < 0 || x >= width || y < 0 || y >= height)) return false;
+  const cells = points.map(({ x, y }) => ({
+    column: Math.floor((x * GRID_SIZE) / width),
+    row: Math.floor((y * GRID_SIZE) / height),
+  }));
+  let stable = 0;
+  for (let i = 0; i < GRID_SIZE * GRID_SIZE; i++) {
+    const offset = i * 2;
+    const delta = Math.abs(
+      Number.parseInt(before.slice(offset, offset + 2), 16) -
+        Number.parseInt(after.slice(offset, offset + 2), 16),
+    );
+    if (delta <= 20) stable++;
+    if (
+      delta > 18 &&
+      cells.some(
+        ({ column, row }) =>
+          Math.abs(column - (i % GRID_SIZE)) <= 1 && Math.abs(row - Math.floor(i / GRID_SIZE)) <= 1,
+      )
+    )
+      return false;
+  }
+  return stable >= 0.85 * GRID_SIZE * GRID_SIZE;
+}
+
+function actionScopeKey(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  // Use observed window and control identity. The model's description cannot widen a grant.
+  const targets = actionTargets(action, screen).map(
+    ({ resourceId, text, contentDescription, bounds }) => [
+      resourceId,
+      text,
+      contentDescription,
+      bounds,
+    ],
+  );
+  return JSON.stringify([screen.packageName, screen.activityName, action.type, targets]);
+}
+
+function confirmationPreview(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  if (!screen.screenshotBase64) return {};
+  const point =
+    action.type === 'tap' || action.type === 'long_press'
+      ? action
+      : action.type === 'swipe'
+        ? action.from
+        : actionTargets(action, screen)[0]?.center;
+  return {
+    screenshotBase64: screen.screenshotBase64,
+    ...(point &&
+      screen.width > 0 &&
+      screen.height > 0 && {
+        ...(action.type === 'swipe' && { targetEndPoint: action.to }),
+        targetPoint: {
+          x: point.x,
+          y: point.y,
+          displayWidth: screen.width,
+          displayHeight: screen.height,
+        },
+      }),
+  };
+}

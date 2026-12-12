@@ -40,6 +40,7 @@ import { citationIds, collectCitationSources } from '@/frontend/utils/messageCit
 import { DOCUMENT_EXPORT_MAX_SECTIONS } from '@/shared/contracts/documentExport';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 
+import { isPhoneControlAvailable } from '../../../../modules/phone-control';
 import type { ChatSubscriptionModelChoice } from './chatSubscriptionRecovery';
 import { ChatHeader } from './components/ChatHeader';
 import { ChatInput } from './components/ChatInput';
@@ -58,6 +59,7 @@ import {
 import { ConversationInteractionHost } from './components/ConversationInteractionDock';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
+import { PhoneControlOverlay } from './components/PhoneControlOverlay';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
@@ -564,6 +566,12 @@ function ResolvedChatContent({
                         {composerChildren}
                       </ConversationInteractionHost>
                     </ChatShareComposerGuard>
+                  ) : null}
+                  {!isPreview && isPhoneControlAvailable() ? (
+                    <PhoneControlOverlay
+                      composerHeight={hasComposer ? composerHeight : undefined}
+                      sessionId={sessionId}
+                    />
                   ) : null}
                   <ChatShareSelectionControls />
                 </ChatComposerDropArea>

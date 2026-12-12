@@ -31,6 +31,7 @@ import {
   SKILL_ACTIVE_MAX_ENTRIES,
   type SkillActivation,
 } from '@/shared/data/types/skill';
+import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 import { applyToolApprovalMode } from '@/shared/utils/agentToolApproval';
 import type { AppLanguage } from '@/shared/utils/languages';
 
@@ -224,6 +225,7 @@ export type TurnScope = {
   through?: string | null;
   readOnlyTools?: boolean;
   recovering?: boolean;
+  provenance?: ActionRunProvenance;
 };
 
 export async function prepareTurn(
@@ -348,7 +350,7 @@ export async function prepareInitialTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentStartSessionInput,
   signal: AbortSignal,
-  scope: Pick<TurnScope, 'readOnlyTools'> = {},
+  scope: Pick<TurnScope, 'readOnlyTools' | 'provenance'> = {},
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const configuredAgent = await raceAbort(
@@ -702,6 +704,11 @@ export async function prepareResolvedTurn(
       systemTools = await raceAbort(
         dependencies.systemCapabilities.getTools({
           sessionId: parsed.sessionId,
+          provenance:
+            scope.provenance ??
+            (scope.recovering
+              ? UNKNOWN_RUN_PROVENANCE
+              : { origin: 'ui', attendance: 'interactive' }),
           workspaceFolderId: session.workspaceFolderId ?? null,
           agentId: agent.id,
           askUser: dependencies.askUser,

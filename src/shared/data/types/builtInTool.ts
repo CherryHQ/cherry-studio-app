@@ -64,6 +64,8 @@ export const BUILT_IN_TOOL_CAPABILITY_IDS = [
   'http_request',
   'inspect_office_file',
   'location_get_current',
+  'phone_list_apps',
+  'phone_run_task',
   'read_file',
   'read_office_content',
   'run_office_script',
@@ -99,7 +101,7 @@ export type BuiltInToolCapabilityId = (typeof BUILT_IN_TOOL_CAPABILITY_IDS)[numb
 
 export type BuiltInToolDescriptor = {
   capabilityId: BuiltInToolCapabilityId;
-  /** Application-owned approval policy shared by every Agent. */
+  /** Application-owned approval policy. */
   defaultApproval: AgentToolApproval;
   /**
    * False keeps the Agent's global `auto` approval mode from promoting this
@@ -129,7 +131,7 @@ const DEFAULTS = {
 
 function describe(
   capabilityId: BuiltInToolCapabilityId,
-  defaultApproval: AgentToolApproval,
+  defaultApproval: BuiltInToolDescriptor['defaultApproval'],
   overrides: Partial<Omit<BuiltInToolDescriptor, 'capabilityId' | 'defaultApproval'>> = {},
 ): BuiltInToolDescriptor {
   return { ...DEFAULTS, capabilityId, defaultApproval, ...overrides };
@@ -244,6 +246,11 @@ export const BUILT_IN_TOOL_DESCRIPTORS: readonly BuiltInToolDescriptor[] = [
   describe('location_get_current', 'auto', {
     permissionScopes: ['location.read'],
     effect: 'read',
+  }),
+  describe('phone_list_apps', 'auto', { platforms: ['android'], effect: 'read' }),
+  describe('phone_run_task', 'ask', {
+    platforms: ['android'],
+    autoApprovalEligible: false,
   }),
   describe('web_search', 'auto', {
     requiresWebSearchCapability: 'searchKeywords',
