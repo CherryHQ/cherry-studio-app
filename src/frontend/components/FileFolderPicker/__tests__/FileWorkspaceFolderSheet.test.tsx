@@ -23,6 +23,7 @@ jest.mock('@cherrystudio/app-icons/icons/chevron-down', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-right', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/circle-slash', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/folder', () => () => null);
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text: RNText } = jest.requireActual('react-native');
   return {

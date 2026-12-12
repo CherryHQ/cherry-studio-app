@@ -129,6 +129,10 @@ const radiusProperties = new Set([
   'borderTopRightRadius',
   'borderBottomLeftRadius',
   'borderBottomRightRadius',
+  'borderStartStartRadius',
+  'borderStartEndRadius',
+  'borderEndStartRadius',
+  'borderEndEndRadius',
 ]);
 
 function hasSystemConfig(sourceCode, call, name) {
@@ -709,13 +713,15 @@ module.exports = {
       },
       create(context) {
         return {
-          'ObjectExpression > Property[value.type="Literal"]'(node) {
-            const { value } = node.value;
+          'ObjectExpression > Property'(node) {
+            if (!radiusProperties.has(propertyName(node))) return;
+            const radius = unwrap(node.value);
+            if (radius.type !== 'Literal') return;
+            const { value } = radius;
             if (
               typeof value === 'number' &&
               value !== 0 &&
               value !== 9999 &&
-              radiusProperties.has(propertyName(node)) &&
               isStyleContext(context.sourceCode, node)
             ) {
               context.report({ node, messageId: 'radius' });

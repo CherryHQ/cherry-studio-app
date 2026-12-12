@@ -4,6 +4,7 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleSlashIcon from '@cherrystudio/app-icons/icons/circle-slash';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useIsFocused } from 'expo-router';
 import { memo, type ReactNode, type RefObject, useCallback, useMemo, useState } from 'react';
@@ -57,14 +58,16 @@ export type FileWorkspaceFolderSheetProps = {
   title?: string;
 };
 
-const styles = StyleSheet.create({ list: { flex: 1 }, content: { paddingBottom: 24 } });
+const styles = StyleSheet.create({
+  list: { flex: 1 },
+  content: { paddingBottom: layoutSpacing.listBottomPadding },
+});
 // Each level starts where its parent's name starts: page edge, icon and gap.
-const ROW_EDGE = 20;
 const LEVEL_INDENT = 36;
 const MAX_INDENT_DEPTH = 4;
 
 function folderIndent(depth: number) {
-  return ROW_EDGE + Math.min(depth, MAX_INDENT_DEPTH) * LEVEL_INDENT;
+  return layoutSpacing.sheetGutter + Math.min(depth, MAX_INDENT_DEPTH) * LEVEL_INDENT;
 }
 
 /** Directory selection, expansion and file preview have separate press targets. */

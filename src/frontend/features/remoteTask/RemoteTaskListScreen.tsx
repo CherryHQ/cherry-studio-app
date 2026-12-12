@@ -6,6 +6,7 @@ import {
   DisclosureContent,
   ScrollInteractionBoundary,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
@@ -80,7 +81,10 @@ function TaskList({ connectionId }: { connectionId: string }) {
           <ScrollView
             {...handlers}
             className="flex-1 bg-background"
-            contentContainerStyle={{ paddingTop: 8, paddingBottom: bottom + 24 }}
+            contentContainerStyle={{
+              paddingTop: layoutSpacing.listTopPadding,
+              paddingBottom: bottom + layoutSpacing.listBottomPadding,
+            }}
             contentInsetAdjustmentBehavior="automatic"
             showsVerticalScrollIndicator={false}
           >

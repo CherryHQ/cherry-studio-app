@@ -1,5 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ContentState } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
@@ -67,8 +68,8 @@ export function TrashScreen() {
           style={{ flex: 1 }}
           contentContainerStyle={{
             flexGrow: 1,
-            paddingHorizontal: 16,
-            paddingBottom: insets.bottom + 24,
+            paddingHorizontal: layoutSpacing.pageGutter,
+            paddingBottom: insets.bottom + layoutSpacing.listBottomPadding,
           }}
           contentInsetAdjustmentBehavior="automatic"
           data={entries}

@@ -271,10 +271,9 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   const test = fixture();
   await renderHost(test);
 
-  expect(findByTestID('tool-approval-dock')).toBeDefined();
-  expect(StyleSheet.flatten(findHostByTestID('tool-approval-dock').props.style)).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const dock = findHostByTestID('tool-approval-dock');
+  expect(dock.props.className).toContain('rounded-b-none');
+  expect(StyleSheet.flatten(dock.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });
@@ -332,12 +331,9 @@ it('collapses the interaction dock into a pending strip above the composer and r
   });
   await renderHost(test);
 
-  expect(findByTestID('remote-interaction-sheet')).toBeDefined();
-  expect(
-    StyleSheet.flatten(findHostByTestID('remote-interaction-sheet').props.style),
-  ).toMatchObject({
-    borderBottomLeftRadius: 0,
-    borderBottomRightRadius: 0,
+  const sheet = findHostByTestID('remote-interaction-sheet');
+  expect(sheet.props.className).toContain('rounded-b-none');
+  expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
   });

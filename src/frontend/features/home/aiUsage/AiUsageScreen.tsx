@@ -10,6 +10,7 @@ import {
   type DateRangeValue,
   Tabs,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing, PageContainer } from '@cherrystudio/ui/layout';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useState } from 'react';
@@ -131,7 +132,7 @@ export function AiUsageScreen() {
         testID="ai-usage-content"
       >
         {!records ? (
-          <View className="px-4 pb-3">
+          <PageContainer className="pb-3">
             <Tabs
               accessibilityLabel={t('aiUsage.title')}
               variant="underline"
@@ -195,7 +196,7 @@ export function AiUsageScreen() {
               ) : null}
             </View>
             <AiUsageFilters range={range} scopes={scopes} onChange={setScopes} />
-          </View>
+          </PageContainer>
         ) : null}
         {records ? (
           <AiUsageRecords
@@ -214,9 +215,9 @@ export function AiUsageScreen() {
         ) : (
           <ScrollView
             contentContainerStyle={{
-              paddingHorizontal: 16,
-              paddingBottom: insets.bottom + 24,
-              gap: 24,
+              paddingHorizontal: layoutSpacing.pageGutter,
+              paddingBottom: insets.bottom + layoutSpacing.listBottomPadding,
+              gap: layoutSpacing.sectionGap,
             }}
             refreshControl={<RefreshControl refreshing={query.isRefreshing} onRefresh={refresh} />}
           >
