@@ -3,7 +3,15 @@ import type { SubagentActivity } from '@/shared/contracts/agent';
 import { pendingSubagent, subagentStatus, summarizeSubagents } from '../subagentStatus';
 
 function task(id: string, state: SubagentActivity['state'], originId = 'answer'): SubagentActivity {
-  return { id, originId, callId: id, answerId: 'result-' + id, description: 'Review', state };
+  return {
+    id,
+    originId,
+    callId: id,
+    answerId: 'result-' + id,
+    hasAnswer: state !== 'queued',
+    description: 'Review',
+    state,
+  };
 }
 const calls = new Set(['a', 'b', 'c']);
 

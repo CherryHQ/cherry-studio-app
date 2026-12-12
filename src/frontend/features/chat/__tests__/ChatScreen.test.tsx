@@ -24,6 +24,7 @@ const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
 const mockQueryClient = { getQueryData: jest.fn(), setQueryData: jest.fn() };
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
+  useQuery: () => ({ data: undefined }),
   useQueryClient: () => mockQueryClient,
 }));
 jest.mock('@/frontend/data', () => ({
@@ -208,6 +209,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   },
 }));
 
+jest.mock('@/frontend/components/Message', () => ({ AssistantMessage: () => null }));
 jest.mock('@/frontend/components/McpApp', () => ({
   McpAppConversationProvider: ({ children }: { children?: React.ReactNode }) => children,
 }));
@@ -271,6 +273,8 @@ const mockChatControls = {
 };
 
 jest.mock('../runtime', () => ({
+  useAgentChatClient: () => ({}),
+  useAgentSessionState: () => undefined,
   latestConversationImageResult: jest.requireActual('../runtime/agentImageResult')
     .latestConversationImageResult,
   selectContextUsageSource: jest.requireActual('../runtime/contextUsage').selectContextUsageSource,

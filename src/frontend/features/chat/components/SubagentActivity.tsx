@@ -17,11 +17,11 @@ import { ConversationInteractionHost } from './ConversationInteractionDock';
 export function LocalInteractionHost(props: ComponentProps<typeof ConversationInteractionHost>) {
   const { waiting } = useSubagents();
   const { client, onSessionChanged } = useAgentChatClient();
-  const [presented, setPresented] = useState<string>();
+  const [presentedAnswerId, setPresentedAnswerId] = useState<string>();
+  const { freshness, interactions } = props.snapshot;
   const canShowChild =
-    props.snapshot.freshness.state === 'current' &&
-    (presented === waiting?.id ||
-      !props.snapshot.interactions.some((item) => item.state === 'pending'));
+    (presentedAnswerId === waiting?.answerId && freshness.state !== 'retired') ||
+    (freshness.state === 'current' && !interactions.some((item) => item.state === 'pending'));
   const sessionId = canShowChild ? waiting?.id : undefined;
   const state = useAgentSessionState(sessionId);
   const projector = useMemo(
@@ -32,14 +32,24 @@ export function LocalInteractionHost(props: ComponentProps<typeof ConversationIn
     [client, sessionId, onSessionChanged],
   );
   const decision = projector?.snapshot(state, undefined);
-  const showChild = decision?.interactions.some((item) => item.state === 'pending');
-  const owner = showChild ? sessionId : undefined;
-  if (owner !== presented) setPresented(owner);
+  const owner = decision?.interactions.some((item) => item.state === 'pending')
+    ? waiting
+    : undefined;
+  if (owner?.answerId !== presentedAnswerId) setPresentedAnswerId(owner?.answerId);
+  let snapshot = props.snapshot;
+  if (owner && decision) {
+    // Keep this keyed form mounted but read-only until both observations are current.
+    const source = freshness.state === 'current' ? decision.freshness : freshness;
+    snapshot = {
+      interactions: decision.interactions,
+      freshness: source.state === 'loading' ? { state: 'cached', reason: 'refreshing' } : source,
+    };
+  }
   return (
     <ConversationInteractionHost
       {...props}
-      sessionId={owner ?? props.sessionId}
-      snapshot={showChild && decision ? decision : props.snapshot}
+      sessionId={owner?.id ?? props.sessionId}
+      snapshot={snapshot}
     />
   );
 }
@@ -50,7 +60,7 @@ export function SubagentDetail({ task, onClose }: SubagentDetailProps) {
   const { waiting } = useSubagents();
   const ids = useMemo(() => [task.answerId], [task.answerId]);
   const { answers, isLoading, isError, refetch } = useAgentAnswers(
-    task.state === 'queued' ? undefined : task.id,
+    task.hasAnswer ? task.id : undefined,
     ids,
   );
   const answer = answers.get(task.answerId);
