@@ -1,34 +1,56 @@
-import { createContext, use, useMemo } from 'react';
+import { createContext, type ReactElement, use, useMemo } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { haptics } from '../../haptics';
-import type { RadioGroupItemProps, RadioGroupProps } from './radio-group.types';
+import type { RadioGroupItemProps, RadioGroupProps, RadioGroupValue } from './radio-group.types';
 
 const RadioGroupContext = createContext<{
   disabled?: boolean;
-  onValueChange: (value: never) => void;
-  value: unknown;
+  select: (value: RadioGroupValue) => void;
+  value: RadioGroupValue;
 } | null>(null);
 
-function RadioGroupRoot<TValue = string>({
+function RadioGroupRoot(props: RadioGroupProps<string> & { options?: never }): ReactElement;
+function RadioGroupRoot(props: RadioGroupProps<number> & { options?: never }): ReactElement;
+function RadioGroupRoot<TValue extends RadioGroupValue = string>(
+  props: RadioGroupProps<TValue>,
+): ReactElement;
+function RadioGroupRoot<TValue extends RadioGroupValue>({
   children,
   disabled,
   onValueChange,
+  options,
   value,
   ...viewProps
 }: RadioGroupProps<TValue>) {
-  const group = useMemo(
-    () => ({ disabled, onValueChange, value }),
-    [disabled, onValueChange, value],
-  );
+  const group = useMemo(() => {
+    function isOption(next: RadioGroupValue): next is TValue {
+      return options
+        ? options.some((option) => Object.is(option, next))
+        : typeof next === typeof value;
+    }
+
+    return {
+      disabled,
+      value,
+      select(next: RadioGroupValue) {
+        if (!isOption(next)) return;
+        haptics.selection();
+        onValueChange(next);
+      },
+    };
+  }, [disabled, onValueChange, options, value]);
+
   return (
     <View {...viewProps} accessibilityRole="radiogroup">
-      <RadioGroupContext value={group}>{children}</RadioGroupContext>
+      <RadioGroupContext value={group}>
+        {options ? options.map(children) : children}
+      </RadioGroupContext>
     </View>
   );
 }
 
-function RadioGroupItem<TValue = string>({
+function RadioGroupItem<TValue extends RadioGroupValue = string>({
   children,
   disabled,
   value,
@@ -47,8 +69,7 @@ function RadioGroupItem<TValue = string>({
       disabled={isDisabled}
       onPress={() => {
         if (isDisabled || selected) return;
-        haptics.selection();
-        group.onValueChange(value as never);
+        group.select(value);
       }}
     >
       {typeof children === 'function' ? children({ selected, disabled: isDisabled }) : children}

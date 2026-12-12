@@ -133,6 +133,18 @@ const productUiImportRestrictions = [
     importNames: ['TextInput'],
     message: productUiReplacements.TextInput,
   },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['FlatList'],
+    message:
+      "Use LegendList from '@legendapp/list/react-native' for paginated lists or FlashList from '@shopify/flash-list' for grids in CherryUI layouts.",
+  },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['SectionList'],
+    message:
+      "Use SectionList from '@legendapp/list/section-list' for grouped data in CherryUI layouts.",
+  },
 ];
 
 const symbolImportRestrictions = [
@@ -167,7 +179,7 @@ const productListRestrictions = [
   {
     packageName: 'react-native',
     importName: 'SectionList',
-    exemptFiles: legacyUiAllowlist.imports.FlatList,
+    exemptFiles: [],
     message:
       "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.",
   },
