@@ -283,8 +283,10 @@ test('shows live plan details and submits that plan through the default pill but
     size: 'lg',
     variant: 'default',
   });
-  expect(root.findAllByType(Text).map(({ props }) => props.children)).toEqual(
+  const texts = root.findAllByType(Text).map(({ props }) => props.children);
+  expect(texts).toEqual(
     expect.arrayContaining([
+      'Cherry Plus',
       '$9.99/mo',
       'Model Alpha',
       'Model Beta',
@@ -293,6 +295,12 @@ test('shows live plan details and submits that plan through the default pill but
       en['cloud.sheet.monthlyAllowanceNote'],
     ]),
   );
+  const headers = root.findAllByProps({ accessibilityRole: 'header' });
+  expect(headers.map(({ props }) => flattenText(props.children))).toContain('Cherry Plus');
+  expect(texts.filter((item) => item === 'Cherry Plus')).toHaveLength(1);
+  expect(texts).not.toContain(en['cloud.subscription']);
+  expect(texts).not.toContain(en['cloud.sheet.modelColumn']);
+  expect(texts).not.toContain(en['cloud.sheet.monthlyUsageColumn']);
 
   expect(primary.props.disabled).toBe(true);
   act(() => primary.props.onPress());
@@ -586,9 +594,8 @@ test('renders localized badges and plain-text highlights with a contextual subti
   });
   expect(allTextStrings(root)).toContain('Popular');
   const text = allTextStrings(root);
-  expect(text).toEqual(
-    expect.arrayContaining(['For everyday use', 'Line 1', 'Plain <b>HTML</b> literal', 'Line 6']),
-  );
+  expect(text).toEqual(expect.arrayContaining(['Line 1', 'Plain <b>HTML</b> literal', 'Line 6']));
+  expect(text).not.toContain('For everyday use');
 
   const lockedModelRoot = renderSheet({
     request: { source: 'usage', modelName: 'Model Alpha', modelId: 'model-alpha' },
@@ -600,7 +607,6 @@ test('renders localized badges and plain-text highlights with a contextual subti
   });
   const lockedText = allTextStrings(lockedModelRoot);
   expect(lockedText).toContain('Unlock premium cloud models like Model Alpha.');
-  expect(lockedText).not.toContain('For everyday use');
 
   act(() =>
     renderer.update(
@@ -614,7 +620,7 @@ test('renders localized badges and plain-text highlights with a contextual subti
       }),
     ),
   );
-  expect(allTextStrings(lockedModelRoot)).toContain('For everyday use');
+  expect(allTextStrings(lockedModelRoot)).not.toContain('For everyday use');
   expect(allTextStrings(lockedModelRoot)).not.toContain(
     'Unlock premium cloud models like Model Beta.',
   );
