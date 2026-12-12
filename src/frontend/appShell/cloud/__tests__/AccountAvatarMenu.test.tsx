@@ -185,15 +185,28 @@ beforeEach(() => {
   mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
 });
 
-test('signed-out state shows only sign-in in the account section and opens profile from header', () => {
-  const { item, items, renderer } = renderMenu();
-  expect(items.map((entry) => entry.id)).toEqual(['sign-in']);
-  act(() => item('sign-in')!.onPress());
+test('signed-out avatar opens sign-in directly without an account popover', () => {
+  const { renderer } = renderMenu();
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  const trigger = renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0];
+  expect(trigger.props).toMatchObject({
+    accessibilityLabel: 'account.login.signIn',
+    accessibilityRole: 'button',
+    accessibilityState: { disabled: false },
+  });
+  act(() => trigger.props.onPress());
   expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});
 
-  act(() => lastPopoverProps!.onHeaderPress!());
-  expect(mockOnBeforeNavigate).toHaveBeenCalledTimes(1);
-  expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+test('disables direct sign-in while the account is busy', () => {
+  mockAccountState = { ...baseAccount, isBusy: true };
+  const { renderer } = renderMenu();
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0].props).toMatchObject({
+    disabled: true,
+    accessibilityState: { disabled: true },
+  });
+  expect(PopoverMenu).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
 

@@ -28,6 +28,7 @@ import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { SidebarProfileButton } from './SidebarProfileButton';
+import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
 // Floats over the session list while the body owns enough bottom padding to
 // keep its final row reachable.
@@ -117,7 +118,14 @@ export function SidebarFooter({
           style={normalStyle}
         >
           {!isWideRail ? <SidebarProfileButton disabled={accountMenuDisabled} /> : null}
-          <View className="flex-row items-center gap-2">
+          <View
+            className={
+              isWideRail
+                ? 'flex-row items-center gap-2'
+                : 'min-w-0 flex-1 flex-row items-center justify-end gap-2'
+            }
+          >
+            {!isWideRail ? <SidebarSubscriptionButton disabled={normalDisabled} /> : null}
             {!isWideRail ? (
               <SidebarFooterSettingsButton disabled={normalDisabled} onPress={openSettings} />
             ) : null}

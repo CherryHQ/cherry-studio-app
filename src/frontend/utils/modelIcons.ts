@@ -7,7 +7,26 @@ import {
 import { PROVIDER_ICONS, type ProviderIconKey } from '@cherrystudio/ui/icons/providers';
 import { getLowerBaseModelName } from '@cherrystudio/universal/utils/model';
 
+import { getAppLogo } from '@/frontend/appShell/branding';
+import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { parseProviderLogoKey } from '@/shared/utils/providerLogo';
+
+let cachedCloudProviderLogo: unknown;
+let cachedCloudProviderIconSource: IconSource | undefined;
+
+export function getCloudProviderIconSource(): IconSource | undefined {
+  const logo = getAppLogo();
+  if (logo === undefined) return undefined;
+  if (logo !== cachedCloudProviderLogo || !cachedCloudProviderIconSource) {
+    cachedCloudProviderLogo = logo;
+    cachedCloudProviderIconSource = { light: logo, dark: logo };
+  }
+  return cachedCloudProviderIconSource;
+}
+
+export function isCloudProviderIconSource(icon: IconSource): boolean {
+  return cachedCloudProviderIconSource !== undefined && icon === cachedCloudProviderIconSource;
+}
 
 /**
  * Resolves a provider's built-in brand artwork.
@@ -29,6 +48,9 @@ export function resolveProviderBrandIcon(
   }
 
   const fallbackId = presetProviderId ?? providerId;
+  if (fallbackId === CLOUD_PROVIDER_ID) {
+    return getCloudProviderIconSource() ?? resolveProviderIcon(fallbackId);
+  }
   return fallbackId ? resolveProviderIcon(fallbackId) : undefined;
 }
 
@@ -47,8 +69,12 @@ export function resolveModelIconSources(
   // Match the model itself, not a gateway namespace or a transport-specific suffix.
   const baseModelId = getLowerBaseModelName(modelId);
   const makerIconSource = resolveModelToProviderIcon(baseModelId);
-  const modelIconSource =
-    artwork === 'brand' && makerIconSource ? undefined : resolveModelIcon(baseModelId);
+  const isCloudAutoModel = providerId === CLOUD_PROVIDER_ID && baseModelId === 'auto';
+  const modelIconSource = isCloudAutoModel
+    ? PROVIDER_ICONS.cherry
+    : artwork === 'brand' && makerIconSource
+      ? undefined
+      : resolveModelIcon(baseModelId);
   const modelDerivedIconSource = modelIconSource ?? makerIconSource;
   const iconSource =
     modelDerivedIconSource ??

@@ -5,8 +5,8 @@ import { Trans, useTranslation } from 'react-i18next';
 import { ActivityIndicator, Pressable, Text, View } from 'react-native';
 
 import { getAppLogo } from '@/frontend/appShell/branding';
-import { getPrivacyPolicyUrl } from '@/frontend/appShell/privacy';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import type { CloudAlipayPurchase, CloudAlipayQuote } from '@/shared/contracts/cloud';
 
@@ -90,7 +90,10 @@ function AlipayFooterActions({
   children: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
-  const privacyUrl = getPrivacyPolicyUrl(i18n.resolvedLanguage ?? i18n.language);
+  const privacyUrl = getLegalLinkUrl('privacyPolicy', {
+    region: 'cn',
+    language: i18n.resolvedLanguage ?? i18n.language,
+  });
 
   return (
     <View className="gap-2.5">

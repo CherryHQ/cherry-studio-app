@@ -1,7 +1,11 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
 import { PROVIDER_ICONS, resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
-import { resolveModelIconSources, resolveProviderBrandIcon } from '../modelIcons';
+import {
+  getCloudProviderIconSource,
+  resolveModelIconSources,
+  resolveProviderBrandIcon,
+} from '../modelIcons';
 
 describe('model icon identity', () => {
   test.each([
@@ -43,16 +47,28 @@ describe('model icon identity', () => {
     });
   });
 
-  test('uses the official Cherry mark for cherryai-subscription defaults while keeping maker icons', () => {
+  test('uses the app logo for cherryai-subscription provider and reserves cherry mark for auto model', () => {
     const cherryIcon = resolveProviderAssetIcon('cherry');
+    const cloudProviderIcon = getCloudProviderIconSource();
     expect(cherryIcon).toBeDefined();
+    expect(cloudProviderIcon).toBeDefined();
     expect(resolveProviderAssetIcon('cherryai-subscription')).toBe(cherryIcon);
-    expect(resolveProviderBrandIcon(null, undefined, 'cherryai-subscription')).toBe(cherryIcon);
+    expect(resolveProviderBrandIcon(null, undefined, 'cherryai-subscription')).toBe(
+      cloudProviderIcon,
+    );
 
-    const fallback = resolveModelIconSources('auto', 'cherryai-subscription');
-    expect(fallback.iconSource).toBe(cherryIcon);
-    expect(fallback.isProviderFallback).toBe(true);
-    expect(fallback.modelIconSource).toBeUndefined();
+    const autoModel = resolveModelIconSources('auto', 'cherryai-subscription');
+    expect(autoModel.iconSource).toBe(cherryIcon);
+    expect(autoModel.isProviderFallback).toBe(false);
+    expect(autoModel.modelIconSource).toBe(cherryIcon);
+
+    const unknownCloudModel = resolveModelIconSources(
+      'custom-cloud-model',
+      'cherryai-subscription',
+    );
+    expect(unknownCloudModel.iconSource).toBe(cloudProviderIcon);
+    expect(unknownCloudModel.isProviderFallback).toBe(true);
+    expect(unknownCloudModel.modelIconSource).toBeUndefined();
 
     const makerModel = resolveModelIconSources('deepseek-chat', 'cherryai-subscription');
     expect(makerModel.iconSource).toBe(resolveModelAssetIcon('deepseek'));

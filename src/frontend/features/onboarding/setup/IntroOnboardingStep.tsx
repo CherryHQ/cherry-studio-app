@@ -3,8 +3,9 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
-import { getPrivacyPolicyUrl, usePrivacyConsent } from '@/frontend/appShell/privacy';
+import { usePrivacyConsent } from '@/frontend/appShell/privacy';
 import { usePreference } from '@/frontend/data';
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 
 import {
@@ -63,9 +64,11 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
           />
           <OnboardingLink
             onPress={() =>
-              void openExternalUrl(getPrivacyPolicyUrl(i18n.language)).catch(() =>
-                toast.show({ label: t('onboarding.linkFailed'), variant: 'danger' }),
-              )
+              void openExternalUrl(
+                getLegalLinkUrl('privacyPolicy', {
+                  language: i18n.resolvedLanguage ?? i18n.language,
+                }),
+              ).catch(() => toast.show({ label: t('onboarding.linkFailed'), variant: 'danger' }))
             }
           >
             {t('privacyConsent.readPolicy')}

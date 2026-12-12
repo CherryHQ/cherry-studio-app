@@ -55,7 +55,14 @@ public final class StoreBillingModule: Module {
             promise.reject("ERR_PRODUCT_NOT_FOUND", "App Store product not found")
             return
           }
-          switch try await product.purchase(options: [.appAccountToken(accountToken)]) {
+          let options: Set<Product.PurchaseOption> = [.appAccountToken(accountToken)]
+          let result: Product.PurchaseResult
+          if #available(iOS 18.2, *), let scene = await activeWindowScene() {
+            result = try await product.purchase(confirmIn: scene, options: options)
+          } else {
+            result = try await product.purchase(options: options)
+          }
+          switch result {
           case .success(.verified(let transaction)):
             await coordinator.remember(transaction)
             promise.resolve([
@@ -73,6 +80,8 @@ public final class StoreBillingModule: Module {
           @unknown default:
             promise.resolve(["status": "pending", "provider": "app_store", "productId": productId])
           }
+        } catch StoreKitError.userCancelled {
+          promise.resolve(["status": "cancelled", "provider": "app_store"])
         } catch {
           promise.reject("ERR_APP_STORE_PURCHASE", "Could not complete App Store purchase")
         }

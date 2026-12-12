@@ -143,6 +143,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Target-language menus for text translation | `useTranslationLanguageMenu` in `src/frontend/hooks/useTranslationLanguageMenu.ts`, rendered by CherryUI `ActionMenu` |
 | List selection state and controls | `src/frontend/components/Selection`, with `SelectionIndicator` from CherryUI and `common.selection.*` copy; management pages use `RouteHeader.selection` for the count and single exit |
 | Opening external links and in-app browsers | `openExternalUrl`, `openInAppBrowser` (with `AbortSignal`-scoped dismissal), and `openAuthBrowserSession` in `src/frontend/utils/openExternalUrl.ts` |
+| Cherry legal, privacy policy, and subscription benefit links | `CHERRY_LEGAL_LINKS`, `resolveLegalSite`, and `getLegalLinkUrl` in `src/frontend/utils/legalLinks.ts` |
 | Compact counts | `formatCompactNumber` in `src/frontend/utils/compactNumber.ts` |
 | Library folder browsing, creation, and selection for moves | `FileFolderPicker` and `useCreateFileFolder` in `src/frontend/components/FileFolderPicker`; `FileFolderBreadcrumbs` owns the shared path navigation |
 | Workspace folder tree sheet for selecting/unlinking a workspace folder with inline file previews | `FileWorkspaceFolderSheet` in `src/frontend/components/FileFolderPicker` (shared by chat's `FileWorkspaceSheet` and `AgentEditor`) |

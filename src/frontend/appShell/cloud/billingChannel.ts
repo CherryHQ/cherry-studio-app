@@ -169,16 +169,23 @@ export function canShowCloudUpgradeEntries({
   implementedMethods?: readonly CloudBillingMethod[];
 }): boolean {
   const channel = resolveCloudDistributionChannel({ platform, updateChannel: distributionChannel });
-  if (channel !== 'production-google-play') return true;
   const resolution = resolveCloudBillingResolution({
     platform,
     distributionChannel,
     billingState,
     implementedMethods,
   });
-  return (
-    resolution.canPurchase &&
-    resolution.primaryMethod === 'google_play' &&
-    getStoreProductMappings(billingState, 'google_play').length > 0
-  );
+  if (channel === 'production-google-play') {
+    return (
+      resolution.canPurchase &&
+      resolution.primaryMethod === 'google_play' &&
+      getStoreProductMappings(billingState, 'google_play').length > 0
+    );
+  }
+  if (billingState?.phase !== 'ready') return true;
+  if (!resolution.canPurchase) return resolution.unavailableReason === 'legacy_session';
+  if (resolution.storeChannel) {
+    return getStoreProductMappings(billingState, resolution.storeChannel).length > 0;
+  }
+  return true;
 }

@@ -106,6 +106,15 @@ jest.mock('../../SidebarSelectionProvider', () => ({
   useSidebarSelectionSnapshot: (select: (state: typeof mockSelectionSnapshot) => unknown) =>
     select(mockSelectionSnapshot),
 }));
+jest.mock('../SidebarSubscriptionButton', () => ({
+  SidebarSubscriptionButton: (props: { disabled: boolean }) =>
+    jest
+      .requireActual('react')
+      .createElement(jest.requireMock('react-native-gesture-handler').Pressable, {
+        ...props,
+        testID: 'sidebar-subscription',
+      }),
+}));
 jest.mock('../SidebarProfileButton', () => ({
   SidebarProfileButton: (props: { disabled?: boolean }) => {
     lastProfileProps = props;
@@ -180,6 +189,27 @@ describe('SidebarFooter', () => {
     expect(renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' })).toHaveLength(1);
     expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
   });
+
+  it.each([false, true])(
+    'places the subscription entry before Settings with selection mode %s',
+    (isSelecting) => {
+      mockSelectionSnapshot = { ...mockSelectionSnapshot, isSelecting };
+      act(() => {
+        renderer = create(atDestination());
+      });
+      const actions = renderer.root
+        .findAllByType(Pressable)
+        .filter(
+          ({ props }) =>
+            props.testID === 'sidebar-subscription' || props.testID === 'sidebar-settings',
+        );
+      expect(actions.map(({ props }) => props.testID)).toEqual([
+        'sidebar-subscription',
+        'sidebar-settings',
+      ]);
+      expect(actions[0].props.disabled).toBe(isSelecting);
+    },
+  );
 
   it('starts a new local conversation from the circular new-chat button', () => {
     mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
@@ -276,6 +306,7 @@ describe('SidebarFooter', () => {
 
     expect(renderer.root.findAllByType(SidebarProfileButton)).toHaveLength(0);
     expect(renderer.root.findAllByProps({ testID: 'sidebar-settings' })).toHaveLength(0);
+    expect(renderer.root.findAllByProps({ testID: 'sidebar-subscription' })).toHaveLength(0);
     expect(renderer.root.findByProps({ testID: 'sidebar-new-chat' })).toBeTruthy();
   });
 

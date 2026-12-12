@@ -1,5 +1,7 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
 
+import { getCloudProviderIconSource } from '@/frontend/utils/modelIcons';
+
 import {
   DEFAULT_BRAND_ICON_SCALE,
   getBrandAvatarFallback,
@@ -15,6 +17,13 @@ describe('brand avatar styles', () => {
       expect(getBrandAvatarIconDisplayConfig(icon, 'circle')).toEqual({ scale: 1 });
     },
   );
+
+  it('fills both frame shapes with the cherryai-subscription app logo background', () => {
+    const icon = getCloudProviderIconSource()!;
+    expect(icon).toBeDefined();
+    expect(getBrandAvatarIconDisplayConfig(icon)).toEqual({ scale: 1 });
+    expect(getBrandAvatarIconDisplayConfig(icon, 'circle')).toEqual({ scale: 1 });
+  });
 
   it('preserves inset marks and keeps their corners inside a circular frame', () => {
     const icon = resolveProviderIcon('openai')!;

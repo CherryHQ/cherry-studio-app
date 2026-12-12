@@ -75,12 +75,36 @@ const PlanDisplaySchema = PlanDisplayTextSchema.extend({
 
 export type CloudPlanDisplay = z.infer<typeof PlanDisplaySchema>;
 
+export const CloudPlanMonthlyAllowanceSchema = z.object({
+  allocation_id: z.string().min(1),
+  measurement_kind: z.enum(['money', 'requests']),
+  currency: z.enum(['CNY', 'USD']).optional().catch(undefined),
+  limit_units: UnitsSchema,
+  display_limit_units: UnitsSchema.optional().catch(undefined),
+  window_type: z
+    .enum(['rolling', 'calendar_day', 'subscription_month'])
+    .optional()
+    .catch(undefined),
+  duration_seconds: z.number().int().positive().optional().catch(undefined),
+});
+
+export type CloudPlanMonthlyAllowance = z.infer<typeof CloudPlanMonthlyAllowanceSchema>;
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
-  models: z.array(z.object({ id: z.string().min(1) })).optional(),
+  models: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        display_name: z.string().trim().optional().catch(undefined),
+        monthly_allowance: CloudPlanMonthlyAllowanceSchema.optional().catch(undefined),
+      }),
+    )
+    .optional()
+    .catch(undefined),
   display: PlanDisplaySchema.optional().catch(undefined),
   subscription_price: z
     .object({
@@ -105,6 +129,33 @@ export const CloudPlansSchema = z.object({
     }),
   ),
 });
+export const CloudPublicPlansSchema = z
+  .object({
+    measured_at: z.iso.datetime(),
+    plans: z.array(PlanSchema),
+  })
+  .transform(({ measured_at, plans }) => ({
+    measured_at,
+    entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
+    available_plans: plans.map((plan) => ({
+      ...plan,
+      models: plan.models?.map((model) => {
+        const allowance = model.monthly_allowance;
+        if (
+          allowance &&
+          allowance.measurement_kind === 'money' &&
+          allowance.display_limit_units === undefined &&
+          allowance.limit_units > 0
+        ) {
+          return {
+            ...model,
+            monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
+          };
+        }
+        return model;
+      }),
+    })),
+  }));
 export const CloudAccountSchema = z.object({
   measured_at: z.iso.datetime(),
   account: z.object({ id: z.string().min(1), status: z.enum(['active', 'disabled']) }),
