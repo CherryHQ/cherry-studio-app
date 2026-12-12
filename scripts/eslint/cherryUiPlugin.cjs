@@ -721,7 +721,11 @@ module.exports = {
             const imported = importedBinding(sourceCode, name);
             if (
               imported?.name !== 'Input' ||
-              !['@cherrystudio/ui/components', '@cherrystudio/ui'].includes(imported.source)
+              ![
+                '@cherrystudio/ui/components',
+                '@cherrystudio/ui/shell',
+                '@cherrystudio/ui',
+              ].includes(imported.source)
             )
               return;
 

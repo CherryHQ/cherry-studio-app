@@ -138,6 +138,8 @@ describe('WideNavRail', () => {
       'wide-rail-settings',
     ]);
     const [subscription] = actions;
+    expect(subscription.type).toBe(TactilePressable);
+    expect(subscription.props.className).not.toContain('active:scale-');
     expect(subscription.props.accessibilityLabel).toBe('cloud.subscription');
     act(() => subscription.props.onPress());
     expect(mockOpenSubscription).toHaveBeenCalledWith({ source: 'sidebar' });
