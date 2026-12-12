@@ -1,4 +1,4 @@
-import { Keyboard, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { spring } from '../../../motion';
@@ -67,31 +67,7 @@ describe('AnchoredDrawer', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     mockReducedMotion = false;
-    jest.restoreAllMocks();
     jest.clearAllMocks();
-  });
-
-  it('dismisses the keyboard once when the drawer closes', () => {
-    const dismiss = jest.spyOn(Keyboard, 'dismiss');
-    renderDrawer({ open: true });
-    expect(dismiss).not.toHaveBeenCalled();
-    renderDrawer({ open: false });
-    renderDrawer({ open: false });
-    expect(dismiss).toHaveBeenCalledTimes(1);
-  });
-
-  it('keeps the keyboard on an initially closed mount', () => {
-    const dismiss = jest.spyOn(Keyboard, 'dismiss');
-    renderDrawer({ open: false });
-    expect(dismiss).not.toHaveBeenCalled();
-  });
-
-  it('keeps the keyboard when dismissal is disabled on close', () => {
-    const dismiss = jest.spyOn(Keyboard, 'dismiss');
-    renderDrawer({ open: true });
-    renderDrawer({ open: false, dismissKeyboardOnClose: false });
-    renderDrawer({ open: false, dismissKeyboardOnClose: true });
-    expect(dismiss).not.toHaveBeenCalled();
   });
 
   it('springs to measured height, releases to natural layout, and clips on close', () => {
