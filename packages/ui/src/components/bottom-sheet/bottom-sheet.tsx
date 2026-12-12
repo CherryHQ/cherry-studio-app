@@ -16,6 +16,7 @@ import {
   useCallback,
   useEffect,
   useEffectEvent,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -47,6 +48,7 @@ import Animated, {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
+import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
 import { cn } from '../../utils';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
@@ -56,7 +58,6 @@ const OPEN_INDEX = 1;
 const TOP_INSET = 12;
 const MAX_CARD_WIDTH = 720;
 const TOP_CORNER_RADIUS = 32;
-const KEYBOARD_GAP = 12;
 const OVERLAY_HANDLE_HEIGHT = 32;
 const RESIZABLE_HANDLE_HEIGHT = 44;
 const HEIGHT_RATIOS = {
@@ -263,7 +264,7 @@ export function BottomSheet(props: BottomSheetProps) {
   const spacerBottomInset = hasFooter
     ? Math.max(insets.bottom, 16)
     : bodyInset === 'none'
-      ? KEYBOARD_GAP
+      ? KEYBOARD_CLEARANCE_GAP
       : insets.bottom;
   const isCloseActionVisible = Boolean(closeAction && !backAction);
   const resolvedTitleAlign = titleAlign ?? (isCloseActionVisible ? 'center' : 'start');
@@ -273,7 +274,7 @@ export function BottomSheet(props: BottomSheetProps) {
   const [layoutIndex, setLayoutIndex] = useState(openIndex);
   const [previousOpen, setPreviousOpen] = useState(open);
   const [previousOpenIndex, setPreviousOpenIndex] = useState(openIndex);
-  const hasNotifiedCloseRef = useRef(false);
+  const isClosingRef = useRef(false);
 
   if (open !== previousOpen) {
     setPreviousOpen(open);
@@ -313,29 +314,30 @@ export function BottomSheet(props: BottomSheetProps) {
     if (isPresented) return registerWithParent?.();
   }, [isPresented, registerWithParent]);
 
+  // A queued native settlement can still call the previous render's handler after a reopen.
+  useLayoutEffect(() => {
+    isClosingRef.current = isPresented && index === CLOSED_INDEX;
+  }, [index, isPresented]);
+
   const wasOpenRef = useRef(open);
   useEffect(() => {
-    if (open) {
-      hasNotifiedCloseRef.current = false;
-    } else if (wasOpenRef.current) {
-      Keyboard.dismiss();
-    }
+    if (!open && wasOpenRef.current) Keyboard.dismiss();
     wasOpenRef.current = open;
   }, [open]);
 
   const dismiss = useCallback(() => {
-    if (!dismissible) {
+    if (!open || !dismissible) {
       return;
     }
 
     Keyboard.dismiss();
     setIndex(CLOSED_INDEX);
-  }, [dismissible]);
+  }, [dismissible, open]);
   const requestClose = useCallback(() => {
     if (active && childCount === 0) dismiss();
   }, [active, childCount, dismiss]);
 
-  useNavigationOverlay(open, dismissible ? dismiss : undefined);
+  useNavigationOverlay(open || isPresented, dismissible ? dismiss : undefined);
 
   const handleHardwareBackPress = useEffectEvent(() => {
     if (!active || childCount > 0) return false;
@@ -374,6 +376,8 @@ export function BottomSheet(props: BottomSheetProps) {
 
   const handleIndexChange = useCallback(
     (nextIndex: number) => {
+      // A gesture can settle before React commits the new index.
+      isClosingRef.current = nextIndex === CLOSED_INDEX;
       setIndex(nextIndex);
       if (avoidKeyboard && nextIndex < index) {
         Keyboard.dismiss();
@@ -400,11 +404,11 @@ export function BottomSheet(props: BottomSheetProps) {
           focusMenuTarget(initialFocusRef?.current ?? headingRef.current);
         return;
       }
-      if (hasNotifiedCloseRef.current || !isPresented) {
+      if (!isClosingRef.current || !isPresented) {
         return;
       }
 
-      hasNotifiedCloseRef.current = true;
+      isClosingRef.current = false;
       setIsPresented(false);
       if (open && dismissible) {
         Keyboard.dismiss();
@@ -718,7 +722,7 @@ function KeyboardSheetLayout({
   const { height, progress } = useReanimatedKeyboardAnimation();
   const animatedStyle = useAnimatedStyle(() => ({
     height: Math.min(
-      cardHeight + keyboardLift(height.value, progress.value, bottomInset),
+      cardHeight + computeKeyboardLift(height.value, progress.value, bottomInset),
       availableCardHeight,
     ),
   }));
@@ -729,18 +733,9 @@ function KeyboardSheetLayout({
 function KeyboardSpacer({ bottomInset }: { bottomInset: number }) {
   const { height, progress } = useReanimatedKeyboardAnimation();
   const animatedStyle = useAnimatedStyle(() => ({
-    height: keyboardLift(height.value, progress.value, bottomInset),
+    height: computeKeyboardLift(height.value, progress.value, bottomInset),
   }));
   return <Animated.View style={animatedStyle} />;
-}
-
-/**
- * The keyboard covers the bottom safe area, so the lift replaces that inset with a small gap.
- * `height` is negative while the keyboard is visible.
- */
-function keyboardLift(height: number, progress: number, bottomInset: number): number {
-  'worklet';
-  return Math.max(0, -height - progress * (bottomInset - KEYBOARD_GAP));
 }
 
 const WIDE_SIZE_MAX_HEIGHTS: Partial<Record<BottomSheetSize, number>> = {

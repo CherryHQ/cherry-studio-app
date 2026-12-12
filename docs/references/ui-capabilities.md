@@ -96,6 +96,7 @@ class maps when a container already owns its view. For numeric styles, `layoutSp
 | Horizontal page gutters and optional fill | `PageContainer`, `PAGE_GUTTER_CLASSES` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
 | Numeric gaps, gutters, and list padding for native styles and safe-area calculations | `layoutSpacing` |
+| Keyboard lift and default clearance for sheets and docks | `computeKeyboardLift`, `KEYBOARD_CLEARANCE_GAP` |
 
 ## Motion
 
