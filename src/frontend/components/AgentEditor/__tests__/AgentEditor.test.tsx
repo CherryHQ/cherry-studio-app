@@ -198,6 +198,7 @@ jest.mock('@/frontend/components/ModelPicker', () => ({
 }));
 jest.mock('@/frontend/components/ModelPicker/hooks/useModelPickerData', () => ({
   useModelPickerData: () => ({
+    cloudState: mockCloudState,
     getModelItem: () => undefined,
     groups: [],
     hasLoadedCatalog: true,
