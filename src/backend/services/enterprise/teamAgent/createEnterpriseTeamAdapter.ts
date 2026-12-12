@@ -163,7 +163,7 @@ export function createEnterpriseTeamAdapter(
           agentId: id,
           sessionId: session.id,
           title: session.title,
-          createdAt: session.created_at,
+          createdAt: session.createdAt ?? session.created_at,
           canDelete:
             isReady(employee, agentId) &&
             employee.runtimeKind === 'astra' &&
@@ -542,8 +542,8 @@ export function createEnterpriseTeamAdapter(
                     employeeView(next, currentMeta.employee, currentMeta.agentId, meta.session),
                   );
                 }
-                terminal =
-                  event.streamDone === true || (next ? next.run?.state !== 'running' : false);
+                // A settled run can still have trailing messages, tool results and reply metadata.
+                terminal = event.streamDone === true;
               });
               reader = response.body.getReader();
               const decoder = new TextDecoder();
@@ -554,8 +554,10 @@ export function createEnterpriseTeamAdapter(
                 parse(decoder.decode(chunk.value, { stream: true }));
                 if (terminal) break;
               }
+              return terminal;
             } catch (error) {
-              if (idleTimedOut && !signal.aborted && !(error instanceof TeamAgentError)) return;
+              if (idleTimedOut && !signal.aborted && !(error instanceof TeamAgentError))
+                return false;
               throw error;
             } finally {
               clearTimeout(timer);

@@ -33,6 +33,7 @@ export const sessionSchema = z.object({
   title: z.string().optional(),
   channel: z.boolean().optional(),
   canDelete: z.boolean().optional(),
+  createdAt: z.string().optional(),
   created_at: z.string().optional(),
 });
 export type EmployeeSession = z.infer<typeof sessionSchema>;
@@ -148,6 +149,7 @@ const liveSchema = z
   })
   .nullable();
 export const chatViewSchema = z.object({
+  channel: z.boolean().optional(),
   messages: z.array(messageSchema),
   queued: z.array(messageSchema).optional(),
   pending: pendingSchema,
@@ -418,10 +420,10 @@ export function employeeView(
     return projected;
   });
   const ready = isReady(employee, agentId);
+  const channel = view.channel ?? session.channel;
   const canSend =
     ready &&
-    (session.channel === false ||
-      (employee.runtimeKind === 'hermes' && session.channel === undefined)) &&
+    (channel === false || (employee.runtimeKind === 'hermes' && channel === undefined)) &&
     view.pending.length === 0 &&
     (!view.run || ['done', 'cancelled', 'failed'].includes(view.run.state));
   const canRespond = ready && employee.runtimeKind === 'hermes' && view.canApprove;
@@ -429,7 +431,7 @@ export function employeeView(
     ? undefined
     : !ready
       ? 'agent-not-ready'
-      : session.channel === true
+      : channel === true
         ? 'channel'
         : view.pending.length > 0 && !canRespond
           ? 'awaiting-response'

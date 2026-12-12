@@ -28,11 +28,12 @@ export interface TeamAgentConnection {
     ref: TeamToolContentRef,
     signal: AbortSignal,
   ): Promise<string>;
+  /** True only when the server confirmed delivery of the final stream event. */
   watch(
     target: TeamSessionRef,
     signal: AbortSignal,
     snapshot: (view: TeamChatView) => void,
-  ): Promise<void>;
+  ): Promise<boolean>;
   submit(
     target: TeamSessionRef,
     input: TeamSubmission,

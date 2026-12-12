@@ -463,8 +463,9 @@ export class TeamAgentRuntime implements TeamAgentModule {
       while (!signal.aborted && entry.active && entry.state.view?.run?.state === 'running') {
         const startedAt = Date.now();
         let failed = false;
+        let streamDone = false;
         try {
-          await entry.connection.watch(entry.target, signal, (view) => {
+          streamDone = await entry.connection.watch(entry.target, signal, (view) => {
             if (!signal.aborted) this.installView(entry, view);
             delay = 1000;
           });
@@ -484,7 +485,14 @@ export class TeamAgentRuntime implements TeamAgentModule {
           )
             break;
         }
-        if (signal.aborted || entry.state.view?.run?.state !== 'running') break;
+        if (signal.aborted) break;
+        if (entry.state.view?.run?.state !== 'running') {
+          if (streamDone) break;
+          // An in-flight read may predate the last stream update and be discarded by read().
+          if (entry.reading) await entry.reading.catch(() => {});
+          if (!signal.aborted) await this.read(entry).catch(() => {});
+          continue;
+        }
         if (!failed && Date.now() - startedAt >= 10_000) delay = 1000;
         await new Promise<void>((resolve) => {
           const finish = () => {

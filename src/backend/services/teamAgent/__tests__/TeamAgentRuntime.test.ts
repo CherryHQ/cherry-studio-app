@@ -57,7 +57,7 @@ function fixture(view = idle) {
         _target: TeamSessionRef,
         _signal: AbortSignal,
         _snapshot: (view: TeamChatView) => void,
-      ) => {},
+      ): Promise<boolean> => false,
     ),
     submit,
     stop: jest.fn(async (_target: TeamSessionRef, _runId: string, _signal: AbortSignal) => {}),
@@ -275,7 +275,7 @@ it.each(['offline', 'not-visible'] as const)(
   'handles a late %s read failure after a stream snapshot',
   async (code) => {
     const { runtime, connection } = fixture({ ...idle, run: { id: 'run', state: 'running' } });
-    const stream = Promise.withResolvers<void>();
+    const stream = Promise.withResolvers<boolean>();
     connection.watch.mockReturnValueOnce(stream.promise);
     const conversation = runtime.observe(target);
     conversation.setActive(true);
@@ -299,7 +299,7 @@ it.each(['offline', 'not-visible'] as const)(
       expect(conversation.getState()).toMatchObject({ phase: 'error', view: null });
     }
     runtime.dispose();
-    stream.resolve();
+    stream.resolve(false);
   },
 );
 
@@ -579,7 +579,7 @@ it('aborts the active stream when older history is no longer visible', async () 
     run: { id: 'run', state: 'running' },
   };
   const { runtime, connection } = fixture(running);
-  const stream = Promise.withResolvers<void>();
+  const stream = Promise.withResolvers<boolean>();
   connection.watch.mockReturnValueOnce(stream.promise);
   (connection as TeamAgentConnection).loadOlder = async () => {
     throw new TeamAgentError('not-visible', 403);
@@ -599,19 +599,98 @@ it('aborts the active stream when older history is no longer visible', async () 
     view: null,
     loadingOlder: false,
   });
-  stream.resolve();
+  stream.resolve(false);
   runtime.dispose();
+});
+
+it.each(['complete', 'eof', 'offline'] as const)(
+  'keeps the final reply when a settled run is followed by %s',
+  async (ending) => {
+    jest.useFakeTimers();
+    const running: TeamChatView = { ...idle, run: { id: 'run', state: 'running' } };
+    const settled: TeamChatView = { ...idle, run: { id: 'run', state: 'done' } };
+    const finalView: TeamChatView = {
+      ...settled,
+      messages: [
+        {
+          id: 'reply',
+          role: 'assistant',
+          status: 'success',
+          modelName: 'model',
+          parts: [],
+          tools: [],
+        },
+      ],
+    };
+    const { runtime, connection } = fixture(running);
+    try {
+      connection.readView.mockResolvedValueOnce(running).mockResolvedValue(finalView);
+      connection.watch.mockImplementationOnce(async (_target, _signal, snapshot) => {
+        snapshot(settled);
+        if (ending === 'offline') throw new TeamAgentError('offline');
+        if (ending === 'complete') snapshot(finalView);
+        return ending === 'complete';
+      });
+      const conversation = runtime.observe(target);
+      conversation.setActive(true);
+      await conversation.refresh();
+      await jest.advanceTimersByTimeAsync(0);
+
+      expect(conversation.getState()).toMatchObject({ phase: 'current', view: finalView });
+      expect(connection.readView).toHaveBeenCalledTimes(ending === 'complete' ? 1 : 2);
+      expect(connection.watch).toHaveBeenCalledTimes(1);
+    } finally {
+      runtime.dispose();
+      jest.useRealTimers();
+    }
+  },
+);
+
+it('recovers a missing final event even when a refresh predates the last stream update', async () => {
+  jest.useFakeTimers();
+  const running: TeamChatView = { ...idle, run: { id: 'run', state: 'running' } };
+  const { runtime, connection } = fixture(running);
+  try {
+    const stream = Promise.withResolvers<boolean>();
+    connection.watch.mockReturnValueOnce(stream.promise);
+    const conversation = runtime.observe(target);
+    conversation.setActive(true);
+    await conversation.refresh();
+
+    const stale = Promise.withResolvers<TeamChatView>();
+    const settled: TeamChatView = { ...idle, run: { id: 'run', state: 'done' } };
+    const finalView: TeamChatView = {
+      ...settled,
+      messages: [{ id: 'reply', role: 'assistant', status: 'success', parts: [], tools: [] }],
+    };
+    connection.readView.mockReturnValueOnce(stale.promise).mockResolvedValueOnce(finalView);
+    const refreshing = conversation.refresh();
+    connection.watch.mock.calls[0][2](settled);
+    stream.resolve(false);
+    await jest.advanceTimersByTimeAsync(0);
+    stale.resolve(running);
+    await refreshing;
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(conversation.getState().view).toEqual(finalView);
+    expect(connection.watch).toHaveBeenCalledTimes(1);
+  } finally {
+    runtime.dispose();
+    jest.useRealTimers();
+  }
 });
 
 it('reconciles and reconnects after clean stream endings without publishing an error', async () => {
   jest.useFakeTimers();
   const { runtime, connection } = fixture({ ...idle, run: { id: 'run', state: 'running' } });
   try {
-    const hold = Promise.withResolvers<void>();
+    const hold = Promise.withResolvers<boolean>();
+    const timeout = () =>
+      new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 45_000));
     connection.watch
-      .mockResolvedValueOnce(undefined)
-      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 45_000)))
-      .mockImplementationOnce(() => new Promise((resolve) => setTimeout(resolve, 45_000)))
+      .mockResolvedValueOnce(false)
+      .mockImplementationOnce(timeout)
+      .mockImplementationOnce(timeout)
       .mockReturnValueOnce(hold.promise);
     const conversation = runtime.observe(target);
     const phases: string[] = [];
@@ -633,7 +712,7 @@ it('reconciles and reconnects after clean stream endings without publishing an e
       expect(connection.watch).toHaveBeenCalledTimes(calls);
     }
     expect(phases).toEqual(Array(4).fill('current'));
-    hold.resolve();
+    hold.resolve(false);
   } finally {
     runtime.dispose();
     jest.useRealTimers();

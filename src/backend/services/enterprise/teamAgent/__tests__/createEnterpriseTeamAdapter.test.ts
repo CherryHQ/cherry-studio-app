@@ -158,6 +158,23 @@ it.each(['preflight', 'post', 'recovery'] as const)(
   },
 );
 
+it('uses the server creation time for Astra and falls back to the legacy Hermes field', async () => {
+  const { signal } = new AbortController();
+  const createdAt = '2026-01-02T03:04:05.000Z';
+  const legacyCreatedAt = '2025-01-02T03:04:05.000Z';
+  for (const [kind, fields, expected] of [
+    ['astra', { createdAt }, createdAt],
+    ['hermes', { createdAt, created_at: legacyCreatedAt }, createdAt],
+    ['hermes', { created_at: legacyCreatedAt }, legacyCreatedAt],
+  ] as const) {
+    const connection = await fixture(kind, false);
+    mockRequest.mockResolvedValueOnce({ data: { sessions: [{ id: sessionId, ...fields }] } });
+    await expect(connection.listSessions(id, signal)).resolves.toMatchObject([
+      { createdAt: expected },
+    ]);
+  }
+});
+
 it('refreshes cached session metadata once for a newly visible session', async () => {
   const connection = await fixture('astra', true);
   const { signal } = new AbortController();
@@ -199,7 +216,7 @@ it('aborts the native fetch before cancelling the reader on a terminal snapshot'
   });
   const snapshot = jest.fn();
   const { signal } = new AbortController();
-  await connection.watch(target, signal, snapshot);
+  await expect(connection.watch(target, signal, snapshot)).resolves.toBe(true);
 
   expect(snapshot).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -287,6 +304,29 @@ it.each([
     canSend: false,
     readOnlyReason: reason,
   });
+});
+
+it('blocks Hermes channel inputs when only the chat view identifies the channel', async () => {
+  const connection = await fixture('hermes', false);
+  const { signal } = new AbortController();
+  mockRequest
+    .mockResolvedValueOnce({ data: { sessions: [{ id: sessionId }] } })
+    .mockResolvedValueOnce({
+      data: {
+        channel: true,
+        messages: [],
+        pending: [],
+        run: null,
+        canApprove: false,
+        idempotentSubmit: false,
+      },
+    });
+  await expect(connection.readView(target, signal)).resolves.toMatchObject({
+    canSend: false,
+    readOnlyReason: 'channel',
+  });
+  await expect(connection.submit(target, submission, signal)).resolves.toBe('rejected');
+  expect(mockRequest.mock.calls.some(([request]) => request.method === 'POST')).toBe(false);
 });
 
 it('keeps running and answerable approval states quiet', async () => {
@@ -502,6 +542,7 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
     {
       type: 'message',
       entryId: '11',
+      run: { requestId: submission.requestId, state: 'done' },
       messages: [
         {
           id: 'u1',
@@ -530,6 +571,7 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
     {
       type: 'patch',
       entryId: '12',
+      run: { requestId: submission.requestId, state: 'done' },
       messageId: 'a1',
       patches: [{ toolCallId: 'call-1', state: 'output-available', output: '', outputRef }],
     },
@@ -561,7 +603,9 @@ it('streams protocol=v2 deltas, patches, deduplicates queued messages, and close
   } as unknown as Awaited<ReturnType<typeof expoFetch>>);
 
   const snapshots: TeamChatView[] = [];
-  await connection.watch(target, new AbortController().signal, (view) => snapshots.push(view));
+  await expect(
+    connection.watch(target, new AbortController().signal, (view) => snapshots.push(view)),
+  ).resolves.toBe(true);
 
   expect(jest.mocked(expoFetch).mock.calls[0][0]).toBe(
     `https://example.com/ai-employees/${employeeId}/agents/${agentId}/sessions/${sessionId}/events?protocol=v2&after=10`,
@@ -837,7 +881,7 @@ it.each(['100', '101', undefined])(
     expect((await lateRead).messages.map(({ id }) => id)).toEqual(['101']);
 
     deliverNext.resolve(message('102'));
-    await watch;
+    await expect(watch).resolves.toBe(false);
     expect(snapshot.mock.lastCall?.[0].messages.map(({ id }) => id)).toEqual(['101', '102']);
     jest.mocked(expoFetch).mockResolvedValueOnce(eventStream({ read, cancel: async () => {} }));
     await connection.watch(target, signal, jest.fn());
@@ -871,7 +915,7 @@ it('finishes an idle SSE stream without reporting a network error and cancels th
       });
     });
     const snapshot = jest.fn();
-    const watching = expect(connection.watch(target, signal, snapshot)).resolves.toBeUndefined();
+    const watching = expect(connection.watch(target, signal, snapshot)).resolves.toBe(false);
     await reading.promise;
     await jest.advanceTimersByTimeAsync(45_000);
     await watching;
