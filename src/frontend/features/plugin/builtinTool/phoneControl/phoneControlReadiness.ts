@@ -7,6 +7,19 @@ export const PHONE_CONTROL_READINESS_KEYS = {
   background: 'phoneControl.readiness.background',
 } as const;
 
+export function isHelperConnected(check: PhoneControlSelfCheck | null) {
+  return check?.helperConnected === true && check.helperStatus === 'connected';
+}
+
+export function needsOemSecurityGuidance(check: PhoneControlSelfCheck | null) {
+  // Older native modules clear the hint after pairing, even when the vendor still blocks input.
+  return (
+    check?.needsOemShellSecuritySetting === true ||
+    check?.oemFamily === 'xiaomi' ||
+    check?.oemFamily === 'oppo'
+  );
+}
+
 export function getPhoneControlReadiness(
   enabled: boolean,
   mode: PhoneControlMode,
@@ -18,9 +31,7 @@ export function getPhoneControlReadiness(
     return 'setup';
   }
   if (mode === 'virtual_display') {
-    return check.canCreateVirtualDisplay && check.helperStatus === 'connected'
-      ? 'background'
-      : 'setup';
+    return check.canCreateVirtualDisplay && isHelperConnected(check) ? 'background' : 'setup';
   }
   return check.accessibilityEnabled && check.canDispatchTouch ? 'foreground' : 'setup';
 }

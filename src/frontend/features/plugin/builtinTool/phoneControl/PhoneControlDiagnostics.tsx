@@ -5,6 +5,7 @@ import { Text, View } from 'react-native';
 
 import type { PhoneControlSelfCheck as SelfCheck } from '@/shared/contracts/phoneControl';
 
+import { isHelperConnected } from './phoneControlReadiness';
 import type { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
 export function PhoneControlDiagnostics({
@@ -37,6 +38,11 @@ export function PhoneControlDiagnostics({
       id: 'display',
       label: t('phoneControl.selfCheck.virtualDisplay'),
       ready: selfCheck?.canCreateVirtualDisplay,
+    },
+    {
+      id: 'helper',
+      label: t('phoneControl.selfCheck.helper'),
+      ready: selfCheck && isHelperConnected(selfCheck),
     },
     {
       id: 'focus',

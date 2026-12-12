@@ -137,10 +137,12 @@ class PhoneControlModule : Module() {
         }
       }
     }
-    AsyncFunction("startGuidedPairing") {
-      stopPairingWatch()
-      getBridge()?.startGuidedPairing { status -> sendEvent("onPairingStatusChanged", status) } == true
-    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("startGuidedPairing") Coroutine { ->
+      withContext(Dispatchers.Main.immediate) {
+        stopPairingWatch()
+        getBridge()?.startGuidedPairing() == true
+      }
+    }
     AsyncFunction("stopGuidedPairing") Coroutine { ->
       withContext(Dispatchers.Main.immediate) { displayBridge?.stopGuidedPairing() }
       Unit
@@ -157,16 +159,19 @@ class PhoneControlModule : Module() {
         true
       } else {
         val app = context
-        if (app == null || !Settings.canDrawOverlays(app)) {
-          overlay?.hide()
-          false
-        } else {
+        val updated = runCatching {
+          if (app == null || !Settings.canDrawOverlays(app)) return@runCatching false
           val capsule = overlay ?: FloatingCapsuleOverlay(app) { action ->
             if (action == "open" || action == "review_confirm") bringCherryToForeground()
             sendEvent("onPhoneControlCapsuleAction", mapOf("action" to action))
           }.also { overlay = it }
           capsule.update(update)
+        }.getOrDefault(false)
+        if (!updated) {
+          overlay?.hide()
+          overlay = null
         }
+        updated
       }
     }.runOnQueue(Queues.MAIN)
     AsyncFunction("hideCapsule") {
@@ -179,9 +184,12 @@ class PhoneControlModule : Module() {
     AsyncFunction("openOverlaySettings") {
       openSetup(AndroidOemSetup::openOverlay)
     }.runOnQueue(Queues.MAIN)
-    AsyncFunction("openWirelessDebuggingSettings") {
-      openSetup(AndroidOemSetup::openWirelessDebugging)
-    }.runOnQueue(Queues.MAIN)
+    AsyncFunction("openWirelessDebuggingSettings") Coroutine { ->
+      withContext(Dispatchers.Main.immediate) {
+        displayBridge?.prepareWirelessSettings()
+        openSetup(AndroidOemSetup::openWirelessDebugging)
+      }
+    }
     AsyncFunction("openXiaomiAutostartSettings") {
       openSetup(AndroidOemSetup::openXiaomiAutostart)
     }.runOnQueue(Queues.MAIN)
@@ -227,7 +235,9 @@ class PhoneControlModule : Module() {
   }
 
   private fun getBridge(): VirtualDisplayShellBridge? = displayBridge ?: context?.let {
-    VirtualDisplayShellBridge(it, scope).also { bridge -> displayBridge = bridge }
+    VirtualDisplayShellBridge(it, scope) { status ->
+      sendEvent("onPairingStatusChanged", status)
+    }.also { bridge -> displayBridge = bridge }
   }
 
   private fun bringCherryToForeground(): Boolean {
@@ -300,6 +310,7 @@ class PhoneControlModule : Module() {
     val setup = app?.let(::AndroidOemSetup)
     val bridge = getBridge()
     val supported = Build.VERSION.SDK_INT >= 30 && app != null
+    bridge?.reconnectHelperIfPaired()
     val helper = bridge?.helperCapabilities()
     val helperConnected = helper != null
     val accessibility = supported && service != null
@@ -314,16 +325,18 @@ class PhoneControlModule : Module() {
     val display = bridge?.status() ?: inactiveDisplay()
     val active = display["displayId"] != null
     val independentFocus = when {
+      active && helper?.containsKey("independentFocus") == true -> helper.getBoolean("independentFocus")
       active -> display["independentFocusSupported"] == true
-      !displaySupported || helper?.getBoolean("supportsTrustedDisplay") == false -> false
+      helper?.getBoolean("supportsTrustedDisplay", true) == false -> false
       else -> null
     }
     val imeIsolation = when {
+      active && helper?.containsKey("imeIsolation") == true -> helper.getBoolean("imeIsolation")
       active -> display["imeIsolationSupported"] == true
-      !displaySupported || helper?.getBoolean("supportsImeIsolation") == false -> false
+      helper?.getBoolean("supportsImeIsolation", true) == false -> false
       else -> null
     }
-    val needsXiaomiSetting = supported && setup?.oemFamily == "xiaomi" && !helperConnected
+    val needsXiaomiSetting = supported && setup?.oemFamily == "xiaomi"
     return mapOf(
       "platformSupported" to supported,
       "androidApiLevel" to Build.VERSION.SDK_INT,
@@ -347,7 +360,7 @@ class PhoneControlModule : Module() {
       "supportsIndependentFocus" to independentFocus,
       "supportsImeIsolation" to imeIsolation,
       "needsXiaomiSecuritySetting" to needsXiaomiSetting,
-      "needsOemShellSecuritySetting" to (setup?.needsOemShellSecuritySetting(helperConnected) == true),
+      "needsOemShellSecuritySetting" to (setup?.needsOemShellSecuritySetting() == true),
       "recommendedMode" to if (displayReady) "virtual_display" else "foreground_accessibility",
       "issues" to buildList {
         if (!supported) add("platform_unsupported")

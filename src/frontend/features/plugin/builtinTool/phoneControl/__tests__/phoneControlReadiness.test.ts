@@ -1,6 +1,6 @@
 import type { PhoneControlSelfCheck } from '@/shared/contracts/phoneControl';
 
-import { getPhoneControlReadiness } from '../phoneControlReadiness';
+import { getPhoneControlReadiness, needsOemSecurityGuidance } from '../phoneControlReadiness';
 
 const ready: PhoneControlSelfCheck = {
   platformSupported: true,
@@ -68,6 +68,26 @@ test.each(['disconnected', 'unavailable'] as const)(
     ).toBe('setup');
   },
 );
+
+test('a stale connected label cannot make a disconnected helper ready', () => {
+  expect(
+    getPhoneControlReadiness(true, 'virtual_display', false, { ...ready, helperConnected: false }),
+  ).toBe('setup');
+});
+
+test.each(['xiaomi', 'oppo'] as const)(
+  'keeps %s guidance available with a connected helper',
+  (oemFamily) => {
+    const check = { ...ready, oemFamily };
+    expect(needsOemSecurityGuidance(check)).toBe(true);
+    expect(getPhoneControlReadiness(true, 'virtual_display', true, check)).toBe('background');
+  },
+);
+
+test('does not show vendor security instructions on other phones', () => {
+  expect(needsOemSecurityGuidance(ready)).toBe(false);
+  expect(needsOemSecurityGuidance(null)).toBe(false);
+});
 
 test('on-screen tasks require accessibility and touch, independently of background pairing', () => {
   const check = {

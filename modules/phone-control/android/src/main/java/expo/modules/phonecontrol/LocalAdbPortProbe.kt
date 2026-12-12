@@ -6,7 +6,6 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
-import kotlinx.coroutines.withTimeoutOrNull
 import java.io.DataInputStream
 import java.io.File
 import java.io.IOException
@@ -22,7 +21,7 @@ internal object LocalAdbPortProbe {
   private val whitespace = Regex("\\s+")
   private val ephemeral = 32768..65535
 
-  suspend fun findConnectPort(excluded: Set<Int>): Int? = withTimeoutOrNull(3_000) {
+  suspend fun findConnectPorts(excluded: Set<Int>): List<Int> {
     val candidates = runInterruptible(Dispatchers.IO) {
       buildSet {
         publishedPort()?.let { add(it) }
@@ -46,13 +45,15 @@ internal object LocalAdbPortProbe {
         }
       } - excluded
     }
+    val found = mutableListOf<Int>()
+    // MAX_CANDIDATES and the per-socket timeouts bound the work without dropping a partial batch.
     for (batch in candidates.chunked(4)) {
-      val found = coroutineScope {
+      val results = coroutineScope {
         batch.map { port -> async { runInterruptible(Dispatchers.IO) { port.takeIf(::offersAdbTls) } } }.awaitAll()
-      }.firstOrNull { it != null }
-      if (found != null) return@withTimeoutOrNull found
+      }
+      found.addAll(results.filterNotNull())
     }
-    null
+    return found
   }
 
   private fun publishedPort(): Int? {

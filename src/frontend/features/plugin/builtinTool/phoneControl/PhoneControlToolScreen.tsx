@@ -23,7 +23,11 @@ import { BuiltinToolPage } from '../components/BuiltinToolPage';
 import { PhoneControlAdvancedSettings } from './PhoneControlAdvancedSettings';
 import { PhoneControlAppAccess } from './PhoneControlAppAccess';
 import { PhoneControlPairingSheet } from './PhoneControlPairingSheet';
-import { getPhoneControlReadiness, PHONE_CONTROL_READINESS_KEYS } from './phoneControlReadiness';
+import {
+  getPhoneControlReadiness,
+  isHelperConnected,
+  PHONE_CONTROL_READINESS_KEYS,
+} from './phoneControlReadiness';
 import { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
 const READINESS_DESCRIPTIONS = {
@@ -80,7 +84,7 @@ function PhoneControlSettings() {
     selfCheck?.canCreateVirtualDisplay !== false;
   const readiness = getPhoneControlReadiness(enabled, mode, floatingCapsule, selfCheck);
   const isBackground = mode === 'virtual_display';
-  const connected = selfCheck?.helperStatus === 'connected';
+  const connected = isHelperConnected(selfCheck);
   const foregroundLabel = t('phoneControl.mode.foreground.label');
   const backgroundLabel = t('phoneControl.mode.virtualDisplay.label');
   const modelLabel = t('phoneControl.visionModel.title');

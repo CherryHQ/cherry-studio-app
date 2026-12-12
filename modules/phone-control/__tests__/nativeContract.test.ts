@@ -258,8 +258,13 @@ test('scopes direct replies to the current pairing session and releases the broa
   );
   expect(notifier).toContain('RemoteInput.getResultsFromIntent(intent)');
   expect(notifier).toContain('Manifest.permission.POST_NOTIFICATIONS');
-  expect(notifier).toMatch(/manager.notify\([\s\S]*?catch \(_: SecurityException\)/);
-  expect(notifier).toMatch(/bridge.pairAndConnect\(code, pairingPort, null, resetPairing = false/);
+  expect(notifier).toMatch(
+    /postNotification\(message, alert\)\s*\} catch \(_: SecurityException\)/,
+  );
+  expect(notifier).toMatch(/manager.notify\(id, builder.build\(\)\)\s*readyNotification = ready/);
+  expect(notifier).toMatch(
+    /bridge.pairAndConnect\(code, null, null, resetPairing = false, observedPairingPorts = pairingPorts/,
+  );
   expect(notifier).toMatch(
     /fun stop\([\s\S]*?discovery\?\.cancel\(\)[\s\S]*?manager.cancel\(READY_ID\)/,
   );
@@ -278,6 +283,23 @@ test('scopes direct replies to the current pairing session and releases the broa
     const strings = readFileSync(join(android, 'res', locale, 'strings.xml'), 'utf8');
     for (const key of keys) expect(strings).toContain(`name="${key}"`);
   }
+});
+
+test('publishes code readiness only after the alert posts and replaces stale discovery on restart', () => {
+  const notifier = kotlinSource('PhoneControlPairingNotifier');
+  const search = notifier.split('private fun search(')[1]?.split('fun submit(')[0];
+  expect(search).toMatch(
+    /if \(!show\(prompt, alert = true\)\) \{[^}]*status\("failed", "notifications_unavailable"\)[^}]*return@launch\s*\}\s*manager.cancel\(QUIET_ID\)\s*status\("code_ready"\)/,
+  );
+  expect(virtualDisplay).toMatch(
+    /fun startGuidedPairing\([\s\S]*?stopGuidedPairing\([\s\S]*?PhoneControlPairingNotifier\([\s\S]*?\.start\(\)/,
+  );
+  expect(bridge).toMatch(
+    /AsyncFunction\("openWirelessDebuggingSettings"\)[\s\S]*?prepareWirelessSettings\(\)[\s\S]*?openSetup\(AndroidOemSetup::openWirelessDebugging\)/,
+  );
+  expect(virtualDisplay).toContain('if (settingsOpened) startGuidedPairing()');
+  expect(notifier).toMatch(/intent.action == DISMISS\) \{\s*stop\(\)/);
+  expect(search).toMatch(/delay\(NOTIFICATION_TIMEOUT_MS\)\s*stop\(\)/);
 });
 
 test('lists distinct launchable apps and filters protected packages before producing app records', () => {
@@ -368,13 +390,27 @@ test('reports helper connectivity and actual display capabilities independently 
   expect(check).not.toMatch(/"wirelessShellConnected"|"independentFocusSupported" to/);
 });
 
+test('keeps unverified display capabilities unknown and OEM guidance available after pairing', () => {
+  const check = bridge.split('private suspend fun selfCheck()')[1]?.split('private fun')[0];
+  for (const key of ['supportsTrustedDisplay', 'supportsImeIsolation']) {
+    expect(check).toContain('getBoolean("' + key + '", true) == false');
+  }
+  expect(check).not.toContain('!displaySupported || helper');
+  expect(check).toContain('active && helper?.containsKey("independentFocus")');
+  expect(check).toContain('active && helper?.containsKey("imeIsolation")');
+  expect(oemSetup).toMatch(
+    /fun needsOemShellSecuritySetting\(\): Boolean =\s*oemFamily in setOf\("xiaomi", "oppo"\)/,
+  );
+  expect(check).toContain('setup?.needsOemShellSecuritySetting()');
+});
+
 test('discovers only on-device ADB endpoints and probes the TLS greeting before connecting', () => {
   expect(virtualDisplay).toContain('nsd.registerServiceInfoCallback');
   expect(virtualDisplay).toContain('nsd.unregisterServiceInfoCallback');
   expect(virtualDisplay).toContain('nsd.resolveService(');
   expect(virtualDisplay).toContain('it.isLoopbackAddress || it in addresses');
   expect(virtualDisplay).toMatch(
-    /attempt\(requestedConnectPort[\s\S]*?attempt\(pairingPreferences.getInt\("lastConnectPort"[\s\S]*?attempt\(LocalAdbPortProbe.findConnectPort/,
+    /discoverLocalPorts\(CONNECT_SERVICE,[\s\S]*?getInt\("lastConnectPort"[\s\S]*?LocalAdbPortProbe.findConnectPorts\(/,
   );
   const probe = kotlinSource('LocalAdbPortProbe');
   expect(probe).toContain('"/proc/net/tcp", "/proc/net/tcp6"');
@@ -382,6 +418,28 @@ test('discovers only on-device ADB endpoints and probes the TLS greeting before 
   expect(probe.match(/InetSocketAddress\(([^,]+),/g)).toEqual(['InetSocketAddress("127.0.0.1",']);
   expect(probe).toContain('reply.getInt(0) == stls');
   expect(probe).toContain('reply.getInt(20) == stls.inv()');
+  expect(probe).toMatch(/fun findConnectPorts\([^)]*\): List<Int>/);
+  expect(probe).not.toContain('.firstOrNull');
+});
+
+test('settles local discovery, drops lost services and tries other ports before revoking pairing', () => {
+  const discovery = virtualDisplay.split('private suspend fun discoverLocalPorts(')[1];
+  expect(discovery).toContain('DISCOVERY_SETTLE_MS');
+  expect(discovery).toMatch(
+    /onServiceLost\(service: NsdServiceInfo\)[\s\S]*?resolved.remove\(key\)/,
+  );
+  expect(discovery).toContain('resolved.values.reversed().distinct()');
+  expect(virtualDisplay).toMatch(
+    /for \(port in pairingPorts\)[\s\S]*?it.pair\(LOOPBACK, port, code\)[\s\S]*?break/,
+  );
+  const connect = virtualDisplay
+    .split('private suspend fun connectCandidates(')[1]
+    ?.split('private suspend fun')[0];
+  expect(connect).toMatch(/ShellConnection\.UNAUTHORIZED -> unauthorized = true/);
+  expect(connect).toMatch(
+    /findConnectPorts\([\s\S]*?if \(unauthorized\) \{[^}]*putBoolean\("paired", false\)/,
+  );
+  expect(connect).toContain('return ShellConnection.CONNECTED');
 });
 
 test('checks the virtual display task owner independently of the accessibility window', () => {
@@ -416,6 +474,25 @@ test('checks the virtual display task owner independently of the accessibility w
   );
 });
 
+test('injects display-scoped Ctrl shortcuts with modifiers and releases both keys on failure', () => {
+  const shortcut = shell
+    .split('override fun injectCtrlKey(')[1]
+    ?.split('override fun injectTap(')[0];
+  expect(shortcut).toContain('KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON');
+  expect(shortcut).toContain('InputEvent::class.java.getMethod("setDisplayId", Integer.TYPE)');
+  expect(shortcut).toContain('getMethod("getInstance")');
+  expect(shortcut).toContain('getMethod("injectInputEvent", InputEvent::class.java, Integer.TYPE)');
+  expect(shortcut).toContain('setDisplayId.invoke(it, displayId)');
+  expect(shell).toContain('INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH = 2');
+  expect(shortcut).toMatch(
+    /ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, ctrl[\s\S]*?ACTION_DOWN, keyCode, ctrl[\s\S]*?ACTION_UP, keyCode, ctrl[\s\S]*?ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, 0/,
+  );
+  expect(shortcut).toMatch(
+    /"keycombination"[\s\S]*?inject.invoke\(manager, event, INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH\)[\s\S]*?send\(ctrlDown\)[\s\S]*?send\(keyDown\)[\s\S]*?send\(keyUp\)[\s\S]*?send\(ctrlUp\)/,
+  );
+  expect(shortcut?.split('inject.invoke')[1]).not.toContain('keycombination');
+});
+
 test('blocks focused system dialogs while ignoring system chrome and post-launch touch events', () => {
   const blockers = service.split('for (blocker in displayWindows)')[1]?.split('val apps =')[0];
   expect(blockers).toContain('blocker.type != AccessibilityWindowInfo.TYPE_SYSTEM');
@@ -433,26 +510,64 @@ test('accepts explicit loopback ports and rotates the TLS identity in process', 
   expect(bridge).toContain('requestedPairingPort = requestedPort(options["pairingPort"])');
   expect(bridge).toContain('requestedConnectPort = requestedPort(options["connectPort"])');
   expect(bridge).toContain('resetPairing = options["resetPairing"] == true');
-  expect(virtualDisplay).toContain('requestedPairingPort ?: discoverLocalPort(PAIRING_SERVICE');
+  expect(virtualDisplay).toMatch(
+    /discoverLocalPorts\(PAIRING_SERVICE, [^,]+, requestedPairingPort\)/,
+  );
   expect(virtualDisplay).toContain('it.pair(LOOPBACK, port, code)');
-  expect(virtualDisplay).toContain('requestedConnectPort ?: discoverLocalPort(CONNECT_SERVICE');
+  expect(virtualDisplay).toMatch(
+    /discoverLocalPorts\(CONNECT_SERVICE, [^,]+, requestedConnectPort\)/,
+  );
   expect(virtualDisplay).toContain('client.connect(LOOPBACK, port)');
   expect(virtualDisplay).toContain('if (resetPairing && !clearPairing())');
   expect(virtualDisplay).toMatch(
     /fun clearPairing\(\)[\s\S]*?disconnectLocked\(\)[\s\S]*?clearTlsIdentity\(\)[\s\S]*?identity\.reset\(\)/,
   );
   expect(virtualDisplay).toMatch(/getDeclaredField\("sslContext"\)[\s\S]*?field.set\(null, null\)/);
-  expect(virtualDisplay).toMatch(
-    /openStream\("exec:\$\{launch.exec\}"\)[\s\S]*?openOutputStream\(\)[\s\S]*?HelperHub.connections.first/,
-  );
-  expect(virtualDisplay).toMatch(
-    /ShellConnection\.UNAUTHORIZED -> \{[\s\S]*?putBoolean\("paired", false\)[\s\S]*?"pairing_unauthorized"/,
-  );
+  expect(virtualDisplay).toContain('"pairing_unauthorized"');
   const keys = kotlinSource('LocalAdbKeyStore');
   expect(keys).toContain('context.noBackupFilesDir');
   expect(keys).toContain('initialize(2048, random)');
   expect(keys).toContain('AES/GCM/NoPadding');
   expect(keys).toContain('cipher.doFinal(privateBytes)');
+});
+
+test('detaches both launches from ADB and retains the verified Binder after closing the launcher', () => {
+  expect(hub).toMatch(
+    /IFS= read -r nonce[\s\S]*?printf [^\n]*\| \$classpath \/system\/bin\/setsid \$invoke\) <\/dev\/null >\/dev\/null 2>&1 &/,
+  );
+  expect(hub).toContain('adb shell -T');
+  const launch = virtualDisplay
+    .split('private suspend fun launchHelper(')[1]
+    ?.split('private suspend fun')[0];
+  expect(launch).toMatch(
+    /openStream\("exec:sh -c [\s\S]*?launch.detached[\s\S]*?openOutputStream\(\)[\s\S]*?"\$nonce\\n"[\s\S]*?HelperHub.connections.first[\s\S]*?helperCapabilities\(\) != null[\s\S]*?launcher\?\.close\(\)/,
+  );
+  expect(launch).not.toMatch(/openOutputStream\(\)\.use/);
+  expect(launch).toContain('if (!attached) HelperHub.detach(nonce)');
+  expect(
+    virtualDisplay.split('private fun disconnectLocked()')[1]?.split('private fun')[0],
+  ).not.toContain('detach');
+});
+
+test('bounds paired helper recovery at setup boundaries without retrying agent actions', () => {
+  expect(bridge).toMatch(
+    /fun selfCheck\(\)[\s\S]*?reconnectHelperIfPaired\(\)[\s\S]*?helperCapabilities\(\)/,
+  );
+  expect(virtualDisplay).toMatch(
+    /fun create\(options[\s\S]*?reconnectHelperIfPaired\(\)[\s\S]*?val shell = HelperHub.shell/,
+  );
+  expect(virtualDisplay).toMatch(/fun afterAdbConnect\([\s\S]*?reconnectHelperIfPaired/);
+  expect(virtualDisplay).toContain(
+    'identity.hasIdentity && pairingPreferences.getBoolean("paired", false)',
+  );
+  expect(virtualDisplay).toContain('RECONNECT_ATTEMPTS = 2');
+  expect(virtualDisplay).toMatch(
+    /connectionLock\.withLock[\s\S]*?repeat\(RECONNECT_ATTEMPTS\)[\s\S]*?withTimeoutOrNull\(RECONNECT_TIMEOUT_MS\)/,
+  );
+  expect(virtualDisplay).toMatch(
+    /elapsedRealtime\(\) < nextReconnectAt[\s\S]*?elapsedRealtime\(\) \+ RECONNECT_COOLDOWN_MS/,
+  );
+  expect(bridge.split('private suspend fun performAction(')[1]).not.toContain('reconnectHelper');
 });
 
 test('uses the latest valid virtual frame and only waits for an explicit freshness request', () => {
@@ -529,6 +644,19 @@ test('checks every window around full-display capture and refuses unverifiable v
     /mayExposeScreenshot\(id, window, fullDisplay = true\)[\s\S]*?bridge\.capture\(id,[\s\S]*?mayExposeScreenshot\(id, window, fullDisplay = true\)[\s\S]*?snapshot\["screenshotBase64"\]/,
   );
   expect(capture).not.toContain('window == null || accessibility?.mayExposeScreenshot');
+});
+
+test('binds the capsule to the default display and cleans up a failed construction or update', () => {
+  const overlay = kotlinSource('FloatingCapsuleOverlay');
+  expect(overlay).toMatch(
+    /getDisplay\(Display.DEFAULT_DISPLAY\)[\s\S]*?createDisplayContext\(defaultDisplay\)\s*\.createWindowContext\(/,
+  );
+  const update = bridge
+    .split('AsyncFunction("updateCapsule")')[1]
+    ?.split('AsyncFunction("hideCapsule")')[0];
+  expect(update).toMatch(
+    /runCatching \{[\s\S]*?FloatingCapsuleOverlay\(app\)[\s\S]*?capsule.update\(update\)[\s\S]*?getOrDefault\(false\)[\s\S]*?overlay\?\.hide\(\)/,
+  );
 });
 
 test('reviews a pending action in Cherry and validates one-time approval before dispatch', () => {

@@ -8,9 +8,11 @@ import android.graphics.PixelFormat
 import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.provider.Settings
 import android.text.TextUtils
+import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -29,7 +31,10 @@ internal class FloatingCapsuleOverlay(
   private val onAction: (String) -> Unit,
 ) {
   private val windowContext = if (Build.VERSION.SDK_INT >= 30) {
-    context.createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
+    val defaultDisplay = context.getSystemService(DisplayManager::class.java)?.getDisplay(Display.DEFAULT_DISPLAY)
+      ?: error("Default display unavailable")
+    context.createDisplayContext(defaultDisplay)
+      .createWindowContext(WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY, null)
   } else context
   private val windowManager = windowContext.getSystemService(WindowManager::class.java)
   private var root: CapsuleView? = null

@@ -81,14 +81,13 @@ internal object HelperHub {
     val invoke = "/system/bin/app_process /system/bin " +
       "--nice-name=${shellQuote("$packageName:phonehelper")} ${PhoneControlProtocol.HELPER_CLASS} " +
       "${shellQuote(packageName)} ${Process.myUid()} $fingerprint"
-    val exec = "$classpath $invoke"
-    // Read the USB nonce before detaching. The helper receives it via a pipe on both transports.
-    val usbScript = "IFS= read -r nonce || exit 1\n" +
+    // Both transports deliver the nonce on stdin before the launcher releases its ADB descriptors.
+    val detached = "IFS= read -r nonce || exit 1\n" +
       "(printf '%s\\n' \"\$nonce\" | $classpath /system/bin/setsid $invoke) </dev/null >/dev/null 2>&1 &"
-    return HelperLaunch(exec, "printf '%s\\n' ${shellQuote(nonce)} | adb shell -T ${shellQuote(usbScript)}")
+    return HelperLaunch(detached, "printf '%s\\n' ${shellQuote(nonce)} | adb shell -T ${shellQuote(detached)}")
   }
 
-  data class HelperLaunch(val exec: String, val usb: String)
+  data class HelperLaunch(val detached: String, val usb: String)
 }
 
 internal object PhoneControlProtocol {

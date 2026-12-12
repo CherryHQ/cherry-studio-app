@@ -9,6 +9,7 @@ import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PhoneControlOemFamily } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlDiagnostics } from './PhoneControlDiagnostics';
+import { isHelperConnected, needsOemSecurityGuidance } from './phoneControlReadiness';
 import type { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
 function getOemBackgroundItem(oemFamily: PhoneControlOemFamily | undefined, t: TFunction) {
@@ -132,7 +133,8 @@ export function PhoneControlAdvancedSettings({
               testID="phone-control-open-battery-optimization"
               trailing={permission(check?.batteryOptimizationIgnored)}
             />
-            {check?.helperStatus === 'connected' &&
+            {check &&
+            isHelperConnected(check) &&
             (!check.accessibilityEnabled || !check.batteryOptimizationIgnored) ? (
               <Section.Item
                 disabled={grant.isRunning}
@@ -149,7 +151,7 @@ export function PhoneControlAdvancedSettings({
                 testID="phone-control-open-oem-background"
               />
             ) : null}
-            {check?.needsOemShellSecuritySetting ? (
+            {check && needsOemSecurityGuidance(check) ? (
               <Section.Item
                 description={t(
                   check.oemFamily === 'xiaomi'

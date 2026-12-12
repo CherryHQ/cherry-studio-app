@@ -31,9 +31,11 @@ internal class PhoneControlPairingNotifier(
     .appendPath(UUID.randomUUID().toString()).build()
   private var discovery: Job? = null
   private var submission: Job? = null
-  private var pairingPort: Int? = null
+  private var pairingPorts = emptyList<Int>()
+  private val pairingPort get() = pairingPorts.firstOrNull()
   private var alerts = 0
-  private var accepting = true
+  var accepting = true
+    private set
   private var readyNotification = false
 
   fun start() {
@@ -41,6 +43,9 @@ internal class PhoneControlPairingNotifier(
     active = this
     val name = context.getString(R.string.phone_control_pairing_channel)
     val posted = try {
+      // A previous app process may have left its pending intents behind.
+      manager.cancel(QUIET_ID)
+      manager.cancel(READY_ID)
       manager.createNotificationChannels(listOf(
         NotificationChannel(QUIET_CHANNEL, context.getString(R.string.phone_control_pairing_title),
           NotificationManager.IMPORTANCE_LOW),
@@ -56,27 +61,44 @@ internal class PhoneControlPairingNotifier(
 
   private fun search(prompt: Int = R.string.phone_control_pairing_reply) {
     discovery = scope.launch {
-      pairingPort = bridge.discoverPairingPort()
-      if (pairingPort == null) {
-        status("failed", "pairing_service_unavailable")
-        show(R.string.phone_control_pairing_not_found)
+      val ports = bridge.discoverPairingPorts()
+      if (active !== this@PhoneControlPairingNotifier || !accepting) return@launch
+      pairingPorts = ports
+      if (pairingPorts.isEmpty()) {
+        val posted = show(R.string.phone_control_pairing_not_found)
+        status("failed", if (posted) "pairing_service_unavailable" else "notifications_unavailable")
         return@launch
       }
-      status("code_ready")
-      readyNotification = true
+      if (!show(prompt, alert = true)) {
+        status("failed", "notifications_unavailable")
+        return@launch
+      }
       manager.cancel(QUIET_ID)
-      show(prompt, alert = true)
+      status("code_ready")
       while (alerts < MAX_ALERTS) {
         delay(20_000)
         // Honor a dismissal even if Android keeps the process alive.
-        if (!runCatching { manager.activeNotifications.any { it.id == READY_ID } }.getOrDefault(false)) break
-        show(prompt, alert = true)
+        if (!runCatching { manager.activeNotifications.any { it.id == READY_ID } }.getOrDefault(false)) {
+          stop()
+          return@launch
+        }
+        if (!show(prompt, alert = true)) {
+          status("failed", "notifications_unavailable")
+          return@launch
+        }
       }
+      delay(NOTIFICATION_TIMEOUT_MS)
+      stop()
     }
   }
 
   fun submit(intent: Intent): Job? {
-    if (this !== active || intent.action != REPLY || intent.data != session || !accepting ||
+    if (this !== active || intent.data != session || !accepting) return null
+    if (intent.action == DISMISS) {
+      stop()
+      return null
+    }
+    if (intent.action != REPLY ||
       context.getSystemService(KeyguardManager::class.java).isKeyguardLocked) return null
     val postedPort = intent.getIntExtra(PORT, 0)
     if (postedPort != 0 && postedPort != pairingPort) return null
@@ -92,20 +114,21 @@ internal class PhoneControlPairingNotifier(
     show(R.string.phone_control_pairing_working)
     return scope.launch {
       val result = try {
-        bridge.pairAndConnect(code, pairingPort, null, resetPairing = false,
+        bridge.pairAndConnect(code, null, null, resetPairing = false, observedPairingPorts = pairingPorts,
           onConnecting = { status("connecting") })
       } catch (cancelled: CancellationException) {
         throw cancelled
       } catch (_: Exception) {
         emptyMap()
       }
+      if (active !== this@PhoneControlPairingNotifier) return@launch
       if (result["connected"] == true) {
         status("connected")
         show(if (bridge.supportsVirtualDisplay) R.string.phone_control_pairing_success
           else R.string.phone_control_pairing_connected)
       } else {
         accepting = true
-        pairingPort = null
+        pairingPorts = emptyList()
         status("failed", result["message"] as? String ?: "pairing_failed")
         val prompt = if (result["paired"] == true) R.string.phone_control_pairing_connect_error
           else R.string.phone_control_pairing_invalid
@@ -122,7 +145,7 @@ internal class PhoneControlPairingNotifier(
     submission?.cancel()
     manager.cancel(QUIET_ID)
     manager.cancel(READY_ID)
-    pairingPort = null
+    pairingPorts = emptyList()
     if (emitIdle) status("idle")
     return listOfNotNull(discovery, submission)
   }
@@ -134,13 +157,20 @@ internal class PhoneControlPairingNotifier(
     message?.let { put("message", it) }
   })
 
-  private fun show(message: Int, alert: Boolean = false): Boolean {
+  private fun show(message: Int, alert: Boolean = false): Boolean = try {
+    postNotification(message, alert)
+  } catch (_: SecurityException) {
+    false
+  }
+
+  private fun postNotification(message: Int, alert: Boolean): Boolean {
     if (Build.VERSION.SDK_INT >= 33 &&
       context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-    val id = if (readyNotification) READY_ID else QUIET_ID
-    val channel = if (readyNotification) READY_CHANNEL else QUIET_CHANNEL
-    if (!manager.areNotificationsEnabled() ||
-      manager.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return false
+    val ready = alert || readyNotification
+    val id = if (ready) READY_ID else QUIET_ID
+    val channel = if (ready) READY_CHANNEL else QUIET_CHANNEL
+    val importance = manager.getNotificationChannel(channel)?.importance ?: return false
+    if (!manager.areNotificationsEnabled() || importance == NotificationManager.IMPORTANCE_NONE) return false
     val shouldAlert = alert && alerts < MAX_ALERTS
     val builder = Notification.Builder(context, channel)
       .setSmallIcon(android.R.drawable.ic_dialog_info)
@@ -150,8 +180,10 @@ internal class PhoneControlPairingNotifier(
       .setVisibility(Notification.VISIBILITY_SECRET)
       .setShowWhen(false)
       .setOnlyAlertOnce(!shouldAlert)
-      .setTimeoutAfter(if (!accepting && message != R.string.phone_control_pairing_working) 8_000L else 150_000L)
+      .setTimeoutAfter(if (!accepting && message != R.string.phone_control_pairing_working) 8_000L else NOTIFICATION_TIMEOUT_MS)
     if (accepting) {
+      val dismiss = Intent(context, PairingCodeReceiver::class.java).setAction(DISMISS).setData(session)
+      builder.setDeleteIntent(PendingIntent.getBroadcast(context, id, dismiss, PendingIntent.FLAG_IMMUTABLE))
       val intent = Intent(context, PairingCodeReceiver::class.java).setAction(REPLY).setData(session)
         .putExtra(PORT, pairingPort ?: 0)
       val flags = PendingIntent.FLAG_UPDATE_CURRENT or
@@ -164,13 +196,10 @@ internal class PhoneControlPairingNotifier(
       if (Build.VERSION.SDK_INT >= 31) action.setAuthenticationRequired(true)
       builder.addAction(action.build())
     }
-    return try {
-      manager.notify(id, builder.build())
-      if (shouldAlert) alerts++
-      true
-    } catch (_: SecurityException) {
-      false
-    }
+    manager.notify(id, builder.build())
+    readyNotification = ready
+    if (shouldAlert) alerts++
+    return true
   }
 
   companion object {
@@ -181,6 +210,8 @@ internal class PhoneControlPairingNotifier(
     internal const val QUIET_ID = 0x504301
     internal const val READY_ID = 0x504302
     private const val MAX_ALERTS = 3
+    private const val NOTIFICATION_TIMEOUT_MS = 150_000L
+    private const val DISMISS = "expo.modules.phonecontrol.PAIRING_DISMISSED"
     private const val REPLY = "expo.modules.phonecontrol.PAIRING_REPLY"
     private const val PORT = "pairingPort"
     private const val CODE = "pairingCode"

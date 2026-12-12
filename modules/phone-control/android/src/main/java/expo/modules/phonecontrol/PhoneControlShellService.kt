@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.display.DisplayManager
 import android.hardware.display.VirtualDisplay
+import android.hardware.input.InputManager
 import android.os.Binder
 import android.os.Build
 import android.os.Bundle
@@ -23,6 +24,9 @@ import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.view.Display
+import android.view.InputDevice
+import android.view.InputEvent
+import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.Surface
 import java.io.File
@@ -244,7 +248,42 @@ internal class PhoneControlShellService(
         return@owned false
       }
     }
-    input(displayId, 3_000, "keycombination", KeyEvent.KEYCODE_CTRL_LEFT.toString(), keyCode.toString())
+    val manager: InputManager
+    val inject: java.lang.reflect.Method
+    val ctrlDown: KeyEvent
+    val keyDown: KeyEvent
+    val keyUp: KeyEvent
+    val ctrlUp: KeyEvent
+    try {
+      manager = runCatching {
+        InputManager::class.java.getMethod("getInstance").invoke(null) as InputManager
+      }.getOrElse { checkNotNull(context.getSystemService(InputManager::class.java)) }
+      inject = InputManager::class.java.getMethod("injectInputEvent", InputEvent::class.java, Integer.TYPE)
+      val setDisplayId = InputEvent::class.java.getMethod("setDisplayId", Integer.TYPE)
+      val ctrl = KeyEvent.META_CTRL_ON or KeyEvent.META_CTRL_LEFT_ON
+      val downTime = SystemClock.uptimeMillis()
+      fun key(action: Int, code: Int, metaState: Int): KeyEvent =
+        KeyEvent(downTime, SystemClock.uptimeMillis(), action, code, 0, metaState,
+          KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_FROM_SYSTEM, InputDevice.SOURCE_KEYBOARD)
+          .also { setDisplayId.invoke(it, displayId) }
+
+      ctrlDown = key(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_CTRL_LEFT, ctrl)
+      keyDown = key(KeyEvent.ACTION_DOWN, keyCode, ctrl)
+      keyUp = key(KeyEvent.ACTION_UP, keyCode, ctrl)
+      ctrlUp = key(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_CTRL_LEFT, 0)
+    } catch (_: Exception) {
+      return@owned input(displayId, 3_000, "keycombination", KeyEvent.KEYCODE_CTRL_LEFT.toString(), keyCode.toString())
+    }
+
+    // After dispatch starts, release the keys even on failure and never replay an uncertain paste.
+    fun send(event: KeyEvent): Boolean = runCatching {
+      inject.invoke(manager, event, INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH) == true
+    }.getOrDefault(false)
+    val pressed = send(ctrlDown)
+    val sent = pressed && send(keyDown)
+    val released = pressed && send(keyUp)
+    val ctrlReleased = send(ctrlUp)
+    sent && released && ctrlReleased
   }
 
   override fun injectTap(displayId: Int, x: Int, y: Int): Boolean = owned(displayId) {
@@ -350,6 +389,7 @@ internal class PhoneControlShellService(
   }.getOrDefault(false)
 
   companion object {
+    private const val INJECT_INPUT_EVENT_MODE_WAIT_FOR_FINISH = 2
     private const val CLIP_OWNER = "expo.modules.phonecontrol.clipOwner"
     private const val START_TIMEOUT_MS = 5_000L
     // Platform flags omitted from the public SDK. Display.flags uses a different bit layout.

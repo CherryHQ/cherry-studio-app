@@ -23,8 +23,7 @@ internal class AndroidOemSetup(private val context: Context) {
     Intent(WIFI_DEBUGGING_SETTINGS).resolveActivity(context.packageManager) != null
   }.getOrDefault(false)
 
-  fun needsOemShellSecuritySetting(shellConnected: Boolean): Boolean =
-    !shellConnected && (oemFamily == "xiaomi" || oemFamily == "oppo")
+  fun needsOemShellSecuritySetting(): Boolean = oemFamily in setOf("xiaomi", "oppo")
 
   fun openAccessibility(): Boolean = open(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) || openAppDetails()
 
@@ -48,8 +47,7 @@ internal class AndroidOemSetup(private val context: Context) {
   )
 
   fun openOemDeveloperSecuritySettings(): Boolean =
-    (oemFamily == "xiaomi" && open(*xiaomiSecuritySettings())) ||
-      open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) || openAppDetails()
+    open(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) || openAppDetails()
 
   fun openXiaomiAutostart(): Boolean = open(*xiaomiAutostartSettings()) || openAppDetails()
 
