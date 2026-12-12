@@ -1,4 +1,4 @@
-import { RadioGroup, Switch } from '@cherrystudio/ui/components';
+import { RadioGroup, type RadioGroupProps, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import { StyleSheet } from 'react-native';
@@ -80,7 +80,8 @@ jest.mock('@cherrystudio/ui/components', () => {
     },
     Input: TextInput,
     RadioGroup: Object.assign(
-      ({ children, ...props }: PropsWithChildren) => createElement(View, props, children),
+      ({ children, options }: RadioGroupProps) =>
+        createElement(View, null, options ? options.map(children) : children),
       { Item: () => null },
     ),
     Surface: ({ children, ...props }: PropsWithChildren<object>) =>

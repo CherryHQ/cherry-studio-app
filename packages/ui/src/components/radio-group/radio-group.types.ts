@@ -3,11 +3,12 @@ import type { Insets, StyleProp, ViewStyle } from 'react-native';
 
 export type RadioGroupValue = string | number;
 
-// JSX children cannot declare a closed set of values. Narrow groups supply their options.
+// Without options, the current value is the only way to validate an item's primitive type.
 type RadioGroupChildren<TValue> = {
+  allowDeselect?: false;
   children: ReactNode;
   options?: never;
-  value: TValue | null | undefined;
+  value: TValue;
 };
 
 export type RadioGroupProps<TValue extends RadioGroupValue = string> = {
@@ -22,7 +23,7 @@ export type RadioGroupProps<TValue extends RadioGroupValue = string> = {
 ) &
   (
     | {
-        children: (option: NoInfer<TValue>) => ReactNode;
+        children: (option: NoInfer<TValue>, index: number) => ReactNode;
         options: readonly TValue[];
         value: NoInfer<TValue> | null | undefined;
       }

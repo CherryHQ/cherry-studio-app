@@ -475,7 +475,7 @@ export function InlineGuidanceRow({
         <View className="min-w-0 flex-1">
           <Input
             accessibilityLabel={accessibilityLabel}
-            className="min-h-9 px-0 py-1 text-sm"
+            className="min-h-9 px-0 py-1 text-foreground text-sm rtl:text-right"
             variant="bare"
             disabled={disabled}
             maxLength={maxLength}
