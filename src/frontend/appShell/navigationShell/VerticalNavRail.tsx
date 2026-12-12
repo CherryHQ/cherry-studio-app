@@ -1,7 +1,13 @@
 import { Surface } from '@cherrystudio/ui/components';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View, type ViewInstance } from 'react-native';
-import Animated, { useAnimatedStyle, useSharedValue, withTiming } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
@@ -45,6 +51,7 @@ function VerticalNavRailContent({ shell }: { shell: ReturnType<typeof useNavigat
     [dragState, pinnedTabs],
   );
 
+  const reducedMotion = useLiveReducedMotion();
   const railVisibility = useSharedValue(isVerticalRailVisible ? 1 : 0);
   const didMountVisibilityRef = useRef(false);
 
@@ -53,8 +60,13 @@ function VerticalNavRailContent({ shell }: { shell: ReturnType<typeof useNavigat
       didMountVisibilityRef.current = true;
       return;
     }
-    railVisibility.set(withTiming(isVerticalRailVisible ? 1 : 0, navChromeTimingConfig));
-  }, [isVerticalRailVisible, railVisibility]);
+    const target = isVerticalRailVisible ? 1 : 0;
+    railVisibility.set(
+      reducedMotion
+        ? target
+        : withTiming(target, { ...navChromeTimingConfig, reduceMotion: ReduceMotion.Never }),
+    );
+  }, [isVerticalRailVisible, railVisibility, reducedMotion]);
 
   const animatedCapsuleStyle = useAnimatedStyle(() => {
     const progress = railVisibility.get();

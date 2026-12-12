@@ -20,6 +20,8 @@ jest.mock('expo-glass-effect', () => ({
   isLiquidGlassAvailable: () => false,
 }));
 
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => false }));
+
 jest.mock('react-native-reanimated', () => {
   const { View: MockView } = jest.requireActual('react-native');
 
@@ -27,6 +29,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: MockView },
     Easing: { bezier: () => 'bezier' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: (value: number) => ({ value }),
     withTiming: jest.fn((value: number) => value),
@@ -104,6 +107,7 @@ describe('Tabs.ios fallback', () => {
     expect(withTiming).toHaveBeenLastCalledWith(3, {
       duration: duration.base,
       easing: expect.anything(),
+      reduceMotion: 'never',
     });
   });
 });

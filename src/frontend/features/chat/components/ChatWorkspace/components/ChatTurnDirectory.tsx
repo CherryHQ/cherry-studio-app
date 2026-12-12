@@ -119,7 +119,7 @@ function FisheyeTick({
       opacity,
       transform: [{ translateX: TICK_MAX_WIDTH - width }, { scaleY }],
     };
-  }, [count, index, scrollProgress]);
+  });
 
   return (
     <View className="overflow-hidden rounded-r-full" style={TICK_TRACK_STYLE}>

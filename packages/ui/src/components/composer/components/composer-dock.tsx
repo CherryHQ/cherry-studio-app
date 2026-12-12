@@ -140,7 +140,6 @@ export function ComposerDock({
     (enabled) => {
       if (isExpandable) tracking?.set(enabled);
     },
-    [isExpandable, keyboardTracking, tracking],
   );
 
   // The list uses the settled compact footprint. Intermediate editor layout events only move

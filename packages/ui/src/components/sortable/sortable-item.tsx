@@ -227,7 +227,7 @@ function SortableItemBase({
           }),
       transform: [{ translateY: reducedMotion ? shift : withSpring(shift, spring.settle) }],
     };
-  }, [groupId, id, index, reducedMotion, sortable]);
+  });
 
   const groupCount =
     groupSize ??

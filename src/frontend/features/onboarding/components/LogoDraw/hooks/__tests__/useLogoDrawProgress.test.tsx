@@ -5,12 +5,14 @@ import { useLogoDrawProgress } from '../useLogoDrawProgress';
 jest.mock('react-native-reanimated', () => ({
   useReducedMotion: () => false,
   cancelAnimation: jest.fn(),
-  Easing: { cubic: 'cubic', inOut: (curve: unknown) => curve },
-  runOnJS: (callback: () => void) => callback,
+  Easing: { bezier: () => 'bezier' },
   useAnimatedReaction: jest.fn(),
   withSequence: (...animations: unknown[]) => animations[0],
   withSpring: jest.fn(),
   withTiming: (value: number) => value,
+}));
+jest.mock('react-native-worklets', () => ({
+  scheduleOnRN: (callback: () => void) => callback(),
 }));
 
 function renderProgress(controlled: boolean) {

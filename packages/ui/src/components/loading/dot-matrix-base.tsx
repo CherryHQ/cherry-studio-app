@@ -116,9 +116,8 @@ function AnimatedDotMatrix({
 }) {
   const progress = useSharedValue(0);
   const frameCount = frameOpacities.length / DOT_MATRIX_CELL_COUNT;
-  const currentFrame = useDerivedValue(
-    () => (frameCount === 0 ? 0 : Math.floor(progress.get() * frameCount) % frameCount),
-    [frameCount, progress],
+  const currentFrame = useDerivedValue(() =>
+    frameCount === 0 ? 0 : Math.floor(progress.get() * frameCount) % frameCount,
   );
 
   useEffect(() => {
@@ -158,7 +157,7 @@ function AnimatedDotMatrixDot({
   const animatedStyle = useAnimatedStyle(() => {
     const frameIndex = currentFrame.get() * DOT_MATRIX_CELL_COUNT + index;
     return { opacity: frameOpacities[frameIndex] ?? idleOpacity };
-  }, [currentFrame, frameOpacities, idleOpacity, index]);
+  });
 
   return <Animated.View className={className} style={[style, animatedStyle]} />;
 }
