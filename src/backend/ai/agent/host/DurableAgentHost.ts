@@ -440,14 +440,21 @@ export class DurableAgentHost implements AgentProtocol {
         enabled: () => ports.subagentsEnabled!(),
         resolveModel: (name) => ports.resolveSubagentModel!(name),
         status: (id) => this.getSessionStatus(id),
-        submit: (task, run, steer) => this.submitSubagent(task, run, steer),
+        isIsolated: (id) => this.recoveryFailures.has(id),
+        submit: (task, run, steer, signal) => this.submitSubagent(task, run, steer, signal),
         stop: (sessionId, turnId) => this.cancelTurn({ sessionId, turnId }),
       });
     }
   }
 
-  private async submitSubagent(task: SubagentTask, run: SubagentRun, steer: boolean) {
+  private async submitSubagent(
+    task: SubagentTask,
+    run: SubagentRun,
+    steer: boolean,
+    signal: AbortSignal,
+  ) {
     if (this.deleting.has(task.parentId)) fail('SESSION_NOT_FOUND', 'The parent is being removed.');
+    signal.throwIfAborted();
     const parent = await this.requireSession(task.parentId);
     const input: AgentSubmitMessageInput = {
       sessionId: task.id,
@@ -457,15 +464,24 @@ export class DurableAgentHost implements AgentProtocol {
       parts: [{ type: 'text', text: run.prompt }],
     };
     if (await this.store.getSession(task.id)) {
-      const result = await this.submitMessage(input);
+      const result = await this.submitNative(
+        AgentSubmitMessageInputSchema.parse(input),
+        signal,
+        run.workspaceFolderId,
+      );
+      signal.throwIfAborted();
       if (steer) await this.steerQueuedInput({ sessionId: task.id, turnId: result.turnId });
     } else {
-      await this.startSession({
-        ...input,
-        agentId: parent.agentId,
-        sessionModelId: task.modelId,
-        workspaceFolderId: parent.workspaceFolderId ?? undefined,
-      });
+      await this.startSession(
+        {
+          ...input,
+          agentId: parent.agentId,
+          sessionModelId: task.modelId,
+          workspaceFolderId: run.workspaceFolderId ?? undefined,
+        },
+        signal,
+      );
+      signal.throwIfAborted();
       await this.renameSession({ sessionId: task.id, name: task.description });
     }
   }
@@ -499,7 +515,13 @@ export class DurableAgentHost implements AgentProtocol {
         ? async (identity, callId, command, signal) => {
             const turn = await this.loadOwningTurn(identity);
             return this.subagents!.invoke(
-              { parentId: identity.sessionId, originId: turn.assistantMessageId, callId },
+              {
+                parentId: identity.sessionId,
+                originId: turn.assistantMessageId,
+                callId,
+                workspaceFolderId:
+                  DurableTurnMetadataSchema.parse(turn.metadata).workspaceFolderId ?? null,
+              },
               command,
               signal,
             );
@@ -552,7 +574,15 @@ export class DurableAgentHost implements AgentProtocol {
         const session = await this.store.getSession(identity.sessionId);
         if (!session || !(await this.isCurrentConversation(identity)))
           fail('SESSION_NOT_FOUND', 'The execution no longer has a current Cherry owner.');
-        if (identity.requestId) await this.waitForOwner(identity, identity.requestId, signal);
+        if (identity.requestId) {
+          await this.waitForOwner(identity, identity.requestId, signal);
+          const state = this.live.get(laneKey(identity));
+          if (state?.parentSessionId && this.subagents) {
+            const child = await this.subagents.get(identity.sessionId);
+            if (!child || !(await this.subagents.canExecute(child, identity.requestId)))
+              fail('EXECUTION_UNAVAILABLE', 'The owning answer stopped.');
+          }
+        }
         const prepared = identity.requestId
           ? this.prepared.get(executionKey(identity, identity.requestId))
           : undefined;
@@ -1006,6 +1036,15 @@ export class DurableAgentHost implements AgentProtocol {
       this.releaseSessionExecution(sessionId, true);
   }
 
+  private childDecision(sessionId: string) {
+    if (this.live.size < 2) return;
+    for (const child of this.live.values()) {
+      if (child.parentSessionId !== sessionId || !child.active) continue;
+      if (child.durableQuestion || child.question) return 'awaiting-input' as const;
+      if (child.durableApprovals.size || child.approvals.size) return 'awaiting-approval' as const;
+    }
+  }
+
   private reconcileScreenAwake(): void {
     const screenDemand =
       this.accepting &&
@@ -1018,6 +1057,18 @@ export class DurableAgentHost implements AgentProtocol {
           state.durableApprovals.size === 0 &&
           state.question === null &&
           state.durableQuestion === null &&
+          // A parent awaiting a delegated decision is idle. Other active children still
+          // contribute their own demand, as do concurrent non-delegation tools.
+          (!this.childDecision(state.lane.sessionId) ||
+            state.active.parts.some(
+              (part) =>
+                part.type === 'tool' &&
+                part.state === 'running' &&
+                !(
+                  part.toolRef.source === 'meta' &&
+                  ['subagent', 'message_subagent', 'retry_subagent'].includes(part.toolRef.name)
+                ),
+            )) &&
           !this.screenSuppressedRequests.has(state.active.identity.requestId),
       );
     try {
@@ -1214,48 +1265,68 @@ export class DurableAgentHost implements AgentProtocol {
     };
   }
 
-  startSession(input: AgentStartSessionInput) {
+  startSession(input: AgentStartSessionInput, ownerSignal?: AbortSignal) {
     const parsed = AgentStartSessionInputSchema.parse(input);
     if (parsed.parts.some((part) => part.type === 'text' && part.quotes))
       fail('CAPABILITY_UNSUPPORTED', 'A new session cannot quote another session.');
-    return this.admit(parsed.sessionId, 'turn', async (signal) => {
-      if (await this.store.getSession(parsed.sessionId))
-        fail('SESSION_BUSY', 'This session already exists.');
-      const answers = replyTargets(parsed);
-      const targets = await eachAnswer(
-        answers,
-        signal,
-        async (answer, index, signal): Promise<ReplyTarget> => {
-          const input = { ...parsed, ...answer };
-          return {
-            lane: runtimeLane(parsed.sessionId, index),
-            mode: 'rebuild',
-            plan: await prepareInitialTurn(this.preparation, input, signal, {
-              readOnlyTools: answers.length > 1,
-            }),
-            input,
-          };
-        },
-      );
-      await this.submitTargets(parsed, null, targets, signal, {
-        agentId: parsed.agentId,
-        sessionModelId: parsed.sessionModelId,
-        workspaceFolderId: parsed.workspaceFolderId,
-      });
-      return this.requireSession(parsed.sessionId);
-    });
+    return this.admit(
+      parsed.sessionId,
+      'turn',
+      async (signal) => {
+        if (await this.store.getSession(parsed.sessionId))
+          fail('SESSION_BUSY', 'This session already exists.');
+        const answers = replyTargets(parsed);
+        const targets = await eachAnswer(
+          answers,
+          signal,
+          async (answer, index, signal): Promise<ReplyTarget> => {
+            const input = { ...parsed, ...answer };
+            return {
+              lane: runtimeLane(parsed.sessionId, index),
+              mode: 'rebuild',
+              plan: await prepareInitialTurn(this.preparation, input, signal, {
+                readOnlyTools: answers.length > 1,
+              }),
+              input,
+            };
+          },
+        );
+        await this.submitTargets(parsed, null, targets, signal, {
+          agentId: parsed.agentId,
+          sessionModelId: parsed.sessionModelId,
+          workspaceFolderId: parsed.workspaceFolderId,
+        });
+        return this.requireSession(parsed.sessionId);
+      },
+      ownerSignal,
+    );
   }
 
   submitMessage(input: AgentSubmitMessageInput) {
     return this.submitNative(AgentSubmitMessageInputSchema.parse(input));
   }
 
-  private submitNative(parsed: AgentSubmitMessageInput) {
-    return this.admit(parsed.sessionId, 'turn', async (signal) => {
-      const current = await this.syncSession(parsed.sessionId);
-      const session = await this.requireSession(parsed.sessionId);
-      return this.submitAdmitted(parsed, session.activeNodeId ?? null, current, signal);
-    });
+  private submitNative(
+    parsed: AgentSubmitMessageInput,
+    ownerSignal?: AbortSignal,
+    workspaceFolderId?: string | null,
+  ) {
+    return this.admit(
+      parsed.sessionId,
+      'turn',
+      async (signal) => {
+        const current = await this.syncSession(parsed.sessionId);
+        const session = await this.requireSession(parsed.sessionId);
+        return this.submitAdmitted(
+          parsed,
+          session.activeNodeId ?? null,
+          current,
+          signal,
+          workspaceFolderId,
+        );
+      },
+      ownerSignal,
+    );
   }
 
   /** The shared submission path: a new question plans its answers and reserves them. */
@@ -1264,6 +1335,7 @@ export class DurableAgentHost implements AgentProtocol {
     parent: string | null,
     current: RuntimeLane[],
     signal: AbortSignal,
+    workspaceFolderId?: string | null,
   ) {
     const quote = parsed.parts.find((part) => part.type === 'text' && part.quotes);
     if (quote?.type === 'text' && quote.quotes) {
@@ -1285,7 +1357,7 @@ export class DurableAgentHost implements AgentProtocol {
       (first.mode !== 'native' || busy.length > 1 || !sameLane(busy[0], first.lane))
     )
       fail('SESSION_BUSY', 'Wait for the current answer before continuing another branch.');
-    const scope = { through: parent, readOnlyTools: answers.length > 1 };
+    const scope = { through: parent, readOnlyTools: answers.length > 1, workspaceFolderId };
     const targets = await eachAnswer(
       answers,
       signal,
@@ -1313,6 +1385,7 @@ export class DurableAgentHost implements AgentProtocol {
         referencedFileEntryIds,
         activeConfiguration,
         signal,
+        scope.workspaceFolderId,
       );
       return { ...choice, reuseActiveConfiguration: true, plan, input };
     }
@@ -2382,8 +2455,9 @@ export class DurableAgentHost implements AgentProtocol {
       if (result.status === 'turn-not-found')
         fail('MESSAGE_NOT_FOUND', 'The turn no longer exists.');
       if (result.status === 'turn-unsettled') fail('SESSION_BUSY', 'The turn has not settled.');
+      const removedIds = new Set(result.deletedMessageIds);
       for (const task of owned) {
-        if (!(await this.store.subagents?.get(task.id))) {
+        if (task.runs.some((run) => removedIds.has(run.originId))) {
           for (const lane of await this.sessionLanes(task.id)) {
             if (await this.conversations.hasConversation(lane))
               await this.conversations.abort(lane);
@@ -2393,6 +2467,7 @@ export class DurableAgentHost implements AgentProtocol {
           this.setStatus(task.id, null);
         }
       }
+      if (owned.length) this.subagents?.historyChanged(parsed.sessionId);
       for (const parentId of affectedParents)
         await this.refreshBranchSiblings(parsed.sessionId, parentId);
       // The Cherry transaction invalidated the old revision. Retire the copies when reused.
@@ -3189,6 +3264,8 @@ export class DurableAgentHost implements AgentProtocol {
   private updateBackgroundInteraction(sessionId: string): void {
     const ownerId = this.liveStates(sessionId)[0]?.parentSessionId ?? sessionId;
     const parent = this.liveStates(ownerId);
+    if (ownerId !== sessionId)
+      for (const owner of parent) this.publishCurrentStatus(ownerId, owner);
     const background = parent.find((state) => state.active && state.background)?.background;
     if (!background) return;
     // The destination stays the user's conversation. Apply a decision only to its actual owner.
@@ -4347,7 +4424,7 @@ export class DurableAgentHost implements AgentProtocol {
           ? 'awaiting-input'
           : state.durableApprovals.size || state.approvals.size
             ? 'awaiting-approval'
-            : 'running',
+            : (this.childDecision(state.lane.sessionId) ?? 'running'),
     };
   }
   private publishCurrentStatus(sessionId: string, state: LiveSession) {
@@ -4521,11 +4598,13 @@ export class DurableAgentHost implements AgentProtocol {
     sessionId: string,
     kind: Admission['kind'],
     operation: (signal: AbortSignal) => Promise<Result>,
+    ownerSignal?: AbortSignal,
   ): Promise<Result> {
+    ownerSignal?.throwIfAborted();
     // A submission reopens a suspended engine, as observing a session does: a new chat has no
     // session on screen to carry the retry action.
     if (this.suspended && !this.controller.signal.aborted)
-      return this.resumeSuspended().then(() => this.admit(sessionId, kind, operation));
+      return this.resumeSuspended().then(() => this.admit(sessionId, kind, operation, ownerSignal));
     if (!this.isAccepting())
       fail('EXECUTION_UNAVAILABLE', 'The Agent Host is not accepting submissions.');
     this.assertSessionRecovered(sessionId);
@@ -4533,6 +4612,8 @@ export class DurableAgentHost implements AgentProtocol {
     if (this.deleting.has(sessionId) || this.admissions.has(sessionId))
       fail('SESSION_BUSY', 'This session is already admitting input.');
     const controller = new AbortController();
+    const cancel = () => controller.abort(ownerSignal?.reason);
+    ownerSignal?.addEventListener('abort', cancel, { once: true });
     const promise = Promise.resolve()
       .then(() =>
         this.traceOperation(
@@ -4564,6 +4645,7 @@ export class DurableAgentHost implements AgentProtocol {
         throw error;
       })
       .finally(() => {
+        ownerSignal?.removeEventListener('abort', cancel);
         this.admissions.delete(sessionId);
         this.updateSessionExecution(sessionId);
         this.retireIdleSubagent(sessionId);

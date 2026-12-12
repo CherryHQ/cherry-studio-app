@@ -1263,54 +1263,244 @@ describe('durable human interactions', () => {
 });
 
 describe('Subagent tools', () => {
-  test('only the parent owns the public reply and background destination', async () => {
+  const delegate = {
+    name: 'subagent',
+    arguments: { description: 'Check notes', prompt: 'Check notes' },
+  };
+  const delegation = {
+    subagentsEnabled: () => true,
+    resolveSubagentModel: async () => createUniqueModelId(reference.providerId, reference.modelId),
+  };
+  function delegatedChat(steps: { name: string; arguments: JsonObject }[][]) {
     const state = fixture();
-    scriptedToolRequests(state, [
-      [{ name: 'subagent', arguments: { description: 'Read notes', prompt: 'Find evidence' } }],
-    ]);
-    const { host, harness, sessionId, agentId, background } = durableHostFixture(
+    scriptedToolRequests(state, steps);
+    const fixtureHost = durableHostFixture(
       state,
       { resolve: async () => ({ tools: [], pluginGuides: [] }) },
       undefined,
-      {
-        subagentsEnabled: () => true,
-        resolveSubagentModel: async () =>
-          createUniqueModelId(reference.providerId, reference.modelId),
-      },
+      delegation,
     );
-    const done = deferred<void>();
-    const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
-      const status = host.getSessionStatus(sessionId)?.status;
-      if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status))
-        done.resolve();
+    const { host, harness, sessionId, agentId } = fixtureHost;
+    const input = () => ({
+      sessionId,
+      userMessageId: uuid(),
+      assistantMessageId: uuid(),
+      parts: [{ type: 'text' as const, text: 'Check notes' }],
+    });
+    const start = (workspaceFolderId?: string) =>
+      host.startSession({ ...input(), agentId, workspaceFolderId });
+    const completed = () => {
+      const done = deferred<void>();
+      const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+        const status = host.getSessionStatus(sessionId)?.status;
+        if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status)) {
+          unsubscribe();
+          done.resolve();
+        }
+      });
+      return done.promise;
+    };
+    return {
+      ...fixtureHost,
+      state,
+      input,
+      start,
+      completed,
+      close: async () => {
+        await host.close();
+        harness.cleanup();
+      },
+    };
+  }
+
+  test('new and continued child work uses the workspace captured by each parent answer', async () => {
+    const steps: { name: string; arguments: JsonObject }[][] = [[delegate], [], []];
+    const chat = delegatedChat(steps);
+    const { host, ports, harness, sessionId } = chat;
+    const original = harness.seedFolder();
+    const other = harness.seedFolder();
+    const folders: (string | null | undefined)[] = [];
+    ports.tools = {
+      getTools: async ({ sessionId: id, workspaceFolderId }) => {
+        if (id !== sessionId) folders.push(workspaceFolderId);
+        return [];
+      },
+    };
+    const getSession = harness.store.getSession.bind(harness.store);
+    let binding: string | null = other;
+    jest.spyOn(harness.store, 'getSession').mockImplementation(async (id) => {
+      const row = await getSession(id);
+      return row && id === sessionId ? { ...row, workspaceFolderId: binding } : row;
     });
     try {
       await host.initialize();
-      const assistantMessageId = uuid();
-      await host.startSession({
-        sessionId,
-        agentId,
-        userMessageId: uuid(),
-        assistantMessageId,
-        parts: [{ type: 'text', text: 'Review the notes' }],
-      });
-      await done.promise;
+      const done = chat.completed();
+      await chat.start(original);
+      await done;
+      const [child] = await host.subagents!.activity(sessionId);
+      expect(folders).toEqual([original]);
+      binding = null;
+      steps.push([{ name: 'message_subagent', arguments: { id: child!.id, message: 'Continue' } }]);
+      const next = chat.completed();
+      const followUp = await host.submitMessage(chat.input());
+      await next;
+      expect(folders).toEqual([original, null]);
       expect(await host.subagents!.activity(sessionId)).toMatchObject([
-        { originId: assistantMessageId, state: 'completed' },
+        { state: 'completed' },
+        { state: 'completed' },
       ]);
-      expect((await harness.store.listMessages(sessionId)).map((row) => row.role)).toEqual([
-        'user',
-        'assistant',
+      await host.deleteTurn({ sessionId, turnId: followUp.turnId });
+      expect(await host.subagents!.activity(sessionId)).toMatchObject([{ state: 'completed' }]);
+      expect(await chat.runtime.hasConversation({ sessionId: child!.id, slot: 0 })).toBe(false);
+    } finally {
+      await chat.close();
+    }
+  });
+
+  test('stopping a parent cancels a child still discovering tools', async () => {
+    const chat = delegatedChat([[delegate]]);
+    const { host, sessionId, ports } = chat;
+    const discovery = deferred<AbortSignal>();
+    const unblock = deferred<void>();
+    let count = 0;
+    ports.runtimeTools = {
+      resolve: async (_id, _warn, signal) => {
+        if (++count === 2) {
+          discovery.resolve(signal!);
+          await unblock.promise;
+        }
+        return { tools: [], pluginGuides: [] };
+      },
+    };
+    try {
+      await host.initialize();
+      await chat.start();
+      const signal = await discovery.promise;
+      await host.cancelTurn({ sessionId, turnId: host.getSessionStatus(sessionId)!.turnId });
+      expect(signal.aborted).toBe(true);
+      expect(chat.state.requests).toHaveLength(1);
+    } finally {
+      unblock.resolve();
+      await chat.close();
+    }
+  });
+
+  test.each(['awaiting-input', 'awaiting-approval'])(
+    'the main chat shows %s and releases the screen until a response',
+    async (status) => {
+      const question = status === 'awaiting-input';
+      const chat = delegatedChat([
+        [delegate],
+        [
+          question
+            ? {
+                name: 'ask_user_question',
+                arguments: {
+                  questions: [
+                    {
+                      id: 'format',
+                      question: 'Which format?',
+                      selection: 'single',
+                      options: [{ id: 'text', label: 'Text' }],
+                    },
+                  ],
+                },
+              }
+            : { name: 'write_file', arguments: {} },
+        ],
       ]);
+      const { host, sessionId, ports, background } = chat;
+      const asked = deferred<void>();
+      let leases = 0;
+      ports.generationLease = () => {
+        leases++;
+        return {
+          release() {
+            leases--;
+          },
+        };
+      };
+      ports.tools = {
+        getTools: async ({ askUser }) => [
+          createAskUserQuestionTool(askUser),
+          {
+            ref: { source: 'builtin', capabilityId: 'write_file' },
+            providerName: 'write_file',
+            displayName: 'Write file',
+            description: 'Save a file.',
+            inputSchema: { type: 'object', properties: {} },
+            approval: 'ask',
+            execute: async () => ({ value: { saved: true }, artifacts: [] }),
+          },
+        ],
+      };
+      const stop = host.subscribeSessionStatuses(() => {
+        if (background.startTurn.mock.results[0]?.value?.awaitApproval.mock.calls.length)
+          asked.resolve();
+      });
+      try {
+        await host.initialize();
+        const done = chat.completed();
+        await chat.start();
+        await asked.promise;
+        expect(host.getSessionStatus(sessionId)?.status).toBe(status);
+        expect(leases).toBe(0);
+        const [child] = await host.subagents!.activity(sessionId);
+        const observation = await host.observeSession(child!.id, () => {});
+        try {
+          if (question) {
+            const pending = observation.snapshot.pendingQuestion!;
+            await host.respondQuestion({
+              sessionId: child!.id,
+              turnId: pending.turnId,
+              toolCallId: pending.toolCallId,
+              answer: {
+                answers: [
+                  { questionId: 'format', selectedOptionIds: ['text'], text: '', skipped: false },
+                ],
+              },
+            });
+          } else {
+            const approval = observation.snapshot.pendingApprovals[0]!;
+            await host.respondApproval({
+              sessionId: child!.id,
+              turnId: approval.turnId,
+              approvalId: approval.id,
+              decision: 'approve',
+            });
+          }
+          await done;
+          expect(host.getSessionStatus(sessionId)?.status).toBe('completed');
+        } finally {
+          observation.unsubscribe();
+        }
+      } finally {
+        stop();
+        await chat.close();
+      }
+    },
+  );
+
+  test('only the parent owns the public reply and background destination', async () => {
+    const chat = delegatedChat([[delegate]]);
+    const { host, harness, sessionId, background } = chat;
+    try {
+      await host.initialize();
+      const done = chat.completed();
+      await chat.start();
+      await done;
+      const rows = await harness.store.listMessages(sessionId);
+      expect(await host.subagents!.activity(sessionId)).toMatchObject([
+        { originId: rows[1]!.id, state: 'completed', hasAnswer: true },
+      ]);
+      expect(rows.map((row) => row.role)).toEqual(['user', 'assistant']);
       expect(background.prepareSession.mock.calls).toEqual([[sessionId]]);
       expect(background.startTurn.mock.calls.map(([input]) => input.sessionId)).toEqual([
         sessionId,
       ]);
       expect(host.getSessionStatusIds()).toEqual([sessionId]);
     } finally {
-      unsubscribe();
-      await host.close();
-      harness.cleanup();
+      await chat.close();
     }
   });
 
@@ -1335,6 +1525,7 @@ describe('Subagent tools', () => {
       runs: [
         {
           originId: 'answer-delegate',
+          workspaceFolderId: null,
           callId,
           userId: 'user',
           answerId: 'a',
