@@ -14,7 +14,7 @@ const points: BarChartPoint[] = [
 
 function Preview(args: BarChartProps) {
   const [index, setIndex] = useState<number>();
-  const selected = args.points[index ?? args.points.length - 1];
+  const selected = args.isEmpty ? undefined : args.points[index ?? args.points.length - 1];
   const label = selected ? `${selected.label} · ${selected.value ?? '—'}` : 'No data';
   return (
     <View className="gap-4 p-4">
@@ -56,14 +56,15 @@ export const Stacked: Story = {
     points: points.map(
       (point): BarChartPoint => ({
         ...point,
+        value: point.value === null ? null : point.value / 100,
         segments: point.value
           ? [
-              { color: 2, value: 5 },
-              { color: 1, value: point.value - 5 },
+              { color: 2, value: 0.05 },
+              { color: 1, value: (point.value - 5) / 100 },
             ]
           : undefined,
       }),
     ),
   },
 };
-export const Empty: Story = { args: { points: [], accessibilityLabel: 'No data' } };
+export const Empty: Story = { args: { isEmpty: true, accessibilityLabel: 'No data' } };
