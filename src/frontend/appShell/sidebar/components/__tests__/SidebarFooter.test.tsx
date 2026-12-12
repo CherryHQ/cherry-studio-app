@@ -23,11 +23,22 @@ const mockPrepareAccountNavigation = jest.fn();
 const mockRouterPush = jest.fn();
 
 let mockShellLayout: { shellMode: 'compact-dock' | 'vertical-rail' | 'wide-rail' } | undefined;
-let mockChatSource = {
-  source: 'local' as 'local' | 'remote',
+let mockChatSource: {
+  source: 'local' | 'remote' | 'team';
   remoteTarget: {
-    connectionId: undefined as string | undefined,
-    agentId: undefined as string | undefined,
+    connectionId: string | undefined;
+    agentId: string | undefined;
+  };
+  teamTarget?: {
+    bindingId?: string;
+    agentId?: string;
+    sessionId?: string;
+  };
+} = {
+  source: 'local',
+  remoteTarget: {
+    connectionId: undefined,
+    agentId: undefined,
   },
 };
 let mockSelectionSnapshot = {
@@ -70,6 +81,10 @@ jest.mock('@/frontend/appShell/conversation', () => ({
     return use(mockSourceLoadingContext) ? fallback('loading') : children;
   }),
   useConversationAgents: jest.fn(() => ({ items: mockAgents, ...mockAgentsState })),
+}));
+jest.mock('@/frontend/appShell/conversation/team', () => ({
+  teamSessionRef: jest.requireActual('@/frontend/appShell/conversation/team/teamReferences')
+    .teamSessionRef,
 }));
 jest.mock('@/frontend/appShell/navigation/chat', () => ({
   useChatSource: () => mockChatSource,
@@ -359,6 +374,46 @@ describe('SidebarFooter', () => {
     expect(mockStartNewConversation).toHaveBeenCalledWith({
       agentId: 'agent-remote-active',
       source: { kind: 'desktop', connectionId: 'pc-1' },
+    });
+  });
+
+  it('starts a new team conversation with the resolved team session agent or fallback', () => {
+    mockSelectionSnapshot = { isSelecting: false, isDeleting: false, selectedIds: new Set() };
+    mockChatSource = {
+      source: 'team',
+      remoteTarget: { connectionId: undefined, agentId: undefined },
+      teamTarget: {
+        bindingId: 'binding-1',
+        sessionId: JSON.stringify(['team-agent-2', 'session-9']),
+      },
+    };
+    mockAgents = [{ id: 'team-agent-1' }, { id: 'team-agent-2' }];
+    act(() => {
+      renderer = create(atDestination());
+    });
+
+    const boundary = renderer.root.findByType(ConversationSourceBoundary);
+    expect(boundary.props.source).toEqual({ kind: 'team', bindingId: 'binding-1' });
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenCalledWith({
+      agentId: 'team-agent-2',
+      source: { kind: 'team', bindingId: 'binding-1' },
+    });
+
+    mockChatSource = {
+      source: 'team',
+      remoteTarget: { connectionId: undefined, agentId: undefined },
+      teamTarget: { bindingId: 'binding-1', agentId: 'deleted-team-agent' },
+    };
+    act(() =>
+      renderer.update(
+        <SidebarFooter covered={false} dockHeight={44} onDockHeightChange={jest.fn()} />,
+      ),
+    );
+    act(() => renderer.root.findByProps({ testID: 'sidebar-new-chat' }).props.onPress());
+    expect(mockStartNewConversation).toHaveBeenLastCalledWith({
+      agentId: 'team-agent-1',
+      source: { kind: 'team', bindingId: 'binding-1' },
     });
   });
 });

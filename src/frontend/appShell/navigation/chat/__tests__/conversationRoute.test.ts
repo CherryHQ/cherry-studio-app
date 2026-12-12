@@ -31,6 +31,19 @@ describe('conversationRoute', () => {
         sessionId: 'remote-session-1',
       },
     });
+
+    expect(
+      conversationHref({
+        source: { kind: 'team', bindingId: 'binding-1' },
+        sessionId: 'team-session-1',
+      }),
+    ).toEqual({
+      pathname: '/team',
+      params: {
+        bindingId: 'binding-1',
+        sessionId: 'team-session-1',
+      },
+    });
   });
 
   test('builds a local draft route with a distinct draftId and advances local epoch only', () => {
@@ -100,5 +113,26 @@ describe('conversationRoute', () => {
     expect(epochAfterFirst).toBe(epochBefore + 1);
     expect(epochAfterSecond).toBe(epochBefore + 2);
     expect(getLocalDraftNavigationEpoch()).toBe(localEpochBefore);
+  });
+
+  test('builds a team draft route without advancing local or remote draft epochs', () => {
+    const localEpochBefore = getLocalDraftNavigationEpoch();
+    const remoteEpochBefore = getRemoteDraftNavigationEpoch();
+
+    expect(
+      createNewConversationHref({
+        source: { kind: 'team', bindingId: 'binding-1' },
+        agentId: 'team-agent-1',
+      }),
+    ).toEqual({
+      pathname: '/team',
+      params: {
+        bindingId: 'binding-1',
+        agentId: 'team-agent-1',
+        sessionId: undefined,
+      },
+    });
+    expect(getLocalDraftNavigationEpoch()).toBe(localEpochBefore);
+    expect(getRemoteDraftNavigationEpoch()).toBe(remoteEpochBefore);
   });
 });

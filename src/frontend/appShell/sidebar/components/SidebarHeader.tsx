@@ -159,7 +159,7 @@ function SidebarDeviceTitle() {
   const items: MenuItem[] = [
     {
       id: 'device-local',
-      checked: source === 'local',
+      checked: source !== 'remote',
       label: brand,
       onPress: () => {
         returnToChat();

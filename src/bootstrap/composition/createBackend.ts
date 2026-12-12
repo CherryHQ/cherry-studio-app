@@ -35,6 +35,7 @@ import type { AccountModule } from '@/shared/contracts/account';
 import type { BackgroundExecutionModule } from '@/shared/contracts/backgroundExecution';
 import type { CloudModule } from '@/shared/contracts/cloud';
 import type { DiagnosticsModule } from '@/shared/contracts/diagnostics';
+import type { TeamAgentModule } from '@/shared/contracts/teamAgent';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
@@ -96,6 +97,7 @@ export function createBackend(
     region: { getRegion(): Promise<NetworkRegion | null> };
     trash: Pick<TrashRuntime, 'trashFile'>;
     account: AccountModule;
+    teamAgent: TeamAgentModule;
     cloud: CloudModule;
   },
 ): BackendComposition {
@@ -551,6 +553,7 @@ export function createBackend(
     isAvailable: infrastructure.isSshAvailable ?? (() => infrastructure.ssh.isAvailable()),
   });
   const voice = createLazyServicePort<Backend['voice']>(() => getVoice().module);
+  const teamAgent = createLazyServicePort<Backend['teamAgent']>(() => infrastructure.teamAgent);
   let plugins: Backend['plugins'] | undefined;
 
   const getAppUpdate = deferModule(() => {
@@ -657,6 +660,7 @@ export function createBackend(
     },
     backend: {
       account: infrastructure.account,
+      teamAgent,
       cloud,
       appUpdate: createLazyServicePort<Backend['appUpdate']>(getAppUpdate),
       get backgroundExecution() {

@@ -10,6 +10,7 @@ import {
   parseRemoteChatRoute,
   type RemoteChatRouteParams,
 } from './remoteChatRoute';
+import { parseTeamChatRoute, teamChatHref, type TeamChatRouteParams } from './teamChatRoute';
 
 export type NewConversationTarget = {
   source: ConversationSourceRef;
@@ -40,6 +41,12 @@ function createDesktopNewConversationHref(connectionId: string, agentId: string)
  * Call imperatively on user action because local/desktop drafts allocate fresh per-action tokens.
  */
 export function createNewConversationHref(target: NewConversationTarget) {
+  if (target.source.kind === 'team')
+    return teamChatHref({
+      bindingId: target.source.bindingId,
+      agentId: target.agentId,
+      sessionId: undefined,
+    });
   return target.source.kind === 'local'
     ? createLocalNewConversationHref(target.agentId)
     : createDesktopNewConversationHref(target.source.connectionId, target.agentId);
@@ -47,24 +54,31 @@ export function createNewConversationHref(target: NewConversationTarget) {
 
 /** Route encoding is confined to navigation; consumers hold source-independent addresses. */
 export function conversationHref(ref: ConversationRef) {
+  if (ref.source.kind === 'team')
+    return teamChatHref({ bindingId: ref.source.bindingId, sessionId: ref.sessionId });
   return ref.source.kind === 'local'
     ? chatHref({ kind: 'session', sessionId: ref.sessionId })
     : remoteChatHref({ connectionId: ref.source.connectionId, sessionId: ref.sessionId });
 }
-/** Navigation is the only presentation boundary that encodes local/desktop routes. */
+/** Navigation is the only presentation boundary that encodes conversation routes. */
 export function useConversationTarget(source: ConversationSourceRef) {
-  const params = useGlobalSearchParams<RemoteChatRouteParams>();
+  const params = useGlobalSearchParams<RemoteChatRouteParams & TeamChatRouteParams>();
   const pathname = usePathname();
   const local = parseChatRoute(params);
   const remote = parseRemoteChatRoute(params);
+  const team = parseTeamChatRoute(params);
   const target =
     source.kind === 'local'
       ? pathname === '/' && local.status === 'ready'
         ? local.target
         : undefined
-      : pathname === '/remote' && remote.connectionId === source.connectionId
-        ? remote
-        : undefined;
+      : source.kind === 'team'
+        ? pathname === '/team' && team.bindingId === source.bindingId
+          ? team
+          : undefined
+        : pathname === '/remote' && remote.connectionId === source.connectionId
+          ? remote
+          : undefined;
   return {
     sessionId: target && 'sessionId' in target ? target.sessionId : undefined,
     agentId: target && 'agentId' in target ? target.agentId : undefined,

@@ -68,7 +68,7 @@ describe('AgentPickerSheet dismissal', () => {
     expect(rowOrder()).toEqual(['Beta', 'Alpha', 'Gamma']);
     act(() => gamma().props.onPress());
     expect(props.onClose).toHaveBeenCalledTimes(1);
-    expect(props.onSelect).toHaveBeenCalledWith('gamma');
+    expect(props.onSelect).toHaveBeenCalledWith('gamma', catalog.items[2]);
 
     update({ open: false, currentAgentId: 'gamma' });
     expect(rowOrder()).toEqual(['Beta', 'Alpha', 'Gamma']);

@@ -30,7 +30,7 @@ const mockWithTiming = jest.fn(
 );
 const mockScheduleOnRN = jest.fn<void, [() => void]>();
 let mockConnectionId: string | undefined;
-let mockSource: 'local' | 'remote' = 'local';
+let mockSource: 'local' | 'remote' | 'team' = 'local';
 let mockCanDock = false;
 let mockColumnKind: 'permanent' | 'overlay' | undefined;
 let mockColumnContent: SidebarColumnContent = 'sidebar';
@@ -111,7 +111,10 @@ jest.mock('@/frontend/hooks/useThemeColor', () => ({
 
 const mockCreateNewConversationHref = jest.fn(
   (target: {
-    source: { kind: 'local' } | { kind: 'desktop'; connectionId: string };
+    source:
+      | { kind: 'local' }
+      | { kind: 'desktop'; connectionId: string }
+      | { kind: 'team'; bindingId: string };
     agentId: string;
   }) =>
     target.source.kind === 'local'
@@ -119,15 +122,24 @@ const mockCreateNewConversationHref = jest.fn(
           pathname: '/' as const,
           params: { agentId: target.agentId, composerHandoff: 'handoff-1' },
         }
-      : {
-          pathname: '/remote' as const,
-          params: {
-            connectionId: target.source.connectionId,
-            agentId: target.agentId,
-            sessionId: undefined,
-            draftId: 'draft-1',
+      : target.source.kind === 'team'
+        ? {
+            pathname: '/team' as const,
+            params: {
+              bindingId: target.source.bindingId,
+              agentId: target.agentId,
+              sessionId: undefined,
+            },
+          }
+        : {
+            pathname: '/remote' as const,
+            params: {
+              connectionId: target.source.connectionId,
+              agentId: target.agentId,
+              sessionId: undefined,
+              draftId: 'draft-1',
+            },
           },
-        },
 );
 
 const mockUseChatSource = jest.fn(() => ({
@@ -318,6 +330,21 @@ describe('Sidebar', () => {
     );
   });
 
+  it('replaces the route when navigateToSession is called with replace in overlay mode', () => {
+    const href = { pathname: '/team' as const, params: { bindingId: 'b1', sessionId: 't1' } };
+    const preventDefault = jest.fn();
+    act(() => {
+      renderer = create(sidebar());
+    });
+
+    act(() => mockActions.navigateToSession(href, { preventDefault }, { replace: true }));
+
+    expect(preventDefault).toHaveBeenCalledTimes(1);
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith(href);
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
   it.each([
     {
       label: 'local',
@@ -354,6 +381,39 @@ describe('Sidebar', () => {
         mockNavigate.mock.invocationCallOrder[0]!,
       );
       expect(mockActions).toBe(initialActions);
+    },
+  );
+
+  it.each([
+    {
+      label: 'team from local',
+      currentSource: 'local' as const,
+      target: { source: { kind: 'team' as const, bindingId: 'binding-1' }, agentId: 'team-1' },
+      expectedHref: {
+        pathname: '/team',
+        params: { bindingId: 'binding-1', agentId: 'team-1', sessionId: undefined },
+      },
+    },
+    {
+      label: 'local from team',
+      currentSource: 'team' as const,
+      target: { source: { kind: 'local' as const }, agentId: 'agent-1' },
+      expectedHref: {
+        pathname: '/',
+        params: { agentId: 'agent-1', composerHandoff: 'handoff-1' },
+      },
+    },
+  ])(
+    'replaces the route when starting a $label conversation across phone sources',
+    ({ currentSource, target, expectedHref }) => {
+      mockSource = currentSource;
+      render();
+
+      act(() => mockActions.startNewConversation(target));
+
+      expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+      expect(mockReplace).toHaveBeenCalledWith(expectedHref);
+      expect(mockNavigate).not.toHaveBeenCalled();
     },
   );
 
@@ -775,6 +835,27 @@ describe('Sidebar', () => {
     render();
 
     expect(mockActions.openSearch).toBeUndefined();
+  });
+
+  test('enables search while viewing a team chat and replaces the route when selecting a result', async () => {
+    const search = Promise.withResolvers<AppSearchOutcome<SessionSearchResult>>();
+    mockOpenSessionSearch.mockReturnValueOnce(search.promise);
+    mockSource = 'team';
+    render();
+
+    expect(mockActions.openSearch).toBeDefined();
+    act(() => mockActions.openSearch?.());
+    const [, onSelectionStart] = mockOpenSessionSearch.mock.calls[0];
+    act(() => onSelectionStart());
+    await act(async () =>
+      search.resolve({
+        type: 'selected',
+        item: { kind: 'session', item: { id: 'found' } as never },
+      }),
+    );
+
+    expect(mockCloseDrawer).toHaveBeenCalledTimes(1);
+    expect(mockReplace).toHaveBeenCalledWith({ pathname: '/', params: { sessionId: 'found' } });
   });
 
   test.each(['recent conversation', 'search', 'incoming link'])(

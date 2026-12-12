@@ -1,3 +1,4 @@
+import type { ConversationSourceRef } from '@/frontend/appShell/conversation';
 import type { createComposerValue } from '@/frontend/components/Composer/ComposerDraft';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
@@ -48,7 +49,7 @@ export function getSubscriptionPromptMessageId({
   latestMessage,
   modelChoice,
 }: {
-  executionSource: 'local' | 'desktop';
+  executionSource: ConversationSourceRef['kind'];
   hasNewerMessages: boolean;
   isEnterprise: boolean;
   latestMessage?: MessageListItem;

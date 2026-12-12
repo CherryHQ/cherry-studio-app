@@ -14,6 +14,7 @@ import {
   ConversationSourceBoundary,
   useConversationAgents,
 } from '@/frontend/appShell/conversation';
+import { teamSessionRef } from '@/frontend/appShell/conversation/team';
 import { useChatSource, useConversationTarget } from '@/frontend/appShell/navigation/chat';
 import { useOptionalNavigationShellLayout } from '@/frontend/appShell/navigationShell/state';
 import { usePersistCache } from '@/frontend/data';
@@ -73,7 +74,7 @@ export function SidebarFooter({
   }));
   const layout = useOptionalNavigationShellLayout();
   const isWideRail = layout?.shellMode === 'wide-rail';
-  const hasNewChatAction = source === 'local' || Boolean(remoteTarget.connectionId);
+  const hasNewChatAction = source !== 'remote' || Boolean(remoteTarget.connectionId);
 
   if (isWideRail && !isSelecting && !hasNewChatAction) {
     return null;
@@ -228,9 +229,18 @@ function SidebarFooterSettingsButton({
   );
 }
 
+function parseTeamSessionAgentId(sessionId?: string) {
+  if (!sessionId) return undefined;
+  try {
+    return teamSessionRef(sessionId).agentId;
+  } catch {
+    return undefined;
+  }
+}
+
 function SidebarFooterNewChatButton({ disabled }: { disabled: boolean }) {
   const enabled = useSidebarPresence() !== 'closed';
-  const { source, remoteTarget } = useChatSource();
+  const { source, remoteTarget, teamTarget } = useChatSource();
   const [hasActivated, setHasActivated] = useState(enabled);
   if (enabled && !hasActivated) setHasActivated(true);
   if (!enabled && !hasActivated) return <NewChatButton disabled />;
@@ -238,16 +248,21 @@ function SidebarFooterNewChatButton({ disabled }: { disabled: boolean }) {
   const boundarySource =
     source === 'remote' && remoteTarget.connectionId
       ? { kind: 'desktop' as const, connectionId: remoteTarget.connectionId }
-      : { kind: 'local' as const };
+      : source === 'team' && teamTarget?.bindingId
+        ? { kind: 'team' as const, bindingId: teamTarget.bindingId }
+        : { kind: 'local' as const };
 
   return (
     <ConversationSourceBoundary fallback={renderNewChatFallback} source={boundarySource}>
       <NewChatActionButton
+        bindingId={source === 'team' ? teamTarget?.bindingId : undefined}
         connectionId={source === 'remote' ? remoteTarget.connectionId : undefined}
         disabled={disabled}
         enabled={enabled}
         remoteAgentId={source === 'remote' ? remoteTarget.agentId : undefined}
-        sourceKind={source}
+        sourceKind={source === 'team' && !teamTarget?.bindingId ? 'local' : source}
+        teamAgentId={source === 'team' ? teamTarget?.agentId : undefined}
+        teamSessionId={source === 'team' ? teamTarget?.sessionId : undefined}
       />
     </ConversationSourceBoundary>
   );
@@ -258,17 +273,23 @@ function renderNewChatFallback() {
 }
 
 function NewChatActionButton({
+  bindingId,
   connectionId,
   disabled,
   enabled,
   remoteAgentId,
   sourceKind,
+  teamAgentId,
+  teamSessionId,
 }: {
+  bindingId?: string;
   connectionId?: string;
   disabled: boolean;
   enabled: boolean;
   remoteAgentId?: string;
-  sourceKind: 'local' | 'remote';
+  sourceKind: 'local' | 'remote' | 'team';
+  teamAgentId?: string;
+  teamSessionId?: string;
 }) {
   const router = useRouter();
   const { prepareAccountNavigation, startNewConversation } = useSidebarActions('SidebarFooter');
@@ -287,7 +308,19 @@ function NewChatActionButton({
     (remoteAgentId && agents.items.some((agent) => agent.id === remoteAgentId)
       ? remoteAgentId
       : undefined) ?? agents.items[0]?.id;
-  const resolvedAgentId = sourceKind === 'remote' ? resolvedRemoteAgentId : resolvedLocalAgentId;
+  const teamSessionAgentId = parseTeamSessionAgentId(teamSessionId);
+  const teamCandidates = [teamSessionAgentId, teamAgentId].filter((id): id is string =>
+    Boolean(id),
+  );
+  const resolvedTeamAgentId =
+    teamCandidates.find((id) => agents.items.some((agent) => agent.id === id)) ??
+    agents.items[0]?.id;
+  const resolvedAgentId =
+    sourceKind === 'remote'
+      ? resolvedRemoteAgentId
+      : sourceKind === 'team'
+        ? resolvedTeamAgentId
+        : resolvedLocalAgentId;
   const hasAgentsError = Boolean(agents.isError || agents.error);
 
   const handlePress = useCallback(() => {
@@ -296,6 +329,15 @@ function NewChatActionButton({
       startNewConversation({
         agentId: resolvedAgentId,
         source: { kind: 'desktop', connectionId },
+      });
+      return;
+    }
+
+    if (sourceKind === 'team') {
+      if (!bindingId || !resolvedAgentId) return;
+      startNewConversation({
+        agentId: resolvedAgentId,
+        source: { kind: 'team', bindingId },
       });
       return;
     }
@@ -310,6 +352,7 @@ function NewChatActionButton({
     router.push('/agents');
   }, [
     agents.isPending,
+    bindingId,
     connectionId,
     hasAgentsError,
     prepareAccountNavigation,
@@ -322,7 +365,7 @@ function NewChatActionButton({
   const isDisabled =
     disabled ||
     !enabled ||
-    (sourceKind === 'remote'
+    (sourceKind !== 'local'
       ? !resolvedAgentId
       : !resolvedAgentId && (Boolean(agents.isPending) || hasAgentsError));
 

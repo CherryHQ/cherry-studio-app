@@ -9,7 +9,7 @@ import {
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { isLiquidGlassAvailable } from '@/frontend/utils/constants';
 
-const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote'] as const;
+const CHAT_ROOT_ROUTE_NAMES = ['index', 'remote', 'team'] as const;
 
 /**
  * Native-stack host for the chat surface. The drawer scene itself renders no

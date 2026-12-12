@@ -281,14 +281,15 @@ function SidebarContent({
     (result: SessionSearchResult) => {
       const route = routeRef.current;
       if (!route) return;
-      const { isOnSettings, router } = route;
+      const { isOnSettings, router, source } = route;
       Keyboard.dismiss();
       const href = sessionSearchResultHref(result);
       if (isOnSettings) {
         router.dismissTo(href);
       } else {
         returnToChat();
-        router.navigate(href);
+        if (source === 'team') router.replace(href);
+        else router.navigate(href);
       }
     },
     [returnToChat],
@@ -306,7 +307,7 @@ function SidebarContent({
   }, [drawer, returnToChat]);
 
   const navigateToSession = useCallback<SidebarActions['navigateToSession']>(
-    (href, event) => {
+    (href, event, options) => {
       const route = routeRef.current;
       if (!route) return;
       const { isOverlay, router } = route;
@@ -315,7 +316,8 @@ function SidebarContent({
         drawer?.closeDrawer();
         startTransition(() => {
           returnToChat();
-          router.navigate(href);
+          if (options?.replace) router.replace(href);
+          else router.navigate(href);
         });
       } else {
         closeDrawer();
@@ -328,8 +330,9 @@ function SidebarContent({
     (target) => {
       const route = routeRef.current;
       if (!route) return;
-      const { isOnSettings, isOverlay, router } = route;
+      const { isOnSettings, isOverlay, router, source } = route;
       const href = createNewConversationHref(target);
+      const replace = (source === 'team') !== (target.source.kind === 'team');
       Keyboard.dismiss();
       if (isOnSettings) {
         cancelPending();
@@ -341,12 +344,14 @@ function SidebarContent({
         drawer?.closeDrawer();
         startTransition(() => {
           returnToChat();
-          router.navigate(href);
+          if (replace) router.replace(href);
+          else router.navigate(href);
         });
         return;
       }
       returnToChat();
-      router.navigate(href);
+      if (replace) router.replace(href);
+      else router.navigate(href);
     },
     [cancelPending, drawer, returnToChat],
   );
@@ -373,7 +378,7 @@ function SidebarContent({
       prepareAccountNavigation,
       prepareExternalNavigation: waitForClose,
       returnToChat,
-      openSearch: source === 'local' ? openSearch : undefined,
+      openSearch: source !== 'remote' ? openSearch : undefined,
       openScheduledTasks,
       openSettings,
       openSettingsSubpage,
@@ -464,8 +469,11 @@ function SidebarContent({
         onCoveredChange={setIsRouteCovered}
         routeRef={routeRef}
         settingsOrigin={settingsOrigin}
+        source={source}
       />
-      <SidebarSelectionProvider scope={`${source}:${remoteTarget.connectionId ?? ''}:${viewMode}`}>
+      <SidebarSelectionProvider
+        scope={`${source === 'remote' ? `remote:${remoteTarget.connectionId ?? ''}` : 'phone'}:${viewMode}`}
+      >
         {/* A fold at the column's trailing edge stays empty. */}
         <View
           accessibilityElementsHidden={isColumnHidden}
@@ -528,6 +536,7 @@ type SidebarRoute = {
   connectionId: string | undefined;
   isOverlay: boolean;
   router: ReturnType<typeof useRouter>;
+  source: ReturnType<typeof useChatSource>['source'];
 };
 
 type SettingsOrigin = { identity: string; covered: boolean };
@@ -545,6 +554,7 @@ function SidebarRouteObserver({
   onCoveredChange,
   routeRef,
   settingsOrigin,
+  source,
 }: {
   cancelPending: () => void;
   connectionId: SidebarRoute['connectionId'];
@@ -553,6 +563,7 @@ function SidebarRouteObserver({
   onCoveredChange: (covered: boolean) => void;
   routeRef: RefObject<SidebarRoute | null>;
   settingsOrigin: RefObject<SettingsOrigin | null>;
+  source: SidebarRoute['source'];
 }) {
   const router = useRouter();
   const segments = useSegments();
@@ -570,8 +581,9 @@ function SidebarRouteObserver({
       connectionId,
       isOverlay,
       router,
+      source,
     };
-  }, [connectionId, isOnSettings, isOverlay, page, params, routeRef, router]);
+  }, [connectionId, isOnSettings, isOverlay, page, params, routeRef, router, source]);
 
   useLayoutEffect(() => {
     if (!drawer) return;

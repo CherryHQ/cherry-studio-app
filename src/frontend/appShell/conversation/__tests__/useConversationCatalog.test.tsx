@@ -2,7 +2,13 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useEffect } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import type { ConversationSource, AgentSummary, CatalogPage } from '../contracts';
+import type {
+  AgentRef,
+  AgentSummary,
+  CatalogPage,
+  ConversationSource,
+  ConversationSummary,
+} from '../contracts';
 import { createConversationState } from '../conversationState';
 import { useConversationAgents, useConversationSessions } from '../useConversationCatalog';
 
@@ -21,13 +27,15 @@ function Consumer({ id }: { id: string }) {
 }
 let sessions: ReturnType<typeof useConversationSessions>;
 function Sessions({
+  agent,
   enabled = true,
   includeBranches = false,
 }: {
+  agent?: AgentRef;
   enabled?: boolean;
   includeBranches?: boolean;
 }) {
-  const current = useConversationSessions(undefined, enabled, { includeBranches });
+  const current = useConversationSessions(agent, enabled, { includeBranches });
   useEffect(() => {
     sessions = current;
   });
@@ -472,5 +480,113 @@ describe('catalog consumer ownership', () => {
       await new Promise((resolve) => setTimeout(resolve, 350));
     });
     expect(listSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it('invalidates only the affected agent session list when a change is scoped by agent ref', async () => {
+    const agentA = 'agent-a' as AgentRef;
+    const agentB = 'agent-b' as AgentRef;
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    mockSource = { ...mockSource, ref: { kind: 'team', bindingId: 'enterprise' } };
+    const listSessions = jest.fn(async ({ agent }: { agent?: AgentRef }) => ({
+      items: [{ ref: { source: mockSource.ref, sessionId: `s-${agent}` }, title: String(agent) }],
+    }));
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+
+    function AgentSessions({ id }: { id: AgentRef }) {
+      useConversationSessions(id, true);
+      return null;
+    }
+
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={query}>
+          <AgentSessions id={agentA} />
+          <AgentSessions id={agentB} />
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 20 && listSessions.mock.calls.length < 2; i++) await act(tick);
+    expect(listSessions).toHaveBeenCalledTimes(2);
+    listSessions.mockClear();
+
+    await act(async () => {
+      for (const listener of listeners) listener('sessions', agentA);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    for (let i = 0; i < 20 && listSessions.mock.calls.length < 1; i++) await act(tick);
+
+    expect(listSessions).toHaveBeenCalledTimes(1);
+    expect(listSessions.mock.calls[0][0]).toMatchObject({ agent: agentA });
+  });
+
+  it('supersedes an in-flight team refetch when a scoped session invalidation fires', async () => {
+    const agentA = 'agent-a' as AgentRef;
+    const listeners = new Set<(kind: 'agents' | 'sessions', agent?: AgentRef) => void>();
+    const pendingRefetch = Promise.withResolvers<CatalogPage<ConversationSummary>>();
+    let staleSignal!: AbortSignal;
+    let callCount = 0;
+
+    mockSource = { ...mockSource, ref: { kind: 'team', bindingId: 'enterprise' } };
+    const listSessions = jest.fn(
+      async (_filter: { agent?: AgentRef }, _cursor: unknown, signal: AbortSignal) => {
+        callCount++;
+        if (callCount === 1) {
+          return {
+            items: [
+              { ref: { source: mockSource.ref, sessionId: 's1' }, title: 's1' },
+              { ref: { source: mockSource.ref, sessionId: 's2' }, title: 's2' },
+            ],
+          };
+        }
+        if (callCount === 2) {
+          staleSignal = signal;
+          return pendingRefetch.promise;
+        }
+        return {
+          items: [{ ref: { source: mockSource.ref, sessionId: 's2' }, title: 's2' }],
+        };
+      },
+    );
+    mockSource.catalog.listSessions = listSessions;
+    mockSource.catalog.subscribe = (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+
+    await act(async () => {
+      tree = create(
+        <QueryClientProvider client={query}>
+          <Sessions agent={agentA} />
+        </QueryClientProvider>,
+      );
+    });
+    for (let i = 0; i < 20 && sessions.items.length !== 2; i++) await act(tick);
+    expect(sessions.items.map((item) => item.ref.sessionId)).toEqual(['s1', 's2']);
+
+    void sessions.refetch();
+    for (let i = 0; i < 20 && listSessions.mock.calls.length < 2; i++) await act(tick);
+    expect(staleSignal.aborted).toBe(false);
+
+    await act(async () => {
+      for (const listener of listeners) listener('sessions', agentA);
+      await new Promise((resolve) => setTimeout(resolve, 350));
+    });
+    expect(staleSignal.aborted).toBe(true);
+
+    await act(async () => {
+      pendingRefetch.resolve({
+        items: [
+          { ref: { source: mockSource.ref, sessionId: 's1' }, title: 's1' },
+          { ref: { source: mockSource.ref, sessionId: 's2' }, title: 's2' },
+        ],
+      });
+      await tick();
+    });
+    for (let i = 0; i < 20 && sessions.items.length !== 1; i++) await act(tick);
+    expect(sessions.items.map((item) => item.ref.sessionId)).toEqual(['s2']);
   });
 });

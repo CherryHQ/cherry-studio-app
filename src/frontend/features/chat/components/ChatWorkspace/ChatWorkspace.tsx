@@ -9,6 +9,7 @@ import {
   type ConversationMessage,
   ConversationReadError,
   type ConversationSnapshot,
+  type ConversationSourceRef,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
@@ -45,7 +46,7 @@ const subscribeToNoModelChoice = () => () => {};
 
 type ChatWorkspaceProps = {
   subscriptionModelSource?: ChatSubscriptionModelSource;
-  executionSource: 'local' | 'desktop';
+  executionSource: ConversationSourceRef['kind'];
   onQuoteTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
   onQuoteWindowReady?: () => void;
   onQuoteTakeover?: () => void;
