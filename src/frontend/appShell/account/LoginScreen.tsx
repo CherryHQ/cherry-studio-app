@@ -1,6 +1,7 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, Image } from '@cherrystudio/ui/components';
+import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -118,7 +119,7 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
           className={
             isFoldSplit
               ? 'flex-1 items-center justify-center gap-5 px-8 py-12'
-              : 'mx-auto w-full max-w-[460px] flex-grow items-center justify-center gap-5 px-8 py-12'
+              : `mx-auto ${CONTENT_WIDTH_CLASSES.compact} flex-grow items-center justify-center gap-5 px-8 py-12`
           }
         >
           <Image
@@ -142,9 +143,9 @@ export function LoginScreen({ onLeave, onSignedIn, purpose, returnTo }: LoginScr
         <View
           className={
             isFoldSplit
-              ? 'mx-auto w-full max-w-[460px] flex-1 justify-center gap-4 px-6'
+              ? `mx-auto ${CONTENT_WIDTH_CLASSES.compact} flex-1 justify-center gap-4 px-6`
               : isWide
-                ? 'mx-auto w-full max-w-[460px] gap-4 px-6'
+                ? `mx-auto ${CONTENT_WIDTH_CLASSES.compact} gap-4 px-6`
                 : 'gap-4 px-6'
           }
         >

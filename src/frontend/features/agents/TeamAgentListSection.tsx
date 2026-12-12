@@ -1,5 +1,6 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import { ContentState } from '@cherrystudio/ui/components';
+import { PageContainer } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
@@ -93,7 +94,7 @@ export function TeamAgentListSection({
         .join(' · ');
 
       return (
-        <View className="mx-auto w-full max-w-[720px]">
+        <PageContainer gutter="none" maxWidth="reading">
           <View
             className={cn(
               'overflow-hidden border-continuous bg-card',
@@ -141,7 +142,7 @@ export function TeamAgentListSection({
               </Pressable>
             </View>
           </View>
-        </View>
+        </PageContainer>
       );
     },
     [t],

@@ -10,6 +10,7 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { Fragment, useCallback, useState } from 'react';
@@ -209,7 +210,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
         className="flex-1 bg-background"
         style={{ paddingLeft: left, paddingRight: right, paddingTop: contentTopInset }}
       >
-        <View className="w-full max-w-[800px] self-center gap-1 px-4 pt-2 pb-4">
+        <View className={`${CONTENT_WIDTH_CLASSES.wide} self-center gap-1 px-4 pt-2 pb-4`}>
           <Breadcrumbs
             disabled={busy}
             items={[
@@ -236,7 +237,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
         </View>
         {action.busy ? (
           <View
-            className="w-full max-w-[800px] self-center gap-2 px-4 pb-4"
+            className={`${CONTENT_WIDTH_CLASSES.wide} self-center gap-2 px-4 pb-4`}
             accessibilityLiveRegion="polite"
           >
             {progress ? (
@@ -259,7 +260,7 @@ function RemoteFiles({ profile }: { profile: SshProfile }) {
         <ScrollView
           key={path}
           className="flex-1"
-          contentContainerClassName="w-full max-w-[800px] grow self-center px-4"
+          contentContainerClassName={`${CONTENT_WIDTH_CLASSES.wide} grow self-center px-4`}
           contentContainerStyle={{ paddingBottom: bottom + 16 }}
           showsVerticalScrollIndicator={false}
           testID="ssh-file-list"

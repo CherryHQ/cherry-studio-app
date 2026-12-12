@@ -101,9 +101,9 @@ function DictationButton({ state, level, start, stop }: Dictation) {
             testID="chat-composer-dictation-transcribing"
           />
         ) : isActive ? (
-          <CheckIcon className="size-[17px] text-background" />
+          <CheckIcon className="size-4.25 text-background" />
         ) : (
-          <MicIcon className="size-[17px] text-background" />
+          <MicIcon className="size-4.25 text-background" />
         )}
       </Animated.View>
     </Composer.Action>

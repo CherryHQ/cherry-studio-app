@@ -245,7 +245,7 @@ export function SubscriptionSheet({
                   <View className="gap-4">
                     {highlights.map((text) => (
                       <View className="flex-row items-start gap-2.5" key={text}>
-                        <View className="h-[26px] justify-center">
+                        <View className="h-6.5 justify-center">
                           <CheckIcon className="size-5 text-brand" />
                         </View>
                         <Text className="flex-1 text-[17px] font-medium leading-[26px] text-foreground">
