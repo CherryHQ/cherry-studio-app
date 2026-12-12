@@ -7,9 +7,10 @@ import {
   Section,
   SearchField,
 } from '@cherrystudio/ui/components';
+import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, Text, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiUsageDetail, AiUsageDetailRow } from '@/frontend/components/AiUsageDetail';
@@ -96,8 +97,9 @@ export function AiUsageRecords({
       costCurrency: costCurrency ?? currency,
     },
   });
-  const items = query.pages.flatMap((page) => page.items);
-  const listRef = useResetScrollOnChange<FlatList<AiUsageRecordEntry>>(
+  const items = useMemo(() => query.pages.flatMap((page) => page.items), [query.pages]);
+  const rowFormat = useMemo(() => ({ sortBy, currency, locale }), [sortBy, currency, locale]);
+  const listRef = useResetScrollOnChange<LegendListRef>(
     JSON.stringify([range, filters, costCurrency, sortBy, currency]),
   );
   const dateFormatter = useMemo(
@@ -112,9 +114,11 @@ export function AiUsageRecords({
   );
   return (
     <>
-      <FlatList
+      <LegendList
         ref={listRef}
         data={items}
+        extraData={rowFormat}
+        recycleItems
         keyExtractor={(item) => item.id}
         ItemSeparatorComponent={RecordSeparator}
         contentContainerStyle={{

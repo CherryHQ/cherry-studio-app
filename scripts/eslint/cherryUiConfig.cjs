@@ -9,6 +9,11 @@ const legacyUiAllowlist = {
   directExpoHaptics: ['src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx'],
   imports: {
     Easing: [],
+    FlatList: [
+      'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
+      'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
+      'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
+    ],
     PanResponder: ['packages/ui/src/components/image-editor/use-image-pan-responder.ts'],
     runOnJS: [],
   },
@@ -128,6 +133,18 @@ const productUiImportRestrictions = [
     importNames: ['TextInput'],
     message: productUiReplacements.TextInput,
   },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['FlatList'],
+    message:
+      "Use LegendList from '@legendapp/list/react-native' for paginated lists or FlashList from '@shopify/flash-list' for grids in CherryUI layouts.",
+  },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['SectionList'],
+    message:
+      "Use SectionList from '@legendapp/list/section-list' for grouped data in CherryUI layouts.",
+  },
 ];
 
 const symbolImportRestrictions = [
@@ -151,13 +168,32 @@ const symbolImportRestrictions = [
   },
 ];
 
+const productListRestrictions = [
+  {
+    packageName: 'react-native',
+    importName: 'FlatList',
+    exemptFiles: legacyUiAllowlist.imports.FlatList,
+    message:
+      "Use LegendList from '@legendapp/list/react-native' for vertical/paginated lists (specialized pagers/grids require an explicit allowlist entry).",
+  },
+  {
+    packageName: 'react-native',
+    importName: 'SectionList',
+    exemptFiles: [],
+    message:
+      "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.",
+  },
+];
+
 function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
-  const productPaths = files.every((file) => file.startsWith('src/'))
-    ? productUiImportRestrictions
-    : [];
+  const isProduct = files.every((file) => file.startsWith('src/'));
+  const productPaths = isProduct ? productUiImportRestrictions : [];
+  const symbols = isProduct
+    ? [...symbolImportRestrictions, ...productListRestrictions]
+    : symbolImportRestrictions;
   // Flat config replaces rule options. Every block carries its scope's full import policy.
   function block(matchingFiles, exemptFile) {
-    const symbolPaths = symbolImportRestrictions
+    const symbolPaths = symbols
       .filter(({ exemptFiles }) => !exemptFiles.includes(exemptFile))
       .map(({ packageName, importName, message }) => ({
         name: packageName,
@@ -180,7 +216,7 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
     };
   }
 
-  const exemptFiles = new Set(symbolImportRestrictions.flatMap(({ exemptFiles }) => exemptFiles));
+  const exemptFiles = new Set(symbols.flatMap(({ exemptFiles }) => exemptFiles));
   return [
     block(files),
     ...Array.from(exemptFiles, (file) =>
