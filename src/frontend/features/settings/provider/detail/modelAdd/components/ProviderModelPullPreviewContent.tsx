@@ -1,4 +1,5 @@
 import { Button } from '@cherrystudio/ui/components';
+import { layoutSpacing, PageContainer } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -152,7 +153,7 @@ export function ProviderModelPullPreviewContent({
         {purposeTabs}
       </ModelSearchControls>
     ) : purposeTabs ? (
-      <View className="px-4 pt-1 pb-2">{purposeTabs}</View>
+      <PageContainer className="pt-1 pb-2">{purposeTabs}</PageContainer>
     ) : null;
 
   return (
@@ -170,11 +171,11 @@ export function ProviderModelPullPreviewContent({
       keyExtractor={pullListKeyExtractor}
       ListFooterComponent={
         isSearchEmpty ? (
-          <View className="items-center justify-center px-4 py-10">
+          <PageContainer className="items-center justify-center py-10">
             <Text className="text-center text-base text-foreground">
               {t('settings.provider.models.search.empty')}
             </Text>
-          </View>
+          </PageContainer>
         ) : null
       }
       ListHeaderComponent={listHeader}
@@ -260,11 +261,11 @@ const PullSectionHeader = memo(function PullSectionHeader({
   const actionLabel = t(isSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll');
 
   return (
-    <View
+    <PageContainer
       className={
         isFirstSection
-          ? 'flex-row items-center gap-2 px-4 pb-2'
-          : 'mt-3 flex-row items-center gap-2 px-4 pb-2'
+          ? 'flex-row items-center gap-2 pb-2'
+          : 'mt-3 flex-row items-center gap-2 pb-2'
       }
     >
       <Text className="font-medium text-foreground-tertiary text-sm">
@@ -289,7 +290,7 @@ const PullSectionHeader = memo(function PullSectionHeader({
           <Button.Label>{actionLabel}</Button.Label>
         </Button>
       </View>
-    </View>
+    </PageContainer>
   );
 });
 
@@ -345,6 +346,6 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   listContent: {
-    paddingBottom: 24,
+    paddingBottom: layoutSpacing.listBottomPadding,
   },
 });

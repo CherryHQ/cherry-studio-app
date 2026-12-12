@@ -421,8 +421,10 @@ const borderRadius =
 tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
   valid: [
     'const style = { borderRadius: 0, borderTopLeftRadius: 9999, borderBottomLeftRadius: radius };',
-    '<View className="rounded-full" />;',
-    'const payload = { borderRadius: 8 };',
+    'const style = { borderStartStartRadius: 0, borderEndEndRadius: 9999 };',
+    "const radius = useResolveClassNames('rounded-xl'); const style = { borderStartEndRadius: radius.borderRadius };",
+    '<View className="rounded-full" style={{ borderEndStartRadius: radius }} />;',
+    'const payload = { borderRadius: 8, borderTopRightRadius: 12, borderEndStartRadius: 16 };',
   ],
   invalid: [
     ...[
@@ -431,7 +433,19 @@ tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
       'borderTopRightRadius',
       'borderBottomLeftRadius',
       'borderBottomRightRadius',
+      'borderStartStartRadius',
+      'borderStartEndRadius',
+      'borderEndStartRadius',
+      'borderEndEndRadius',
     ].map((prop) => ({ code: `<View style={{ '${prop}': 8 }} />;`, errors: [borderRadius] })),
+    {
+      code: 'StyleSheet.create({ card: { borderBottomLeftRadius: 16, borderTopRightRadius: 12 } });',
+      errors: [borderRadius, borderRadius],
+    },
+    {
+      code: 'const style = { borderEndStartRadius: 12 as const };',
+      errors: [borderRadius],
+    },
   ],
 });
 
@@ -501,6 +515,15 @@ it.each([
 
 describe('legacy UI exceptions', () => {
   const linter = new Linter({ cwd: root });
+
+  it.each(legacyUiAllowlist.rules['no-numeric-border-radius'])(
+    'preserves the corner radius exception in %s',
+    (filename) => {
+      const code = 'export const style = { borderStartStartRadius: 16 };';
+      expect(linter.verify(code, eslintConfig, { filename })).toEqual([]);
+    },
+  );
+
   function violations(filename: string, ruleId: string, options?: object) {
     const source = readFileSync(path.join(root, filename), 'utf8');
     const messages = linter.verify(

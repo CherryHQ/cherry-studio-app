@@ -1,4 +1,5 @@
 import { ContentState, ScrollInteractionBoundary } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -47,7 +48,10 @@ export function ShareDestinationScreen() {
           {(scrollHandlers) => (
             <ScrollView
               {...scrollHandlers}
-              contentContainerStyle={{ paddingTop: 8, paddingBottom: insets.bottom + 16 }}
+              contentContainerStyle={{
+                paddingTop: layoutSpacing.listTopPadding,
+                paddingBottom: insets.bottom + layoutSpacing.pageGutter,
+              }}
               contentInsetAdjustmentBehavior="automatic"
               showsVerticalScrollIndicator={false}
               testID="share-destination-list"
