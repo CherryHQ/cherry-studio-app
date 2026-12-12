@@ -120,6 +120,7 @@ type OperatorTask = {
   gate: TaskGate;
   signal: AbortSignal;
   getSurface(): PhoneControlSurface;
+  isPreviewActive?(): boolean;
   onLaunchSettling?(until: number): void;
   onObservation(observation: PhoneControlObservation): void;
   onAction(description: string): void;
@@ -194,11 +195,12 @@ export class PhoneOperatorAgent {
       gate.blockApp(packageName);
       return { ...phoneControlAppBlocked(packageName), steps };
     };
-    const record = (action: PhoneControlActionRequest, detail: string) => {
+    const record = (action: PhoneControlActionRequest, detail: string, failed = false) => {
       const step = {
         stepIndex: steps.length + 1,
         action: action.type,
         detail,
+        ...(failed && { failed }),
         timestamp: Date.now(),
       };
       steps.push(step);
@@ -220,7 +222,7 @@ export class PhoneOperatorAgent {
       const retryCapture = async () => {
         wantsScreenshot = true;
         if (++captureFailures >= MAX_CAPTURE_ATTEMPTS) {
-          gate.pause('unknown', 'Open an accessible app on the selected display, then resume.');
+          gate.pause('unknown', 'screen_unavailable');
         } else {
           await waitForCapture();
         }
@@ -249,21 +251,24 @@ export class PhoneOperatorAgent {
         }
         if (pendingLaunch) {
           const app = pendingLaunch;
-          task.onAction(`Open ${app.label}`);
+          task.onAction(app.label);
           if (!gate.isCurrent(generation)) continue;
           if (task.isAppBlocked(app.packageName)) return blocked(app.packageName);
           pendingLaunch = undefined;
           markLaunch();
-          const launched = await this.driver.launchApp(app.packageName, surface.displayId);
+          const launched = await this.driver
+            .launchApp(app.packageName, surface.displayId)
+            .catch(() => false);
           record(
             { type: 'launch_app', packageName: app.packageName },
             launched ? `Opened ${app.label}` : `Could not open ${app.label}`,
+            !launched,
           );
           if (!launched) {
             if (await this.recoverSurface(task, surface, generation)) continue;
             if (!gate.isCurrent(generation)) continue;
             if (surface.mode === 'virtual_display') {
-              gate.pause('app_conflict', `Could not open ${app.label} on the virtual display.`);
+              gate.pause('app_conflict', 'virtual_display_conflict');
               continue;
             }
             return finish('error', `Could not open ${app.label}.`);
@@ -272,8 +277,9 @@ export class PhoneOperatorAgent {
         }
 
         if (!gate.isCurrent(generation)) continue;
+        const preview = surface.mode === 'virtual_display' && task.isPreviewActive?.();
         const captured: PhoneControlObservation | null = await this.driver
-          .captureState(surface.displayId, wantsScreenshot)
+          .captureState(surface.displayId, wantsScreenshot || !!preview)
           .catch(() => null);
         if (!gate.isCurrent(generation)) continue;
         const startingOnCherry = isInitialCherryWindow(
@@ -327,21 +333,21 @@ export class PhoneOperatorAgent {
             await waitForCapture();
             continue;
           }
-          gate.pause('app_conflict', `Return to ${targetApp.label}, then resume.`);
+          gate.pause('app_conflict', 'return_to_app');
           continue;
-        }
-        const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
-        if (needsPixels && decide.acceptsImages === false) {
-          return finish(
-            'error',
-            'Selected model cannot inspect screens without UI text; select a vision-capable model.',
-          );
         }
         const availableApps = targetApp
           ? []
           : apps.filter((app) => !task.isAppBlocked(app.packageName));
         // Only the initial app chooser can use the installed-app list as its entire input.
         const choosingApp = startingOnCherry && availableApps.length > 0 && !isVerifying;
+        const needsPixels: boolean = !hasMeaningfulUiTree(screen.uiTree);
+        if (!choosingApp && needsPixels && decide.acceptsImages === false) {
+          return finish(
+            'error',
+            'Selected model cannot inspect screens without UI text; select a vision-capable model.',
+          );
+        }
         if (!choosingApp && needsPixels && !screen.screenshotBase64?.trim()) {
           if (wantsScreenshot) await retryCapture();
           else wantsScreenshot = true;
@@ -365,7 +371,11 @@ export class PhoneOperatorAgent {
               goal: request.goal,
               targetApp,
               apps: availableApps,
-              observation: screen,
+              // A frame requested only for the local preview need not go to the model.
+              observation:
+                wantsScreenshot || needsPixels
+                  ? screen
+                  : { ...screen, screenshotBase64: undefined, visualGrid: undefined },
               recentSteps: steps.slice(-8),
               remainingActions: request.maxSteps - steps.length,
               isVerifying,
@@ -531,10 +541,7 @@ export class PhoneOperatorAgent {
             return finish('stopped', 'The user declined the sensitive action.');
           }
           if (!returnedToTarget) {
-            gate.pause(
-              'app_conflict',
-              'Return to the target app and resume to review the action again.',
-            );
+            gate.pause('app_conflict', 'return_to_app');
             continue;
           }
           confirmationToken = id;
@@ -616,6 +623,7 @@ export class PhoneOperatorAgent {
         record(
           proposed,
           result.ok ? decision.description : `Action failed: ${result.message ?? 'unknown'}`,
+          !result.ok,
         );
         if (proposed.type === 'launch_app' && result.ok) markLaunch();
         wantsScreenshot = needsPixels || !result.ok;
@@ -635,6 +643,8 @@ export class PhoneOperatorAgent {
         'Phone Control reached its decision limit before verifying the result.',
       );
     } catch (error) {
+      if (gate.pauseReason === 'confirmation_timeout')
+        return finish('stopped', 'confirmation_timeout');
       if (gate.appBlocked) return { ...phoneControlAppBlocked(gate.appBlocked), steps };
       if (signal.aborted || gate.status === 'stopped')
         return finish('stopped', 'Phone Control task stopped.');
@@ -652,7 +662,7 @@ export class PhoneOperatorAgent {
     if (!task.gate.isCurrent(generation)) return false;
     await this.driver.destroyVirtualDisplay().catch(() => undefined);
     if (task.gate.isCurrent(generation)) {
-      task.gate.pause('shell_disconnected', 'Reconnect the helper to resume on a virtual display.');
+      task.gate.pause('shell_disconnected');
     }
     return true;
   }
@@ -799,6 +809,7 @@ function confirmationPreview(action: PhoneControlActionRequest, screen: PhoneCon
     ...(point &&
       screen.width > 0 &&
       screen.height > 0 && {
+        ...(action.type === 'swipe' && { targetEndPoint: action.to }),
         targetPoint: {
           x: point.x,
           y: point.y,

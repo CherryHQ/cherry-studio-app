@@ -8,21 +8,22 @@ import {
 import { usePathname, useRootNavigationState, useRouter } from 'expo-router';
 import { useEffect, useEffectEvent } from 'react';
 
+import { chatHref } from '@/frontend/appShell/navigation/chat';
+import { useBackendModule } from '@/frontend/data';
 import { parseBackgroundTaskUrl } from '@/shared/backgroundActivity/taskLink';
 import { BACKGROUND_NOTIFICATION_OWNER } from '@/shared/backgroundActivity/types';
 import { loggerService } from '@/shared/core/logger/LoggerService';
 
+import { isPhoneControlAvailable } from '../../../../../modules/phone-control';
 import { backgroundActivityHref } from '../backgroundActivityNavigation';
 import { isBackgroundTaskVisible } from '../foregroundActivityAttention';
 
 const logger = loggerService.withContext('BackgroundActivityNavigation');
 
-/**
- * Opens a tapped background-task notification on every platform that raises
- * them: the Android attention runtime and the iOS reply completion notifier.
- */
+/** Routes task notification taps and Android Phone Control capsule actions. */
 export function useBackgroundActivityNavigation(): void {
   const router = useRouter();
+  const phoneControl = useBackendModule('phoneControl');
   const navigationKey = useRootNavigationState()?.key;
   const response = useLastNotificationResponse();
   const pathname = usePathname();
@@ -33,6 +34,15 @@ export function useBackgroundActivityNavigation(): void {
       else router.navigate(href);
     },
   );
+
+  useEffect(() => {
+    if (!navigationKey || !isPhoneControlAvailable()) return;
+    return phoneControl.subscribeOpenConversation((sessionId) => {
+      if (!isBackgroundTaskVisible({ kind: 'chat', sessionId })) {
+        openDestination(chatHref({ kind: 'session', sessionId }));
+      }
+    });
+  }, [navigationKey, phoneControl]);
 
   useEffect(() => {
     if (!navigationKey || !response) return;

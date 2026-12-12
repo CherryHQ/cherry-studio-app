@@ -21,8 +21,16 @@ export type PhoneControlTakeoverReason =
   | 'app_conflict'
   | 'shell_disconnected'
   | 'sensitive_action'
+  | 'confirmation_timeout'
   | 'manual'
   | 'unknown';
+
+export type PhoneControlPauseDetail =
+  | 'accessibility_required'
+  | 'screen_unavailable'
+  | 'keep_alive_failed'
+  | 'return_to_app'
+  | 'virtual_display_conflict';
 
 export type PhoneControlPipState = 'collapsed' | 'expanded' | 'closed';
 export type PhoneControlCapsuleState = 'hidden' | 'edge' | 'ball' | 'pill' | 'card';
@@ -186,6 +194,8 @@ export interface PhoneControlPendingConfirmation {
   /** Bound to this approval, never filled from a previous preview. */
   screenshotBase64?: string;
   targetPoint?: PhoneControlPoint & { displayWidth: number; displayHeight: number };
+  /** Swipe destination in the same display pixels as targetPoint. */
+  targetEndPoint?: PhoneControlPoint;
   createdAt: number;
 }
 
@@ -193,6 +203,7 @@ export interface PhoneControlTaskStep {
   stepIndex: number;
   action: PhoneControlActionType;
   detail?: string;
+  failed?: boolean;
   timestamp: number;
 }
 
@@ -254,7 +265,7 @@ export interface PhoneControlState {
   latestScreenshotBase64: string | null;
   latestScreenshotUpdatedAt: number | null;
   pauseReason: PhoneControlTakeoverReason | null;
-  pauseDetail: string | null;
+  pauseDetail: PhoneControlPauseDetail | null;
   pendingConfirmation: PhoneControlPendingConfirmation | null;
   pipState: PhoneControlPipState;
   capsuleState: PhoneControlCapsuleState;
@@ -265,6 +276,7 @@ export interface PhoneControlState {
 export interface PhoneControlModule {
   getSnapshot(): PhoneControlState;
   subscribe(listener: () => void): () => void;
+  subscribeOpenConversation(listener: (conversationId: string) => void): () => void;
   reconnectHelper(): Promise<boolean>;
   runSelfCheck(): Promise<PhoneControlSelfCheck>;
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
@@ -286,6 +298,7 @@ export interface PhoneControlModule {
   stopGuidedPairing?(): Promise<void>;
   pauseTask(): Promise<void>;
   resumeTask(): Promise<boolean>;
+  resumeOnMainScreen(): Promise<boolean>;
   stopTask(): Promise<void>;
   setPipState(state: PhoneControlPipState): void;
   respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean): Promise<void>;

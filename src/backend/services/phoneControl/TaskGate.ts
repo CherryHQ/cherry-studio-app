@@ -1,6 +1,7 @@
 import { ActionApprovalGate } from '@/backend/services/actionApproval';
 import { raceAbort } from '@/backend/utils/raceAbort';
 import type {
+  PhoneControlPauseDetail,
   PhoneControlPendingConfirmation,
   PhoneControlTakeoverReason,
   PhoneControlTaskStatus,
@@ -16,7 +17,7 @@ import { phoneControlAppBlocked } from './phoneControlAppAccess';
 type GateState = Readonly<{
   status: PhoneControlTaskStatus;
   pauseReason: PhoneControlTakeoverReason | null;
-  pauseDetail: string | null;
+  pauseDetail: PhoneControlPauseDetail | null;
   pendingConfirmation: PhoneControlPendingConfirmation | null;
   errorMessage: string | null;
 }>;
@@ -28,15 +29,21 @@ export class TaskGate {
   private epoch = 0;
   private observation = new AbortController();
   private readonly waiters = new Set<() => void>();
-  private confirmation?: { id: string; resolve(choice: ActionApprovalChoice): void };
+  private confirmation?: {
+    id: string;
+    expiresAt: number;
+    resolve(choice: ActionApprovalChoice): void;
+  };
   private blockedPackage?: string;
+  private readonly confirmationTimeoutMs: number;
   readonly approval: ActionApprovalGate;
 
   constructor(
     private readonly onChange: (state: GateState) => void,
     provenance: ActionRunProvenance,
-    settings?: ActionApprovalSettings,
+    settings?: ActionApprovalSettings & { confirmationTimeoutMs?: number },
   ) {
+    this.confirmationTimeoutMs = settings?.confirmationTimeoutMs ?? 120_000;
     this.approval = new ActionApprovalGate(provenance, settings);
   }
 
@@ -78,12 +85,13 @@ export class TaskGate {
     if (this.status === 'idle') this.publish({ status: 'running' });
   }
 
-  pause(reason: PhoneControlTakeoverReason, detail?: string) {
+  pause(reason: PhoneControlTakeoverReason, detail?: PhoneControlPauseDetail) {
     if (this.status === 'idle' || this.isFinished) return;
     if (
       this.status !== 'running' &&
       this.status !== 'confirming' &&
-      this.state.pauseReason === reason
+      this.state.pauseReason === reason &&
+      (!detail || this.state.pauseDetail === detail)
     )
       return;
     const status = reason === 'manual' || reason === 'user_interrupt' ? 'paused' : 'waiting_user';
@@ -135,15 +143,23 @@ export class TaskGate {
     signal.throwIfAborted();
     if (this.status !== 'running') throw new Error('Phone Control is not ready for confirmation.');
     const response = new Promise<ActionApprovalChoice>((resolve) => {
-      this.confirmation = { id: pending.id, resolve };
+      this.confirmation = {
+        id: pending.id,
+        expiresAt: Date.now() + this.confirmationTimeoutMs,
+        resolve,
+      };
     });
+    const timeout = setTimeout(
+      () => this.expireConfirmation(pending.id),
+      this.confirmationTimeoutMs,
+    );
     this.publish({
       status: 'confirming',
       pauseReason: 'sensitive_action',
       pendingConfirmation: pending,
     });
     try {
-      const choice = await raceAbort(response, signal);
+      const choice = await raceAbort(response, signal).finally(() => clearTimeout(timeout));
       if (this.isFinished) throw new Error(this.state.errorMessage ?? 'Phone Control task ended.');
       if (choice !== 'deny' && this.confirmation?.id === pending.id) await onApproved?.();
       return choice;
@@ -155,16 +171,27 @@ export class TaskGate {
     }
   }
 
+  private expireConfirmation(id: string) {
+    if (this.state.pendingConfirmation?.id !== id) return;
+    this.invalidate({
+      status: 'stopped',
+      pauseReason: 'confirmation_timeout',
+      errorMessage: 'confirmation_timeout',
+    });
+  }
+
   respondToConfirmation(id: string, choice: ActionApprovalChoice | boolean) {
     const pending = this.state.pendingConfirmation;
-    if (this.status !== 'confirming' || pending?.id !== id) return;
+    if (this.status !== 'confirming' || pending?.id !== id || !this.confirmation) return;
+    // A delayed timer can run after the first tap on return from the background.
+    if (Date.now() >= this.confirmation.expiresAt) return this.expireConfirmation(id);
     const allowed = choice === true || choice === 'once';
     const taskWide =
       choice === 'task' &&
       pending.allowTaskWide &&
       !pending.isPayment &&
       pending.riskLevel !== 'unknown';
-    this.confirmation?.resolve(taskWide ? 'task' : allowed ? 'once' : 'deny');
+    this.confirmation.resolve(taskWide ? 'task' : allowed ? 'once' : 'deny');
     this.publish({ pendingConfirmation: null });
   }
 

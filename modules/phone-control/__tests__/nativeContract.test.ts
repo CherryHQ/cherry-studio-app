@@ -320,7 +320,9 @@ test('publishes code readiness only after the alert posts and replaces stale dis
   );
   expect(virtualDisplay).toContain('if (settingsOpened) startGuidedPairing()');
   expect(notifier).toMatch(/intent.action == DISMISS\) \{\s*stop\(\)/);
-  expect(search).toMatch(/delay\(NOTIFICATION_TIMEOUT_MS\)\s*stop\(\)/);
+  expect(search).toMatch(
+    /delay\(NOTIFICATION_TIMEOUT_MS\)\s*status\("failed", "pairing_timeout"\)\s*stop\(emitIdle = false\)/,
+  );
 });
 
 test('lists distinct launchable apps and filters protected packages before producing app records', () => {

@@ -29,6 +29,7 @@ function setup() {
   return {
     listApps,
     runTask,
+    port,
     controller,
     list: (input: RuntimeJsonValue = {}) => execute(createPhoneListAppsTool(port), input),
     run: (input: RuntimeJsonValue) =>
@@ -156,5 +157,21 @@ test('returns app access denial as structured feedback to the calling model', as
   await expect(tool.run({ goal: 'Open the notes' })).resolves.toEqual({
     value: result,
     artifacts: [],
+  });
+});
+
+test('explains how to supply the installed package for a background task', () => {
+  const { port } = setup();
+  const tool = createPhoneRunTaskTool(port, model, undefined, {
+    origin: 'ui',
+    attendance: 'interactive',
+  });
+  expect(tool.description).toMatch(/phone_list_apps.*package_name.*background mode/i);
+  expect(tool.inputSchema).toMatchObject({
+    properties: {
+      package_name: {
+        description: expect.stringMatching(/packageName.*phone_list_apps.*background mode/i),
+      },
+    },
   });
 });

@@ -88,7 +88,8 @@ internal class PhoneControlPairingNotifier(
         }
       }
       delay(NOTIFICATION_TIMEOUT_MS)
-      stop()
+      status("failed", "pairing_timeout")
+      stop(emitIdle = false)
     }
   }
 

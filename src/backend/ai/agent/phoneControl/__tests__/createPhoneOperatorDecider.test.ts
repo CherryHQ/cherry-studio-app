@@ -141,11 +141,20 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
     });
     const open = jest.fn(async () => session);
     const { signal } = new AbortController();
-    const decide = await createPhoneOperatorDecider({ preflightModel, open })(
+    const preparing = createPhoneOperatorDecider({ preflightModel, open })(
       turnModel,
       signal,
       capability === 'unset' ? undefined : preferredModel,
     );
+    if (capability === 'text' || capability === 'unavailable') {
+      await expect(preparing).rejects.toThrow(
+        capability === 'text' ? 'vision_model_not_multimodal' : 'vision_model_unavailable',
+      );
+      expect(preflightModel.mock.calls).toEqual([[preferredModel]]);
+      expect(open).not.toHaveBeenCalled();
+      return;
+    }
+    const decide = await preparing;
     expect(decide.acceptsImages).toBe(capability !== 'unset');
     for (const isVerifying of [false, true]) {
       await expect(
@@ -162,13 +171,9 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
         ),
       ).resolves.toEqual(complete);
     }
-    expect(preflightModel.mock.calls).toEqual(
-      capability === 'unset'
-        ? [[turnModel]]
-        : capability === 'image'
-          ? [[preferredModel]]
-          : [[preferredModel], [turnModel]],
-    );
+    expect(preflightModel.mock.calls).toEqual([
+      [capability === 'unset' ? turnModel : preferredModel],
+    ]);
     expect(execute).toHaveBeenCalledTimes(2);
     for (const [index, [{ model, input, history }]] of execute.mock.calls.entries()) {
       const image = capability !== 'unset';
@@ -193,3 +198,18 @@ test.each(['image', 'text', 'unavailable', 'unset'] as const)(
     expect(session.close).toHaveBeenCalledTimes(2);
   },
 );
+
+test('preserves cancellation while checking the dedicated model without opening another provider', async () => {
+  const controller = new AbortController();
+  const preflightModel = jest.fn(() => new Promise<RuntimeModelPreflight>(() => {}));
+  const open = jest.fn();
+  const preparing = createPhoneOperatorDecider({ preflightModel, open })(
+    turnModel,
+    controller.signal,
+    preferredModel,
+  );
+  controller.abort(new Error('Cancelled by user'));
+  await expect(preparing).rejects.toThrow('Cancelled by user');
+  expect(preflightModel.mock.calls).toEqual([[preferredModel]]);
+  expect(open).not.toHaveBeenCalled();
+});

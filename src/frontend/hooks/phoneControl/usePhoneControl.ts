@@ -18,6 +18,7 @@ export function usePhoneControl() {
     listInstalledApps: phoneControl.listInstalledApps,
     pauseTask: phoneControl.pauseTask,
     resumeTask: phoneControl.resumeTask,
+    resumeOnMainScreen: phoneControl.resumeOnMainScreen,
     stopTask: phoneControl.stopTask,
     setPipState: phoneControl.setPipState,
     respondToConfirmation: phoneControl.respondToConfirmation,

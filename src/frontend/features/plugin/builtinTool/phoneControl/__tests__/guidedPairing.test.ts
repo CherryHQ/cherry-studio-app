@@ -1,6 +1,6 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 
-import { getPairingPhase, openGuidedPairingSettings } from '../guidedPairing';
+import { getPairingPhase, openGuidedPairingSettings, pairingErrorKey } from '../guidedPairing';
 
 jest.mock('react-native', () => ({
   Platform: { OS: 'android', Version: 33 },
@@ -109,4 +109,18 @@ test('a stale connected label cannot hide the pairing steps', () => {
   expect(
     getPairingPhase(null, { helperStatus: 'connected', helperConnected: false, checkedAt: 4 }),
   ).toBe('idle');
+});
+
+test.each([
+  ['helper_attach_failed', 'phoneControl.setup.pairing.helperFailed'],
+  ['helper_start_failed', 'phoneControl.setup.pairing.helperFailed'],
+  ['pairing_unauthorized', 'phoneControl.setup.pairing.unauthorized'],
+  ['unauthorized', 'phoneControl.setup.pairing.unauthorized'],
+  ['notifications_unavailable', 'phoneControl.setup.pairing.notificationsUnavailable'],
+  ['pairing_failed', 'phoneControl.guided.failed'],
+  ['pairing_timeout', 'phoneControl.setup.pairing.timeout'],
+  ['timeout', 'phoneControl.setup.pairing.timeout'],
+  ['unexpected', 'phoneControl.setup.pairing.failed'],
+])('selects recovery instructions for %s', (message, key) => {
+  expect(pairingErrorKey(message)).toBe(key);
 });

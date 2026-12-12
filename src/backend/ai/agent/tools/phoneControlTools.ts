@@ -21,7 +21,7 @@ const taskInput = z.strictObject({
     .max(255)
     .optional()
     .describe(
-      'Installed Android package returned by phone_list_apps. Supply this when the user names an app.',
+      'Exact packageName returned by phone_list_apps. Supply it whenever known. Required in background mode.',
     ),
   max_steps: z
     .number()
@@ -69,7 +69,7 @@ export function createPhoneRunTaskTool(
     providerName: 'phone_run_task',
     displayName: 'Run Android phone task',
     description:
-      'Operate Android apps for one explicit user-requested goal. Supports screen read-back, user takeover and sensitive-action confirmation. Returns observed progress and the final task status.',
+      'Operate Android apps for one explicit user-requested goal. Resolve the app with phone_list_apps and supply its packageName as package_name whenever known, always in background mode. Supports screen read-back, user takeover and sensitive-action confirmation. Returns observed progress and the final task status.',
     inputSchema: toRuntimeInputSchema(taskInput),
     approval: 'ask',
     effect: 'write',

@@ -6,6 +6,7 @@ import type {
   KeepAliveSource,
 } from '@/backend/services/keepAlive/KeepAliveCoordinator';
 import type { ScreenAwakePort } from '@/backend/services/screenAwake';
+import { raceAbort } from '@/backend/utils/raceAbort';
 import { isHelperConnected } from '@/shared/contracts/phoneControl';
 import type {
   PhoneControlMode,
@@ -67,6 +68,7 @@ type RuntimeDependencies = {
   operator: PhoneOperatorAgent;
   preference: Pick<PreferenceService, 'get' | 'readCached' | 'subscribeChange'>;
   ownPackageName?: string;
+  confirmationTimeoutMs?: number;
   isAvailable?: () => boolean;
   keepAlive: Pick<KeepAliveSource, 'acquire'>;
   screenAwake: ScreenAwakePort;
@@ -92,6 +94,7 @@ export type PhoneControlToolPort = Pick<PhoneControlRuntime, 'listApps' | 'runTa
 export class PhoneControlRuntime implements PhoneControlModule {
   private snapshot: PhoneControlState = Object.freeze(IDLE_STATE);
   private readonly listeners = new Set<() => void>();
+  private readonly conversationListeners = new Set<(id: string) => void>();
   private active?: ActiveTask;
   private disposal?: Promise<void>;
   private selfCheckRequest = 0;
@@ -108,6 +111,13 @@ export class PhoneControlRuntime implements PhoneControlModule {
     this.listeners.add(listener);
     return () => {
       this.listeners.delete(listener);
+    };
+  };
+
+  subscribeOpenConversation = (listener: (id: string) => void) => {
+    this.conversationListeners.add(listener);
+    return () => {
+      this.conversationListeners.delete(listener);
     };
   };
 
@@ -240,16 +250,64 @@ export class PhoneControlRuntime implements PhoneControlModule {
   pauseTask = async () => {
     this.active?.gate.pause('manual');
   };
-  resumeTask = async () => {
+  resumeTask = () => this.startResume(false);
+  resumeOnMainScreen = () => this.startResume(true);
+
+  private async startResume(onMainScreen: boolean) {
     const task = this.active;
     if (!task || (task.gate.status !== 'paused' && task.gate.status !== 'waiting_user'))
       return false;
-    return (task.resuming ??= this.resume(task).finally(() => {
+    if (
+      onMainScreen &&
+      (!this.snapshot.targetPackageName ||
+        (task.gate.pauseReason !== 'app_conflict' &&
+          task.gate.pauseReason !== 'shell_disconnected'))
+    )
+      return false;
+    if (task.resuming) return onMainScreen ? false : task.resuming;
+    task.resuming = this.resume(task, onMainScreen).finally(() => {
       task.resuming = undefined;
-    }));
-  };
+    });
+    return task.resuming;
+  }
 
-  private async resume(task: ActiveTask) {
+  private async clearMainDisplay(task: ActiveTask, target: string) {
+    const { driver, ownPackageName } = this.deps;
+    const signal = AbortSignal.any([task.gate.observationSignal, AbortSignal.timeout(1_500)]);
+    try {
+      const opened =
+        ownPackageName &&
+        (await raceAbort(
+          driver.bringAppToForeground(ownPackageName).catch(() => false),
+          signal,
+        ));
+      if (!opened) {
+        signal.throwIfAborted();
+        await raceAbort(driver.performAction({ type: 'home' }, 0, target), signal);
+      }
+      // Launch success is not foreground evidence. Never publish these display-zero probes.
+      for (let attempt = 0; attempt < 5; attempt++) {
+        if (attempt)
+          await raceAbort(new Promise<void>((resolve) => setTimeout(resolve, 300)), signal);
+        signal.throwIfAborted();
+        const screen = await raceAbort(
+          driver.captureState(0, false).catch(() => null),
+          signal,
+        );
+        if (screen?.displayId !== 0) continue;
+        if (screen.blockedReason === 'keyguard') {
+          task.gate.stop();
+          return false;
+        }
+        if (screen.packageName && screen.packageName !== target) return true;
+      }
+    } catch {
+      return false;
+    }
+    return false;
+  }
+
+  private async resume(task: ActiveTask, onMainScreen: boolean) {
     const { gate } = task;
     const generation = gate.generation;
     const pendingHandoff = task.handoff;
@@ -262,20 +320,23 @@ export class PhoneControlRuntime implements PhoneControlModule {
       return false;
     }
     if (targetPackageName && targetPackageName === this.deps.ownPackageName) return false;
-    if (task.resumeMode === 'virtual_display' || task.surface?.mode === 'virtual_display') {
+    if (
+      !onMainScreen &&
+      (task.resumeMode === 'virtual_display' || task.surface?.mode === 'virtual_display')
+    ) {
       if (!targetPackageName) return false;
       const { driver } = this.deps;
       const current = await this.runSelfCheck().catch(() => null);
       if (gate.generation !== generation) return false;
       if (!current?.accessibilityEnabled) {
-        gate.pause('unknown', 'Check the Phone Control accessibility service before resuming.');
+        gate.pause('unknown', 'accessibility_required');
         return false;
       }
       // A helper can disconnect while the operator is paused and no captures are running.
       if (task.surface?.mode === 'virtual_display') {
         const available = await driver.isSurfaceAvailable(task.surface, current).catch(() => false);
         if (gate.generation !== generation) return false;
-        if (available) {
+        if (available && gate.pauseReason !== 'app_conflict') {
           gate.resume();
           return true;
         }
@@ -287,8 +348,14 @@ export class PhoneControlRuntime implements PhoneControlModule {
       }
       const check = await this.checkExecution('virtual_display', current).catch(() => null);
       if (gate.generation !== generation) return false;
-      if (!check) {
-        gate.pause('shell_disconnected', 'Check the helper connection and accessibility service.');
+      if (!check || !isHelperConnected(check)) {
+        gate.pause('shell_disconnected');
+        return false;
+      }
+      const cleared = await this.clearMainDisplay(task, targetPackageName);
+      if (gate.generation !== generation) return false;
+      if (!cleared) {
+        gate.pause('app_conflict', 'virtual_display_conflict');
         return false;
       }
       const surface = await driver
@@ -299,8 +366,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
         })
         .catch(() => null);
       if (!surface) {
-        if (gate.generation === generation)
-          gate.pause('shell_disconnected', 'Reconnect the helper to resume on a virtual display.');
+        if (gate.generation === generation) gate.pause('shell_disconnected');
         return false;
       }
       let restored = false;
@@ -311,7 +377,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           .catch(() => false);
         if (gate.generation !== generation) return false;
         if (!launched) {
-          gate.pause('app_conflict', 'Could not reopen the target app on the virtual display.');
+          gate.pause('app_conflict', 'virtual_display_conflict');
           return false;
         }
         task.resumeMode = undefined;
@@ -320,7 +386,18 @@ export class PhoneControlRuntime implements PhoneControlModule {
       } finally {
         if (!restored) await driver.destroyVirtualDisplay().catch(() => undefined);
       }
-    } else if (task.surface?.mode === 'foreground_accessibility' && targetPackageName) {
+    } else if (
+      (onMainScreen || task.surface?.mode === 'foreground_accessibility') &&
+      targetPackageName
+    ) {
+      if (onMainScreen) {
+        const check = await this.runSelfCheck().catch(() => null);
+        if (gate.generation !== generation) return false;
+        if (!check?.accessibilityEnabled || !check.canDispatchTouch) {
+          gate.pause('app_conflict', 'accessibility_required');
+          return false;
+        }
+      }
       const restored = await this.deps.driver.restoreForeground(
         targetPackageName,
         gate.observationSignal,
@@ -340,8 +417,16 @@ export class PhoneControlRuntime implements PhoneControlModule {
         return false;
       }
       if (!restored) {
-        gate.pause('app_conflict', 'Open the target app, then resume.');
+        gate.pause('app_conflict', 'return_to_app');
         return false;
+      }
+      if (onMainScreen) {
+        if (task.surface?.mode === 'virtual_display') {
+          await this.deps.driver.destroyVirtualDisplay();
+          if (gate.generation !== generation) return false;
+        }
+        task.resumeMode = undefined;
+        this.setSurface(task, FOREGROUND);
       }
     }
     if (gate.generation !== generation) return false;
@@ -443,7 +528,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
         this.publish({
           ...state,
           ...(lostDisplay && { displayId: null }),
-          ...((state.status === 'paused' || state.status === 'waiting_user') && {
+          ...((state.status === 'paused' ||
+            state.status === 'waiting_user' ||
+            state.pauseReason === 'confirmation_timeout') && {
             pipState: 'expanded' as const,
           }),
           ...(shouldClearScreenshot
@@ -453,6 +540,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       },
       request.provenance,
       {
+        confirmationTimeoutMs: this.deps.confirmationTimeoutMs,
         autonomous:
           this.deps.preference.readCached('feature.phone_control.confirm_sensitive_actions') ===
           false,
@@ -495,6 +583,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
         await Promise.all([this.stopTask(), this.stopGuidedPairing()]);
       } finally {
         this.listeners.clear();
+        this.conversationListeners.clear();
       }
     }));
   };
@@ -560,6 +649,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
       if (request.targetPackageName && (!targetApp || request.targetPackageName === ownPackageName))
         throw new Error(`Android app is not installed or available: ${request.targetPackageName}`);
       const visionModel = UniqueModelIdSchema.safeParse(visionModelId);
+      if (visionModelId && !visionModel.success) throw new Error('vision_model_unavailable');
 
       // A new virtual display has no app to observe until a specific target is launched.
       if (preferredMode === 'virtual_display' && !targetApp)
@@ -576,20 +666,44 @@ export class PhoneControlRuntime implements PhoneControlModule {
       signal.throwIfAborted();
 
       if (shouldStayAwake) awake = screenAwake.acquire(LEASE_TAG);
-      alive = keepAlive.acquire(LEASE_TAG, (error) => gate.pause('unknown', error.message));
+      alive = keepAlive.acquire(LEASE_TAG, (error) => {
+        logger.warn('Phone Control keep-alive failed', { error });
+        gate.pause('unknown', 'keep_alive_failed');
+      });
       task.capsuleEnabled = shouldShowCapsule && check.overlayPermissionGranted;
+      const openTask = () => {
+        this.setPipState('expanded');
+        void driver.bringCherryToForeground(ownPackageName).catch((error: unknown) => {
+          logger.warn('Could not open Cherry for Phone Control', { error });
+        });
+        if (request.conversationId) {
+          for (const listener of this.conversationListeners) {
+            try {
+              listener(request.conversationId);
+            } catch (error) {
+              logger.warn('Could not open the Phone Control conversation', { error });
+            }
+          }
+        }
+      };
+      const resumeFromCapsule = async () => {
+        if (task.resuming || (gate.status !== 'paused' && gate.status !== 'waiting_user')) return;
+        const background =
+          task.resumeMode === 'virtual_display' || task.surface?.mode === 'virtual_display';
+        const resumed = await this.resumeTask().catch((error: unknown) => {
+          logger.warn('Phone Control resume failed', { error });
+          return false;
+        });
+        if (resumed || gate.isFinished || this.active !== task || task.resuming) return;
+        if (gate.status !== 'paused' && gate.status !== 'waiting_user') return;
+        gate.pause('app_conflict', background ? 'virtual_display_conflict' : 'return_to_app');
+        openTask();
+      };
       subscriptions.push(
         driver.addListener('onPhoneControlCapsuleAction', ({ action }) => {
-          if (action === 'open' || action === 'review_confirm') {
-            this.setPipState('expanded');
-            void driver.bringCherryToForeground(ownPackageName).catch((error: unknown) => {
-              logger.warn('Could not open Cherry for Phone Control', { error });
-            });
-          }
-          if (action === 'user_done')
-            void this.resumeTask().catch((error: unknown) =>
-              logger.warn('Phone Control resume failed', { error }),
-            );
+          if (action === 'open' || action === 'review_confirm' || action === 'open_confirmation')
+            openTask();
+          if (action === 'user_done') void resumeFromCapsule();
           if (action === 'stop') gate.stop();
         }),
       );
@@ -676,6 +790,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           if (!task.surface) throw new Error('Phone Control has no active display.');
           return task.surface;
         },
+        isPreviewActive: () => this.snapshot.pipState !== 'closed',
         onLaunchSettling: (until) => {
           task.launchSettlesAt = until;
         },
@@ -699,7 +814,9 @@ export class PhoneControlRuntime implements PhoneControlModule {
                   latestScreenshotBase64: screen.screenshotBase64,
                   latestScreenshotUpdatedAt: screen.capturedAt,
                 }
-              : {}),
+              : task.surface?.mode === 'virtual_display'
+                ? { latestScreenshotBase64: null, latestScreenshotUpdatedAt: null }
+                : {}),
           });
         },
         onAction: (currentActionLabel) => this.publish({ currentActionLabel }),
@@ -781,18 +898,19 @@ export class PhoneControlRuntime implements PhoneControlModule {
       next.status === 'paused' || next.status === 'waiting_user' || next.status === 'confirming';
     if (task?.capsuleEnabled) {
       const state = needUser ? 'card' : next.status === 'running' ? 'pill' : 'hidden';
+      // Native cards provide their own localized fallback when no model label is available.
       const detail =
-        next.pauseDetail ??
         next.pendingConfirmation?.summary ??
-        next.currentActionLabel ??
-        undefined;
+        (needUser ? undefined : (next.currentActionLabel ?? undefined));
+      const previousDetail =
+        this.snapshot.pendingConfirmation?.summary ??
+        (this.snapshot.capsuleState === 'card'
+          ? undefined
+          : (this.snapshot.currentActionLabel ?? undefined));
       if (
         state !== this.snapshot.capsuleState ||
-        detail !==
-          (this.snapshot.pauseDetail ??
-            this.snapshot.pendingConfirmation?.summary ??
-            this.snapshot.currentActionLabel ??
-            undefined)
+        detail !== previousDetail ||
+        (next.status === 'confirming') !== (this.snapshot.status === 'confirming')
       ) {
         next.capsuleState = state;
         task.capsuleWork = task.capsuleWork

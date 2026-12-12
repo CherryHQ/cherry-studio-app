@@ -50,3 +50,30 @@ export async function openGuidedPairingSettings(
     if (started && !opened) await phone.stopGuidedPairing?.().catch(() => {});
   }
 }
+
+export function pairingErrorKey(message?: string) {
+  switch (message) {
+    case 'helper_start_failed':
+    case 'helper_attach_failed':
+      return 'phoneControl.setup.pairing.helperFailed';
+    case 'unauthorized':
+    case 'pairing_unauthorized':
+      return 'phoneControl.setup.pairing.unauthorized';
+    case 'notifications_unavailable':
+      return 'phoneControl.setup.pairing.notificationsUnavailable';
+    case 'pairing_service_unavailable':
+      return 'phoneControl.setup.pairing.pairingServiceUnavailable';
+    case 'connect_service_unavailable':
+      return 'phoneControl.setup.pairing.connectServiceUnavailable';
+    case 'manual_pairing_required':
+      return 'phoneControl.setup.pairing.manualPairingRequired';
+    case 'timeout':
+    case 'pairing_timeout':
+      return 'phoneControl.setup.pairing.timeout';
+    case 'invalid_pairing_code':
+    case 'pairing_failed':
+      return 'phoneControl.guided.failed';
+    default:
+      return 'phoneControl.setup.pairing.failed';
+  }
+}

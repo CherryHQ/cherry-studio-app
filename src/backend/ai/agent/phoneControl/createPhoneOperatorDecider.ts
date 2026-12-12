@@ -63,17 +63,18 @@ export function createPhoneOperatorDecider(
   runtime: Pick<AgentRuntime, 'preflightModel' | 'open'>,
 ): PreparePhoneOperatorDecider {
   return async (callerModel, signal, visionModel) => {
-    const preferred =
-      visionModel &&
-      (await raceAbort(runtime.preflightModel(visionModel), signal).catch(() => {
-        signal.throwIfAborted();
-        return undefined;
-      }));
-    const preflightForVision = preferred?.inputModalities.includes('image') ? preferred : undefined;
-    const model = preflightForVision && visionModel ? visionModel : callerModel;
-    const preflight =
-      preflightForVision ?? (await raceAbort(runtime.preflightModel(model), signal));
+    const model = visionModel ?? callerModel;
+    signal.throwIfAborted();
+    let preflight;
+    try {
+      preflight = await raceAbort(runtime.preflightModel(model), signal);
+    } catch (error) {
+      signal.throwIfAborted();
+      if (visionModel) throw new Error('vision_model_unavailable', { cause: error });
+      throw error;
+    }
     const acceptsImages = preflight.inputModalities.includes('image');
+    if (visionModel && !acceptsImages) throw new Error('vision_model_not_multimodal');
     const decide: PhoneOperatorDecider = async ({ observation, ...context }, observationSignal) => {
       const {
         screenshotBase64,

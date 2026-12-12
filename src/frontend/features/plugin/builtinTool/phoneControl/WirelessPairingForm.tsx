@@ -1,5 +1,4 @@
 import { Button, Input, TextField } from '@cherrystudio/ui/components';
-import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
@@ -7,20 +6,7 @@ import { Keyboard, Text, View } from 'react-native';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import type { PhoneControlModule } from '@/shared/contracts/phoneControl';
 
-function getPairingError(message: string, t: TFunction) {
-  switch (message) {
-    case 'pairing_unauthorized':
-      return t('phoneControl.setup.pairing.unauthorized');
-    case 'pairing_service_unavailable':
-      return t('phoneControl.setup.pairing.pairingServiceUnavailable');
-    case 'connect_service_unavailable':
-      return t('phoneControl.setup.pairing.connectServiceUnavailable');
-    case 'manual_pairing_required':
-      return t('phoneControl.setup.pairing.manualPairingRequired');
-    default:
-      return t('phoneControl.setup.pairing.failed');
-  }
-}
+import { pairingErrorKey } from './guidedPairing';
 
 function isInvalidPort(port: number | undefined) {
   return port !== undefined && (port < 1 || port > 65535);
@@ -147,7 +133,7 @@ export function WirelessPairingForm({
       </Button>
       {error !== null ? (
         <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
-          {getPairingError(error, t)}
+          {t(pairingErrorKey(error))}
         </Text>
       ) : null}
     </View>

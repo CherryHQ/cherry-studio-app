@@ -121,6 +121,7 @@ test.each([true, false])(
   'can launch an installed app from Cherry at step zero (protected: %s)',
   async (protectedWindow) => {
     const task = setup({ ownPackageName });
+    Object.assign(task.decide, { acceptsImages: false });
     task.onChange.mockImplementation(({ status }) => {
       if (status === 'waiting_user') task.gate.stop();
     });
@@ -752,7 +753,13 @@ test('rechecks the destination patch of an approved vision-only swipe', async ()
     .mockResolvedValueOnce({ type: 'action', action: swipe, description: 'Scroll' })
     .mockResolvedValue(complete);
   await task.run();
-  expect(confirmations).toMatchObject([{ riskLevel: 'unknown' }]);
+  expect(confirmations).toMatchObject([
+    {
+      riskLevel: 'unknown',
+      targetPoint: { ...swipe.from, displayWidth: screen.width, displayHeight: screen.height },
+      targetEndPoint: swipe.to,
+    },
+  ]);
   expect(task.capture.mock.calls[1]).toEqual([8, true]);
   expect(task.perform).not.toHaveBeenCalled();
 });
@@ -784,6 +791,7 @@ test.each([
       steps: [{ action: type }],
     });
     expect(confirmations).toMatchObject([{ actionKind: 'send', riskLevel: 'external' }]);
+    expect(confirmations[0]?.targetEndPoint).toBeUndefined();
     expect(task.perform).toHaveBeenCalledWith(
       {
         type,

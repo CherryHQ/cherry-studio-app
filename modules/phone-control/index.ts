@@ -43,7 +43,7 @@ export type PhoneControlCapsuleUpdate = {
 type PhoneControlNativeEvents = {
   onPairingStatusChanged: (event: PhoneControlPairingStatus) => void;
   onPhoneControlCapsuleAction: (event: {
-    action: 'open' | 'review_confirm' | 'stop' | 'user_done';
+    action: 'open' | 'review_confirm' | 'open_confirmation' | 'stop' | 'user_done';
   }) => void;
   onUserTouchInterrupt: (event: {
     displayId: number;

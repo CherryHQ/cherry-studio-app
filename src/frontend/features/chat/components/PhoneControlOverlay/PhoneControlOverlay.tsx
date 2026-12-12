@@ -17,7 +17,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import type { PhoneControlState } from '@/shared/contracts/phoneControl';
+import type { PhoneControlPauseDetail, PhoneControlState } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlConfirmationSheet } from './PhoneControlConfirmationSheet';
 
@@ -31,15 +31,16 @@ export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlO
   const isFocused = useIsFocused();
   const phone = usePhoneControl();
   const { state } = phone;
-  if (
-    state.status === 'idle' ||
-    state.status === 'completed' ||
-    state.status === 'stopped' ||
-    state.status === 'error' ||
-    (state.conversationId && state.conversationId !== sessionId)
-  ) {
-    return null;
-  }
+  const ownSession = !state.conversationId || state.conversationId === sessionId;
+  const notice = taskNotice(state);
+  const active =
+    state.status === 'running' ||
+    state.status === 'paused' ||
+    state.status === 'waiting_user' ||
+    state.status === 'confirming';
+  const showPip =
+    (ownSession && (active || !!notice)) || state.pauseReason === 'confirmation_timeout';
+  if (!showPip && !state.pendingConfirmation) return null;
 
   const appLabel =
     state.targetAppLabel ??
@@ -48,15 +49,19 @@ export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlO
 
   return (
     <Fragment key={state.taskId}>
-      <AgentPip
-        appLabel={appLabel}
-        composerHeight={composerHeight}
-        isFocused={isFocused}
-        phone={phone}
-      />
+      {showPip ? (
+        <AgentPip
+          appLabel={appLabel}
+          composerHeight={composerHeight}
+          isFocused={isFocused}
+          phone={phone}
+          notice={notice}
+        />
+      ) : null}
       <PhoneControlConfirmationSheet
         appLabel={appLabel}
         confirmation={state.pendingConfirmation}
+        taskGoal={ownSession ? null : state.goal}
         isFocused={isFocused}
         onRespond={phone.respondToConfirmation}
       />
@@ -64,16 +69,48 @@ export function PhoneControlOverlay({ sessionId, composerHeight }: PhoneControlO
   );
 }
 
+function taskNotice(state: PhoneControlState) {
+  if (state.status === 'stopped' && state.pauseReason === 'confirmation_timeout')
+    return 'phoneControl.confirmation.timeout';
+  if (state.status === 'error') {
+    if (state.errorMessage === 'vision_model_unavailable')
+      return 'phoneControl.visionModel.checkSelection';
+    if (state.errorMessage === 'vision_model_not_multimodal')
+      return 'phoneControl.visionModel.requiresImages';
+  }
+  return null;
+}
+
+const PAUSE_DETAIL_KEYS = {
+  accessibility_required: 'phoneControl.setup.accessibility.description',
+  screen_unavailable: 'phoneControl.overlay.screenUnavailable',
+  keep_alive_failed: 'phoneControl.overlay.keepAliveFailed',
+  return_to_app: 'phoneControl.overlay.returnToApp',
+  virtual_display_conflict: 'phoneControl.overlay.displayConflict',
+} as const satisfies Record<PhoneControlPauseDetail, string>;
+
+function pauseMessage(state: PhoneControlState) {
+  if (state.pauseDetail) return PAUSE_DETAIL_KEYS[state.pauseDetail];
+  if (state.pauseReason === 'shell_disconnected') return 'phoneControl.overlay.reconnect';
+  if (state.pauseReason === 'app_conflict')
+    return state.mode === 'virtual_display'
+      ? 'phoneControl.overlay.displayConflict'
+      : 'phoneControl.overlay.returnToApp';
+  return null;
+}
+
 function AgentPip({
   appLabel,
   composerHeight,
   isFocused,
   phone,
+  notice,
 }: {
   appLabel: string;
   composerHeight?: SharedValue<number>;
   isFocused: boolean;
   phone: ReturnType<typeof usePhoneControl>;
+  notice: ReturnType<typeof taskNotice>;
 }) {
   const { t } = useTranslation();
   const { toast } = useToast();
@@ -87,7 +124,7 @@ function AgentPip({
 
   const collapse = useCallback(() => setPipState('collapsed'), [setPipState]);
   const pipVisible = isFocused && !expansion?.state.isPresented && !pendingConfirmation;
-  const expanded = pipVisible && pipState === 'expanded';
+  const expanded = pipVisible && !notice && pipState === 'expanded';
   useFocusedBackPress(collapse, expanded);
 
   const anchorStyle = useAnimatedStyle(() => ({
@@ -97,11 +134,16 @@ function AgentPip({
       composerContentGap,
   }));
 
+  const canUseMainScreen =
+    waiting &&
+    !!state.targetPackageName &&
+    (state.pauseReason === 'app_conflict' || state.pauseReason === 'shell_disconnected');
+  const message = pauseMessage(state);
   const needsHandoff =
     waiting &&
     state.mode === 'virtual_display' &&
     state.displayId !== null &&
-    state.pauseReason !== 'shell_disconnected' &&
+    !canUseMainScreen &&
     Boolean(state.targetPackageName);
   const canResume = status === 'paused' || (waiting && !needsHandoff);
   const taskActionLabel = needsHandoff
@@ -110,8 +152,9 @@ function AgentPip({
       ? t('phoneControl.overlay.resume', 'Resume')
       : t('phoneControl.overlay.takeOver', 'Take over');
 
-  const runTaskAction = async () => {
+  const runTaskAction = async (onMainScreen = false) => {
     const outcome = await run(async () => {
+      if (onMainScreen) return phone.resumeOnMainScreen();
       if (canResume) return phone.resumeTask();
       if (state.targetPackageName) return phone.bringTargetAppToForeground();
       await phone.pauseTask();
@@ -144,6 +187,36 @@ function AgentPip({
   const collapseLabel = t('phoneControl.overlay.collapse', 'Collapse');
 
   if (!pipVisible) return null;
+  if (notice) {
+    if (pipState === 'closed') return null;
+    return (
+      <Animated.View
+        className="absolute inset-x-4 z-20 flex-row items-center gap-2 rounded-2xl border border-border bg-card p-3"
+        style={anchorStyle}
+      >
+        <Text accessibilityLiveRegion="polite" className="flex-1 text-sm text-foreground">
+          {t(notice)}
+        </Text>
+        <Button
+          accessibilityLabel={t('common.close')}
+          icon={<XIcon />}
+          onPress={() => setPipState('closed')}
+          size="sm"
+          variant="ghost"
+        />
+      </Animated.View>
+    );
+  }
+
+  const canTakeOver = status === 'running' && !!state.targetPackageName;
+  const preview = (
+    <ScreenPreview
+      expanded={expanded}
+      screenshot={state.latestScreenshotBase64}
+      onTakeOver={canTakeOver ? () => void runTaskAction() : undefined}
+      disabled={isRunning}
+    />
+  );
 
   return (
     <View className="absolute inset-0 z-20" pointerEvents="box-none">
@@ -183,7 +256,7 @@ function AgentPip({
               />
             </View>
             <ScrollView className="min-h-0 grow-0 shrink" contentContainerClassName="gap-2 pb-2">
-              <ScreenPreview expanded screenshot={state.latestScreenshotBase64} />
+              {preview}
               <View className="gap-2 px-3">
                 <View className="flex-row flex-wrap items-center justify-between gap-1">
                   <Text
@@ -201,21 +274,32 @@ function AgentPip({
                   </Text>
                   <StepPill label={stepLabel} />
                 </View>
-                {state.pauseDetail || state.currentActionLabel ? (
+                {message || state.currentActionLabel ? (
                   <Text className="text-sm text-foreground">
-                    {state.pauseDetail ?? state.currentActionLabel}
+                    {message ? t(message) : state.currentActionLabel}
                   </Text>
                 ) : null}
                 {state.recentSteps.length > 0 ? <RecentSteps steps={state.recentSteps} /> : null}
               </View>
             </ScrollView>
             <View className="flex-row flex-wrap justify-center gap-1.5 border-t-[0.5px] border-border px-2 py-2">
+              {canUseMainScreen ? (
+                <Button
+                  disabled={isRunning}
+                  onPress={() => void runTaskAction(true)}
+                  size="xs"
+                  testID="phone-control-resume-main"
+                >
+                  <Button.Label>{t('phoneControl.overlay.resumeMain')}</Button.Label>
+                </Button>
+              ) : null}
               <Button onPress={collapse} size="xs" variant="secondary">
                 <Button.Label>{collapseLabel}</Button.Label>
               </Button>
               <Button
                 disabled={isRunning || status === 'confirming'}
                 onPress={() => void runTaskAction()}
+                variant={canUseMainScreen ? 'secondary' : 'default'}
                 size="xs"
               >
                 <Button.Label>{taskActionLabel}</Button.Label>
@@ -250,6 +334,7 @@ function AgentPip({
                 variant="ghost"
               />
             </View>
+            {canTakeOver ? preview : null}
             <Pressable
               accessibilityLabel={t('phoneControl.overlay.expand', 'Expand {{app}} screen', {
                 app: appLabel,
@@ -259,8 +344,9 @@ function AgentPip({
               onPress={() => setPipState('expanded')}
               testID="phone-control-pip-collapsed"
             >
-              <ScreenPreview screenshot={state.latestScreenshotBase64} />
-              <View className="items-center px-1 py-1">
+              {!canTakeOver ? preview : null}
+              <View className="min-h-12 flex-row items-center justify-center gap-1 px-1 py-1">
+                <MonitorIcon className="size-4 text-muted-foreground" />
                 <StepPill label={stepLabel} />
               </View>
             </Pressable>
@@ -317,11 +403,15 @@ function RecentSteps({ steps }: { steps: PhoneControlState['recentSteps'] }) {
       <Text className="font-medium text-xs text-muted-foreground">
         {t('phoneControl.overlay.recentSteps', 'Recent steps')}
       </Text>
-      {steps.slice(-3).map(({ action, detail, stepIndex }) => {
+      {steps.slice(-3).map(({ action, detail, failed, stepIndex }) => {
         const [key, fallback] = STEP_ACTION_KEYS[action];
         return (
           <Text className="text-xs text-muted-foreground" key={stepIndex} numberOfLines={2}>
-            {detail || t(key, fallback)}
+            {failed
+              ? t('phoneControl.overlay.stepFailed', { action: t(key, fallback) })
+              : action === 'launch_app'
+                ? t(key, fallback)
+                : detail || t(key, fallback)}
           </Text>
         );
       })}
@@ -338,21 +428,25 @@ function StepPill({ label }: { label: string }) {
 }
 
 function ScreenPreview({
-  expanded = false,
+  expanded,
   screenshot,
+  onTakeOver,
+  disabled,
 }: {
-  expanded?: boolean;
+  expanded: boolean;
   screenshot: string | null;
+  onTakeOver?: () => void;
+  disabled: boolean;
 }) {
   const { t } = useTranslation();
   const label = t('phoneControl.overlay.noPreview', 'Screen preview unavailable');
-  return (
+  const content = (
     <View
       className={`${expanded ? 'h-52' : 'h-32'} items-center justify-center gap-1 bg-secondary`}
     >
       {screenshot ? (
         <Image
-          accessible={expanded}
+          accessible={expanded && !onTakeOver}
           accessibilityLabel={t('phoneControl.overlay.preview', 'Current phone screen')}
           cachePolicy="none"
           className="size-full"
@@ -370,5 +464,20 @@ function ScreenPreview({
         </>
       )}
     </View>
+  );
+  if (!onTakeOver) return content;
+  const hint = t('phoneControl.overlay.tapToTakeOver');
+  return (
+    <Pressable
+      accessibilityLabel={hint}
+      accessibilityRole="button"
+      className="active:opacity-80"
+      disabled={disabled}
+      onPress={onTakeOver}
+      testID="phone-control-preview-takeover"
+    >
+      {content}
+      <Text className="px-1 pt-1 text-center text-xs font-medium text-primary">{hint}</Text>
+    </Pressable>
   );
 }

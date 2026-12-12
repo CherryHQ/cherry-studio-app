@@ -35,14 +35,14 @@ test('invalidates observations monotonically on pause, takeover and stop', () =>
   gate.resume();
   expect(gate.isCurrent(initial + 1)).toBe(true);
   const second = gate.observationSignal;
-  gate.pause('login', 'Finish signing in');
+  gate.pause('app_conflict', 'return_to_app');
   expect(gate.generation).toBe(initial + 2);
   expect(second.aborted).toBe(true);
   expect(onChange).toHaveBeenLastCalledWith(
     expect.objectContaining({
       status: 'waiting_user',
-      pauseReason: 'login',
-      pauseDetail: 'Finish signing in',
+      pauseReason: 'app_conflict',
+      pauseDetail: 'return_to_app',
     }),
   );
 
@@ -182,4 +182,73 @@ test.each([
   const response = gate.requestConfirmation({ ...pending, ...risk }, new AbortController().signal);
   gate.respondToConfirmation(pending.id, 'task');
   await expect(response).resolves.toBe('deny');
+});
+
+test('expires an unanswered confirmation after two minutes and ignores late approval', async () => {
+  jest.useFakeTimers();
+  const onChange = jest.fn();
+  const gate = new TaskGate(onChange, provenance);
+  try {
+    gate.start();
+    const restore = jest.fn();
+    const response = gate.requestConfirmation(pending, new AbortController().signal, restore);
+    jest.advanceTimersByTime(119_999);
+    expect(gate.status).toBe('confirming');
+    jest.advanceTimersByTime(1);
+    gate.respondToConfirmation(pending.id, true);
+    await expect(response).rejects.toThrow('confirmation_timeout');
+    expect(restore).not.toHaveBeenCalled();
+    expect(onChange).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        status: 'stopped',
+        pendingConfirmation: null,
+        pauseReason: 'confirmation_timeout',
+      }),
+    );
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    gate.stop();
+    jest.useRealTimers();
+  }
+});
+
+test('only the unanswered part of a confirmation is timed', async () => {
+  jest.useFakeTimers();
+  try {
+    const gate = new TaskGate(jest.fn(), provenance, { confirmationTimeoutMs: 50 });
+    const handoff = Promise.withResolvers<void>();
+    gate.start();
+    const response = gate.requestConfirmation(
+      pending,
+      new AbortController().signal,
+      () => handoff.promise,
+    );
+    jest.advanceTimersByTime(49);
+    gate.respondToConfirmation(pending.id, true);
+    await jest.advanceTimersByTimeAsync(100);
+    expect(gate.status).toBe('confirming');
+    expect(jest.getTimerCount()).toBe(0);
+    handoff.resolve();
+    await expect(response).resolves.toBe('once');
+    expect(gate.status).toBe('running');
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('rejects an expired approval when background timer delivery is delayed', async () => {
+  jest.useFakeTimers();
+  try {
+    const gate = new TaskGate(jest.fn(), provenance, { confirmationTimeoutMs: 50 });
+    gate.start();
+    const restore = jest.fn();
+    const response = gate.requestConfirmation(pending, new AbortController().signal, restore);
+    jest.setSystemTime(Date.now() + 51);
+    gate.respondToConfirmation(pending.id, 'task');
+    await expect(response).rejects.toThrow('confirmation_timeout');
+    expect(restore).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  } finally {
+    jest.useRealTimers();
+  }
 });

@@ -2,8 +2,10 @@ import { BottomSheet, Button, Image, useToast } from '@cherrystudio/ui/component
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
+import Svg, { Circle, Path } from 'react-native-svg';
 
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type {
   PhoneControlModule,
   PhoneControlPendingConfirmation,
@@ -28,6 +30,8 @@ const RISK_LEVELS = {
   unknown: 'phoneControl.confirmation.risk.unknown',
 } as const satisfies Record<ActionRiskLevel, string>;
 
+const PREVIEW_WIDTH = 288;
+const PREVIEW_HEIGHT = 208;
 const ignoreClose = () => undefined;
 
 type Confirmation = PhoneControlPendingConfirmation;
@@ -35,11 +39,13 @@ type Respond = PhoneControlModule['respondToConfirmation'];
 
 export function PhoneControlConfirmationSheet({
   appLabel,
+  taskGoal,
   confirmation,
   isFocused,
   onRespond,
 }: {
   appLabel: string;
+  taskGoal?: string | null;
   confirmation: Confirmation | null;
   isFocused: boolean;
   onRespond: Respond;
@@ -52,6 +58,7 @@ export function PhoneControlConfirmationSheet({
   return (
     <ConfirmationSheet
       appLabel={appLabel}
+      taskGoal={taskGoal}
       confirmation={shown}
       key={shown.id}
       onClosed={() => {
@@ -65,12 +72,14 @@ export function PhoneControlConfirmationSheet({
 
 function ConfirmationSheet({
   appLabel,
+  taskGoal,
   confirmation,
   onClosed,
   onRespond,
   open,
 }: {
   appLabel: string;
+  taskGoal?: string | null;
   confirmation: Confirmation;
   onClosed: () => void;
   onRespond: Respond;
@@ -141,6 +150,11 @@ function ConfirmationSheet({
             {confirmation.appLabel ?? confirmation.packageName ?? appLabel}
           </Text>
         </View>
+        {taskGoal ? (
+          <Text className="text-sm text-muted-foreground" numberOfLines={3}>
+            {taskGoal}
+          </Text>
+        ) : null}
         <Text className="text-sm font-medium text-foreground">
           {t(RISK_LEVELS[confirmation.riskLevel])}
         </Text>
@@ -162,8 +176,8 @@ function ConfirmationSheet({
               className="max-w-full"
               style={
                 aspectRatio
-                  ? { aspectRatio, width: Math.min(288, 208 * aspectRatio) }
-                  : { width: '100%', height: 208 }
+                  ? { aspectRatio, width: Math.min(PREVIEW_WIDTH, PREVIEW_HEIGHT * aspectRatio) }
+                  : { width: '100%', height: PREVIEW_HEIGHT }
               }
             >
               <Image
@@ -175,17 +189,7 @@ function ConfirmationSheet({
                 source={`data:image/jpeg;base64,${screenshotBase64}`}
               />
               {targetPoint ? (
-                <View
-                  pointerEvents="none"
-                  className="absolute size-5 items-center justify-center rounded-full border-2 border-primary-foreground"
-                  style={{
-                    left: `${(100 * targetPoint.x) / targetPoint.displayWidth}%`,
-                    top: `${(100 * targetPoint.y) / targetPoint.displayHeight}%`,
-                    transform: [{ translateX: -10 }, { translateY: -10 }],
-                  }}
-                >
-                  <View className="size-full rounded-full border-2 border-primary bg-primary/20" />
-                </View>
+                <GestureTarget start={targetPoint} end={confirmation.targetEndPoint} />
               ) : null}
             </View>
           </View>
@@ -209,5 +213,61 @@ function ConfirmationSheet({
         ) : null}
       </View>
     </BottomSheet>
+  );
+}
+
+function GestureTarget({
+  start,
+  end,
+}: {
+  start: NonNullable<Confirmation['targetPoint']>;
+  end: Confirmation['targetEndPoint'];
+}) {
+  const [ink, outline] = useThemeColor(['primary', 'primary-foreground']);
+  const { displayWidth: width, displayHeight: height, x, y } = start;
+  // Work in display pixels like the dispatched gesture. Keep markers legible on a scaled preview.
+  const unit = Math.max(width / PREVIEW_WIDTH, height / PREVIEW_HEIGHT);
+  const direction = end && Math.atan2(end.y - y, end.x - x);
+  const arrow = end && direction !== undefined && (
+    <Path
+      d="M -7 -5 L 3 0 L -7 5"
+      fill="none"
+      stroke={ink}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      strokeWidth={3}
+      transform={`translate(${(x + end.x) / 2} ${(y + end.y) / 2}) rotate(${(direction * 180) / Math.PI}) scale(${unit})`}
+    />
+  );
+  return (
+    <View className="absolute inset-0" pointerEvents="none">
+      <Svg width="100%" height="100%" viewBox={`0 0 ${width} ${height}`}>
+        {end ? (
+          <>
+            <Path d={`M ${x} ${y} L ${end.x} ${end.y}`} stroke={outline} strokeWidth={5 * unit} />
+            <Path d={`M ${x} ${y} L ${end.x} ${end.y}`} stroke={ink} strokeWidth={2 * unit} />
+            {arrow}
+            <Circle
+              cx={end.x}
+              cy={end.y}
+              r={5 * unit}
+              fill={ink}
+              stroke={outline}
+              strokeWidth={2 * unit}
+            />
+          </>
+        ) : null}
+        <Circle cx={x} cy={y} r={9 * unit} fill="none" stroke={outline} strokeWidth={2 * unit} />
+        <Circle
+          cx={x}
+          cy={y}
+          r={7 * unit}
+          fill={ink}
+          fillOpacity={0.2}
+          stroke={ink}
+          strokeWidth={2 * unit}
+        />
+      </Svg>
+    </View>
   );
 }

@@ -55,7 +55,9 @@ type Decision = Awaited<ReturnType<PhoneOperatorDecider>>;
 function setup({
   preferences,
   selfCheck,
+  confirmationTimeoutMs,
 }: {
+  confirmationTimeoutMs?: number;
   preferences?: Partial<Pick<PreferenceSchema, PreferenceKey>>;
   selfCheck?: Partial<PhoneControlSelfCheck>;
 } = {}) {
@@ -65,6 +67,7 @@ function setup({
     check.canCaptureScreen = false;
     check.recommendedMode = 'foreground_accessibility';
   }
+  let foreground = app.packageName;
   const native = {
     ...getPhoneControl(),
     addListener: ((event, listener) => {
@@ -86,7 +89,11 @@ function setup({
     listInstalledApps: jest.fn(async () => [app]),
     setBlockedPackages: jest.fn<Promise<void>, [string[]]>(async () => {}),
     launchApp: jest.fn<Promise<boolean>, [string, number]>(async () => true),
-    bringAppToForeground: jest.fn<Promise<boolean>, [string]>(async () => true),
+    bringAppToForeground: jest.fn<Promise<boolean>, [string]>(async (name) => {
+      foreground = name;
+      return true;
+    }),
+    bringCherryToForeground: jest.fn(async () => true),
     performAction: jest.fn<
       Promise<{ ok: boolean }>,
       Parameters<PhoneControlNativeModule['performAction']>
@@ -95,7 +102,7 @@ function setup({
       ReturnType<PhoneControlNativeModule['captureState']>,
       Parameters<PhoneControlNativeModule['captureState']>
     >(async (displayId, includeScreenshot) => ({
-      packageName: app.packageName,
+      packageName: displayId === 0 ? foreground : app.packageName,
       appLabel: app.label,
       displayId,
       width: 360,
@@ -137,6 +144,7 @@ function setup({
   const prepareDecision = jest.fn(async () => decide);
   const runtime = new PhoneControlRuntime({
     driver,
+    confirmationTimeoutMs,
     operator: new PhoneOperatorAgent(driver, prepareDecision),
     ownPackageName,
     preference: {
@@ -169,6 +177,7 @@ function setup({
       values['feature.phone_control.blocked_packages'] = [packageName];
       events.emit('feature.phone_control.blocked_packages');
     },
+    entered: entered.promise,
     async start() {
       const result = runtime.runTask(request, new AbortController().signal);
       await entered.promise;
@@ -693,7 +702,7 @@ test.each(['lost display', 'handoff'] as const)(
     expect(native.createVirtualDisplay).toHaveBeenCalledTimes(2);
     expect(native.createVirtualDisplay).toHaveBeenLastCalledWith({ keepScreenAwake: false });
     expect(native.launchApp).toHaveBeenLastCalledWith(app.packageName, 9);
-    expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
+    expect(native.captureState.mock.calls.filter(([id]) => id === 0)).toEqual([[0, false]]);
     launched.resolve(true);
     await expect(resume).resolves.toBe(true);
     await again;
@@ -705,7 +714,7 @@ test.each(['lost display', 'handoff'] as const)(
     task.complete();
     await expect(result).resolves.toMatchObject({ status: 'completed' });
     expect(native.captureState).toHaveBeenLastCalledWith(9, true);
-    expect(native.captureState.mock.calls.every(([id]) => id > 0)).toBe(true);
+    expect(native.captureState.mock.calls.filter(([id]) => id === 0)).toEqual([[0, false]]);
     expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(2);
   },
 );
@@ -738,12 +747,12 @@ test.each([
   await result;
   expect(native.launchApp).toHaveBeenCalledTimes(scenario === 'launch failed' ? 2 : 1);
   expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(2);
-  expect(native.captureState.mock.calls.every(([id]) => id === 8)).toBe(true);
+  expect(native.captureState.mock.calls.filter(([id]) => id === 0)).toEqual([[0, false]]);
 });
 
 test.each([
   [createUniqueModelId('vision', 'preferred'), { providerId: 'vision', modelId: 'preferred' }],
-  ['invalid-saved-model', undefined],
+  ['', undefined],
   [null, undefined],
 ])('uses the current turn with optional stored vision preference %j', async (saved, expected) => {
   const task = setup({ preferences: { 'feature.phone_control.vision_model_id': saved } });
@@ -932,61 +941,72 @@ test.each([
   },
 );
 
-test('foreground review survives switching to Cherry and verifies the restored app before dispatch', async () => {
-  const task = setup();
-  const { runtime, native, events } = task;
-  task.decide
-    .mockResolvedValueOnce({
-      type: 'action',
-      action: { type: 'tap', x: 20, y: 30 },
-      description: 'Send the note',
-    })
-    .mockResolvedValue({ type: 'complete', summary: 'Read-back confirmed the notes' });
-  const pending = Promise.withResolvers<string>();
-  const unsubscribe = runtime.subscribe(() => {
-    const id = runtime.getSnapshot().pendingConfirmation?.id;
-    if (id) pending.resolve(id);
-  });
-  const result = runtime.runTask(request, new AbortController().signal);
-  const id = await pending.promise;
-  events.emit('onPhoneControlCapsuleAction', { action: 'review_confirm' });
-  events.emit('onWindowStateEvent', { displayId: 0, packageName: ownPackageName });
-  events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
-  expect(runtime.getSnapshot().pendingConfirmation?.id).toBe(id);
-  expect(native.performAction).not.toHaveBeenCalled();
+test.each(['review_confirm', 'open_confirmation'])(
+  'foreground review via %s opens its conversation and verifies the restored app before dispatch',
+  async (action) => {
+    const task = setup();
+    const { runtime, native, events } = task;
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: { type: 'tap', x: 20, y: 30 },
+        description: 'Send the note',
+      })
+      .mockResolvedValue({ type: 'complete', summary: 'Read-back confirmed the notes' });
+    const pending = Promise.withResolvers<string>();
+    const unsubscribe = runtime.subscribe(() => {
+      const id = runtime.getSnapshot().pendingConfirmation?.id;
+      if (id) pending.resolve(id);
+    });
+    const navigate = jest.fn();
+    const release = runtime.subscribeOpenConversation(navigate);
+    const result = runtime.runTask(
+      { ...request, conversationId: 'notes-chat' },
+      new AbortController().signal,
+    );
+    const id = await pending.promise;
+    events.emit('onPhoneControlCapsuleAction', { action });
+    expect(native.bringCherryToForeground).toHaveBeenCalledTimes(1);
+    expect(navigate).toHaveBeenCalledWith('notes-chat');
+    release();
+    events.emit('onWindowStateEvent', { displayId: 0, packageName: ownPackageName });
+    events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'user_interrupt' });
+    expect(runtime.getSnapshot().pendingConfirmation?.id).toBe(id);
+    expect(native.performAction).not.toHaveBeenCalled();
 
-  // The originating Cherry screen can still be visible just after Android accepts the launch.
-  native.captureState.mockResolvedValueOnce({
-    displayId: 0,
-    packageName: ownPackageName,
-    blockedReason: 'protected_app',
-    width: 360,
-    height: 640,
-    uiTree: [],
-    capturedAt: 2,
-  });
-  native.bringAppToForeground.mockImplementationOnce(async (packageName) => {
-    events.emit('onWindowStateEvent', { displayId: 0, packageName });
-    return true;
-  });
-  await runtime.respondToConfirmation(id, true);
-  await expect(result).resolves.toMatchObject({ status: 'completed' });
-  expect(native.bringAppToForeground).toHaveBeenCalledWith(app.packageName);
-  expect(native.performAction).toHaveBeenCalledTimes(1);
-  expect(native.performAction).toHaveBeenCalledWith(
-    expect.objectContaining({
+    // The originating Cherry screen can still be visible just after Android accepts the launch.
+    native.captureState.mockResolvedValueOnce({
       displayId: 0,
-      expectedPackageName: app.packageName,
-      confirmationToken: id,
-    }),
-  );
-  const launchOrder = native.bringAppToForeground.mock.invocationCallOrder.at(-1)!;
-  expect(native.captureState.mock.invocationCallOrder[1]).toBeGreaterThan(launchOrder);
-  expect(native.captureState.mock.invocationCallOrder[3]).toBeLessThan(
-    native.performAction.mock.invocationCallOrder[0]!,
-  );
-  unsubscribe();
-});
+      packageName: ownPackageName,
+      blockedReason: 'protected_app',
+      width: 360,
+      height: 640,
+      uiTree: [],
+      capturedAt: 2,
+    });
+    native.bringAppToForeground.mockImplementationOnce(async (packageName) => {
+      events.emit('onWindowStateEvent', { displayId: 0, packageName });
+      return true;
+    });
+    await runtime.respondToConfirmation(id, true);
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+    expect(native.bringAppToForeground).toHaveBeenCalledWith(app.packageName);
+    expect(native.performAction).toHaveBeenCalledTimes(1);
+    expect(native.performAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        displayId: 0,
+        expectedPackageName: app.packageName,
+        confirmationToken: id,
+      }),
+    );
+    const launchOrder = native.bringAppToForeground.mock.invocationCallOrder.at(-1)!;
+    expect(native.captureState.mock.invocationCallOrder[1]).toBeGreaterThan(launchOrder);
+    expect(native.captureState.mock.invocationCallOrder[3]).toBeLessThan(
+      native.performAction.mock.invocationCallOrder[0]!,
+    );
+    unsubscribe();
+  },
+);
 
 test('foreground resume waits for the target app before resuming observations', async () => {
   const task = setup();
@@ -1216,4 +1236,236 @@ test('stops on a blocked window event without requesting another observation', a
   expect(task.native.captureState).toHaveBeenCalledTimes(1);
   expect(task.decide).toHaveBeenCalledTimes(1);
   expect(task.native.performAction).not.toHaveBeenCalled();
+});
+
+test('rejects a malformed explicit vision model before launch or screen capture', async () => {
+  const task = setup({
+    preferences: { 'feature.phone_control.vision_model_id': 'invalid-saved-model' },
+  });
+  task.complete();
+  await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'error',
+    summary: 'vision_model_unavailable',
+  });
+  expect(task.prepareDecision).not.toHaveBeenCalled();
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.captureState).not.toHaveBeenCalled();
+});
+
+test('user_done waits for the main display to leave the app before recreating the background display', async () => {
+  jest.useFakeTimers();
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native, events } = task;
+  try {
+    const { result } = await task.start();
+    const taskId = runtime.getSnapshot().taskId;
+    await runtime.bringTargetAppToForeground();
+    native.captureState.mockResolvedValueOnce({
+      displayId: 0,
+      packageName: app.packageName,
+      width: 360,
+      height: 640,
+      uiTree: [],
+      capturedAt: 2,
+    });
+    events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(native.bringAppToForeground).toHaveBeenLastCalledWith(ownPackageName);
+    expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
+    expect(native.captureState).toHaveBeenLastCalledWith(0, false);
+    await jest.advanceTimersByTimeAsync(1500);
+    expect(native.captureState.mock.calls.filter(([id]) => id === 0)).toEqual([
+      [0, false],
+      [0, false],
+    ]);
+    expect(native.captureState.mock.invocationCallOrder[2]).toBeLessThan(
+      native.createVirtualDisplay.mock.invocationCallOrder[1]!,
+    );
+    expect(native.launchApp).toHaveBeenLastCalledWith(app.packageName, 8);
+    expect(runtime.getSnapshot()).toMatchObject({ status: 'running', taskId, displayId: 8 });
+    task.complete();
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+  } finally {
+    await runtime.stopTask();
+    jest.useRealTimers();
+  }
+});
+
+test.each(['pinned', 'rejected', 'create failed'] as const)(
+  'user_done leaves a recoverable conflict on %s and the same task can continue on the main screen',
+  async (failure) => {
+    jest.useFakeTimers();
+    const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+    const { runtime, native, events } = task;
+    try {
+      const { result } = await task.start();
+      const taskId = runtime.getSnapshot().taskId;
+      await runtime.bringTargetAppToForeground();
+      if (failure === 'pinned') native.bringAppToForeground.mockResolvedValueOnce(true);
+      if (failure === 'rejected') native.launchApp.mockResolvedValueOnce(false);
+      if (failure === 'create failed')
+        native.createVirtualDisplay.mockRejectedValueOnce(new Error('offline'));
+      events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+      await jest.advanceTimersByTimeAsync(1600);
+      expect(runtime.getSnapshot()).toMatchObject({
+        status: 'waiting_user',
+        pauseReason: 'app_conflict',
+        pipState: 'expanded',
+        taskId,
+        pauseDetail: 'virtual_display_conflict',
+      });
+      expect(native.createVirtualDisplay).toHaveBeenCalledTimes(failure === 'pinned' ? 1 : 2);
+      expect(native.launchApp).toHaveBeenCalledTimes(failure === 'rejected' ? 2 : 1);
+      expect(native.performAction).not.toHaveBeenCalled();
+      expect(task.decide).toHaveBeenCalledTimes(1);
+      await expect(runtime.resumeOnMainScreen()).resolves.toBe(true);
+      expect(runtime.getSnapshot()).toMatchObject({
+        status: 'running',
+        mode: 'foreground_accessibility',
+        displayId: 0,
+        taskId,
+        stepCount: 1,
+      });
+      expect(native.bringAppToForeground).toHaveBeenLastCalledWith(app.packageName);
+      await runtime.pauseTask();
+      await runtime.resumeTask();
+      task.complete();
+      await expect(result).resolves.toMatchObject({ status: 'completed' });
+      expect(native.captureState).toHaveBeenLastCalledWith(0, true);
+      expect(native.createVirtualDisplay).toHaveBeenCalledTimes(failure === 'pinned' ? 1 : 2);
+    } finally {
+      await runtime.stopTask();
+      jest.useRealTimers();
+    }
+  },
+);
+
+test('a refused initial virtual launch needs explicit foreground consent and verified foreground touch', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  native.launchApp.mockResolvedValueOnce(false);
+  const paused = Promise.withResolvers<void>();
+  const unsubscribe = runtime.subscribe(() => {
+    if (runtime.getSnapshot().pauseReason === 'app_conflict') paused.resolve();
+  });
+  const result = runtime.runTask(request, new AbortController().signal);
+  await paused.promise;
+  unsubscribe();
+  expect(native.bringAppToForeground).not.toHaveBeenCalled();
+  native.getSelfCheck.mockResolvedValueOnce({ ...available, canDispatchTouch: false });
+  await expect(runtime.resumeOnMainScreen()).resolves.toBe(false);
+  expect(native.bringAppToForeground).not.toHaveBeenCalled();
+  await expect(runtime.resumeOnMainScreen()).resolves.toBe(true);
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(native.captureState).toHaveBeenLastCalledWith(0, true);
+});
+
+test('an unanswered confirmation stops the task and releases both leases', async () => {
+  jest.useFakeTimers();
+  const task = setup({
+    confirmationTimeoutMs: 75,
+    preferences: { 'feature.phone_control.mode': 'virtual_display' },
+  });
+  const { runtime, native } = task;
+  try {
+    task.decide.mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'tap', x: 20, y: 30 },
+      description: 'Send the note',
+    });
+    const result = runtime.runTask(request, new AbortController().signal);
+    runtime.setPipState('closed');
+    await jest.advanceTimersByTimeAsync(74);
+    const id = runtime.getSnapshot().pendingConfirmation?.id;
+    expect(id).toBeDefined();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(runtime.getSnapshot()).toMatchObject({
+      status: 'stopped',
+      pauseReason: 'confirmation_timeout',
+      pipState: 'expanded',
+      pendingConfirmation: null,
+      displayId: null,
+    });
+    await runtime.respondToConfirmation(id!, true);
+    await expect(result).resolves.toMatchObject({
+      status: 'stopped',
+      summary: 'confirmation_timeout',
+    });
+    expect(native.performAction).not.toHaveBeenCalled();
+    expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+    expect(native.hideCapsule).toHaveBeenCalledTimes(1);
+    expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
+    expect(task.screenAwakeRelease).toHaveBeenCalledTimes(1);
+  } finally {
+    await runtime.stopTask();
+    jest.useRealTimers();
+  }
+});
+
+test.each(['collapsed', 'expanded', 'closed'] as const)(
+  'updates local preview frames after tree-based actions while the preview is %s',
+  async (pipState) => {
+    const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+    const { runtime, native } = task;
+    let capturedAt = 0;
+    native.captureState.mockImplementation(async (displayId, screenshot) => ({
+      displayId,
+      packageName: app.packageName,
+      width: 360,
+      height: 640,
+      capturedAt: ++capturedAt,
+      screenshotBase64: screenshot ? 'frame' + capturedAt : undefined,
+      uiTree: [
+        {
+          index: 0,
+          text: 'Notes',
+          bounds: { left: 0, top: 0, right: 360, bottom: 640 },
+          center: { x: 180, y: 320 },
+          clickable: false,
+          editable: false,
+          scrollable: true,
+        },
+      ],
+    }));
+    task.decide.mockResolvedValueOnce({
+      type: 'action',
+      action: { type: 'wait', durationMs: 10 },
+      description: 'Wait for the list',
+    });
+    const result = runtime.runTask(request, new AbortController().signal);
+    runtime.setPipState(pipState);
+    await task.entered;
+    expect(native.captureState.mock.calls).toEqual([
+      [8, true],
+      [8, pipState !== 'closed'],
+    ]);
+    expect(runtime.getSnapshot().latestScreenshotBase64).toBe(
+      pipState === 'closed' ? null : 'frame2',
+    );
+    expect(task.decide.mock.calls[1]?.[0].observation.screenshotBase64).toBeUndefined();
+    task.complete();
+    await expect(result).resolves.toMatchObject({ status: 'completed' });
+  },
+);
+
+test('stopping during a pending main-display probe cannot recreate or resume the background task', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native, events } = task;
+  const { result } = await task.start();
+  await runtime.bringTargetAppToForeground();
+  const probing = Promise.withResolvers<void>();
+  native.captureState.mockImplementationOnce(() => {
+    probing.resolve();
+    return new Promise(() => {});
+  });
+  events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+  await probing.promise;
+  await runtime.stopTask();
+  await expect(result).resolves.toMatchObject({ status: 'stopped' });
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(native.launchApp).toHaveBeenCalledTimes(1);
+  expect(native.bringCherryToForeground).not.toHaveBeenCalled();
+  expect(task.keepAliveRelease).toHaveBeenCalledTimes(1);
 });

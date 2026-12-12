@@ -1,4 +1,4 @@
-import { AppState, type AppStateStatus } from 'react-native';
+import { AppState, type AppStateStatus, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -8,6 +8,7 @@ import {
 import { createReadyAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
 import { cacheService } from '@/frontend/data/CacheService';
 import type { AgentTurnView } from '@/shared/contracts/agent';
+import type { PhoneControlState } from '@/shared/contracts/phoneControl';
 import { DataApiErrorFactory } from '@/shared/data/api/errors';
 import { FileEntrySchema } from '@/shared/data/types/file';
 import type { FileFolder } from '@/shared/data/types/fileLibrary';
@@ -17,13 +18,25 @@ import { readSelectionMentions } from '../components/ChatInput/utils/selectionMe
 import type { useAgentChatControls } from '../runtime/ChatProvider';
 
 const mockPhoneControlAvailable = jest.fn(() => false);
-const mockPhoneControlOverlay = jest.fn(() => null);
+const mockPhoneState = jest.fn<Partial<PhoneControlState>, []>(() => ({ status: 'idle' }));
+const mockTakeOver = jest.fn(async () => true);
+const mockResumeMain = jest.fn(async () => true);
+const mockRespond = jest.fn(async () => {});
+
 jest.mock('../../../../../modules/phone-control', () => ({
   isPhoneControlAvailable: () => mockPhoneControlAvailable(),
 }));
-jest.mock('../components/PhoneControlOverlay', () => ({
-  PhoneControlOverlay: () => mockPhoneControlOverlay(),
+jest.mock('@/frontend/hooks/phoneControl', () => ({
+  usePhoneControl: () => ({
+    state: mockPhoneState(),
+    bringTargetAppToForeground: mockTakeOver,
+    resumeOnMainScreen: mockResumeMain,
+    respondToConfirmation: mockRespond,
+    setPipState: jest.fn(),
+  }),
 }));
+jest.mock('@/frontend/appShell/navigation', () => ({ useFocusedBackPress: jest.fn() }));
+jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => ['green', 'white'] }));
 
 const mockShareApi = { get: jest.fn() };
 const mockSetParams = jest.fn((params: typeof mockRouteParams) => {
@@ -129,6 +142,22 @@ jest.mock('@/frontend/appShell/navigationShell/state', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Button: Object.assign(
+    ({ children, ...props }: { children?: React.ReactNode }) =>
+      jest.requireActual('react').createElement('Button', props, children),
+    { Label: 'Label' },
+  ),
+  Image: 'Image',
+  BottomSheet: ({
+    open,
+    children,
+    footer,
+  }: {
+    open: boolean;
+    children?: React.ReactNode;
+    footer?: React.ReactNode;
+  }) => (open ? jest.requireActual('react').createElement('Sheet', {}, children, footer) : null),
+  useToast: () => ({ toast: { show: jest.fn() } }),
   BackgroundPressArea: ({ children, ...props }: { children?: React.ReactNode }) =>
     jest.requireActual('react').createElement('BackgroundPressArea', props, children),
   composerContentGap: 24,
@@ -357,8 +386,13 @@ jest.mock('../quotes/useChatQuoteNavigation', () => ({
 describe('ChatScreen composer dock wiring', () => {
   let renderer: ReactTestRenderer | undefined;
 
+  const visibleText = () =>
+    renderer!.root.findAllByType(Text).map((node) => String(node.props.children));
+
   beforeEach(() => {
     jest.clearAllMocks();
+    mockPhoneControlAvailable.mockReturnValue(false);
+    mockPhoneState.mockReturnValue({ status: 'idle' });
     chatControlsInput = undefined;
     mockWorkspaceFolder = undefined;
     mockComposerWorkspaceFolderId = undefined;
@@ -406,12 +440,134 @@ describe('ChatScreen composer dock wiring', () => {
         act(() => {
           renderer = create(<ChatScreen />);
         });
-        expect(mockPhoneControlOverlay.mock.calls.length > 0).toBe(available);
+        expect(mockPhoneState.mock.calls.length > 0).toBe(available);
       } finally {
         mockPhoneControlAvailable.mockReturnValue(false);
       }
     },
   );
+
+  it('shows and answers an active confirmation from another chat only on the focused screen', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'confirming',
+      taskId: 'task',
+      conversationId: 'different-chat',
+      goal: 'Send the draft',
+      pendingConfirmation: {
+        id: 'review',
+        title: 'Review',
+        summary: 'Send to Sam',
+        appLabel: 'Notes',
+        actionKind: 'send',
+        riskLevel: 'external',
+        isPayment: false,
+        allowTaskWide: false,
+        createdAt: 1,
+        screenshotBase64: 'bm90ZXM=',
+        targetPoint: { x: 20, y: 40, displayWidth: 360, displayHeight: 640 },
+        targetEndPoint: { x: 100, y: 320 },
+      },
+    });
+    mockFocused = false;
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(visibleText()).not.toContain('Send to Sam');
+    act(() => {
+      mockFocused = true;
+      mockFocusListeners.forEach((listener) => listener());
+    });
+    expect(visibleText()).toContain('Send to Sam');
+    expect(visibleText()).toContain('Send the draft');
+    expect(visibleText()).toContain('Notes');
+    expect(renderer!.root.findAllByProps({ d: 'M 20 40 L 100 320' }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByProps({ cx: 100, cy: 320 }).length).toBeGreaterThan(0);
+    expect(renderer!.root.findAllByProps({ testID: 'phone-control-pip-expanded' })).toHaveLength(0);
+    const allow = renderer!.root.findByProps({ children: 'phoneControl.confirmation.allowOnce' });
+    await act(async () => {
+      allow.parent!.props.onPress();
+    });
+    expect(mockRespond).toHaveBeenCalledWith('review', 'once');
+  });
+
+  it.each(['collapsed', 'expanded'] as const)(
+    'takes over directly from the %s phone preview',
+    async (pipState) => {
+      mockPhoneControlAvailable.mockReturnValue(true);
+      mockPhoneState.mockReturnValue({
+        status: 'running',
+        taskId: 'task',
+        conversationId: 'session-1',
+        mode: 'virtual_display',
+        pipState,
+        targetPackageName: 'app.notes',
+        latestScreenshotBase64: 'bm90ZXM=',
+        recentSteps: [],
+      });
+      act(() => {
+        renderer = create(<ChatScreen />);
+      });
+      const preview = renderer!.root.findByProps({ testID: 'phone-control-preview-takeover' });
+      expect(preview.props.accessibilityLabel).toBe('phoneControl.overlay.tapToTakeOver');
+      await act(async () => {
+        preview.props.onPress();
+      });
+      expect(mockTakeOver).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('offers a main-screen continuation and hides diagnostic text on a virtual display conflict', async () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'waiting_user',
+      taskId: 'task',
+      conversationId: 'session-1',
+      mode: 'foreground_accessibility',
+      pipState: 'expanded',
+      targetPackageName: 'app.notes',
+      pauseReason: 'app_conflict',
+      pauseDetail: 'virtual_display_conflict',
+      recentSteps: [
+        {
+          action: 'launch_app',
+          failed: true,
+          detail: 'Could not open Notes',
+          stepIndex: 1,
+          timestamp: 1,
+        },
+      ],
+    });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    const content = visibleText();
+    expect(content).toContain('phoneControl.overlay.displayConflict');
+    expect(content).toContain('phoneControl.overlay.stepFailed');
+    expect(content).not.toContain('Could not open Notes');
+    const resume = renderer!.root.findByProps({ testID: 'phone-control-resume-main' });
+    await act(async () => {
+      resume.props.onPress();
+    });
+    expect(mockResumeMain).toHaveBeenCalledTimes(1);
+    expect(mockTakeOver).not.toHaveBeenCalled();
+  });
+
+  it('shows a localized timeout after an unanswered confirmation even across sessions', () => {
+    mockPhoneControlAvailable.mockReturnValue(true);
+    mockPhoneState.mockReturnValue({
+      status: 'stopped',
+      taskId: 'task',
+      conversationId: 'another-chat',
+      pipState: 'expanded',
+      pauseReason: 'confirmation_timeout',
+      pendingConfirmation: null,
+    });
+    act(() => {
+      renderer = create(<ChatScreen />);
+    });
+    expect(visibleText()).toContain('phoneControl.confirmation.timeout');
+  });
 
   it('publishes focus changes without re-rendering resolved chat content or its composer', () => {
     act(() => {
