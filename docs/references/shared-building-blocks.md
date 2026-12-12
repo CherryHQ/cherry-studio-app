@@ -113,6 +113,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
 | Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur`, `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
 | Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
+| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. The container supplies its existing bottom inset. |
 | Spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) covers `no-arbitrary-spacing-radius` for classes and `no-numeric-border-radius` for `borderRadius` and individual physical and logical corners |
 | Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |

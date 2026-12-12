@@ -109,6 +109,7 @@ jest.mock('@/frontend/components/Composer', () => {
 jest.mock('@/frontend/components/MarkdownText', () => ({ MarkdownText: () => null }));
 jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailValue: () => null }));
 jest.mock('@/frontend/components/TextChangePreview', () => ({ TextChangePreview: () => null }));
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardController: { dismiss: jest.fn(async () => undefined) },
   useReanimatedKeyboardAnimation: () => ({ height: { get: () => 0 }, progress: { get: () => 0 } }),

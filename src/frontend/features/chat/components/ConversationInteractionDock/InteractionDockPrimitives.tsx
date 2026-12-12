@@ -14,6 +14,7 @@ import {
   Spinner,
   Surface,
 } from '@cherrystudio/ui/components';
+import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
@@ -30,7 +31,6 @@ import type { DockPreviewSummary } from './dockPresentation';
 
 const TOP_CLEARANCE_OFFSET = 72;
 const TOP_CORNER_RADIUS = 32;
-const KEYBOARD_GAP = 12;
 const MAX_SHEET_WIDTH = 720;
 const MIN_SHEET_HEIGHT = 240;
 
@@ -51,15 +51,10 @@ function formatDetailJson(value: unknown): string {
   }
 }
 
-function keyboardLift(height: number, progress: number, bottomInset: number): number {
-  'worklet';
-  return Math.max(0, -height - progress * (bottomInset - KEYBOARD_GAP));
-}
-
 function DockKeyboardSpacer({ bottomInset }: { bottomInset: number }) {
   const { height, progress } = useReanimatedKeyboardAnimation();
   const animatedStyle = useAnimatedStyle(() => ({
-    height: keyboardLift(height.get(), progress.get(), bottomInset),
+    height: computeKeyboardLift(height.get(), progress.get(), bottomInset),
   }));
 
   return (
@@ -90,7 +85,7 @@ export function DockCardSurface({
 }) {
   const { height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
-  const bottomInset = Math.max(insets.bottom, KEYBOARD_GAP);
+  const bottomInset = Math.max(insets.bottom, KEYBOARD_CLEARANCE_GAP);
   const maxHeight = Math.max(MIN_SHEET_HEIGHT, windowHeight - insets.top - TOP_CLEARANCE_OFFSET);
 
   return (
