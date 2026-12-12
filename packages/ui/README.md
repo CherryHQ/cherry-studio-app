@@ -582,15 +582,22 @@ value and persistence. The default grouped `Section` supplies its surface and se
 
 `RadioGroup` provides single selection for cards and custom layouts. Its items expose the
 checked state to assistive technology and play a selection haptic when the choice changes.
+For a fixed set of strings or numbers, pass `options` and render one item per value. The
+group infers the controlled value and callback from the options. Give `RadioGroup.Item`
+the same type to check its value independently. For unrestricted strings or numbers,
+you can also place items directly inside the group without `options`.
 
 ```tsx
-<RadioGroup value={mode} onValueChange={setMode}>
-  {options.map(({ value, label }) => (
-    <RadioGroup.Item key={value} value={value} accessibilityLabel={label}>
-      {({ selected }) => <PreviewCard label={label} selected={selected} />}
+const modes = ['system', 'light', 'dark'] as const;
+type Mode = (typeof modes)[number];
+
+<RadioGroup options={modes} value={mode} onValueChange={setMode}>
+  {(value) => (
+    <RadioGroup.Item<Mode> key={value} value={value} accessibilityLabel={labels[value]}>
+      {({ selected }) => <PreviewCard label={labels[value]} selected={selected} />}
     </RadioGroup.Item>
-  ))}
-</RadioGroup>
+  )}
+</RadioGroup>;
 ```
 
 `Switch` and `Slider` keep one controlled CherryUI contract. Android and Web use Cherry-owned

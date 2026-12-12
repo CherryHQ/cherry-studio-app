@@ -4,8 +4,12 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { haptics } from '../../../haptics';
 import { RadioGroup } from '../radio-group';
+import type { RadioGroupProps } from '../radio-group.types';
 
 jest.mock('../../../haptics', () => ({ haptics: { selection: jest.fn() } }));
+
+const modes = ['light', 'dark'] as const;
+type Mode = (typeof modes)[number];
 
 describe('RadioGroup', () => {
   let renderer: ReactTestRenderer;
@@ -19,6 +23,57 @@ describe('RadioGroup', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     jest.clearAllMocks();
+  });
+
+  it('infers the same literal choices for item content and selection', () => {
+    const changes: Mode[] = [];
+    render(
+      <RadioGroup options={modes} value="light" onValueChange={(next) => changes.push(next)}>
+        {(mode) => (
+          <RadioGroup.Item<Mode> key={mode} value={mode} accessibilityLabel={mode}>
+            {({ selected }) => <Text>{selected ? 'Selected' : mode}</Text>}
+          </RadioGroup.Item>
+        )}
+      </RadioGroup>,
+    );
+
+    const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+    expect(items.map((item) => item.props.accessibilityState.checked)).toEqual([true, false]);
+    act(() => items[1].props.onPress());
+    expect(changes).toEqual(['dark']);
+  });
+
+  it('rejects out-of-group values and ignores a mismatched item at runtime', () => {
+    const onValueChange = jest.fn<void, [Mode]>();
+    const onlyLight = jest.fn<void, ['light']>();
+    const props = {
+      options: modes,
+      value: 'light',
+      onValueChange,
+      children: (mode) => (
+        <RadioGroup.Item<Mode>
+          key={mode}
+          accessibilityLabel={mode}
+          // @ts-expect-error An item cannot supply an undeclared mode.
+          value={mode === 'light' ? mode : 'system'}
+        >
+          {null}
+        </RadioGroup.Item>
+      ),
+    } satisfies RadioGroupProps<Mode>;
+
+    // @ts-expect-error The controlled value cannot widen the inferred options.
+    void (<RadioGroup {...props} value="system" />);
+    // @ts-expect-error The callback must handle every option, including dark.
+    void (<RadioGroup {...props} onValueChange={onlyLight} />);
+    // @ts-expect-error Explicit mode groups cannot include an unknown option.
+    void (<RadioGroup<Mode> {...props} options={['light', 'system']} />);
+
+    render(<RadioGroup {...props} />);
+    const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+    act(() => items[1].props.onPress());
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(haptics.selection).not.toHaveBeenCalled();
   });
 
   it('reports a new choice once and reflects the controlled value in both radios', () => {

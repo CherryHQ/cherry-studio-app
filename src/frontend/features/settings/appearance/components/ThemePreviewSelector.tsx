@@ -26,10 +26,11 @@ export function ThemePreviewSelector({ onThemeChange, selectedTheme }: ThemePrev
       accessibilityLabel={t('settings.items.theme')}
       className="flex-row gap-3 py-2"
       onValueChange={onThemeChange}
+      options={previewOptions}
       value={selectedTheme}
     >
-      {previewOptions.map((theme) => (
-        <RadioGroup.Item
+      {(theme) => (
+        <RadioGroup.Item<ThemeMode>
           accessibilityLabel={t(`settings.options.theme.${theme}`)}
           className="min-w-0 flex-1 items-center gap-2 active:opacity-70"
           key={theme}
@@ -62,7 +63,7 @@ export function ThemePreviewSelector({ onThemeChange, selectedTheme }: ThemePrev
             </>
           )}
         </RadioGroup.Item>
-      ))}
+      )}
     </RadioGroup>
   );
 }
