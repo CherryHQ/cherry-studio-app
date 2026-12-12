@@ -1,5 +1,3 @@
-import type { ProviderEdition } from '@cherrystudio/provider-registry';
-
 import { editionCapabilities } from '@/shared/data/managedPolicy';
 import { isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
 
@@ -20,12 +18,9 @@ export async function seedDatabase(dbService: DbService) {
   }
 }
 
-/** Provider discovery waits for IP policy only when installing the first recommended set. */
-export async function seedPresetProviders(
-  dbService: DbService,
-  getEdition: () => Promise<ProviderEdition>,
-): Promise<void> {
+/** Refreshes already-installed preset providers against the bundled catalog. */
+export async function seedPresetProviders(dbService: DbService): Promise<void> {
   // Enterprise providers are delivered by the organization, never seeded locally.
   if (!editionCapabilities().providerSettings) return;
-  await new SeedRunner(dbService).runAll([new PresetProviderSeeder(getEdition)]);
+  await new SeedRunner(dbService).runAll([new PresetProviderSeeder()]);
 }

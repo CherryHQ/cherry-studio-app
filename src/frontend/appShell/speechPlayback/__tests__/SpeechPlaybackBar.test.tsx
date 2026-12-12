@@ -1,11 +1,28 @@
-import { AccessibilityInfo } from 'react-native';
+import { ActionMenu, Button, type MenuItem } from '@cherrystudio/ui/components';
+import { AccessibilityInfo, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { SpeechPlaybackBar, type SpeechPlaybackBarProps } from '../SpeechPlaybackBar';
+import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
+import {
+  SPEECH_PLAYBACK_RATE_PREFERENCE,
+  type SpeechPlaybackRate,
+  type VoiceActivity,
+} from '@/shared/contracts/voice';
+import type { PreferenceClient } from '@/shared/data/preference';
 
-jest.mock('react-i18next', () => ({
-  useTranslation: () => ({ t: (key: string) => key }),
-}));
+import { SpeechPlaybackBar, type SpeechPlaybackBarProps } from '../SpeechPlaybackBar';
+import { SpeechPlaybackOverlay } from '../SpeechPlaybackOverlay';
+
+jest.mock('react-i18next', () => {
+  const catalog = jest.requireActual<Record<string, string>>('@/frontend/i18n/locales/en-us.json');
+  return {
+    useTranslation: () => ({
+      i18n: { resolvedLanguage: 'en-US' },
+      t: (key: string, options?: { rate: string }) =>
+        options ? catalog[key]?.replace('{{rate}}', options.rate) : key,
+    }),
+  };
+});
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({
   useThemeColor: () => '#006600',
@@ -16,13 +33,32 @@ jest.mock('@cherrystudio/app-icons/icons/pause', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/play', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/x', () => () => null);
 
+const mockNativeToast = jest.fn();
+const mockVoice = {
+  subscribeActivity: () => () => {},
+  getActivity: jest.fn<VoiceActivity, []>(),
+};
+jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => mockVoice,
+  usePreference: jest.requireActual('@/frontend/data/hooks/usePreference').usePreference,
+}));
+jest.mock('@/frontend/appShell/header', () => ({ mainHeaderRowHeight: 44 }));
+jest.mock('@/frontend/appShell/navigation/chat', () => ({ useConversationTarget: () => ({}) }));
+jest.mock('expo-router', () => ({ usePathname: () => '/', useRouter: () => ({}) }));
+jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0 }) }));
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
+
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    Button: (props: object) => createElement('Button', props),
+    ActionMenu: ({ children, ...props }: { children?: unknown }) =>
+      createElement('ActionMenu', props, children),
+    Button: ({ children, ...props }: { children?: unknown }) =>
+      createElement('Button', props, children),
     Spinner: (props: object) => createElement('Spinner', props),
     Surface: ({ children, ...props }: { children?: unknown }) =>
       createElement('Surface', props, children),
+    useToast: () => ({ toast: { show: mockNativeToast } }),
   };
 });
 
@@ -59,8 +95,10 @@ function renderBar(overrides: Partial<SpeechPlaybackBarProps> = {}) {
     title: 'Daily Summary',
     subtitle: 'Cherry Agent',
     phase: 'playing',
+    playbackRate: 1,
     canReturnToSource: false,
     onTogglePause: jest.fn(),
+    onSelectPlaybackRate: jest.fn(),
     onStop: jest.fn(),
     ...overrides,
   };
@@ -70,6 +108,128 @@ function renderBar(overrides: Partial<SpeechPlaybackBarProps> = {}) {
   });
   return { props, renderer };
 }
+
+test('keeps a single rate trigger between pause and stop and lets the title shrink first', () => {
+  const { props, renderer } = renderBar({
+    title: 'A very long conversation title that cannot fit on a narrow screen',
+    playbackRate: 0.75,
+    canReturnToSource: true,
+    onReturnToSource: jest.fn(),
+  });
+  const title = renderer.root
+    .findAllByType(Text)
+    .find((node) => node.props.children === props.title)!;
+  expect(title.props.numberOfLines).toBe(1);
+  expect(renderer.root.findByProps({ testID: 'speech-playback-return' }).props.className).toEqual(
+    expect.stringContaining('min-w-0 flex-1'),
+  );
+
+  const menu = renderer.root.findByType(ActionMenu);
+  expect(menu.props.actionTiming).toBe('onSelect');
+  const controls = renderer.root
+    .findAllByType(View)
+    .find((node) => node.props.className?.startsWith('shrink-0 flex-row'))!;
+  const buttons = controls.findAllByType(Button);
+  expect(buttons).toHaveLength(3);
+  const [pause, rate, stop] = buttons;
+  expect(pause?.props).toMatchObject({ testID: 'speech-playback-toggle-pause', variant: 'tonal' });
+  expect(rate).toBe(menu.findByType(Button));
+  expect(rate?.props).toMatchObject({
+    accessibilityLabel: 'Playback speed, 0.75 times normal speed',
+    hitSlop: 8,
+    shape: 'pill',
+    size: 'xs',
+    testID: 'speech-playback-rate',
+    variant: 'ghost',
+  });
+  expect(menu.findByType(View).props.className).toContain('min-h-12 min-w-12');
+  expect(rate?.findByType(Text).props).toMatchObject({
+    children: '0.75×',
+    className: expect.stringContaining('tabular-nums'),
+  });
+  expect(stop?.props).toMatchObject({ testID: 'speech-playback-stop', variant: 'ghost' });
+
+  const items: MenuItem[] = menu.props.items;
+  expect(items.map(({ label, checked }) => [label, checked])).toEqual([
+    ['0.75×', true],
+    ['1×', false],
+    ['1.25×', false],
+    ['1.5×', false],
+    ['2×', false],
+  ]);
+  act(() => items[2]?.onPress());
+  expect(props.onSelectPlaybackRate).toHaveBeenCalledWith(1.25);
+});
+
+test('the overlay follows the saved rate and updates the checkmark only after persistence', async () => {
+  mockVoice.getActivity.mockReturnValue({ kind: 'speaking', key: 'answer', phase: 'paused' });
+  let savedRate: SpeechPlaybackRate = 1.5;
+  let onCommit: (() => void) | undefined;
+  let commit: (() => void) | undefined;
+  const set = jest.fn(
+    (_key: string, rate: SpeechPlaybackRate) =>
+      new Promise<void>((resolve) => {
+        commit = () => {
+          savedRate = rate;
+          onCommit?.();
+          resolve();
+        };
+      }),
+  );
+  const preference = {
+    getCachedValue: jest.fn(() => savedRate),
+    subscribeChange: jest.fn(() => (listener: () => void) => {
+      onCommit = listener;
+      return () => {
+        onCommit = undefined;
+      };
+    }),
+    set,
+  };
+
+  let renderer!: ReactTestRenderer;
+  act(() => {
+    renderer = create(
+      <PreferenceProvider preference={preference as unknown as PreferenceClient}>
+        <SpeechPlaybackOverlay />
+      </PreferenceProvider>,
+    );
+  });
+  const button = () => renderer.root.findByProps({ testID: 'speech-playback-rate' });
+  const items = (): MenuItem[] => renderer.root.findByType(ActionMenu).props.items;
+  expect(button().findByType(Text).props.children).toBe('1.5×');
+  act(() =>
+    items()
+      .find((item) => item.label === '2×')
+      ?.onPress(),
+  );
+  expect(set).toHaveBeenCalledWith(SPEECH_PLAYBACK_RATE_PREFERENCE, 2, { optimistic: false });
+  expect(button().findByType(Text).props.children).toBe('1.5×');
+
+  await act(async () => commit?.());
+  expect(button().findByType(Text).props.children).toBe('2×');
+  expect(
+    items()
+      .filter((item) => item.checked)
+      .map((item) => item.label),
+  ).toEqual(['2×']);
+  expect(
+    renderer.root.findByProps({ testID: 'speech-playback-toggle-pause' }).props.accessibilityLabel,
+  ).toBe('voice.speech.resume');
+
+  set.mockRejectedValueOnce(new Error('write failed'));
+  await act(async () =>
+    items()
+      .find((item) => item.label === '1×')
+      ?.onPress(),
+  );
+  expect(button().findByType(Text).props.children).toBe('2×');
+  expect(mockNativeToast).toHaveBeenCalledWith({
+    label: 'settings.voice.saveFailed',
+    variant: 'danger',
+  });
+  act(() => renderer.unmount());
+});
 
 test('shows preparing spinner with disabled pause control before audio starts', () => {
   const { renderer } = renderBar({ phase: 'preparing' });

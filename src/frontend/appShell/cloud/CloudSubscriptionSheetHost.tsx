@@ -27,7 +27,11 @@ import {
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
-import { type CloudModule, getActiveCloudEntitlements } from '@/shared/contracts/cloud';
+import {
+  type CloudDefaultModelSwitch,
+  type CloudModule,
+  getActiveCloudEntitlements,
+} from '@/shared/contracts/cloud';
 
 import { getNativeStoreBilling, type StoreProductInfo } from '../../../../modules/store-billing';
 import { type AlipayLaunchResult } from './alipayCheckoutController';
@@ -309,6 +313,13 @@ function CloudSubscriptionBillingBridgeHost({
   const { state: account } = useAccount();
   const { toast } = useToast();
   const { t } = useTranslation();
+  const onDefaultModelSwitch = useEffectEvent(({ modelName }: CloudDefaultModelSwitch) => {
+    toast.show({ label: t('cloud.subscription.defaultModelSwitched', { model: modelName }) });
+  });
+  useEffect(
+    () => cloud.subscribeDefaultModelSwitch?.((model) => onDefaultModelSwitch(model)),
+    [cloud],
+  );
   const { isEnterprise, isSignedIn } = account;
   const accountId = state.account?.account.id;
   const { distributionChannel, storeChannel } = resolveCloudBillingResolution({

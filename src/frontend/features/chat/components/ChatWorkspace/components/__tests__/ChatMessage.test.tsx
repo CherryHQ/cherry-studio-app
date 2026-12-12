@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
+import type { ChatSubscriptionPrompt } from '../../context/ChatMessageRowContext';
 import { ChatMessage } from '../ChatMessage';
 
 const mockDeleteMessageTurn = jest.fn();
@@ -464,6 +465,24 @@ describe('ChatMessage', () => {
     expect(disclaimers[0].props.children).toBe('chat.input.disclaimer');
   });
 
+  test('opens subscription models from the failed footer and hides the entry in share selection', () => {
+    const prompt = { planName: 'Plus', open: jest.fn() };
+    const message = createMessage('error');
+    act(() => {
+      renderer = create(renderMessage(message, true, false, prompt));
+    });
+    const footer = renderer!.root.findByProps({ testID: 'chat-subscription-prompt' });
+    const button = footer
+      .findAllByType('Button' as never)
+      .find((node) => node.props.children === 'cloud.subscription.useModel');
+    act(() => button?.props.onPress());
+    expect(prompt.open).toHaveBeenCalledTimes(1);
+
+    mockIsShareSelecting = true;
+    act(() => renderer!.update(renderMessage({ ...message }, true, false, prompt)));
+    expect(renderer!.root.findAllByProps({ testID: 'chat-subscription-prompt' })).toHaveLength(0);
+  });
+
   test('allows the assistant usage summary to wrap onto a second line on narrow screens', () => {
     act(() => {
       renderer = create(
@@ -500,6 +519,7 @@ function renderMessage(
   message: MessageListItem,
   isMessageActionsEnabled = true,
   shouldShowDisclaimer = false,
+  subscriptionPrompt?: ChatSubscriptionPrompt,
 ) {
   return (
     <ChatMessage
@@ -507,6 +527,7 @@ function renderMessage(
       isMessageActionsEnabled={isMessageActionsEnabled}
       message={message}
       shouldShowDisclaimer={shouldShowDisclaimer}
+      subscriptionPrompt={subscriptionPrompt}
       shouldShowTimestamp
     />
   );

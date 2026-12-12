@@ -25,6 +25,7 @@ export type ProviderConfigurationValues = {
   avatarUri: string | null;
   defaultChatEndpoint: EndpointType;
   endpointUrls: Partial<Record<EndpointType, string>>;
+  logoKey: string | null;
   name: string;
 };
 
@@ -37,6 +38,7 @@ export function createEmptyProviderConfigurationValues(): ProviderConfigurationV
     avatarUri: null,
     defaultChatEndpoint: ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS,
     endpointUrls: {},
+    logoKey: null,
     name: '',
   };
 }
@@ -81,6 +83,7 @@ export function createProviderConfigurationValues({
           ? provider.defaultChatEndpoint
           : normalizeCustomProviderDefaultEndpoint(endpointUrls, provider.defaultChatEndpoint),
       endpointUrls,
+      logoKey: provider.logoKey ?? null,
       name: provider.name,
     };
   }
@@ -92,6 +95,7 @@ export function createProviderConfigurationValues({
     avatarUri,
     defaultChatEndpoint: primaryEndpoint,
     endpointUrls: { [primaryEndpoint]: getProviderPrimaryBaseUrl(provider) },
+    logoKey: provider.logoKey ?? null,
     name: provider.name,
   };
 }
@@ -127,6 +131,7 @@ export function isProviderConfigurationDirty({
   if (
     values.name !== initialValues.name ||
     values.avatarUri !== initialValues.avatarUri ||
+    values.logoKey !== initialValues.logoKey ||
     !areApiKeyEntriesEqual(values.apiKeys, initialValues.apiKeys) ||
     values.defaultChatEndpoint !== initialValues.defaultChatEndpoint
   ) {

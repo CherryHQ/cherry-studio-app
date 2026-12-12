@@ -283,6 +283,7 @@ function regionContext(region: RegionRegistration): AccountSessionContext {
   const enterprise = ConfigServiceHttpsEndpointSchema.safeParse(region.endpoints.apiBaseUrl);
   return {
     issuer: region.endpoints.issuer,
+    region: region.region,
     enterpriseApiBaseUrl: enterprise.success ? enterprise.data : undefined,
     cloudApiOrigin: configOrigin(region.endpoints.cloudApiOrigin),
   };

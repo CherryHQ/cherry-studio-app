@@ -296,6 +296,7 @@ test('lets a device in mainland China switch to the domestic region on the inter
   });
   expect(candidate).toEqual({
     issuer: 'https://auth.cn.test',
+    region: 'CN',
     enterpriseApiBaseUrl: 'https://api.cn.test/v2',
     cloudApiOrigin: 'https://cloud.cn.test',
   });
@@ -307,9 +308,11 @@ test('lets a device in mainland China switch to the domestic region on the inter
   const restarted = launch();
   await portalOf(restarted).ready;
   expect(portalOf(restarted).getState()).toMatchObject({ subject: 'cn-user' });
-  expect(restarted.resolveSessionContext(portalOf(restarted).getState())?.issuer).toBe(
-    'https://auth.cn.test',
-  );
+  expect(restarted.resolveSessionContext(portalOf(restarted).getState())).toMatchObject({
+    issuer: 'https://auth.cn.test',
+    region: 'CN',
+    cloudApiOrigin: 'https://cloud.cn.test',
+  });
   expect(resolveCalls()).toEqual([]);
 });
 
@@ -323,6 +326,7 @@ test('signs in to the international region when the person stays there', async (
   expect(session).toMatchObject({ _tag: 'signedIn', subject: 'global-user' });
   expect(options.resolveSessionContext(session)).toEqual({
     issuer: 'https://auth.global.test',
+    region: 'GLOBAL',
     enterpriseApiBaseUrl: 'https://api.global.test/v2',
     cloudApiOrigin: 'https://cloud.global.test',
   });
@@ -370,6 +374,7 @@ test.each(['CN', 'GLOBAL'] as const)(
     });
     expect(options.resolveSessionContext(session)).toEqual({
       issuer: `https://auth.${sub}.test`,
+      region,
       enterpriseApiBaseUrl: `https://api.${sub}.test/v2`,
       cloudApiOrigin: `https://cloud.${sub}.test`,
     });
@@ -439,6 +444,7 @@ test('keeps non-HTTPS and path-bearing product addresses out of the session cont
   const session = await portal.completeSignIn(callbackFrom(url));
   expect(options.resolveSessionContext(session)).toEqual({
     issuer: 'https://auth.cn.test',
+    region: 'CN',
     enterpriseApiBaseUrl: undefined,
     cloudApiOrigin: undefined,
   });

@@ -394,6 +394,9 @@ export type CloudUnavailableReason =
   | 'activation_required'
   | 'reauth_required'
   | 'account_disabled';
+/** The runtime issues a distinct target for each eligible sign-in. */
+export type CloudAccountClosureTarget = Readonly<{ apiOrigin: string }>;
+
 export type CloudState = Readonly<{
   phase: 'signed_out' | 'loading' | 'ready' | 'error';
   isRefreshing: boolean;
@@ -401,6 +404,7 @@ export type CloudState = Readonly<{
   /** Named plan coverage and badge metadata. Inference uses the account and model directory. */
   plans: CloudPlans | null;
   apiOrigin?: string;
+  accountClosure?: Readonly<{ target: CloudAccountClosureTarget; enabled: boolean }>;
   accountIssue?: 'reauth_required' | 'account_disabled';
   models: readonly CloudModel[];
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
@@ -410,11 +414,15 @@ export type CloudState = Readonly<{
   billing?: CloudBillingMethodsState;
 }>;
 export type CloudRefreshMode = 'manual' | 'background' | 'if-stale';
+export type CloudDefaultModelSwitch = Readonly<{ modelId: string; modelName: string }>;
+
 export interface CloudModule {
   getState(): CloudState;
   subscribe(listener: () => void): () => void;
+  subscribeDefaultModelSwitch?(listener: (model: CloudDefaultModelSwitch) => void): () => void;
   refresh(mode?: CloudRefreshMode): Promise<void>;
   refreshProvider(): Promise<void>;
+  refreshAccountClosure(target: CloudAccountClosureTarget): Promise<boolean>;
   refreshAmd(): Promise<void>;
   createActivationEntry(modelId: string): Promise<string>;
   refreshBillingMethods?(mode?: CloudRefreshMode): Promise<void>;
@@ -517,17 +525,39 @@ function isCloudModelQuotaExhausted(account: CloudAccount, modelId: string): boo
   );
 }
 
+/** Models covered by a live paid entitlement that can serve the requested use now. */
+export function getAvailableCloudSubscriptionModelIds(
+  state: CloudState,
+  use: CloudModelUse,
+  now = Date.now(),
+): ReadonlySet<string> {
+  if (state.phase !== 'ready' || !state.account) return new Set();
+  const covered = new Set(
+    getActiveCloudEntitlements(state, now).flatMap((entry) => entry.model_ids),
+  );
+  return new Set(
+    state.models
+      .filter(
+        (model) =>
+          covered.has(model.id) &&
+          !model.is_free &&
+          !isCloudAmdModel(model) &&
+          cloudModelUnavailable(state, model.id, use, now) === undefined,
+      )
+      .map((model) => model.id),
+  );
+}
+
 export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
   if (state.phase !== 'ready' || !state.account) return null;
   const account = state.account;
-  const match = state.models.find(
+  const usableDefaults = state.models.filter(
     (model) =>
-      model.is_default &&
-      model.is_free &&
+      model.is_default === true &&
       cloudModelUnavailable(state, model.id, 'agent', now) === undefined &&
       !isCloudModelQuotaExhausted(account, model.id),
   );
-  return match?.id ?? null;
+  return (usableDefaults.find((model) => !model.is_free) ?? usableDefaults[0])?.id ?? null;
 }
 
 /** For an existing model reference, defer incomplete catalog checks to request-time admission. */

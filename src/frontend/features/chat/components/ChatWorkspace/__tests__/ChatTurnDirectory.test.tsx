@@ -568,6 +568,82 @@ describe('ChatTurnDirectory', () => {
     expect(renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' })).toBeDefined();
   });
 
+  test.each([
+    { totalCount: undefined, expected: ['1', '2'], headerCount: '2' },
+    { totalCount: 100, expected: ['99', '100'], headerCount: '100' },
+  ])(
+    'uses absolute remote turn numbers with a total of $totalCount',
+    async ({ totalCount, expected, headerCount }) => {
+      const revision = 'rev-1' as HistoryVersion;
+      const scrollProgress = mockCreateSharedValue(1);
+      const navigator: ChatTurnNavigator = {
+        ...createNavigator('remote:numbering'),
+        numbersFromLatest: true,
+        read: async (position): Promise<ChatTurnPage> =>
+          position
+            ? { items: [{ id: 'older', preview: 'Older question' }] }
+            : {
+                items: [
+                  { id: 'newest', preview: 'Newest question' },
+                  { id: 'previous', preview: 'Previous question' },
+                ],
+                ...(totalCount === undefined
+                  ? {}
+                  : { totalCount, next: { revision, cursor: 'older' } }),
+              },
+      };
+      act(() => {
+        renderer = create(
+          <QueryClientProvider client={queryClient}>
+            <ChatTurnDirectory
+              bottomAccessoryHeight={zeroAccessoryHeight}
+              contentBottomInset={16}
+              contentTopInset={96}
+              keyboardOffset={0}
+              navigator={navigator}
+              scrollProgress={scrollProgress}
+              scrollToMessage={jest.fn(async () => true)}
+            />
+          </QueryClientProvider>,
+        );
+      });
+      act(() => {
+        renderer!.root.findByProps({ testID: 'chat-turn-directory-trigger' }).props.onPress();
+      });
+      await act(settle);
+
+      const numbers = () =>
+        findTurnRows(renderer!).map((row) => row.findAllByType(Text)[0]!.props.children);
+      const visibleTotals = () =>
+        renderer!.root
+          .findByProps({ testID: 'chat-turn-directory' })
+          .findAllByType(Text)
+          .filter((node) => node.props.children === headerCount);
+      expect(numbers()).toEqual(expected);
+      // The total also appears on the newest row, so require a separate occurrence in the header.
+      expect(visibleTotals()).toHaveLength(2);
+
+      if (totalCount !== undefined) {
+        const list = renderer!.root.findByType(LegendList);
+        await act(async () => {
+          list.props.onLoad();
+          list.props.onScrollBeginDrag();
+          list.props.onScroll({
+            nativeEvent: { contentOffset: { y: 0 }, layoutMeasurement: { height: 152 } },
+          });
+          await settle();
+        });
+        expect(numbers()).toEqual(['98', ...expected]);
+        expect(visibleTotals()).toHaveLength(2);
+        await act(async () => {
+          findTurnRows(renderer!)[1]!.props.onPress();
+          await settle();
+        });
+        expect(scrollProgress.get()).toBeCloseTo(98 / 99);
+      }
+    },
+  );
+
   test('orders turns chronologically from top to bottom with dynamic height and remote prepend pagination', async () => {
     const localScrollProgress = mockCreateSharedValue(0.5);
     const localNavigator = createNavigator('local:ordered');
@@ -793,18 +869,18 @@ describe('ChatTurnDirectory', () => {
       expect.any(AbortSignal),
     );
     expect(remoteList().props.data[0]).toMatchObject({ kind: 'turn' });
-    const paginatedRemoteRows = findTurnRows(renderer!, 'chat.turns.rowFromLatest');
+    const paginatedRemoteRows = findTurnRows(renderer!);
     expect(paginatedRemoteRows).toHaveLength(9);
     expect(paginatedRemoteRows[0]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−9',
+      '1',
       'Older scrollable question',
     ]);
     expect(paginatedRemoteRows[1]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−8',
+      '2',
       'Scrollable question 1',
     ]);
     expect(paginatedRemoteRows[8]!.findAllByType(Text).map((node) => node.props.children)).toEqual([
-      '−1',
+      '9',
       'Scrollable question 8',
     ]);
 

@@ -134,10 +134,10 @@ patchedDependencies:
   '@ai-sdk/openai-compatible@2.0.72': d0f57234ddb6fe5fd9ffbc891dbd89284faf76dde04480257d999bfc4ed7aa60
   '@ai-sdk/openai@3.0.137': 7cd708a3162bfef6a8fe5c7dc5039fcf14843cc09eb0499bb8fa14b23a42f28c
   '@anthropic-ai/vertex-sdk@0.22.0': dc49494cc694489210145cb544aa2dce2ab41f237b8b761da036f1b8875b121b
-  '@earendil-works/chord@1.8.0': 0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92
-  '@earendil-works/pi-ai@1.8.0': 8de7a492bdd804f6e986cfada0627803a61ffc3d5d613f4ea7d62ae3b9a2f2d6
-  '@earendil-works/pi-codemode@1.8.0': 517c8bf9f6920b96f3d2ecba7cc0d466d5c389f63c060d8fa48379591b549254
-  '@earendil-works/pi-durable@1.8.0': 19702c4a278ef8d38922ab84494f07cd5f42563c209c01cb46e87dfc146a21a4
+  '@earendil-works/chord@1.9.1': 0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92
+  '@earendil-works/pi-ai@1.9.1': 874265c15b2c37e7e16d66452528b0ffa9afbb58b7a973c3c2e1505b529d404f
+  '@earendil-works/pi-codemode@1.9.1': 7d5578c49dd886a5794fa630a9e58429fdebab0d80e97f8092b767fe0c3a015d
+  '@earendil-works/pi-durable@1.9.1': d8b918567202843239dad8a39b25632533951c0142d50a77386e987adbb697b6
   '@google/genai@3.6.1': 01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a
   '@legendapp/list@3.3.3': a08affa74e81527efc95f1552cf651ce4c65a45d7e349ccaa22d1d3a6d3bcbb6
   '@magrinj/expo-quick-look@0.3.1': 35520d77ed4612922b6a4ec70813738d976812225a1f806b1a40329e8adf6277
@@ -164,7 +164,7 @@ patchedDependencies:
   react-native-anydoc@0.4.1: 6cffb829abd239065dabd6fff8c5eed2bbc47cbf19c1ce793cbe02e7f30939d1
   react-native-background-actions@4.1.0: 413811dfa1069592ce3d368846e78599e260d4f10f0838abf8012cd0f2c1f9e6
   react-native-drawer-layout@4.2.12: 724eb45444eedd318c909ddb3001bb805fb7419ccb1991ad4aa5b743a07a2307
-  react-native-enriched-markdown@1.1.1: e82f6a123d391bcbb6dffe57b054802788d10b545535cd243dddacfc88291b29
+  react-native-enriched-markdown@1.1.1: 5688f44f8811cefb8752a440d8b3c8aa4b60c5f52af5a0b2e522f87e8fda10ed
   react-native-gesture-handler@3.3.0: a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983
   react-native-keyboard-controller@1.23.1: fcefd856c7edcf8595c96f35f13fea7ba2abf3ab6d88ad68161b81f5492da5a4
   react-native-nitro-modules@0.36.4: 1183e2143742971fbebe791e96c438bcbe4ee0d331149ab8dbe39a17070c0421
@@ -289,17 +289,17 @@ importers:
         specifier: 0.20.3
         version: 0.20.3
       '@earendil-works/chord':
-        specifier: 1.8.0
-        version: 1.8.0(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)
+        specifier: 1.9.1
+        version: 1.9.1(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)
       '@earendil-works/pi-ai':
-        specifier: 1.8.0
-        version: 1.8.0(patch_hash=8de7a492bdd804f6e986cfada0627803a61ffc3d5d613f4ea7d62ae3b9a2f2d6)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
+        specifier: 1.9.1
+        version: 1.9.1(patch_hash=874265c15b2c37e7e16d66452528b0ffa9afbb58b7a973c3c2e1505b529d404f)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
       '@earendil-works/pi-codemode':
-        specifier: 1.8.0
-        version: 1.8.0(patch_hash=517c8bf9f6920b96f3d2ecba7cc0d466d5c389f63c060d8fa48379591b549254)
+        specifier: 1.9.1
+        version: 1.9.1(patch_hash=7d5578c49dd886a5794fa630a9e58429fdebab0d80e97f8092b767fe0c3a015d)
       '@earendil-works/pi-durable':
-        specifier: 1.8.0
-        version: 1.8.0(patch_hash=19702c4a278ef8d38922ab84494f07cd5f42563c209c01cb46e87dfc146a21a4)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
+        specifier: 1.9.1
+        version: 1.9.1(patch_hash=d8b918567202843239dad8a39b25632533951c0142d50a77386e987adbb697b6)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
       '@expo/dom-webview':
         specifier: ~58.0.2
         version: 58.0.2(expo@58.0.22)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -560,7 +560,7 @@ importers:
         version: 4.1.0(patch_hash=413811dfa1069592ce3d368846e78599e260d4f10f0838abf8012cd0f2c1f9e6)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))
       react-native-enriched-markdown:
         specifier: 1.1.1
-        version: 1.1.1(patch_hash=e82f6a123d391bcbb6dffe57b054802788d10b545535cd243dddacfc88291b29)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 1.1.1(patch_hash=5688f44f8811cefb8752a440d8b3c8aa4b60c5f52af5a0b2e522f87e8fda10ed)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-gesture-handler:
         specifier: ~3.3.0
         version: 3.3.0(patch_hash=a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -599,7 +599,7 @@ importers:
         version: 12.3.1
       react-native-streamdown:
         specifier: 0.2.0
-        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(f331a10a2b0b872320220f895c5e8aea)
+        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(adaf1a06dce76eb75393176a5ce83e40)
       react-native-svg:
         specifier: 15.16.0
         version: 15.16.0(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -996,7 +996,7 @@ importers:
         version: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
       react-native-enriched-markdown:
         specifier: '*'
-        version: 1.1.1(patch_hash=e82f6a123d391bcbb6dffe57b054802788d10b545535cd243dddacfc88291b29)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+        version: 1.1.1(patch_hash=5688f44f8811cefb8752a440d8b3c8aa4b60c5f52af5a0b2e522f87e8fda10ed)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-gesture-handler:
         specifier: '*'
         version: 3.3.0(patch_hash=a996e0318e1a0767b6330c4825ad26356c28bad74b249dd11d949ae068bd6983)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1014,7 +1014,7 @@ importers:
         version: 5.10.1(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-streamdown:
         specifier: '*'
-        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(f331a10a2b0b872320220f895c5e8aea)
+        version: 0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(adaf1a06dce76eb75393176a5ce83e40)
       react-native-svg:
         specifier: 15.16.0
         version: 15.16.0(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
@@ -1985,8 +1985,8 @@ packages:
     engines: {node: '>=0.8'}
     hasBin: true
 
-  '@earendil-works/chord@1.8.0':
-    resolution: {integrity: sha512-IcOdWzd51B1IM4muAKMx5uxO7ymTWf5QOqCRe6DDxG4A8laFSltYBepdrMX1fitks6x7bYLhTkbKGUMfxop9dA==}
+  '@earendil-works/chord@1.9.1':
+    resolution: {integrity: sha512-lnKKkVTbUOTk4O/rJt2RTDd0RHL8LUd5BloPrWUNCVPpN/uf+iUZzIfwugcGo2YkmPPlg4C/tiAXa93XWH2JnQ==}
     engines: {node: '>=22.19.0'}
     peerDependencies:
       esbuild: ^0.28.2
@@ -2000,29 +2000,29 @@ packages:
       ws:
         optional: true
 
-  '@earendil-works/pi-ai@1.8.0':
-    resolution: {integrity: sha512-piJgd8RcoF4AmGB2wHXdefCa7ERua9bgnTZTTJNaEfgiTt8Q3mAcvVWSavEk43/S9WG58lK8O36RTJty6EFUDw==}
+  '@earendil-works/pi-ai@1.9.1':
+    resolution: {integrity: sha512-FggSmghKAXQ6eV+Miyh92BND/T8/4ovgffeQfdylMNHtu9Rfw06ziRUtPhByNKPGKnOphytIyrHzFZZl6pkLdQ==}
     engines: {node: '>=22.19.0'}
     hasBin: true
 
-  '@earendil-works/pi-codemode@1.8.0':
-    resolution: {integrity: sha512-J7r96VwJZQfVwhLBGh/1aKbBVLsXluwM7ae/3Bx0FYOATq/dzydPcUGa8Fcev5Ew3foquddudSCGAWAQZkw6JA==}
+  '@earendil-works/pi-codemode@1.9.1':
+    resolution: {integrity: sha512-hl5xmJAuHgJFcn/5L3TXqu3ylsJDyskHrwGEQXDt9YLE7PB6764hwUrkjyrc9XaD30Cs/bO+rwy99fFlW3Fg8w==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-durable@1.8.0':
-    resolution: {integrity: sha512-uG6feiCHefF8TV0iNQ2hNeNtCFzc1j2cZV6YLirH/WVW1YN85+txZoIa1sxUTkntNE4Vye0p+3m7U2OF2euo9A==}
+  '@earendil-works/pi-durable@1.9.1':
+    resolution: {integrity: sha512-O6miezd1GCO+7y3JDNTBqKhINDqFp2/3VuCpUNw/kRxJpblCeV0WmunzE101+bZvFiQPmKGffYGQxVkmS17YGA==}
     engines: {node: '>=22.19.0'}
 
   '@earendil-works/pi-images@0.1.1':
     resolution: {integrity: sha512-VJ9BmagUew162uPN8fpHbqeCwNmAzrolbrTtssw8L+Lt+U6MKPjadfGywrLrj1XMxLD56kEXID+2fS6sQYjmvw==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-schema@1.8.0':
-    resolution: {integrity: sha512-RMqRvlbCUIhTDBd9Jlqpyr2Yn07cDncq0CGGeworZP3Ic/MvEspEnK6zbu+KtCzIO5jfVJ3JJqDFICUXOi7QYg==}
+  '@earendil-works/pi-schema@1.9.1':
+    resolution: {integrity: sha512-ytlBmE+JpuitEl0Hx41mMIt1h5T9yqBd89uF8Q4KLpvibXOa58VSGEBV6X6b3WNQ2lcLZ9fENT7Yt0upiTpzCg==}
     engines: {node: '>=22.19.0'}
 
-  '@earendil-works/pi-telemetry@1.8.0':
-    resolution: {integrity: sha512-jqDSA1DXSS7zBdXQGZENjqbs9aG0ph4uqjuCzcYqPmYBUJiAontFUvjTH44MCb4TdHrf4JsjAg+v5Jh6MSDTjA==}
+  '@earendil-works/pi-telemetry@1.9.1':
+    resolution: {integrity: sha512-9uywDQ+U8pa9HXTTVKHPZkOpNFMQDstflmORF+jCCWLmquYcxkXnm70HgmAvCYStoN8VF7ktvJv99+Bso2ne7g==}
     engines: {node: '>=22.19.0'}
 
   '@emnapi/core@1.10.0':
@@ -12993,22 +12993,22 @@ snapshots:
 
   '@e965/xlsx@0.20.3': {}
 
-  '@earendil-works/chord@1.8.0(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)':
+  '@earendil-works/chord@1.9.1(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)':
     dependencies:
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.9.1
+      '@earendil-works/pi-telemetry': 1.9.1
     optionalDependencies:
       esbuild: 0.28.2
       react: 19.3.0
       ws: 8.21.1
 
-  '@earendil-works/pi-ai@1.8.0(patch_hash=8de7a492bdd804f6e986cfada0627803a61ffc3d5d613f4ea7d62ae3b9a2f2d6)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)':
+  '@earendil-works/pi-ai@1.9.1(patch_hash=874265c15b2c37e7e16d66452528b0ffa9afbb58b7a973c3c2e1505b529d404f)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)':
     dependencies:
       '@anthropic-ai/sdk': 0.129.0(zod@4.6.6)
       '@aws-sdk/client-bedrock-runtime': 3.1127.0
       '@aws-sdk/credential-provider-node': 3.972.82
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.9.1
+      '@earendil-works/pi-telemetry': 1.9.1
       '@google/genai': 3.6.1(patch_hash=01f53f791cd1740bbc6b980f081a668e28f3264b4e0db70c0d2e3dff96c0837a)(supports-color@8.1.1)
       '@smithy/node-http-handler': 4.12.1
       http-proxy-agent: 9.1.0(supports-color@8.1.1)
@@ -13028,18 +13028,18 @@ snapshots:
       - ws
       - zod
 
-  '@earendil-works/pi-codemode@1.8.0(patch_hash=517c8bf9f6920b96f3d2ecba7cc0d466d5c389f63c060d8fa48379591b549254)':
+  '@earendil-works/pi-codemode@1.9.1(patch_hash=7d5578c49dd886a5794fa630a9e58429fdebab0d80e97f8092b767fe0c3a015d)':
     dependencies:
       quickjs-wasi: 3.6.2
 
-  '@earendil-works/pi-durable@1.8.0(patch_hash=19702c4a278ef8d38922ab84494f07cd5f42563c209c01cb46e87dfc146a21a4)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)':
+  '@earendil-works/pi-durable@1.9.1(patch_hash=d8b918567202843239dad8a39b25632533951c0142d50a77386e987adbb697b6)(@smithy/signature-v4@5.7.3)(esbuild@0.28.2)(google-auth-library@10.9.1(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)':
     dependencies:
-      '@earendil-works/chord': 1.8.0(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)
-      '@earendil-works/pi-ai': 1.8.0(patch_hash=8de7a492bdd804f6e986cfada0627803a61ffc3d5d613f4ea7d62ae3b9a2f2d6)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
-      '@earendil-works/pi-codemode': 1.8.0(patch_hash=517c8bf9f6920b96f3d2ecba7cc0d466d5c389f63c060d8fa48379591b549254)
+      '@earendil-works/chord': 1.9.1(patch_hash=0480a0f84fe6d551d492b0f62117be3fa1bbb6cbbaf672937590068ce108fe92)(esbuild@0.28.2)(react@19.3.0)(ws@8.21.1)
+      '@earendil-works/pi-ai': 1.9.1(patch_hash=874265c15b2c37e7e16d66452528b0ffa9afbb58b7a973c3c2e1505b529d404f)(@smithy/signature-v4@5.7.3)(google-auth-library@10.9.1(supports-color@8.1.1))(supports-color@8.1.1)(undici@6.28.0)(ws@8.21.1)(zod@4.6.6)
+      '@earendil-works/pi-codemode': 1.9.1(patch_hash=7d5578c49dd886a5794fa630a9e58429fdebab0d80e97f8092b767fe0c3a015d)
       '@earendil-works/pi-images': 0.1.1
-      '@earendil-works/pi-schema': 1.8.0
-      '@earendil-works/pi-telemetry': 1.8.0
+      '@earendil-works/pi-schema': 1.9.1
+      '@earendil-works/pi-telemetry': 1.9.1
       '@silvia-odwyer/photon': 0.3.3
       diff: 8.0.4
     transitivePeerDependencies:
@@ -13059,9 +13059,9 @@ snapshots:
 
   '@earendil-works/pi-images@0.1.1': {}
 
-  '@earendil-works/pi-schema@1.8.0': {}
+  '@earendil-works/pi-schema@1.9.1': {}
 
-  '@earendil-works/pi-telemetry@1.8.0': {}
+  '@earendil-works/pi-telemetry@1.9.1': {}
 
   '@emnapi/core@1.10.0':
     dependencies:
@@ -22094,7 +22094,7 @@ snapshots:
       react-native-reanimated: 4.7.1(patch_hash=3c2dff311c8f3f482f98169829798437b3ec53d58888938956d428322017f8e6)(react-native-worklets@0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       use-latest-callback: 0.2.6(react@19.3.0)
 
-  react-native-enriched-markdown@1.1.1(patch_hash=e82f6a123d391bcbb6dffe57b054802788d10b545535cd243dddacfc88291b29)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
+  react-native-enriched-markdown@1.1.1(patch_hash=5688f44f8811cefb8752a440d8b3c8aa4b60c5f52af5a0b2e522f87e8fda10ed)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0):
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
@@ -22198,11 +22198,11 @@ snapshots:
 
   react-native-skia-apple-tvos@154.0.0: {}
 
-  react-native-streamdown@0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(f331a10a2b0b872320220f895c5e8aea):
+  react-native-streamdown@0.2.0(patch_hash=7d42880cc56c2862722e1a2d320f8e847b10393b4710c2ba1edac364dd98815c)(adaf1a06dce76eb75393176a5ce83e40):
     dependencies:
       react: 19.3.0
       react-native: 0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1)
-      react-native-enriched-markdown: 1.1.1(patch_hash=e82f6a123d391bcbb6dffe57b054802788d10b545535cd243dddacfc88291b29)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
+      react-native-enriched-markdown: 1.1.1(patch_hash=5688f44f8811cefb8752a440d8b3c8aa4b60c5f52af5a0b2e522f87e8fda10ed)(katex@0.17.0)(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)
       react-native-worklets: 0.13.0(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(react-native@0.88.1(patch_hash=67939ce427ae0868e8b057ecc5c17d35b14c66cad92f0cafd86b57ae25e1369a)(@babel/core@7.29.7(supports-color@8.1.1))(@react-native/metro-config@0.88.1(@babel/core@7.29.7(supports-color@8.1.1))(supports-color@8.1.1))(@types/react@19.3.0)(react@19.3.0)(supports-color@8.1.1))(react@19.3.0)(supports-color@8.1.1)
       remend: 1.3.0
 

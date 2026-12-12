@@ -11,6 +11,7 @@ import { SettingsGroupedSeparator } from './SettingsGroupedSeparator';
 export type SettingsServiceRowProps = {
   accessibilityActions?: AccessibilityProps['accessibilityActions'];
   accessibilityLabel?: string;
+  accessibilityState?: AccessibilityProps['accessibilityState'];
   /** Custom leading visual; takes precedence over `imageSource` when provided. */
   avatar?: ReactNode;
   disabled?: boolean;
@@ -18,6 +19,7 @@ export type SettingsServiceRowProps = {
   id: string;
   hideSeparator?: boolean;
   imageSource?: ImageSource | number;
+  locked?: boolean;
   name: string;
   /** Inert content beside the name; include its meaning in `accessibilityLabel`. */
   nameAccessory?: ReactNode;
@@ -26,6 +28,7 @@ export type SettingsServiceRowProps = {
   onPressedChange?: (id: string, isPressed: boolean) => void;
   /** Draws {@link SettingsGroupedSeparator} above the row. */
   showSeparator?: boolean;
+  showChevron?: boolean;
   statusLabel?: string;
   statusTone?: 'danger' | 'default' | 'success';
   subtitle?: string;
@@ -36,18 +39,21 @@ export type SettingsServiceRowProps = {
 export const SettingsServiceRow = memo(function SettingsServiceRow({
   accessibilityActions,
   accessibilityLabel,
+  accessibilityState,
   avatar,
   disabled = false,
   enabledSwitch,
   hideSeparator = false,
   id,
   imageSource,
+  locked,
   name,
   nameAccessory,
   onAccessibilityAction,
   onPress,
   onPressedChange,
   showSeparator = false,
+  showChevron = true,
   statusLabel,
   statusTone = 'default',
   subtitle,
@@ -64,6 +70,7 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
       <Section.Item
         accessibilityActions={accessibilityActions}
         accessibilityLabel={spokenLabel}
+        accessibilityState={accessibilityState}
         disabled={disabled}
         description={
           subtitle ? (
@@ -92,6 +99,7 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
             />
           ) : null)
         }
+        locked={locked}
         onAccessibilityAction={onAccessibilityAction}
         onPress={onPress}
         onPressIn={() => {
@@ -105,32 +113,36 @@ export const SettingsServiceRow = memo(function SettingsServiceRow({
         showChevron={false}
         testID={testID}
         trailing={
-          <View className="flex-row items-center gap-2">
-            {statusLabel && statusTone === 'success' ? (
-              <View className="shrink-0 items-center justify-center rounded-lg border border-success-border bg-success-subtle px-1.5 py-0.5">
+          statusLabel || enabledSwitch || trailingAction || (onPress && showChevron) ? (
+            <View className="flex-row items-center gap-2">
+              {statusLabel && statusTone === 'success' ? (
+                <View className="shrink-0 items-center justify-center rounded-lg border border-success-border bg-success-subtle px-1.5 py-0.5">
+                  <Text
+                    className="font-medium text-success-subtle-foreground text-xs"
+                    numberOfLines={1}
+                    style={styles.statusLabel}
+                  >
+                    {statusLabel}
+                  </Text>
+                </View>
+              ) : statusLabel ? (
                 <Text
-                  className="font-medium text-success-subtle-foreground text-xs"
+                  className={cn(
+                    'shrink-0 text-xs',
+                    statusTone === 'danger' ? 'text-error' : 'text-foreground',
+                  )}
                   numberOfLines={1}
-                  style={styles.statusLabel}
                 >
                   {statusLabel}
                 </Text>
-              </View>
-            ) : statusLabel ? (
-              <Text
-                className={cn(
-                  'shrink-0 text-xs',
-                  statusTone === 'danger' ? 'text-error' : 'text-foreground',
-                )}
-                numberOfLines={1}
-              >
-                {statusLabel}
-              </Text>
-            ) : null}
-            {enabledSwitch ? <Switch {...enabledSwitch} /> : null}
-            {trailingAction}
-            {onPress ? <ChevronRightIcon className="size-5 text-muted-foreground" /> : null}
-          </View>
+              ) : null}
+              {enabledSwitch ? <Switch {...enabledSwitch} /> : null}
+              {trailingAction}
+              {onPress && showChevron ? (
+                <ChevronRightIcon className="size-5 text-muted-foreground" />
+              ) : null}
+            </View>
+          ) : undefined
         }
       />
     </View>

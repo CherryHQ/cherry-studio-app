@@ -3549,6 +3549,72 @@ describe('SqliteAgentSessionStore message tree', () => {
     expect(await activeNode()).toBe(continued.assistantMessage.id);
   });
 
+  test('deletes two earlier turns by answer ID while preserving a regenerated leaf and its sibling', async () => {
+    const turns = [];
+    for (const question of ['Q1', 'Q2', 'Q3', 'Q4']) {
+      turns.push(await settleTurn(store, sessionId, question));
+    }
+    const latest = turns[3]!;
+    const regenerated = await store.reserveAnswer({
+      sessionId,
+      userMessageId: latest.userMessage.id,
+      assistantMessageId: uuidv7(),
+      ...RESERVATION_FACTS,
+    });
+    await settle(regenerated.assistantMessage.id);
+
+    for (const index of [0, 1]) {
+      const { turnId, userMessage, assistantMessage } = turns[index]!;
+      expect(await store.deleteTurn({ sessionId, turnId, messageId: assistantMessage.id })).toEqual(
+        {
+          status: 'deleted',
+          deletedMessageIds: [userMessage.id, assistantMessage.id],
+        },
+      );
+      const expectedIds = [
+        ...turns
+          .slice(index + 1, -1)
+          .flatMap((turn) => [turn.userMessage.id, turn.assistantMessage.id]),
+        latest.userMessage.id,
+        regenerated.assistantMessage.id,
+      ];
+      const remaining = await store.listMessages(sessionId);
+      expect(remaining.map(({ id, parentId }) => [id, parentId])).toEqual(
+        expectedIds.map((id, position) => [id, expectedIds[position - 1] ?? null]),
+      );
+      expect(await activeNode()).toBe(regenerated.assistantMessage.id);
+      expect(
+        (await store.listTurnMessages(sessionId, latest.turnId)).map(({ id, parentId }) => [
+          id,
+          parentId,
+        ]),
+      ).toEqual([
+        [latest.userMessage.id, expectedIds.at(-3)],
+        [latest.assistantMessage.id, latest.userMessage.id],
+        [regenerated.assistantMessage.id, latest.userMessage.id],
+      ]);
+    }
+  });
+
+  test('rejects an answer ID paired with a different turn without changing the transcript', async () => {
+    const first = await settleTurn(store, sessionId, 'Q1');
+    const second = await settleTurn(store, sessionId, 'Q2');
+    const rows = await store.listMessages(sessionId);
+    const session = await store.getSession(sessionId);
+    const revision = await store.getRuntimeRevision(sessionId);
+
+    await expect(
+      store.deleteTurn({
+        sessionId,
+        turnId: first.turnId,
+        messageId: second.assistantMessage.id,
+      }),
+    ).resolves.toEqual({ status: 'turn-not-found' });
+    await expect(store.listMessages(sessionId)).resolves.toEqual(rows);
+    await expect(store.getSession(sessionId)).resolves.toEqual(session);
+    await expect(store.getRuntimeRevision(sessionId)).resolves.toBe(revision);
+  });
+
   test('deletes only the selected answer subtree while retaining the question, siblings and independent forks', async () => {
     const first = await settleTurn(store, sessionId, 'Shared question');
     const kept = await settleTurn(store, sessionId, 'Follow-up on A');

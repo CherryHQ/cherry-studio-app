@@ -1,11 +1,7 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
-import { resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
+import { PROVIDER_ICONS, resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
-import {
-  CLOUD_SUBSCRIPTION_ICON,
-  resolveAppProviderIcon,
-  resolveModelIconSources,
-} from '../modelIcons';
+import { resolveModelIconSources, resolveProviderBrandIcon } from '../modelIcons';
 
 describe('model icon identity', () => {
   test.each([
@@ -47,17 +43,40 @@ describe('model icon identity', () => {
     });
   });
 
-  test('uses Cherry Studio icon instead of CherryIN for cherryai-subscription defaults while keeping maker icons', () => {
-    expect(resolveAppProviderIcon('cherryai-subscription')).toBe(CLOUD_SUBSCRIPTION_ICON);
-    expect(resolveProviderAssetIcon('cherryai-subscription')).toBeUndefined();
+  test('uses the official Cherry mark for cherryai-subscription defaults while keeping maker icons', () => {
+    const cherryIcon = resolveProviderAssetIcon('cherry');
+    expect(cherryIcon).toBeDefined();
+    expect(resolveProviderAssetIcon('cherryai-subscription')).toBe(cherryIcon);
+    expect(resolveProviderBrandIcon(null, undefined, 'cherryai-subscription')).toBe(cherryIcon);
 
-    const fallback = resolveModelIconSources('custom-cloud-model', 'cherryai-subscription');
-    expect(fallback.iconSource).toBe(CLOUD_SUBSCRIPTION_ICON);
+    const fallback = resolveModelIconSources('auto', 'cherryai-subscription');
+    expect(fallback.iconSource).toBe(cherryIcon);
     expect(fallback.isProviderFallback).toBe(true);
     expect(fallback.modelIconSource).toBeUndefined();
 
     const makerModel = resolveModelIconSources('deepseek-chat', 'cherryai-subscription');
     expect(makerModel.iconSource).toBe(resolveModelAssetIcon('deepseek'));
     expect(makerModel.isProviderFallback).toBe(false);
+  });
+
+  test('resolves explicit logoKey verbatim without alias remapping while keeping default fallback aliased', () => {
+    expect(resolveProviderBrandIcon('icon:doubao', 'volcengine', 'custom-1')).toBe(
+      PROVIDER_ICONS.doubao,
+    );
+    expect(resolveProviderBrandIcon('icon:cherry', 'openai', 'custom-1')).toBe(
+      PROVIDER_ICONS.cherry,
+    );
+    expect(resolveProviderBrandIcon(null, 'doubao', 'custom-1')).toBe(
+      resolveProviderAssetIcon('volcengine'),
+    );
+
+    const modelFallback = resolveModelIconSources(
+      'custom/unknown-model',
+      'custom-1',
+      'model',
+      'icon:doubao',
+    );
+    expect(modelFallback.iconSource).toBe(PROVIDER_ICONS.doubao);
+    expect(modelFallback.isProviderFallback).toBe(true);
   });
 });

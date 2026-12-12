@@ -4,19 +4,32 @@ import {
   resolveModelToProviderIcon,
   resolveProviderIcon,
 } from '@cherrystudio/ui/icons';
+import { PROVIDER_ICONS, type ProviderIconKey } from '@cherrystudio/ui/icons/providers';
 import { getLowerBaseModelName } from '@cherrystudio/universal/utils/model';
 
-import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
+import { parseProviderLogoKey } from '@/shared/utils/providerLogo';
 
-export const CLOUD_SUBSCRIPTION_ICON: IconSource = {
-  dark: require('@/assets/icon-dark.png'),
-  light: require('@/assets/cherry-studio-logo.png'),
-};
+/**
+ * Resolves a provider's built-in brand artwork.
+ *
+ * An explicit `logoKey` (`icon:<id>`) matches `PROVIDER_ICONS` verbatim so picking e.g. `doubao`
+ * never remaps through `PROVIDER_ID_ALIASES` after saving; default provider fallback still uses
+ * `resolveProviderIcon` (`presetProviderId ?? providerId`).
+ */
+export function resolveProviderBrandIcon(
+  logoKey: string | null | undefined,
+  presetProviderId?: string | null,
+  providerId?: string,
+): IconSource | undefined {
+  const explicitIconId = parseProviderLogoKey(logoKey);
+  if (explicitIconId) {
+    return Object.prototype.hasOwnProperty.call(PROVIDER_ICONS, explicitIconId)
+      ? PROVIDER_ICONS[explicitIconId as ProviderIconKey]
+      : resolveProviderIcon(explicitIconId);
+  }
 
-/** Resolves a provider icon, mapping the managed subscription provider to Cherry Studio's logo. */
-export function resolveAppProviderIcon(providerId: string): IconSource | undefined {
-  if (providerId === CLOUD_PROVIDER_ID) return CLOUD_SUBSCRIPTION_ICON;
-  return resolveProviderIcon(providerId);
+  const fallbackId = presetProviderId ?? providerId;
+  return fallbackId ? resolveProviderIcon(fallbackId) : undefined;
 }
 
 /**
@@ -29,6 +42,7 @@ export function resolveModelIconSources(
   modelId: string,
   providerId?: string,
   artwork: 'model' | 'brand' = 'model',
+  providerLogoKey?: string | null,
 ) {
   // Match the model itself, not a gateway namespace or a transport-specific suffix.
   const baseModelId = getLowerBaseModelName(modelId);
@@ -38,7 +52,9 @@ export function resolveModelIconSources(
   const modelDerivedIconSource = modelIconSource ?? makerIconSource;
   const iconSource =
     modelDerivedIconSource ??
-    (providerId === undefined ? undefined : resolveAppProviderIcon(providerId));
+    (providerLogoKey || providerId !== undefined
+      ? resolveProviderBrandIcon(providerLogoKey, undefined, providerId)
+      : undefined);
 
   return { iconSource, isProviderFallback: modelDerivedIconSource === undefined, modelIconSource };
 }

@@ -243,6 +243,30 @@ export function selectCloudSubscriptionSummary(
   };
 }
 
+/** Coverage comes from confirmed account entitlements; plan records supply display names. */
+export function selectCloudPaidModelPlanNames(state: CloudState, now = Date.now()) {
+  const names = new Map<string, string>();
+  for (const entitlement of getActiveCloudEntitlements(state, now)) {
+    const plan =
+      state.plans?.entitlements.find(
+        (entry) =>
+          entry.plan.id === entitlement.plan_id && entry.state === 'active' && !entry.plan.is_free,
+      )?.plan ??
+      state.plans?.available_plans.find(
+        (entry) => entry.id === entitlement.plan_id && !entry.is_free,
+      );
+    if (!plan?.display_name) continue;
+    for (const modelId of entitlement.model_ids) {
+      if (!names.has(modelId)) names.set(modelId, plan.display_name);
+    }
+  }
+  return names;
+}
+
+export function isFreeCloudModel(state: CloudState, modelId: string | undefined): boolean {
+  return state.models.some((model) => model.id === modelId && model.is_free);
+}
+
 export function classifyCloudFailureAction(params: {
   code?: string;
   reasonCode?: unknown;

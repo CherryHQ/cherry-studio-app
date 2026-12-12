@@ -152,22 +152,66 @@ describe('DesktopSession', () => {
   });
 
   it('keeps optional Agent capabilities local to each connection', async () => {
-    for (const version of [1, undefined]) {
+    for (const avatarVersion of [1, undefined, '1']) {
+      const version = typeof avatarVersion === 'number' ? avatarVersion : undefined;
       const channel = fakeChannel({
         'connection.hello': () => ({
           ...hello['connection.hello'](),
+          agentAvatarsVersion: avatarVersion,
           ...(version === undefined
             ? {}
-            : { agentMessageSummariesVersion: version, agentInteractionFormsVersion: version }),
+            : {
+                agentMessageSummariesVersion: version,
+                agentInteractionFormsVersion: version,
+              }),
         }),
       });
       const session = await DesktopSession.connect(options({ '10.0.0.1': channel }));
       try {
         expect(session.agentMessageSummariesVersion).toBe(version);
         expect(session.agentInteractionFormsVersion).toBe(version);
+        expect(session.agentAvatarsVersion).toBe(version);
       } finally {
         session.close();
       }
+    }
+  });
+
+  it('sends only a lowercase avatar digest and accepts additional fields in a bounded reply', async () => {
+    const digest = 'a'.repeat(64);
+    const result = {
+      digest,
+      mediaType: 'image/webp',
+      dataBase64: 'YQ==',
+      byteLength: 1,
+      extra: true,
+    };
+    const read = jest.fn(() => result);
+    const channel = fakeChannel({
+      'connection.hello': () => ({
+        ...hello['connection.hello'](),
+        agentFailureVersion: 1,
+        agentAvatarsVersion: 1,
+      }),
+      'agent.avatars.read': read,
+    });
+    const session = await DesktopSession.connect(options({ desktop: channel }));
+    try {
+      const extraParams = { digest, sessionId: 's' };
+      await expect(session.request('agent.avatars.read', extraParams)).rejects.toThrow();
+      await expect(
+        session.request('agent.avatars.read', { digest: digest.toUpperCase() }),
+      ).rejects.toThrow();
+      expect(read).not.toHaveBeenCalled();
+      await expect(session.request('agent.avatars.read', { digest })).resolves.toEqual(result);
+      expect(read).toHaveBeenCalledWith({ digest });
+
+      read.mockReturnValueOnce({ ...result, dataBase64: 'a'.repeat(60_001) });
+      await expect(session.request('agent.avatars.read', { digest })).rejects.toThrow();
+      read.mockReturnValueOnce({ ...result, byteLength: 45_001 });
+      await expect(session.request('agent.avatars.read', { digest })).rejects.toThrow();
+    } finally {
+      session.close();
     }
   });
 

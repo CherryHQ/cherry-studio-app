@@ -2,6 +2,39 @@ import * as Crypto from 'expo-crypto';
 
 import type { ApiKeyEntry } from '@/shared/data/types/provider';
 
+const CLIPBOARD_API_KEY_MIN_LENGTH = 16;
+const CLIPBOARD_API_KEY_MAX_LENGTH = 512;
+const CLIPBOARD_API_KEY_PREFIXES = [
+  'sk-',
+  'AIza',
+  'gsk_',
+  'xai-',
+  'hf_',
+  'pplx-',
+  'csk-',
+  'ak-',
+  'key-',
+  'ms-',
+  'tvly-',
+] as const;
+
+/** Detects whether clipboard text looks like a single API key token safe to offer as 1-tap paste. */
+export function detectClipboardApiKeyCandidate(text: string | null | undefined): string | null {
+  if (!text) return null;
+  const trimmed = text.trim();
+  if (
+    trimmed.length < CLIPBOARD_API_KEY_MIN_LENGTH ||
+    trimmed.length > CLIPBOARD_API_KEY_MAX_LENGTH
+  ) {
+    return null;
+  }
+  if (/[\s,，]/.test(trimmed)) return null;
+  if (!CLIPBOARD_API_KEY_PREFIXES.some((prefix) => trimmed.startsWith(prefix))) {
+    return null;
+  }
+  return trimmed;
+}
+
 export type ApiKeyValidationError = 'empty' | 'duplicate' | 'invalidFormat';
 
 export const API_KEY_ERROR_LABELS = {

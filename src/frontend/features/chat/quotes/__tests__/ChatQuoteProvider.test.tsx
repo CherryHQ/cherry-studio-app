@@ -151,7 +151,7 @@ test('stores cleaned quote text and captures the reference from the inserted lin
     act(() => {
       renderer = create(tree('A'));
     });
-    quote('Sky [cite:a] is blue and the clouds are white [cite:f0d3a345-1].');
+    quote('Sky [cite:a] is blue and the clouds are white. [cite:f0d3a345-1, 2418b905-');
     const snapshot = state.fields.quotes![0];
     const cleaned = 'Sky is blue and the clouds are white.';
     expect(snapshot.text).toBe(cleaned);
@@ -189,8 +189,12 @@ test('skips marker-only selections even when a resolved marker is already quoted
     act(() => {
       renderer = create(tree('A'));
     });
-    const markers = 'cite:f0d3a345-1][cite:2418b905-1';
-    quote(markers);
+    const selections = [
+      'cite:f0d3a345-1][cite:2418b905-1',
+      'cite:f0d3a345-1][cite:2418b905-',
+      'cite:f0d3a345-',
+    ];
+    selections.forEach(quote);
     expect(state.fields).toEqual({});
     expect(raf).not.toHaveBeenCalled();
     expect(mockFocus).not.toHaveBeenCalled();
@@ -200,7 +204,7 @@ test('skips marker-only selections even when a resolved marker is already quoted
     quote('❶❷');
     const existing = state.fields;
     expect(existing.quotes?.[0].text).toBe('❶❷');
-    quote(markers);
+    selections.forEach(quote);
     expect(state.fields).toBe(existing);
     expect(raf).toHaveBeenCalledTimes(1);
     act(() => frame(0));
