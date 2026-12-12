@@ -63,6 +63,7 @@ function NativeInput({
   autoFocus = false,
   className,
   disabled,
+  editable,
   invalid,
   locked: _locked,
   multiline = false,
@@ -70,6 +71,7 @@ function NativeInput({
   maxFontSizeMultiplier,
   onChangeText,
   onLayout,
+  readOnly,
   ref,
   scrollEnabled,
   secureTextEntry = false,
@@ -96,9 +98,10 @@ function NativeInput({
     [ref],
   );
   const isDisabled = disabled ?? textField?.disabled ?? false;
+  const canEdit = !isDisabled && editable !== false && readOnly !== true;
   const autoFocusProps = useAutoFocus({
     autoFocus,
-    disabled: isDisabled,
+    disabled: !canEdit,
     inputRef,
     onLayout,
   });
@@ -131,11 +134,12 @@ function NativeInput({
     allowFontScaling,
     autoCapitalize,
     autoCorrect,
-    autoFocus: autoFocusProps.autoFocus,
+    autoFocus: canEdit && autoFocusProps.autoFocus,
     cursorColor: tint,
     selectionColor: typeof selectionColor === 'string' ? selectionColor : undefined,
     selectionHandleColor: tint,
     ...inputProps,
+    editable: canEdit,
     maxFontSizeMultiplier,
     multiline,
     onChangeText: changeText,
@@ -153,7 +157,6 @@ function NativeInput({
         {...nativeProps}
         ref={handleInputRef}
         className={className}
-        editable={!isDisabled && inputProps.editable}
         placeholderTextColor={inputProps.placeholderTextColor ?? tint}
       />
     );
@@ -172,7 +175,7 @@ function NativeInput({
       {...nativeProps}
       ref={handleInputRef}
       className={inputClassName}
-      isDisabled={disabled}
+      isDisabled={isDisabled}
       isInvalid={invalid}
     />
   );
