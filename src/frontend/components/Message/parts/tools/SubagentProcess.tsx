@@ -8,7 +8,7 @@ import { subagentStatus, summarizeSubagents, useSubagents } from '@/frontend/com
 import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
 import { getToolActivityTitle } from './toolActivityTitle';
 import { ToolGroupPart } from './ToolGroupPart';
-import { incompleteSubagentState, type ToolMessagePart } from './toolPartState';
+import { hasIncompleteSubagentReceipt, type ToolMessagePart } from './toolPartState';
 
 export function SubagentProcess({
   messageId,
@@ -66,7 +66,7 @@ export function SubagentProcess({
     !streaming &&
     (summary.incomplete ||
       tools.some((tool) => tool.state === 'output-error' || tool.state === 'output-denied') ||
-      (!summary.total && tools.some((tool) => incompleteSubagentState(tool) !== undefined)))
+      (!summary.total && hasIncompleteSubagentReceipt(tools)))
   ) {
     title = t('chat.subagent.incomplete');
     tone = 'warning';

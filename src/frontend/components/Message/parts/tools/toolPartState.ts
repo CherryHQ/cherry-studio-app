@@ -88,6 +88,22 @@ export function incompleteSubagentState(part: ToolMessagePart) {
   if (state === 'failed' || state === 'interrupted' || state === 'stopped') return state;
 }
 
+export function hasIncompleteSubagentReceipt(parts: readonly ToolMessagePart[]) {
+  const incomplete = new Set<string>();
+  for (const part of parts) {
+    if (part.state !== 'output-available' || !isRecord(part.output)) continue;
+    // Older summaries can lack an ID. The retry input identifies its task in that case.
+    const id = part.output.id ?? (isRecord(part.input) ? part.input.id : undefined);
+    if (incompleteSubagentState(part)) {
+      if (typeof id !== 'string' || !id) return true;
+      incomplete.add(id);
+    } else if (part.output.state === 'completed' && typeof id === 'string') {
+      incomplete.delete(id);
+    }
+  }
+  return incomplete.size > 0;
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
   return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
 }

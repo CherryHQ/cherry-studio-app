@@ -1,5 +1,6 @@
 import {
   deriveToolGroupSummary,
+  hasIncompleteSubagentReceipt,
   incompleteSubagentState,
   isSubagentToolPart,
   type ToolMessagePart,
@@ -71,29 +72,62 @@ describe('agentMessageProjection', () => {
     ).toBe(false);
   });
 
+  function copiedReceipt(
+    state: string,
+    { id, retryId, deferred = false }: { id?: string; retryId?: string; deferred?: boolean } = {},
+  ) {
+    const name = retryId ? 'retry_subagent' : 'subagent';
+    const toolCallId = name + (id ?? retryId ?? '');
+    const ref = {
+      sessionId: 'session-1',
+      messageId: 'copied',
+      partId: 'task',
+      toolCallId,
+      byteLength: 40000,
+    };
+    const value: Record<string, string> = { state };
+    if (id) value.id = id;
+    const item = toAgentMessageListItem(
+      message('copied', {
+        parts: [
+          {
+            id: 'task',
+            type: 'dynamic-tool',
+            toolCallId,
+            toolRef: { source: 'meta', name },
+            toolName: name,
+            title: name,
+            state: 'output-available',
+            input: retryId ? { id: retryId } : { description: 'Review' },
+            output: deferred
+              ? { $deferredToolResult: ref, artifacts: [], summary: value }
+              : { value, artifacts: [] },
+          },
+        ],
+      }),
+    );
+    return item?.data.parts?.[0] as ToolMessagePart;
+  }
+
   test.each(['stopped', 'failed', 'interrupted'])(
     'a copied tool receipt preserves a %s outcome without the private transcript',
     (state) => {
-      const item = toAgentMessageListItem(
-        message('copied', {
-          parts: [
-            {
-              id: 'task',
-              type: 'dynamic-tool',
-              toolCallId: 'call',
-              toolRef: { source: 'meta', name: 'subagent' },
-              toolName: 'subagent',
-              title: 'subagent',
-              state: 'output-available',
-              input: { description: 'Review' },
-              output: { value: { state }, artifacts: [] },
-            },
-          ],
-        }),
-      );
-      expect(incompleteSubagentState(item?.data.parts?.[0] as ToolMessagePart)).toBe(state);
+      expect(incompleteSubagentState(copiedReceipt(state))).toBe(state);
     },
   );
+
+  test('copied progress uses the latest outcome for each task, including large reports', () => {
+    const first = copiedReceipt('failed', { id: 'a' });
+    const retried = copiedReceipt('completed', { id: 'a', retryId: 'a' });
+    const other = copiedReceipt('interrupted', { id: 'b' });
+    const large = copiedReceipt('failed', { id: 'a', deferred: true });
+    const legacyRetry = copiedReceipt('completed', { retryId: 'a', deferred: true });
+    expect(hasIncompleteSubagentReceipt([first, retried])).toBe(false);
+    expect(hasIncompleteSubagentReceipt([first, other, retried])).toBe(true);
+    expect(hasIncompleteSubagentReceipt([retried, first])).toBe(true);
+    expect(hasIncompleteSubagentReceipt([large, legacyRetry])).toBe(false);
+    expect(hasIncompleteSubagentReceipt([copiedReceipt('failed'), retried])).toBe(true);
+  });
 
   test('parses the web tool envelope once when projecting the tool and its links', () => {
     const output = {
