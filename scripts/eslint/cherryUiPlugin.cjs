@@ -271,48 +271,85 @@ function noManualPressScale({ sourceCode, report }) {
     const call = declaration?.init;
     return (
       call?.type === 'CallExpression' &&
-      isMember(call.callee, 'createAnimatedComponent') &&
-      call.callee.object.name === 'Animated' &&
+      (reanimatedName(sourceCode, call.callee) === 'createAnimatedComponent' ||
+        (isMember(call.callee, 'createAnimatedComponent') &&
+          call.callee.object.name === 'Animated')) &&
       call.arguments[0]?.type === 'Identifier' &&
       isNativePressable(definition(call.arguments[0])?.node)
     );
   }
 
-  // Visit executable expressions in this body, leaving nested functions to their call sites.
-  function someInBody(node, matches) {
-    if (!node || functionTypes.has(node.type)) return false;
-    if (matches(node)) return true;
-    return sourceCode.visitorKeys[node.type].some((key) => {
-      const child = node[key];
-      return Array.isArray(child)
-        ? child.some((item) => someInBody(item, matches))
-        : someInBody(child, matches);
+  function motionName(callee) {
+    // A local or imported binding takes precedence over an unbound shorthand.
+    if (callee.type === 'Identifier' && !binding(sourceCode, callee)) return callee.name;
+    return reanimatedName(sourceCode, callee);
+  }
+
+  function isScaleTransform(node) {
+    return (
+      ['scale', 'scaleX', 'scaleY'].includes(propertyName(node)) &&
+      node.parent.parent.type === 'ArrayExpression' &&
+      propertyName(node.parent.parent.parent) === 'transform'
+    );
+  }
+
+  // Follow local constants on either side of the transform, e.g. a shorthand scale or a named style.
+  function feedsScale(variable, hasScale = false, seen = new Set()) {
+    if (!variable || seen.has(variable)) return false;
+    seen.add(variable);
+    return variable.references.some((ref) => {
+      if (!ref.isRead()) return false;
+      let scaled = hasScale;
+      for (let node = ref.identifier.parent; node; node = node.parent) {
+        if (node.type === 'Property' && !scaled) {
+          if (!isScaleTransform(node)) return false;
+          scaled = true;
+        }
+        if (node.type === 'VariableDeclarator' && node.parent.kind === 'const') {
+          return feedsScale(binding(sourceCode, node.id), scaled, seen);
+        }
+        if (node.type === 'JSXAttribute') return scaled && node.name.name === 'style';
+        if (functionTypes.has(node.type)) {
+          const call = node.parent;
+          return (
+            scaled &&
+            call.type === 'CallExpression' &&
+            call.arguments[0] === node &&
+            motionName(call.callee) === 'useAnimatedStyle'
+          );
+        }
+      }
+      return false;
     });
   }
 
-  function isScaleMember(node, name) {
-    return isMember(node, name) && /pressScale|^scale$/i.test(node.object.name);
-  }
-
   function isPressAnimation(call) {
-    if (!['withTiming', 'withSpring'].includes(call.callee.name)) return false;
+    if (!['withTiming', 'withSpring'].includes(motionName(call.callee))) return false;
     const parent = call.parent;
+    if (isScaleTransform(parent)) return true;
+    let target;
+    if (
+      parent.type === 'CallExpression' &&
+      parent.arguments[0] === call &&
+      isMember(parent.callee, 'set')
+    ) {
+      target = parent.callee.object;
+    } else if (
+      parent.type === 'AssignmentExpression' &&
+      parent.operator === '=' &&
+      isMember(parent.left, 'value')
+    ) {
+      target = parent.left.object;
+    }
+    if (target?.type !== 'Identifier') return false;
+    const variable = binding(sourceCode, target);
+    // Keep standalone inline scale writes. Declared values must feed a scale transform.
+    if (!variable) return /^(?:press)?scale$/i.test(target.name);
+    const init = localValue(target);
     return (
-      (parent.type === 'CallExpression' &&
-        parent.arguments[0] === call &&
-        isScaleMember(parent.callee, 'set')) ||
-      (parent.type === 'AssignmentExpression' &&
-        parent.operator === '=' &&
-        isScaleMember(parent.left, 'value')) ||
-      call.arguments.some((arg) =>
-        someInBody(
-          arg,
-          (node) =>
-            node.type === 'Identifier' &&
-            node.name === 'pressMotion' &&
-            sourceCode.getScope(node).references.some((ref) => ref.identifier === node),
-        ),
-      )
+      init?.type === 'CallExpression' &&
+      motionName(init.callee) === 'useSharedValue' &&
+      feedsScale(variable)
     );
   }
 
@@ -344,6 +381,7 @@ function noManualPressScale({ sourceCode, report }) {
     const fn = localFunction(handler);
     if (fn) {
       return someInBody(
+        sourceCode,
         fn.body,
         (node) =>
           node.type === 'CallExpression' &&
@@ -367,7 +405,7 @@ function noManualPressScale({ sourceCode, report }) {
     if (!key || call?.type !== 'CallExpression' || !/^use[A-Z]/.test(call.callee.name))
       return false;
     const hook = localFunction(call.callee);
-    return someInBody(hook?.body, (node) => {
+    return someInBody(sourceCode, hook?.body, (node) => {
       if (node !== hook.body && node.type !== 'ReturnStatement') return false;
       const result = localValue(node.type === 'ReturnStatement' ? node.argument : node);
       const member =
