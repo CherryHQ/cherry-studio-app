@@ -1,2 +1,3 @@
 @import '../src/frontend/styles/global.css';
 @source '../packages/ui/stories';
+@source './stories';
