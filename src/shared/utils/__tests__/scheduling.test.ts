@@ -1,4 +1,4 @@
-import { createScheduledFlush } from '../scheduling';
+import { createScheduledFlush, getStreamingTextIntervalMs } from '../scheduling';
 
 describe('createScheduledFlush', () => {
   beforeEach(() => {
@@ -22,6 +22,27 @@ describe('createScheduledFlush', () => {
     flush.schedule(50);
     jest.advanceTimersByTime(0);
     expect(run).toHaveBeenCalledTimes(3);
+  });
+
+  it('bounds sustained bursts and publishes immediately after a stall even for very long text', () => {
+    let received = 600_000;
+    const published: number[] = [];
+    const flush = createScheduledFlush(() => published.push(received));
+    flush.markFlushed();
+    const append = () => {
+      flush.schedule(getStreamingTextIntervalMs(received));
+      received++;
+    };
+    for (let burst = 0; burst < 8; burst++) {
+      for (let i = 0; i < 125; i++) append();
+      jest.advanceTimersByTime(12);
+    }
+    expect(published).toEqual([600_500, 601_000]);
+    jest.advanceTimersByTime(250);
+    append();
+    jest.advanceTimersByTime(0);
+    expect(published).toEqual([600_500, 601_000, 601_001]);
+    expect(flush.isScheduled()).toBe(false);
   });
 
   it('never postpones the deadline and supports cancel', () => {

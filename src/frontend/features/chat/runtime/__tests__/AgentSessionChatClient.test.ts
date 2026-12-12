@@ -1460,10 +1460,16 @@ describe('AgentSessionChatClient', () => {
       expect(parts()[0]).toMatchObject({ text: expect.stringMatching(/^r{75000}!$/) });
       expect(parts()[1]).toMatchObject({ text: '首字' });
       append('text-1', '接');
-      jest.advanceTimersByTime(40);
+      jest.advanceTimersByTime(24);
       append('text-1', '续');
-      jest.advanceTimersByTime(10);
+      jest.advanceTimersByTime(7);
+      expect(parts()[1]).toMatchObject({ text: '首字' });
+      jest.advanceTimersByTime(1);
       expect(parts()[1]).toMatchObject({ text: '首字接续' });
+      jest.advanceTimersByTime(200);
+      append('text-1', '。');
+      jest.advanceTimersByTime(0);
+      expect(parts()[1]).toMatchObject({ text: '首字接续。' });
     } finally {
       client.dispose();
       jest.useRealTimers();
@@ -1471,10 +1477,11 @@ describe('AgentSessionChatClient', () => {
   });
 
   test.each([
-    [2_000, 50],
-    [30_000, 200],
-    [75_000, 500],
-    [600_000, 3000],
+    [2_000, 32],
+    [6_000, 40],
+    [30_000, 48],
+    [75_000, 48],
+    [600_000, 48],
   ])(
     'spaces out %i characters without postponing an existing %i ms deadline',
     async (length, interval) => {

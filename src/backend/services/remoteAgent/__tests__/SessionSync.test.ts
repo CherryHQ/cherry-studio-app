@@ -254,7 +254,7 @@ it('presents streamed text at most once per interval and structural changes at o
     ]);
     test.notify(append(6));
     await settle();
-    jest.advanceTimersByTime(49);
+    jest.advanceTimersByTime(31);
     await settle();
     expect(presented()).toBe(initial + 1);
     jest.advanceTimersByTime(1);

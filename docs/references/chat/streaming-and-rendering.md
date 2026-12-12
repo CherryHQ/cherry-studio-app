@@ -133,16 +133,22 @@ calls the client directly for the same operation.
   stability of existing lines, and exact agreement with the final message separately.
 - Local and cloud model sessions (`AgentSessionChatClient`), enterprise team streams and desktop
   sync share the text publication policy in `shared/utils/scheduling.ts`. The opening burst of an
-  empty part publishes on the next timer turn. Short parts use a 50 ms window measured from
-  the last publication, so a slow network does not add another full window. A growing part
-  gets one millisecond per 150 characters, capped at three seconds. Earlier parts do not delay
-  the next answer. New input can advance the deadline and never postpones it.
+  empty part publishes on the next timer turn. Subsequent updates use one millisecond per
+  150 characters of that part, clamped to 32–48 ms from the last publication. Idle time
+  counts toward the interval. A new part can advance a pending deadline and never postpones
+  it. These intervals bound deliberate waiting, not network or native layout time.
 - Only presentation is batched. Team events update the transcript immediately, and desktop
   applies and acknowledges batches independently of painting. Structure and completion bypass
   the text timer. A full local message supersedes its own pending deltas.
 - Native GFM streaming keeps progressive parsing and paints text and blocks at full contrast.
   During an iOS text render only the latest waiting input is retained. Explicit clears, style
   changes and finalization supersede outstanding work. A failed parse keeps the last good view.
+- In a streamed chat reply, keep completed prose in stable native views. After 4,096 UTF-16
+  code units, wait for a plain paragraph break and the start of the next block. Leave possible
+  references, HTML, formulas and fences together with the remaining text. Only the tail stays
+  in streaming mode. Selection is local to each native view. Message actions and persistence
+  still use the complete source. Repeated height notifications for the same list and size
+  do not request another scroll to the bottom.
 - Text and reasoning remain Markdown-capable shared message parts.
 - Reasoning list messages carry only their identity, state and content availability. Pressing the
   status expands an on-demand plain-text reader in `MessagePart.TextBody`'s 192-point virtualized

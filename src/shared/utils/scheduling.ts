@@ -1,7 +1,7 @@
-// The native parser sees a whole growing part on each commit. Retain the
-// long-document budget, but never charge a new part for earlier work.
-const MIN_TEXT_INTERVAL_MS = 50;
-const MAX_TEXT_INTERVAL_MS = 3000;
+// Leave room for native layout between bursts, but never hold a long
+// answer for seconds just because the same part keeps growing.
+const MIN_TEXT_INTERVAL_MS = 32;
+const MAX_TEXT_INTERVAL_MS = 48;
 const TEXT_CHARS_PER_MS = 150;
 
 export function getStreamingTextIntervalMs(previousLength: number): number {
