@@ -647,6 +647,58 @@ module.exports = {
         };
       },
     },
+    'no-arbitrary-spacing-radius': {
+      meta: {
+        schema: [],
+        messages: {
+          arbitrary:
+            '[cherry-ui] Arbitrary spacing or radius "{{className}}" -> Use the Tailwind spacing scale or radius classes from @cherrystudio/design-tokens. For page gutters and card padding, use @cherrystudio/ui/layout -> See DESIGN.md#shape-and-spacing.',
+        },
+      },
+      create(context) {
+        const arbitrary =
+          /(?:^|:)!?-?(?:[pm][xytrblse]?|gap(?:-[xy])?|rounded(?:-[tb][lr]?|-[lr])?)-\[[^\]]+\]!?$/;
+
+        function check(node, text) {
+          if (typeof text !== 'string' || !text.includes('-[')) return;
+          for (const className of text.split(/\s+/)) {
+            if (arbitrary.test(className)) {
+              context.report({ node, messageId: 'arbitrary', data: { className } });
+            }
+          }
+        }
+
+        function inspect(node) {
+          node = unwrap(node);
+          if (!node) return;
+          if (node.type === 'Literal') {
+            check(node, node.value);
+          } else if (node.type === 'TemplateLiteral') {
+            for (const part of node.quasis) check(part, part.value.cooked);
+            node.expressions.forEach(inspect);
+          } else if (node.type === 'ConditionalExpression') {
+            inspect(node.consequent);
+            inspect(node.alternate);
+          } else if (node.type === 'LogicalExpression') {
+            if (node.operator !== '&&') inspect(node.left);
+            inspect(node.right);
+          } else if (node.type === 'ArrayExpression') {
+            node.elements.forEach(inspect);
+          } else if (node.type === 'ObjectExpression') {
+            for (const property of node.properties) inspect(property.key);
+          }
+        }
+
+        return {
+          'JSXAttribute[name.name="className"]'({ value }) {
+            inspect(value?.type === 'JSXExpressionContainer' ? value.expression : value);
+          },
+          'CallExpression[callee.name="cn"]'(node) {
+            node.arguments.forEach(inspect);
+          },
+        };
+      },
+    },
     'no-numeric-border-radius': {
       meta: {
         schema: [],
