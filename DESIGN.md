@@ -249,7 +249,8 @@ When an interaction uses motion, that motion must be:
 | **Morph** (in-place swap) | `MorphSlot` | `spring.morph` + `duration.fast` | Optional haptic on initiating commit | Instant swap in the same slot |
 | **Spatial** (anchored drawer) | `AnchoredDrawer` | `spring.settle` | Optional `light` on committed toggle | Immediate reveal/collapse at anchor |
 | **Spatial** (detent gesture) | `SlideToConfirm` | `spring.settle` + `velocity` | One `medium` at confirming detent | Direct confirmation button |
-| **Ambient** (active progress) | Focal slots / `MessagePart.Pending` | `ambientMotion` | Silent | Static indicator without optical canvas |
+| **Ambient** (active progress) | Focal slots | `ambientMotion` | Silent | Static indicator without optical canvas |
+| **Ambient** (pending response) | `MessagePart.Pending` | Desktop dot loop (875 ms, middle dot delayed by half a cycle) | Silent | Static dots |
 
 Direct manipulations (sheet/drawer drags, keyboard progress) track displacement on the UI thread, inherit release `velocity`, and yield mid-flight to new gestures. Repeated motion pauses offscreen or in the background and never competes with reading or obscures causality.
 
