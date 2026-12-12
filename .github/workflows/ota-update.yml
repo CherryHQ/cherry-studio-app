@@ -135,7 +135,7 @@ jobs:
 
       - name: Keep the exact export
         if: ${{ !cancelled() && hashFiles('dist/**') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: ota-${{ matrix.target }}-${{ needs.check.outputs.sha }}-attempt-${{ github.run_attempt }}
           path: dist/
