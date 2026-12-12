@@ -7,7 +7,12 @@ module.exports = function (api) {
       {
         // Match Metro's inlineRequires in Jest so reading a token or capability
         // doesn't initialize unrelated native views from the same entry point.
-        test: ['./packages/ui/src/motion/index.ts', './packages/ui/src/materials/index.ts'],
+        // Function matcher avoids Babel's ConfigError when Metro calls loadPartialConfigSync() without a filename.
+        test: (filename) =>
+          typeof filename === 'string' &&
+          /(?:^|\/)packages\/ui\/src\/(?:motion|materials)\/index\.ts$/.test(
+            filename.replace(/\\/g, '/'),
+          ),
         env: {
           test: { presets: [['babel-preset-expo', { lazyImports: () => true }]] },
         },
