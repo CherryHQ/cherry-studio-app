@@ -64,7 +64,6 @@ function PlatformTabs<TValue extends string>({
 
   const indicatorStyle = useAnimatedStyle(() => ({
     transform: [{ translateX: translateX.value }],
-    width: indicatorWidth,
   }));
   const frameStyle = {
     height: tabHeight,
@@ -93,6 +92,7 @@ function PlatformTabs<TValue extends string>({
                 : undefined),
               bottom: indicatorInset,
               top: indicatorInset,
+              width: indicatorWidth,
             },
             indicatorStyle,
           ]}
