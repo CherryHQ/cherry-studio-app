@@ -123,6 +123,11 @@ const productUiImportRestrictions = [
     importNames: ['Switch'],
     message: productUiReplacements.Switch,
   },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['TextInput'],
+    message: productUiReplacements.TextInput,
+  },
 ];
 
 const symbolImportRestrictions = [

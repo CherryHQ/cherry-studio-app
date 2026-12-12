@@ -109,7 +109,8 @@ describe('Input', () => {
 
     const input = renderer!.root.findByProps({ mockComponent: 'hero-input' });
 
-    expect(input.props.isDisabled).toBeUndefined();
+    expect(input.props.isDisabled).toBe(false);
+    expect(input.props.editable).toBe(true);
     expect(input.props.isInvalid).toBeUndefined();
     expect(input.props.autoCapitalize).toBe('sentences');
     expect(input.props.autoCorrect).toBe(true);
@@ -141,11 +142,65 @@ describe('Input', () => {
     expect(renderer!.root.findByType(TextInput).props).toMatchObject({
       className: 'border-b text-center',
       cursorColor: 'muted-foreground',
+      editable: true,
       placeholderTextColor: 'muted-foreground',
       selectionColor: 'selection-highlight',
       selectionHandleColor: 'muted-foreground',
     });
     expect(ref.current?.focus).toEqual(expect.any(Function));
+  });
+
+  describe.each(['outline', 'bare'] as const)('%s input', (variant) => {
+    function findInput() {
+      return variant === 'bare'
+        ? renderer!.root.findByType(TextInput)
+        : renderer!.root.findByProps({ mockComponent: 'hero-input' });
+    }
+
+    test.each([
+      { disabled: true, readOnly: false },
+      { disabled: true, editable: true },
+      { readOnly: true },
+      { editable: false },
+      { editable: false, readOnly: false },
+    ])('prevents editing and native autofocus with %j', (props) => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      renderInput(
+        <Input {...props} accessibilityLabel="Name" autoFocus value="" variant={variant} />,
+      );
+
+      const input = findInput();
+      expect(input.props).toMatchObject({ editable: false, autoFocus: false });
+      expect(input.props.readOnly).toBeUndefined();
+      if (variant === 'outline') {
+        expect(input.props.isDisabled).toBe(props.disabled ?? false);
+      }
+    });
+
+    test('does not schedule Android autofocus after layout when read-only', () => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      renderInput(
+        <Input accessibilityLabel="Name" autoFocus readOnly value="" variant={variant} />,
+      );
+      const frame = jest.spyOn(globalThis, 'requestAnimationFrame').mockReturnValue(1);
+
+      act(() => {
+        findInput().props.onLayout({
+          nativeEvent: { layout: { height: 44, width: 320, x: 0, y: 0 } },
+        });
+      });
+      expect(frame).not.toHaveBeenCalled();
+    });
+  });
+
+  test('inherits disabled styling and editing restrictions from the enclosing text field', () => {
+    mockTextFieldState = { disabled: true, invalid: false, required: false };
+    renderInput(<Input accessibilityLabel="Name" editable value="" />);
+
+    expect(renderer!.root.findByProps({ mockComponent: 'hero-input' }).props).toMatchObject({
+      editable: false,
+      isDisabled: true,
+    });
   });
 
   test('respects disabled field state and explicit native overrides on a bare input', () => {
