@@ -19,7 +19,7 @@ const preferenceHooks = new Set([
 ]);
 
 function binding(sourceCode, node) {
-  if (node?.type !== 'Identifier') return;
+  if (node?.type !== 'Identifier' && node?.type !== 'JSXIdentifier') return;
   for (let scope = sourceCode.getScope(node); scope; scope = scope.upper) {
     const variable = scope.set.get(node.name);
     if (variable) return variable;
@@ -27,13 +27,13 @@ function binding(sourceCode, node) {
 }
 
 function memberName(node) {
-  if (node?.type !== 'MemberExpression') return;
+  if (node?.type !== 'MemberExpression' && node?.type !== 'JSXMemberExpression') return;
   if (!node.computed) return node.property.name;
   if (node.property.type === 'Literal') return node.property.value;
 }
 
 function importedBinding(sourceCode, node) {
-  const member = node?.type === 'MemberExpression';
+  const member = node?.type === 'MemberExpression' || node?.type === 'JSXMemberExpression';
   const specifier = binding(sourceCode, member ? node.object : node)?.defs[0]?.node;
   if (specifier?.type === 'ImportNamespaceSpecifier' && member) {
     return { source: specifier.parent.source.value, name: memberName(node) };
@@ -246,6 +246,53 @@ function isStyleContext(sourceCode, node) {
   return false;
 }
 
+function classNameVisitors(check, sourceCode) {
+  const seen = new Set();
+  const selector = sourceCode
+    ? 'JSXAttribute[name.name=/[cC]lassName$/]'
+    : 'JSXAttribute[name.name="className"]';
+
+  function inspect(node) {
+    node = unwrap(node);
+    if (!node) return;
+    if (sourceCode && node.type === 'Identifier') {
+      const value = localValue(sourceCode, node);
+      if (value !== node && !seen.has(value)) {
+        seen.add(value);
+        inspect(value);
+      }
+      return;
+    }
+    if (node.type === 'Literal') {
+      check(node, node.value);
+    } else if (node.type === 'TemplateLiteral') {
+      for (const part of node.quasis) check(part, part.value.cooked);
+      node.expressions.forEach(inspect);
+    } else if (node.type === 'ConditionalExpression') {
+      inspect(node.consequent);
+      inspect(node.alternate);
+    } else if (node.type === 'LogicalExpression') {
+      if (node.operator !== '&&') inspect(node.left);
+      inspect(node.right);
+    } else if (node.type === 'ArrayExpression') {
+      node.elements.forEach(inspect);
+    } else if (node.type === 'ObjectExpression') {
+      for (const property of node.properties) {
+        if (property.computed || property.key?.type === 'Literal') inspect(property.key);
+      }
+    }
+  }
+
+  return {
+    [selector]({ value }) {
+      inspect(value?.type === 'JSXExpressionContainer' ? value.expression : value);
+    },
+    'CallExpression[callee.name="cn"]'(node) {
+      node.arguments.forEach(inspect);
+    },
+  };
+}
+
 function noManualPressScale({ sourceCode, report }) {
   function isMember(node, name) {
     return node?.type === 'MemberExpression' && !node.computed && node.property.name === name;
@@ -420,6 +467,11 @@ function noManualPressScale({ sourceCode, report }) {
   }
 
   return {
+    ...classNameVisitors((node, text) => {
+      if (typeof text === 'string' && /(?:^|[\s:])active:!?-?scale-/.test(text)) {
+        report({ node, messageId: 'manualPressScale' });
+      }
+    }, sourceCode),
     'JSXAttribute[name.name=/^(onPressIn|onPressOut)$/][value.type="JSXExpressionContainer"]'(
       attr,
     ) {
@@ -651,6 +703,45 @@ module.exports = {
         };
       },
     },
+    'no-input-color-overrides': {
+      meta: {
+        schema: [],
+        messages: {
+          override:
+            '[cherry-ui] Remove {{prop}} from Input so CherryUI can apply platform selection and cursor colors.',
+        },
+      },
+      create({ sourceCode, report }) {
+        const colors = new Set(['selectionColor', 'cursorColor', 'selectionHandleColor']);
+        function check(node, prop) {
+          if (colors.has(prop)) report({ node, messageId: 'override', data: { prop } });
+        }
+        return {
+          JSXOpeningElement({ name, attributes }) {
+            const imported = importedBinding(sourceCode, name);
+            if (
+              imported?.name !== 'Input' ||
+              ![
+                '@cherrystudio/ui/components',
+                '@cherrystudio/ui/shell',
+                '@cherrystudio/ui',
+              ].includes(imported.source)
+            )
+              return;
+
+            for (const attr of attributes) {
+              if (attr.type === 'JSXAttribute') {
+                check(attr, attr.name.name);
+              } else {
+                const props = localValue(sourceCode, attr.argument);
+                if (props?.type !== 'ObjectExpression') continue;
+                for (const prop of props.properties) check(prop, propertyName(prop));
+              }
+            }
+          },
+        };
+      },
+    },
     'no-arbitrary-spacing-radius': {
       meta: {
         schema: [],
@@ -672,35 +763,7 @@ module.exports = {
           }
         }
 
-        function inspect(node) {
-          node = unwrap(node);
-          if (!node) return;
-          if (node.type === 'Literal') {
-            check(node, node.value);
-          } else if (node.type === 'TemplateLiteral') {
-            for (const part of node.quasis) check(part, part.value.cooked);
-            node.expressions.forEach(inspect);
-          } else if (node.type === 'ConditionalExpression') {
-            inspect(node.consequent);
-            inspect(node.alternate);
-          } else if (node.type === 'LogicalExpression') {
-            if (node.operator !== '&&') inspect(node.left);
-            inspect(node.right);
-          } else if (node.type === 'ArrayExpression') {
-            node.elements.forEach(inspect);
-          } else if (node.type === 'ObjectExpression') {
-            for (const property of node.properties) inspect(property.key);
-          }
-        }
-
-        return {
-          'JSXAttribute[name.name="className"]'({ value }) {
-            inspect(value?.type === 'JSXExpressionContainer' ? value.expression : value);
-          },
-          'CallExpression[callee.name="cn"]'(node) {
-            node.arguments.forEach(inspect);
-          },
-        };
+        return classNameVisitors(check);
       },
     },
     'no-numeric-border-radius': {

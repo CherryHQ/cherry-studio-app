@@ -3,15 +3,16 @@ import { StyleSheet, type ViewStyle, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   type DerivedValue,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withRepeat,
   withTiming,
 } from 'react-native-reanimated';
 
 import { easing } from '../../motion';
+import { useAmbientMotion } from '../../motion-preferences';
 
 export const DOT_MATRIX_SIZE = 5;
 export const DOT_MATRIX_CELL_COUNT = DOT_MATRIX_SIZE * DOT_MATRIX_SIZE;
@@ -55,8 +56,7 @@ export function DotMatrixBase({
   idleOpacities,
   size = 20,
 }: DotMatrixBaseProps) {
-  const reducedMotion = useReducedMotion();
-  const isAnimating = active && !reducedMotion;
+  const isAnimating = useAmbientMotion(active);
 
   const dotLayouts = useMemo<DotLayout[]>(() => {
     const cellSize = size / DOT_MATRIX_SIZE;
@@ -123,7 +123,17 @@ function AnimatedDotMatrix({
   useEffect(() => {
     progress.set(0);
     progress.set(
-      withRepeat(withTiming(1, { duration: cycleDurationMs, easing: easing.linear }), -1, false),
+      withRepeat(
+        withTiming(1, {
+          duration: cycleDurationMs,
+          easing: easing.linear,
+          reduceMotion: ReduceMotion.Never,
+        }),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      ),
     );
     return () => cancelAnimation(progress);
   }, [cycleDurationMs, progress]);

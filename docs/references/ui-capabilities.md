@@ -152,7 +152,12 @@ and success, warning, or error for a confirmed outcome.
 - Use `BlurBackdrop`, `ProgressiveBlur`, or `EdgeScrim` from `@cherrystudio/ui/materials` for blur
   and gradients. ESLint flags direct imports from `expo-blur` and `expo-linear-gradient`.
 - Read live motion preferences through `@cherrystudio/ui/motion-preferences`. ESLint blocks
-  direct imports of Reanimated's startup snapshot `useReducedMotion` in product code.
+  direct imports of Reanimated's startup snapshot `useReducedMotion` in product code and CherryUI
+  outside `packages/ui/src/motion-preferences.ts` and tests.
+- `cherry-ui/no-input-color-overrides` reserves `selectionColor`, `cursorColor`, and
+  `selectionHandleColor` on CherryUI `Input` for its platform defaults in product code.
+- `cherry-motion/no-manual-press-scale` blocks manual press-scale animations and
+  `active:scale-*` classes in product code. Use `TactilePressable` or `useTactilePress`.
 - `cherry-ui/no-arbitrary-spacing-radius` rejects bracket values for padding, margin, gap, and
   radius in static `className` and `cn(...)` text under `src/`. Use the
   [spacing and radius scales](../../DESIGN.md#shape-and-spacing) and [Layout](#layout).

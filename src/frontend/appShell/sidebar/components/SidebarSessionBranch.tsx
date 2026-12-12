@@ -10,6 +10,7 @@ import { useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
+import { getSidebarSurface } from '../sidebarSurface';
 import { getSidebarBranchLayout } from './sidebarBranchLayout';
 import { useSidebarBranchRow } from './SidebarBranchScrollView';
 import { SIDEBAR_LEADING_SIZE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_INSET } from './SidebarRowContent';
@@ -159,7 +160,7 @@ function SidebarSessionBranchRail({
   const [foreground, line, surface] = useThemeColor([
     'foreground',
     'muted-foreground',
-    theme === 'dark' ? 'sidebar' : 'background',
+    getSidebarSurface(theme).token,
   ]);
   const layout = getSidebarBranchLayout(position.depth, position.ancestorContinuations);
   const x = SIDEBAR_ROW_INSET + layout.indentation;

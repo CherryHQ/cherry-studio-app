@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef } from 'react';
 import { I18nManager, Pressable, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
 
 import { spring } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn } from '../../../utils';
 import type { SwitchSize } from '../switch.types';
 import type { SwitchControlProps } from './switch-control.types';
@@ -36,7 +37,7 @@ export function SwitchControl({
 }: SwitchControlProps) {
   const { root, thumb, thumbTravel } = sizeStyles[size];
   const target = value ? thumbTravel * (I18nManager.isRTL ? -1 : 1) : 0;
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const position = useSharedValue(target);
   const previousRef = useRef({ recyclingKey, target });
   useLayoutEffect(() => {
@@ -47,10 +48,12 @@ export function SwitchControl({
       cancelAnimation(position);
       position.set(target);
     } else if (hasTargetChanged) {
-      position.set(withSpring(target, spring.tactile));
+      position.set(withSpring(target, { ...spring.tactile, reduceMotion: ReduceMotion.Never }));
     }
   }, [position, recyclingKey, reduced, target]);
-  const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.get() }] }));
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: reduced ? target : position.get() }],
+  }));
 
   return (
     <Pressable

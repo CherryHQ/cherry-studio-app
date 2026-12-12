@@ -48,6 +48,7 @@ import {
 import { OverlaySidebarPresenceProvider, useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarColumn } from '../SidebarColumn';
 import { SidebarSelectionProvider } from '../SidebarSelectionProvider';
+import { getSidebarSurface } from '../sidebarSurface';
 import { SidebarBody } from './SidebarBody';
 import { SidebarFooter } from './SidebarFooter';
 import { SidebarHeader } from './SidebarHeader';
@@ -147,7 +148,7 @@ export function DockedSidebar({ searchPanel }: SidebarProps) {
   }
   const { theme } = useUniwind();
   const [backgroundColor, borderColor] = useThemeColor([
-    theme === 'dark' ? 'sidebar' : 'background',
+    getSidebarSurface(theme).token,
     'sidebar-border',
   ]);
   return (
@@ -192,7 +193,7 @@ function SidebarContent({
   const { column, setContent } = useSidebarColumn();
   const navigateToDestination = useOptionalNavigationShellActions()?.navigateToDestination;
   const { theme } = useUniwind();
-  const surfaceColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
+  const surfaceColor = useThemeColor(getSidebarSurface(theme).token);
 
   const isOverlay = column.kind === 'overlay';
 

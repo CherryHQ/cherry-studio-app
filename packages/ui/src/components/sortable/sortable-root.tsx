@@ -11,7 +11,6 @@ import { type ViewInstance, View, StyleSheet } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -20,6 +19,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
 import { duration, easing, spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { cn } from '../../utils';
 import { MenuContent } from '../menu/menu-content';
 import type { MenuAnchor, MenuItem } from '../menu/menu.types';
@@ -143,7 +143,7 @@ export function SortableRoot({
   scrollController,
   testID,
 }: SortableRootProps) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
   const rootRef = useRef<ViewInstance | null>(null);
   const focusedItemRef = useRef<ViewInstance | null>(null);
   const groupsRef = useRef(new Map<string, SortableGroupRegistration>());
@@ -756,7 +756,7 @@ export function SortableGroup({
 /** Dims non-row section headers or auxiliary chrome while a sortable item is active. */
 export function SortableChrome({ children, className, testID }: SortableChromeProps) {
   const sortable = useSortableContext();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
 
   const animatedStyle = useAnimatedStyle(() => {
     if (!sortable) return { opacity: 1 };

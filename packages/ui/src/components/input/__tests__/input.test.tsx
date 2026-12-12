@@ -203,14 +203,16 @@ describe('Input', () => {
     });
   });
 
-  test('respects disabled field state and explicit native overrides on a bare input', () => {
+  test('keeps bare selection colors while respecting disabled state and placeholder tint', () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
     mockTextFieldState = { disabled: true, invalid: false, required: false };
+    const overrides = { cursorColor: 'red', selectionColor: 'blue', selectionHandleColor: 'green' };
     renderInput(
       <Input
+        {...overrides}
         accessibilityLabel="Name"
         editable
         placeholderTextColor="gray"
-        selectionColor="blue"
         value=""
         variant="bare"
       />,
@@ -218,7 +220,9 @@ describe('Input', () => {
     expect(renderer!.root.findByType(TextInput).props).toMatchObject({
       editable: false,
       placeholderTextColor: 'gray',
-      selectionColor: 'blue',
+      cursorColor: 'muted-foreground',
+      selectionColor: 'selection-highlight',
+      selectionHandleColor: 'muted-foreground',
     });
   });
 

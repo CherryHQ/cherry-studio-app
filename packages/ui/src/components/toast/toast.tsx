@@ -7,9 +7,9 @@ import {
 import { createContext, type ReactNode, use, useEffect, useMemo, useRef } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { KeyboardStickyView } from 'react-native-keyboard-controller';
-import { useReducedMotion } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { Button } from '../button';
 import type { ToastController, ToastProviderProps, ToastShowOptions } from './toast.types';
 
@@ -20,7 +20,7 @@ const ToastContext = createContext<ToastController | null>(null);
 function createToastComponent(options: ToastShowOptions) {
   return function ToastContent(props: ToastComponentProps) {
     const { label, variant, actions, dismissLabel, placement = 'top', bottomOffset = 0 } = options;
-    const reducedMotion = useReducedMotion();
+    const reducedMotion = useLiveReducedMotion();
     const { bottom } = useSafeAreaInsets();
     const content = (
       <HeroToast
