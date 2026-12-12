@@ -1,3 +1,4 @@
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { Profiler } from 'react';
 import { Keyboard } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -23,12 +24,11 @@ import {
 import { ChatMessageRowProvider } from '../../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../../utils/copyAssistantMessageText';
 import * as speechAssistantModule from '../../utils/speechAssistantMessageText';
-import { ActionIconMorph } from '../ActionIconMorph';
 import { AssistantMessageToolbar } from '../AssistantMessageToolbar';
 import { UserMessageToolbar } from '../UserMessageToolbar';
 
-jest.mock('../ActionIconMorph', () => ({
-  ActionIconMorph: ({ children }: { children: React.ReactNode }) => children,
+jest.mock('@cherrystudio/ui/motion', () => ({
+  MorphSlot: ({ children }: { children: React.ReactNode }) => children,
 }));
 
 jest.mock('../../translation/MessageTranslationProvider', () => ({
@@ -230,8 +230,8 @@ describe('AssistantMessageToolbar', () => {
     expect(
       renderer?.root.findByProps({ testID: 'assistant-message-copy' }).props.accessibilityLabel,
     ).toBe('chat.messageActions.copied');
-    expect(copyButton?.findByType(ActionIconMorph).props).toMatchObject({
-      iconKey: 'copied',
+    expect(copyButton?.findByType(MorphSlot).props).toMatchObject({
+      slotKey: 'copied',
       children: { props: { className: 'text-success' } },
     });
     expect(mockToastShow).not.toHaveBeenCalled();
@@ -412,32 +412,32 @@ describe('AssistantMessageToolbar', () => {
     const message = createMessage('success', 'Answer');
     renderToolbar(message);
     const button = renderer!.root.findByProps({ testID: 'assistant-message-read-aloud' });
-    const icon = button.findByType(ActionIconMorph);
-    expect(icon.props.iconKey).toBe('idle');
+    const icon = button.findByType(MorphSlot);
+    expect(icon.props.slotKey).toBe('idle');
 
     mockSpeechPhase = 'preparing';
     renderToolbar({ ...message });
     expect(button?.props.accessibilityLabel).toBe('voice.speech.stop');
-    expect(icon.props.iconKey).toBe('preparing');
+    expect(icon.props.slotKey).toBe('preparing');
     expect(renderer?.root.findByType('Spinner' as never).props.size).toBe('sm');
 
     mockSpeechPhase = 'playing';
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
-      iconKey: 'playing',
+      slotKey: 'playing',
       children: { props: { className: 'text-primary' } },
     });
 
     mockSpeechPhase = 'paused';
     renderToolbar({ ...message });
     expect(icon.props).toMatchObject({
-      iconKey: 'paused',
+      slotKey: 'paused',
       children: { props: { className: 'text-foreground' } },
     });
 
     mockSpeechPhase = 'idle';
     renderToolbar({ ...message });
-    expect(icon.props.iconKey).toBe('idle');
+    expect(icon.props.slotKey).toBe('idle');
   });
 
   test('adds an answer from the model chosen with @', async () => {

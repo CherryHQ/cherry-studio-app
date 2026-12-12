@@ -1,9 +1,9 @@
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import type { MessageListItem } from '@/frontend/components/Message';
 
-import { ActionIconMorph } from '../../components/ActionIconMorph';
 import { MessageTranslationContent } from '../MessageTranslation';
 import type { MessageTranslationState } from '../MessageTranslationStore';
 
@@ -29,7 +29,7 @@ jest.mock('expo-clipboard', () => ({
 jest.mock('@cherrystudio/ui/haptics', () => ({
   haptics: { success: () => mockSuccessHaptic() },
 }));
-jest.mock('../../components/ActionIconMorph', () => ({ ActionIconMorph: () => null }));
+jest.mock('@cherrystudio/ui/motion', () => ({ MorphSlot: () => null }));
 jest.mock('@/frontend/hooks/useTranslationLanguageMenu', () => ({
   useTranslationLanguageMenu: () => [],
 }));
@@ -216,7 +216,7 @@ describe('translation disclosure', () => {
       mockSetStringAsync.mockReturnValueOnce(clipboard.promise);
       render();
       const copy = () => renderer.root.findByProps({ testID: 'message-translation-copy' });
-      const glyph = () => copy().findByType(ActionIconMorph).props.iconKey;
+      const glyph = () => copy().findByType(MorphSlot).props.slotKey;
 
       act(() => copy().props.onPress());
       expect(glyph()).toBe('copy');
@@ -247,7 +247,7 @@ describe('translation disclosure', () => {
 
       await act(async () => copy().props.onPress());
 
-      expect(copy().findByType(ActionIconMorph).props.iconKey).toBe('copy');
+      expect(copy().findByType(MorphSlot).props.slotKey).toBe('copy');
       expect(mockSuccessHaptic).not.toHaveBeenCalled();
       expect(mockShowToast).toHaveBeenCalledWith({
         label: 'chat.messageActions.copyFailed',

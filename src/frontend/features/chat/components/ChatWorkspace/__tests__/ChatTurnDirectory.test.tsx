@@ -61,6 +61,9 @@ jest.mock('react-native-keyboard-controller', () => ({
   }),
 }));
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
   return {
@@ -71,8 +74,7 @@ jest.mock('react-native-reanimated', () => {
       const { useRef } = jest.requireActual<typeof import('react')>('react');
       return useRef(mockCreateSharedValue(initial)).current;
     },
-    useReducedMotion: () => mockReducedMotion,
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never' },
     Extrapolation: { CLAMP: 'clamp' },
     interpolate: (value: number, input: number[], output: number[]) => {
       const index = Math.max(
@@ -301,7 +303,7 @@ describe('ChatTurnDirectory', () => {
       if (!reduced)
         expect(mockTiming.mock.lastCall?.slice(0, 2)).toEqual([
           1,
-          { duration: 350, easing: 'overshoot', reduceMotion: 'system' },
+          { duration: 350, easing: 'overshoot', reduceMotion: 'never' },
         ]);
       expect(
         layer().findAll(
@@ -322,7 +324,7 @@ describe('ChatTurnDirectory', () => {
         {
           duration: 250,
           easing: 'settle',
-          reduceMotion: 'system',
+          reduceMotion: 'never',
         },
         expect.any(Function),
       );

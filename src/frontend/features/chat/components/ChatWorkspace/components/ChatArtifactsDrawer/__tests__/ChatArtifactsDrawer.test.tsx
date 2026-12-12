@@ -127,6 +127,9 @@ jest.mock('@cherrystudio/app-icons/icons/box', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/monitor', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -144,7 +147,6 @@ jest.mock('react-native-reanimated', () => {
     },
     useAnimatedStyle: (read: () => object) => read(),
     useDerivedValue: <T,>(read: () => T) => ({ get: read }),
-    useReducedMotion: () => mockReducedMotion,
     cancelAnimation: jest.fn(),
     withTiming: (value: number, config: object, onFinish?: (finished: boolean) => void) =>
       mockWithTiming(value, config, onFinish),
@@ -343,7 +345,7 @@ describe('ChatArtifactsDrawer', () => {
       {
         duration: 250,
         easing: 'settle',
-        reduceMotion: 'system',
+        reduceMotion: 'never',
       },
       undefined,
     );

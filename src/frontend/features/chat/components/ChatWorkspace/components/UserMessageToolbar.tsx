@@ -3,6 +3,7 @@ import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import ShareIcon from '@cherrystudio/app-icons/icons/share';
 import { Button } from '@cherrystudio/ui/components';
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -17,7 +18,6 @@ import {
 } from '../context/AssistantMessageActionsProvider';
 import { useChatMessageRow } from '../context/ChatMessageRowContext';
 import { copyAssistantMessageText } from '../utils/copyAssistantMessageText';
-import { ActionIconMorph } from './ActionIconMorph';
 
 type UserMessageToolbarProps = {
   message: MessageListItem;
@@ -59,13 +59,17 @@ export const UserMessageToolbar = memo(function UserMessageToolbar({
         <Button
           accessibilityLabel={t(isCopied ? 'chat.messageActions.copied' : 'common.copy')}
           icon={
-            <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+            <MorphSlot
+              className="items-center justify-center"
+              slotKey={isCopied ? 'copied' : 'copy'}
+              key={message.id}
+            >
               {isCopied ? (
                 <CheckIcon className="text-success" size={15} />
               ) : (
                 <CopyIcon className="text-muted-foreground" size={15} />
               )}
-            </ActionIconMorph>
+            </MorphSlot>
           }
           onPress={() => copyAssistantMessage({ messageId: message.id, text: copyText })}
           size="xs"

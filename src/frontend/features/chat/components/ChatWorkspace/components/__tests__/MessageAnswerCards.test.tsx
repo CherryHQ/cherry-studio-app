@@ -27,7 +27,7 @@ jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.
 
 jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
 
-jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => 'black' }));
 jest.mock('uniwind', () => ({

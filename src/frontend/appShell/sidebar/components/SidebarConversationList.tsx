@@ -9,7 +9,7 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { fadeFastEnter, fadeExit, rowLayoutTransition } from '@cherrystudio/ui/motion';
 import { cn } from '@cherrystudio/ui/utils';
 import type { LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
@@ -27,7 +27,7 @@ import {
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
-import Animated, { FadeIn, FadeOut, LinearTransition, ReduceMotion } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import {
   type AgentRef,
@@ -108,16 +108,6 @@ type SelectDestination = (destination: ConversationDestination) => void;
 export function ConversationDestinationList({ onSelect }: { onSelect: SelectDestination }) {
   return <SidebarAgentGroups onSelect={onSelect} showLoading />;
 }
-
-const rowLayout = LinearTransition.duration(duration.base)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
-const selectionEntrance = FadeIn.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
-const rowExit = FadeOut.duration(duration.fast)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
 
 /** One catalog presentation for every conversation source. */
 export function SidebarConversationList({
@@ -1168,7 +1158,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
   const source = useConversationSource();
   const isDisclosureExpanded = use(SidebarDisclosureExpanded);
   // A collapsed disclosure already runs the exit for its retained rows.
-  const exiting = isDisclosureExpanded ? rowExit : undefined;
+  const exiting = isDisclosureExpanded ? fadeExit : undefined;
   const { navigateToSession } = useSidebarActions('Sidebar session');
   const href = conversationHref(session.ref);
   const { rename, remove, status } = useConversationPreview(session.ref, {
@@ -1316,7 +1306,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
               isSelected={!isSelecting && selected}
             />
             {isSelecting ? (
-              <Animated.View entering={selectionEntrance} exiting={exiting}>
+              <Animated.View entering={fadeFastEnter} exiting={exiting}>
                 <SelectionIndicator
                   disabled={isDeleting || remove?.availability.state !== 'enabled'}
                   selected={checked}
@@ -1332,7 +1322,7 @@ const SidebarSessionRow = memo(function SidebarSessionRow({
     <>
       <SidebarSessionBranchFrame
         // In tree mode the disclosure's height moves sibling rows with the clip.
-        layout={animateLayout ? rowLayout : undefined}
+        layout={animateLayout ? rowLayoutTransition : undefined}
         exiting={exiting}
         position={position}
         leading={leading}

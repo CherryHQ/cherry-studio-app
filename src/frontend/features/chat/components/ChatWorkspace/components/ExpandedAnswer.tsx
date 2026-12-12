@@ -7,6 +7,7 @@ import {
   useComposerExpansion,
 } from '@cherrystudio/ui/components';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import {
   type PropsWithChildren,
   type ReactNode,
@@ -32,9 +33,9 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   Extrapolation,
   interpolate,
+  ReduceMotion,
   useAnimatedReaction,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -85,7 +86,11 @@ const COVER_PROGRESS = 0.5;
  * keeps the closing spring alive in an invisible tail until ~786ms. Settling at 2e-4 matches the
  * ~420ms visual landing (progress ~0.01, card opacity ~3.5%) without cutting the motion short.
  */
-const CLOSE_SPRING = { ...spring.settle, energyThreshold: 2e-4 } as const;
+const CLOSE_SPRING = {
+  ...spring.settle,
+  energyThreshold: 2e-4,
+  reduceMotion: ReduceMotion.Never,
+} as const;
 /** How far past the top an iOS reader pulls before letting go closes the layer. */
 const PULL_CLOSE_DISTANCE = 72;
 /** Within this distance of the end, a running answer keeps its newest text in view. */
@@ -215,7 +220,7 @@ function ExpandedAnswer({
 }) {
   const { t } = useTranslation();
   const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotion();
+  const reduceMotion = useLiveReducedMotion();
   const { selectBranch } = useAssistantMessageActions();
   const sessionId = useChatSessionId();
   // A quote is written in the composer this layer covers, so quoting closes the layer.
@@ -315,6 +320,11 @@ function ExpandedAnswer({
     if (isClosingRef.current) return;
     isClosingRef.current = true;
     setIsClosing(true);
+    if (reduceMotion) {
+      progress.set(0);
+      setIsClosed(true);
+      return;
+    }
     const shrink = (frame: AnswerFrame | undefined) => {
       origin.set(frame ?? null);
       const done = (finished?: boolean) => {
@@ -324,10 +334,14 @@ function ExpandedAnswer({
       progress.set(
         frame
           ? withSpring(0, CLOSE_SPRING, done)
-          : withTiming(0, { duration: duration.fast, easing: easing.settle }, done),
+          : withTiming(
+              0,
+              { duration: duration.fast, easing: easing.settle, reduceMotion: ReduceMotion.Never },
+              done,
+            ),
       );
     };
-    if (reduceMotion || !shownId) shrink(undefined);
+    if (!shownId) shrink(undefined);
     else void measureCard(shownId).then(shrink);
   }, [measureCard, origin, progress, reduceMotion, shownId]);
   // The screen is released before the layer goes, so its region shrinks back under a layer that has
@@ -370,10 +384,19 @@ function ExpandedAnswer({
     const ms = openDuration.current;
     if (ms === undefined) return;
     openDuration.current = undefined;
+    if (reduceMotion) {
+      progress.set(1);
+      setIsSettled(true);
+      return;
+    }
     progress.set(
-      withTiming(1, { duration: ms, easing: easing.settle }, (finished) => {
-        if (finished) scheduleOnRN(setIsSettled, true);
-      }),
+      withTiming(
+        1,
+        { duration: ms, easing: easing.settle, reduceMotion: ReduceMotion.Never },
+        (finished) => {
+          if (finished) scheduleOnRN(setIsSettled, true);
+        },
+      ),
     );
   };
 

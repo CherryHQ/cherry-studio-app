@@ -1,10 +1,10 @@
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { CanvasRef } from '@shopify/react-native-skia';
 import { useCallback, useRef } from 'react';
 import {
   cancelAnimation,
   type SharedValue,
   useAnimatedReaction,
-  useReducedMotion,
   withSequence,
   withSpring,
   withTiming,
@@ -41,7 +41,7 @@ export function useLogoDrawProgress({
   autoPlay,
   onSettle,
 }: UseLogoDrawProgressOptions) {
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const settle = useCommittedCallback(onSettle);
   const attached = useRef(false);
 

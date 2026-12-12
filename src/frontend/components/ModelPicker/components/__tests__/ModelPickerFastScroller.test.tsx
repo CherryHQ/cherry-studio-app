@@ -70,6 +70,7 @@ jest.mock('react-native-worklets', () => ({
 }));
 let mockWithTimingCalls: { target: number; config?: object }[] = [];
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => false }));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { ScrollView, View } = jest.requireActual('react-native');
@@ -77,9 +78,8 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { ScrollView, View },
     Easing: { bezier: jest.fn(), linear: jest.fn() },
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (read: () => object) => read(),
-    useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
       const ref = useRef(initial);
       const shared = useRef({
@@ -163,7 +163,7 @@ describe('ModelPickerFastScroller interactions', () => {
     expect(firstPreview.props.exiting).toBeUndefined();
     expect(mockWithTimingCalls).toContainEqual({
       target: 1,
-      config: { duration: 120, reduceMotion: 'system' },
+      config: { duration: 120, reduceMotion: 'never' },
     });
     expect(StyleSheet.flatten(firstPreview.props.style).top).toBe(7);
     act(() => firstPreview.props.onLayout({ nativeEvent: { layout: { height: 146 } } }));
@@ -173,7 +173,7 @@ describe('ModelPickerFastScroller interactions', () => {
     finishTap(false);
     expect(mockWithTimingCalls).toContainEqual({
       target: 0,
-      config: { duration: 120, reduceMotion: 'system' },
+      config: { duration: 120, reduceMotion: 'never' },
     });
     beginTap(80);
     expect(StyleSheet.flatten(preview()[0]!.props.style).top).toBe(5);
