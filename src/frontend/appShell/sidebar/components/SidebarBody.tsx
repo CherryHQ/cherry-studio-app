@@ -16,6 +16,7 @@ import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarHeaderTop } from '../hooks/useSidebarHeaderTop';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import { getSidebarSurface } from '../sidebarSurface';
 import { type RenderSidebarViewport, SidebarBranchScrollView } from './SidebarBranchScrollView';
 import { SidebarNavRow } from './SidebarNavRow';
 import { SidebarRecents } from './SidebarRecents';
@@ -33,7 +34,7 @@ export function SidebarBody({ dockHeight }: { dockHeight: number }) {
   const layout = useOptionalNavigationShellLayout();
   const isSelecting = useSidebarSelectionSnapshot((state) => state.isSelecting);
   const { theme } = useUniwind();
-  const backgroundColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
+  const backgroundColor = useThemeColor(getSidebarSurface(theme).token);
   const { bottomPadding: dockBottomPadding } = useDockMetrics();
   const headerInset = useSidebarHeaderTop() + appSidebar.headerRowHeight + appSidebar.headerGapY;
   const endReachedHandlerRef = useRef<(() => void) | undefined>(undefined);

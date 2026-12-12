@@ -108,6 +108,10 @@ jest.mock('react-native-gesture-handler', () => {
   };
 });
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const { View: RNView } = jest.requireActual('react-native');
   return {
@@ -129,7 +133,6 @@ jest.mock('react-native-reanimated', () => {
       get: () => factory(),
       value: factory(),
     }),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: <T,>(initialValue: T) => {
       const { useRef } = jest.requireActual('react');
       const ref = useRef(null as unknown);
@@ -272,6 +275,23 @@ describe('BottomTabBar.ios', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  it('restores the icon scale when Reduce Motion turns on during a press', () => {
+    const items = makeItems();
+    const renderBar = () => <BottomTabBar items={items} onValueChange={jest.fn()} value="chat" />;
+    act(() => {
+      renderer = create(renderBar());
+    });
+    const tab = renderer!.root.findByProps({ testID: 'tab-chat' });
+    const iconScale = () =>
+      readAnimatedStyle(tab.findByProps({ pointerEvents: 'none' }).props.style).transform;
+    act(() => tab.props.onPressIn());
+    expect(iconScale()).toEqual([{ scale: 0.95 }]);
+
+    mockReducedMotion = true;
+    act(() => renderer!.update(renderBar()));
+    expect(iconScale()).toEqual([{ scale: 1 }]);
   });
 
   it('renders borderless resting geometry, captures active icon strip, and mounts GPU SkSL loupe canvas', async () => {

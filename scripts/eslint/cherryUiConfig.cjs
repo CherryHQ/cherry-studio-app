@@ -59,7 +59,11 @@ const legacyUiAllowlist = {
   },
 };
 
-const productOnlyRules = new Set(['no-manual-press-scale', 'no-arbitrary-spacing-radius']);
+const productOnlyRules = new Set([
+  'no-manual-press-scale',
+  'no-arbitrary-spacing-radius',
+  'no-input-color-overrides',
+]);
 const namespaces = {
   'cherry-motion': [
     'no-inline-motion-config',
@@ -70,6 +74,7 @@ const namespaces = {
   'cherry-reanimated': ['no-native-deps-array'],
   'cherry-haptics': ['no-press-in-trigger'],
   'cherry-ui': [
+    'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
     'no-numeric-border-radius',
     'no-numeric-font-weight',
@@ -192,16 +197,16 @@ const symbolImportRestrictions = [
     exemptFiles: legacyUiAllowlist.imports.runOnJS,
     message: 'Use scheduleOnRN from react-native-worklets.',
   },
-];
-
-const productSymbolImportRestrictions = [
   {
     packageName: 'react-native-reanimated',
     importName: 'useReducedMotion',
-    exemptFiles: [],
+    exemptFiles: ['packages/ui/src/motion-preferences.ts'],
     message:
       "Use useLiveReducedMotion or useAmbientMotion from '@cherrystudio/ui/motion-preferences'.",
   },
+];
+
+const productSymbolImportRestrictions = [
   {
     packageName: 'expo-image',
     importName: 'Image',

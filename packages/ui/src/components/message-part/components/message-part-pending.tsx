@@ -1,7 +1,7 @@
-import { useEffect, useState } from 'react';
-import { AccessibilityInfo, AppState, View } from 'react-native';
-import Animated, { type CSSAnimationProperties, useReducedMotion } from 'react-native-reanimated';
+import { View } from 'react-native';
+import Animated, { type CSSAnimationProperties } from 'react-native-reanimated';
 
+import { useAmbientMotion } from '../../../motion-preferences';
 import { ShimmerText } from '../../shimmer-text';
 import type { MessagePartPendingProps } from '../message-part.types';
 import { MessagePartStatus, MessagePartStatusTextFloor } from './message-part-status';
@@ -30,25 +30,7 @@ export function MessagePartPending({
   reason,
   testID,
 }: MessagePartPendingProps) {
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(initialReducedMotion);
-  const [isForeground, setIsForeground] = useState(AppState.currentState === 'active');
-
-  useEffect(() => {
-    const appState = AppState.addEventListener('change', (state) => {
-      setIsForeground(state === 'active');
-    });
-    const reduceMotion = AccessibilityInfo.addEventListener(
-      'reduceMotionChanged',
-      setReducedMotion,
-    );
-    return () => {
-      appState.remove();
-      reduceMotion.remove();
-    };
-  }, []);
-
-  const isAnimating = isForeground && !reducedMotion;
+  const isAnimating = useAmbientMotion(true);
 
   return (
     <MessagePartStatus testID={testID}>

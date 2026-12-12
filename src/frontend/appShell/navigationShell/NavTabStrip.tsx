@@ -1,4 +1,4 @@
-import { Surface } from '@cherrystudio/ui/components';
+import { Surface, TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import {
   duration,
@@ -354,11 +354,11 @@ function NavVerticalTabButton({
   }, [isActive, isDraggingOut, onPress]);
 
   const button = (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="tab"
       accessibilityState={{ selected: isActive }}
-      className={`${buttonSizeClass} items-center justify-center rounded-full active:scale-[0.97] active:bg-secondary/60 ${
+      className={`${buttonSizeClass} items-center justify-center rounded-full active:bg-secondary/60 ${
         isDraggingOut ? 'opacity-35' : ''
       }`}
       onPress={handlePress}
@@ -371,7 +371,7 @@ function NavVerticalTabButton({
         isActive={isActive}
         isDragPreview={isDragPreview}
       />
-    </Pressable>
+    </TactilePressable>
   );
 
   return gesture ? <GestureDetector gesture={gesture}>{button}</GestureDetector> : button;

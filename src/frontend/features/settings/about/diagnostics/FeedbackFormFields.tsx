@@ -23,7 +23,6 @@ import { Text, View } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import {
   DiagnosticFeedbackFeatureSchema,
   DiagnosticFeedbackProblemSchema,
@@ -104,7 +103,6 @@ export function FeedbackFormFields({
   value: FeedbackFormValue;
 }) {
   const { i18n, t } = useTranslation();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
   const [picker, setPicker] = useState<'feature' | 'problem' | 'screenshot'>();
   const isDescriptionInvalid = isDescriptionTooLong || (attempted && !value.description.trim());
   const language = i18n.resolvedLanguage ?? i18n.language;
@@ -154,7 +152,6 @@ export function FeedbackFormFields({
             multilineMode="autoGrow"
             onChangeText={(description) => onChange({ ...value, description })}
             placeholder={t('settings.about.diagnostics.descriptionPlaceholder')}
-            selectionColor={mutedForegroundColor}
             testID="feedback-description"
             value={value.description}
             variant="bare"

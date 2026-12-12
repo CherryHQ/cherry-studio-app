@@ -15,7 +15,6 @@ export function ModelPickerBackdrop({ blurTarget, variant }: ModelPickerBackdrop
   return (
     <View pointerEvents="none" style={StyleSheet.absoluteFill}>
       <BlurBackdrop
-        blurMethod="dimezisBlurViewSdk31Plus"
         blurTarget={blurTarget}
         intensity={variant === 'rail' ? 30 : 40}
         pointerEvents="auto"
