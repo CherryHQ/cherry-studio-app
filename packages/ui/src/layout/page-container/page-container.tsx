@@ -1,6 +1,7 @@
 import { View } from 'react-native';
 
 import { cn } from '../../utils';
+import { CONTENT_WIDTH_CLASSES } from '../content-width';
 import type { PageContainerProps, PageGutter } from './page-container.types';
 
 export const PAGE_GUTTER_CLASSES = {
@@ -14,9 +15,18 @@ export function PageContainer({
   className,
   flex,
   gutter = 'default',
+  maxWidth,
   ...props
 }: PageContainerProps) {
   return (
-    <View {...props} className={cn(PAGE_GUTTER_CLASSES[gutter], flex && 'flex-1', className)} />
+    <View
+      {...props}
+      className={cn(
+        PAGE_GUTTER_CLASSES[gutter],
+        flex && 'flex-1',
+        maxWidth && `mx-auto ${CONTENT_WIDTH_CLASSES[maxWidth]}`,
+        className,
+      )}
+    />
   );
 }

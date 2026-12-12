@@ -39,7 +39,7 @@ export function HeaderAction({
             pointerEvents={action.disabled ? 'none' : 'auto'}
             testID={action.testID}
           >
-            <Icon className={cn('size-[18px]', contentClassName)} />
+            <Icon className={cn('size-4.5', contentClassName)} />
           </View>
         </ActionMenu>
       );
@@ -76,7 +76,7 @@ export function HeaderAction({
           targetSize={targetSize}
           testID={action.testID}
         >
-          <Icon className={cn('size-[18px]', contentClassName)} />
+          <Icon className={cn('size-4.5', contentClassName)} />
         </HeaderIconButton>
       );
     }

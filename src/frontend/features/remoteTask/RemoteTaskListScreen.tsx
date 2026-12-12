@@ -195,7 +195,7 @@ function TaskGroup({
             )}
           >
             <View className="w-7 items-center">
-              <ClockIcon className="size-[19px] text-foreground" />
+              <ClockIcon className="size-4.75 text-foreground" />
             </View>
             <View className="min-w-0 flex-1 gap-0.5">
               <Text className="font-medium text-base text-foreground" numberOfLines={1}>

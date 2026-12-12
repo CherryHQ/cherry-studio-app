@@ -1,5 +1,7 @@
+import { layoutWidths } from './content-width';
+
 export const SHEET_GEOMETRY = {
-  maxWidth: 720,
+  maxWidth: layoutWidths.sheet,
   topCornerRadius: 32,
 } as const;
 

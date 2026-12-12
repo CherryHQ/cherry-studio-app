@@ -1,4 +1,4 @@
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { CONTENT_WIDTH_CLASSES, layoutSpacing } from '@cherrystudio/ui/layout';
 import { splitTextBlocks, type TextBlockLimits } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useMemo } from 'react';
@@ -9,7 +9,7 @@ import { useResolveClassNames } from 'uniwind';
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import { useLayoutWidth } from '@/frontend/hooks/useLayoutWidth';
 
-const READABLE_COLUMN = 'w-full max-w-[720px] self-center';
+const READABLE_COLUMN = `${CONTENT_WIDTH_CLASSES.reading} self-center`;
 // A native text view lays out and draws its whole block, so a large file is read through bounded
 // blocks that mount only near the viewport. Source rows continue past 240 characters so a block
 // stays a few screens wide.

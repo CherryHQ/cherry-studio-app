@@ -22,6 +22,13 @@ it.each([
   expect(renderer.root.findByType(View).props.className).toBe(expected);
 });
 
+it('centers a bounded column independently of its gutter and vertical fill', () => {
+  act(() => {
+    renderer = create(<PageContainer flex gutter="none" maxWidth="gallery" />);
+  });
+  expect(renderer.root.findByType(View).props.className).toBe('flex-1 mx-auto w-full max-w-220');
+});
+
 it('uses the default gutter and only fills the available space when requested', () => {
   act(() => {
     renderer = create(<PageContainer />);

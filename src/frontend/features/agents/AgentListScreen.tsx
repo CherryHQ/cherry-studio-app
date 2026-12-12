@@ -10,7 +10,7 @@ import {
   useSortableScrollController,
   useToast,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { PageContainer, layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -297,9 +297,9 @@ function AgentListScreenBody() {
       />
       <View className="flex-1">
         {isEditing ? null : (
-          <View className="mx-auto w-full max-w-[720px]">
+          <PageContainer gutter="none" maxWidth="reading">
             <InlineSearch onChangeText={setQuery} value={query} />
-          </View>
+          </PageContainer>
         )}
         <Sortable.Root scrollController={scroll.controller} testID="agent-list-sortable">
           {({ isDragging }) => (
@@ -423,7 +423,7 @@ const AgentSortableListItem = withResourcePolicy(
             ];
 
       return (
-        <View className="mx-auto w-full max-w-[720px]">
+        <PageContainer gutter="none" maxWidth="reading">
           <Sortable.Item
             accessibilityLabels={{
               moveDown: t('common.moveDown', { name: item.name }),
@@ -460,7 +460,7 @@ const AgentSortableListItem = withResourcePolicy(
               onToggle={onToggle}
             />
           </Sortable.Item>
-        </View>
+        </PageContainer>
       );
     },
     (policy) => ({ isSelectable: policy.canDelete }),

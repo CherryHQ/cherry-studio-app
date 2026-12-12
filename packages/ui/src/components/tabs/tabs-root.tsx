@@ -27,7 +27,7 @@ function LockedTabs<TValue extends string>({
     >
       <View
         className={cn(
-          'h-[34px] flex-row rounded-full bg-secondary p-[3px]',
+          'h-8.5 flex-row rounded-full bg-secondary p-[3px]',
           layout === 'hug' ? 'self-start' : 'w-full',
         )}
       >

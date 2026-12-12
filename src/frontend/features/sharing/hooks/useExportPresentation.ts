@@ -1,3 +1,4 @@
+import { layoutWidths } from '@cherrystudio/ui/layout';
 import { resolveTypographyScale } from '@cherrystudio/ui/utils';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -60,7 +61,7 @@ export function useExportPresentation(
   const background = isMessageCard && theme === 'dark' ? pageBackground : card;
   return useMemo<ExportPresentation>(
     () => ({
-      width: isImage ? IMAGE_LAYOUT_WIDTH : 720,
+      width: isImage ? IMAGE_LAYOUT_WIDTH : layoutWidths.reading,
       typography,
       watermark: createWatermark(),
       imageFrame: isImage

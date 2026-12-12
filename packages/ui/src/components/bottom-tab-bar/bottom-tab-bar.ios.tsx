@@ -268,7 +268,7 @@ const BottomTabBarActiveIcons = memo(function BottomTabBarActiveIcons({
   items: readonly BottomTabBarItem[];
 }) {
   return items.map((item) => (
-    <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+    <View key={item.value} className="h-12 flex-1 items-center justify-center">
       {item.isPreview ? null : item.renderIcon({ isActive: true })}
     </View>
   ));
@@ -776,7 +776,7 @@ export function BottomTabBar<TValue extends string>({
       ref={containerRef}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="tablist"
-      className="h-[48px] w-full flex-row items-center px-6"
+      className="h-12 w-full flex-row items-center px-6"
       onLayout={onLayout}
       pointerEvents={interactive ? 'auto' : 'none'}
       style={style}
@@ -784,7 +784,7 @@ export function BottomTabBar<TValue extends string>({
     >
       <GestureDetector gesture={scrubGesture}>
         <View
-          className="relative h-[48px] flex-1 flex-row items-center"
+          className="relative h-12 flex-1 flex-row items-center"
           collapsable={false}
           onLayout={handleStripLayout}
           testID={testID ? `${testID}-strip` : undefined}
@@ -803,7 +803,7 @@ export function BottomTabBar<TValue extends string>({
             </View>
           ) : null}
 
-          <View className="h-[48px] flex-1 flex-row items-center" collapsable={false}>
+          <View className="h-12 flex-1 flex-row items-center" collapsable={false}>
             {items.map((item) => {
               if (item.detached) {
                 return (
@@ -830,7 +830,7 @@ export function BottomTabBar<TValue extends string>({
                 return (
                   <View
                     key={item.value}
-                    className="h-[48px] flex-1 items-center justify-center"
+                    className="h-12 flex-1 items-center justify-center"
                     testID={testID ? `${testID}-preview-${item.value}` : undefined}
                   >
                     <View
@@ -854,7 +854,7 @@ export function BottomTabBar<TValue extends string>({
 
               const isActive = effectiveValue === item.value;
               return (
-                <View key={item.value} className="h-[48px] flex-1 items-center justify-center">
+                <View key={item.value} className="h-12 flex-1 items-center justify-center">
                   <BottomTabBarSlot
                     interactive={interactive}
                     isActive={isActive}

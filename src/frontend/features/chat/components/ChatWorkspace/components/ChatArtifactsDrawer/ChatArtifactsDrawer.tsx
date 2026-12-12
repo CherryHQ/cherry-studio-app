@@ -9,6 +9,7 @@ import {
   Surface,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { layoutWidths } from '@cherrystudio/ui/layout';
 import { duration, easing, spring, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useIsFocused } from 'expo-router';
@@ -176,7 +177,8 @@ function ArtifactsHandle({
     Math.max(minY, height - contentBottomInset - bottomClearance.get() - 12),
   );
   const maxY = useDerivedValue(() => Math.max(minY, bottomY.get() - HANDLE_HEIGHT));
-  const turnDirectoryInset = width >= 832 ? Math.max(8, Math.floor((width - 720) / 2) - 24) : 2;
+  const turnDirectoryInset =
+    width >= 832 ? Math.max(8, Math.floor((width - layoutWidths.reading) / 2) - 24) : 2;
   // The directory adds 8 points of hit slop beyond its visual trigger.
   const rightDockHasRail = hasTurnDirectory && turnDirectoryInset < HANDLE_WIDTH + 8;
   const railCenter = useDerivedValue(

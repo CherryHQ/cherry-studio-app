@@ -93,7 +93,7 @@ export function SpeechPlaybackBar({
         <View
           accessibilityRole="progressbar"
           accessibilityValue={{ max: 100, min: 0, now: progressPercent }}
-          className="mt-1 h-[2px] w-full overflow-hidden rounded-full bg-secondary"
+          className="mt-1 h-0.5 w-full overflow-hidden rounded-full bg-secondary"
           testID="speech-playback-progress"
         >
           <View
@@ -107,7 +107,7 @@ export function SpeechPlaybackBar({
 
   return (
     <View
-      className="w-full max-w-[480px] self-center rounded-full shadow-sm"
+      className="w-full max-w-120 self-center rounded-full shadow-sm"
       testID="speech-playback-bar"
     >
       <Surface interactive shape="pill">
