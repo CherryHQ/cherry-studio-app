@@ -1,4 +1,4 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useMemo } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import Animated, { type SharedValue, useAnimatedStyle } from 'react-native-reanimated';
@@ -87,7 +87,7 @@ function ChatTranscriptEdgeScrimsContent({
           style={[styles.topScrim, { height: topScrimHeight }]}
           testID="chat-transcript-top-scrim"
         >
-          <LinearGradient
+          <EdgeScrim
             colors={topColors}
             end={TOP_SCRIM_GRADIENT_END}
             locations={topLocations}
@@ -104,7 +104,7 @@ function ChatTranscriptEdgeScrimsContent({
           testID="chat-transcript-bottom-scrim"
         >
           <View pointerEvents="none" style={styles.bottomFadeBand}>
-            <LinearGradient
+            <EdgeScrim
               colors={bottomColors}
               end={TOP_SCRIM_GRADIENT_END}
               pointerEvents="none"

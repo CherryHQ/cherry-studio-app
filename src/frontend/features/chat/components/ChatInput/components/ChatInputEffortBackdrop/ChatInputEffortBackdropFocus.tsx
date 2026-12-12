@@ -1,4 +1,4 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { StyleSheet, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
@@ -35,9 +35,10 @@ export function ChatInputEffortBackdropFocus({
       testID="chat-input-effort-focus-backdrop"
     >
       <Animated.View style={[StyleSheet.absoluteFill, surfaceStyle]}>
-        <LinearGradient
+        <EdgeScrim
           colors={['transparent', surfaceColor, surfaceColor, 'transparent']}
           locations={FADE_LOCATIONS}
+          pointerEvents="auto"
           style={StyleSheet.absoluteFill}
         />
       </Animated.View>

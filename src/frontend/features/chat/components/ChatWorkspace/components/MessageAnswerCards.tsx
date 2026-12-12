@@ -7,8 +7,8 @@ import {
   Skeleton,
   Spinner,
 } from '@cherrystudio/ui/components';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { cn } from '@cherrystudio/ui/utils';
-import { LinearGradient } from 'expo-linear-gradient';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
@@ -401,8 +401,9 @@ const AnswerCard = memo(function AnswerCard({
           )}
         </View>
         {isFolded ? (
-          <LinearGradient
+          <EdgeScrim
             colors={[transparentCardColor ?? 'transparent', cardColor]}
+            pointerEvents="auto"
             style={{
               bottom: 0,
               height: Math.min(FADE_HEIGHT, bodyHeight),

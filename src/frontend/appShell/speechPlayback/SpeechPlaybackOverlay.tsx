@@ -1,6 +1,7 @@
 import { useToast } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { usePathname, useRouter } from 'expo-router';
 import { useCallback, useEffect, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -16,7 +17,6 @@ import { SPEECH_PLAYBACK_RATE_PREFERENCE, type SpeechSourceRef } from '@/shared/
 
 import { SpeechPlaybackBar } from './SpeechPlaybackBar';
 import { useSetSpeechPlaybackInset } from './SpeechPlaybackInset';
-import { useLiveReducedMotion } from './useLiveReducedMotion';
 
 const CAPSULE_TOP_GAP = 6;
 const LOCAL_SOURCE = { kind: 'local' } as const;

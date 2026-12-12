@@ -1,4 +1,4 @@
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { type PropsWithChildren } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -7,7 +7,7 @@ import { ChatShareSelectionRow } from '../ChatShareControls';
 
 let mockSelected = false;
 
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
 jest.mock('@cherrystudio/ui/components', () => ({
   BackgroundPressArea: ({ children }: PropsWithChildren) => children,
   BackgroundPressExclusion: ({ children }: PropsWithChildren) => children,
@@ -59,7 +59,7 @@ test.each([
     expect(excerpt?.props.style).toMatchObject({ maxHeight: 234, overflow: 'hidden' });
     const content = excerpt!.findAllByType(View).find((view) => view.props.onLayout)!;
     const fadeColors = () =>
-      excerpt!.findAllByType(LinearGradient).map((gradient) => gradient.props.colors);
+      excerpt!.findAllByType(EdgeScrim).map((gradient) => gradient.props.colors);
     const resize = (height: number) =>
       act(() => content.props.onLayout({ nativeEvent: { layout: { height } } }));
 

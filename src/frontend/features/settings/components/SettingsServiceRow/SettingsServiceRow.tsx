@@ -1,7 +1,12 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { Image, Section, Switch, type SwitchProps } from '@cherrystudio/ui/components';
+import {
+  Image,
+  type ImageSource,
+  Section,
+  Switch,
+  type SwitchProps,
+} from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
-import type { ImageSource } from 'expo-image';
 import { memo, type ReactNode, useState } from 'react';
 import type { AccessibilityProps, ViewProps } from 'react-native';
 import { StyleSheet, Text, View } from 'react-native';

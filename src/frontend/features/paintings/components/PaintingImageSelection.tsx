@@ -1,5 +1,5 @@
 import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { memo, useCallback, useState } from 'react';
@@ -90,7 +90,7 @@ export function PaintingImageSelection({
           paddingBottom: Math.max(bottom, 12),
         }}
       >
-        <LinearGradient
+        <EdgeScrim
           colors={[clearBackground ?? 'transparent', background, background]}
           locations={[0, 0.38, 1]}
           pointerEvents="none"

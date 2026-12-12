@@ -6,7 +6,7 @@ const mockMaskedView = jest.fn(() => null);
 
 jest.mock('@cherrystudio/ui/components', () => ({ ProgressiveBlur: 'ProgressiveBlur' }));
 jest.mock('@react-native-masked-view/masked-view', () => () => mockMaskedView());
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: 'LinearGradient' }));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 jest.mock('expo-router', () => ({}));
 jest.mock('uniwind', () => ({
   useResolveClassNames: (className: string) => ({
@@ -28,7 +28,7 @@ test('uses a direct semantic tint gradient and one blur band for the legacy tool
 
   const blur = renderer!.root.findByType('ProgressiveBlur' as never);
   expect(blur.props.iosBands).toHaveLength(1);
-  const gradient = renderer!.root.findByType('LinearGradient' as never);
+  const gradient = renderer!.root.findByType('EdgeScrim' as never);
   expect(gradient.props).toMatchObject({
     colors: ['rgba(30, 30, 30, 0.7)', 'rgba(30, 30, 30, 0.7)', 'rgba(30, 30, 30, 0)'],
     locations: [0, 0.62, 1],

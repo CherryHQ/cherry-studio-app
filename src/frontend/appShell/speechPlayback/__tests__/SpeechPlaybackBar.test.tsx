@@ -1,5 +1,6 @@
 import { ActionMenu, Button, type MenuItem } from '@cherrystudio/ui/components';
-import { AccessibilityInfo, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Text, View } from 'react-native';
+import { cancelAnimation, withRepeat } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { PreferenceProvider } from '@/frontend/data/PreferenceProvider';
@@ -73,13 +74,18 @@ jest.mock('react-native-reanimated', () => {
     useReducedMotion: () => false,
     useSharedValue: (initial: number) => ({ get: () => initial, set: jest.fn() }),
     withDelay: (_d: number, value: number) => value,
-    withRepeat: (value: number) => value,
+    withRepeat: jest.fn((value: number) => value),
     withSequence: (value: number) => value,
     withTiming: (value: number) => value,
   };
 });
 
+const renderedBars: ReactTestRenderer[] = [];
+const initialAppState = AppState.currentState;
+
 beforeEach(() => {
+  jest.clearAllMocks();
+  AppState.currentState = 'active';
   jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
   jest.spyOn(AccessibilityInfo, 'addEventListener').mockImplementation(() => ({
     remove: jest.fn(),
@@ -87,6 +93,10 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  act(() => {
+    for (const renderer of renderedBars.splice(0)) renderer.unmount();
+  });
+  AppState.currentState = initialAppState;
   jest.restoreAllMocks();
 });
 
@@ -106,6 +116,7 @@ function renderBar(overrides: Partial<SpeechPlaybackBarProps> = {}) {
   act(() => {
     renderer = create(<SpeechPlaybackBar {...props} />);
   });
+  renderedBars.push(renderer);
   return { props, renderer };
 }
 
@@ -309,13 +320,20 @@ test('never reports 100% progress before final chunk completes and shows paused 
   );
 });
 
-test('syncs pre-mount Reduce Motion accessibility changes on mount', async () => {
-  const { cancelAnimation } =
-    jest.requireMock<typeof import('react-native-reanimated')>('react-native-reanimated');
-  jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(true);
-  renderBar({ phase: 'playing' });
-  await act(async () => {
-    await Promise.resolve();
-  });
-  expect(cancelAnimation).toHaveBeenCalled();
-});
+test.each([true, false])(
+  'keeps the waveform still until the native read reports Reduce Motion is %p',
+  async (enabled) => {
+    const read = Promise.withResolvers<boolean>();
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockReturnValueOnce(read.promise);
+    renderBar({ phase: 'playing' });
+    expect(withRepeat).not.toHaveBeenCalled();
+
+    await act(async () => read.resolve(enabled));
+    if (enabled) {
+      expect(cancelAnimation).toHaveBeenCalled();
+      expect(withRepeat).not.toHaveBeenCalled();
+    } else {
+      expect(withRepeat).toHaveBeenCalled();
+    }
+  },
+);

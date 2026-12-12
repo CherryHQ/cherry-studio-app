@@ -209,12 +209,12 @@ function TaskGroup({
         {expanded ? (
           <View>
             {sessions.isLoading ? (
-              <View className="py-4 pl-[52px]">
+              <View className="py-4 pl-13">
                 <ContentState.Loading title={t('session.list.loading')} />
               </View>
             ) : null}
             {sessions.isError && !sessions.data ? (
-              <View className="py-4 pl-[52px]">
+              <View className="py-4 pl-13">
                 <ContentState.Error
                   title={t('session.list.loadFailed')}
                   primaryAction={{
@@ -225,7 +225,7 @@ function TaskGroup({
               </View>
             ) : null}
             {sessions.isSuccess && !sessions.items.length && !sessions.hasNextPage ? (
-              <Text className="py-4 pl-[52px] text-muted-foreground text-sm">
+              <Text className="py-4 pl-13 text-muted-foreground text-sm">
                 {t('remoteTasks.noSessions')}
               </Text>
             ) : null}
