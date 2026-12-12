@@ -49,7 +49,9 @@ import {
 import {
   canShowCloudUpgradeEntries,
   type CloudBillingUnavailableReason,
+  getPublicAppStorePlanProducts,
   getStoreProductMappings,
+  matchPublicAppStoreProducts,
   resolveCloudBillingResolution,
 } from './billingChannel';
 import {
@@ -374,8 +376,12 @@ function CloudSubscriptionBillingBridgeHost({
         return;
       }
       const current = foregroundContext.current;
-      if (current.isEnterprise || !current.isSignedIn) return;
+      if (current.isEnterprise) return;
       const { open } = getSubscriptionSheetState();
+      if (!current.isSignedIn) {
+        if (open) retryStoreProductsRef.current?.();
+        return;
+      }
       const tracked = alipayReturnTracker.getSnapshot();
       if (tracked?.leftForeground && tracked.accountId === current.accountId) {
         alipayReturnTracker.checkNow({
@@ -593,6 +599,10 @@ function CloudSubscriptionSheetContent({
     onResult: handleAlipayResult,
   });
   const mappings = storeChannel ? getStoreProductMappings(billingState, storeChannel) : [];
+  const guestAppStorePlans =
+    !isSignedIn && storeChannel === 'app_store'
+      ? getPublicAppStorePlanProducts(summary.availablePaidPlans)
+      : [];
   const nativeStore = getNativeStoreBilling();
   const webManageUrl =
     supportsAlipay &&
@@ -633,17 +643,18 @@ function CloudSubscriptionSheetContent({
   const canPresent = !isEnterprise && !hideUpgradeSheet;
   const hasSecondaryWebCheckoutMethod =
     secondaryMethods.includes('alipay_web') || secondaryMethods.includes('stripe_web');
-  const storeProductsKey =
+  const canQueryStoreProducts =
     sheet.open &&
     !isEnterprise &&
-    isSignedIn &&
-    accountId &&
-    storeChannel &&
     pathname === '/subscription' &&
-    mappings.length > 0 &&
-    isNativeStoreBillingAvailable(Platform.OS)
+    isNativeStoreBillingAvailable(Platform.OS);
+  const storeProductsKey = !canQueryStoreProducts
+    ? undefined
+    : isSignedIn && accountId && storeChannel && mappings.length > 0
       ? JSON.stringify([accountId, storeChannel, mappings])
-      : undefined;
+      : !isSignedIn && storeChannel === 'app_store' && guestAppStorePlans.length > 0
+        ? JSON.stringify(['guest', 'app_store', guestAppStorePlans])
+        : undefined;
   const storeProducts =
     cachedStoreProducts?.key === storeProductsKey ? cachedStoreProducts : undefined;
   const [storeProductsRetry, setStoreProductsRetry] = useState(0);
@@ -669,6 +680,13 @@ function CloudSubscriptionSheetContent({
   }));
   const queryStoreProducts = useEffectEvent(async () => {
     const native = getNativeStoreBilling();
+    if (!isSignedIn && storeChannel === 'app_store') {
+      const productIds = [...new Set(guestAppStorePlans.flatMap(({ product_ids }) => product_ids))];
+      const products = native
+        ? await native.getProducts(productIds.map((productId) => ({ productId })))
+        : [];
+      return matchPublicAppStoreProducts(guestAppStorePlans, products);
+    }
     const products = native
       ? await native.getProducts(
           mappings.map(({ product_id, base_plan_id }) => ({
@@ -838,14 +856,24 @@ function CloudSubscriptionSheetContent({
       priceOverrideLabel: formattedStorePrice?.combinedLabel,
     };
     if (!isSignedIn) {
+      const planHasGuestStoreProducts = Boolean(
+        plan && guestAppStorePlans.some((entry) => entry.plan_id === plan.id),
+      );
+      const isGuestStoreLoading =
+        storeChannel === 'app_store' &&
+        planHasGuestStoreProducts &&
+        Boolean(storeProductsKey) &&
+        !storeProducts;
       const isGuestLoading =
-        cloudState.guestCatalog === 'loading' && summary.availablePaidPlans.length === 0;
+        (cloudState.guestCatalog === 'loading' && summary.availablePaidPlans.length === 0) ||
+        isGuestStoreLoading;
       return {
         ...sharedActions,
-        allowPlanPriceFallback: true,
+        allowPlanPriceFallback: storeChannel !== 'app_store',
         isBillingLoading: isGuestLoading,
         isPrimaryDisabled: isGuestLoading,
         legalFootnote: storeChannel ? t('cloud.billing.managePlatformNote') : undefined,
+        storeDescription: storeChannel === 'app_store' ? storeProduct?.description : undefined,
         onPrimaryAction: () =>
           reSignInRef.current?.(sheet.request ? { ...sheet.request, agreed: true } : null),
         onRestore: supportsRestore ? () => reSignInRef.current?.(sheet.request) : undefined,

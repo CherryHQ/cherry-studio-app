@@ -1564,6 +1564,7 @@ test('guest discovery and inference sign the exact request without sending accou
               id: 'plus',
               display_name: 'Cherry Plus',
               is_free: false,
+              app_store_product_ids: ['plus.month'],
               models: [
                 {
                   id: 'paid',
@@ -1612,6 +1613,7 @@ test('guest discovery and inference sign the exact request without sending accou
     expect(runtime.getState().plans?.available_plans[0]).toMatchObject({
       id: 'plus',
       display_name: 'Cherry Plus',
+      app_store_product_ids: ['plus.month'],
       models: [
         {
           id: 'paid',

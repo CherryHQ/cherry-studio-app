@@ -6,7 +6,9 @@ import {
   canShowCloudUpgradeEntries,
   cloudBillingMethodSurface,
   findStoreProductMapping,
+  getPublicAppStorePlanProducts,
   getStoreProductMappings,
+  matchPublicAppStoreProducts,
   resolveCloudBillingResolution,
 } from '../billingChannel';
 import { getImplementedBillingMethods } from '../storeBillingClient';
@@ -449,4 +451,40 @@ test('gates unsubscribed upgrade entries on any definitively unpurchasable chann
       implementedMethods: [],
     }),
   ).toBe(false);
+});
+
+test('extracts public App Store product candidates and matches the first store product per plan', () => {
+  const planProducts = getPublicAppStorePlanProducts([
+    { id: 'plus', app_store_product_ids: [' plus.month ', 'plus.month', 'plus.fallback', '  '] },
+    { id: 'flash', app_store_product_ids: ['flash.month'] },
+    { id: 'free', app_store_product_ids: undefined },
+    { id: 'blank', app_store_product_ids: ['  '] },
+  ]);
+  expect(planProducts).toEqual([
+    { plan_id: 'plus', product_ids: ['plus.month', 'plus.fallback'] },
+    { plan_id: 'flash', product_ids: ['flash.month'] },
+  ]);
+
+  expect(
+    matchPublicAppStoreProducts(planProducts, [
+      { productId: 'plus.fallback', displayPrice: '$9.99' },
+      { productId: 'plus.month', displayPrice: '¥18' },
+      { productId: 'flash.month', displayPrice: '$7.99' },
+    ]),
+  ).toEqual({
+    byPlanId: {
+      plus: { productId: 'plus.month', displayPrice: '¥18' },
+      flash: { productId: 'flash.month', displayPrice: '$7.99' },
+    },
+    complete: true,
+  });
+
+  expect(
+    matchPublicAppStoreProducts(planProducts, [
+      { productId: 'plus.fallback', displayPrice: '$9.99' },
+    ]),
+  ).toEqual({
+    byPlanId: { plus: { productId: 'plus.fallback', displayPrice: '$9.99' } },
+    complete: false,
+  });
 });

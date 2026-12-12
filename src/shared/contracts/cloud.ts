@@ -106,6 +106,16 @@ export const PlanSchema = z.object({
     .optional()
     .catch(undefined),
   display: PlanDisplaySchema.optional().catch(undefined),
+  app_store_product_ids: z
+    .array(z.string())
+    .nullish()
+    .catch(undefined)
+    .transform((ids) => {
+      const normalized = ids?.map((id) => id.trim()).filter((id) => id.length > 0);
+      return normalized && normalized.length > 0 ? [...new Set(normalized)] : undefined;
+    })
+    .optional()
+    .catch(undefined),
   subscription_price: z
     .object({
       product_name: z.string(),
