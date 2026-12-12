@@ -146,13 +146,14 @@ A fresh child sees the task prompt. A fork imports the origin branch through the
 and uses the origin model. A live native continuation or a restored checkpoint already owns
 that history.
 
-Cherry owns the durable task queue because a task can outlive the initiating answer. Each
-task binds an origin message and tool call to a private session. The coordinator saves input
-IDs before submitting them, checks the corresponding assistant rows on recovery, and counts
-running tasks against the parent session's limit. A foreground tool waits for settlement.
-Stopping its parent stops the associated foreground tasks. Background reports use their own
-persisted submission IDs, require the initiating answer on the selected branch and never
-restart a cancelled answer. A stopped or unavailable parent can still inspect the task.
+Each call records the owning answer and tool call before admission. Independent calls
+run concurrently (up to three active children per conversation, 24 rounds each). The
+coordinator recovers a run by its reserved answer ID. It waits outside the queue lock
+and returns each result to Pi in the original tool round, so the main model sees all
+results before it answers. Follow-ups and retries keep their own answer identities.
+Stopping an answer cancels its running and queued work. Recovery checks the owning
+answer before admitting more work. Only the parent owns background presentation.
+Questions and approvals still resolve against the requesting private session.
 
 The task summary reads the child transcript and its ordinary usage projection. It returns
 the report and managed outputs without copying intermediate tools or billing the parent
@@ -162,7 +163,7 @@ the task and its private transcript.
 ## Deferred Pi Durable APIs
 
 - **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** Code Mode keeps its existing nested-call lifecycle.
-  Background subagents use separate submissions through the Host.
+  The Host coordinates private sessions through the original parallel tool calls.
 - **`afterTools` and `onYield` `HookTask`.** These hooks can schedule work at tool-round or
   generation boundaries. Mobile already projects Pi's durable tool and turn results to Cherry.
   A boundary task would need a defined user-visible purpose and ownership for failure, replay,

@@ -255,12 +255,14 @@ function durableHostFixture(
   state: ReturnType<typeof fixture>,
   runtimeTools: MobileAgentHostPorts['runtimeTools'],
   skills?: MobileAgentHostPorts['skills'],
+  delegation?: Pick<MobileAgentHostPorts, 'subagentsEnabled' | 'resolveSubagentModel'>,
 ) {
   const harness = createSqliteStoreHarness();
   harness.seedModel(createUniqueModelId(reference.providerId, reference.modelId));
   const agentId = harness.seedAgent(uuid());
   const sessionId = uuid();
   const ports: MobileAgentHostPorts = {
+    ...delegation,
     agents: {
       getAgent: async (id) =>
         id === agentId
@@ -308,7 +310,7 @@ function durableHostFixture(
     recordDurableUsage: async () => {},
   };
   const background = {
-    prepareSession: () => () => {},
+    prepareSession: jest.fn((_id: string) => () => {}),
     clearSession() {},
     updateSessionTitle() {},
     startTurn: jest.fn((_input: BackgroundReplyTurnInput) => ({
@@ -323,7 +325,7 @@ function durableHostFixture(
 
   const runtime = state.create();
   const host = new DurableAgentHost(harness.store, ports, background, runtime);
-  return { host, runtime, harness, sessionId, agentId, ports };
+  return { host, runtime, harness, sessionId, agentId, ports, background };
 }
 
 async function submitAndWait(
@@ -1261,16 +1263,70 @@ describe('durable human interactions', () => {
 });
 
 describe('Subagent tools', () => {
+  test('only the parent owns the public reply and background destination', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [
+      [{ name: 'subagent', arguments: { description: 'Read notes', prompt: 'Find evidence' } }],
+    ]);
+    const { host, harness, sessionId, agentId, background } = durableHostFixture(
+      state,
+      { resolve: async () => ({ tools: [], pluginGuides: [] }) },
+      undefined,
+      {
+        subagentsEnabled: () => true,
+        resolveSubagentModel: async () =>
+          createUniqueModelId(reference.providerId, reference.modelId),
+      },
+    );
+    const done = deferred<void>();
+    const unsubscribe = host.subscribeSessionStatus(sessionId, () => {
+      const status = host.getSessionStatus(sessionId)?.status;
+      if (status && ['completed', 'failed', 'interrupted', 'cancelled'].includes(status))
+        done.resolve();
+    });
+    try {
+      await host.initialize();
+      const assistantMessageId = uuid();
+      await host.startSession({
+        sessionId,
+        agentId,
+        userMessageId: uuid(),
+        assistantMessageId,
+        parts: [{ type: 'text', text: 'Review the notes' }],
+      });
+      await done.promise;
+      expect(await host.subagents!.activity(sessionId)).toMatchObject([
+        { originId: assistantMessageId, state: 'completed' },
+      ]);
+      expect((await harness.store.listMessages(sessionId)).map((row) => row.role)).toEqual([
+        'user',
+        'assistant',
+      ]);
+      expect(background.prepareSession.mock.calls).toEqual([[sessionId]]);
+      expect(background.startTurn.mock.calls.map(([input]) => input.sessionId)).toEqual([
+        sessionId,
+      ]);
+      expect(host.getSessionStatusIds()).toEqual([sessionId]);
+    } finally {
+      unsubscribe();
+      await host.close();
+      harness.cleanup();
+    }
+  });
+
   test('uses the owning submission, projects only public results and preserves the configuration', async () => {
     const state = fixture();
     scriptedToolRequests(state, [
-      [{ name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } }],
+      [
+        { name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } },
+        { name: 'subagent', arguments: { description: 'Check dates', prompt: 'Review dates' } },
+      ],
     ]);
-    state.ports.subagent = jest.fn(async () => ({
-      id: 'task',
+    state.ports.subagent = jest.fn(async (_identity, callId: string) => ({
+      id: callId,
       parentId: lane.sessionId,
       originId: 'answer-delegate',
-      callId: 'call-1-0',
+      callId,
       createdAt: 1,
       description: 'Compare notes',
       modelId: 'mock::mock' as const,
@@ -1278,16 +1334,16 @@ describe('Subagent tools', () => {
       fork: false,
       runs: [
         {
-          key: 'internal',
+          originId: 'answer-delegate',
+          callId,
           userId: 'user',
           answerId: 'a',
           prompt: 'Private prompt',
-          background: false,
           state: 'completed' as const,
           createdAt: 1,
         },
       ],
-      report: 'Found notes',
+      report: callId === 'call-1-0' ? 'Found notes' : 'Checked dates',
       totalTokens: 10,
       costs: [],
       unpriced: false,
@@ -1304,10 +1360,12 @@ describe('Subagent tools', () => {
       expect(state.ports.subagent).toHaveBeenCalledWith(
         expect.objectContaining({ turnId: 'turn-delegate' }),
         'call-1-0',
-        expect.objectContaining({ action: 'start', background: false, fork: false }),
+        expect.objectContaining({ action: 'start', fork: false }),
         expect.anything(),
       );
+      expect(state.requests).toHaveLength(2);
       expect(JSON.stringify(state.requests[1]!.messages)).toContain('Found notes');
+      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Checked dates');
       expect(JSON.stringify(state.requests[1]!.messages)).not.toContain('Private prompt');
       expect((await runtime.configuration(lane)).subagents).toBe(true);
     } finally {

@@ -1316,7 +1316,9 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
           await ports.assertExecutionAllowed(identity, signal);
           const result = await ports.subagent!(identity, api.callId, command, signal);
           const artifacts =
-            !Array.isArray(result) && command.action === 'start' && !command.background
+            !Array.isArray(result) &&
+            command.action !== 'stop' &&
+            result.runs.at(-1)?.state === 'completed'
               ? result.files.flatMap((file) =>
                   file.filename
                     ? [
