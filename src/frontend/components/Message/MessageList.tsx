@@ -271,9 +271,8 @@ export function MessageList({
   const handleListContentSizeChange = useCallback(
     (_width: number, height: number) => {
       const current = contentHeight.get();
-      if (current.dataKey !== dataKey || current.height !== height) {
-        contentHeight.set({ dataKey, height });
-      }
+      if (current.dataKey === dataKey && current.height === height) return;
+      contentHeight.set({ dataKey, height });
       handleContentSizeChange();
     },
     [contentHeight, dataKey, handleContentSizeChange],

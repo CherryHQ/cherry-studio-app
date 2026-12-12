@@ -158,6 +158,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Adding resolved MCP text and binary content to a draft | `addMcpContentToDraft` in `src/frontend/components/McpContent` |
 | Theme-aware MCP brand icon | `useMcpIcon` in `src/frontend/hooks/mcp/useMcpIcon.ts` |
 | Applying what the user may change (organization-owned resources, profile capabilities) to UI: locked groups, locked controls and the organization mark | `PolicyScope`, `PolicyGroup`, `withPolicy` and the gates in `src/frontend/components/Policy`, over CherryUI `LockedGroup` and the components' `locked` variants |
-| Frontend debounced actions, fixed-window flushes, and frame loops | `createDebouncedAction`, `createScheduledFlush`, and `createFrameLoop` in `src/frontend/utils/scheduling.ts` |
+| Frontend debounced actions and frame loops | `createDebouncedAction` and `createFrameLoop` in `src/frontend/utils/scheduling.ts` |
+| Scheduled publications and streaming text intervals | `createScheduledFlush` and `getStreamingTextIntervalMs` in `src/shared/utils/scheduling.ts` |
 | Page-level debounced values, transient UI feedback, elapsed clocks, and next-frame scheduling | `useDebouncedValue`, `useTransientValue`, `useElapsedTime`, and `useNextFrame` / `useAfterNextFrame` in `src/frontend/hooks/`; ESLint forbids raw `setTimeout`, `setInterval`, `requestAnimationFrame`, and direct React `useEffect` in production modules under `src/app` and `src/frontend/features` |
 | Abortable single-flight (`drop`) or latest-wins (`replace`) async actions with run-token fencing | `createAsyncActionMachine` in `src/frontend/utils/asyncAction.ts` and `useAsyncAction` in `src/frontend/hooks/useAsyncAction.ts` |

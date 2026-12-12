@@ -1022,6 +1022,11 @@ describe('MessageList scroll-controller ownership', () => {
     expect(mockListScrollToEnd).toHaveBeenCalledWith({ animated: false });
 
     mockListScrollToEnd.mockClear();
+    act(() => mockLatestListProps?.onContentSizeChange?.(390, 1_000));
+    act(flushAnimationFrames);
+    expect(mockListScrollToEnd).not.toHaveBeenCalled();
+
+    mockListScrollToEnd.mockClear();
     act(() => {
       mockLatestListProps?.onScrollBeginDrag?.();
       mockLatestListProps?.onContentSizeChange?.(390, 1_100);

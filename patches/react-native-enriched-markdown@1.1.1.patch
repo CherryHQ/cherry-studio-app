@@ -2667,10 +2667,19 @@ index 240cd3e5d736d370160dc1907c0760f18d5ed478..b5b6edcceb083c4345e3a717f1173541
          underline: override.underline ?? linkBase.underline,
          backgroundColor:
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b87affba3 100644
+index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..a9cd2dc439fbb612d365c9f934c3f5900623d4db 100644
 --- a/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
 +++ b/android/src/main/java/com/swmansion/enriched/markdown/EnrichedMarkdown.kt
-@@ -40,6 +40,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitImagePressEvent
+@@ -31,8 +31,6 @@ import com.swmansion.enriched.markdown.utils.common.BreakStrategyUtils
+ import com.swmansion.enriched.markdown.utils.common.CodeBlockStreamingMode
+ import com.swmansion.enriched.markdown.utils.common.StreamingMarkdownFilter
+ import com.swmansion.enriched.markdown.utils.common.TableStreamingMode
+-import com.swmansion.enriched.markdown.utils.common.isReducedMotionEnabled
+-import com.swmansion.enriched.markdown.utils.text.TailFadeInAnimator
+ import com.swmansion.enriched.markdown.utils.text.view.ImagePressHost
+ import com.swmansion.enriched.markdown.utils.text.view.SelectionMenuConfig
+ import com.swmansion.enriched.markdown.utils.text.view.applySelectionColors
+@@ -40,6 +38,7 @@ import com.swmansion.enriched.markdown.utils.text.view.emitImagePressEvent
  import java.util.EnumSet
  import java.util.concurrent.ExecutorService
  import java.util.concurrent.Executors
@@ -2678,7 +2687,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
  
  class EnrichedMarkdown(
    context: Context,
-@@ -57,8 +58,26 @@ class EnrichedMarkdown(
+@@ -57,8 +56,26 @@ class EnrichedMarkdown(
    private val videoContainerClass: Class<*>? by lazy { SegmentViewCreators.videoContainerClass() }
  
    private var currentRenderId = 0L
@@ -2705,7 +2714,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
  
    // used to force a Yoga re-measure when a block image resolves its box height
    var stateWrapper: StateWrapper? = null
-@@ -75,6 +94,7 @@ class EnrichedMarkdown(
+@@ -75,6 +92,7 @@ class EnrichedMarkdown(
      private set
  
    private var markdownStyleMap: ReadableMap? = null
@@ -2713,7 +2722,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
    private var lastKnownFontScale: Float = context.resources.configuration.fontScale
  
    var md4cFlags: Md4cFlags = Md4cFlags.DEFAULT
-@@ -151,6 +171,8 @@ class EnrichedMarkdown(
+@@ -151,6 +169,8 @@ class EnrichedMarkdown(
      val newConfig = style?.let { StyleConfig(it, context, allowFontScaling, maxFontSizeMultiplier) }
      newConfig?.imageRequestHeaders = imageRequestHeaders
      if (markdownStyle == newConfig) return
@@ -2722,7 +2731,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      markdownStyle = newConfig
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -160,6 +182,7 @@ class EnrichedMarkdown(
+@@ -160,6 +180,7 @@ class EnrichedMarkdown(
    fun setImageRequestHeaders(headers: Map<String, String>) {
      if (imageRequestHeaders == headers) return
      imageRequestHeaders = headers
@@ -2730,7 +2739,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      markdownStyle?.imageRequestHeaders = headers
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      renderPending = true
-@@ -181,6 +204,7 @@ class EnrichedMarkdown(
+@@ -181,6 +202,7 @@ class EnrichedMarkdown(
      val newFontScale = newConfig.fontScale
      if (newFontScale != lastKnownFontScale) {
        lastKnownFontScale = newFontScale
@@ -2738,7 +2747,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
        recreateStyleConfig()
        dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
        dirtyFlags += DirtyFlag.FORCE_HEIGHT
-@@ -191,18 +215,21 @@ class EnrichedMarkdown(
+@@ -191,18 +213,21 @@ class EnrichedMarkdown(
    fun setMd4cFlags(flags: Md4cFlags) {
      if (md4cFlags == flags) return
      md4cFlags = flags
@@ -2760,7 +2769,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -213,6 +240,7 @@ class EnrichedMarkdown(
+@@ -213,6 +238,7 @@ class EnrichedMarkdown(
    fun setMaxFontSizeMultiplier(multiplier: Float) {
      if (maxFontSizeMultiplier == multiplier) return
      maxFontSizeMultiplier = multiplier
@@ -2768,7 +2777,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      MeasurementStore.updateFontScalingSettings(id, allowFontScaling, maxFontSizeMultiplier)
      recreateStyleConfig()
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
-@@ -223,6 +251,7 @@ class EnrichedMarkdown(
+@@ -223,6 +249,7 @@ class EnrichedMarkdown(
    fun setAllowTrailingMargin(allow: Boolean) {
      if (trailingMarginEnabled == allow) return
      trailingMarginEnabled = allow
@@ -2776,7 +2785,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      dirtyFlags += DirtyFlag.RECREATE_SEGMENTS
      dirtyFlags += DirtyFlag.FORCE_HEIGHT
      renderPending = true
-@@ -251,6 +280,7 @@ class EnrichedMarkdown(
+@@ -251,6 +278,7 @@ class EnrichedMarkdown(
    fun setTextBreakStrategy(strategy: String) {
      if (textBreakStrategy == strategy) return
      textBreakStrategy = strategy
@@ -2784,7 +2793,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      MeasurementStore.updateBreakStrategy(id, strategy)
      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
        val resolved = BreakStrategyUtils.resolveBreakStrategy(strategy)
-@@ -318,6 +348,8 @@ class EnrichedMarkdown(
+@@ -318,6 +346,8 @@ class EnrichedMarkdown(
      selectionMenuConfig = config
      dynamicProps.copyLabel = config.copyLabel
      dynamicProps.copyAsMarkdownLabel = config.copyAsMarkdownLabel
@@ -2793,7 +2802,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
      segmentViews.filterIsInstance<EnrichedMarkdownInternalText>().forEach {
        it.selectionMenuConfig = config
      }
-@@ -362,19 +394,32 @@ class EnrichedMarkdown(
+@@ -362,19 +392,33 @@ class EnrichedMarkdown(
    }
  
    private fun scheduleRenderIfNeeded() {
@@ -2825,23 +2834,25 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
 +    renderRequested = false
  
      executor.execute {
-+      var renderedSegments: List<RenderedSegment> = emptyList()
++      // Null is a failed render. Only an actual empty input should clear the view.
++      var renderedSegments: List<RenderedSegment>? = null
 +      var hasPendingCodeBlock = false
        try {
          val filtered =
            if (isStreaming) {
-@@ -383,34 +428,42 @@ class EnrichedMarkdown(
+@@ -383,34 +427,44 @@ class EnrichedMarkdown(
              null
            }
          val renderableMarkdown = filtered?.markdown ?: markdown
 -        val hasPendingCodeBlock = filtered?.endsInsideOpenCodeFence ?: false
 -
--        if (renderableMarkdown.isEmpty()) {
--          postToMain(renderId) { applyRenderedSegments(emptyList(), false) }
--          return@execute
 +        hasPendingCodeBlock = filtered?.endsInsideOpenCodeFence ?: false
 +        val ast = if (renderableMarkdown.isEmpty()) null else parser.parseMarkdown(renderableMarkdown, flags, gfm)
-+        if (ast != null) {
+         if (renderableMarkdown.isEmpty()) {
+-          postToMain(renderId) { applyRenderedSegments(emptyList(), false) }
+-          return@execute
++          renderedSegments = emptyList()
++        } else if (ast != null) {
 +          renderedSegments =
 +            MarkdownSegmentRenderer.render(
 +              splitASTIntoSegments(ast),
@@ -2875,7 +2886,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
 +              markdownStyle === style && md4cFlags == flags && isGFM == gfm &&
 +              tableStreamingMode == tableMode && codeBlockStreamingMode == codeBlockMode
 +          if (generation == streamingGeneration && (renderId == currentRenderId || compatibleStream)) {
-+            applyRenderedSegments(renderedSegments, hasPendingCodeBlock, renderId)
++            renderedSegments?.let { applyRenderedSegments(it, hasPendingCodeBlock, renderId) }
            }
 -
 -        val segments = splitASTIntoSegments(ast)
@@ -2898,7 +2909,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
        }
      }
    }
-@@ -421,6 +474,7 @@ class EnrichedMarkdown(
+@@ -421,6 +475,7 @@ class EnrichedMarkdown(
    private fun applyRenderedSegments(
      renderedSegments: List<RenderedSegment>,
      hasPendingCodeBlock: Boolean,
@@ -2906,7 +2917,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
    ) {
      pendingCodeBlockSegment =
        if (hasPendingCodeBlock) renderedSegments.lastOrNull() as? RenderedSegment.CodeBlock else null
-@@ -430,6 +484,7 @@ class EnrichedMarkdown(
+@@ -430,6 +485,7 @@ class EnrichedMarkdown(
      dirtyFlags.clear()
  
      val topologyChanged = applySegments(renderedSegments, reset)
@@ -2914,7 +2925,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
  
      // A just-closed block has unchanged content, so the reconciler reuses it
      // without an update; sync pending here to trigger its deferred highlight.
-@@ -449,6 +504,17 @@ class EnrichedMarkdown(
+@@ -449,6 +505,17 @@ class EnrichedMarkdown(
          requestLayout()
        }
      }
@@ -2932,54 +2943,86 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
    }
  
    private fun isMathContainerView(view: View): Boolean = mathContainerClass?.isInstance(view) == true
-@@ -546,7 +612,7 @@ class EnrichedMarkdown(
-           val tableView = view as TableContainerView
-           val previousRowCount = tableView.rowCount
-           tableView.applyTableNode(segment.node)
--          if (streamingAnimation && !isReducedMotionEnabled(context)) {
-+          if (shouldAnimateStreaming && !isReducedMotionEnabled(context)) {
-             tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
-           }
-         }
-@@ -576,7 +642,7 @@ class EnrichedMarkdown(
-       view: View,
+@@ -478,8 +545,8 @@ class EnrichedMarkdown(
+ 
+   /**
+    * Root factory: builds child views through the shared creators, then layers on
+-   * root-only concerns (spoiler overlay mode, task-list toggle, streaming tail /
+-   * fade-in animation, and the pending code block sync for the open trailing
++   * root-only concerns (spoiler overlay mode, task-list toggle,
++   * and the pending code block sync for the open trailing
+    * fence).
+    */
+   private inner class RootFactory : SegmentViewFactory {
+@@ -535,22 +602,8 @@ class EnrichedMarkdown(
        segment: RenderedSegment,
      ) {
--      if (!streamingAnimation) return
-+      if (!shouldAnimateStreaming) return
        when (segment) {
-         is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
- 
-@@ -590,18 +656,23 @@ class EnrichedMarkdown(
+-        is RenderedSegment.Text -> {
+-          val textView = view as EnrichedMarkdownInternalText
+-          val tailStart = textView.text?.length ?: 0
+-          SegmentViewCreators.updateTextView(textView, segment)
+-          animateTextViewTail(textView, tailStart)
+-        }
+-
+-        is RenderedSegment.Table -> {
+-          val tableView = view as TableContainerView
+-          val previousRowCount = tableView.rowCount
+-          tableView.applyTableNode(segment.node)
+-          if (streamingAnimation && !isReducedMotionEnabled(context)) {
+-            tableView.animateNewRows(previousRowCount, BLOCK_FADE_DURATION_MS)
+-          }
+-        }
+-
++        is RenderedSegment.Text -> SegmentViewCreators.updateTextView(view as EnrichedMarkdownInternalText, segment)
++        is RenderedSegment.Table -> (view as TableContainerView).applyTableNode(segment.node)
+         is RenderedSegment.Math -> {
+           SegmentViewCreators.updateMathView(view, segment)
+         }
+@@ -572,52 +625,11 @@ class EnrichedMarkdown(
+       }
      }
-   }
  
-+  // Keep streaming parsing/finalization semantics when large content stops
-+  // animating, just as Desktop separates isStreaming from per-word animation.
-+  private val shouldAnimateStreaming: Boolean
-+    get() = streamingAnimation && currentMarkdown.length <= MAX_ANIMATED_CONTENT_LENGTH
-+
-   private fun animateTextViewTail(
-     view: EnrichedMarkdownInternalText,
-     tailStart: Int,
-   ) {
++    // Keep progressive parsing, without transparent spans or whole-block fades.
+     override fun animateNewView(
+       view: View,
+       segment: RenderedSegment,
+-    ) {
+-      if (!streamingAnimation) return
+-      when (segment) {
+-        is RenderedSegment.Text -> animateTextViewTail(view as EnrichedMarkdownInternalText, 0)
+-
+-        is RenderedSegment.Table,
+-        is RenderedSegment.Math,
+-        is RenderedSegment.CodeBlock,
+-        is RenderedSegment.Blockquote,
+-        is RenderedSegment.Video,
+-        -> animateBlockViewFadeIn(view)
+-      }
+-    }
+-  }
+-
+-  private fun animateTextViewTail(
+-    view: EnrichedMarkdownInternalText,
+-    tailStart: Int,
+-  ) {
 -    if (!streamingAnimation) return
-+    if (!shouldAnimateStreaming) return
-     val textLength = view.text?.length ?: 0
-     if (textLength <= tailStart) return
-     TailFadeInAnimator(view).animate(tailStart, textLength)
-   }
- 
-   private fun animateBlockViewFadeIn(view: View) {
+-    val textLength = view.text?.length ?: 0
+-    if (textLength <= tailStart) return
+-    TailFadeInAnimator(view).animate(tailStart, textLength)
+-  }
+-
+-  private fun animateBlockViewFadeIn(view: View) {
 -    if (!streamingAnimation) return
-+    if (!shouldAnimateStreaming) return
-     if (isReducedMotionEnabled(context)) return
-     view.alpha = 0f
-     view
-@@ -611,15 +682,6 @@ class EnrichedMarkdown(
-       .start()
-   }
- 
+-    if (isReducedMotionEnabled(context)) return
+-    view.alpha = 0f
+-    view
+-      .animate()
+-      .alpha(1f)
+-      .setDuration(BLOCK_FADE_DURATION_MS)
+-      .start()
+-  }
+-
 -  private fun postToMain(
 -    renderId: Long,
 -    action: () -> Unit,
@@ -2987,12 +3030,11 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
 -    mainHandler.post {
 -      if (renderId == currentRenderId) action()
 -    }
--  }
--
++    ) = Unit
+   }
+ 
    override fun onLayout(
-     changed: Boolean,
-     l: Int,
-@@ -628,26 +690,77 @@ class EnrichedMarkdown(
+@@ -628,26 +640,75 @@ class EnrichedMarkdown(
      b: Int,
    ) {
      layoutSegments()
@@ -3070,8 +3112,7 @@ index b6b38b4cc1a37eacf53f48f940608ed7ead26f93..d3882617ad750ef6b9a8882766548d0b
  
    companion object {
      private const val TAG = "EnrichedMarkdown"
-     private const val BLOCK_FADE_DURATION_MS = 200L
-+    private const val MAX_ANIMATED_CONTENT_LENGTH = 64 * 1024
+-    private const val BLOCK_FADE_DURATION_MS = 200L
    }
  }
 diff --git a/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt b/android/src/main/java/com/swmansion/enriched/markdown/MeasurementStore.kt
@@ -6252,10 +6293,253 @@ index 6f4610727327d6843e69f40a4fd8608d91d36754..a50353d2eb1a44ed85e50bb0aeffd439
      copyImageUrlsLabel = value.getString("copyImageUrlsLabel") ?: "",
      copyImageUrlPluralTemplates = parseStringList(value.getArray("copyImageUrlPluralTemplates")),
 diff --git a/ios/EnrichedMarkdown.mm b/ios/EnrichedMarkdown.mm
-index b7edde7a019a91eac7c2e78eacab2654106d607b..02bf7a514387d657263c32d41b5ed3c7dbbe1a3a 100644
+index b7edde7a019a91eac7c2e78eacab2654106d607b..b117dbc0515c1517d05dd654523bbecf9acee225 100644
 --- a/ios/EnrichedMarkdown.mm
 +++ b/ios/EnrichedMarkdown.mm
-@@ -1191,6 +1191,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+@@ -6,7 +6,6 @@
+ #import "ENRMImageAttachment.h"
+ #import "ENRMLatexErrorCoordinator.h"
+ #import "ENRMMarkdownParser.h"
+-#import "ENRMTailFadeInAnimator.h"
+ #import "ENRMTextInteractionUtils.h"
+ #import "ENRMTextRenderer.h"
+ #import "ENRMTextViewSetup.h"
+@@ -53,7 +52,6 @@
+ #import "TaskListTapUtils.h"
+ #import "TextViewLayoutManager.h"
+ #import <React/RCTUtils.h>
+-#import <objc/runtime.h>
+ 
+ #import <ReactNativeEnrichedMarkdown/EnrichedMarkdownComponentDescriptor.h>
+ #import <ReactNativeEnrichedMarkdown/EventEmitters.h>
+@@ -74,8 +72,6 @@ typedef NS_OPTIONS(NSUInteger, ENRMDirtyFlags) {
+   ENRMDirtyRender = 1 << 2,
+ };
+ 
+-static char kENRMSegmentFadeAnimatorKey;
+-
+ @interface EnrichedMarkdown () <RCTEnrichedMarkdownViewProtocol, UITextViewDelegate, ENRMImageLayoutObserver>
+ + (ENRMMd4cFlags *)flagsFromProps:(const EnrichedMarkdownMd4cFlagsStruct &)props;
+ - (void)emitLinkPress:(NSString *)url;
+@@ -104,6 +100,9 @@ @implementation EnrichedMarkdown {
+   ENRMDirtyFlags _dirtyFlags;
+ 
+   ENRMAsyncRenderCoordinator *_renderCoordinator;
++  // Main-thread only. Streamdown remounts on source replacement. Within one
++  // generation _cachedMarkdown holds the newest input while this job paints.
++  BOOL _streamRenderInFlight;
+ 
+   EnrichedMarkdownShadowNode::ConcreteState::Shared _state;
+   int _heightUpdateCounter;
+@@ -245,16 +244,14 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            EnrichedMarkdownInternalText *view =
+-                                [strongSelf createTextViewForRenderedSegment:segment.textResult];
+-                            [strongSelf animateTextView:view fromTailStart:0];
+-                            return view;
++                            // Text and blocks arrive at reading contrast, even on a topology change.
++                            return [strongSelf createTextViewForRenderedSegment:segment.textResult];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+                             if (strongSelf) {
+-                              [strongSelf updateTextView:(EnrichedMarkdownInternalText *)view
+-                                     withRenderedSegment:segment.textResult];
++                              [strongSelf configureTextView:(EnrichedMarkdownInternalText *)view
++                                        withRenderedSegment:segment.textResult];
+                             }
+                           }]];
+ 
+@@ -268,9 +265,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            TableContainerView *view = [strongSelf createTableViewForSegment:segment.tableSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createTableViewForSegment:segment.tableSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+@@ -290,10 +285,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMMathContainerView *view =
+-                                [strongSelf createMathViewForSegment:(ENRMMathSegment *)segment.mathSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createMathViewForSegment:(ENRMMathSegment *)segment.mathSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             [(ENRMMathContainerView *)view applyLatex:((ENRMMathSegment *)segment.mathSegment).latex];
+@@ -310,10 +302,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMCodeBlockContainerView *view =
+-                                [strongSelf createCodeBlockViewForSegment:segment.codeBlockSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createCodeBlockViewForSegment:segment.codeBlockSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             EnrichedMarkdown *strongSelf = weakSelf;
+@@ -333,10 +322,7 @@ - (void)configureSegmentViewRegistry
+                               return [[RCTUIView alloc] init];
+                             }
+ 
+-                            ENRMBlockquoteContainerView *view =
+-                                [strongSelf createBlockquoteViewForSegment:segment.blockquoteSegment];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+-                            return view;
++                            return [strongSelf createBlockquoteViewForSegment:segment.blockquoteSegment];
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+                             [(ENRMBlockquoteContainerView *)view
+@@ -358,7 +344,6 @@ - (void)configureSegmentViewRegistry
+                                 [[ENRMVideoContainerView alloc] initWithConfig:strongSelf->_config];
+                             view.dynamicProps = strongSelf->_dynamicBlockProps;
+                             [view applyVideoNode:segment.videoSegment.videoNode];
+-                            [strongSelf animateBlockViewIfNeeded:view];
+                             return view;
+                           }
+                           updateView:^(RCTUIView *view, ENRMRenderedSegment *segment) {
+@@ -704,6 +689,7 @@ - (void)renderMarkdownContent:(NSString *)markdownString
+     return;
+ 
+   _cachedMarkdown = [markdownString copy];
++  _streamRenderInFlight = _streamingAnimation && markdownString.length > 0;
+ 
+   StyleConfig *config = [_config copy];
+   ENRMMarkdownParser *parser = _parser;
+@@ -714,6 +700,7 @@ - (void)renderMarkdownContent:(NSString *)markdownString
+   CGFloat maxFontSizeMultiplier = _maxFontSizeMultiplier;
+   BOOL allowTrailingMargin = _allowTrailingMargin;
+   BOOL streamingAnimation = _streamingAnimation;
++  NSString *scheduledMarkdown = _cachedMarkdown;
+   ENRMTableStreamingMode tableStreamingMode = _tableStreamingMode;
+   ENRMCodeBlockStreamingMode codeBlockStreamingMode = _codeBlockStreamingMode;
+   NSLineBreakStrategy lineBreakStrategy = _lineBreakStrategy;
+@@ -737,8 +724,10 @@ - (void)renderMarkdownContent:(NSString *)markdownString
+         }
+ 
+         MarkdownASTNode *ast = [parser parseMarkdown:renderableMarkdown flags:md4cFlags isGFM:isGFM];
++        // Let the main-thread completion drain pending input on a failed parse.
++        // A nil result keeps the last good layout. An explicit clear uses @[].
+         if (!ast)
+-          return NO;
++          return YES;
+ 
+         renderedSegments = ENRMRenderSegmentsFromAST(ast, config, allowTrailingMargin, allowFontScaling,
+                                                      maxFontSizeMultiplier, lineBreakStrategy,
+@@ -752,10 +741,16 @@ - (void)renderMarkdownContent:(NSString *)markdownString
+         return YES;
+       }
+       apply:^{
+-        self->_renderedStyleFingerprint = self->_pendingStyleFingerprint;
+-        [self applyRenderedSegments:renderedSegments
+-                   renderedMarkdown:renderableMarkdown
+-            endsInsideOpenCodeFence:endsInsideOpenCodeFence];
++        self->_streamRenderInFlight = NO;
++        if (renderedSegments) {
++          self->_renderedStyleFingerprint = self->_pendingStyleFingerprint;
++          [self applyRenderedSegments:renderedSegments
++                     renderedMarkdown:renderableMarkdown
++              endsInsideOpenCodeFence:endsInsideOpenCodeFence];
++        }
++        if (streamingAnimation && self->_cachedMarkdown != scheduledMarkdown) {
++          [self renderMarkdownContent:self->_cachedMarkdown];
++        }
+       }];
+ }
+ 
+@@ -970,12 +965,7 @@ - (void)updateTableView:(TableContainerView *)view withSegment:(ENRMTableSegment
+ {
+   view.writingDirectionMode = _writingDirectionMode;
+   view.resolvedLayoutDirection = _resolvedLayoutDirection;
+-  NSUInteger previousRowCount = view.rowCount;
+   [view applyTableNode:tableSegment.tableNode];
+-
+-  if (_streamingAnimation && !ENRMShouldReduceMotion()) {
+-    [view animateNewRowsFromPreviousCount:previousRowCount duration:0.20];
+-  }
+ }
+ 
+ #if ENRICHED_MARKDOWN_MATH
+@@ -1015,41 +1005,6 @@ - (ENRMCodeBlockContainerView *)createCodeBlockViewForSegment:(ENRMCodeBlockSegm
+   return codeBlockView;
+ }
+ 
+-- (void)animateBlockViewIfNeeded:(RCTUIView *)view
+-{
+-  if (!_streamingAnimation)
+-    return;
+-
+-#if !TARGET_OS_OSX
+-  if (ENRMShouldReduceMotion()) {
+-    return;
+-  }
+-  view.alpha = 0.0;
+-  [UIView animateWithDuration:0.20 animations:^{ view.alpha = 1.0; }];
+-#endif
+-}
+-
+-- (void)animateTextView:(EnrichedMarkdownInternalText *)view fromTailStart:(NSUInteger)tailStart
+-{
+-  if (!_streamingAnimation)
+-    return;
+-
+-  ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(view.textView, &kENRMSegmentFadeAnimatorKey);
+-  if (!animator) {
+-    animator = [[ENRMTailFadeInAnimator alloc] initWithTextView:view.textView];
+-    objc_setAssociatedObject(view.textView, &kENRMSegmentFadeAnimatorKey, animator, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-  }
+-
+-  [animator animateFrom:tailStart to:ENRMGetAttributedText(view.textView).length];
+-}
+-
+-- (void)updateTextView:(EnrichedMarkdownInternalText *)view withRenderedSegment:(ENRMRenderResult *)segment
+-{
+-  NSUInteger tailStart = ENRMGetAttributedText(view.textView).length;
+-  [self configureTextView:view withRenderedSegment:segment];
+-  [self animateTextView:view fromTailStart:tailStart];
+-}
+-
+ - (void)layoutSubviews
+ {
+   [super layoutSubviews];
+@@ -1065,9 +1020,6 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+   const auto &newViewProps = *std::static_pointer_cast<EnrichedMarkdownProps const>(props);
+ 
+   BOOL markdownChanged = oldViewProps.markdown != newViewProps.markdown;
+-  if (markdownChanged) {
+-    _dirtyFlags |= ENRMDirtyRender;
+-  }
+ 
+   if (_config == nil) {
+     _config = [[StyleConfig alloc] init];
+@@ -1150,17 +1102,6 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+   if (newViewProps.streamingAnimation != oldViewProps.streamingAnimation) {
+     _streamingAnimation = newViewProps.streamingAnimation;
+     _dirtyFlags |= ENRMDirtyForceHeight | ENRMDirtyRender;
+-    if (!_streamingAnimation) {
+-      for (RCTUIView *segment in _segmentViews) {
+-        if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
+-          ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(
+-              ((EnrichedMarkdownInternalText *)segment).textView, &kENRMSegmentFadeAnimatorKey);
+-          [animator cancel];
+-          objc_setAssociatedObject(((EnrichedMarkdownInternalText *)segment).textView, &kENRMSegmentFadeAnimatorKey,
+-                                   nil, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-        }
+-      }
+-    }
+   }
+ 
+   if (newViewProps.streamingConfig.tableMode != oldViewProps.streamingConfig.tableMode) {
+@@ -1191,6 +1132,10 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
    // menu-open. (_selectionMenuLabels also feeds the text selection menu above.)
    _dynamicBlockProps.copyLabel = _selectionMenuLabels.copyLabel;
    _dynamicBlockProps.copyAsMarkdownLabel = _selectionMenuLabels.copyAsMarkdownLabel;
@@ -6266,6 +6550,36 @@ index b7edde7a019a91eac7c2e78eacab2654106d607b..02bf7a514387d657263c32d41b5ed3c7
  
    if (ENRMAccessibilityLabelsChanged(oldViewProps.accessibilityLabels, newViewProps.accessibilityLabels)) {
      _accessibilityLabels = [[ENRMAccessibilityLabels alloc] init];
+@@ -1251,7 +1196,11 @@ - (void)updateProps:(Props::Shared const &)props oldProps:(Props::Shared const &
+     [self pushWritingDirectionToTableSegments];
+   }
+ 
+-  if (_dirtyFlags & ENRMDirtyRender) {
++  // Coalesce only text updates. Style, status and clear must supersede
++  // the running job via the coordinator's normal render-ID check.
++  if (markdownChanged && !newViewProps.markdown.empty() && _streamRenderInFlight && !(_dirtyFlags & ENRMDirtyRender)) {
++    _cachedMarkdown = [[NSString alloc] initWithUTF8String:newViewProps.markdown.c_str()];
++  } else if (markdownChanged || (_dirtyFlags & ENRMDirtyRender)) {
+     _pendingStyleFingerprint =
+         computeStyleFingerprint(newViewProps.markdownStyle) ^ std::hash<bool>{}(newViewProps.allowTrailingMargin);
+     NSString *markdownString = [[NSString alloc] initWithUTF8String:newViewProps.markdown.c_str()];
+@@ -1289,15 +1238,9 @@ - (void)prepareForRecycle
+   const auto resetProps = std::make_shared<const EnrichedMarkdownProps>();
+   _props = resetProps;
+   [_renderCoordinator invalidate];
++  _streamRenderInFlight = NO;
+ 
+   for (RCTUIView *segment in _segmentViews) {
+-    if ([segment isKindOfClass:[EnrichedMarkdownInternalText class]]) {
+-      EnrichedMarkdownInternalText *textSegment = (EnrichedMarkdownInternalText *)segment;
+-      ENRMTailFadeInAnimator *animator = objc_getAssociatedObject(textSegment.textView, &kENRMSegmentFadeAnimatorKey);
+-      [animator cancel];
+-      objc_setAssociatedObject(textSegment.textView, &kENRMSegmentFadeAnimatorKey, nil,
+-                               OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+-    }
+     [segment removeFromSuperview];
+   }
+   [_segmentViews removeAllObjects];
 diff --git a/ios/segments/ENRMDynamicBlockProps.h b/ios/segments/ENRMDynamicBlockProps.h
 index 0920a0109232fd92a3d7b36cef7fdc410420e7c1..80d3c1b06f801d1b3e26908023791444b78e30bc 100644
 --- a/ios/segments/ENRMDynamicBlockProps.h

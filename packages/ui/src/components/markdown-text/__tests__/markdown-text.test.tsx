@@ -1,5 +1,6 @@
 import { createElement, memo, type ReactElement } from 'react';
 import { Platform } from 'react-native';
+import { StreamdownText } from 'react-native-streamdown';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
@@ -14,7 +15,7 @@ jest.mock('react-native-enriched-markdown', () => {
 
 jest.mock('react-native-streamdown', () => {
   const { createElement } = jest.requireActual('react');
-  return { StreamdownText: (props: object) => createElement('StreamdownText', props) };
+  return { StreamdownText: jest.fn((props: object) => createElement('StreamdownText', props)) };
 });
 
 let mockTheme = 'light';
@@ -383,6 +384,42 @@ describe('MarkdownText', () => {
     expect(darkAgain.props.markdownStyle.code.backgroundColor).toBe('rgba(255,255,255,0.07)');
     expect(darkAgain.props.selectionColor).toBe('rgba(255,255,255,0.24)');
 
+    act(() => renderer.unmount());
+  });
+
+  test('reuses completed prose and only sends the growing tail to the streaming renderer', () => {
+    const prefix = '清晰可读的段落。'.repeat(540) + '\n\n';
+    const props = { fontSizeStep: 0, onLinkPress: jest.fn(), renderMermaid: jest.fn() } as const;
+    const view = (text: string, live = true) => (
+      <MarkdownText {...props} isStreaming={live} markdown={text} />
+    );
+    const renderer = render(view(prefix));
+    const blocks = () => renderer.root.findAllByType('StreamdownText');
+    const first = blocks()[0];
+    act(() => renderer.update(view(prefix + '正文')));
+    expect(blocks().map((b) => [b.props.markdown, b.props.streamingAnimation])).toEqual([
+      [prefix, false],
+      ['正文', true],
+    ]);
+    expect(blocks()[0]).toBe(first);
+    const tail = blocks()[1];
+    jest.mocked(StreamdownText).mockClear();
+    act(() => renderer.update(view(prefix + '正文继续')));
+    expect(jest.mocked(StreamdownText).mock.calls.map(([props]) => props.markdown)).toEqual([
+      '正文继续',
+    ]);
+    expect(blocks()[1]).toBe(tail);
+    act(() => renderer.update(view(prefix + '正文继续', false)));
+    expect(blocks()[0]).toBe(first);
+    expect(blocks()[1]).toBe(tail);
+    expect(blocks().every((b) => b.props.selectable && !b.props.streamingAnimation)).toBe(true);
+    expect(
+      blocks()
+        .map((b) => b.props.markdown)
+        .join(''),
+    ).toBe(prefix + '正文继续');
+    act(() => renderer.update(view('替换后的正文')));
+    expect(blocks().map((b) => b.props.markdown)).toEqual(['替换后的正文']);
     act(() => renderer.unmount());
   });
 

@@ -1,6 +1,7 @@
 import {
   createContext,
   Fragment,
+  memo,
   type PropsWithChildren,
   type ReactElement,
   type ReactNode,
@@ -20,8 +21,11 @@ import { useCSSVariable, useUniwind } from 'uniwind';
 
 import { normalizeLatexDelimiters } from '../../../markdown';
 import { splitMermaidBlocks } from '../../../markdown/split-mermaid-blocks';
+import { splitStreamingProse } from '../../../markdown/split-streaming-prose';
 import { resolveTypographyScale, type TypographySizeStep } from '../../../utils/typography-scale';
 import { resolveSyntaxColors } from '../utils/syntax-colors';
+
+const StreamingMarkdown = memo(StreamdownText);
 
 const MD4C_FLAGS = { latexMath: true, superscript: true, underline: false } as const;
 
@@ -380,12 +384,12 @@ function ThemedMarkdownContent({
   if (isStreaming && !hasStreamed) {
     setHasStreamed(true);
   }
-  // A streamed part keeps one native renderer for its full lifetime. Switching
+  // A streamed block keeps the same renderer type for its full lifetime. Switching
   // component types at terminal status remounts the whole Markdown subtree and
   // invalidates the list's measured height and native selection state.
   // Its native streaming mode still ends with the part, releasing pending tail
   // blocks and forcing a final layout even when the Markdown hasn't changed.
-  const MarkdownRenderer = isStreaming || hasStreamed ? StreamdownText : EnrichedMarkdownText;
+  const MarkdownRenderer = isStreaming || hasStreamed ? StreamingMarkdown : EnrichedMarkdownText;
   const handleLinkPress = useCallback(({ url }: LinkPressEvent) => onLinkPress(url), [onLinkPress]);
   const selectionMenuConfig = useMemo(
     () =>
@@ -426,10 +430,11 @@ function ThemedMarkdownContent({
     [isStreaming, markdown],
   );
 
-  const parts = useMemo(
-    () => (renderMermaid ? splitMermaidBlocks(normalizedMarkdown, isStreaming) : undefined),
-    [isStreaming, normalizedMarkdown, renderMermaid],
-  );
+  const parts = useMemo(() => {
+    if (!renderMermaid) return undefined;
+    const blocks = splitMermaidBlocks(normalizedMarkdown, isStreaming);
+    return hasStreamed ? splitStreamingProse(blocks) : blocks;
+  }, [hasStreamed, isStreaming, normalizedMarkdown, renderMermaid]);
 
   // Remount native markdown views when the active theme changes so already-mounted
   // conversations never retain stale dark/light foreground colors in cached segments.
@@ -461,7 +466,7 @@ function ThemedMarkdownContent({
   if (!parts || !renderMermaid) return renderMarkdown(normalizedMarkdown, '0', true);
 
   // The wrapper stays mounted while fences complete, so streamed segments keep their native views.
-  // Each segment drops its trailing margin; the gap restores the code block's 12-point rhythm.
+  // Each segment drops its trailing margin. Restore the 12-point paragraph or code block gap.
   return (
     <View className="gap-3">
       {parts.map((part, index) => {

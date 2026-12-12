@@ -1,4 +1,4 @@
-import { createDebouncedAction, createFrameLoop, createScheduledFlush } from '../scheduling';
+import { createDebouncedAction, createFrameLoop } from '../scheduling';
 
 describe('frontend scheduling utilities', () => {
   beforeEach(() => {
@@ -44,29 +44,6 @@ describe('frontend scheduling utilities', () => {
       const run = jest.fn();
       const action = createDebouncedAction(run, 0);
       action.schedule();
-      expect(run).toHaveBeenCalledTimes(1);
-    });
-  });
-
-  describe('createScheduledFlush', () => {
-    it('keeps the original deadline while already scheduled and supports cancel', () => {
-      const run = jest.fn();
-      const flush = createScheduledFlush(run);
-
-      expect(flush.isScheduled()).toBe(false);
-      flush.schedule(100);
-      expect(flush.isScheduled()).toBe(true);
-
-      jest.advanceTimersByTime(60);
-      flush.schedule(500);
-      jest.advanceTimersByTime(40);
-      expect(run).toHaveBeenCalledTimes(1);
-      expect(flush.isScheduled()).toBe(false);
-
-      flush.schedule(100);
-      flush.cancel();
-      expect(flush.isScheduled()).toBe(false);
-      jest.advanceTimersByTime(100);
       expect(run).toHaveBeenCalledTimes(1);
     });
   });
