@@ -3,9 +3,10 @@ import MicIcon from '@cherrystudio/app-icons/icons/mic';
 import { Composer, MorphSlot, Spinner } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import Animated, { useAnimatedStyle, useReducedMotion, withTiming } from 'react-native-reanimated';
+import Animated, { ReduceMotion, useAnimatedStyle, withTiming } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
 import {
@@ -55,7 +56,7 @@ const QUIET_SCALE = 0.86;
 function DictationButton({ state, level, start, stop }: Dictation) {
   const { t } = useTranslation();
   const isActive = state !== 'idle';
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const glyphColor = useResolveClassNames('text-background').color;
 
   // Motion: while listening, the disc breathes with the input level so speaking is visibly heard.
@@ -66,11 +67,14 @@ function DictationButton({ state, level, start, stop }: Dictation) {
       state === 'listening' && !reducedMotion
         ? QUIET_SCALE + Math.min(1, level.get()) * (1 - QUIET_SCALE)
         : 1;
-    return {
-      transform: [
-        { scale: withTiming(target, { duration: duration.fast / 2, easing: easing.settle }) },
-      ],
-    };
+    const scale = reducedMotion
+      ? 1
+      : withTiming(target, {
+          duration: duration.fast / 2,
+          easing: easing.settle,
+          reduceMotion: ReduceMotion.Never,
+        });
+    return { transform: [{ scale }] };
   });
 
   return (
