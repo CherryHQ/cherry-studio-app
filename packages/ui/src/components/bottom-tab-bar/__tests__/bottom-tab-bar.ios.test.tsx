@@ -123,7 +123,7 @@ jest.mock('react-native-reanimated', () => {
       },
     },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never', System: 'system' },
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);
@@ -157,7 +157,7 @@ jest.mock('react-native-reanimated', () => {
       return ref.current;
     },
     withDelay: jest.fn((_delay: number, value: number) => value),
-    withSequence: jest.fn((...values: number[]) => values[values.length - 1]),
+    withSequence: jest.fn((...values: (number | string)[]) => values[values.length - 1]),
     withSpring: jest.fn((value: number) => value),
     withTiming: jest.fn((value: number) => value),
   };
@@ -288,10 +288,25 @@ describe('BottomTabBar.ios', () => {
       readAnimatedStyle(tab.findByProps({ pointerEvents: 'none' }).props.style).transform;
     act(() => tab.props.onPressIn());
     expect(iconScale()).toEqual([{ scale: 0.95 }]);
+    expect(reanimated.withTiming).toHaveBeenCalledWith(
+      0.95,
+      expect.objectContaining({ reduceMotion: 'never' }),
+    );
 
     mockReducedMotion = true;
     act(() => renderer!.update(renderBar()));
     expect(iconScale()).toEqual([{ scale: 1 }]);
+
+    mockReducedMotion = false;
+    act(() => renderer!.update(renderBar()));
+    act(() => {
+      tab.props.onPressIn();
+      tab.props.onPressOut();
+    });
+    expect(reanimated.withSpring).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ reduceMotion: 'never' }),
+    );
   });
 
   it('renders borderless resting geometry, captures active icon strip, and mounts GPU SkSL loupe canvas', async () => {
@@ -391,10 +406,18 @@ describe('BottomTabBar.ios', () => {
     expect(onValueChange).not.toHaveBeenCalled();
     expect(reanimated.withSpring).toHaveBeenCalledWith(
       targetMoreX,
-      expect.objectContaining({ damping: 32, stiffness: 520 }),
+      expect.objectContaining({ damping: 32, stiffness: 520, reduceMotion: 'never' }),
     );
-    expect(reanimated.withSequence).toHaveBeenCalled();
-    expect(reanimated.withDelay).toHaveBeenCalledWith(140, 0);
+    expect(reanimated.withSequence).toHaveBeenCalledWith('never', 1, 0);
+    expect(reanimated.withDelay).toHaveBeenCalledWith(140, 0, 'never');
+    expect(reanimated.withTiming).toHaveBeenCalledWith(
+      1,
+      expect.objectContaining({ reduceMotion: 'never' }),
+    );
+    expect(reanimated.withTiming).toHaveBeenCalledWith(
+      0,
+      expect.objectContaining({ reduceMotion: 'never' }),
+    );
 
     await flushAnimationFrame();
     expect(onValueChange).toHaveBeenCalledTimes(1);
@@ -698,6 +721,34 @@ describe('BottomTabBar.ios', () => {
     expect(renderer!.root.findAllByType('Canvas' as never)).toHaveLength(1);
   });
 
+  it('snaps back to the committed tab when Reduce Motion interrupts a scrub', () => {
+    const items = makeItems();
+    const onValueChange = jest.fn();
+    const bar = () => (
+      <BottomTabBar items={items} onValueChange={onValueChange} testID="dock" value="chat" />
+    );
+    act(() => {
+      renderer = create(bar());
+    });
+    measureStrip();
+    const start = getPillX();
+    const handlers = getScrubHandlers();
+    const event = { x: 330, velocityX: 200 };
+    act(() => {
+      handlers.onStart(event);
+      handlers.onUpdate(event);
+    });
+    expect(getPillX()).not.toEqual(start);
+    reanimated.withSpring.mockClear();
+    mockReducedMotion = true;
+    act(() => renderer!.update(bar()));
+    expect(getPillX()).toEqual(start);
+    act(() => handlers.onFinalize(event, false));
+    expect(reanimated.withSpring).not.toHaveBeenCalled();
+    expect(reanimated.withTiming).not.toHaveBeenCalled();
+    expect(onValueChange).not.toHaveBeenCalled();
+  });
+
   it.each(['onEnd', 'onFinalize'])(
     'returns to the committed tab when scrub is cancelled via %s',
     (callback) => {
@@ -733,6 +784,9 @@ describe('BottomTabBar.ios', () => {
         renderer!.root.findByProps({ testID: 'tab-chat' }).props.accessibilityState.selected,
       ).toBe(true);
       expect(getPillX()).toEqual([{ translateX: (354 / 3 - BOTTOM_TAB_BAR_PILL_WIDTH) / 2 }]);
+      for (const [, config] of reanimated.withSpring.mock.calls) {
+        expect(config.reduceMotion).toBe('never');
+      }
     },
   );
 

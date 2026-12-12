@@ -50,18 +50,18 @@ import {
 const LOUPE_BLOOM_TIMING = {
   duration: 85,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
 const LOUPE_HOLD_MS = 140;
 const LOUPE_SETTLE_TIMING = {
   duration: 220,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
-const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System } as const;
-const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.System } as const;
-const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.System } as const;
-const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.System } as const;
+const PILL_SLIDE_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
+const LOUPE_SCRUB_SPRING = { ...spring.tactile, reduceMotion: ReduceMotion.Never } as const;
+const PRESS_IN_CONFIG = { ...pressMotion.pressIn, reduceMotion: ReduceMotion.Never } as const;
+const PRESS_OUT_CONFIG = { ...pressMotion.pressOut, reduceMotion: ReduceMotion.Never } as const;
 const RAPID_TAP_WINDOW_MS = 260;
 const RAPID_TAP_COALESCE_MS = 96;
 
@@ -479,21 +479,31 @@ export function BottomTabBar<TValue extends string>({
     (direction: number) => {
       lensProgress.set(
         withSequence(
+          ReduceMotion.Never,
           withTiming(1, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING)),
+          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
       velocityX.set(
         withSequence(
+          ReduceMotion.Never,
           withTiming(direction * 750, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING)),
+          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
     },
     [lensProgress, velocityX],
   );
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (!reducedMotion) return;
+    scrubActive.set(false);
+    scrubLastSlot.set(-1);
+    navCoordinator.setScrubActive(false);
+    setScrubHoveredValue(null);
+  }, [navCoordinator, reducedMotion, scrubActive, scrubLastSlot]);
+
+  useLayoutEffect(() => {
     if (!showLoupeCanvas) {
       lensProgress.set(0);
       velocityStretch.set(0);
@@ -501,7 +511,7 @@ export function BottomTabBar<TValue extends string>({
     }
   }, [lensProgress, showLoupeCanvas, velocityStretch, velocityX]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const previous = previousGeometry.current;
     const geometryChanged =
       previous.rowWidth !== rowWidth ||
@@ -519,11 +529,12 @@ export function BottomTabBar<TValue extends string>({
       return;
     }
 
-    if (!geometryChanged && navCoordinator.isStaleCommit()) {
+    if (!geometryChanged && !reducedMotion && navCoordinator.isStaleCommit()) {
       return;
     }
 
-    const effectiveTargetValue = geometryChanged ? navCoordinator.getEffectiveValue() : undefined;
+    const effectiveTargetValue =
+      geometryChanged || reducedMotion ? navCoordinator.getEffectiveValue() : undefined;
     const resolvedIndex =
       effectiveTargetValue !== undefined
         ? visibleItems.findIndex((item) => item.value === effectiveTargetValue)
@@ -618,9 +629,9 @@ export function BottomTabBar<TValue extends string>({
   const finishScrub = useCallback(
     (commit: boolean, logicalIndex: number) => {
       navCoordinator.setScrubActive(false);
-      velocityStretch.set(withSpring(0, spring.tactile));
-      velocityX.set(withSpring(0, spring.tactile));
-      lensProgress.set(withTiming(0, LOUPE_SETTLE_TIMING));
+      velocityStretch.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+      velocityX.set(reducedMotion ? 0 : withSpring(0, LOUPE_SCRUB_SPRING));
+      lensProgress.set(reducedMotion ? 0 : withTiming(0, LOUPE_SETTLE_TIMING));
 
       const committedValue = navCoordinator.getValue();
       const targetItem = commit && logicalIndex >= 0 ? visibleItems[logicalIndex] : undefined;

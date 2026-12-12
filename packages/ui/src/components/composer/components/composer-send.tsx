@@ -1,7 +1,12 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
 import { useLayoutEffect, useRef } from 'react';
-import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
+import Animated, {
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 
 import { spring } from '../../../motion';
 import { useLiveReducedMotion } from '../../../motion-preferences';
@@ -31,12 +36,12 @@ export function ComposerSend({ testID }: ComposerSendProps) {
     if (reduced) {
       progress.set(target);
     } else if (previousTarget.current !== target) {
-      progress.set(withSpring(target, spring.morph));
+      progress.set(withSpring(target, { ...spring.morph, reduceMotion: ReduceMotion.Never }));
     }
     previousTarget.current = target;
   }, [progress, reduced, target]);
-  const sendIconStyle = useAnimatedStyle(() => iconStyle(1 - progress.get()));
-  const pauseIconStyle = useAnimatedStyle(() => iconStyle(progress.get()));
+  const sendIconStyle = useAnimatedStyle(() => iconStyle(1 - (reduced ? target : progress.get())));
+  const pauseIconStyle = useAnimatedStyle(() => iconStyle(reduced ? target : progress.get()));
 
   const handlePress = () => {
     if (isStopping) {

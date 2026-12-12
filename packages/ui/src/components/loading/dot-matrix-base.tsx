@@ -3,6 +3,7 @@ import { StyleSheet, type ViewStyle, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   type DerivedValue,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
@@ -122,7 +123,17 @@ function AnimatedDotMatrix({
   useEffect(() => {
     progress.set(0);
     progress.set(
-      withRepeat(withTiming(1, { duration: cycleDurationMs, easing: easing.linear }), -1, false),
+      withRepeat(
+        withTiming(1, {
+          duration: cycleDurationMs,
+          easing: easing.linear,
+          reduceMotion: ReduceMotion.Never,
+        }),
+        -1,
+        false,
+        undefined,
+        ReduceMotion.Never,
+      ),
     );
     return () => cancelAnimation(progress);
   }, [cycleDurationMs, progress]);

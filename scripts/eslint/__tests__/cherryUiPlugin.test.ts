@@ -31,14 +31,17 @@ describe('cherry-ui/no-input-color-overrides', () => {
   const rule = 'cherry-ui/no-input-color-overrides';
   const input = "import { Input } from '@cherrystudio/ui/components'; ";
 
-  it.each(['selectionColor', 'cursorColor', 'selectionHandleColor'])(
-    'blocks %s on a bare field',
-    (prop) => {
-      expect(violations(input + `<Input variant="bare" ${prop}={tint} />;`, rule)).toMatchObject([
-        { severity: 2, message: expect.stringContaining(prop) },
-      ]);
-    },
-  );
+  describe.each(['components', 'shell'])('from @cherrystudio/ui/%s', (entry) => {
+    it.each(['selectionColor', 'cursorColor', 'selectionHandleColor'])(
+      'blocks %s on a bare field',
+      (prop) => {
+        const code = `import { Input } from '@cherrystudio/ui/${entry}'; <Input variant="bare" ${prop}={tint} />;`;
+        expect(violations(code, rule)).toMatchObject([
+          { severity: 2, message: expect.stringContaining(prop) },
+        ]);
+      },
+    );
+  });
 
   it.each([
     "import { Input as Field } from '@cherrystudio/ui/components'; <Field cursorColor={tint} />;",

@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { I18nManager, Pressable, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
   useSharedValue,
   withSpring,
@@ -47,10 +48,12 @@ export function SwitchControl({
       cancelAnimation(position);
       position.set(target);
     } else if (hasTargetChanged) {
-      position.set(withSpring(target, spring.tactile));
+      position.set(withSpring(target, { ...spring.tactile, reduceMotion: ReduceMotion.Never }));
     }
   }, [position, recyclingKey, reduced, target]);
-  const thumbStyle = useAnimatedStyle(() => ({ transform: [{ translateX: position.get() }] }));
+  const thumbStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: reduced ? target : position.get() }],
+  }));
 
   return (
     <Pressable
