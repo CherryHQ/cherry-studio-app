@@ -310,15 +310,8 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     }));
   }
 
-  subagentSettings() {
-    const parallelism = this.preferenceService.readCached('agent.subagents.parallelism');
-    const maxTurns = this.preferenceService.readCached('agent.subagents.max_turns');
-    return {
-      enabled: this.preferenceService.readCached('agent.subagents.enabled'),
-      modelId: this.preferenceService.readCached('agent.subagents.model_id'),
-      parallelism: Number.isInteger(parallelism) ? Math.min(6, Math.max(1, parallelism)) : 3,
-      maxTurns: Number.isInteger(maxTurns) ? Math.min(96, Math.max(1, maxTurns)) : 24,
-    };
+  subagentsEnabled() {
+    return this.preferenceService.readCached('agent.subagents.enabled');
   }
 
   async resolveSubagentModel(name: string) {
