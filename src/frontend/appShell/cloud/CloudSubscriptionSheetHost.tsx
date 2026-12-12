@@ -658,6 +658,9 @@ function CloudSubscriptionSheetContent({
   const storeProducts =
     cachedStoreProducts?.key === storeProductsKey ? cachedStoreProducts : undefined;
   const [storeProductsRetry, setStoreProductsRetry] = useState(0);
+  const [settledStoreQuery, setSettledStoreQuery] = useState<{ key: string; retry: number }>();
+  const isStoreQuerySettled =
+    settledStoreQuery?.key === storeProductsKey && settledStoreQuery?.retry === storeProductsRetry;
   const retryStoreProducts = useCallback(() => {
     setCachedStoreProducts((cached) =>
       cached && Object.keys(cached.byPlanId).length > 0 ? cached : undefined,
@@ -667,9 +670,25 @@ function CloudSubscriptionSheetContent({
   useImperativeHandle(
     retryStoreProductsRef,
     () => () => {
-      if (storeProducts?.status === 'error') retryStoreProducts();
+      if (
+        isStoreQuerySettled &&
+        (storeProducts?.status === 'error' ||
+          (!isSignedIn &&
+            storeChannel === 'app_store' &&
+            storeProducts?.status === 'ready' &&
+            !storeProducts.complete))
+      ) {
+        retryStoreProducts();
+      }
     },
-    [retryStoreProducts, storeProducts?.status],
+    [
+      isSignedIn,
+      isStoreQuerySettled,
+      retryStoreProducts,
+      storeChannel,
+      storeProducts?.complete,
+      storeProducts?.status,
+    ],
   );
   const readStoreProducts = useEffectEvent(() => ({
     cached: storeProducts,
@@ -710,27 +729,31 @@ function CloudSubscriptionSheetContent({
     const { cached, isFresh } = readStoreProducts();
     if (isFresh) return;
 
+    const queryKey = storeProductsKey;
+    const queryRetry = storeProductsRetry;
     let cancelled = false;
     void queryStoreProducts().then(
       ({ byPlanId, complete }) => {
-        if (!cancelled)
-          setCachedStoreProducts({
-            key: storeProductsKey,
-            status: 'ready',
-            byPlanId,
-            complete,
-            fetchedAt: Date.now(),
-          });
+        if (cancelled) return;
+        setSettledStoreQuery({ key: queryKey, retry: queryRetry });
+        setCachedStoreProducts({
+          key: queryKey,
+          status: 'ready',
+          byPlanId,
+          complete,
+          fetchedAt: Date.now(),
+        });
       },
       () => {
-        if (!cancelled)
-          setCachedStoreProducts({
-            key: storeProductsKey,
-            status: 'error',
-            byPlanId: cached?.byPlanId ?? {},
-            complete: false,
-            fetchedAt: cached?.fetchedAt ?? 0,
-          });
+        if (cancelled) return;
+        setSettledStoreQuery({ key: queryKey, retry: queryRetry });
+        setCachedStoreProducts({
+          key: queryKey,
+          status: 'error',
+          byPlanId: cached?.byPlanId ?? {},
+          complete: false,
+          fetchedAt: cached?.fetchedAt ?? 0,
+        });
       },
     );
     return () => {
@@ -863,7 +886,8 @@ function CloudSubscriptionSheetContent({
         storeChannel === 'app_store' &&
         planHasGuestStoreProducts &&
         Boolean(storeProductsKey) &&
-        !storeProducts;
+        !storeProduct &&
+        !isStoreQuerySettled;
       const isGuestLoading =
         (cloudState.guestCatalog === 'loading' && summary.availablePaidPlans.length === 0) ||
         isGuestStoreLoading;
