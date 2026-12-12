@@ -33,6 +33,8 @@ export type MobileAgentHostNaming = Pick<
  * never constructs a collaborator itself.
  */
 export type MobileAgentHostPorts = {
+  subagentsEnabled?(): boolean;
+  resolveSubagentModel?(name: string): Promise<import('@/shared/data/types/model').UniqueModelId>;
   scriptSandbox?(): RuntimeScriptSandbox | undefined;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
