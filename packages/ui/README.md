@@ -5,6 +5,13 @@ components and the mobile WebP runtime for the desktop UI icon set.
 
 ## Components
 
+`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
+for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
+order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
+accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
+accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
+An empty data set or `isEmpty` shows a noninteractive placeholder.
+
 `FileBrowserRow` shares the library's file/folder presentation: a 40-point preview, single-line
 filename with middle truncation, optional secondary metadata, and a caller-composed trailing slot.
 It keeps the preview outside touch and accessibility handling so opening, selection and context-menu
