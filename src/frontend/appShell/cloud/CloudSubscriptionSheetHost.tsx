@@ -500,17 +500,6 @@ function CloudSubscriptionSheetContent({
     requestedModelId: sheet.request?.modelId,
     selectedPlanId: requestedPlanId,
   });
-  const hideUpgradeSheet = !summary.isSubscribed && !canShowUpgrade;
-
-  useEffect(() => {
-    if (!sheet.open) return;
-    if (isEnterprise || hideUpgradeSheet) {
-      closeSubscriptionSheet();
-    } else {
-      void cloud.refresh('if-stale').catch(() => {});
-      if (isSignedIn) void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
-    }
-  }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
 
   const { distributionChannel, primaryMethod, secondaryMethods, storeChannel } = resolution;
   const supportsAlipay =
@@ -539,6 +528,14 @@ function CloudSubscriptionSheetContent({
     alipayReturnTracker.getSnapshot,
     alipayReturnTracker.getSnapshot,
   );
+  const activeTrackedReturn =
+    !summary.isSubscribed &&
+    trackedReturn &&
+    trackedReturn.panelVisible &&
+    trackedReturn.apiOrigin === alipayOrigin &&
+    trackedReturn.accountId === accountId
+      ? trackedReturn
+      : undefined;
 
   const selectedPlan =
     summary.availablePaidPlans.find((plan) => plan.id === requestedPlanId) ??
@@ -609,6 +606,19 @@ function CloudSubscriptionSheetContent({
     cloudState.accountIssue === 'reauth_required' ||
     (resolution.unavailableReason === 'legacy_session' &&
       cloudState.accountIssue !== 'account_disabled');
+  const hideUpgradeSheet =
+    !summary.isSubscribed && !canShowUpgrade && !activeTrackedReturn && !requiresSignIn;
+
+  useEffect(() => {
+    if (!sheet.open) return;
+    if (isEnterprise || hideUpgradeSheet) {
+      closeSubscriptionSheet();
+    } else {
+      void cloud.refresh('if-stale').catch(() => {});
+      if (isSignedIn) void cloud.refreshBillingMethods?.('if-stale').catch(() => {});
+    }
+  }, [cloud, hideUpgradeSheet, isEnterprise, isSignedIn, sheet.open]);
+
   const useIosNativeManage = Boolean(
     Platform.OS === 'ios' && storeChannel === 'app_store' && nativeStore?.showManageSubscriptions,
   );
@@ -835,7 +845,8 @@ function CloudSubscriptionSheetContent({
         isBillingLoading: isGuestLoading,
         isPrimaryDisabled: isGuestLoading,
         legalFootnote: storeChannel ? t('cloud.billing.managePlatformNote') : undefined,
-        onPrimaryAction: () => reSignInRef.current?.(sheet.request),
+        onPrimaryAction: () =>
+          reSignInRef.current?.(sheet.request ? { ...sheet.request, agreed: true } : null),
         onRestore: supportsRestore ? () => reSignInRef.current?.(sheet.request) : undefined,
       };
     }
@@ -853,14 +864,6 @@ function CloudSubscriptionSheetContent({
       };
     }
 
-    const activeTrackedReturn =
-      !summary.isSubscribed &&
-      trackedReturn &&
-      trackedReturn.panelVisible &&
-      trackedReturn.apiOrigin === alipayOrigin &&
-      trackedReturn.accountId === accountId
-        ? trackedReturn
-        : undefined;
     const awaitingReturnView = activeTrackedReturn
       ? {
           type: 'awaiting_return' as const,

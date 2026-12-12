@@ -1129,17 +1129,40 @@ test('opens /subscription directly while signed out, shows public plan details, 
   expect(token).toBeTruthy();
 
   // Simulate moving to /login then returning signed in with token.
+  mockStore.native.getProducts.mockResolvedValue([
+    {
+      productId: 'store-plus',
+      basePlanId: 'monthly',
+      displayPrice: '$9.99',
+      billingPeriod: 'P1M',
+    },
+  ]);
   mockPathname = '/login';
   await updateHost();
   mockAccount = signedIn;
   mockPathname = '/settings';
   mockGlobalSearchParams = { subscriptionReturn: token! };
-  mockSnapshot = { ...storeState(), phase: 'ready', plans: mockSnapshot.plans };
+  mockSnapshot = {
+    ...mockSnapshot,
+    ...storeState(),
+    phase: 'ready',
+    plans: mockSnapshot.plans,
+  };
   await updateHost();
 
-  expect(getSubscriptionSheetState()).toEqual({ open: true, request: { source: 'settings' } });
+  expect(getSubscriptionSheetState()).toEqual({
+    open: true,
+    request: { source: 'settings', agreed: true },
+  });
   expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
   expect(mockRouterSetParams).toHaveBeenCalledWith({ subscriptionReturn: undefined });
+
+  mockPathname = '/subscription';
+  await updateHost();
+  expect(
+    root.findByProps({ testID: 'subscription-agreement-toggle' }).props.accessibilityState.checked,
+  ).toBe(true);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.disabled).toBe(false);
 });
 
 test('re-sign-in returns to the current route and restores the subscription request', async () => {
@@ -2207,6 +2230,27 @@ test('closes and suppresses unsubscribed upgrade sheets on unpurchasable Google 
   expect(jest.mocked(openSystemBrowserUrl).mock.calls).toEqual([
     ['https://play.google.com/store/account/subscriptions'],
   ]);
+  expect(getSubscriptionSheetState().open).toBe(false);
+  expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
+});
+
+test('closes and suppresses unsubscribed upgrade sheets on unpurchasable APK builds', async () => {
+  setupAlipayHost();
+  mockSnapshot = {
+    ...mockSnapshot,
+    billing: {
+      phase: 'ready',
+      data: {
+        client_platform: 'android',
+        distribution_channel: 'production-apk',
+        region: 'cn',
+        channel_status: 'recognized',
+        new_purchase_available: false,
+        payment_methods: [],
+      },
+    },
+  };
+  const root = await renderHost();
   expect(getSubscriptionSheetState().open).toBe(false);
   expect(root.findAllByType(SubscriptionSheet)).toHaveLength(0);
 });

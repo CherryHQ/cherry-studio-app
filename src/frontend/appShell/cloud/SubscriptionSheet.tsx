@@ -81,8 +81,14 @@ export function SubscriptionSheet({
 }: SubscriptionSheetProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
-  const [entry, setEntry] = useState({ request, planId: request?.planId, agreed: false });
-  if (entry.request !== request) setEntry({ request, planId: request?.planId, agreed: false });
+  const [entry, setEntry] = useState({
+    request,
+    planId: request?.planId,
+    agreed: Boolean(request?.agreed),
+  });
+  if (entry.request !== request) {
+    setEntry({ request, planId: request?.planId, agreed: Boolean(request?.agreed) });
+  }
 
   const { activePlan, availablePaidPlans, featuredAvailablePlan, isSubscribed } = summary;
   const selectedPlan =
