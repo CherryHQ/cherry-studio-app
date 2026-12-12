@@ -183,6 +183,13 @@
       "when": 1796806961086,
       "tag": "0025_agent_default_workspace_folder",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "6",
+      "when": 1797074703820,
+      "tag": "0026_agent_subagent",
+      "breakpoints": true
     }
   ]
 }

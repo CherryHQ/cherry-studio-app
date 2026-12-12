@@ -1,4 +1,5 @@
 import type {
+  SubagentTask,
   AgentErrorView,
   AgentEditMessageInput,
   AgentInferenceSnapshotV1,
@@ -173,6 +174,13 @@ export type FinalizeAssistantMessageInput = {
   };
 };
 
+export interface SubagentStore {
+  get(id: string): Promise<SubagentTask | null>;
+  list(parentId: string): Promise<SubagentTask[]>;
+  pending(): Promise<SubagentTask[]>;
+  save(task: SubagentTask): Promise<void>;
+}
+
 /**
  * Host-owned storage port for Agent Sessions and their message trees
  * (docs/references/agent/agent-persistence.md).
@@ -188,6 +196,7 @@ export type FinalizeAssistantMessageInput = {
  * and the only Session creation operation reserves the first message pair with it.
  */
 export interface AgentSessionStore {
+  readonly subagents?: SubagentStore;
   getSession(sessionId: string): Promise<AgentSessionView | null>;
   getRuntimeRevision(sessionId: string): Promise<number | null>;
   renameSession(sessionId: string, name: string): Promise<AgentSessionView | null>;

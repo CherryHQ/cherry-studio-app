@@ -142,6 +142,7 @@ export class AgentSessionService {
       tie: query.parentSessionId ? 'asc' : 'desc',
     });
     const condition = and(
+      sql`NOT EXISTS (SELECT 1 FROM agent_subagent task WHERE task.id = agent_session.id)`,
       query.agentId ? eq(agentSessionTable.agentId, query.agentId) : undefined,
       grouped ? sql`${agentSessionTable.forkedFromSessionId} IS NULL` : undefined,
       query.parentSessionId
