@@ -119,7 +119,7 @@ export type TurnPreparationDependencies = {
     | 'loadSkillActivations'
     | 'loadWorkflowLoads'
   > &
-    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions'>>;
+    Partial<Pick<AgentSessionStore, 'loadDispatchedDesktopSessions' | 'subagents' | 'getMessage'>>;
   systemCapabilities: SystemCapabilitySource;
   webTools?(): Promise<RuntimeWebTools>;
 };
@@ -143,6 +143,8 @@ export type TurnPlan = {
   /** Canonicalized input parts: file parts rewritten to verified managed facts. */
   inputParts: AgentInputPart[];
   modelPreflight: RuntimeModelPreflight | null;
+  subagents?: boolean;
+  childMaxTurns?: number;
   imageGeneration?: AgentImageGenerationPlan;
   resources: TurnResourceLedger;
   runtimeContextCheckpoint: RuntimeContextCheckpoint | null;
@@ -226,6 +228,28 @@ export type TurnScope = {
   recovering?: boolean;
 };
 
+// A native continuation already contains the prefix. Only import it when rebuilding from Cherry.
+async function withInheritedHistory(
+  store: TurnPreparationDependencies['store'],
+  sessionId: string,
+  own: StoredRuntimeTurnContext,
+  signal: AbortSignal,
+): Promise<StoredRuntimeTurnContext> {
+  const task = await store.subagents?.get(sessionId);
+  if (!task?.fork) return own;
+  const origin = await store.getMessage?.(task.parentId, task.originId);
+  if (!origin?.parentId) fail('MESSAGE_NOT_FOUND', 'Missing delegation question.');
+  const prefix = await store.loadRuntimeTurnContext(task.parentId, null, origin.parentId, {
+    signal,
+    includeReferencedFiles: true,
+  });
+  return {
+    ...own,
+    history: [...prefix.history, ...own.history],
+    referencedFileEntryIds: [...prefix.referencedFileEntryIds, ...own.referencedFileEntryIds],
+  };
+}
+
 export async function prepareTurn(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
@@ -250,7 +274,9 @@ export async function prepareTurn(
     parsed,
     session,
     configuredAgent,
-    storedTurnContext,
+    runtimeContextCheckpoint
+      ? storedTurnContext
+      : await withInheritedHistory(dependencies.store, sessionId, storedTurnContext, signal),
     runtimeContextCheckpoint,
     documentParserMode,
     signal,
@@ -386,7 +412,7 @@ export async function prepareInitialTurn(
     parsed,
     session,
     configuredAgent,
-    emptyContext,
+    await withInheritedHistory(dependencies.store, parsed.sessionId, emptyContext, signal),
     null,
     documentParserMode,
     signal,
@@ -896,6 +922,7 @@ export async function prepareResolvedTurn(
     inferenceSnapshot,
     inputParts: parts,
     modelPreflight,
+    ...(canUseTools && !scope.readOnlyTools ? { subagents: true } : {}),
     resources,
     runtimeContextCheckpoint,
     runtimeContentAttachments,

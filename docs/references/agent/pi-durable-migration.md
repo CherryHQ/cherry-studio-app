@@ -136,14 +136,33 @@ use ordinary JSON Schema, including its additional-property semantics. Final too
 complete JSON objects after supported string repairs. Truncated input fails validation with
 `argumentsError`, and unoffered tools cannot execute. Error results retain their diagnostics.
 
+## Subagents
+
+A supported standard single-model turn offers five model-only tools for starting, listing,
+messaging, stopping and retrying delegated work. The selected native web route can exclude
+function tools. A child gets its own normal Pi conversation, provider affinity, permission
+checks, managed files, usage attribution and bounded tool rounds. Children cannot delegate.
+A fresh child sees the task prompt. A fork imports the origin branch through the question
+and uses the origin model. A live native continuation or a restored checkpoint already owns
+that history.
+
+Cherry owns the durable task queue because a task can outlive the initiating answer. Each
+task binds an origin message and tool call to a private session. The coordinator saves input
+IDs before submitting them, checks the corresponding assistant rows on recovery, and counts
+running tasks against the parent session's limit. A foreground tool waits for settlement.
+Stopping its parent stops the associated foreground tasks. Background reports use their own
+persisted submission IDs, require the initiating answer on the selected branch and never
+restart a cancelled answer. A stopped or unavailable parent can still inspect the task.
+
+The task summary reads the child transcript and its ordinary usage projection. It returns
+the report and managed outputs without copying intermediate tools or billing the parent
+again. Session search and history hide child sessions. Deleting the owning answer removes
+the task and its private transcript.
+
 ## Deferred Pi Durable APIs
 
-- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** A submission can notify a
-  waiting task in its settlement commit, and a nonblocking tool call returns a child task
-  handle the parent can park on. These are foundations for subagents. Mobile needs a product
-  contract for child ownership, cancellation, transcript and usage attribution, and permission
-  inheritance before admitting independently scheduled child work. Code Mode keeps its
-  existing nested-call lifecycle.
+- **`SubmissionDraft.notify` and `executeTool(..., { wait: false })`.** Code Mode keeps its existing nested-call lifecycle.
+  Background subagents use separate submissions through the Host.
 - **`afterTools` and `onYield` `HookTask`.** These hooks can schedule work at tool-round or
   generation boundaries. Mobile already projects Pi's durable tool and turn results to Cherry.
   A boundary task would need a defined user-visible purpose and ownership for failure, replay,

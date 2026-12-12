@@ -1,4 +1,6 @@
 import type {
+  SubagentCommand,
+  SubagentSummary,
   AgentReplyPartEdit,
   AgentUserAnswers,
   AgentUserQuestions,
@@ -178,6 +180,12 @@ export type RuntimeImageProcessor = {
 
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  subagent?(
+    identity: RuntimeExecutionIdentity,
+    callId: string,
+    command: SubagentCommand,
+    signal: AbortSignal,
+  ): Promise<SubagentSummary | SubagentSummary[]>;
   scriptSandbox?: RuntimeScriptSandbox;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
@@ -255,6 +263,9 @@ export type RuntimeConversationConfiguration = {
   /** Host-owned replaceable system sections, seeded once for this configuration. */
   initialInstructions?: readonly { key: string; text: string }[];
   options: RuntimeOptions;
+  /** Only standard, single-answer turns may delegate tasks. */
+  subagents?: boolean;
+  maxTurns?: number;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];

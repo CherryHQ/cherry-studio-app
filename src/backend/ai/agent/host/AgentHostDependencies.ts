@@ -310,6 +310,33 @@ export class AgentHostDependencies extends BaseService implements MobileAgentHos
     }));
   }
 
+  subagentSettings() {
+    const parallelism = this.preferenceService.readCached('agent.subagents.parallelism');
+    const maxTurns = this.preferenceService.readCached('agent.subagents.max_turns');
+    return {
+      enabled: this.preferenceService.readCached('agent.subagents.enabled'),
+      modelId: this.preferenceService.readCached('agent.subagents.model_id'),
+      parallelism: Number.isInteger(parallelism) ? Math.min(6, Math.max(1, parallelism)) : 3,
+      maxTurns: Number.isInteger(maxTurns) ? Math.min(96, Math.max(1, maxTurns)) : 24,
+    };
+  }
+
+  async resolveSubagentModel(name: string) {
+    const [models, providers] = await Promise.all([
+      modelService.list({ enabled: true }),
+      providerService.list({ enabled: true }),
+    ]);
+    const enabled = models.filter((model) =>
+      providers.some((provider) => provider.id === model.providerId),
+    );
+    const exact = enabled.find((model) => model.id === name);
+    if (exact) return exact.id;
+    const matches = enabled.filter((model) => model.modelId === name || model.name === name);
+    if (matches.length !== 1)
+      throw new Error('Specify an enabled model by its unique provider::model ID.');
+    return matches[0]!.id;
+  }
+
   appLanguage(): LanguageVarious {
     return resolveAppLanguage(
       this.preferenceService.readCached('app.language'),
