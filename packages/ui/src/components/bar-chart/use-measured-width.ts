@@ -1,7 +1,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { type LayoutChangeEvent, type ViewInstance } from 'react-native';
 
-export function useMeasuredWidth(enabled = true) {
+export function useMeasuredWidth() {
   const ref = useRef<ViewInstance>(null);
   const [width, setWidth] = useState(0);
 
@@ -12,18 +12,16 @@ export function useMeasuredWidth(enabled = true) {
 
   useLayoutEffect(() => {
     const element = ref.current;
-    if (enabled && typeof element?.getBoundingClientRect === 'function') {
+    if (typeof element?.getBoundingClientRect === 'function') {
       updateWidth(element.getBoundingClientRect().width);
     }
-  }, [enabled, updateWidth]);
+  }, [updateWidth]);
 
   const onLayout = useCallback(
     (event: LayoutChangeEvent) => {
-      if (enabled) {
-        updateWidth(event.nativeEvent.layout.width);
-      }
+      updateWidth(event.nativeEvent.layout.width);
     },
-    [enabled, updateWidth],
+    [updateWidth],
   );
 
   return { onLayout, ref, width };

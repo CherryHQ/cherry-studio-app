@@ -43,6 +43,16 @@ Application schema adapters are exercised separately under `Messages/*`, sourced
 dispatchers with deterministic in-memory i18n, preference, file, and data providers; they do not
 start the production backend.
 
+`Messages/OpenUI` runs two local calculators from `.rnstorybook/stories/openui`. Drag a slider
+or edit its number to recalculate the results. Set the coffee price to 5 to exercise the case
+where no sales volume covers the fixed cost. **Replay stream** feeds partial Markdown into the
+same block renderer. The controls mount when the fence is complete.
+
+For another model, use **Copy prompt** as the system instructions, ask for a different calculator,
+then copy its Markdown reply and select **Paste reply**. The story accepts one or more complete
+`openui-lang` fences. Each block keeps local values until replaced or unmounted. The app registers
+only Mermaid. No model connection, tool calls or chat persistence are required for the stories.
+
 Use kebab-case filenames and import components through the public
 `@cherrystudio/ui/components` entry point. Run Storybook from the workspace root:
 

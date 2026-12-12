@@ -386,6 +386,25 @@ describe('MarkdownText', () => {
     act(() => renderer.unmount());
   });
 
+  test('passes the registered renderer its own native fallback and leaves unknown fences alone', () => {
+    const first = '```constructor\nexample\n```\n';
+    const second = '~~~OpenUI-Lang\nunknown()\n~~~';
+    const renderBlock = jest.fn(({ fallback }: { fallback: ReactElement }) => fallback);
+    const renderer = render(
+      <MarkdownText
+        fontSizeStep={0}
+        markdown={first + second}
+        onLinkPress={jest.fn()}
+        blockRenderers={{ 'openui-lang': renderBlock }}
+      />,
+    );
+    expect(renderBlock).toHaveBeenCalledWith(expect.objectContaining({ source: 'unknown()\n' }));
+    expect(
+      renderer.root.findAllByType('EnrichedMarkdownText').map((text) => text.props.markdown),
+    ).toEqual([first, second]);
+    act(() => renderer.unmount());
+  });
+
   test('presents a completed streamed fence without remounting the text before it', () => {
     const renderMermaid = jest.fn(({ source }: { source: string }) => (
       <MermaidDiagram source={source} />
@@ -398,7 +417,7 @@ describe('MarkdownText', () => {
         isStreaming
         markdown={`${intro}${fence}`}
         onLinkPress={jest.fn()}
-        renderMermaid={renderMermaid}
+        blockRenderers={{ mermaid: renderMermaid }}
       />,
     );
     const [streamed] = renderer.root.findAllByType('StreamdownText');
@@ -411,7 +430,7 @@ describe('MarkdownText', () => {
           isStreaming
           markdown={`${intro}${fence}\nAfter`}
           onLinkPress={jest.fn()}
-          renderMermaid={renderMermaid}
+          blockRenderers={{ mermaid: renderMermaid }}
         />,
       );
     });

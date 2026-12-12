@@ -2,7 +2,7 @@ import { type ReactElement } from 'react';
 import { Text, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
-import { useMeasuredWidth } from '../useMeasuredWidth';
+import { useMeasuredWidth } from '../use-measured-width';
 
 jest.mock('react-native', () => {
   const React = jest.requireActual('react');

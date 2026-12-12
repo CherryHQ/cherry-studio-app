@@ -5,6 +5,13 @@ components and the mobile WebP runtime for the desktop UI icon set.
 
 ## Components
 
+`BarChart` displays nonnegative values on a zero baseline. Provide a stable key, label and value
+for each point. Use `null` for a gap, and optional `segments` for stacked bars in top-to-bottom
+order. Colors index the five chart tokens. The caller owns `selectedIndex`, tick formatting and
+accessible descriptions. Multiple charts can share one selection. Taps, horizontal drags and
+accessibility adjustments call `onSelectIndex`. Cancelling a drag restores the previous selection.
+An empty data set or `isEmpty` shows a noninteractive placeholder.
+
 `FileBrowserRow` shares the library's file/folder presentation: a 40-point preview, single-line
 filename with middle truncation, optional secondary metadata, and a caller-composed trailing slot.
 It keeps the preview outside touch and accessibility handling so opening, selection and context-menu
@@ -211,14 +218,13 @@ updated development client. Mount large detail content only while its host is op
 `createCodeBlockMarkdown` from `@cherrystudio/ui/markdown` wraps raw source in a safe fence. It is a
 pure helper shared by code presentation, message copying/translation, and Agent input formatting.
 
-`renderMermaid` is an optional presentation slot for complete top-level Mermaid fences. With it,
-`MarkdownText` splits the document around those fences, keeps each text segment on its own native
-renderer, and passes the caller the diagram source plus the fence as an ordinary code block for
-fallback. Quoted, listed, indented, and nested fences, longer code examples, and a fence whose
-closing line has not finished streaming stay inside the text. Reference definitions are repeated
-into every segment so links resolve across a diagram. Without the slot, Mermaid is a code block and
-the output is the single renderer above. CherryUI owns neither the diagram renderer nor its
-WebView; the app supplies both.
+`MarkdownText` accepts optional `blockRenderers` keyed by lowercase fence language. Each renderer
+receives the source and a native code block as `fallback`. For example, the app registers
+`{ mermaid: ({ source, fallback }) => <MermaidBlock source={source} fallback={fallback} /> }`.
+Only complete top-level fences with a registered language are promoted. Nested examples, unfinished
+closing lines and unknown languages stay in native Markdown. Reference links work across segments.
+With no renderers the entire document stays in one native view. The caller owns the block's runtime,
+state and failure handling.
 
 Streaming updates use the Desktop cadence at the chat-state owner: 100 ms for small
 messages, increasing with accumulated text length to at most 3 seconds. Terminal events

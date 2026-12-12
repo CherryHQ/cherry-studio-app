@@ -1,7 +1,7 @@
 # Mermaid Diagram
 
 Displays complete Mermaid fences from Markdown as diagrams. The app's `MarkdownText` adapter passes
-`MermaidBlock` to CherryUI's `renderMermaid` slot; callers keep message content, storage and Agent
+`MermaidBlock` through CherryUI's `blockRenderers.mermaid` entry. Callers keep message content, storage and Agent
 behavior. Rendering uses the offline page in
 [`@cherrystudio/mermaid-webview`](../../../../packages/mermaid-webview/README.md).
 

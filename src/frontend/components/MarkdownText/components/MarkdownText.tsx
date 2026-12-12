@@ -1,16 +1,10 @@
 import {
   MarkdownText as CherryMarkdownText,
+  type MarkdownBlockRenderer,
   type MarkdownSelectionAction,
 } from '@cherrystudio/ui/components';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
-import {
-  createContext,
-  memo,
-  type PropsWithChildren,
-  type ReactElement,
-  use,
-  useMemo,
-} from 'react';
+import { createContext, memo, type PropsWithChildren, use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { MermaidBlock } from '@/frontend/components/MermaidDiagram';
@@ -85,7 +79,7 @@ function ConfiguredMarkdownText({
       isStreaming={isStreaming}
       markdown={markdown}
       onLinkPress={handleLinkPress}
-      renderMermaid={renderMermaid}
+      blockRenderers={blockRenderers}
       selectable={selectable}
       selectionAction={selectionAction}
       selectionMenuLabels={config.selectionMenuLabels}
@@ -93,9 +87,9 @@ function ConfiguredMarkdownText({
   );
 }
 
-function renderMermaid({ source, fallback }: { source: string; fallback: ReactElement }) {
-  return <MermaidBlock fallback={fallback} source={source} />;
-}
+const blockRenderers = {
+  mermaid: ({ source, fallback }) => <MermaidBlock fallback={fallback} source={source} />,
+} satisfies Record<string, MarkdownBlockRenderer>;
 
 function handleLinkPress(url: string) {
   void openExternalUrl(resolveCitationLinkUrl(url) ?? url);

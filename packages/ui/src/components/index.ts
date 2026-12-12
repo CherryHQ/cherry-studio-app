@@ -21,6 +21,7 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
+export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -164,7 +165,12 @@ export {
 } from './locked';
 export type { LockedAppearance } from './locked';
 export { CodeBlock, MarkdownStyleProvider, MarkdownText } from './markdown-text';
-export type { CodeBlockProps, MarkdownSelectionAction, MarkdownTextProps } from './markdown-text';
+export type {
+  CodeBlockProps,
+  MarkdownBlockRenderer,
+  MarkdownSelectionAction,
+  MarkdownTextProps,
+} from './markdown-text';
 export { ActionMenu, ContextMenu, ContextMenuExclusion, PopoverMenu } from './menu';
 export type {
   ActionMenuProps,
