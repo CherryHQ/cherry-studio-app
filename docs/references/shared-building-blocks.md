@@ -110,6 +110,8 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
 | Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
 | Standard actions and custom press targets | `Button` and `TactilePressable` from `@cherrystudio/ui/components` own press feedback. The caller owns the action and accessibility semantics. |
+| Sidebar drawer actions | `SidebarPressable` in `src/frontend/appShell/sidebar/components` coordinates taps with drawer drags and resolves pressed and disabled styles. |
+| Virtualized lists and grids | `LegendList` from `@legendapp/list/react-native` for rows and horizontal strips, `FlashList` from `@shopify/flash-list` for grids |
 | Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
 | Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur`, `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
 | Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
@@ -117,7 +119,7 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Scrolling forms with keyboard avoidance and optional fixed actions | `FormPage` in `src/frontend/appShell/layout` owns header offset and bottom safe area. Pages supply headers, content classes, and any dock clearance. |
 | Body text, descriptions, captions, and section titles | `Typography` from `@cherrystudio/ui/components` |
 | Sheet width and top corners | `SHEET_GEOMETRY` and `SHEET_SURFACE_STYLE` from `@cherrystudio/ui/layout` |
-| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. The container supplies its existing bottom inset. |
+| Keyboard clearance for sheets and docks | `computeKeyboardLift` and `KEYBOARD_CLEARANCE_GAP` from `@cherrystudio/ui/layout`. Use `KeyboardSpacer` from the same entry point for in-flow clearance. The container supplies its existing bottom inset. |
 | Size, spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) covers `no-arbitrary-pixel-size` and `no-arbitrary-spacing-radius` for classes and `no-numeric-border-radius` for `borderRadius` and individual physical and logical corners |
 | Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
 | Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |

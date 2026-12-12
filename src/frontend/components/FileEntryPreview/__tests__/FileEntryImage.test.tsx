@@ -23,8 +23,9 @@ jest.mock('../hooks/useOpenFileEntry', () => ({
 jest.mock('../PreviewImage', () => ({
   PreviewImage: (props: object) => jest.requireActual('react').createElement('PreviewImage', props),
 }));
-jest.mock('react-native-gesture-handler', () => ({
-  Pressable: (props: object) => jest.requireActual('react').createElement('Pressable', props),
+jest.mock('@cherrystudio/ui/components', () => ({
+  TactilePressable: (props: object) =>
+    jest.requireActual('react').createElement('Pressable', props),
 }));
 
 const entry = FileEntrySchema.parse({

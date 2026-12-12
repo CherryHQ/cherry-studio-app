@@ -1,8 +1,6 @@
-import fs from 'node:fs';
 import path from 'node:path';
 
 import { ESLint } from 'eslint';
-import ts from 'typescript';
 
 import eslintConfig from '../../eslint.config';
 import todoConfig from '../../eslint.todo.config';
@@ -490,6 +488,10 @@ describe('resolved architecture boundaries', () => {
         'src/frontend/appShell/navigationShell/probe.ts',
         "import * as Haptics from 'expo-haptics';",
       ],
+      [
+        'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
+        "import * as Haptics from 'expo-haptics';",
+      ],
       ['src/frontend/features/more/probe.ts', "import * as Haptics from 'expo-haptics';"],
     ])('rejects direct expo-haptics import in %s', async (filePath, source) => {
       expect(await hapticsImportErrors(filePath, source)).not.toHaveLength(0);
@@ -506,29 +508,6 @@ describe('resolved architecture boundaries', () => {
       ],
     ])('allows shared @cherrystudio/ui/haptics import in %s', async (filePath, source) => {
       expect(await hapticsImportErrors(filePath, source)).toEqual([]);
-    });
-
-    it('keeps exemptions only for existing files that still import expo-haptics', () => {
-      const guardrail = eslintConfig.find(
-        (entry) => entry.name === 'legacy-direct-haptics-allowlist',
-      );
-      const files = guardrail?.files ?? [];
-      const staleFiles = files.filter((file) => {
-        const filePath = path.join(root, String(file));
-        if (!fs.existsSync(filePath)) return true;
-        const source = ts.createSourceFile(
-          filePath,
-          fs.readFileSync(filePath, 'utf8'),
-          ts.ScriptTarget.Latest,
-        );
-        return !source.statements.some(
-          (statement) =>
-            ts.isImportDeclaration(statement) &&
-            ts.isStringLiteral(statement.moduleSpecifier) &&
-            statement.moduleSpecifier.text === 'expo-haptics',
-        );
-      });
-      expect(staleFiles).toEqual([]);
     });
   });
 

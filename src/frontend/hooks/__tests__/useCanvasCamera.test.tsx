@@ -66,6 +66,7 @@ jest.mock('react-native-worklets', () => ({
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {
+    Easing: { bezier: jest.fn(), linear: jest.fn() },
     ReduceMotion: { System: 'system' },
     cancelAnimation: jest.fn(),
     useAnimatedStyle: (fn: () => unknown) => {

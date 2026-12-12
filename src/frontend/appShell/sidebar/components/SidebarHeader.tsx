@@ -7,7 +7,6 @@ import { useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
@@ -23,6 +22,7 @@ import { useSidebarHeaderTop } from '../hooks/useSidebarHeaderTop';
 import { useSidebarColumn } from '../SidebarColumn';
 import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { getSidebarSurface } from '../sidebarSurface';
+import { SidebarPressable } from './SidebarPressable';
 import { SidebarTitle } from './SidebarTitle';
 
 /**
@@ -71,48 +71,38 @@ export function SidebarHeader() {
         {openSearch ? (
           <View className="shrink-0">
             <Surface interactive shape="circle">
-              <Pressable
+              <SidebarPressable
                 accessibilityLabel={t('session.search.placeholder')}
                 accessibilityRole="button"
                 accessibilityState={{ disabled }}
                 disabled={disabled}
                 hitSlop={4}
                 onPress={openSearch}
-                style={({ pressed }) => ({
-                  alignItems: 'center',
-                  height: appSidebar.headerRowHeight,
-                  justifyContent: 'center',
-                  opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-                  width: appSidebar.headerRowHeight,
-                })}
+                className="items-center justify-center"
+                style={{ height: appSidebar.headerRowHeight, width: appSidebar.headerRowHeight }}
                 testID="sidebar-search"
               >
                 <SearchIcon className="size-5 text-sidebar-foreground" />
-              </Pressable>
+              </SidebarPressable>
             </Surface>
           </View>
         ) : null}
         {showCloseButton ? (
           <View className="shrink-0">
             <Surface interactive shape="circle">
-              <Pressable
+              <SidebarPressable
                 accessibilityLabel={t('navigation.closeSidebar')}
                 accessibilityRole="button"
                 accessibilityState={{ disabled }}
                 disabled={disabled}
                 hitSlop={4}
                 onPress={closeDrawer}
-                style={({ pressed }) => ({
-                  alignItems: 'center',
-                  height: appSidebar.headerRowHeight,
-                  justifyContent: 'center',
-                  opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-                  width: appSidebar.headerRowHeight,
-                })}
+                className="items-center justify-center"
+                style={{ height: appSidebar.headerRowHeight, width: appSidebar.headerRowHeight }}
                 testID="sidebar-close"
               >
                 <XIcon className="size-5 text-sidebar-foreground" />
-              </Pressable>
+              </SidebarPressable>
             </Surface>
           </View>
         ) : null}

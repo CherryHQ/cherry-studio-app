@@ -74,15 +74,11 @@ export function BackgroundActivityPreview(props: BackgroundActivityPreviewProps)
 
   return (
     <ScrollView
-      contentContainerStyle={{
-        alignItems: 'center',
-        backgroundColor: colors.canvas,
-        gap: 24,
-        padding: 16,
-      }}
+      contentContainerClassName="items-center gap-6 p-4"
+      contentContainerStyle={{ backgroundColor: colors.canvas }}
       contentInsetAdjustmentBehavior="automatic"
       showsVerticalScrollIndicator={false}
-      style={{ flex: 1 }}
+      className="flex-1"
     >
       <PreviewSurface label="Lock Screen / Banner" labelColor={colors.label}>
         <BannerPreview colors={colors} elapsed={elapsed} {...props} />
@@ -98,15 +94,8 @@ export function BackgroundActivityPreview(props: BackgroundActivityPreviewProps)
 
       <PreviewSurface label="Dynamic Island / Minimal" labelColor={colors.label}>
         <View
-          style={{
-            alignItems: 'center',
-            backgroundColor: '#000000',
-            borderCurve: 'continuous',
-            borderRadius: 22,
-            height: 44,
-            justifyContent: 'center',
-            width: 44,
-          }}
+          className="size-11 items-center justify-center rounded-full bg-constant-black"
+          style={{ borderCurve: 'continuous' }}
         >
           {props.showLogo ? <CherryLogo size={17} /> : <ActivityIcon icon={props.icon} size={17} />}
         </View>
@@ -150,57 +139,33 @@ function BannerPreview({
 
   return (
     <View
-      style={{
-        alignItems: 'center',
-        alignSelf: 'stretch',
-        backgroundColor: colors.surface,
-        borderCurve: 'continuous',
-        borderRadius: 24,
-        flexDirection: 'row',
-        gap: 10,
-        minHeight: 60,
-        padding: 12,
-      }}
+      className="min-h-15 flex-row items-center self-stretch gap-2.5 rounded-3xl p-3"
+      style={{ backgroundColor: colors.surface, borderCurve: 'continuous' }}
     >
       {showLogo ? <CherryLogo size={32} theme={theme} /> : <ActivityIcon icon={icon} size={24} />}
-      <View style={{ flex: 1, gap: 4, minWidth: 0 }}>
-        <View style={{ alignItems: 'center', flexDirection: 'row', gap: 6 }}>
+      <View className="min-w-0 flex-1 gap-1">
+        <View className="flex-row items-center gap-1.5">
           <Text
             numberOfLines={1}
-            style={{
-              color: colors.foreground,
-              flexShrink: 1,
-              fontSize: 14,
-              fontWeight: '600',
-              letterSpacing: 0,
-            }}
+            className="shrink font-semibold text-[14px] tracking-normal"
+            style={{ color: colors.foreground }}
           >
             {detail}
           </Text>
           {attribution ? (
             <Text
               numberOfLines={1}
-              style={{
-                color: colors.secondary,
-                flexShrink: 2,
-                fontSize: 12,
-                fontWeight: '500',
-                letterSpacing: 0,
-              }}
+              className="font-medium text-[12px] tracking-normal"
+              style={{ color: colors.secondary, flexShrink: 2 }}
             >
               {attribution}
             </Text>
           ) : null}
-          <View style={{ flex: 1 }} />
+          <View className="flex-1" />
           {compactLabel === undefined ? (
             <Text
-              style={{
-                color: colors.secondary,
-                fontSize: 12,
-                fontVariant: ['tabular-nums'],
-                fontWeight: '500',
-                letterSpacing: 0,
-              }}
+              className="font-medium text-[12px] tracking-normal tabular-nums"
+              style={{ color: colors.secondary }}
             >
               {elapsed}
             </Text>
@@ -209,7 +174,8 @@ function BannerPreview({
         <Text
           ellipsizeMode="tail"
           numberOfLines={1}
-          style={{ color: colors.secondary, fontSize: 12, letterSpacing: 0 }}
+          className="text-[12px] tracking-normal"
+          style={{ color: colors.secondary }}
         >
           {summary}
         </Text>
@@ -225,23 +191,12 @@ function CompactPreview({
   showLogo,
 }: BackgroundActivityPreviewProps & { elapsed: string }) {
   return (
-    <View
-      style={{
-        alignItems: 'center',
-        backgroundColor: '#000000',
-        borderRadius: 24,
-        flexDirection: 'row',
-        height: 46,
-        justifyContent: 'space-between',
-        paddingHorizontal: 16,
-        width: 280,
-      }}
-    >
+    <View className="h-11.5 w-70 flex-row items-center justify-between rounded-full bg-constant-black px-4">
       {showLogo ? <CherryLogo size={16} /> : <ActivityIcon icon={compactIcon} size={16} />}
       {compactLabel !== undefined ? (
         <Text
           numberOfLines={1}
-          style={{ color: '#FFFFFF', fontSize: 12, fontWeight: '600', letterSpacing: 0 }}
+          className="font-semibold text-[12px] tracking-normal text-constant-white"
         >
           {compactLabel}
         </Text>
@@ -254,17 +209,7 @@ function CompactPreview({
 
 function Timer({ elapsed }: { elapsed: string }) {
   return (
-    <Text
-      style={{
-        color: '#FFFFFF',
-        fontSize: 13,
-        fontVariant: ['tabular-nums'],
-        fontWeight: '500',
-        letterSpacing: 0,
-        minWidth: 44,
-        textAlign: 'right',
-      }}
-    >
+    <Text className="min-w-11 text-right font-medium text-[13px] tracking-normal text-constant-white tabular-nums">
       {elapsed}
     </Text>
   );
@@ -283,41 +228,21 @@ function ExpandedPreview({
 
   return (
     <View
-      style={{
-        alignSelf: 'stretch',
-        backgroundColor: '#000000',
-        borderCurve: 'continuous',
-        borderRadius: 42,
-        gap: 6,
-        minHeight: 104,
-        paddingBottom: 14,
-        paddingHorizontal: 12,
-        paddingTop: 10,
-      }}
+      className="min-h-26 self-stretch gap-1.5 rounded-4xl bg-constant-black px-3 pt-2.5 pb-3.5"
+      style={{ borderCurve: 'continuous' }}
     >
-      <View style={{ alignItems: 'center', flexDirection: 'row', gap: 8 }}>
-        {showLogo ? <CherryLogo size={24} /> : <View style={{ height: 24, width: 24 }} />}
+      <View className="flex-row items-center gap-2">
+        {showLogo ? <CherryLogo size={24} /> : <View className="size-6" />}
         <Text
           numberOfLines={1}
-          style={{
-            color: '#FFFFFF',
-            flex: 1,
-            fontSize: 14,
-            fontWeight: '600',
-            letterSpacing: 0,
-          }}
+          className="flex-1 font-semibold text-[14px] tracking-normal text-constant-white"
         >
           {title}
         </Text>
         {compactLabel !== undefined ? (
           <Text
             numberOfLines={1}
-            style={{
-              color: '#FFFFFF',
-              fontSize: 12,
-              fontWeight: '600',
-              letterSpacing: 0,
-            }}
+            className="font-semibold text-[12px] tracking-normal text-constant-white"
           >
             {compactLabel}
           </Text>
@@ -328,7 +253,8 @@ function ExpandedPreview({
       <Text
         ellipsizeMode="tail"
         numberOfLines={levelOfDetail === 'simplified' ? 1 : 2}
-        style={{ color: '#C7C7CC', fontSize: 13, letterSpacing: 0, lineHeight: 17 }}
+        className="text-[13px] leading-[17px] tracking-normal"
+        style={{ color: '#C7C7CC' }}
       >
         {content}
       </Text>
@@ -346,11 +272,11 @@ function PreviewSurface({
   labelColor: string;
 }) {
   return (
-    <View style={{ gap: 8, maxWidth: 410, width: '100%' }}>
-      <Text style={{ color: labelColor, fontSize: 12, fontWeight: '600', letterSpacing: 0 }}>
+    <View className="w-full max-w-102.5 gap-2">
+      <Text className="font-semibold text-[12px] tracking-normal" style={{ color: labelColor }}>
         {label}
       </Text>
-      <View style={{ alignItems: 'center' }}>{children}</View>
+      <View className="items-center">{children}</View>
     </View>
   );
 }

@@ -5,7 +5,6 @@ import { ESLint, Linter, RuleTester } from 'eslint';
 
 import eslintConfig from '../../eslint.config';
 import todoConfig from '../../eslint.todo.config';
-import { legacyUiAllowlist } from '../eslint/cherryUiConfig.cjs';
 import { rules } from '../eslint/cherryUiPlugin.cjs';
 
 const root = path.resolve(__dirname, '../..');
@@ -733,57 +732,55 @@ it.each([
   );
 });
 
-describe('legacy UI exceptions', () => {
+describe('CherryUI enforcement boundaries', () => {
   const linter = new Linter({ cwd: root });
 
-  it.each(legacyUiAllowlist.rules['no-numeric-border-radius'])(
-    'preserves the corner radius exception in %s',
-    (filename) => {
-      const code = 'export const style = { borderStartStartRadius: 16 };';
-      expect(linter.verify(code, eslintConfig, { filename })).toEqual([]);
-    },
-  );
-
-  function violations(filename: string, ruleId: string, options?: object) {
-    const source = readFileSync(path.join(root, filename), 'utf8');
-    const messages = linter.verify(
-      source,
-      {
-        files: ['**/*.{ts,tsx}'],
-        languageOptions,
-        plugins: { cherry: { rules } },
-        rules: { [ruleId]: options ? ['error', options] : 'error' },
-      },
-      { filename, allowInlineConfig: false },
-    );
-    expect(messages.filter((message) => message.fatal)).toEqual([]);
-    return messages.filter((message) => message.ruleId === ruleId);
-  }
-
-  it.each(
-    Object.entries(legacyUiAllowlist.rules).flatMap(([rule, files]) =>
-      files.map((file) => ({ rule, file })),
-    ),
-  )('$rule still reports in $file', ({ file, rule }) => {
-    expect(violations(file, `cherry/${rule}`).length).toBeGreaterThan(0);
+  it('has no legacy UI allowlist', () => {
+    expect(
+      readFileSync(path.join(root, 'scripts/eslint/cherryUiConfig.cjs'), 'utf8'),
+    ).not.toContain('legacyUiAllowlist');
   });
 
   it.each([
-    ...legacyUiAllowlist.directExpoHaptics.map((file) => ({
-      file,
-      name: 'expo-haptics',
-      importNames: undefined,
-    })),
-    ...Object.entries(legacyUiAllowlist.imports).flatMap(([symbol, files]) =>
-      files.map((file) => ({
-        file,
-        name: ['Easing', 'runOnJS'].includes(symbol) ? 'react-native-reanimated' : 'react-native',
-        importNames: [symbol],
-      })),
-    ),
-  ])('$file still imports $importNames from $name', ({ file, name, importNames }) => {
-    const paths = [importNames ? { name, importNames } : { name }];
-    expect(violations(file, 'no-restricted-imports', { paths }).length).toBeGreaterThan(0);
+    'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
+    'packages/ui/src/components/composer/components/composer-editor.tsx',
+    'packages/ui/src/background-activity/background-activity.preview.tsx',
+    'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
+    'packages/ui/src/components/tabs/tabs.ios.tsx',
+    'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
+    'src/frontend/hooks/useCanvasCamera.ts',
+    'src/frontend/hooks/useImageZoom.ts',
+  ])('enforces motion, radius and weight tokens in %s', (filename) => {
+    const messages = linter.verify(
+      animations +
+        "const style = { borderRadius: 12, fontWeight: '600' }; withTiming(1, { duration: 90 });",
+      filename.startsWith('packages/') ? todoConfig : eslintConfig,
+      { filename, allowInlineConfig: false },
+    );
+    expect(messages.map(({ ruleId }) => ruleId)).toEqual(
+      expect.arrayContaining([
+        'cherry-motion/no-inline-motion-config',
+        'cherry-ui/no-numeric-border-radius',
+        'cherry-ui/no-numeric-font-weight',
+      ]),
+    );
+  });
+
+  it.each([
+    ['src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx', 1],
+    ['src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx', 1],
+    ['packages/ui/src/layout/keyboard-spacer.tsx', 0],
+    ['packages/ui/src/layout/page-container.tsx', 1],
+    ['packages/ui/src/components/composer/components/composer-editor.tsx', 0],
+  ] as const)('limits animated layout ownership in %s', (filename, count) => {
+    const messages = linter.verify(
+      hooks + 'useAnimatedStyle(() => ({ height: y.get() }));',
+      eslintConfig,
+      { filename },
+    );
+    expect(
+      messages.filter(({ ruleId }) => ruleId === 'cherry-motion/no-layout-animated-style'),
+    ).toHaveLength(count);
   });
 });
 
@@ -799,7 +796,7 @@ describe('React Native UI imports', () => {
     'src/frontend/utils/openExternalUrl.ts',
   ];
   const flatListReplacement =
-    "Use LegendList from '@legendapp/list/react-native' for vertical/paginated lists (specialized pagers/grids require an explicit allowlist entry).";
+    "Use LegendList from '@legendapp/list/react-native' for lists or FlashList from '@shopify/flash-list' for grids.";
   const sectionListReplacement =
     "Use SectionList from '@legendapp/list/section-list' or LegendList from '@legendapp/list/react-native' for sectioned/paginated lists.";
 
@@ -940,22 +937,56 @@ describe('React Native UI imports', () => {
     expect(await lintImports(`packages/ui/src/${file}`, [name], source)).toEqual([]);
   });
 
-  it.each(legacyUiAllowlist.imports.FlatList)(
-    'exempts only the native FlatList in %s',
+  const listFiles = [
+    'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
+    'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
+    'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
+  ];
+
+  it.each(listFiles)('blocks native FlatList in %s', async (filePath) => {
+    expect(await lintImports(filePath, ['FlatList'])).toMatchObject([
+      { ruleId: 'no-restricted-imports', message: expect.stringContaining(flatListReplacement) },
+    ]);
+  });
+
+  it.each([...productFiles, 'packages/ui/src/components/image-editor/image-adjustment-slider.tsx'])(
+    'blocks PanResponder in %s',
     async (filePath) => {
-      const messages = await lintImports(filePath, ['FlatList', 'SectionList', 'Button']);
-      expect(messages.map(({ message }) => message)).toEqual([
-        `'SectionList' import from 'react-native' is restricted. ${sectionListReplacement}`,
-        expect.stringContaining("'Button' import"),
-      ]);
+      expect(await lintImports(filePath, ['PanResponder'])).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'no-restricted-imports',
+          message: expect.stringContaining('PanResponder'),
+        }),
+      );
     },
   );
+
+  it('allows only the drawer gesture adapter to import Pressable without relaxing other rules', async () => {
+    const directory = 'src/frontend/appShell/sidebar/components';
+    const owner = directory + '/SidebarPressable.tsx';
+    expect(await lintImports(owner, ['Pressable'], gestureHandler)).toEqual([]);
+    expect(await lintImports(owner, ['FlatList'], gestureHandler)).toMatchObject([
+      { ruleId: 'no-restricted-imports' },
+    ]);
+    for (const filePath of [
+      ...productFiles,
+      directory + '/SidebarFooter.tsx',
+      directory + '/__tests__/SidebarFooter.test.tsx',
+    ]) {
+      expect(await lintImports(filePath, ['Pressable'], gestureHandler)).toContainEqual(
+        expect.objectContaining({
+          ruleId: 'no-restricted-imports',
+          message: expect.stringContaining('SidebarPressable'),
+        }),
+      );
+    }
+  });
 
   it.each([
     ['FlatList', "FlashList from '@shopify/flash-list'"],
     ['SectionList', "SectionList from '@legendapp/list/section-list'"],
   ])('blocks Gesture Handler %s in product code', async (name, replacement) => {
-    for (const filePath of [productFiles[0], ...legacyUiAllowlist.imports.FlatList]) {
+    for (const filePath of [productFiles[0], ...listFiles]) {
       const messages = await lintImports(filePath, [name], gestureHandler);
       expect(messages).toEqual([
         expect.objectContaining({
@@ -1024,7 +1055,7 @@ describe('React Native UI imports', () => {
 
   it('blocks Gesture Handler touchables but allows Switch and TextInput inside CherryUI', async () => {
     const messages = await lintImports(
-      'packages/ui/src/components/image-editor/use-image-pan-responder.ts',
+      'packages/ui/src/components/image-editor/image-adjustment-slider.tsx',
       ['Switch', 'TextInput', ...touchables],
       gestureHandler,
     );
@@ -1032,7 +1063,7 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
-    ['Pressable', 'GestureDetector'],
+    ['Gesture', 'GestureDetector'],
     ['ScrollView', 'Gesture'],
     ['Swipeable', 'Gesture'],
   ])('allows Gesture Handler %s and %s in product code', async (...names) => {

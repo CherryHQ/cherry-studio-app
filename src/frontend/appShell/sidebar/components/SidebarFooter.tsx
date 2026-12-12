@@ -7,7 +7,6 @@ import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, StyleSheet, Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
@@ -29,6 +28,7 @@ import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
 import { getSidebarSurface } from '../sidebarSurface';
+import { SidebarPressable } from './SidebarPressable';
 import { SidebarProfileButton } from './SidebarProfileButton';
 import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
@@ -143,28 +143,26 @@ export function SidebarFooter({
           style={selectionStyle}
         >
           <Surface interactive shape="pill">
-            <Pressable
+            <SidebarPressable
               accessibilityLabel={t('common.cancel')}
               accessibilityRole="button"
               accessibilityState={{ disabled: isDeleting }}
               disabled={isDeleting}
               onPress={selection.exit}
-              style={({ pressed }) => ({
-                alignItems: 'center',
+              className="items-center justify-center"
+              style={{
                 height: appSidebar.dockHeight,
-                justifyContent: 'center',
-                opacity: isDeleting ? 0.4 : pressed ? 0.6 : 1,
                 paddingHorizontal: layoutSpacing.sheetGutter,
-              })}
+              }}
               testID="sidebar-cancel-selection"
             >
               <Text className="font-medium text-[15px] text-sidebar-foreground">
                 {t('common.cancel')}
               </Text>
-            </Pressable>
+            </SidebarPressable>
           </Surface>
           <Surface interactive shape="circle">
-            <Pressable
+            <SidebarPressable
               accessibilityLabel={
                 isDeleting
                   ? t('session.selection.deleting')
@@ -174,13 +172,9 @@ export function SidebarFooter({
               accessibilityState={{ busy: isDeleting, disabled: deleteDisabled }}
               disabled={deleteDisabled}
               onPress={selection.requestDelete}
-              style={({ pressed }) => ({
-                alignItems: 'center',
-                height: appSidebar.dockHeight,
-                justifyContent: 'center',
-                opacity: pressed && !deleteDisabled ? 0.6 : 1,
-                width: appSidebar.dockHeight,
-              })}
+              className="items-center justify-center"
+              disabledOpacity={1}
+              style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
               testID="sidebar-delete-selected"
             >
               {isDeleting ? (
@@ -190,7 +184,7 @@ export function SidebarFooter({
                   className={selectedCount ? 'size-5 text-error' : 'size-5 text-muted-foreground'}
                 />
               )}
-            </Pressable>
+            </SidebarPressable>
           </Surface>
         </Animated.View>
       </View>
@@ -210,23 +204,18 @@ function SidebarFooterSettingsButton({
 
   return (
     <Surface interactive shape="circle">
-      <Pressable
+      <SidebarPressable
         accessibilityLabel={t('navigation.settings')}
         accessibilityRole="button"
         accessibilityState={{ disabled, selected }}
         disabled={disabled}
         onPress={onPress}
-        style={({ pressed }) => ({
-          alignItems: 'center',
-          height: appSidebar.dockHeight,
-          justifyContent: 'center',
-          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-          width: appSidebar.dockHeight,
-        })}
+        className="items-center justify-center"
+        style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
         testID="sidebar-settings"
       >
         <SettingsIcon className="size-5 text-sidebar-foreground" />
-      </Pressable>
+      </SidebarPressable>
     </Surface>
   );
 }
@@ -337,23 +326,18 @@ function NewChatButton({ disabled, onPress }: { disabled: boolean; onPress?: () 
 
   return (
     <Surface interactive shape="circle">
-      <Pressable
+      <SidebarPressable
         accessibilityLabel={t('navigation.newChat')}
         accessibilityRole="button"
         accessibilityState={{ disabled }}
         disabled={disabled}
         onPress={onPress}
-        style={({ pressed }) => ({
-          alignItems: 'center',
-          height: appSidebar.dockHeight,
-          justifyContent: 'center',
-          opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-          width: appSidebar.dockHeight,
-        })}
+        className="items-center justify-center"
+        style={{ height: appSidebar.dockHeight, width: appSidebar.dockHeight }}
         testID="sidebar-new-chat"
       >
         <NewConversationIcon className="size-5 text-sidebar-foreground" />
-      </Pressable>
+      </SidebarPressable>
     </Surface>
   );
 }

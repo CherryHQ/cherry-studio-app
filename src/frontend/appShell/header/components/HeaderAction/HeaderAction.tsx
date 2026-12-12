@@ -1,6 +1,6 @@
-import { ActionMenu } from '@cherrystudio/ui/components';
+import { ActionMenu, TactilePressable } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { HeaderActionProps } from './HeaderAction.types';
 import {
@@ -47,7 +47,7 @@ export function HeaderAction({
 
     case 'label':
       return (
-        <Pressable
+        <TactilePressable
           accessibilityLabel={action.accessibilityLabel ?? action.label}
           accessibilityRole="button"
           accessibilityState={{ disabled: action.disabled }}
@@ -62,7 +62,7 @@ export function HeaderAction({
           testID={action.testID}
         >
           <Text className={cn('font-semibold text-base', contentClassName)}>{action.label}</Text>
-        </Pressable>
+        </TactilePressable>
       );
 
     case 'icon': {

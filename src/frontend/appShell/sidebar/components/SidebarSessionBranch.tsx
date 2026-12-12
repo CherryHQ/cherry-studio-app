@@ -3,16 +3,16 @@ import { cn } from '@cherrystudio/ui/utils';
 import { type ComponentProps, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { useResolveClassNames, useUniwind } from 'uniwind';
+import { useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getSidebarSurface } from '../sidebarSurface';
 import { getSidebarBranchLayout } from './sidebarBranchLayout';
 import { useSidebarBranchRow } from './SidebarBranchScrollView';
+import { SidebarPressable } from './SidebarPressable';
 import { SIDEBAR_LEADING_SIZE, SIDEBAR_ROW_GAP, SIDEBAR_ROW_INSET } from './SidebarRowContent';
 
 export type SidebarSessionBranchAncestor = { sessionId: string; continues: boolean };
@@ -107,7 +107,7 @@ function PositionedSidebarBranchFrame({
     // A shallower sibling must not lose its title's beginning beyond the left viewport edge.
     const shift = Math.min(indentation, offset?.get() ?? 0);
     return {
-      // Keep the text/status trailing edge fixed while the real indentation moves left.
+      // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reflow the title into the revealed indent while keeping its trailing status fixed.
       width: width.get() > 0 ? width.get() + shift : ('100%' as const),
       transform: [{ translateX: -shift }],
     };
@@ -246,9 +246,8 @@ export function SidebarSessionBranchToggle({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
-  const buttonStyle = useResolveClassNames('min-h-11 w-11 items-center justify-center');
   return (
-    <Pressable
+    <SidebarPressable
       accessibilityRole="button"
       accessibilityLabel={t(
         action.expanded ? 'conversation.destination.collapse' : 'conversation.destination.expand',
@@ -257,13 +256,10 @@ export function SidebarSessionBranchToggle({
       accessibilityState={{ expanded: action.expanded, disabled }}
       disabled={disabled}
       onPress={action.toggle}
-      style={({ pressed }) => ({
-        ...buttonStyle,
-        opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
-      })}
+      className="min-h-11 w-11 items-center justify-center"
       testID={`sidebar-session-expand-${sessionId}`}
     >
       <DisclosureChevron expanded={action.expanded} />
-    </Pressable>
+    </SidebarPressable>
   );
 }

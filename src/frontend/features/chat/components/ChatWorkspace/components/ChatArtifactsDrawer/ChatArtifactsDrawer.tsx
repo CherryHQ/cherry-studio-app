@@ -62,6 +62,7 @@ import {
   HANDLE_WIDTH,
   ratioToY,
   resolvePopoverPosition,
+  resolvePopoverWidth,
   resolveSnapSide,
   yToRatio,
 } from './chatArtifactsDrawerLayout';
@@ -220,12 +221,13 @@ function ArtifactsHandle({
       popoverHeight,
     });
     return {
-      ...position,
+      // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Cap the scrollable panel between the header and the moving keyboard or dock.
       maxHeight: Math.min(PANEL_MAX_HEIGHT, position.maxHeight),
       opacity: popoverHeight > 0 && position.maxHeight > 0 ? progress : 0,
       transformOrigin: isDockedLeft ? 'left center' : 'right center',
       transform: [
-        { translateX: (isDockedLeft ? -12 : 12) * (1 - progress) },
+        { translateX: position.left + (isDockedLeft ? -12 : 12) * (1 - progress) },
+        { translateY: position.top },
         { scale: 0.92 + 0.08 * progress },
       ],
     };
@@ -390,7 +392,7 @@ function ArtifactsHandle({
             importantForAccessibility={isOpen ? 'auto' : 'no-hide-descendants'}
             onLayout={(event) => setPopoverHeight(event.nativeEvent.layout.height)}
             pointerEvents={isOpen ? 'auto' : 'none'}
-            style={panelPosition}
+            style={[{ width: resolvePopoverWidth(width) }, panelPosition]}
             testID="chat-artifacts-popover"
           >
             <Surface shape="card" tone="popover" className="border border-border-subtle bg-popover">

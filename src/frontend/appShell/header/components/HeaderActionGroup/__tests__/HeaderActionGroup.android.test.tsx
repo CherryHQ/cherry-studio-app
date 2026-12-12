@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { HeaderActionGroup } from '../HeaderActionGroup.android';
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  TactilePressable: jest.requireActual('react-native').Pressable,
   Menu: ({ children }: { children: ReactElement }) => children,
 }));
 
