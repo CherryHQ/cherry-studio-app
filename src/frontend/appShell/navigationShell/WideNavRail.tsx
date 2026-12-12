@@ -1,7 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -118,10 +117,9 @@ export function WideNavRail() {
 
 function WideRailSubscriptionButton() {
   const { t } = useTranslation();
-  const router = useRouter();
   const { state: account } = useAccount();
   const { state: cloud } = useCloud();
-  const { activePlan, isSubscribed } = selectCloudSubscriptionSummary(cloud, {
+  const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {
     includeModels: false,
     isEnterprise: account.isEnterprise,
   });
@@ -130,21 +128,14 @@ function WideRailSubscriptionButton() {
     distributionChannel: cloud.distributionChannel,
     billingState: cloud.billing,
   });
-  if (account.isEnterprise || (!isSubscribed && !canShowUpgrade)) return null;
+  if (account.isEnterprise || isSubscribed || !canShowUpgrade) return null;
 
   return (
     <Pressable
-      accessibilityLabel={
-        isSubscribed
-          ? activePlan?.display_name?.trim() || t('cloud.subscribed')
-          : t('cloud.subscription')
-      }
+      accessibilityLabel={t('cloud.subscription')}
       accessibilityRole="button"
       className="size-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80"
-      onPress={() => {
-        if (account.isSignedIn && isSubscribed) router.push('/settings/usage');
-        else openSubscriptionSheet({ source: 'sidebar' });
-      }}
+      onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
       testID="wide-rail-subscription"
     >
       <SparklesIcon className="size-5 text-muted-foreground" />
