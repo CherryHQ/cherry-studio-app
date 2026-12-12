@@ -43,6 +43,116 @@ describe('RadioGroup', () => {
     expect(changes).toEqual(['dark']);
   });
 
+  it.each([null, undefined])(
+    'accepts a first choice from %s without allowing deselection by default',
+    (initial) => {
+      const changes: Mode[] = [];
+      render(
+        <RadioGroup options={modes} value={initial} onValueChange={(next) => changes.push(next)}>
+          {(mode) => (
+            <RadioGroup.Item key={mode} value={mode} accessibilityLabel={mode}>
+              {null}
+            </RadioGroup.Item>
+          )}
+        </RadioGroup>,
+      );
+      const [item] = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+      expect(item.props.accessibilityState.checked).toBe(false);
+      act(() => item.props.onPress());
+      expect(changes).toEqual(['light']);
+      expect(haptics.selection).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([null, undefined])('rejects a first choice from %s without options', (initial) => {
+    const onValueChange = jest.fn<void, [string]>();
+    render(
+      // @ts-expect-error An empty group needs options to validate the first choice.
+      <RadioGroup value={initial} onValueChange={onValueChange}>
+        <RadioGroup.Item value={1} accessibilityLabel="One">
+          {null}
+        </RadioGroup.Item>
+      </RadioGroup>,
+    );
+    act(() => renderer.root.findByProps({ accessibilityRole: 'radio' }).props.onPress());
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(haptics.selection).not.toHaveBeenCalled();
+  });
+
+  it('infers strings without options and ignores numeric items', () => {
+    const changes: string[] = [];
+    render(
+      <RadioGroup value="light" onValueChange={(next) => changes.push(next)}>
+        <RadioGroup.Item value={1} accessibilityLabel="One">
+          {null}
+        </RadioGroup.Item>
+        <RadioGroup.Item value="dark" accessibilityLabel="Dark">
+          {null}
+        </RadioGroup.Item>
+      </RadioGroup>,
+    );
+    const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+    act(() => items[0].props.onPress());
+    act(() => items[1].props.onPress());
+    expect(changes).toEqual(['dark']);
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
+  });
+
+  it('requires options for deselection even with a non-empty value', () => {
+    const onValueChange = jest.fn<void, [string | undefined]>();
+    const props = {
+      value: 'light',
+      onValueChange,
+      children: (
+        <RadioGroup.Item value="light" accessibilityLabel="Light">
+          {null}
+        </RadioGroup.Item>
+      ),
+    } satisfies RadioGroupProps<string>;
+    // @ts-expect-error Clearing the selection would leave no value to validate against.
+    render(<RadioGroup {...props} allowDeselect />);
+    act(() => renderer.root.findByProps({ accessibilityRole: 'radio' }).props.onPress());
+    expect(onValueChange).not.toHaveBeenCalled();
+    expect(haptics.selection).not.toHaveBeenCalled();
+  });
+
+  it('clears a controlled choice only when enabled, with one haptic per change', () => {
+    const changes: (Mode | undefined)[] = [];
+    function Choices() {
+      const [value, setValue] = useState<Mode | undefined>();
+      return (
+        <RadioGroup
+          allowDeselect
+          options={modes}
+          value={value}
+          onValueChange={(next) => {
+            changes.push(next);
+            setValue(next);
+          }}
+        >
+          {(mode) => (
+            <RadioGroup.Item<Mode> key={mode} value={mode} accessibilityLabel={mode}>
+              {null}
+            </RadioGroup.Item>
+          )}
+        </RadioGroup>
+      );
+    }
+
+    render(<Choices />);
+    const items = renderer.root.findAllByProps({ accessibilityRole: 'radio' }, { deep: false });
+    const checked = () => items.map((item) => item.props.accessibilityState.checked);
+    expect(checked()).toEqual([false, false]);
+    act(() => items[0].props.onPress());
+    expect(checked()).toEqual([true, false]);
+    act(() => items[0].props.onPress());
+    expect(checked()).toEqual([false, false]);
+    act(() => items[1].props.onPress());
+    expect(checked()).toEqual([false, true]);
+    expect(changes).toEqual(['light', undefined, 'dark']);
+    expect(haptics.selection).toHaveBeenCalledTimes(3);
+  });
+
   it('rejects out-of-group values and ignores a mismatched item at runtime', () => {
     const onValueChange = jest.fn<void, [Mode]>();
     const onlyLight = jest.fn<void, ['light']>();
@@ -62,6 +172,8 @@ describe('RadioGroup', () => {
       ),
     } satisfies RadioGroupProps<Mode>;
 
+    // @ts-expect-error A deselectable group must be able to report undefined.
+    void (<RadioGroup {...props} allowDeselect />);
     // @ts-expect-error The controlled value cannot widen the inferred options.
     void (<RadioGroup {...props} value="system" />);
     // @ts-expect-error The callback must handle every option, including dark.
