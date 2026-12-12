@@ -1260,6 +1260,82 @@ describe('durable human interactions', () => {
   });
 });
 
+describe('Subagent tools', () => {
+  test('uses the owning submission, projects only public results and preserves the configuration', async () => {
+    const state = fixture();
+    scriptedToolRequests(state, [
+      [{ name: 'subagent', arguments: { description: 'Compare notes', prompt: 'Review notes' } }],
+    ]);
+    state.ports.subagent = jest.fn(async () => ({
+      id: 'task',
+      parentId: lane.sessionId,
+      originId: 'answer-delegate',
+      callId: 'call-1-0',
+      createdAt: 1,
+      description: 'Compare notes',
+      modelId: 'mock::mock' as const,
+      maxTurns: 24,
+      fork: false,
+      runs: [
+        {
+          key: 'internal',
+          userId: 'user',
+          answerId: 'a',
+          prompt: 'Private prompt',
+          background: false,
+          state: 'completed' as const,
+          createdAt: 1,
+        },
+      ],
+      report: 'Found notes',
+      totalTokens: 10,
+      costs: [],
+      unpriced: false,
+      files: [],
+    }));
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, subagents: true },
+      });
+      await submitAndWait(runtime, input('delegate'));
+      expect(state.ports.subagent).toHaveBeenCalledWith(
+        expect.objectContaining({ turnId: 'turn-delegate' }),
+        'call-1-0',
+        expect.objectContaining({ action: 'start', background: false, fork: false }),
+        expect.anything(),
+      );
+      expect(JSON.stringify(state.requests[1]!.messages)).toContain('Found notes');
+      expect(JSON.stringify(state.requests[1]!.messages)).not.toContain('Private prompt');
+      expect((await runtime.configuration(lane)).subagents).toBe(true);
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('a bounded child has no delegation tools', async () => {
+    const state = fixture();
+    state.ports.subagent = jest.fn();
+    const runtime = state.create();
+    await runtime.initialize(state.database, state.ports);
+    try {
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, maxTurns: 12 },
+      });
+      await submitAndWait(runtime, input('child'));
+      expect(getCurrentTools(state.requests[0]!.messages).map((tool) => tool.name)).not.toContain(
+        'subagent',
+      );
+      expect((await runtime.configuration(lane)).maxTurns).toBe(12);
+    } finally {
+      await runtime.close();
+    }
+  });
+});
+
 describe('Persistent Agent facade', () => {
   test('fits model-facing tool images on recovery of a working copy created without the extension', async () => {
     const state = fixture();

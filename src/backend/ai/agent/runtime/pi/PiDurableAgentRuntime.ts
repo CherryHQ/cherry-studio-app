@@ -96,6 +96,7 @@ import {
 import type { PiProviderDocument } from './piProviderDocument';
 import { createPiReplyEdits } from './piReplyEditing';
 import { isPiResponsesFileRejection } from './piResponsesFiles';
+import { createPiSubagentTools } from './piSubagent';
 import { PiToolBudget } from './piToolBudget';
 import {
   PI_WEB_FAILURE_GROUP,
@@ -578,6 +579,8 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       instructions: stored.instructions,
       initialInstructions: stored.initialInstructions,
       options: { ...stored.options },
+      ...(stored.subagents ? { subagents: true } : {}),
+      ...(stored.maxTurns ? { maxTurns: stored.maxTurns } : {}),
       tools: stored.tools.map((tool) => this.toolTemplate(tool)),
       ...(stored.mcpNamespaces
         ? { mcpNamespaces: stored.mcpNamespaces.map((namespace) => ({ ...namespace })) }
@@ -1304,6 +1307,41 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       });
     }
     this.replaceMcpExtensions(key, mcpExtensions);
+    if (configuration.subagents && this.requirePorts().subagent) {
+      capabilityTools.push(
+        ...createPiSubagentTools(async (command, api, context) => {
+          const signal = requireSignal(context);
+          const identity = await this.taskIdentity(lane, api, context);
+          const ports = this.requirePorts();
+          await ports.assertExecutionAllowed(identity, signal);
+          const result = await ports.subagent!(identity, api.callId, command, signal);
+          const artifacts =
+            !Array.isArray(result) && command.action === 'start' && !command.background
+              ? result.files.flatMap((file) =>
+                  file.filename
+                    ? [
+                        {
+                          ref: { kind: 'managed-file' as const, fileEntryId: file.fileEntryId },
+                          name: file.filename,
+                          mediaType: file.mediaType,
+                          kind: 'created' as const,
+                        },
+                      ]
+                    : [],
+                )
+              : [];
+          if (artifacts.length) {
+            await ports.admitArtifacts(identity, artifacts, signal);
+            await this.requireRuntime().grantFiles(
+              key,
+              artifacts.map((item) => item.ref.fileEntryId),
+              context,
+            );
+          }
+          return { result, artifacts };
+        }),
+      );
+    }
     const modelId = configuration.model.modelId.trim();
     const capabilities: Extension = {
       ...extension,
@@ -1407,6 +1445,7 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
       },
       // The reserved instructions section renders last; the extension keeps fixed rules first.
       instructions: null,
+      maxTurns: configuration.maxTurns ?? null,
       extensions: [capabilities, ...mcpExtensions, ...(fitImages ? [fitImages] : [])],
       ...(compaction ? { compaction } : {}),
     };
@@ -1434,13 +1473,19 @@ export class PiDurableAgentRuntime implements DurableAgentRuntime {
             .nativeWebTools?.(input.model, input.options)
             .catch(() => undefined)
         : undefined;
+    const webRoutes = input.webTools
+      ? resolvePiWebToolRoutes(input.webTools, native, input.tools)
+      : undefined;
+    // Preserve the selected native search route on endpoints that reject function tools alongside it.
+    const nativeOnly =
+      !native?.functionToolMixing &&
+      (webRoutes?.search === 'server' || webRoutes?.fetch === 'server');
     return PiConfigurationSchema.parse({
       ...input,
       version: 2,
       tools: input.tools.map(piToolBlueprint),
-      ...(input.webTools
-        ? { webRoutes: resolvePiWebToolRoutes(input.webTools, native, input.tools) }
-        : {}),
+      ...(webRoutes ? { webRoutes } : {}),
+      ...(input.subagents && (input.kind === 'image' || nativeOnly) ? { subagents: false } : {}),
     });
   }
 
