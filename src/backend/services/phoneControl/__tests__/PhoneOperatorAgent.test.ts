@@ -49,6 +49,17 @@ function observe(
   };
 }
 
+function observeList(text: string, includeScreenshot: boolean, capturedAt: number) {
+  const screen = observe(text, includeScreenshot, capturedAt);
+  screen.uiTree[0] = {
+    ...screen.uiTree[0]!,
+    bounds: { left: 0, top: 0, right: screen.width, bottom: screen.height },
+    clickable: false,
+    scrollable: true,
+  };
+  return screen;
+}
+
 function setup(
   taskOptions: Partial<
     Pick<Parameters<PhoneOperatorAgent['run']>[0], 'ownPackageName' | 'targetApp' | 'getSurface'>
@@ -186,7 +197,7 @@ test.each(['mid-task', 'another protected app'] as const)(
       if (status === 'waiting_user' && pauseReason === 'app_conflict') task.gate.stop();
     });
     if (scenario === 'mid-task') {
-      task.capture.mockResolvedValueOnce(observe('Notes', true, 1));
+      task.capture.mockResolvedValueOnce(observeList('Notes', true, 1));
       task.decide.mockResolvedValueOnce({
         type: 'action',
         action: swipe,
@@ -390,10 +401,10 @@ test.each(['foreground_accessibility', 'virtual_display'] as const)(
 );
 
 test('switches from tree observations to fresh screenshots when the virtual display loses its tree', async () => {
-  const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
+  const { task, confirmations } = setupReview(8);
   let captureCount = 0;
   task.capture.mockImplementation(async (displayId, includeScreenshot) => {
-    const screen = observe('Notes', includeScreenshot, ++captureCount);
+    const screen = observeList('Notes', includeScreenshot, ++captureCount);
     return { ...screen, displayId, uiTree: captureCount === 1 ? screen.uiTree : [] };
   });
   const scroll = { type: 'action', action: swipe, description: 'Scroll notes' } as const;
@@ -402,6 +413,8 @@ test('switches from tree observations to fresh screenshots when the virtual disp
     .mockResolvedValueOnce(scroll)
     .mockResolvedValue(complete);
   await expect(task.run()).resolves.toMatchObject({ status: 'completed' });
+  expect(confirmations).toMatchObject([{ riskLevel: 'unknown', allowTaskWide: false }]);
+  expect(task.capture.mock.calls[3]).toEqual([8, true]);
   expect(
     task.decide.mock.calls.map(([{ observation }]) => [
       observation.capturedAt,
@@ -411,18 +424,25 @@ test('switches from tree observations to fresh screenshots when the virtual disp
   ).toEqual([
     [1, 1, screenshot],
     [3, 0, screenshot],
-    [4, 0, screenshot],
     [5, 0, screenshot],
+    [6, 0, screenshot],
   ]);
 });
 
 test('uses the tree between screenshots, refreshes after failure, and bounds decision memory', async () => {
   const task = setup();
+  let captureCount = 0;
   let actions = 0;
+  task.capture.mockImplementation(async (_id, includeScreenshot) =>
+    observeList(
+      actions === 10 ? 'Expected result' : 'Open draft',
+      includeScreenshot,
+      ++captureCount,
+    ),
+  );
   task.decide.mockImplementation(async (input) => {
     if (input.isVerifying) return { type: 'complete', summary: input.observation.uiTree[0]!.text! };
     if (actions === 10) {
-      task.setLabel('Expected result');
       return { type: 'complete', summary: 'Unverified model claim' };
     }
     return { type: 'action', action: swipe, description: 'Scroll notes ' + ++actions };
@@ -604,8 +624,20 @@ function observeRows(
   };
 }
 
+const grid = '80'.repeat(256);
+const changedCells = (start: number, count: number, value: string) =>
+  grid.slice(0, start * 2) + value.repeat(count) + grid.slice((start + count) * 2);
+
 test.each([
-  ['blinking cursor', { screenshotBase64: 'changed' }, true],
+  ['blinking cursor', { screenshotBase64: 'changed', visualGrid: changedCells(2, 1, '92') }, true],
+  ['popup beside target', { visualGrid: changedCells(19, 1, '93') }, false],
+  ['38 cells outside target', { visualGrid: changedCells(100, 38, '95') }, true],
+  ['reordered content', { visualGrid: changedCells(100, 39, '95') }, false],
+  ['global delta of 20', { visualGrid: changedCells(32, 224, '94') }, true],
+  ['identical legacy screenshot', { visualGrid: undefined }, true],
+  ['changed legacy screenshot', { visualGrid: undefined, screenshotBase64: 'changed' }, false],
+  ['malformed grid', { visualGrid: '80', screenshotBase64: 'changed' }, false],
+  ['missing screenshot', { screenshotBase64: undefined }, false],
   ['other activity', { activityName: 'Other' }, false],
   ['other package', { packageName: 'com.example.other' }, false],
   ['other display', { displayId: 0 }, false],
@@ -615,7 +647,13 @@ test.each([
   'binds a vision-only approval to its window (%s)',
   async (_scenario, change, allowed) => {
     const { task, confirmations } = setupReview(8);
-    const screen = { ...observe('', true, 1), displayId: 8, activityName: 'Notes', uiTree: [] };
+    const screen = {
+      ...observe('', true, 1),
+      displayId: 8,
+      activityName: 'Notes',
+      uiTree: [],
+      visualGrid: grid,
+    };
     task.capture
       .mockResolvedValueOnce(screen)
       .mockResolvedValueOnce({ ...screen, ...change })
@@ -624,6 +662,7 @@ test.each([
       .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Tap the icon' })
       .mockResolvedValue(complete);
     await task.run();
+    expect(task.capture.mock.calls[1]).toEqual([8, true]);
     expect(confirmations).toMatchObject([
       {
         screenshotBase64: screenshot,
@@ -640,10 +679,60 @@ test.each([
   },
 );
 
+test('rejects a changed screenshot when the approved frame had no grid or meaningful label', async () => {
+  const { task, confirmations } = setupReview(8);
+  const screen = observeRows(8, '');
+  screen.uiTree[0]!.clickable = false;
+  screen.uiTree[0]!.resourceId = 'app:id/content';
+  task.capture.mockResolvedValueOnce(screen).mockResolvedValue({
+    ...screen,
+    screenshotBase64: 'changed',
+    visualGrid: grid,
+  });
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Tap icon' })
+    .mockResolvedValue(complete);
+  await task.run();
+  expect(confirmations).toHaveLength(1);
+  expect(task.capture.mock.calls[1]).toEqual([8, true]);
+  expect(task.perform).not.toHaveBeenCalled();
+});
+
+test('re-evaluates a generic button if checkout appears between decision and dispatch', async () => {
+  const { task, confirmations } = setupReview(8);
+  task.capture
+    .mockResolvedValueOnce(observeRows(8, 'Continue'))
+    .mockResolvedValue(observeRows(8, 'Continue', '$29'));
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Continue' })
+    .mockResolvedValue(complete);
+  await task.run();
+  expect(task.decide.mock.calls[1]?.[0].feedback).toContain('target changed');
+  expect(confirmations).toHaveLength(0);
+  expect(task.perform).not.toHaveBeenCalled();
+});
+
+test('rechecks the destination patch of an approved vision-only swipe', async () => {
+  const { task, confirmations } = setupReview(8);
+  const screen = { ...observeRows(8, ''), uiTree: [], visualGrid: grid };
+  task.capture.mockResolvedValueOnce(screen).mockResolvedValue({
+    ...screen,
+    visualGrid: changedCells(18, 1, '00'),
+    screenshotBase64: 'changed',
+  });
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: swipe, description: 'Scroll' })
+    .mockResolvedValue(complete);
+  await task.run();
+  expect(confirmations).toMatchObject([{ riskLevel: 'unknown' }]);
+  expect(task.capture.mock.calls[1]).toEqual([8, true]);
+  expect(task.perform).not.toHaveBeenCalled();
+});
+
 test.each([
   [0, undefined, 'tap'],
-  [4, 499, 'tap'],
-  [4, 500, 'long_press'],
+  [32, 499, 'tap'],
+  [32, 500, 'long_press'],
 ] as const)(
   'reviews a %i px swipe lasting %s ms as a %s at its origin',
   async (distance, durationMs, type) => {
@@ -677,6 +766,33 @@ test.each([
         expectedTargetBounds: { left: 0, top: 0, right: 100, bottom: 50 },
       },
       0,
+      packageName,
+    );
+  },
+);
+
+test.each([
+  [40, 'tap'],
+  [8, 'swipe'],
+] as const)(
+  'uses a device touch slop of %i and reviews a neutral same-button swipe as %s',
+  async (touchSlopPx, type) => {
+    const { task, confirmations } = setupReview(8);
+    const screen = { ...observeRows(8, 'Continue'), touchSlopPx };
+    task.capture.mockResolvedValue(screen);
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        description: 'Move',
+        action: { type: 'swipe', from: { x: 50, y: 25 }, to: { x: 90, y: 25 } },
+      })
+      .mockResolvedValue(complete);
+    await task.run();
+    expect(confirmations).toMatchObject([{ riskLevel: 'unknown', allowTaskWide: false }]);
+    expect(task.capture.mock.calls[1]).toEqual([8, false]);
+    expect(task.perform).toHaveBeenCalledWith(
+      expect.objectContaining({ type, confirmationToken: confirmations[0]!.id }),
+      8,
       packageName,
     );
   },
@@ -738,11 +854,12 @@ test.each([0, 8])(
   },
 );
 
-test('shows the observed amount, merchant and order and dispatches one unchanged transaction', async () => {
+test.each([
+  ['Place order', 'order'],
+  ['确定', 'pay'],
+] as const)('shows the observed transaction before dispatching %s', async (label, actionKind) => {
   const { task, confirmations } = setupReview();
-  task.capture.mockResolvedValue(
-    observeRows(0, 'Place order', '$19.90', 'Merchant: Alice', 'Order #123'),
-  );
+  task.capture.mockResolvedValue(observeRows(0, label, '$19.90', 'Merchant: Alice', 'Order #123'));
   task.decide
     .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Continue' })
     .mockResolvedValue(complete);
@@ -752,7 +869,15 @@ test('shows the observed amount, merchant and order and dispatches one unchanged
     steps: [{ action: 'tap' }],
   });
   expect(confirmations).toMatchObject([
-    { actionKind: 'order', isPayment: true, allowTaskWide: false },
+    {
+      actionKind,
+      isPayment: true,
+      allowTaskWide: false,
+      transactionContext: {
+        amounts: ['$19.90'],
+        details: ['Merchant: Alice', 'Order #123'],
+      },
+    },
   ]);
   const confirmation = confirmations[0]!;
   for (const value of ['$19.90', 'Alice', '123'])

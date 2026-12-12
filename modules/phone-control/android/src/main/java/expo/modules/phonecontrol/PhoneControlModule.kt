@@ -14,6 +14,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.Display
+import android.view.ViewConfiguration
 import expo.modules.kotlin.functions.Coroutine
 import expo.modules.kotlin.functions.Queues
 import expo.modules.kotlin.modules.Module
@@ -39,6 +40,8 @@ class PhoneControlModule : Module() {
   private var overlay: FloatingCapsuleOverlay? = null
   private var pairingWatch: Job? = null
   private val context: Context? get() = appContext.reactContext?.applicationContext
+  private val touchSlopPx: Int
+    get() = context?.let { app -> ViewConfiguration.get(app).scaledTouchSlop } ?: 32
   private val activityContext: Context? get() = appContext.currentActivity ?: context
   private val service: PhoneControlAccessibilityService?
     get() = PhoneControlAccessibilityService.instance
@@ -356,6 +359,7 @@ class PhoneControlModule : Module() {
       "canCreateVirtualDisplay" to displaySupported,
       "canCaptureScreen" to (canCapture || displayReady),
       "canDispatchTouch" to (canDispatch || displayReady),
+      "touchSlopPx" to touchSlopPx,
       "supportsIndependentFocus" to independentFocus,
       "supportsImeIsolation" to imeIsolation,
       "needsXiaomiSecuritySetting" to needsXiaomiSetting,
@@ -444,7 +448,7 @@ class PhoneControlModule : Module() {
     val size = bridge.size(displayId) ?: return null
     val screen = accessibility.readScreen(displayId) ?: return null
     val window = screen.window
-    var screenshot: String? = null
+    var screenshot: PhoneControlScreenshot? = null
     if (window.blockedReason != null || screen.hasPasswordField) bridge.invalidateFrames(displayId)
     if (window.blockedReason == null && includeScreenshot && !screen.hasPasswordField) {
       screenshot = accessibility.screenshot(displayId, window, size)
@@ -462,6 +466,7 @@ class PhoneControlModule : Module() {
       put("displayId", displayId)
       put("width", size.x)
       put("height", size.y)
+      put("touchSlopPx", touchSlopPx)
       current.packageName?.let { owner ->
         put("packageName", owner)
         appLabel(owner)?.let { put("appLabel", it) }
@@ -474,7 +479,8 @@ class PhoneControlModule : Module() {
         put("uiTree", screen.nodes)
         put("hasPasswordField", screen.hasPasswordField)
         screenshot?.let {
-          put("screenshotBase64", it)
+          put("screenshotBase64", it.base64)
+          put("visualGrid", it.visualGrid)
           put("mimeType", "image/jpeg")
         }
       }
@@ -492,6 +498,7 @@ class PhoneControlModule : Module() {
     val size = bridge.size(id) ?: return null
     val snapshot = mutableMapOf<String, Any>(
       "displayId" to id, "width" to size.x, "height" to size.y, "capturedAt" to System.currentTimeMillis(),
+      "touchSlopPx" to touchSlopPx,
       "uiTree" to emptyList<Map<String, Any>>(),
     )
     fun blocked(reason: String, owner: String? = null): Map<String, Any> {
@@ -544,7 +551,8 @@ class PhoneControlModule : Module() {
     if (screen != null) snapshot["hasPasswordField"] = sensitive
     if (pixels != null) {
       if (window != null && accessibility?.mayExposeScreenshot(id, window, fullDisplay = true) == true) {
-        snapshot["screenshotBase64"] = pixels
+        snapshot["screenshotBase64"] = pixels.base64
+        snapshot["visualGrid"] = pixels.visualGrid
         snapshot["mimeType"] = "image/jpeg"
       } else {
         bridge.invalidateFrames(id)
@@ -648,7 +656,7 @@ class PhoneControlModule : Module() {
         val from = coordinates(if (type == "swipe") request["from"] as? Map<*, *> else request, bounds)
         val to = if (type == "swipe") coordinates(request["to"] as? Map<*, *>, bounds) else from
         if (from == null || to == null) return actionResult(false, "invalid_coordinates")
-        if (type == "swipe" && hypot(to.first - from.first, to.second - from.second) <= 4f) {
+        if (type == "swipe" && hypot(to.first - from.first, to.second - from.second) <= touchSlopPx) {
           return actionResult(false, "invalid_swipe_distance")
         }
         if (target?.contains(from.first.toInt(), from.second.toInt()) == false ||

@@ -75,7 +75,12 @@ export function createPhoneOperatorDecider(
       preflightForVision ?? (await raceAbort(runtime.preflightModel(model), signal));
     const acceptsImages = preflight.inputModalities.includes('image');
     const decide: PhoneOperatorDecider = async ({ observation, ...context }, observationSignal) => {
-      const { screenshotBase64, mimeType = 'image/jpeg', ...screen } = observation;
+      const {
+        screenshotBase64,
+        mimeType = 'image/jpeg',
+        visualGrid: _visualGrid,
+        ...screen
+      } = observation;
       const input: RuntimeInputPart[] = [
         {
           type: 'text',

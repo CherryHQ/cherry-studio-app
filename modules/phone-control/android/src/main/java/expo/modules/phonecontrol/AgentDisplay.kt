@@ -143,7 +143,7 @@ internal class AgentDisplay(
     synchronized(reader) { reader.acquireLatestImage()?.close() }
   }
 
-  suspend fun capture(requireFreshAfterMs: Long? = null, minimumFrameTimeMs: Long = 0): String? {
+  suspend fun capture(requireFreshAfterMs: Long? = null, minimumFrameTimeMs: Long = 0): PhoneControlScreenshot? {
     val threshold = maxOf(requireFreshAfterMs ?: 0L, minimumFrameTimeMs)
     if (requireFreshAfterMs != null) {
       withTimeoutOrNull(500L) {

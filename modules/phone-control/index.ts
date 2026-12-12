@@ -8,10 +8,10 @@ import type {
   PhoneControlAppInfo,
   PhoneControlCapsuleState,
   PhoneControlBlockedReason,
+  PhoneControlObservation,
   PhoneControlPairingOptions,
   PhoneControlPairingResult,
   PhoneControlPairingStatus,
-  PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
   PhoneControlShellGrantResult,
 } from '@/shared/contracts/phoneControl';
@@ -69,7 +69,7 @@ export interface PhoneControlNativeModule extends Pick<
   captureState(
     displayId: number,
     includeScreenshot: boolean,
-  ): Promise<PhoneControlScreenSnapshot | null>;
+  ): Promise<PhoneControlObservation | null>;
   performAction(request: PhoneControlActionRequest): Promise<PhoneControlActionResult>;
   createVirtualDisplay(
     options: PhoneControlVirtualDisplayOptions,

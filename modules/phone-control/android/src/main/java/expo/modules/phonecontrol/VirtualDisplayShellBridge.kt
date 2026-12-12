@@ -196,7 +196,7 @@ internal class VirtualDisplayShellBridge(
     freshAfterMs = SystemClock.elapsedRealtime() + 1L
   }
 
-  suspend fun capture(id: Int, windowSinceMs: Long): String? {
+  suspend fun capture(id: Int, windowSinceMs: Long): PhoneControlScreenshot? {
     val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return null
     val threshold = freshAfterMs
     val frame = target.capture(threshold, windowSinceMs) ?: return null

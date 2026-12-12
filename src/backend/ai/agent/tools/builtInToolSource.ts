@@ -48,7 +48,7 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
-import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
+import { type ActionRunProvenance, UNKNOWN_RUN_PROVENANCE } from '@/shared/utils/actionRiskPolicy';
 
 import { isPhoneControlAvailable } from '../../../../../modules/phone-control';
 import type { TurnToolResources } from '../resources/managedFileResolver';
@@ -215,7 +215,7 @@ export function createSystemCapabilitySource(
     async getTools({
       workspaceFolderId,
       sessionId,
-      provenance,
+      provenance = UNKNOWN_RUN_PROVENANCE,
       agentId,
       askUser,
       model,
@@ -377,7 +377,7 @@ async function createCatalog(
   transcriptionEngine: VoiceEngineId | null,
   model: RuntimeModel,
   sessionId: string | undefined,
-  provenance?: ActionRunProvenance,
+  provenance: ActionRunProvenance,
 ): Promise<Map<string, RuntimeTool>> {
   const phoneControl =
     deps.platform === 'android' &&
@@ -442,15 +442,7 @@ async function createCatalog(
     ...(phoneControl
       ? [
           createPhoneListAppsTool(phoneControl),
-          createPhoneRunTaskTool(
-            phoneControl,
-            model,
-            sessionId,
-            provenance ?? {
-              origin: 'ui',
-              attendance: 'interactive',
-            },
-          ),
+          createPhoneRunTaskTool(phoneControl, model, sessionId, provenance),
         ]
       : []),
     createDownloadFileTool(fileAccess.folderId),

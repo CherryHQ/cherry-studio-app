@@ -634,10 +634,29 @@ test('returns blocked windows without UI content and rejects screenshots for sen
   );
 });
 
-test('rejects degenerate swipes before consuming approval or injecting a gesture', () => {
+test('pairs the pre-compression luma grid with each permitted foreground or virtual screenshot', () => {
+  const encode = service.split('internal fun encodePhoneControlJpeg(')[1]!;
+  expect(encode).toMatch(/visualGrid\(bitmap\)[\s\S]*?\.compress\(Bitmap\.CompressFormat\.JPEG/);
+  expect(service).toContain('GRID_SIZE = 16');
+  expect(service).toContain('bitmap.getPixels(');
+  expect(encode).toContain('if (scaled !== bitmap) scaled.recycle()');
+  expect(frames).toContain('encodePhoneControlJpeg(it.bitmap)');
+  expect(virtualDisplay).toMatch(/suspend fun capture\([^)]+\): PhoneControlScreenshot\?/);
+  expect(bridge).toMatch(
+    /screenshot\?\.let \{\s*put\("screenshotBase64", it\.base64\)\s*put\("visualGrid", it\.visualGrid\)/,
+  );
+  expect(bridge).toMatch(
+    /snapshot\["screenshotBase64"\] = pixels\.base64\s*snapshot\["visualGrid"\] = pixels\.visualGrid/,
+  );
+});
+
+test('uses the reported Android touch slop before consuming approval or injecting a gesture', () => {
+  expect(bridge).toContain('ViewConfiguration.get(app).scaledTouchSlop');
+  expect(bridge).toContain('put("touchSlopPx", touchSlopPx)');
+  expect(bridge.match(/"touchSlopPx" to touchSlopPx/g)).toHaveLength(2);
   const gesture = bridge.split('"tap", "long_press", "swipe" ->')[1]?.split('"input_text" ->')[0];
   expect(gesture).toMatch(
-    /type == "swipe"[\s\S]*?hypot\([^)]*\) <= 4f[\s\S]*?"invalid_swipe_distance"[\s\S]*?beforeDispatch\(\)[\s\S]*?dispatchTouch/,
+    /type == "swipe"[\s\S]*?hypot\([^)]*\) <= touchSlopPx[\s\S]*?"invalid_swipe_distance"[\s\S]*?beforeDispatch\(\)[\s\S]*?dispatchTouch/,
   );
   expect(gesture).toContain('target?.contains(from.first.toInt(), from.second.toInt())');
   expect(gesture).toContain('swipeEnd?.contains(to.first.toInt(), to.second.toInt())');

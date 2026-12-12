@@ -111,7 +111,6 @@ describe('classifyPhoneAction', () => {
     { type: 'back' },
     { type: 'home' },
     { type: 'recents' },
-    { type: 'swipe', from: { x: 110, y: 30 }, to: { x: 110, y: 90 } },
     { type: 'launch_app', packageName: 'com.example.notes' },
     { type: 'wait', durationMs: 100 },
   ] satisfies (PhoneControlActionRequest | { type: 'read' | 'capture' })[])(
@@ -124,6 +123,84 @@ describe('classifyPhoneAction', () => {
       });
     },
   );
+
+  const detail = (text: string) =>
+    node({ text, clickable: false, bounds: { left: 0, top: 100, right: 360, bottom: 150 } });
+
+  test.each([
+    '确定',
+    '确认',
+    '好',
+    '继续',
+    '下一步',
+    '提交',
+    '完成',
+    'OK',
+    'Confirm',
+    'Continue',
+    'Submit',
+    'Done',
+    'Next',
+  ])('uses a separate amount to recognize the payment button %s', (text) => {
+    const checkout = screen(node({ text }), detail('￥ 12.50'));
+    expect(classifyPhoneAction(tap, checkout, 'Tap the button')).toMatchObject({
+      level: 'irreversible',
+      payment: true,
+      sensitive: { kind: 'pay', confidence: 'high' },
+    });
+  });
+
+  test.each(['btn_ok', 'confirm', 'btnSubmit'])('cannot downgrade checkout id %s', (id) => {
+    const button = node({ resourceId: 'app:id/' + id });
+    for (const checkout of [
+      screen(button, detail('Payee: Alice')),
+      screen(button, detail('确认支付')),
+      screen(button, detail('USD')),
+      screen(button, detail('€42'), detail('Merchant: ' + 'a'.repeat(300))),
+      { ...screen(button), activityName: 'app.CheckoutActivity' },
+    ]) {
+      expect(
+        classifyPhoneAction({ ...tap, type: 'long_press' }, checkout, 'Open', 'send'),
+      ).toMatchObject({ level: 'irreversible', payment: true });
+    }
+  });
+
+  test('keeps unrelated navigation and ordinary confirmation outside the payment flow', () => {
+    expect(classifyPhoneAction(tap, screen(node({ text: 'Back' }), detail('¥50'))).level).toBe(
+      'change',
+    );
+    expect(
+      classifyPhoneAction(tap, screen(node({ text: 'OK' }), detail('Account settings'))).level,
+    ).toBe('change');
+  });
+
+  test('only allows clear scrolling outside the touch slop and across distinct controls', () => {
+    const list = node({
+      clickable: false,
+      scrollable: true,
+      bounds: { left: 0, top: 0, right: 360, bottom: 640 },
+    });
+    const button = node({ text: 'Continue', bounds: { left: 0, top: 0, right: 200, bottom: 50 } });
+    const short = { ...swipe, to: { x: 82, y: 25 } };
+    for (const [gesture, observation] of [
+      [short, screen(list)],
+      [swipe, { ...screen(list), touchSlopPx: 100 }],
+      [swipe, screen(list, button)],
+      [swipe, screen()],
+      [swipe, screen(node({ text: 'Notes' }))],
+      [swipe, screen({ ...list, bounds: node({}).bounds })],
+    ] as const) {
+      expect(classifyPhoneAction(gesture, observation, 'Scroll')).toMatchObject({
+        level: 'unknown',
+        requiresAsk: true,
+      });
+    }
+    expect(classifyPhoneAction(short, { ...screen(list), touchSlopPx: 12 }).level).toBe('change');
+    expect(classifyPhoneAction(swipe, screen(list, detail('Pay'))).level).toBe('change');
+    expect(
+      classifyPhoneAction(short, screen(button, detail('$25')), 'Scroll', 'other'),
+    ).toMatchObject({ level: 'irreversible', payment: true });
+  });
 
   test('selects the smallest control at each endpoint and deduplicates shared hits', () => {
     const container = node({ text: 'Delete', bounds: { left: 0, top: 0, right: 200, bottom: 50 } });

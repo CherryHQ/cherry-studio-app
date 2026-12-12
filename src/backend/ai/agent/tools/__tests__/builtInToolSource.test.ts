@@ -139,7 +139,12 @@ describe('createSystemCapabilitySource', () => {
       listApps: jest.fn(),
       runTask: jest.fn().mockResolvedValue({ status: 'completed', summary: 'Verified', steps: [] }),
     };
-    const android = { platform: 'android', phoneControl, sessionId: 'conversation' };
+    const android = {
+      platform: 'android',
+      phoneControl,
+      sessionId: 'conversation',
+      provenance: { origin: 'ui', attendance: 'interactive' },
+    } as const;
     const phoneTools = (tools: readonly RuntimeTool[]) =>
       tools.filter((tool) => tool.providerName.startsWith('phone_'));
     expect(phoneTools(await resolve({}, android))).toEqual([]);
@@ -191,11 +196,12 @@ describe('createSystemCapabilitySource', () => {
   });
 
   test.each([
-    { origin: 'remote', attendance: 'interactive', label: 'Send' },
-    { origin: 'ui', attendance: 'unattended', label: '' },
+    { provenance: { origin: 'remote', attendance: 'interactive' }, label: 'Send' },
+    { provenance: { origin: 'ui', attendance: 'unattended' }, label: '' },
+    { provenance: undefined, label: 'Send' },
   ] as const)(
-    'denies a sensitive phone action for $origin/$attendance before review or dispatch',
-    async ({ origin, attendance, label }) => {
+    'denies a sensitive phone action before review or dispatch with provenance $provenance',
+    async ({ provenance, label }) => {
       const native = phoneControlBridge.getPhoneControl();
       const check = await native.getSelfCheck();
       const performAction = jest.fn();
@@ -244,6 +250,7 @@ describe('createSystemCapabilitySource', () => {
           description: 'Tap the control',
         }),
       });
+      const runTask = jest.spyOn(phone.tools, 'runTask');
       const review = jest.fn();
       phone.module.subscribe(() => {
         const pending = phone.module.getSnapshot().pendingConfirmation;
@@ -258,7 +265,7 @@ describe('createSystemCapabilitySource', () => {
           {
             platform: 'android',
             phoneControl: phone.tools,
-            provenance: { origin, attendance },
+            provenance,
           },
         );
         const tool = tools.find(({ providerName }) => providerName === 'phone_run_task')!;
@@ -270,6 +277,12 @@ describe('createSystemCapabilitySource', () => {
             turnId: 'turn',
           }),
         ).resolves.toMatchObject({ value: { status: 'action_denied', steps: [] } });
+        expect(runTask).toHaveBeenCalledWith(
+          expect.objectContaining({
+            provenance: provenance ?? { origin: 'unknown', attendance: 'unattended' },
+          }),
+          expect.any(AbortSignal),
+        );
         expect(review).not.toHaveBeenCalled();
         expect(performAction).not.toHaveBeenCalled();
       } finally {
@@ -1434,7 +1447,7 @@ async function resolve(
   );
   return source.getTools({
     sessionId: options.sessionId,
-    provenance: options.provenance,
+    ...(options.provenance && { provenance: options.provenance }),
     acceptsImages: options.acceptsImages ?? true,
     askUser: options.askUser ?? noAskUser,
     documentParserMode: options.documentParserMode ?? 'builtin',

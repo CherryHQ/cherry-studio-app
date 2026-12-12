@@ -5,8 +5,8 @@ import type {
   PhoneControlActionRequest,
   PhoneControlActionResult,
   PhoneControlMode,
+  PhoneControlObservation,
   PhoneControlPairingOptions,
-  PhoneControlScreenSnapshot,
   PhoneControlSelfCheck,
   PhoneControlShellGrantResult,
 } from '@/shared/contracts/phoneControl';
@@ -17,7 +17,7 @@ import {
   type PhoneControlNativeModule,
 } from '../../../../modules/phone-control';
 
-export type PhoneControlObservation = PhoneControlScreenSnapshot;
+export type { PhoneControlObservation };
 
 export type PhoneControlSurface = {
   mode: PhoneControlMode;

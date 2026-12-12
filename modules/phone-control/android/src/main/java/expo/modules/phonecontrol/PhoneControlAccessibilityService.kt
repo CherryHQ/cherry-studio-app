@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
@@ -259,14 +260,14 @@ class PhoneControlAccessibilityService : AccessibilityService() {
       }
     } ?: false
 
-  internal suspend fun screenshot(displayId: Int, window: Window, size: Point): String? = withTimeoutOrNull(2_000) {
+  internal suspend fun screenshot(displayId: Int, window: Window, size: Point): PhoneControlScreenshot? = withTimeoutOrNull(2_000) {
     if (Build.VERSION.SDK_INT < 34 && !mayExposeScreenshot(displayId, window)) return@withTimeoutOrNull null
     suspendCancellableCoroutine { continuation ->
       val executor = Dispatchers.Default.asExecutor()
       val callback = object : TakeScreenshotCallback {
         override fun onSuccess(result: ScreenshotResult) {
           val buffer = result.hardwareBuffer
-          val jpeg = try {
+          val screenshot = try {
             if (continuation.isActive) {
               Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)?.let { hardwareBitmap ->
                 try {
@@ -295,7 +296,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
           } finally {
             buffer.close()
           }
-          if (continuation.isActive) continuation.resume(jpeg)
+          if (continuation.isActive) continuation.resume(screenshot)
         }
 
         override fun onFailure(errorCode: Int) {
@@ -509,14 +510,44 @@ private fun isSystemDialogPackage(packageName: String): Boolean =
 
 internal fun isProtectedPhoneControlPackage(packageName: String): Boolean = packageName in PROTECTED_PACKAGES || isSystemDialogPackage(packageName)
 
-internal fun encodePhoneControlJpeg(bitmap: Bitmap): String? {
+internal data class PhoneControlScreenshot(val base64: String, val visualGrid: String)
+
+private const val GRID_SIZE = 16
+
+private fun visualGrid(bitmap: Bitmap): String {
+  val width = bitmap.width
+  val height = bitmap.height
+  val row = IntArray(width)
+  val sums = LongArray(GRID_SIZE * GRID_SIZE)
+  val counts = IntArray(sums.size)
+  for (y in 0 until height) {
+    bitmap.getPixels(row, 0, width, 0, y, width, 1)
+    val offset = (y * GRID_SIZE / height) * GRID_SIZE
+    for (x in row.indices) {
+      val cell = offset + x * GRID_SIZE / width
+      val pixel = row[x]
+      sums[cell] += 299L * Color.red(pixel) + 587L * Color.green(pixel) + 114L * Color.blue(pixel)
+      counts[cell]++
+    }
+  }
+  return buildString(sums.size * 2) {
+    for (i in sums.indices) {
+      val weight = counts[i].coerceAtLeast(1) * 1000L
+      val luma = (sums[i] + weight / 2) / weight
+      append(luma.toString(16).padStart(2, '0'))
+    }
+  }
+}
+
+internal fun encodePhoneControlJpeg(bitmap: Bitmap): PhoneControlScreenshot? {
+  val grid = visualGrid(bitmap)
   val width = bitmap.width.coerceAtMost(960)
   val height = (bitmap.height * (width.toDouble() / bitmap.width)).roundToInt().coerceAtLeast(1)
   val scaled = Bitmap.createScaledBitmap(bitmap, width, height, true)
   try {
     return ByteArrayOutputStream().use { output ->
       if (scaled.compress(Bitmap.CompressFormat.JPEG, 78, output)) {
-        Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
+        PhoneControlScreenshot(Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP), grid)
       } else null
     }
   } finally {

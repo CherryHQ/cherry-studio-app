@@ -2,6 +2,7 @@ import type {
   PhoneControlActionRequest,
   PhoneControlSensitiveActionKind,
   PhoneControlTakeoverReason,
+  PhoneControlTransactionContext,
   PhoneControlUiTreeNode,
 } from '@/shared/contracts/phoneControl';
 import type { ActionRisk } from '@/shared/utils/actionRiskPolicy';
@@ -18,6 +19,12 @@ const ORDER_BUTTON =
   /^(?:(?:place|confirm|submit) (?:the |my |your )?order|order now|下单|提交订单|确认订单)$/i;
 const MAX_TRANSACTION_SUMMARY_LENGTH = 600;
 const GENERIC_SUBMISSION = /^(?:(?:button|btn) )?(?:send|submit|发送|提交)(?: (?:button|btn))?$/i;
+const CONFIRM_CONTROL =
+  /^(?:(?:button|btn) )?(?:确定|确认|好|继续|下一步|提交|完成|ok|confirm|continue|submit|done|next)(?: (?:button|btn))?$/i;
+const PAYMENT_SCREEN =
+  /\b(?:checkout|check out|pay|payment|purchase|buy now|order|payee|recipient|merchant|seller|vendor|beneficiary|amount|currency|total|transfer money|transfer to)\b|收银台|结算|下单|订单|支付|付款|收款|商家|商户|卖家|金额|应付|合计|总计|转账|結算|訂單|商戶|賣家|金額|應付|合計|總計|轉帳/i;
+const CURRENCY =
+  /[$€£¥￥₹₽₩₺₫]|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND|INR|KRW|RMB)\b|^(?:元|円|人民币)$/;
 const SENSITIVE_TARGETS: readonly [PhoneControlSensitiveActionKind, RegExp][] = [
   [
     'order',
@@ -63,11 +70,14 @@ function labels(node: PhoneControlUiTreeNode): string[] {
   );
 }
 
-export type PhoneControlTransactionContext = {
-  summary: string;
-  amounts: string[];
-  details: string[];
-};
+export function hasMeaningfulUiTree(nodes: PhoneControlUiTreeNode[]) {
+  return nodes.some(
+    (node) =>
+      node.text?.trim() ||
+      node.contentDescription?.trim() ||
+      ((node.clickable || node.editable) && node.resourceId?.trim()),
+  );
+}
 
 export function extractTransactionContext(
   observation: PhoneControlObservation,
@@ -116,6 +126,23 @@ export function extractTransactionContext(
   return { amounts: sortedAmounts, details: sortedDetails, summary };
 }
 
+function hasPaymentSignals(observation: PhoneControlObservation) {
+  // Incomplete or oversized details can still require payment takeover.
+  const activity = normalize(observation.activityName ?? '');
+  if (PAYMENT_SCREEN.test(activity) || PAYMENT_PROMPT.test(activity)) return true;
+  return observation.uiTree.some((node) =>
+    labels(node).some((label) => {
+      const value = normalize(label);
+      return (
+        PAYMENT_SCREEN.test(value) ||
+        PAYMENT_PROMPT.test(value) ||
+        CURRENCY.test(value) ||
+        PAYABLE_AMOUNT.test(label)
+      );
+    }),
+  );
+}
+
 export function actionTargets(
   action: PhoneControlActionRequest,
   observation: PhoneControlObservation,
@@ -131,13 +158,18 @@ export function actionTargets(
   return targetsAt(action, observation);
 }
 
-export function targetsAt(
+function containsPoint(
+  { bounds }: PhoneControlUiTreeNode,
   { x, y }: PhoneControlUiTreeNode['center'],
+) {
+  return x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom;
+}
+
+export function targetsAt(
+  point: PhoneControlUiTreeNode['center'],
   observation: PhoneControlObservation,
 ): PhoneControlUiTreeNode[] {
-  const hits = observation.uiTree.filter(
-    ({ bounds }) => x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom,
-  );
+  const hits = observation.uiTree.filter((node) => containsPoint(node, point));
   const controls = hits.filter((node) => node.clickable || node.editable);
   const target = (controls.length ? controls : hits).reduce<PhoneControlUiTreeNode | undefined>(
     (smallest, node) => (!smallest || area(node) < area(smallest) ? node : smallest),
@@ -162,8 +194,26 @@ function area({ bounds }: PhoneControlUiTreeNode) {
   return (bounds.right - bounds.left) * (bounds.bottom - bounds.top);
 }
 
+type Swipe = Extract<PhoneControlActionRequest, { type: 'swipe' }>;
+
+export function isShortSwipe({ from, to }: Swipe, { touchSlopPx }: PhoneControlObservation) {
+  return Math.hypot(to.x - from.x, to.y - from.y) <= (touchSlopPx ?? 32);
+}
+
+function isClearScroll(action: Swipe, observation: PhoneControlObservation) {
+  if (isShortSwipe(action, observation)) return false;
+  const common = observation.uiTree.filter(
+    (node) => containsPoint(node, action.from) && containsPoint(node, action.to),
+  );
+  return (
+    common.some((node) => node.scrollable) &&
+    !common.some((node) => node.clickable && !node.scrollable)
+  );
+}
+
 type PhoneActionRisk = ActionRisk & {
   payment: boolean;
+  transactionContext?: PhoneControlTransactionContext | null;
   sensitive: SensitiveTarget;
 };
 
@@ -204,7 +254,9 @@ export function classifyPhoneAction(
   )
     return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 
-  const screenEvidence = actionTargets(action, observation).flatMap((node) => {
+  const transactionContext = extractTransactionContext(observation);
+  const targets = actionTargets(action, observation);
+  const screenEvidence = targets.flatMap((node) => {
     const evidence = labels(node);
     // An unambiguous search action can qualify a generic label or id.
     return evidence.some((label) => BENIGN_CONTROL.test(normalize(label)))
@@ -212,6 +264,24 @@ export function classifyPhoneAction(
       : evidence;
   });
   const target = detectSensitiveTarget(screenEvidence, 'high');
+  const confirmation = screenEvidence.find(
+    (label) =>
+      CONFIRM_CONTROL.test(normalize(label)) ||
+      (targets.some((node) => node.resourceId === label) &&
+        /\b(?:btn ok|confirm|submit)\b/i.test(normalize(label))),
+  );
+  if (
+    confirmation &&
+    !isPayment(target.kind) &&
+    (transactionContext?.amounts.length || hasPaymentSignals(observation))
+  ) {
+    return {
+      level: 'irreversible',
+      payment: true,
+      transactionContext,
+      sensitive: { kind: 'pay', confidence: 'high', summary: confirmation.slice(0, 240) },
+    };
+  }
   const described = detectSensitiveTarget(description ? [description] : [], 'low');
   const declared: SensitiveTarget = {
     kind: declaredKind ?? null,
@@ -220,19 +290,22 @@ export function classifyPhoneAction(
   };
   const evidence = [target, described, declared];
   const financial = evidence.find(({ kind }) => isPayment(kind));
-  if (financial) return { level: 'irreversible', payment: true, sensitive: financial };
+  if (financial)
+    return { level: 'irreversible', payment: true, transactionContext, sensitive: financial };
 
   const deletion = evidence.find(({ kind }) => kind === 'delete');
   if (deletion && screenEvidence.length > 0)
     return { level: 'irreversible', payment: false, sensitive: deletion };
 
-  // Scrolling through unlabeled space is ordinary navigation. Tiny gestures are already taps.
-  if (action.type === 'swipe' && !screenEvidence.length && !described.kind && !declaredKind)
+  const clearScroll = action.type === 'swipe' && isClearScroll(action, observation);
+  if (clearScroll && !target.kind && !described.kind && !declaredKind)
     return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 
   // A coordinate without a labeled target can be a sensitive button drawn on a canvas.
+  const ambiguousSwipe = action.type === 'swipe' && !clearScroll;
   if (
-    screenEvidence.length === 0 ||
+    !hasMeaningfulUiTree(targets) ||
+    (ambiguousSwipe && !target.kind && !described.kind) ||
     (target.kind === 'other' &&
       screenEvidence.every((label) => GENERIC_SUBMISSION.test(normalize(label))))
   ) {
@@ -244,7 +317,8 @@ export function classifyPhoneAction(
     };
   }
   const sensitive = evidence.find(({ kind }) => kind !== null);
-  if (sensitive) return { level: 'external', payment: false, sensitive };
+  if (sensitive)
+    return { level: 'external', payment: false, sensitive, requiresAsk: ambiguousSwipe };
   return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 }
 

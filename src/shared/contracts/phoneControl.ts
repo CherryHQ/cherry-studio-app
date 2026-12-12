@@ -75,6 +75,7 @@ export interface PhoneControlSelfCheck {
   canCreateVirtualDisplay: boolean;
   canCaptureScreen: boolean;
   canDispatchTouch: boolean;
+  touchSlopPx?: number;
   /** Device capabilities. Active display state is reported by getVirtualDisplayStatus. */
   supportsIndependentFocus: boolean | null;
   supportsImeIsolation: boolean | null;
@@ -115,6 +116,7 @@ export interface PhoneControlScreenSnapshot {
   /** Dimensions and node bounds use display pixels. A screenshot can be smaller. */
   width: number;
   height: number;
+  touchSlopPx?: number;
   packageName?: string;
   activityName?: string;
   appLabel?: string;
@@ -123,9 +125,13 @@ export interface PhoneControlScreenSnapshot {
   blockedReason?: PhoneControlBlockedReason;
   hasPasswordField?: boolean;
   screenshotBase64?: string;
+  /** Row-major 16×16 mean luma, two lowercase hex digits per cell, before JPEG encoding. */
+  visualGrid?: string;
   mimeType?: 'image/jpeg' | 'image/png';
   capturedAt: number;
 }
+
+export type PhoneControlObservation = PhoneControlScreenSnapshot;
 
 type PhoneControlAction =
   | { type: 'tap' | 'long_press'; x: number; y: number; durationMs?: number }
@@ -152,6 +158,12 @@ export interface PhoneControlActionResult {
   message?: string;
 }
 
+export type PhoneControlTransactionContext = {
+  summary: string;
+  amounts: string[];
+  details: string[];
+};
+
 export interface PhoneControlPendingConfirmation {
   id: string;
   actionKind: PhoneControlSensitiveActionKind;
@@ -163,6 +175,7 @@ export interface PhoneControlPendingConfirmation {
   appLabel?: string;
   packageName?: string;
   targetDescription?: string;
+  transactionContext?: PhoneControlTransactionContext;
   transactionSummary?: string;
   /** Bound to this approval, never filled from a previous preview. */
   screenshotBase64?: string;

@@ -1,6 +1,6 @@
 export type ActionRiskLevel = 'read' | 'change' | 'external' | 'irreversible' | 'unknown';
 export type ActionApprovalChoice = 'once' | 'task' | 'deny';
-export type ActionRunOrigin = 'ui' | 'remote' | 'scheduled' | 'mcp';
+export type ActionRunOrigin = 'ui' | 'remote' | 'scheduled' | 'mcp' | 'unknown';
 export type ActionAttendance = 'interactive' | 'unattended';
 export type ActionApprovalDecision = 'allow' | 'ask' | 'deny';
 
@@ -14,6 +14,11 @@ export type ActionRunProvenance = Readonly<{
   origin: ActionRunOrigin;
   attendance: ActionAttendance;
 }>;
+
+export const UNKNOWN_RUN_PROVENANCE: ActionRunProvenance = {
+  origin: 'unknown',
+  attendance: 'unattended',
+};
 
 export type ActionApprovalSettings = Readonly<{ autonomous?: boolean }>;
 
