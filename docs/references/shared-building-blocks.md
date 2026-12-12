@@ -109,9 +109,14 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
 | Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
-| Surfaces, glass availability, blur, and edge fades | `@cherrystudio/ui/materials` in `packages/ui/src/materials/index.ts`. `ProgressiveBlur`, `Surface`, and `ScrollShadow` remain available from `@cherrystudio/ui/components`. |
-| Page gutters and card padding | `PageContainer` and `CardContainer` from `@cherrystudio/ui/layout` |
-| Shared motion vocabulary and transitions | `@cherrystudio/ui/motion` in `packages/ui/src/motion/index.ts` exposes the shared tokens, `Presence`, `useBreathingOpacity`, and interaction components |
+| Standard actions and custom press targets | `Button` and `TactilePressable` from `@cherrystudio/ui/components` own press feedback. The caller owns the action and accessibility semantics. |
+| Display images and their types | `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. See [import guards](./ui-capabilities.md#enforcement) for decoding and canvas use. |
+| Surfaces, glass, blur, and gradients | `@cherrystudio/ui/materials` owns `Surface`, `ProgressiveBlur`, `ScrollShadow`, `BlurBackdrop` with `BlurTargetView`, and `EdgeScrim` |
+| Page gutters, card padding, and numeric list insets | `PageContainer`, `CardContainer`, and `layoutSpacing` from `@cherrystudio/ui/layout`. The container owns external spacing. |
+| Spacing and corner guardrails | [UI enforcement](./ui-capabilities.md#enforcement) covers `no-arbitrary-spacing-radius` for classes and `no-numeric-border-radius` for `borderRadius` and individual physical and logical corners |
+| Shared motion tokens and presets | `@cherrystudio/ui/motion` exports `fadeEnter`, `fadeFastEnter`, `fadeExit`, and `rowLayoutTransition` individually. See [Motion](./ui-capabilities.md#motion) for timing and spring tokens. |
+| Conditional content and active indicators | `Presence` for mount and unmount and `useBreathingOpacity` for active progress, both from `@cherrystudio/ui/motion` |
+| Live motion preferences | `useLiveReducedMotion` and `useAmbientMotion` from `@cherrystudio/ui/motion-preferences` track system changes. Product imports of Reanimated's `useReducedMotion` are blocked. |
 | Image zoom and translation bounds | `useImageZoom` in `src/frontend/hooks/useImageZoom.ts`; callers own gesture arbitration |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview`; shared by question review and Skill adaptation receipts |
 | Semantic haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`triggerHaptic`, `haptics`, `HapticIntent`) |

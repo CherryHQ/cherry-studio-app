@@ -1,6 +1,7 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
+import { TactilePressable } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { type MarketplaceEntry, MarketplaceRow } from './MarketplaceRow';
 import { useMarketplaceColumns } from './useMarketplaceColumns';
@@ -46,13 +47,14 @@ export function MarketplaceSection({
       testID={testID}
     >
       {hasMoreEntries ? (
-        <Pressable
+        <TactilePressable
           accessibilityLabel={title}
           accessibilityRole="button"
-          className={
+          className="self-start active:opacity-60"
+          contentClassName={
             isCardLayout
-              ? 'flex-row items-center gap-1 self-start py-2 active:opacity-60'
-              : 'flex-row items-center gap-1 self-start px-4 py-2 active:opacity-60'
+              ? 'flex-row items-center gap-1 py-2'
+              : 'flex-row items-center gap-1 px-4 py-2'
           }
           hitSlop={8}
           onPress={onOpen}
@@ -60,7 +62,7 @@ export function MarketplaceSection({
         >
           {heading}
           <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-        </Pressable>
+        </TactilePressable>
       ) : (
         <View className={isCardLayout ? 'py-2' : 'px-4 py-2'}>{heading}</View>
       )}

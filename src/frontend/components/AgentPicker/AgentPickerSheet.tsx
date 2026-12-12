@@ -1,10 +1,10 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import SquarePenIcon from '@cherrystudio/app-icons/icons/square-pen';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, ContentState, TactilePressable } from '@cherrystudio/ui/components';
 import { type ReactNode, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import type { AgentSummary } from '@/frontend/appShell/conversation';
 import { AgentAvatar } from '@/frontend/components/Avatar';
@@ -189,11 +189,12 @@ function AgentPickerRowView({
 
   return (
     <View className="min-w-0 flex-row items-center gap-2">
-      <Pressable
+      <TactilePressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="radio"
         accessibilityState={{ checked: selected }}
-        className="min-w-0 flex-1 flex-row items-center gap-3 rounded-xl py-1 active:bg-secondary-active"
+        className="min-w-0 flex-1 rounded-xl active:bg-secondary-active"
+        contentClassName="flex-row items-center gap-3 py-1"
         onPress={() => onSelect(agent.id)}
       >
         <AgentAvatar
@@ -220,9 +221,9 @@ function AgentPickerRowView({
           ) : null}
         </View>
         {selected ? <CheckIcon className="size-5 shrink-0 text-foreground" /> : null}
-      </Pressable>
+      </TactilePressable>
       {onEdit ? (
-        <Pressable
+        <TactilePressable
           accessibilityLabel={`${t('common.edit')}: ${agent.name}`}
           accessibilityRole="button"
           className="size-10 shrink-0 items-center justify-center rounded-full active:bg-secondary"
@@ -230,7 +231,7 @@ function AgentPickerRowView({
           onPress={() => onEdit(agent.id)}
         >
           <SquarePenIcon className="size-5 text-muted-foreground" />
-        </Pressable>
+        </TactilePressable>
       ) : null}
     </View>
   );

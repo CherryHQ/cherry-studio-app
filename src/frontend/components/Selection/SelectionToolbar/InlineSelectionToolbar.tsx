@@ -1,5 +1,6 @@
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -43,25 +44,27 @@ export function InlineSelectionToolbar({
         style={styles.controls}
         testID="selection-toolbar"
       >
-        <Pressable
+        <TactilePressable
           accessibilityLabel={selectionLabel}
           accessibilityRole="button"
           accessibilityState={{ disabled: isToggleAllDisabled }}
-          className="min-w-0 shrink items-center justify-center rounded-full border border-border bg-field px-4 py-3 active:opacity-60 disabled:opacity-35 android:shadow-lg"
+          className="min-w-0 shrink active:opacity-60 disabled:opacity-35"
+          contentClassName="items-center justify-center rounded-full border border-border bg-field px-4 py-3 android:shadow-lg"
           disabled={isToggleAllDisabled}
           onPress={onToggleAll}
         >
           <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
             {selectionLabel}
           </Text>
-        </Pressable>
+        </TactilePressable>
 
         {actions?.map((action) => (
-          <Pressable
+          <TactilePressable
             accessibilityLabel={action.label}
             accessibilityRole="button"
             accessibilityState={{ disabled: isDeleteDisabled || action.disabled }}
-            className="min-w-0 shrink items-center justify-center rounded-full border border-border bg-field px-4 py-3 active:opacity-60 disabled:opacity-35 android:shadow-lg"
+            className="min-w-0 shrink active:opacity-60 disabled:opacity-35"
+            contentClassName="items-center justify-center rounded-full border border-border bg-field px-4 py-3 android:shadow-lg"
             disabled={isDeleteDisabled || action.disabled}
             key={action.id}
             onPress={action.onPress}
@@ -70,20 +73,21 @@ export function InlineSelectionToolbar({
             <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
               {action.label}
             </Text>
-          </Pressable>
+          </TactilePressable>
         ))}
 
-        <Pressable
+        <TactilePressable
           accessibilityLabel={t('common.delete')}
           accessibilityRole="button"
-          className="min-w-0 shrink items-center justify-center rounded-full border border-border bg-field px-4 py-3 active:opacity-60 disabled:opacity-35 android:shadow-lg"
+          className="min-w-0 shrink active:opacity-60 disabled:opacity-35"
+          contentClassName="items-center justify-center rounded-full border border-border bg-field px-4 py-3 android:shadow-lg"
           disabled={isDeleteDisabled}
           onPress={onDelete}
         >
           <Text className="font-medium text-destructive text-sm" numberOfLines={1}>
             {t('common.delete')}
           </Text>
-        </Pressable>
+        </TactilePressable>
       </View>
     </Animated.View>
   );

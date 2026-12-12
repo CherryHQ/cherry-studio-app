@@ -5,12 +5,13 @@ import {
   DisclosureChevron,
   DisclosureContent,
   Surface,
+  TactilePressable,
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 
 import { useComposerActions } from '@/frontend/components/Composer';
 import type { ComposerAttachmentDraft } from '@/frontend/components/Composer/utils/composerAttachments';
@@ -332,7 +333,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
       <Text className="min-w-3 self-start py-2.5 text-sm tabular-nums text-muted-foreground">
         {position}
       </Text>
-      <Pressable
+      <TactilePressable
         accessibilityRole="button"
         accessibilityLabel={t('chat.queue.openPreview', { position })}
         className="min-w-0 flex-1 py-2.5"
@@ -347,7 +348,7 @@ const QueuedInputRow = memo(function QueuedInputRow({
             {detail}
           </Text>
         ) : null}
-      </Pressable>
+      </TactilePressable>
       <Button
         accessibilityLabel={sendLabel}
         disabled={pending}

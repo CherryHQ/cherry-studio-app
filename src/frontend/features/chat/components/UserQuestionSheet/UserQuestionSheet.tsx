@@ -1,8 +1,14 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BottomSheet, Button, Input, SelectionIndicator } from '@cherrystudio/ui/components';
+import {
+  BottomSheet,
+  Button,
+  Input,
+  SelectionIndicator,
+  TactilePressable,
+} from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 import { useResolveClassNames } from 'uniwind';
 
@@ -156,13 +162,14 @@ export function UserQuestionSheet({
             {form.question.options.map((option) => {
               const selected = form.answer.selectedOptionIds.includes(option.id);
               return (
-                <Pressable
+                <TactilePressable
                   key={option.id}
                   accessibilityLabel={option.label}
                   accessibilityHint={option.description}
                   accessibilityRole={form.question.selection === 'multiple' ? 'checkbox' : 'radio'}
                   accessibilityState={{ checked: selected, disabled: form.locked }}
-                  className={`min-h-13 flex-row items-center gap-3 rounded-xl border px-4 py-3 active:opacity-70 ${selected ? 'border-border-selected bg-secondary' : 'border-border bg-field'}`}
+                  className="active:opacity-70"
+                  contentClassName={`min-h-13 flex-row items-center gap-3 rounded-xl border px-4 py-3 ${selected ? 'border-border-selected bg-secondary' : 'border-border bg-field'}`}
                   disabled={form.locked}
                   onPress={() => form.select(option.id)}
                 >
@@ -176,7 +183,7 @@ export function UserQuestionSheet({
                     control={form.question.selection === 'multiple' ? 'checkbox' : 'radio'}
                     selected={selected}
                   />
-                </Pressable>
+                </TactilePressable>
               );
             })}
           </View>

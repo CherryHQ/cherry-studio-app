@@ -17,6 +17,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
     Input: TextInput,
     SelectionIndicator: () => null,
+    TactilePressable: Pressable,
   };
 });
 const mockDismissInput = jest.fn();

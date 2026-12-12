@@ -192,6 +192,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     formatMessagePartValue: formatValue,
     hasMessagePartValue: hasValue,
     Image: (props: Record<string, unknown>) => <MockView {...props} />,
+    TactilePressable: jest.requireActual('react-native').Pressable,
     MessagePart: {
       Section: ({
         title,

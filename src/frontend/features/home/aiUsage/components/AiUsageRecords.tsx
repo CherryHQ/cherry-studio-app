@@ -6,12 +6,13 @@ import {
   ContentState,
   Section,
   SearchField,
+  TactilePressable,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AiUsageDetail, AiUsageDetailRow } from '@/frontend/components/AiUsageDetail';
@@ -237,7 +238,7 @@ export function AiUsageRecords({
             .filter(Boolean)
             .join(' · ');
           return (
-            <Pressable
+            <TactilePressable
               accessibilityRole="button"
               accessibilityLabel={`${item.modelName || item.modelId || t('aiUsage.unknownModel')}, ${t('aiUsage.viewDetails')}`}
               onPress={() => setSelected(item)}
@@ -290,7 +291,7 @@ export function AiUsageRecords({
                   <ChevronRightIcon className="size-3.5 text-muted-foreground" />
                 </View>
               </View>
-            </Pressable>
+            </TactilePressable>
           );
         }}
       />
@@ -378,17 +379,17 @@ function AiUsageRecordDetail({
         <Text className="text-muted-foreground text-xs">{t('aiUsage.legacyHint')}</Text>
       ) : null}
       <View className="gap-4">
-        <Pressable
+        <TactilePressable
           accessibilityRole="button"
           accessibilityState={{ expanded: metadataOpen }}
-          className="min-h-11 flex-row items-center justify-between gap-3"
+          contentClassName="min-h-11 flex-row items-center justify-between gap-3"
           onPress={() => setMetadataOpen(!metadataOpen)}
         >
           <Text className="font-medium text-foreground text-sm">{t('common.more')}</Text>
           <ChevronDownIcon
             className={`size-4 text-muted-foreground ${metadataOpen ? 'rotate-180' : ''}`}
           />
-        </Pressable>
+        </TactilePressable>
         {metadataOpen ? (
           <View className="gap-4">
             {entry.modelId ? (

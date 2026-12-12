@@ -7,11 +7,12 @@ import {
   ContentState,
   InfoPopover,
   OptionPickerBottomSheet,
+  TactilePressable,
 } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { useQuery } from '@/frontend/data';
 import { formatCompactNumber } from '@/frontend/utils/compactNumber';
@@ -237,11 +238,12 @@ function AiUsageRanking({
           const value = usageKnownMetricValue(bucket, metric);
           const label = usageGroupLabel(bucket, t);
           return (
-            <Pressable
+            <TactilePressable
               key={usageGroupKey(bucket)}
               accessibilityRole="button"
               accessibilityLabel={`${label}, ${formatUsageNumber(value, locale, currency ? 4 : 0)}, ${percent(value)}, ${t('aiUsage.viewRecords')}`}
-              className="min-w-0 flex-1 items-center gap-2"
+              className="min-w-0 flex-1"
+              contentClassName="items-center gap-2"
               onPress={() => onSelect(bucket)}
             >
               <Text
@@ -266,7 +268,7 @@ function AiUsageRanking({
                 </Text>
               ) : null}
               <Text className="text-center text-muted-foreground text-xs">{format(value)}</Text>
-            </Pressable>
+            </TactilePressable>
           );
         })}
       </View>
@@ -274,11 +276,11 @@ function AiUsageRanking({
         const value = usageKnownMetricValue(bucket, metric);
         const label = usageGroupLabel(bucket, t);
         return (
-          <Pressable
+          <TactilePressable
             key={usageGroupKey(bucket)}
             accessibilityRole="button"
             accessibilityLabel={`${label}, ${format(value)}, ${t('aiUsage.viewRecords')}`}
-            className="gap-2"
+            contentClassName="gap-2"
             onPress={() => onSelect(bucket)}
           >
             <View className="flex-row items-center justify-between gap-3">
@@ -299,7 +301,7 @@ function AiUsageRanking({
                 style={{ width: `${share(value) * 100}%` }}
               />
             </View>
-          </Pressable>
+          </TactilePressable>
         );
       })}
       {(metric === 'cost' ? data.stats.other.costRecordCount : data.stats.other.recordCount) > 0 ? (
