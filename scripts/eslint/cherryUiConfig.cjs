@@ -85,12 +85,43 @@ function uiRuleBlocks(files) {
   ];
 }
 
-const nativeUiRestriction = {
-  name: 'react-native',
-  importNames: ['Animated', 'TouchableOpacity', 'TouchableHighlight'],
-  message:
-    "Standard actions use Button; custom press surfaces use TactilePressable from '@cherrystudio/ui/components' (or Reanimated/Gesture Handler for custom gestures).",
+const touchableImports = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
+const sharedUiImportRestrictions = [
+  {
+    name: 'react-native',
+    importNames: ['Animated', ...touchableImports],
+    message:
+      "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
+  },
+  {
+    name: 'react-native-gesture-handler',
+    importNames: touchableImports,
+    message:
+      "Use TactilePressable or Button from '@cherrystudio/ui/components', or react-native Pressable with Gesture Handler gestures.",
+  },
+];
+
+const productUiReplacements = {
+  Button: "Use Button from '@cherrystudio/ui/components'.",
+  Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
+  Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
+  ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
+  Modal:
+    "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
 };
+
+const productUiImportRestrictions = [
+  ...Object.entries(productUiReplacements).map(([name, message]) => ({
+    name: 'react-native',
+    importNames: [name],
+    message,
+  })),
+  {
+    name: 'react-native-gesture-handler',
+    importNames: ['Switch'],
+    message: productUiReplacements.Switch,
+  },
+];
 
 const symbolImportRestrictions = [
   {
@@ -114,6 +145,9 @@ const symbolImportRestrictions = [
 ];
 
 function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
+  const productPaths = files.every((file) => file.startsWith('src/'))
+    ? productUiImportRestrictions
+    : [];
   // Flat config replaces rule options. Every block carries its scope's full import policy.
   function block(matchingFiles, exemptFile) {
     const symbolPaths = symbolImportRestrictions
@@ -130,7 +164,10 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
       rules: {
         'no-restricted-imports': [
           'error',
-          { paths: [...paths, nativeUiRestriction, ...symbolPaths], patterns },
+          {
+            paths: [...paths, ...sharedUiImportRestrictions, ...productPaths, ...symbolPaths],
+            patterns,
+          },
         ],
       },
     };

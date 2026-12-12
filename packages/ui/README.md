@@ -7,6 +7,7 @@ components and the mobile WebP runtime for the desktop UI icon set.
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
 Settled open content sizes naturally, and a changed `bounceKey` pulses an open drawer.
+Drawer content stays mounted on close, so call `blur()` on your own input ref to avoid dismissing another surface's keyboard.
 
 `SlideToConfirm` confirms at 80% of the thumb's measured travel and gives one medium haptic.
 Pass localized instructions in `label` and a localized action in `confirmAccessibilityLabel`.
