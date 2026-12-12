@@ -27,6 +27,7 @@ imports here remain available alongside the dedicated entry points below.
 | Labeled option selection | `SelectField` |
 | Controlled calendar range | `DateRangePicker` |
 | Groups and settings rows | `Section` |
+| Body text, descriptions, captions, and section titles | `Typography` |
 | Surface shape and tone (also in Materials) | `Surface` |
 | Horizontal navigation among peer views | `Tabs` |
 | Floating bottom navigation and its geometry | `BottomTabBar`, `BOTTOM_TAB_BAR_PILL_HEIGHT`, `BOTTOM_TAB_BAR_PILL_WIDTH`, `BOTTOM_TAB_BAR_ROW_HEIGHT` |

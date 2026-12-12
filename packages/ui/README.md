@@ -376,6 +376,18 @@ overlay. CherryUI press targets that render inside background areas exclude them
 implementation requires regenerating Nitro bindings and rebuilding the development client when
 changed.
 
+`Typography` and `TypographyProps` are exported from `@cherrystudio/ui/components`.
+Each role renders a single React Native `Text` and accepts its props, including `ref`, scaling,
+selection, truncation, and accessibility. Use `className` to extend or override the defaults.
+Set `accessibilityRole="header"` where a title identifies a heading for screen readers.
+
+| Role | Default classes |
+| --- | --- |
+| `Typography.Body` | `text-base text-foreground` |
+| `Typography.Description` | `text-sm text-muted-foreground` |
+| `Typography.Caption` | `text-xs text-muted-foreground` |
+| `Typography.SectionTitle` | `text-2xl font-semibold text-foreground` |
+
 Typography utilities are exported from `@cherrystudio/ui/utils`: `normalizeFontSizeStep`,
 `resolveTypographyScale`, and `createTypographyCSSVariables` keep native style objects, runtime CSS
 variables, MessageList geometry, and settings previews on the same three-step scale.
