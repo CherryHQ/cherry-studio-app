@@ -17,7 +17,6 @@ import {
   type useConversationDraft,
   useRemoteDraftAttachmentRecovery,
   type useRemoteDraftModel,
-  useRemoteDraftPersistence,
   useRemoteDraftPromotion,
 } from '@/frontend/appShell/conversation/remote';
 import {
@@ -26,7 +25,6 @@ import {
   ComposerSurface,
   useComposerActions,
   useComposerAttachments,
-  useComposerDraftSelector,
   useComposerEvents,
   useComposerHasSendableContent,
   useComposerPresentationActions,
@@ -222,32 +220,33 @@ export const RemoteComposer = memo(function RemoteComposer({
   };
   return (
     <>
-      <RemoteDraftPersistence draftKey={draftKey} />
-      <UndeliveredMessageRow
-        message={undelivered}
-        onEdit={async (input) => {
-          const restored = await restoreRemoteInput(input, (id) => files.getUri(id));
-          addAttachments(restored.attachments);
-          setDraft((current) => [restored.text, current].filter(Boolean).join('\n'));
-          if (restored.missing.length)
-            toast.show({
-              label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
-              variant: 'danger',
-            });
-        }}
-      />
-      {draftError ? (
-        <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
-          <View className="size-2 shrink-0 rounded-full bg-destructive" />
-          <Text
-            accessibilityLiveRegion="polite"
-            className="min-w-0 flex-1 text-sm text-muted-foreground"
-            numberOfLines={1}
-          >
-            {t('remoteAgent.loadFailed')}
-          </Text>
-        </View>
-      ) : null}
+      <Composer.ExpansionMeasure>
+        <UndeliveredMessageRow
+          message={undelivered}
+          onEdit={async (input) => {
+            const restored = await restoreRemoteInput(input, (id) => files.getUri(id));
+            addAttachments(restored.attachments);
+            setDraft((current) => [restored.text, current].filter(Boolean).join('\n'));
+            if (restored.missing.length)
+              toast.show({
+                label: t('remoteAgent.missingAttachments', { names: restored.missing.join(', ') }),
+                variant: 'danger',
+              });
+          }}
+        />
+        {draftError ? (
+          <View className="mx-3 mb-1.5 min-h-9 flex-row items-center gap-2 rounded-2xl border border-border/40 bg-card px-3">
+            <View className="size-2 shrink-0 rounded-full bg-destructive" />
+            <Text
+              accessibilityLiveRegion="polite"
+              className="min-w-0 flex-1 text-sm text-muted-foreground"
+              numberOfLines={1}
+            >
+              {t('remoteAgent.loadFailed')}
+            </Text>
+          </View>
+        ) : null}
+      </Composer.ExpansionMeasure>
       <ComposerSurface
         allowFollowUp={allowFollowUp}
         getSendErrorLabel={(error) =>
@@ -446,13 +445,3 @@ export const RemoteComposer = memo(function RemoteComposer({
     </>
   );
 });
-
-function selectDraft(draft: string) {
-  return draft;
-}
-
-function RemoteDraftPersistence({ draftKey }: { draftKey: string }) {
-  const text = useComposerDraftSelector(selectDraft);
-  useRemoteDraftPersistence(draftKey, text);
-  return null;
-}
