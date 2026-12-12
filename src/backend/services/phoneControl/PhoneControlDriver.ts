@@ -26,6 +26,8 @@ export type PhoneControlSurface = {
 };
 
 export class PhoneControlDriver {
+  private blockListReady = Promise.resolve();
+
   constructor(private readonly override?: PhoneControlNativeModule) {}
 
   private get native() {
@@ -51,6 +53,13 @@ export class PhoneControlDriver {
     };
   };
   listInstalledApps = () => this.native.listInstalledApps();
+
+  setBlockedPackages(packages: string[]): Promise<void> {
+    // Serialize preference changes. A new task can retry a previously failed sync.
+    const apply = () => this.native.setBlockedPackages(packages);
+    this.blockListReady = this.blockListReady.then(apply, apply);
+    return this.blockListReady;
+  }
 
   async prepareExecutionSurface({
     preferredMode,
@@ -119,11 +128,16 @@ export class PhoneControlDriver {
     }
   }
 
-  captureState = (
+  captureState = async (
     displayId: number,
     includeScreenshot: boolean,
-  ): Promise<PhoneControlObservation | null> =>
-    this.native.captureState(displayId, includeScreenshot);
+  ): Promise<PhoneControlObservation | null> => {
+    const ready = this.blockListReady;
+    await ready;
+    if (ready !== this.blockListReady) return null;
+    const screen = await this.native.captureState(displayId, includeScreenshot);
+    return ready === this.blockListReady ? screen : null;
+  };
 
   performAction = (
     action: PhoneControlActionRequest,

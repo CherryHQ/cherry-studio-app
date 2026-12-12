@@ -19,7 +19,13 @@ import type {
   PhoneControlObservation,
   PhoneControlSurface,
 } from './PhoneControlDriver';
-import { actionTargets, classifyPhoneAction, detectPhoneTakeover } from './PhoneSafetyGuard';
+import {
+  actionTargets,
+  classifyPhoneAction,
+  detectPhoneTakeover,
+  extractTransactionContext,
+  targetsAt,
+} from './PhoneSafetyGuard';
 import type { TaskGate } from './TaskGate';
 
 const point = z.object({ x: z.number().min(0), y: z.number().min(0) });
@@ -120,6 +126,18 @@ type OperatorTask = {
 const CAPTURE_RETRY_MS = 250;
 const MAX_CAPTURE_ATTEMPTS = 4;
 const RESTRICTED_ACTION = 'Phone Control policy denied a restricted action for this run.';
+
+function normalizeGesture(action: PhoneControlActionRequest): PhoneControlActionRequest {
+  if (action.type !== 'swipe') return action;
+  const { from, to, durationMs } = action;
+  if (Math.hypot(to.x - from.x, to.y - from.y) > 4) return action;
+  return {
+    type: durationMs && durationMs >= 500 ? 'long_press' : 'tap',
+    x: from.x,
+    y: from.y,
+    ...(durationMs ? { durationMs } : {}),
+  };
+}
 
 export function isInitialCherryWindow(
   surface: PhoneControlSurface,
@@ -356,7 +374,7 @@ export class PhoneOperatorAgent {
           );
         }
 
-        const proposed = decision.action;
+        const proposed = normalizeGesture(decision.action);
         if (startingOnCherry && proposed.type !== 'launch_app' && proposed.type !== 'home') {
           feedback = 'Choose an installed app with launch_app or use home to leave Cherry.';
           continue;
@@ -393,6 +411,7 @@ export class PhoneOperatorAgent {
         const needsTargetCheck =
           proposed.type === 'tap' ||
           proposed.type === 'long_press' ||
+          (proposed.type === 'swipe' && risk.level !== 'change') ||
           proposed.type === 'input_text';
         const actionKind = risk.sensitive.kind ?? 'other';
         const approval = gate.approval.evaluate(risk, {
@@ -400,6 +419,11 @@ export class PhoneOperatorAgent {
           scopeKey: actionScopeKey(proposed, screen),
         });
         if (approval.decision === 'deny') return finish('action_denied', RESTRICTED_ACTION);
+        const txBefore = risk.payment ? extractTransactionContext(screen) : null;
+        if (risk.payment && !txBefore?.amounts.length) {
+          gate.pause('payment');
+          continue;
+        }
         const checkImage = approval.decision === 'ask' && !hasLabeledTarget(proposed, screen);
         let choice: ActionApprovalChoice | undefined;
         let confirmationToken = approval.grantedForTask ? uuid() : undefined;
@@ -424,6 +448,7 @@ export class PhoneOperatorAgent {
               packageName: screen.packageName,
               appLabel: screen.appLabel,
               targetDescription: risk.sensitive.summary ?? undefined,
+              ...(txBefore && { transactionSummary: txBefore.summary }),
               createdAt: Date.now(),
             },
             signal,
@@ -481,6 +506,19 @@ export class PhoneOperatorAgent {
             gate.pause(reason);
             continue;
           }
+          if (txBefore) {
+            const txAfter =
+              current?.displayId === surface.displayId ? extractTransactionContext(current) : null;
+            if (
+              !current ||
+              !txAfter?.amounts.length ||
+              txAfter.summary !== txBefore.summary ||
+              transactionFields(current) !== transactionFields(screen)
+            ) {
+              gate.pause('payment');
+              continue;
+            }
+          }
           if (!current || !isSameActionTarget(proposed, screen, current, checkImage)) {
             wantsScreenshot = true;
             isVerifying = false;
@@ -499,15 +537,12 @@ export class PhoneOperatorAgent {
         if (proposed.type === 'launch_app' && task.isAppBlocked(proposed.packageName))
           return blocked(proposed.packageName);
         if (choice === 'task') approval.record(choice);
-        const targetBounds = confirmationToken
-          ? actionTargets(proposed, screen)[0]?.bounds
-          : undefined;
         const dispatch = confirmationToken
           ? {
               ...proposed,
               confirmationToken,
               ...(screen.activityName && { expectedActivityName: screen.activityName }),
-              ...(targetBounds && { expectedTargetBounds: targetBounds }),
+              ...approvedBounds(proposed, screen),
             }
           : proposed;
         // launch_app can start an installed app without targeting Cherry's protected window.
@@ -565,6 +600,40 @@ export class PhoneOperatorAgent {
     task.onSurface({ mode: 'foreground_accessibility', displayId: 0 });
     return true;
   }
+}
+
+// Sorting the readable summary loses field assignments. Bind each value to its observed
+// control too, including recipient and order labels in languages the cue matcher may miss.
+function transactionFields(screen: PhoneControlObservation) {
+  return screen.uiTree
+    .filter(
+      ({ text, contentDescription, checked }) =>
+        text || contentDescription || checked !== undefined,
+    )
+    .map(({ text, contentDescription, resourceId, bounds, checked }) =>
+      JSON.stringify([
+        resourceId,
+        bounds.left,
+        bounds.top,
+        bounds.right,
+        bounds.bottom,
+        text,
+        contentDescription,
+        checked,
+      ]),
+    )
+    .sort()
+    .join('\n');
+}
+
+function approvedBounds(action: PhoneControlActionRequest, screen: PhoneControlObservation) {
+  const start =
+    action.type === 'swipe' ? targetsAt(action.from, screen) : actionTargets(action, screen);
+  const end = action.type === 'swipe' ? targetsAt(action.to, screen) : [];
+  return {
+    ...(start[0] && { expectedTargetBounds: start[0].bounds }),
+    ...(end[0] && { expectedSwipeEndBounds: end[0].bounds }),
+  };
 }
 
 function isSameActionTarget(

@@ -78,6 +78,7 @@ function setup({
     openOemBackgroundSettings: jest.fn(async () => true),
     openOemDeveloperSecuritySettings: jest.fn(async () => true),
     listInstalledApps: jest.fn(async () => [app]),
+    setBlockedPackages: jest.fn<Promise<void>, [string[]]>(async () => {}),
     launchApp: jest.fn<Promise<boolean>, [string, number]>(async () => true),
     bringAppToForeground: jest.fn<Promise<boolean>, [string]>(async () => true),
     performAction: jest.fn<
@@ -778,6 +779,60 @@ test('filters blocked apps for the model and rejects a blocked target before nat
   expect(task.native.captureState).not.toHaveBeenCalled();
 });
 
+test('waits for the native block list before launching or capturing the target', async () => {
+  const packages = ['com.example.private', 'com.example.bank'];
+  const task = setup({ preferences: { 'feature.phone_control.blocked_packages': packages } });
+  const applied = Promise.withResolvers<void>();
+  task.native.setBlockedPackages.mockReturnValueOnce(applied.promise);
+  task.complete();
+  const result = task.runtime.runTask(request, new AbortController().signal);
+  await new Promise(setImmediate);
+  expect(task.native.setBlockedPackages).toHaveBeenCalledWith(packages);
+  expect(task.native.launchApp).not.toHaveBeenCalled();
+  expect(task.native.captureState).not.toHaveBeenCalled();
+
+  applied.resolve();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(task.native.launchApp).toHaveBeenCalledTimes(1);
+  expect(task.native.captureState).toHaveBeenCalled();
+});
+
+test('invalidates an observation while a newly blocked split-screen neighbor is synchronized', async () => {
+  const task = setup();
+  const { result } = await task.start();
+  const firstSignal = task.decide.mock.calls[0]![1];
+  const applied = Promise.withResolvers<void>();
+  task.native.setBlockedPackages.mockReturnValueOnce(applied.promise);
+  task.block('com.example.private');
+  task.complete();
+  await new Promise(setImmediate);
+  expect(task.native.setBlockedPackages).toHaveBeenNthCalledWith(1, []);
+  expect(task.native.setBlockedPackages).toHaveBeenLastCalledWith(['com.example.private']);
+  expect(firstSignal.aborted).toBe(true);
+  expect(task.runtime.getSnapshot().latestScreenshotBase64).toBeNull();
+  expect(task.native.captureState).toHaveBeenCalledTimes(1);
+
+  applied.resolve();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(task.native.captureState).toHaveBeenNthCalledWith(2, 0, true);
+});
+
+test.each(['startup', 'change'])(
+  'fails closed when native block list sync fails on %s',
+  async (phase) => {
+    const task = setup();
+    const active = phase === 'change' ? await task.start() : null;
+    task.native.setBlockedPackages.mockRejectedValueOnce(new Error('Sync failed'));
+    const result = active?.result ?? task.runtime.runTask(request, new AbortController().signal);
+    if (active) task.block('com.example.private');
+    task.complete();
+    expect(['error', 'stopped']).toContain((await result).status);
+    expect(task.native.captureState).toHaveBeenCalledTimes(active ? 1 : 0);
+    expect(task.decide).toHaveBeenCalledTimes(active ? 1 : 0);
+    expect(task.runtime.getSnapshot().latestScreenshotBase64).toBeNull();
+  },
+);
+
 test('rejects a blocked observation before publishing a preview or contacting the model', async () => {
   const task = setup({
     preferences: { 'feature.phone_control.blocked_packages': [app.packageName] },
@@ -805,6 +860,7 @@ test('revokes access immediately when the user blocks the current app during a d
     status: 'app_blocked',
     steps: [{ action: 'launch_app' }],
   });
+  expect(task.native.setBlockedPackages).toHaveBeenLastCalledWith([app.packageName]);
   expect(task.runtime.getSnapshot().latestScreenshotBase64).toBeNull();
   expect(task.native.performAction).not.toHaveBeenCalled();
   await expect(task.runtime.bringTargetAppToForeground()).resolves.toBe(false);

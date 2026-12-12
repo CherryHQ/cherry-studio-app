@@ -143,6 +143,8 @@ export type PhoneControlActionRequest = PhoneControlAction & {
   /** One-time approval nonce. Native validates the current target and consumes it before dispatch. */
   confirmationToken?: string;
   expectedTargetBounds?: PhoneControlBounds;
+  /** A swipe may end on a different control than the one where it starts. */
+  expectedSwipeEndBounds?: PhoneControlBounds;
 };
 
 export interface PhoneControlActionResult {
@@ -161,6 +163,7 @@ export interface PhoneControlPendingConfirmation {
   appLabel?: string;
   packageName?: string;
   targetDescription?: string;
+  transactionSummary?: string;
   createdAt: number;
 }
 

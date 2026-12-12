@@ -11,7 +11,12 @@ import type { PhoneControlObservation } from './PhoneControlDriver';
 const BENIGN_CONTROL =
   /^(?:(?:tap|press|click|open) (?:on )?(?:the )?)?(?:(?:button|btn) )?(?:submit (?:the |a )?(?:search|query)|search submit|提交(?:搜索|查询))(?: (?:button|btn))?[.!]?$/i;
 const PAYABLE_AMOUNT =
-  /(?:[$€£¥￥₹₽₩₺₫]\s*\d|\d[\d.,]*\s*(?:[$€£¥￥₹₽₩₺₫]|元|円|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND)\b)|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND)\s*\d)/iu;
+  /(?:[$€£¥￥₹₽₩₺₫]|\b(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND|INR|KRW|RMB))\s*\d+(?:[.,'’]\d+| \d{3}\b)*|\d+(?:[.,'’]\d+| \d{3}\b)*\s*(?:[$€£¥￥₹₽₩₺₫元円]|(?:USD|EUR|GBP|CNY|JPY|RUB|TRY|VND|INR|KRW|RMB)\b)/iu;
+const TRANSACTION_DETAIL =
+  /\b(?:payee|recipient|merchant|seller|beneficiary|vendor|store|shop|order|account|total|amount|fee|discount|tax|pay to|send to|transfer to|to)\b|收款[人方]?|付款给|转账给|商家|商户|店铺|卖家|订单号?|账号|账户|合计|总计|应付|金额|手续费|轉帳給|商戶|店鋪|賣家|訂單號?|帳號|帳戶|合計|總計|應付|金額|手續費/i;
+const ORDER_BUTTON =
+  /^(?:(?:place|confirm|submit) (?:the |my |your )?order|order now|下单|提交订单|确认订单)$/i;
+const MAX_TRANSACTION_SUMMARY_LENGTH = 600;
 const GENERIC_SUBMISSION = /^(?:(?:button|btn) )?(?:send|submit|发送|提交)(?: (?:button|btn))?$/i;
 const SENSITIVE_TARGETS: readonly [PhoneControlSensitiveActionKind, RegExp][] = [
   [
@@ -58,14 +63,78 @@ function labels(node: PhoneControlUiTreeNode): string[] {
   );
 }
 
+export type PhoneControlTransactionContext = {
+  summary: string;
+  amounts: string[];
+  details: string[];
+};
+
+export function extractTransactionContext(
+  observation: PhoneControlObservation,
+): PhoneControlTransactionContext | null {
+  const amounts = new Set<string>();
+  const details = new Set<string>();
+  const amountPattern = new RegExp(PAYABLE_AMOUNT.source, 'giu');
+  const rows = observation.uiTree
+    .map(({ text, contentDescription, resourceId }) => ({
+      label: [
+        ...new Set(
+          [text, contentDescription]
+            .map((value) => value?.replace(/\s+/g, ' ').trim())
+            .filter(Boolean),
+        ),
+      ].join(' '),
+      resource: normalize(resourceId ?? ''),
+    }))
+    .filter(({ label }) => label);
+  for (const [index, { label, resource }] of rows.entries()) {
+    const matches: string[] = label.match(amountPattern) ?? [];
+    for (const amount of matches) amounts.add(amount);
+    if (matches.includes(label) || ORDER_BUTTON.test(label)) continue;
+    const cue = label.match(TRANSACTION_DETAIL)?.[0];
+    if (!matches.length && !cue && !TRANSACTION_DETAIL.test(resource)) continue;
+    // Some accessibility trees expose the field name and its value as adjacent nodes.
+    const split = cue && /^\s*(?:id|no\.?|number|name)?[\s:：#]*$/i.test(label.replace(cue, ''));
+    const next = rows[index + 1]?.label;
+    const detail = split && next ? label + ' ' + next : label;
+    if (detail.length > 240) return null;
+    details.add(detail);
+  }
+  if (!amounts.size && !details.size) return null;
+  const sortedAmounts = [...amounts].sort();
+  const sortedDetails = [...details].sort();
+  const labeledAmounts = new Set(
+    sortedDetails.flatMap((detail) => detail.match(amountPattern) ?? []),
+  );
+  const lines = [
+    ...sortedAmounts.filter((amount) => !labeledAmounts.has(amount)),
+    ...sortedDetails,
+  ];
+  const summary = lines.join('\n');
+  // Never let two transactions share an approval because a differing suffix was truncated.
+  if (summary.length > MAX_TRANSACTION_SUMMARY_LENGTH || lines.length > 10) return null;
+  return { amounts: sortedAmounts, details: sortedDetails, summary };
+}
+
 export function actionTargets(
   action: PhoneControlActionRequest,
   observation: PhoneControlObservation,
 ): PhoneControlUiTreeNode[] {
   if (action.type === 'input_text')
     return observation.uiTree.filter((node) => node.editable && node.focused);
+  if (action.type === 'swipe') {
+    return [
+      ...new Set([...targetsAt(action.from, observation), ...targetsAt(action.to, observation)]),
+    ];
+  }
   if (action.type !== 'tap' && action.type !== 'long_press') return [];
-  const { x, y } = action;
+  return targetsAt(action, observation);
+}
+
+export function targetsAt(
+  { x, y }: PhoneControlUiTreeNode['center'],
+  observation: PhoneControlObservation,
+): PhoneControlUiTreeNode[] {
   const hits = observation.uiTree.filter(
     ({ bounds }) => x >= bounds.left && x < bounds.right && y >= bounds.top && y < bounds.bottom,
   );
@@ -127,7 +196,10 @@ export function classifyPhoneAction(
   if (action.type === 'read' || action.type === 'capture' || action.type === 'wait')
     return { level: 'read', payment: false, sensitive: NO_SENSITIVE_TARGET };
   if (
-    (action.type !== 'tap' && action.type !== 'long_press' && action.type !== 'input_text') ||
+    (action.type !== 'tap' &&
+      action.type !== 'long_press' &&
+      action.type !== 'swipe' &&
+      action.type !== 'input_text') ||
     (action.type === 'input_text' && !declaredKind)
   )
     return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
@@ -153,6 +225,10 @@ export function classifyPhoneAction(
   const deletion = evidence.find(({ kind }) => kind === 'delete');
   if (deletion && screenEvidence.length > 0)
     return { level: 'irreversible', payment: false, sensitive: deletion };
+
+  // Scrolling through unlabeled space is ordinary navigation. Tiny gestures are already taps.
+  if (action.type === 'swipe' && !screenEvidence.length && !described.kind && !declaredKind)
+    return { level: 'change', payment: false, sensitive: NO_SENSITIVE_TARGET };
 
   // A coordinate without a labeled target can be a sensitive button drawn on a canvas.
   if (

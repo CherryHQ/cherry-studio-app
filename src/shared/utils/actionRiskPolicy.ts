@@ -29,7 +29,7 @@ export function decideActionApproval(
 ): ActionApprovalPolicy {
   const onDevice = provenance.origin === 'ui' && provenance.attendance === 'interactive';
   const { level, payment, requiresAsk } = risk;
-  if (!onDevice && (payment || level === 'irreversible' || requiresAsk))
+  if (!onDevice && (payment || requiresAsk || (level !== 'read' && level !== 'change')))
     return { decision: 'deny', allowTaskWide: false };
 
   if (payment || level === 'unknown') return { decision: 'ask', allowTaskWide: false };

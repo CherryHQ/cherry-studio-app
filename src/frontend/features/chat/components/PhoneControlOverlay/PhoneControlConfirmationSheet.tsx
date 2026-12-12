@@ -80,6 +80,9 @@ function ConfirmationSheet({
   const { toast } = useToast();
   const { isRunning, run } = useAsyncAction();
   const [kindKey, kindLabel] = ACTION_KINDS[confirmation.actionKind];
+  const { targetDescription, transactionSummary } = confirmation;
+  const showTarget =
+    targetDescription && !transactionSummary?.split('\n').includes(targetDescription);
   const submit = async (choice: ActionApprovalChoice) => {
     const outcome = await run(() => onRespond(confirmation.id, choice));
     if (outcome.status === 'failed') {
@@ -152,14 +155,21 @@ function ConfirmationSheet({
         <Text className="text-base text-foreground" selectable>
           {confirmation.summary}
         </Text>
-        {confirmation.targetDescription ? (
+        {targetDescription || transactionSummary ? (
           <View className="gap-1">
             <Text className="font-medium text-xs text-muted-foreground">
               {t('phoneControl.confirmation.target', 'Target')}
             </Text>
-            <Text className="text-sm text-foreground" selectable>
-              {confirmation.targetDescription}
-            </Text>
+            {transactionSummary ? (
+              <Text className="text-base font-semibold text-foreground" selectable>
+                {transactionSummary}
+              </Text>
+            ) : null}
+            {showTarget ? (
+              <Text className="text-sm text-foreground" selectable>
+                {targetDescription}
+              </Text>
+            ) : null}
           </View>
         ) : null}
       </View>

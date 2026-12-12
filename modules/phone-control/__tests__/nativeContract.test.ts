@@ -190,6 +190,7 @@ test('keeps touch exploration disabled in XML and all phone-control Kotlin sourc
 const methods = [
   'getSelfCheck',
   'listInstalledApps',
+  'setBlockedPackages',
   'launchApp',
   'captureState',
   'performAction',
@@ -383,7 +384,7 @@ test('discovers only on-device ADB endpoints and probes the TLS greeting before 
   expect(probe).toContain('reply.getInt(20) == stls.inv()');
 });
 
-test('uses owned virtual display tasks and guards screenshots and input independently of accessibility', () => {
+test('checks the virtual display task owner independently of the accessibility window', () => {
   expect(shell).toContain('getAllRootTaskInfosOnDisplay');
   expect(shell).toMatch(
     /displays\[displayId\][\s\S]*?rootTasksOnDisplay.invoke\(taskManager, displayId\)/,
@@ -403,7 +404,7 @@ test('uses owned virtual display tasks and guards screenshots and input independ
   const capture = bridge.split('private suspend fun captureVirtual(')[1]?.split('@Suppress')[0];
   expect(capture).toMatch(/!hasUnlockedDevice\(\)[\s\S]*?accessibility\?\.readScreen\(id\)/);
   expect(capture).toMatch(
-    /bridge.topPackage\(id\)[\s\S]*?blocked\("protected_app"\)[\s\S]*?bridge.capture\(id,/,
+    /bridge.topPackage\(id\)[\s\S]*?protectedPackage\(it\)[\s\S]*?blocked\("protected_app", it\)[\s\S]*?bridge.capture\(id,/,
   );
   expect(capture).toContain('includeScreenshot && !sensitive');
   expect(capture).toContain('currentOwner != shellPackage');
@@ -478,6 +479,58 @@ test('returns blocked windows without UI content and rejects screenshots for sen
   );
 });
 
+test('rejects degenerate swipes before consuming approval or injecting a gesture', () => {
+  const gesture = bridge.split('"tap", "long_press", "swipe" ->')[1]?.split('"input_text" ->')[0];
+  expect(gesture).toMatch(
+    /type == "swipe"[\s\S]*?hypot\([^)]*\) <= 4f[\s\S]*?"invalid_swipe_distance"[\s\S]*?beforeDispatch\(\)[\s\S]*?dispatchTouch/,
+  );
+  expect(gesture).toContain('target?.contains(from.first.toInt(), from.second.toInt())');
+  expect(gesture).toContain('swipeEnd?.contains(to.first.toInt(), to.second.toInt())');
+});
+
+test('checks user-blocked packages before reading the selected root or accepting a shell owner', () => {
+  expect(bridge).toMatch(/AsyncFunction\("setBlockedPackages"\)[\s\S]*?packages\.toSet\(\)/);
+  expect(bridge).toMatch(
+    /private fun protectedPackage[\s\S]*?owner in PhoneControlAccessibilityService\.blockedPackages/,
+  );
+  expect(service).toMatch(
+    /owner in blockedPackages[\s\S]*?isProtectedPhoneControlPackage\(owner\)/,
+  );
+  expect(service).toContain('root.takeIf { blocked == null }');
+});
+
+test('checks every window around full-display capture and refuses unverifiable virtual frames', () => {
+  expect(service).toMatch(
+    /Build\.VERSION\.SDK_INT < 34 && !mayExposeScreenshot\(displayId, window\)[\s\S]*?takeScreenshot\(displayId,/,
+  );
+  expect(service).toMatch(/fullDisplay: Boolean = Build\.VERSION\.SDK_INT < 34/);
+  expect(service).toContain('fullDisplay && !mayCaptureDisplay(displayWindows, selected.id)');
+  expect(service).toMatch(
+    /TYPE_WINDOWS_CHANGED ->[\s\S]*?observedWindows\.remove\(displayId\)[\s\S]*?val window = currentWindow\(displayId\)/,
+  );
+  expect(service).toContain(
+    'node.isPassword || (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)',
+  );
+  expect(service).toContain('return sensitive || !complete');
+  const scan = service.split('private fun mayCaptureDisplay(')[1]?.split('\n  private ')[0];
+  expect(scan).toContain('TYPE_APPLICATION');
+  expect(scan).toContain('TYPE_SYSTEM');
+  expect(scan).toContain('isBlockedOwner(owner)');
+  expect(scan).toContain('hasSensitiveContent(root)');
+  expect(scan).toContain('root.recycle()');
+  const foreground = bridge.split('private suspend fun capture(')[1]?.split('private fun')[0];
+  expect(foreground).toMatch(
+    /accessibility\.screenshot\([\s\S]*?!accessibility\.mayExposeScreenshot\(displayId, window\)[\s\S]*?screenshot = null/,
+  );
+  const capture = bridge.split('private suspend fun captureVirtual(')[1]?.split('@Suppress')[0];
+  expect(capture).toContain('if (sensitive || !safeDisplay) bridge.invalidateFrames(id)');
+  expect(bridge).toMatch(/name == "onWindowStateEvent"[\s\S]*?invalidateFrames\(displayId\)/);
+  expect(capture).toMatch(
+    /mayExposeScreenshot\(id, window, fullDisplay = true\)[\s\S]*?bridge\.capture\(id,[\s\S]*?mayExposeScreenshot\(id, window, fullDisplay = true\)[\s\S]*?snapshot\["screenshotBase64"\]/,
+  );
+  expect(capture).not.toContain('window == null || accessibility?.mayExposeScreenshot');
+});
+
 test('reviews a pending action in Cherry and validates one-time approval before dispatch', () => {
   const overlay = kotlinSource('FloatingCapsuleOverlay');
   expect(overlay).toMatch(/if \(update.confirming\)[\s\S]*?"review_confirm"[\s\S]*?"user_done"/);
@@ -529,6 +582,7 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
     issues: ['platform_unsupported'],
   });
   await expect(fallback.listInstalledApps()).resolves.toEqual([]);
+  await expect(fallback.setBlockedPackages(['com.example.private'])).resolves.toBeUndefined();
   await expect(fallback.captureState(0, true)).resolves.toBeNull();
   await expect(fallback.performAction({ type: 'home' })).resolves.toEqual({
     ok: false,

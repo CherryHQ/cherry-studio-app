@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+
 import type {
   PhoneControlActionRequest,
   PhoneControlSensitiveActionKind,
@@ -6,7 +8,12 @@ import type {
 } from '@/shared/contracts/phoneControl';
 
 import type { PhoneControlObservation } from '../PhoneControlDriver';
-import { classifyPhoneAction, detectPhoneTakeover } from '../PhoneSafetyGuard';
+import {
+  actionTargets,
+  classifyPhoneAction,
+  detectPhoneTakeover,
+  extractTransactionContext,
+} from '../PhoneSafetyGuard';
 
 function node(fields: Partial<PhoneControlUiTreeNode>): PhoneControlUiTreeNode {
   return {
@@ -25,6 +32,77 @@ function screen(...uiTree: PhoneControlUiTreeNode[]): PhoneControlObservation {
 }
 
 const tap = { type: 'tap', x: 50, y: 25 } as const;
+const swipe = { type: 'swipe', from: { x: 50, y: 25 }, to: { x: 150, y: 25 } } as const;
+
+test.each([
+  ['en-us', 'Read-only', 'Unknown effect'],
+  ['zh-cn', '只读', '影响未知'],
+])('distinguishes read-only and unknown effects in %s', (locale, read, unknown) => {
+  const catalog = JSON.parse(readFileSync(`src/frontend/i18n/locales/${locale}.json`, 'utf8'));
+  expect(catalog).toMatchObject({
+    'phoneControl.confirmation.risk.read': read,
+    'phoneControl.confirmation.risk.unknown': unknown,
+  });
+});
+
+describe('extractTransactionContext', () => {
+  test('keeps full amounts and transaction labels independent of tree order and whitespace', () => {
+    const amount = node({ text: 'USD  1,234.56', contentDescription: 'Fee €2,30' });
+    const recipient = node({ text: '收款方：小明' });
+    const order = node({ text: 'Order #42' });
+    const context = extractTransactionContext(screen(amount, recipient, order));
+    expect(context?.amounts).toEqual(['USD 1,234.56', '€2,30']);
+    expect(context?.details).toEqual(expect.arrayContaining(['收款方：小明', 'Order #42']));
+    expect(
+      extractTransactionContext(screen(order, recipient, { ...amount, text: 'USD 1,234.56' })),
+    ).toEqual(context);
+  });
+
+  test('binds split labels, resource-identified values and every amount in a label', () => {
+    const context = extractTransactionContext(
+      screen(
+        node({ text: 'Payee:' }),
+        node({ text: 'Ada' }),
+        node({ text: 'Example Inc.', resourceId: 'app:id/merchantName' }),
+        node({ text: 'Total 12.50 USD, discount 5 元' }),
+      ),
+    );
+    expect(context?.summary).toContain('Ada');
+    expect(context?.summary).toContain('Example Inc.');
+    expect(context?.amounts).toEqual(['12.50 USD', '5 元']);
+    expect(context?.summary.match(/12\.50 USD/g)).toHaveLength(1);
+  });
+
+  test('does not infer a transaction from a button, an id or unrelated numbers', () => {
+    expect(extractTransactionContext(screen(node({ text: 'Place order' })))).toBeNull();
+    expect(
+      extractTransactionContext(
+        screen(node({ text: 'Pay', resourceId: 'app:id/pay_20USD' }), node({ text: '42' })),
+      ),
+    ).toBeNull();
+  });
+
+  test('includes values in the same node and after localized transaction labels', () => {
+    const context = extractTransactionContext(
+      screen(
+        node({ text: '收款人：' }),
+        node({ text: '小明' }),
+        node({ text: 'Order ID', contentDescription: 'AB-123' }),
+        node({ text: '￥ 100.01' }),
+      ),
+    );
+    expect(context?.summary).toContain('小明');
+    expect(context?.summary).toContain('AB-123');
+  });
+
+  test('rejects oversized evidence instead of comparing truncated details', () => {
+    expect(
+      extractTransactionContext(
+        screen(node({ text: '¥50' }), node({ text: 'Merchant: ' + 'a'.repeat(320) })),
+      ),
+    ).toBeNull();
+  });
+});
 
 describe('classifyPhoneAction', () => {
   test.each([
@@ -33,7 +111,7 @@ describe('classifyPhoneAction', () => {
     { type: 'back' },
     { type: 'home' },
     { type: 'recents' },
-    { type: 'swipe', from: { x: 10, y: 30 }, to: { x: 10, y: 90 } },
+    { type: 'swipe', from: { x: 110, y: 30 }, to: { x: 110, y: 90 } },
     { type: 'launch_app', packageName: 'com.example.notes' },
     { type: 'wait', durationMs: 100 },
   ] satisfies (PhoneControlActionRequest | { type: 'read' | 'capture' })[])(
@@ -46,6 +124,40 @@ describe('classifyPhoneAction', () => {
       });
     },
   );
+
+  test('selects the smallest control at each endpoint and deduplicates shared hits', () => {
+    const container = node({ text: 'Delete', bounds: { left: 0, top: 0, right: 200, bottom: 50 } });
+    const first = node({ text: 'Note' });
+    const second = node({ text: 'Folder', bounds: { left: 100, top: 0, right: 200, bottom: 50 } });
+    expect(actionTargets(swipe, screen(container, first, second))).toEqual([first, second]);
+    expect(actionTargets(swipe, screen(container))).toEqual([container]);
+  });
+
+  test.each([
+    ['Pay', 'irreversible', true],
+    ['提交订单', 'irreversible', true],
+    ['Delete', 'irreversible', false],
+    ['Publish', 'external', false],
+    ['发送', 'external', false],
+  ] as const)('recognizes %s at either swipe endpoint', (text, level, payment) => {
+    for (const left of [0, 100]) {
+      const observation = screen(
+        node({ text, bounds: { left, top: 0, right: left + 100, bottom: 50 } }),
+      );
+      expect(classifyPhoneAction(swipe, observation, 'Scroll')).toMatchObject({ level, payment });
+    }
+  });
+
+  test('checks gestures against the description and declared kind even on neutral controls', () => {
+    const neutral = screen(node({ text: 'Continue' }));
+    expect(classifyPhoneAction(swipe, neutral, 'Slide to send').level).toBe('external');
+    expect(classifyPhoneAction(swipe, neutral, 'Slide', 'order')).toMatchObject({
+      level: 'irreversible',
+      payment: true,
+    });
+    expect(classifyPhoneAction(swipe, screen(), 'Slide', 'publish').level).toBe('unknown');
+    expect(classifyPhoneAction(swipe, screen(), 'Slide to delete').level).toBe('unknown');
+  });
 
   test.each<
     [

@@ -64,6 +64,7 @@ export interface PhoneControlNativeModule extends Pick<
 > {
   getSelfCheck(): Promise<PhoneControlSelfCheck>;
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
+  setBlockedPackages(packages: string[]): Promise<void>;
   launchApp(packageName: string, displayId: number): Promise<boolean>;
   captureState(
     displayId: number,
@@ -136,6 +137,7 @@ const noOperation = async () => {};
 const fallback: PhoneControlNativeModule = {
   getSelfCheck: async () => unsupportedSelfCheck(),
   listInstalledApps: async () => [],
+  setBlockedPackages: noOperation,
   launchApp: unsupported,
   captureState: async () => null,
   performAction: async () => ({ ok: false, message: 'platform_unsupported' }),

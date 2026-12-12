@@ -147,6 +147,11 @@ test.each([
 test.each([
   ['development', undefined, undefined, true],
   ['development', undefined, 'false', false],
+  ['development', '', undefined, true],
+  ['development', 'development', undefined, false],
+  ['development', 'development', 'true', true],
+  ['development', 'development-simulator', 'true', false],
+  ['production', 'unknown', 'true', false],
   ['preview', undefined, undefined, false],
   ['production', undefined, 'TRUE', false],
   ['production', 'production-test', 'true', true],

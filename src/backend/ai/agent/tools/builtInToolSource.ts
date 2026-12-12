@@ -48,6 +48,7 @@ import type { DesktopDispatchSessionRef } from '@/shared/data/types/desktopDispa
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { WebSearchCapability } from '@/shared/data/types/webSearch';
+import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
 
 import { isPhoneControlAvailable } from '../../../../../modules/phone-control';
 import type { TurnToolResources } from '../resources/managedFileResolver';
@@ -130,6 +131,7 @@ export type SystemCapabilitySource = {
   getTools(input: {
     workspaceFolderId?: string | null;
     sessionId?: string;
+    provenance?: ActionRunProvenance;
     agentId?: string;
     /** The Host's response channel for `ask_user_question`. */
     askUser: AskUserQuestion;
@@ -213,6 +215,7 @@ export function createSystemCapabilitySource(
     async getTools({
       workspaceFolderId,
       sessionId,
+      provenance,
       agentId,
       askUser,
       model,
@@ -248,6 +251,7 @@ export function createSystemCapabilitySource(
         transcriptionEngine ?? null,
         model,
         sessionId,
+        provenance,
       );
       if (services.mcpManagement) {
         for (const tool of createMcpManagementTools(services.mcpManagement))
@@ -373,6 +377,7 @@ async function createCatalog(
   transcriptionEngine: VoiceEngineId | null,
   model: RuntimeModel,
   sessionId: string | undefined,
+  provenance?: ActionRunProvenance,
 ): Promise<Map<string, RuntimeTool>> {
   const phoneControl =
     deps.platform === 'android' &&
@@ -437,10 +442,15 @@ async function createCatalog(
     ...(phoneControl
       ? [
           createPhoneListAppsTool(phoneControl),
-          createPhoneRunTaskTool(phoneControl, model, sessionId, {
-            origin: 'ui',
-            attendance: 'interactive',
-          }),
+          createPhoneRunTaskTool(
+            phoneControl,
+            model,
+            sessionId,
+            provenance ?? {
+              origin: 'ui',
+              attendance: 'interactive',
+            },
+          ),
         ]
       : []),
     createDownloadFileTool(fileAccess.folderId),

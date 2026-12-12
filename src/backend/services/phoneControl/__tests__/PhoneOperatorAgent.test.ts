@@ -447,6 +447,233 @@ test.each([true, false])(
   },
 );
 
+function setupReview(displayId = 0) {
+  const task = setup({
+    getSurface: () => ({
+      mode: displayId ? 'virtual_display' : 'foreground_accessibility',
+      displayId,
+    }),
+  });
+  const confirmations: PhoneControlPendingConfirmation[] = [];
+  task.onChange.mockImplementation(({ status, pendingConfirmation }) => {
+    if (pendingConfirmation) {
+      confirmations.push(pendingConfirmation);
+      task.gate.respondToConfirmation(pendingConfirmation.id, 'once');
+    }
+    if (status === 'waiting_user') task.gate.stop();
+  });
+  return { task, confirmations };
+}
+
+function observeRows(
+  displayId: number,
+  first: string,
+  ...others: string[]
+): PhoneControlObservation {
+  const screen = observe(first, true, 1);
+  return {
+    ...screen,
+    displayId,
+    uiTree: [first, ...others].map((text, index) => ({
+      ...screen.uiTree[0]!,
+      index,
+      text,
+      bounds: { left: 0, top: index * 100, right: 100, bottom: index * 100 + 50 },
+      center: { x: 50, y: index * 100 + 25 },
+    })),
+  };
+}
+
+test.each([
+  [0, undefined, 'tap'],
+  [4, 499, 'tap'],
+  [4, 500, 'long_press'],
+] as const)(
+  'reviews a %i px swipe lasting %s ms as a %s at its origin',
+  async (distance, durationMs, type) => {
+    const { task, confirmations } = setupReview();
+    task.setLabel('Send message');
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: {
+          type: 'swipe',
+          from: { x: 50, y: 25 },
+          to: { x: 50 + distance, y: 25 },
+          durationMs,
+        },
+        description: 'Move slightly',
+      })
+      .mockResolvedValue(complete);
+
+    await expect(task.run()).resolves.toMatchObject({
+      status: 'completed',
+      steps: [{ action: type }],
+    });
+    expect(confirmations).toMatchObject([{ actionKind: 'send', riskLevel: 'external' }]);
+    expect(task.perform).toHaveBeenCalledWith(
+      {
+        type,
+        x: 50,
+        y: 25,
+        ...(durationMs && { durationMs }),
+        confirmationToken: confirmations[0]!.id,
+        expectedTargetBounds: { left: 0, top: 0, right: 100, bottom: 50 },
+      },
+      0,
+      packageName,
+    );
+  },
+);
+
+const drag = { type: 'swipe', from: { x: 50, y: 25 }, to: { x: 50, y: 125 } } as const;
+
+test.each([
+  ['Note', 'Delete', true],
+  ['Another note', 'Delete', false],
+  ['Note', 'Publish', false],
+] as const)(
+  'rechecks both approved swipe endpoints before dragging %s to %s',
+  async (source, destination, unchanged) => {
+    const { task, confirmations } = setupReview(8);
+    task.capture
+      .mockResolvedValueOnce(observeRows(8, 'Note', 'Delete'))
+      .mockResolvedValue(observeRows(8, source, destination));
+    task.decide
+      .mockResolvedValueOnce({ type: 'action', action: drag, description: 'Move note' })
+      .mockResolvedValue(complete);
+
+    await task.run();
+    expect(confirmations).toMatchObject([{ actionKind: 'delete', riskLevel: 'irreversible' }]);
+    if (unchanged) {
+      expect(task.perform).toHaveBeenCalledWith(
+        expect.objectContaining({
+          ...drag,
+          confirmationToken: confirmations[0]!.id,
+          expectedTargetBounds: { left: 0, top: 0, right: 100, bottom: 50 },
+          expectedSwipeEndBounds: { left: 0, top: 100, right: 100, bottom: 150 },
+        }),
+        8,
+        packageName,
+      );
+    } else expect(task.perform).not.toHaveBeenCalled();
+  },
+);
+
+test.each([0, 8])(
+  'requires takeover without an observed payment amount on display %i',
+  async (displayId) => {
+    const { task, confirmations } = setupReview(displayId);
+    const screen = observeRows(displayId, 'Pay', 'Recipient: Alice');
+    if (displayId) screen.uiTree = [];
+    task.capture.mockResolvedValue(screen);
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: tap,
+        description: 'Pay $20 to Alice',
+        sensitiveAction: 'pay',
+      })
+      .mockResolvedValue(complete);
+
+    await expect(task.run()).resolves.toMatchObject({ pauseReason: 'payment', steps: [] });
+    expect(confirmations).toHaveLength(0);
+    expect(task.perform).not.toHaveBeenCalled();
+  },
+);
+
+test('shows the observed amount, merchant and order and dispatches one unchanged transaction', async () => {
+  const { task, confirmations } = setupReview();
+  task.capture.mockResolvedValue(
+    observeRows(0, 'Place order', '$19.90', 'Merchant: Alice', 'Order #123'),
+  );
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Continue' })
+    .mockResolvedValue(complete);
+
+  await expect(task.run()).resolves.toMatchObject({
+    status: 'completed',
+    steps: [{ action: 'tap' }],
+  });
+  expect(confirmations).toMatchObject([
+    { actionKind: 'order', isPayment: true, allowTaskWide: false },
+  ]);
+  const confirmation = confirmations[0]!;
+  for (const value of ['$19.90', 'Alice', '123'])
+    expect(confirmation.transactionSummary).toContain(value);
+  expect(task.perform).toHaveBeenCalledTimes(1);
+  expect(task.perform).toHaveBeenCalledWith(
+    expect.objectContaining({ ...tap, confirmationToken: confirmation.id }),
+    0,
+    packageName,
+  );
+});
+
+test.each([
+  ['amount', 0, 0, '$19.99', 'Alice', '123'],
+  ['currency', 8, 8, '€19.90', 'Alice', '123'],
+  ['recipient', 0, 0, '$19.90', 'Bob', '123'],
+  ['order', 8, 8, '$19.90', 'Alice', '124'],
+  ['missing amount', 8, 8, '', 'Alice', '123'],
+  ['display', 0, 8, '$19.90', 'Alice', '123'],
+] as const)(
+  'discards payment approval if the %s changes despite an unchanged button',
+  async (_change, displayId, currentDisplay, amount, recipient, order) => {
+    const { task, confirmations } = setupReview(displayId);
+    const before = observeRows(
+      displayId,
+      'Pay',
+      'Slide',
+      '$19.90',
+      'Recipient: Alice',
+      'Order #123',
+    );
+    const after = observeRows(
+      currentDisplay,
+      'Pay',
+      'Slide',
+      amount,
+      'Recipient: ' + recipient,
+      'Order #' + order,
+    );
+    task.capture.mockResolvedValueOnce(before);
+    // The foreground handoff sees the original order. Only the final read reveals the change.
+    if (!displayId) task.capture.mockResolvedValueOnce(before);
+    task.capture.mockResolvedValueOnce(after).mockResolvedValue(before);
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: displayId ? drag : tap,
+        description: 'Continue',
+      })
+      .mockResolvedValue(complete);
+
+    await expect(task.run()).resolves.toMatchObject({ pauseReason: 'payment', steps: [] });
+    expect(confirmations).toMatchObject([{ actionKind: 'pay', isPayment: true }]);
+    expect(task.perform).not.toHaveBeenCalled();
+  },
+);
+
+test('rejects swapped total and discount fields even when the set of amounts is unchanged', async () => {
+  const { task, confirmations } = setupReview(8);
+  const checkout = (total: string, discount: string) => {
+    const screen = observeRows(8, 'Pay', total, discount);
+    screen.uiTree[1]!.resourceId = 'app:id/total';
+    screen.uiTree[2]!.resourceId = 'app:id/discount';
+    return screen;
+  };
+  task.capture
+    .mockResolvedValueOnce(checkout('$1', '$99'))
+    .mockResolvedValue(checkout('$99', '$1'));
+  task.decide
+    .mockResolvedValueOnce({ type: 'action', action: tap, description: 'Continue' })
+    .mockResolvedValue(complete);
+
+  await expect(task.run()).resolves.toMatchObject({ pauseReason: 'payment', steps: [] });
+  expect(confirmations).toHaveLength(1);
+  expect(task.perform).not.toHaveBeenCalled();
+});
+
 test('reobserves without tapping when the approved target changes before dispatch', async () => {
   const task = setup();
   const confirming = Promise.withResolvers<PhoneControlPendingConfirmation>();

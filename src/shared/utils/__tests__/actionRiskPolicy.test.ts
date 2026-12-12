@@ -13,11 +13,14 @@ const outsideLocalReview: ActionRunProvenance[] = [
 ];
 
 test.each(outsideLocalReview)(
-  'denies financial, irreversible and mandatory-review actions for $origin/$attendance',
+  'allows only ordinary reads and changes for $origin/$attendance',
   (provenance) => {
     for (const risk of [
       { level: 'change', payment: true },
       { level: 'irreversible' },
+      { level: 'external' },
+      { level: 'unknown' },
+      { level: 'change', requiresAsk: true },
       { level: 'read', requiresAsk: true },
     ] satisfies ActionRisk[]) {
       expect(decideActionApproval(risk, provenance, { autonomous: true })).toEqual({
@@ -25,10 +28,11 @@ test.each(outsideLocalReview)(
         allowTaskWide: false,
       });
     }
-    expect(decideActionApproval({ level: 'external' }, provenance, { autonomous: true })).toEqual({
-      decision: 'ask',
-      allowTaskWide: true,
-    });
+    for (const level of ['read', 'change'] as const)
+      expect(decideActionApproval({ level }, provenance)).toEqual({
+        decision: 'allow',
+        allowTaskWide: false,
+      });
   },
 );
 

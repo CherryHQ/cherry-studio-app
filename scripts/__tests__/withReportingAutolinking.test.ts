@@ -1,3 +1,5 @@
+import { resolveAndroidApkPhoneControlEnabled } from '../../src/shared/utils/distributionCapabilities';
+
 type NativeConfig = {
   extra: { reporting?: { environment: string; services: Record<string, boolean> } };
   podfile: { contents: string };
@@ -78,6 +80,21 @@ test.each(['development', 'preview', 'unknown'])(
 test('production APK retains both senders and Android phone control', () => {
   expectExclusions(plugin(nativeConfig(), apk), [], true);
 });
+
+test.each(['development-simulator', 'unknown'])(
+  'excludes Phone Control from %s even with an explicit APK flag',
+  (buildProfile) => {
+    const androidPhoneControlEnabled = resolveAndroidApkPhoneControlEnabled(
+      'development',
+      buildProfile,
+      'true',
+    );
+    expectExclusions(plugin(nativeConfig('development'), { androidPhoneControlEnabled }), [
+      'expo-observe',
+      'expo-insights',
+    ]);
+  },
+);
 
 test.each(['observe', 'insights'])('production can exclude only %s', (service) => {
   const config = nativeConfig();

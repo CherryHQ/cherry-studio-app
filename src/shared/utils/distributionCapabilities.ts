@@ -6,19 +6,19 @@ export function isAndroidApkPhoneControlEnabled(
   return platform === 'android' && extra?.androidPhoneControl === true;
 }
 
-/** Store builds exclude Phone Control even when APK support is requested. */
+const ALLOWED_APK_BUILD_PROFILES = new Set([
+  'development',
+  'preview',
+  'production',
+  'production-test',
+]);
+
+/** Only named APK profiles may opt in. Local development also works without an EAS profile. */
 export function resolveAndroidApkPhoneControlEnabled(
   profile: string,
   buildProfile: string | undefined,
   setting: string | undefined,
 ): boolean {
-  const storeProfile = [
-    'production-google-play',
-    'production-test-google-play',
-    'production-domestic-stores',
-  ].includes(buildProfile ?? '');
-  return (
-    !storeProfile &&
-    (setting === 'true' || (!buildProfile && profile === 'development' && setting !== 'false'))
-  );
+  if (buildProfile) return ALLOWED_APK_BUILD_PROFILES.has(buildProfile) && setting === 'true';
+  return setting === 'true' || (profile === 'development' && setting !== 'false');
 }

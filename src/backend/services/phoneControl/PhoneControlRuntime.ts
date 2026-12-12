@@ -394,20 +394,29 @@ export class PhoneControlRuntime implements PhoneControlModule {
           if (!isEnabled()) gate.stop();
         }),
       });
+      await this.assertEnabled();
+      signal.throwIfAborted();
+      const syncBlockedPackages = () =>
+        driver.setBlockedPackages(preference.readCached(BLOCKED_PACKAGES));
       subscriptions.push({
         remove: preference.subscribeChange(BLOCKED_PACKAGES)(() => {
+          void syncBlockedPackages().catch(() =>
+            gate.stop(new Error('Could not update the Android app block list.')),
+          );
           for (const packageName of [request.targetPackageName, task.lastPackageName]) {
             if (packageName && this.isAppBlocked(packageName)) {
               gate.blockApp(packageName);
               return;
             }
           }
+          // A different app may already be visible alongside the task in a full-display frame.
+          gate.invalidateObservation();
         }),
       });
       if (request.targetPackageName && this.isAppBlocked(request.targetPackageName))
         gate.blockApp(request.targetPackageName);
 
-      await this.assertEnabled();
+      await syncBlockedPackages();
       signal.throwIfAborted();
       const [preferredMode, shouldStayAwake, shouldShowCapsule, visionModelId, check, apps] =
         await Promise.all([

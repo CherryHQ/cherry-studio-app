@@ -2,6 +2,7 @@ import type { PreferenceService } from '@/backend/data/PreferenceService';
 import { fileLibraryService } from '@/backend/data/services/FileLibraryService';
 import { fileContent } from '@/backend/services/file/fileContent';
 import type { JsSandbox } from '@/backend/services/jsSandbox';
+import { createPhoneControl } from '@/backend/services/phoneControl';
 import { WebSearchService } from '@/backend/services/webSearch/WebSearchService';
 import type { DevicePermissionScope, SystemPermissionState } from '@/shared/contracts';
 import type { DocumentParserMode } from '@/shared/contracts/fileAttachment';
@@ -14,6 +15,7 @@ import {
 import { FileEntrySchema } from '@/shared/data/types/file';
 import { createUniqueModelId } from '@/shared/data/types/model';
 import type { SshTarget } from '@/shared/data/types/ssh';
+import type { ActionRunProvenance } from '@/shared/utils/actionRiskPolicy';
 
 import * as phoneControlBridge from '../../../../../../modules/phone-control';
 import type { TurnToolResources } from '../../resources/managedFileResolver';
@@ -187,6 +189,94 @@ describe('createSystemCapabilitySource', () => {
       signal,
     );
   });
+
+  test.each([
+    { origin: 'remote', attendance: 'interactive', label: 'Send' },
+    { origin: 'ui', attendance: 'unattended', label: '' },
+  ] as const)(
+    'denies a sensitive phone action for $origin/$attendance before review or dispatch',
+    async ({ origin, attendance, label }) => {
+      const native = phoneControlBridge.getPhoneControl();
+      const check = await native.getSelfCheck();
+      const performAction = jest.fn();
+      jest.spyOn(phoneControlBridge, 'isPhoneControlAvailable').mockReturnValue(true);
+      jest.spyOn(phoneControlBridge, 'getPhoneControl').mockReturnValue({
+        ...native,
+        getSelfCheck: async () => ({
+          ...check,
+          platformSupported: true,
+          accessibilityEnabled: true,
+          canDispatchTouch: true,
+        }),
+        captureState: async () => ({
+          displayId: 0,
+          packageName: 'com.example.mail',
+          width: 360,
+          height: 640,
+          capturedAt: 1,
+          screenshotBase64: 'aW1hZ2U=',
+          uiTree: [
+            {
+              index: 0,
+              text: label,
+              clickable: true,
+              editable: false,
+              scrollable: false,
+              bounds: { left: 0, top: 0, right: 100, bottom: 50 },
+              center: { x: 50, y: 25 },
+            },
+          ],
+        }),
+        performAction,
+      });
+      const values = { ...PreferenceDefaults, 'feature.phone_control.enabled': true };
+      const phone = createPhoneControl({
+        preference: {
+          get: async (key) => values[key],
+          readCached: (key) => values[key],
+          subscribeChange: () => () => jest.fn(),
+        },
+        screenAwake: { acquire: () => ({ release: jest.fn() }) },
+        keepAlive: { acquire: () => ({ release: jest.fn() }) },
+        prepareDecision: async () => async () => ({
+          type: 'action',
+          action: { type: 'tap', x: 50, y: 25 },
+          description: 'Tap the control',
+        }),
+      });
+      const review = jest.fn();
+      phone.module.subscribe(() => {
+        const pending = phone.module.getSnapshot().pendingConfirmation;
+        if (pending) {
+          review();
+          void phone.module.respondToConfirmation(pending.id, 'deny');
+        }
+      });
+      try {
+        const tools = await resolve(
+          { phoneControlEnabled: true },
+          {
+            platform: 'android',
+            phoneControl: phone.tools,
+            provenance: { origin, attendance },
+          },
+        );
+        const tool = tools.find(({ providerName }) => providerName === 'phone_run_task')!;
+        await expect(
+          tool.execute({
+            input: { goal: 'Check a draft' },
+            signal: new AbortController().signal,
+            toolCallId: 'phone-call',
+            turnId: 'turn',
+          }),
+        ).resolves.toMatchObject({ value: { status: 'action_denied', steps: [] } });
+        expect(review).not.toHaveBeenCalled();
+        expect(performAction).not.toHaveBeenCalled();
+      } finally {
+        await phone.dispose();
+      }
+    },
+  );
 
   test('offers the always-available catalog when nothing is granted or configured', async () => {
     const tools = await resolve({ deviceAccess: {}, paintingModel: null });
@@ -1326,6 +1416,7 @@ async function resolve(
     platform?: string;
     ssh?: SystemCapabilityServices['ssh'];
     phoneControl?: SystemCapabilityServices['phoneControl'];
+    provenance?: ActionRunProvenance;
     mcpManagement?: SystemCapabilityServices['mcpManagement'];
     sessionId?: string;
     documentParserMode?: DocumentParserMode;
@@ -1343,6 +1434,7 @@ async function resolve(
   );
   return source.getTools({
     sessionId: options.sessionId,
+    provenance: options.provenance,
     acceptsImages: options.acceptsImages ?? true,
     askUser: options.askUser ?? noAskUser,
     documentParserMode: options.documentParserMode ?? 'builtin',

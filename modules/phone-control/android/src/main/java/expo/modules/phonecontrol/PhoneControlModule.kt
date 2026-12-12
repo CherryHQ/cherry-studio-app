@@ -30,6 +30,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.Collator
+import kotlin.math.hypot
 
 class PhoneControlModule : Module() {
   private val handler = Handler(Looper.getMainLooper())
@@ -45,6 +46,10 @@ class PhoneControlModule : Module() {
   private val emitAccessibilityEvent: (String, Map<String, Any>) -> Unit = { name, payload ->
     val displayId = payload["displayId"]
     if (displayId == Display.DEFAULT_DISPLAY || displayId == displayBridge?.displayId) {
+      // A split-screen neighbor can change without changing the task's foreground package.
+      if (name == "onWindowStateEvent" && displayId is Int && displayId != Display.DEFAULT_DISPLAY) {
+        displayBridge?.invalidateFrames(displayId)
+      }
       sendEvent(name, payload)
     }
   }
@@ -82,6 +87,11 @@ class PhoneControlModule : Module() {
     AsyncFunction("listInstalledApps") Coroutine { ->
       withContext(Dispatchers.IO) { listInstalledApps() }
     }
+    AsyncFunction("setBlockedPackages") { packages: List<String> ->
+      PhoneControlAccessibilityService.blockedPackages = packages.toSet()
+      displayBridge?.let { bridge -> bridge.displayId?.let(bridge::invalidateFrames) }
+      Unit
+    }.runOnQueue(Queues.MAIN)
     AsyncFunction("launchApp") Coroutine { packageName: String, displayId: Int ->
       withContext(Dispatchers.Main.immediate) {
         runExclusive(false) { launchApp(packageName, displayId) }
@@ -460,6 +470,7 @@ class PhoneControlModule : Module() {
   }
 
   private fun protectedPackage(owner: String, app: Context? = context): Boolean = owner == app?.packageName ||
+    owner in PhoneControlAccessibilityService.blockedPackages ||
     isProtectedPhoneControlPackage(owner) ||
     app?.let { Intent(Settings.ACTION_SETTINGS).resolveActivity(it.packageManager)?.packageName } == owner
 
@@ -471,8 +482,9 @@ class PhoneControlModule : Module() {
       "displayId" to id, "width" to size.x, "height" to size.y, "capturedAt" to System.currentTimeMillis(),
       "uiTree" to emptyList<Map<String, Any>>(),
     )
-    fun blocked(reason: String): Map<String, Any> {
+    fun blocked(reason: String, owner: String? = null): Map<String, Any> {
       bridge.invalidateFrames(id)
+      if (owner != null) snapshot["packageName"] = owner
       snapshot["blockedReason"] = reason
       return snapshot
     }
@@ -480,20 +492,24 @@ class PhoneControlModule : Module() {
     val accessibility = service
     val screen = accessibility?.readScreen(id)
     val window = screen?.window
-    window?.blockedReason?.let { return blocked(it) }
+    window?.blockedReason?.let { return blocked(it, window.packageName) }
     val shellPackage = bridge.topPackage(id)
     val owner = shellPackage ?: window?.packageName
-    if (listOfNotNull(shellPackage, window?.packageName).any { protectedPackage(it) }) return blocked("protected_app")
+    listOfNotNull(shellPackage, window?.packageName).firstOrNull { protectedPackage(it) }
+      ?.let { return blocked("protected_app", it) }
     if (owner == null || (window?.packageName != null && window.packageName != owner)) {
       bridge.invalidateFrames(id)
       return snapshot.takeIf { ownsDisplay(id) }
     }
     val activity = window?.activityName ?: bridge.topActivity(id)
     val sensitive = screen?.hasPasswordField == true
-    if (sensitive) bridge.invalidateFrames(id) else bridge.observeFramePackage(id, owner)
-    val pixels = if (includeScreenshot && !sensitive) {
-      bridge.capture(id, window?.visibleSinceMs ?: 0L)
-        ?: if (accessibility != null && window != null && accessibility.currentWindow(id) == window) {
+    // The helper's top package alone cannot establish what else is in a full-display frame.
+    val safeDisplay = accessibility != null && window != null &&
+      accessibility.mayExposeScreenshot(id, window, fullDisplay = true)
+    if (sensitive || !safeDisplay) bridge.invalidateFrames(id) else bridge.observeFramePackage(id, owner)
+    val pixels = if (includeScreenshot && !sensitive && safeDisplay && accessibility != null && window != null) {
+      bridge.capture(id, window.visibleSinceMs)
+        ?: if (accessibility.currentWindow(id) == window) {
           accessibility.screenshot(id, window, size)
         } else null
     } else null
@@ -502,8 +518,9 @@ class PhoneControlModule : Module() {
     val currentWindow = service?.currentWindow(id)
     if (!ownsDisplay(id)) return null
     if (!hasUnlockedDevice()) return blocked("keyguard")
-    currentWindow?.blockedReason?.let { return blocked(it) }
-    if (listOfNotNull(currentOwner, currentWindow?.packageName).any { protectedPackage(it) }) return blocked("protected_app")
+    currentWindow?.blockedReason?.let { return blocked(it, currentWindow.packageName) }
+    listOfNotNull(currentOwner, currentWindow?.packageName).firstOrNull { protectedPackage(it) }
+      ?.let { return blocked("protected_app", it) }
     if (service !== accessibility || currentWindow != window || currentOwner != shellPackage) {
       bridge.invalidateFrames(id)
       return null
@@ -514,7 +531,7 @@ class PhoneControlModule : Module() {
     snapshot["uiTree"] = screen?.nodes ?: emptyList<Map<String, Any>>()
     if (screen != null) snapshot["hasPasswordField"] = sensitive
     if (pixels != null) {
-      if (window == null || accessibility?.mayExposeScreenshot(id, window) == true) {
+      if (window != null && accessibility?.mayExposeScreenshot(id, window, fullDisplay = true) == true) {
         snapshot["screenshotBase64"] = pixels
         snapshot["mimeType"] = "image/jpeg"
       } else {
@@ -549,7 +566,7 @@ class PhoneControlModule : Module() {
 
     val needsTarget = type != "wait" && type != "launch_app" ||
       token != null || request["expectedPackageName"] != null || request["expectedActivityName"] != null ||
-      request["expectedTargetBounds"] != null
+      request["expectedTargetBounds"] != null || request["expectedSwipeEndBounds"] != null
     val accessibility = service
     val window = if (needsTarget) accessibility?.currentWindow(id) else null
     var currentPackage = window?.packageName
@@ -581,6 +598,13 @@ class PhoneControlModule : Module() {
       }
       bounds
     }
+    val swipeEnd = request["expectedSwipeEndBounds"]?.let {
+      val bounds = targetBounds(it) ?: return actionResult(false, "invalid_target_bounds")
+      if (type != "swipe" || window == null || accessibility?.matchesTarget(id, window, bounds, false) != true) {
+        return actionResult(false, "target_changed")
+      }
+      bounds
+    }
 
     fun beforeDispatch(): String? {
       if (!ownsDisplay(id)) return "display_unavailable"
@@ -606,12 +630,19 @@ class PhoneControlModule : Module() {
         val size = getBridge()?.size(id) ?: return actionResult(false, "display_unavailable")
         val bounds = if (virtual) Rect(0, 0, size.x, size.y) else
           window?.bounds?.let(::Rect) ?: return actionResult(false, "window_unavailable")
-        if (!bounds.intersect(0, 0, size.x, size.y) || (target != null && !bounds.intersect(target))) {
+        if (!bounds.intersect(0, 0, size.x, size.y)) {
           return actionResult(false, "target_changed")
         }
         val from = coordinates(if (type == "swipe") request["from"] as? Map<*, *> else request, bounds)
         val to = if (type == "swipe") coordinates(request["to"] as? Map<*, *>, bounds) else from
         if (from == null || to == null) return actionResult(false, "invalid_coordinates")
+        if (type == "swipe" && hypot(to.first - from.first, to.second - from.second) <= 4f) {
+          return actionResult(false, "invalid_swipe_distance")
+        }
+        if (target?.contains(from.first.toInt(), from.second.toInt()) == false ||
+          swipeEnd?.contains(to.first.toInt(), to.second.toInt()) == false) {
+          return actionResult(false, "target_changed")
+        }
         val defaultDuration = when (type) {
           "tap" -> 60L
           "long_press" -> 650L
