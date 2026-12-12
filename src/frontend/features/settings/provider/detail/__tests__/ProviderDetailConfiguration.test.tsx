@@ -1,5 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
+import { View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { BackendProvider, queryKeys } from '@/frontend/data';
@@ -25,7 +26,7 @@ jest.mock('expo-clipboard', () => ({
   setStringAsync: jest.fn(),
 }));
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockHaptic() } }));
-jest.mock('@cherrystudio/ui/motion', () => ({ spring: { settle: {} } }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: () => true }));
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: string[]) => classes.join(' ') }));
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
@@ -33,7 +34,8 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View: jest.requireActual('react-native').View },
     useAnimatedStyle: (getStyle: () => object) => getStyle(),
-    useReducedMotion: () => true,
+    Easing: jest.requireActual('react-native').Easing,
+    ReduceMotion: { Never: 'never' },
     useSharedValue: (initial: unknown) => {
       const [shared] = useState(() => {
         let value = initial;
@@ -66,6 +68,9 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     BottomSheet: host('Sheet'),
     Button: Object.assign(host('Button'), { Label: host('ButtonLabel') }),
+    DisclosureContent: jest.requireActual(
+      '../../../../../../../packages/ui/src/components/disclosure/disclosure-content',
+    ).DisclosureContent,
     Input: host('Input'),
     Section: Object.assign(host('Section'), {
       Header: host('SectionHeader'),
@@ -278,6 +283,21 @@ describe('Provider detail credential and tool surfaces', () => {
     expect(onCredentialsCommitted).toHaveBeenCalledTimes(1);
   });
 
+  test('releases configured editors on close and reopens with the latest credentials', () => {
+    const value = configValue({ account: undefined });
+    const panel = (isOpen: boolean) => renderPanel({ isConfigured: true, isOpen, value });
+    const key = () => findControl('KeySwitch', 'provider-api-key-enabled-key-1');
+    mount(panel(true));
+    expect(key().props.value).toBe(false);
+
+    act(() => renderer.update(wrap(panel(false))));
+    expect(key()).toBeUndefined();
+
+    value.apiKeys = [{ ...disabledKey, isEnabled: true }];
+    act(() => renderer.update(wrap(panel(true))));
+    expect(key().props.value).toBe(true);
+  });
+
   test('pastes and commits a first key in one tap', async () => {
     const token = 'sk-test-clipboard-key';
     mockReadClipboard.mockResolvedValue(token);
@@ -436,9 +456,9 @@ describe('Provider detail credential and tool surfaces', () => {
 
     expect(findControl('Input', 'provider-detail-first-api-key-input')).toBeDefined();
     expect(renderer.root.findAllByType('SortableRoot' as never)).toHaveLength(0);
-    const panel = renderer.root.findAll(
-      (node) => node.props?.testID === 'provider-detail-config-panel',
-    )[0];
+    const panel = renderer.root
+      .findAllByType(View)
+      .find((node) => node.props.testID === 'provider-detail-config-panel');
     expect(panel?.props.style).toMatchObject({ height: 'auto' });
   });
 

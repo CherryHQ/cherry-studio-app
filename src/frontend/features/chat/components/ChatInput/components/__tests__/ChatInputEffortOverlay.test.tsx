@@ -49,6 +49,9 @@ jest.mock('react-native', () => {
   });
 });
 
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useLayoutEffect, useRef } = jest.requireActual<typeof import('react')>('react');
   const { View } = jest.requireActual<typeof import('react-native')>('react-native');
@@ -59,6 +62,7 @@ jest.mock('react-native-reanimated', () => {
     default: { View },
     ...interpolation,
     Easing,
+    ReduceMotion: { Never: 'never' },
     useAnimatedReaction: (
       prepare: () => { index: number; stopCount: number },
       react: (
@@ -76,7 +80,6 @@ jest.mock('react-native-reanimated', () => {
       }, [next]);
     },
     useDerivedValue: (updater: () => unknown) => ({ get: updater }),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: unknown) => {
       const ref = useRef({
         value: initial,

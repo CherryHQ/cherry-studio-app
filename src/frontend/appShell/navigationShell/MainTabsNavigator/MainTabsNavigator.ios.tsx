@@ -1,4 +1,5 @@
 import { spring } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { createStandardRouterNavigator, type NavigatorContentProps, TabRouter } from 'expo-router';
 import type { ParamListBase, TabNavigationState } from 'expo-router/react-navigation';
 import {
@@ -13,7 +14,6 @@ import {
   useState,
 } from 'react';
 import {
-  AccessibilityInfo,
   I18nManager,
   type StyleProp,
   StyleSheet,
@@ -24,9 +24,9 @@ import {
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   type SharedValue,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
 } from 'react-native-reanimated';
@@ -54,6 +54,12 @@ import {
   resolveIosTabEdgeBack,
   shouldCommitEdgeBack,
 } from './iosTabEdgeBack';
+
+const edgeBackSpring = {
+  ...spring.settle,
+  overshootClamping: true,
+  reduceMotion: ReduceMotion.Never,
+} as const;
 
 type AnimatedViewStyle = ComponentProps<typeof Animated.View>['style'];
 type IosTabRoute = TabNavigationState<ParamListBase>['routes'][number];
@@ -184,9 +190,8 @@ function IosTabEdgeBackSurface({
                 withSpring(
                   safeWidth,
                   {
-                    ...spring.settle,
+                    ...edgeBackSpring,
                     velocity: Math.max(0, velocity),
-                    overshootClamping: true,
                   },
                   (finished) => {
                     if (finished) {
@@ -198,9 +203,7 @@ function IosTabEdgeBackSurface({
             } else {
               scheduleOnRN(commitEdgeBack);
               if (dragOffset.get() !== 0) {
-                dragOffset.set(
-                  reducedMotion ? 0 : withSpring(0, { ...spring.settle, overshootClamping: true }),
-                );
+                dragOffset.set(reducedMotion ? 0 : withSpring(0, edgeBackSpring));
               }
             }
             return;
@@ -218,9 +221,8 @@ function IosTabEdgeBackSurface({
             withSpring(
               0,
               {
-                ...spring.settle,
+                ...edgeBackSpring,
                 velocity,
-                overshootClamping: true,
               },
               (finished) => {
                 if (finished && revealsUnderlay) {
@@ -278,25 +280,7 @@ function IosMainTabsContent({
   const [backgroundColor, scrimColor] = useThemeColor(['background', 'constant-black']);
   const { width: windowWidth } = useWindowDimensions();
   const safeWidth = Math.max(1, windowWidth);
-  const initialReducedMotion = useReducedMotion();
-  const [reducedMotion, setReducedMotion] = useState(Boolean(initialReducedMotion));
-
-  useEffect(() => {
-    let active = true;
-    void AccessibilityInfo.isReduceMotionEnabled?.()
-      .then((enabled) => {
-        if (active) setReducedMotion(enabled);
-      })
-      .catch(() => {});
-    const subscription = AccessibilityInfo.addEventListener?.(
-      'reduceMotionChanged',
-      setReducedMotion,
-    );
-    return () => {
-      active = false;
-      subscription?.remove();
-    };
-  }, []);
+  const reducedMotion = useLiveReducedMotion();
 
   const isRTL = I18nManager.isRTL;
   const rtlSign = isRTL ? -1 : 1;

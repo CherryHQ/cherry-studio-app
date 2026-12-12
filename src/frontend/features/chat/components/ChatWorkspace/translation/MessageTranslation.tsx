@@ -13,6 +13,7 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -27,7 +28,6 @@ import { resolveMessageCitations } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
 import type { AppLanguage } from '@/shared/utils/languages';
 
-import { ActionIconMorph } from '../components/ActionIconMorph';
 import { useMessageTranslation } from './MessageTranslationProvider';
 
 const COPIED_FEEDBACK_DURATION_MS = 1_200;
@@ -180,13 +180,16 @@ function VisibleMessageTranslation({
                   isCopied ? 'chat.messageActions.copied' : 'chat.translation.copy',
                 )}
                 icon={
-                  <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'}>
+                  <MorphSlot
+                    className="items-center justify-center"
+                    slotKey={isCopied ? 'copied' : 'copy'}
+                  >
                     {isCopied ? (
                       <CheckIcon className="text-success" size={15} />
                     ) : (
                       <CopyIcon className="text-muted-foreground" size={15} />
                     )}
-                  </ActionIconMorph>
+                  </MorphSlot>
                 }
                 onPress={() => void copy()}
                 size="xs"

@@ -10,6 +10,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, spring, useBreathingOpacity } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useIsFocused } from 'expo-router';
 import { use, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,7 +23,6 @@ import Animated, {
   type SharedValue,
   useAnimatedStyle,
   useDerivedValue,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withSpring,
@@ -80,7 +80,7 @@ const MORPH = { duration: duration.fast, easing: easing.inOut };
 const PANEL_TIMING = {
   duration: duration.base,
   easing: easing.settle,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
 
 function persistDock(dock: NonNullable<ChatArtifactsHandleDock>) {
@@ -151,7 +151,7 @@ function ArtifactsHandle({
   const isVisible = isOpen || !hasExited;
   const [viewport, setViewport] = useState({ width: 0, height: 0 });
   const [popoverHeight, setPopoverHeight] = useState(0);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const { height: keyboardHeight, progress: keyboardProgress } = useReanimatedKeyboardAnimation();
   const edgeProgress = useSharedValue(initialDock.side === 'left' ? 0 : 1);
   const dockRatio = useSharedValue(initialDock.yRatio);

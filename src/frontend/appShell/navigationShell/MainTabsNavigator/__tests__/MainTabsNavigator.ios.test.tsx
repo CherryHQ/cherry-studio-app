@@ -112,6 +112,7 @@ jest.mock('react-native-reanimated', () => {
   return {
     __esModule: true,
     cancelAnimation: jest.fn(),
+    ReduceMotion: { Never: 'never' },
     default: {
       View: ({ children, ...props }: { children?: ReactNode }) =>
         createElement('AnimatedView', props, children),
@@ -237,7 +238,7 @@ describe('MainTabsNavigator on iOS', () => {
     act(() => renderer.update(<MainTabsNavigator />));
   }
 
-  beforeEach(() => {
+  beforeEach(async () => {
     jest.clearAllMocks();
     mockRoutes = routeIds.map((id) => ({ name: getNavStackRoute(id), key: id }));
     mockPinnedTabs = ['agents'];
@@ -261,7 +262,7 @@ describe('MainTabsNavigator on iOS', () => {
       }
       return { remove: jest.fn() };
     }) as never);
-    act(() => {
+    await act(async () => {
       renderer = create(<MainTabsNavigator />);
     });
   });
@@ -370,7 +371,7 @@ describe('MainTabsNavigator on iOS', () => {
     expect(withSpring).toHaveBeenCalledTimes(1);
     expect(withSpring).toHaveBeenCalledWith(
       0,
-      expect.objectContaining({ velocity: -120 }),
+      expect.objectContaining({ velocity: -120, reduceMotion: 'never' }),
       expect.any(Function),
     );
     expect(screens()[0].props.activityState).toBe(0);

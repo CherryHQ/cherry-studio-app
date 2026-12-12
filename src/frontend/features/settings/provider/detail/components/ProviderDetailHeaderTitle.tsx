@@ -2,12 +2,13 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { Spinner } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useLayoutEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
 import Animated, {
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withSpring,
   withTiming,
@@ -45,14 +46,16 @@ export function ProviderDetailHeaderTitle({
   providerName,
 }: ProviderDetailHeaderTitleProps) {
   const { t } = useTranslation();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const chevronRotation = useSharedValue(isConfigOpen ? 180 : 0);
   const syncOpacity = useSharedValue(isSyncing ? 1 : 0);
 
   useLayoutEffect(() => {
     const targetRotation = isConfigOpen ? 180 : 0;
     chevronRotation.set(
-      reducedMotion ? targetRotation : withSpring(targetRotation, spring.tactile),
+      reducedMotion
+        ? targetRotation
+        : withSpring(targetRotation, { ...spring.tactile, reduceMotion: ReduceMotion.Never }),
     );
   }, [chevronRotation, isConfigOpen, reducedMotion]);
 
@@ -61,7 +64,11 @@ export function ProviderDetailHeaderTitle({
     syncOpacity.set(
       reducedMotion
         ? targetOpacity
-        : withTiming(targetOpacity, { duration: duration.fast, easing: easing.settle }),
+        : withTiming(targetOpacity, {
+            duration: duration.fast,
+            easing: easing.settle,
+            reduceMotion: ReduceMotion.Never,
+          }),
     );
   }, [isSyncing, reducedMotion, syncOpacity]);
 

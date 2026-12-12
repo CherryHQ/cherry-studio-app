@@ -146,6 +146,9 @@ jest.mock('@cherrystudio/ui/shell', () => ({
   useToast: () => ({ toast: { show: mockToast } }),
 }));
 jest.mock('@cherrystudio/ui/motion', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { base: 1, fast: 1 },
   easing: { settle: undefined },
 }));
@@ -160,17 +163,9 @@ jest.mock('react-native-worklets', () => ({
 }));
 jest.mock('@legendapp/list/reanimated', () => ({ AnimatedLegendList: () => null }));
 jest.mock('react-native-reanimated', () => {
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
     __esModule: true,
     default: { View: jest.requireActual('react-native').View },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
     ReduceMotion: { System: 'system' },
     cancelAnimation: jest.fn(),
     useSharedValue: () => mockProgress,

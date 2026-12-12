@@ -58,6 +58,10 @@ jest.mock('react-native-worklets', () => ({
   scheduleOnRN: (callback: (...args: unknown[]) => void, ...args: unknown[]) => callback(...args),
 }));
 
+let mockReducedMotion = false;
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useEffect, useRef, useState } = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -66,6 +70,7 @@ jest.mock('react-native-reanimated', () => {
     __esModule: true,
     default: { View },
     Extrapolation: { CLAMP: 'clamp' },
+    ReduceMotion: { Never: 'never' },
     interpolate: () => 0,
     useAnimatedReaction: (
       prepare: () => unknown,
@@ -93,7 +98,6 @@ jest.mock('react-native-reanimated', () => {
       }, []);
     },
     useAnimatedStyle: (style: () => object) => style(),
-    useReducedMotion: () => false,
     useSharedValue: (initial: unknown) => {
       const [cell] = useState(() => ({
         get() {
@@ -205,6 +209,7 @@ describe('ExpandedAnswerProvider', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockReducedMotion = false;
     mockFocused = true;
     mockComposerHeight = 116;
     mockSelectBranch.mockResolvedValue(true);
@@ -234,6 +239,17 @@ describe('ExpandedAnswerProvider', () => {
 
     act(() => content().props.onLayout());
     expect(mockWithTiming).toHaveBeenCalledWith(1, expect.anything(), expect.any(Function));
+  });
+
+  test('shows and releases the answer without travel or fading under Reduce Motion', async () => {
+    mockReducedMotion = true;
+    await open('a1');
+    expect(title()).toBe('name:a1');
+    await act(async () => close().props.onPress());
+    await act(() => new Promise(requestAnimationFrame));
+    expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
+    expect(mockWithTiming).not.toHaveBeenCalled();
+    expect(mockWithSpring).not.toHaveBeenCalled();
   });
 
   test('opening another answer shows it at once, and returns if it could not be shown', async () => {

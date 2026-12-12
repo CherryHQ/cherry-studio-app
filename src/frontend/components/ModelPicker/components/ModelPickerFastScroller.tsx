@@ -1,4 +1,5 @@
 import { duration } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import * as Haptics from 'expo-haptics';
 import {
   type RefObject,
@@ -23,7 +24,6 @@ import Animated, {
   ReduceMotion,
   useAnimatedScrollHandler,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -48,7 +48,7 @@ const accessibilityActions = [{ name: 'increment' }, { name: 'decrement' }] as c
 // A single shared opacity reverses cleanly when a tap or drag interrupts fade-in.
 const previewTiming = {
   duration: duration.instant,
-  reduceMotion: ReduceMotion.System,
+  reduceMotion: ReduceMotion.Never,
 } as const;
 
 export const MODEL_PICKER_FAST_SCROLLER_WIDTH = 48;
@@ -82,7 +82,7 @@ export function ModelPickerFastScroller({
     null,
   );
   const [previewHeight, setPreviewHeight] = useState(ESTIMATED_PREVIEW_HEIGHT);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   if (pressPreview && retainedPreview !== pressPreview) {
     setRetainedPreview(pressPreview);
   } else if (!pressPreview && retainedPreview && reducedMotion) {

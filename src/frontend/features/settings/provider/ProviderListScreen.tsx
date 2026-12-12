@@ -10,7 +10,8 @@ import {
   useSortableScrollController,
   useToast,
 } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { rowLayoutTransition } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import { AnimatedLegendList } from '@legendapp/list/reanimated';
@@ -19,7 +20,6 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { type AccessibilityProps, StyleSheet, View, type ViewProps } from 'react-native';
-import { LinearTransition, ReduceMotion, useReducedMotion } from 'react-native-reanimated';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
@@ -45,9 +45,6 @@ import { PROVIDER_LIST_STALE_TIME } from './providerListQuery';
 const PROVIDER_ROW_ESTIMATED_HEIGHT = 56;
 const EMPTY_PROVIDERS: readonly Provider[] = [];
 const EMPTY_CATALOG_ENTRIES: readonly ProviderCatalogEntry[] = [];
-const providerListTransition = LinearTransition.duration(duration.base)
-  .easing(easing.settle)
-  .reduceMotion(ReduceMotion.System);
 
 type ProviderListExtraData = {
   canEditProviders: boolean;
@@ -142,7 +139,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const { toast } = useToast();
   const providersModule = useBackendModule('providers');
   const { isPreparing, openSetup } = useProviderSetup();
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const scroll = useSortableScrollController<LegendListRef>();
   const isNavigatingRef = useRef(false);
   const hasFocusedOnceRef = useRef(false);
@@ -511,7 +508,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
                       extraData={listExtraData}
                       getItemType={getItemType}
                       itemLayoutAnimation={
-                        reducedMotion || isDragging ? undefined : providerListTransition
+                        reducedMotion || isDragging ? undefined : rowLayoutTransition
                       }
                       keyboardDismissMode="on-drag"
                       keyboardShouldPersistTaps="handled"

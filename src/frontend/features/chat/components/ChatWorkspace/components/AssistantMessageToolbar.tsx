@@ -16,6 +16,7 @@ import {
   Spinner,
   type MenuItem,
 } from '@cherrystudio/ui/components';
+import { MorphSlot } from '@cherrystudio/ui/motion';
 import { memo, useCallback, useMemo, useState, type ReactElement } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
@@ -42,7 +43,6 @@ import {
   hasSpeakableAssistantMessageText,
   speechAssistantMessageText,
 } from '../utils/speechAssistantMessageText';
-import { ActionIconMorph } from './ActionIconMorph';
 
 type AssistantMessageToolbarProps = {
   message: MessageListItem;
@@ -130,13 +130,17 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
             id: 'copy',
             label: t(isCopied ? 'chat.messageActions.copied' : 'common.copy'),
             icon: (
-              <ActionIconMorph iconKey={isCopied ? 'copied' : 'copy'} key={message.id}>
+              <MorphSlot
+                className="items-center justify-center"
+                slotKey={isCopied ? 'copied' : 'copy'}
+                key={message.id}
+              >
                 {isCopied ? (
                   <CheckIcon className="text-success" size={15} />
                 ) : (
                   <CopyIcon className="text-muted-foreground" size={15} />
                 )}
-              </ActionIconMorph>
+              </MorphSlot>
             ),
             onPress: () => copy(),
             testID: 'assistant-message-copy',
@@ -155,7 +159,11 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                   : 'voice.speech.start',
             ),
             icon: (
-              <ActionIconMorph iconKey={speech.phase} key={message.id}>
+              <MorphSlot
+                className="items-center justify-center"
+                slotKey={speech.phase}
+                key={message.id}
+              >
                 {isSpeechPreparing ? (
                   <PreparingSpeechSpinner />
                 ) : speech.isSpeaking ? (
@@ -166,7 +174,7 @@ export const AssistantMessageToolbar = memo(function AssistantMessageToolbar({
                 ) : (
                   <Volume2Icon className="text-muted-foreground" size={15} />
                 )}
-              </ActionIconMorph>
+              </MorphSlot>
             ),
             onPress: speech.toggle,
             testID: 'assistant-message-read-aloud',

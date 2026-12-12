@@ -150,6 +150,9 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { fast: 200 },
   easing: { settle: 'settle' },
 }));
@@ -157,11 +160,6 @@ jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: 
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
     __esModule: true,
     default: {
@@ -170,11 +168,7 @@ jest.mock('react-native-reanimated', () => {
         return createElement(View, props);
       },
     },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
     ReduceMotion: { Never: 'never', System: 'system' },
-    ZoomIn: transition,
     useAnimatedStyle: (factory: () => Record<string, unknown>) => {
       const style = {};
       mockAnimatedStyles.set(style, factory);

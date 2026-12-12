@@ -1,4 +1,5 @@
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { ReduceMotion } from 'react-native-reanimated';
 
 /**
  * Snap animation for release-after-drag and programmatic value changes.
@@ -9,6 +10,7 @@ import { duration, easing } from '@cherrystudio/ui/motion';
 export const effortSliderSnapTiming = {
   duration: duration.fast,
   easing: easing.settle,
+  reduceMotion: ReduceMotion.Never,
 } as const;
 
 /**

@@ -5,11 +5,13 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { DisclosureContent } from '../disclosure-content';
 
+let mockReducedMotion = false;
 const mockWithTiming = jest.fn(
   (value: number, _config: object, _finish?: (finished: boolean) => void) => value,
 );
 
 jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
 
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
@@ -17,7 +19,7 @@ jest.mock('react-native-reanimated', () => ({
   Easing: { bezier: () => 'bezier', linear: 'linear' },
   cancelAnimation: jest.fn(),
   useAnimatedStyle: jest.fn((factory: () => object) => factory()),
-  useReducedMotion: () => false,
+  ReduceMotion: { Never: 'never' },
   useSharedValue: (initial: unknown) =>
     jest.requireActual('react').useRef({
       get() {
@@ -57,6 +59,7 @@ describe('DisclosureContent', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     jest.clearAllMocks();
+    mockReducedMotion = false;
     renderer = undefined;
   });
 
@@ -94,6 +97,21 @@ describe('DisclosureContent', () => {
     const finishClose = mockWithTiming.mock.lastCall![2]!;
     act(() => finishClose(true));
     expect(renderer!.root.findAllByType(Text)).toHaveLength(0);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+  });
+
+  it('finishes a collapse once if Reduce Motion turns on before the animation ends', () => {
+    renderContent(<Text>Editor</Text>);
+    measure(72);
+    renderContent(null);
+    const finishClose = mockWithTiming.mock.lastCall![2]!;
+
+    mockReducedMotion = true;
+    renderContent(null);
+    expect(renderer!.root.findAllByType(Text)).toHaveLength(0);
+    expect(onClosed).toHaveBeenCalledTimes(1);
+
+    act(() => finishClose(true));
     expect(onClosed).toHaveBeenCalledTimes(1);
   });
 
