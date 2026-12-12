@@ -50,6 +50,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     BackgroundPressExclusion: ({ children }: PropsWithChildren) =>
       createElement(View, null, children),
+    TactilePressable: Pressable,
     Button: Object.assign((props: object) => createElement(Pressable, props), { Label: Text }),
     ContentState: {
       Error: ({

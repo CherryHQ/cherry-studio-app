@@ -5,11 +5,24 @@ import { PaintingImageSelection } from '../PaintingImageSelection';
 let mockReportedHeaderHeight = 0;
 
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
+jest.mock('@shopify/flash-list', () => ({
+  FlashList: (props: {
+    data: string[];
+    renderItem: (info: { item: string; index: number }) => React.ReactElement;
+  }) => {
+    const { createElement, cloneElement } = jest.requireActual('react');
+    return createElement(
+      'FlashList',
+      props,
+      props.data.map((item, index) =>
+        cloneElement(props.renderItem({ item, index }), { key: item }),
+      ),
+    );
+  },
+}));
 jest.mock('react-native', () => {
   const { createElement } = jest.requireActual('react');
   return {
-    FlatList: (props: object) => createElement('FlatList', props),
-    Pressable: (props: object) => createElement('Pressable', props),
     StyleSheet: { absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 } },
     View: (props: object) => createElement('View', props),
   };
@@ -28,6 +41,7 @@ jest.mock('uniwind', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    TactilePressable: 'TactilePressable',
     Button: (props: object) => createElement('Button', props),
     SelectionIndicator: (props: object) => createElement('SelectionIndicator', props),
   };
@@ -83,9 +97,28 @@ describe('PaintingImageSelection', () => {
       );
     });
 
-    const list = renderer.root.findByType('FlatList' as never);
+    const list = renderer.root.findByType('FlashList' as never);
     expect(list.props.contentInsetAdjustmentBehavior).toBe('never');
     expect(list.props.contentContainerStyle.paddingTop).toBe(47 + 56 + 12);
+  });
+
+  it('keeps two equal columns and shares selected images in gallery order', () => {
+    const onShare = jest.fn();
+    act(() => {
+      renderer = create(
+        <PaintingImageSelection fileIds={['a', 'b', 'c']} onClose={jest.fn()} onShare={onShare} />,
+      );
+    });
+    const list = renderer.root.findByType('FlashList' as never);
+    expect(list.props.numColumns).toBe(2);
+    const cells = renderer.root.findAllByType('TactilePressable' as never);
+    expect(cells.map((cell) => cell.props.style.width)).toEqual([173, 173, 173]);
+    act(() => cells[2].props.onPress());
+    act(() => cells[0].props.onPress());
+    expect(list.props.extraData).toEqual(new Set(['c', 'a']));
+    expect(cells.map((cell) => cell.props.accessibilityState.checked)).toEqual([true, false, true]);
+    act(() => renderer.root.findAllByType('Button' as never)[1].props.onPress());
+    expect(onShare).toHaveBeenCalledWith(['a', 'c']);
   });
 
   it('aligns bottom controls with chat share footer pills', () => {

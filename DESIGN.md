@@ -258,6 +258,11 @@ Direct manipulations (sheet/drawer drags, keyboard progress) track displacement 
 
 `pnpm lint` enforces shared `@cherrystudio/ui/motion` tokens, `scheduleOnRN`, implicit native Reanimated deps, Reduce Motion handling, UI-thread transforms (`no-layout-animated-style`), and `no-press-in-trigger` haptics. Beyond lint:
 
+- Prefer translation for moving overlays. CherryUI owns reusable layout clips and in-flow keyboard
+  spacing (`KeyboardSpacer`). When product content must reflow or clip to a measured boundary,
+  explain the constraint on the individual animated property.
+- Use `Button` for actions and `TactilePressable` for custom targets. Sidebar controls use
+  `SidebarPressable` so the drawer pan can cancel pending taps.
 - Run animations on the UI or GPU thread (`>= 60fps`, scaling natively to `90Hz / 120Hz+` without fixed caps).
 - Never start entrances from `scale(0)` (enter from `~0.9–0.96` with `opacity: 0`), and never slide peer tabs (preserve spatial equality).
 - Document custom non-shared motion treatments (purpose, trigger, owner, interruption, reduced-motion result) beside the owning component.

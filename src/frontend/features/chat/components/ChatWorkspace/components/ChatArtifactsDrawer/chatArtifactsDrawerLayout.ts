@@ -45,6 +45,11 @@ export function avoidTurnDirectoryY(y: number, railCenter: number, minY: number,
   return y;
 }
 
+export function resolvePopoverWidth(containerWidth: number) {
+  'worklet';
+  return Math.max(0, Math.min(POPOVER_WIDTH, containerWidth - POPOVER_EDGE_INSET * 2));
+}
+
 export function resolvePopoverPosition({
   side,
   handleY,
@@ -62,7 +67,7 @@ export function resolvePopoverPosition({
 }) {
   'worklet';
   const inset = Math.min(POPOVER_EDGE_INSET, containerWidth / 2);
-  const width = Math.min(POPOVER_WIDTH, containerWidth - inset * 2);
+  const width = resolvePopoverWidth(containerWidth);
   const maxHeight = Math.max(0, maxY - minY);
   return {
     left: side === 'left' ? inset : containerWidth - inset - width,

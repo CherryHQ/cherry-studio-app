@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
-import { Keyboard, type LayoutChangeEvent } from 'react-native';
+import { Keyboard, type LayoutChangeEvent, StyleSheet } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -402,9 +402,10 @@ describe('ChatArtifactsDrawer', () => {
         nativeEvent: { layout: { width: 280, height: 120 } },
       } as LayoutChangeEvent),
     );
-    expect(popover.props.style).toMatchObject({
+    expect(StyleSheet.flatten(popover.props.style)).toMatchObject({
       opacity: 1,
-      transform: [{ translateX: 0 }, { scale: 1 }],
+      width: 280,
+      transform: [{ translateX: 98 }, { translateY: expect.any(Number) }, { scale: 1 }],
     });
     act(() => mockBack!());
     expect(identified('chat-artifacts-popover')).toHaveLength(0);

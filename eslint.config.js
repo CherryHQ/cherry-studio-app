@@ -5,7 +5,6 @@ const { defineConfig } = require('eslint/config');
 const [todoConfig, ...uiPackageConfig] = require('./eslint.todo.config');
 const {
   appSourceFiles,
-  legacyUiAllowlist,
   uiRuleBlocks,
   uiImportBlocks,
 } = require('./scripts/eslint/cherryUiConfig.cjs');
@@ -183,12 +182,6 @@ const appImportScopes = [
     files: ['src/shared/data/types/*.ts'],
     paths: retiredImports,
     patterns: tombstonePatterns.filter((pattern) => pattern !== universalDataTombstone),
-  },
-  {
-    name: 'legacy-direct-haptics-allowlist',
-    files: legacyUiAllowlist.directExpoHaptics,
-    paths: retiredImports.filter((entry) => entry !== directExpoHapticsImport),
-    patterns: tombstonePatterns,
   },
   {
     name: 'open-external-url-web-browser-owner',
@@ -583,10 +576,7 @@ module.exports = defineConfig([
     files: appSourceFiles,
     rules: { 'no-restricted-syntax': ['error', ...appRestrictedSyntax] },
   },
-  ...appImportScopes.flatMap(({ name, files, paths, patterns }) => [
-    { name, files, rules: { 'no-restricted-imports': ['error', { paths, patterns }] } },
-    ...uiImportBlocks({ name, files, paths, patterns }),
-  ]),
+  ...appImportScopes.flatMap(uiImportBlocks),
   ...uiRuleBlocks(appSourceFiles),
   ...uiPackageConfig,
   {

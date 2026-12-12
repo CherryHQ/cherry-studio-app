@@ -1,4 +1,12 @@
-export { ambientMotion, duration, easing, pressMotion, shimmerTextMotion, spring } from './tokens';
+export {
+  ambientMotion,
+  duration,
+  easing,
+  gestureMotion,
+  pressMotion,
+  shimmerTextMotion,
+  spring,
+} from './tokens';
 export { fadeEnter, fadeFastEnter, fadeExit, rowLayoutTransition } from './presets';
 export { useBreathingOpacity } from './use-breathing-opacity';
 export { Presence } from './presence';

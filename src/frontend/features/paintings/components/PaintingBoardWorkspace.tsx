@@ -623,15 +623,17 @@ function PaintingBoardContent({
     Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset),
   );
   const canvasStyle = useAnimatedStyle(() => ({
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Resize the zoom viewport so its pan bounds exclude the lifted dock.
     paddingBottom: keyboardProgress.get() * (dockHeight.get() + 56) + keyboardLift.get(),
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reserve header space in the measured image viewport as keyboard mode opens.
     paddingTop: keyboardProgress.get() * (insets.top + 56),
   }));
   const overlayStyle = useAnimatedStyle(() => ({
-    bottom: dockHeight.get() + 10 + keyboardLift.get(),
+    transform: [{ translateY: -(dockHeight.get() + 10 + keyboardLift.get()) }],
   }));
   const generationStateStyle = useAnimatedStyle(() => ({
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Constrain the scroll viewport so the last generation action remains reachable above the dock.
     paddingBottom: dockHeight.get() + 24 + keyboardLift.get(),
-    paddingTop: insets.top + 64,
   }));
 
   const boardTitle = board.board?.title ?? t('painting.board.newBoard');
@@ -728,7 +730,10 @@ function PaintingBoardContent({
     );
   } else if (isGenerating) {
     canvas = (
-      <Animated.View className="flex-1" style={generationStateStyle}>
+      <Animated.View
+        className="flex-1"
+        style={[{ paddingTop: insets.top + 64 }, generationStateStyle]}
+      >
         <ScrollView
           contentContainerClassName="grow items-center justify-center px-6 py-4"
           keyboardShouldPersistTaps="handled"
@@ -748,7 +753,10 @@ function PaintingBoardContent({
     const canRetry =
       retryablePaintingInput(focusedPainting, focusedNode.status.job, modelName) !== undefined;
     canvas = (
-      <Animated.View className="flex-1" style={generationStateStyle}>
+      <Animated.View
+        className="flex-1"
+        style={[{ paddingTop: insets.top + 64 }, generationStateStyle]}
+      >
         <ScrollView
           contentContainerClassName="grow items-center justify-center px-6 py-4"
           keyboardShouldPersistTaps="handled"
@@ -885,7 +893,7 @@ function PaintingBoardContent({
           ) : null}
           {showBoardChrome && !isSelectingImages && mode === 'focus' ? (
             <Animated.View
-              className="absolute right-0 left-0 gap-2 px-4"
+              className="absolute right-0 bottom-0 left-0 gap-2 px-4"
               pointerEvents="box-none"
               style={overlayStyle}
             >

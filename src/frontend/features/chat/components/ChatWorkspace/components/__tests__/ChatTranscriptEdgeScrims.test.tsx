@@ -117,8 +117,9 @@ describe('ChatTranscriptEdgeScrims', () => {
     const bottomScrim = renderer!.root.findByProps({ testID: 'chat-transcript-bottom-scrim' });
     expect(bottomScrim.props.pointerEvents).toBe('none');
     expect(StyleSheet.flatten(bottomScrim.props.style)).toMatchObject({
-      bottom: 0,
-      height: 126,
+      top: '100%',
+      height: '100%',
+      transform: [{ translateY: -126 }],
       opacity: 1,
     });
 
@@ -158,7 +159,7 @@ describe('ChatTranscriptEdgeScrims', () => {
 
     const bottomScrim = renderer!.root.findByProps({ testID: 'chat-transcript-bottom-scrim' });
     expect(StyleSheet.flatten(bottomScrim.props.style)).toMatchObject({
-      height: 0,
+      transform: [{ translateY: 0 }],
       opacity: 0,
     });
 

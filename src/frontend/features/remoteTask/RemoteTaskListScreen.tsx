@@ -5,6 +5,7 @@ import {
   DisclosureChevron,
   DisclosureContent,
   ScrollInteractionBoundary,
+  TactilePressable,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
@@ -12,7 +13,6 @@ import { Link, router, useIsFocused, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import {
@@ -179,7 +179,7 @@ function TaskGroup({
   const sessions = useRemoteTaskSessions(task.id, expanded && focused);
   return (
     <View testID={`remote-task-${task.id}`}>
-      <Pressable
+      <TactilePressable
         accessibilityRole="button"
         accessibilityLabel={task.name || t('remoteTasks.untitled')}
         accessibilityHint={t('remoteTasks.subtitle', { agent: agentName, schedule })}
@@ -208,7 +208,7 @@ function TaskGroup({
             <DisclosureChevron expanded={expanded} />
           </View>
         )}
-      </Pressable>
+      </TactilePressable>
       <DisclosureContent>
         {expanded ? (
           <View>
@@ -242,7 +242,7 @@ function TaskGroup({
                   params: { connectionId, taskId: task.id, sessionId: session.ref.sessionId },
                 }}
               >
-                <Pressable
+                <TactilePressable
                   accessibilityRole="link"
                   accessibilityHint={t('remoteTasks.openSession')}
                   accessibilityState={{ selected: selectedSession === session.ref.sessionId }}
@@ -267,7 +267,7 @@ function TaskGroup({
                       ) : null}
                     </View>
                   )}
-                </Pressable>
+                </TactilePressable>
               </Link>
             ))}
             {sessions.isError && sessions.data ? (

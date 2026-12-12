@@ -146,6 +146,7 @@ export function ExpandedAnswerProvider({
   // (`JSIDynamic.cpp`), leaving the last numeric `maxHeight` stuck in native updates and
   // `settledStyle` after closing.
   const transcriptClipStyle = useAnimatedStyle(() => ({
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Clip the transcript above the live composer without resizing its scroll viewport.
     maxHeight: clippedTranscriptHeight
       ? Math.max(0, clippedTranscriptHeight - (composerInset?.get() ?? 0))
       : UNCLIPPED_MAX_HEIGHT,
@@ -409,15 +410,19 @@ function ExpandedAnswer({
   const frameStyle = useAnimatedStyle(() => {
     const from = origin.get();
     const value = progress.get();
-    if (!from) return { borderRadius: 0, height, left: 0, opacity: value, top: 0, width };
+    const start = from ?? { height, width, left: 0, top: 0 };
     return {
-      borderRadius: interpolate(value, [0, 1], [cardRadius, 0], Extrapolation.CLAMP),
-      height: interpolate(value, [0, 1], [from.height, height], Extrapolation.CLAMP),
-      left: interpolate(value, [0, 1], [from.left, 0], Extrapolation.CLAMP),
+      borderRadius: from ? interpolate(value, [0, 1], [cardRadius, 0], Extrapolation.CLAMP) : 0,
+      // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reveal the fixed-height reader through the measured card clip without scaling text.
+      height: interpolate(value, [0, 1], [start.height, height], Extrapolation.CLAMP),
+      transform: [
+        { translateX: interpolate(value, [0, 1], [start.left, 0], Extrapolation.CLAMP) },
+        { translateY: interpolate(value, [0, 1], [start.top, 0], Extrapolation.CLAMP) },
+      ],
       // Blends with the card it leaves and lands on, so the card's own text shows through.
-      opacity: interpolate(value, [0, 0.3], [0, 1], Extrapolation.CLAMP),
-      top: interpolate(value, [0, 1], [from.top, 0], Extrapolation.CLAMP),
-      width: interpolate(value, [0, 1], [from.width, width], Extrapolation.CLAMP),
+      opacity: from ? interpolate(value, [0, 0.3], [0, 1], Extrapolation.CLAMP) : value,
+      // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Match the source card clip while the pager retains its final width.
+      width: interpolate(value, [0, 1], [start.width, width], Extrapolation.CLAMP),
     };
   });
   const contentStyle = useAnimatedStyle(() => ({
@@ -463,7 +468,10 @@ function ExpandedAnswer({
           <Animated.View className="absolute inset-0 bg-scrim" style={scrimStyle} />
           {row && siblings ? (
             <BackgroundPressExclusion className="absolute inset-0">
-              <Animated.View className="absolute overflow-hidden bg-card" style={frameStyle}>
+              <Animated.View
+                className="absolute top-0 left-0 overflow-hidden bg-card"
+                style={frameStyle}
+              >
                 {/* Laid out at the final size, so growing clips the layer instead of re-laying it out. */}
                 <Animated.View
                   onLayout={handleContentLayout}

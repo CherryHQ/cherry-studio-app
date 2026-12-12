@@ -113,6 +113,7 @@ for measurements and native styles.
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
 | Numeric gaps, gutters, and list padding for native styles and safe-area calculations | `layoutSpacing` |
 | Shared maximum width and continuous top corners for sheets and docks | `SHEET_GEOMETRY`, `SHEET_SURFACE_STYLE` |
+| In-flow space above a moving keyboard, accounting for the host’s existing bottom inset | `KeyboardSpacer` |
 | Keyboard lift and default clearance for sheets and docks | `computeKeyboardLift`, `KEYBOARD_CLEARANCE_GAP` |
 
 ## Motion
@@ -127,6 +128,7 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Springs for presses, morphs, snap targets, and gentle entrances | `spring` |
 | Timing presets for micro-state swaps, fades, and transitions | `duration` |
 | Standard and fast entrances, fast exits, and row reflow with system Reduce Motion | `fadeEnter`, `fadeFastEnter`, `fadeExit`, `rowLayoutTransition` |
+| Pan and zoom timing and canvas momentum | `gestureMotion` |
 | Press-in scale, timing, and spring recovery | `pressMotion` |
 | Pulse and shimmer timing for active progress | `ambientMotion` |
 | Timing and easing for continuous glyph highlights | `shimmerTextMotion` |
@@ -135,6 +137,12 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Press feedback on a wrapped or custom target | `TactilePressable`, `useTactilePress` |
 | Keyed content swaps and anchored inline reveals | `MorphSlot`, `AnchoredDrawer` |
 | Directional digit changes and drag confirmation | `RollingNumber`, `SlideToConfirm` |
+
+Use `duration.micro` for early editor transitions, `duration.washIn` and `duration.washOut` for
+tab feedback, and `duration.loupeBloom`, `duration.loupeHold`, and `duration.loupeSettle` for the
+tab lens. Use `gestureMotion.duration` for programmatic pan or zoom, `gestureMotion.panDeceleration`
+for canvas flings, and `gestureMotion.zoomSettle` or `gestureMotion.cameraSettle` to return images or canvases to
+their bounds.
 
 Import the [motion presets](../../packages/ui/src/motion/presets.ts) individually. The entry point
 has no `motionPresets` object. Pass each preset directly to `entering`, `exiting`, or `layout` because
@@ -163,6 +171,11 @@ and success, warning, or error for a confirmed outcome.
 
 `pnpm lint` checks UI, motion, and haptics in product code under `src/`.
 
+- Use `LegendList` from `@legendapp/list/react-native` for lists and `FlashList` from
+  `@shopify/flash-list` for grids. Product code cannot import either native `FlatList`.
+- Use Gesture Handler for drags. `PanResponder` is blocked in both product code and CherryUI.
+  Only `SidebarPressable` may import Gesture Handler’s `Pressable` in product code so the drawer
+  pan can cancel sidebar taps. Use CherryUI haptics on commit instead of importing `expo-haptics`.
 - Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. ESLint blocks
   `Image` from `react-native` and `expo-image`, and both display types from `expo-image`. Only
   `src/backend/services/file/filePreviewStorage.ts` may import Expo's `Image` for bounded decoding
@@ -195,7 +208,10 @@ and success, warning, or error for a confirmed outcome.
   `packages/ui/src`. It covers `borderRadius`, all four physical corners (such as
   `borderTopLeftRadius`), and all four logical corners (such as `borderStartEndRadius`).
   The rule permits `0` and `9999`. Use `rounded-*` classes or `useResolveClassNames(...)` for
-  style props. The [lint configuration](../../scripts/eslint/cherryUiConfig.cjs) lists package exceptions.
+  style props. Resolve `font-medium` and `font-semibold` the same way for native text weights.
+- `cherry-motion/no-inline-motion-config` checks both product code and CherryUI. The
+  [layout clip boundary](../../scripts/eslint/cherryUiConfig.cjs) applies only to
+  `cherry-motion/no-layout-animated-style` in the listed CherryUI primitives.
 
 `pnpm ui:check-boundaries` keeps `expo-blur`, `expo-linear-gradient`, and `expo-glass-effect` inside
 CherryUI and checks the **Public exports** cells above. Update them when an entry point changes.

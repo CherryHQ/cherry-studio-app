@@ -90,8 +90,8 @@ describe('Tabs.ios', () => {
 
     expect(StyleSheet.flatten(root.props.style)).toMatchObject({ width: 144 });
     expect(glass.props).toMatchObject({ glassEffectStyle: 'regular', isInteractive: true });
-    expect(glass.props.style).toMatchObject({ borderRadius: 17, height: 34, width: '100%' });
-    expect(useResolveClassNames).not.toHaveBeenCalled();
+    expect(glass.props.style).toMatchObject({ borderRadius: 9999, height: 34, width: '100%' });
+    expect(useResolveClassNames).toHaveBeenCalledWith('rounded-full');
     expect(messages.props.accessibilityState).toEqual({ disabled: undefined, selected: true });
     expect(settings.props.accessibilityState).toEqual({ disabled: true, selected: false });
     expect(renderer.root.findAllByType(Text).map((label) => label.props.children)).toEqual([
@@ -132,7 +132,7 @@ describe('Tabs.ios', () => {
 
     const glass = renderer.root.findByProps({ testID: 'glass-view' });
 
-    expect(glass.props.style).toMatchObject({ borderRadius: 17, height: 34, width: '100%' });
+    expect(glass.props.style).toMatchObject({ borderRadius: 9999, height: 34, width: '100%' });
 
     act(() =>
       glass.props.onLayout({ nativeEvent: { layout: { height: 40, width: 300, x: 0, y: 0 } } }),

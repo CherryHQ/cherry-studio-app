@@ -1,6 +1,6 @@
 import { Surface } from '@cherrystudio/ui/components';
 import { type ComponentProps, createContext, type ReactNode } from 'react';
-import { Pressable } from 'react-native-gesture-handler';
+import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -12,6 +12,7 @@ import { appSidebar } from '@/frontend/utils/constants';
 
 import type { SidebarPresence } from '../../hooks/useSidebarPresence';
 import { SidebarFooter } from '../SidebarFooter';
+import { SidebarPressable } from '../SidebarPressable';
 import { SidebarProfileButton } from '../SidebarProfileButton';
 
 const mockDestinationContext = createContext<string | undefined>(undefined);
@@ -54,7 +55,7 @@ jest.mock('@cherrystudio/ui/materials', () => ({
 }));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
-jest.mock('react-native-gesture-handler', () => ({ Pressable: jest.fn(() => null) }));
+jest.mock('react-native-gesture-handler', () => ({ Pressable: 'GesturePressable' }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
@@ -113,7 +114,7 @@ jest.mock('../SidebarSubscriptionButton', () => ({
   SidebarSubscriptionButton: (props: { disabled: boolean }) =>
     jest
       .requireActual('react')
-      .createElement(jest.requireMock('react-native-gesture-handler').Pressable, {
+      .createElement(jest.requireActual('../SidebarPressable').SidebarPressable, {
         ...props,
         testID: 'sidebar-subscription',
       }),
@@ -184,12 +185,13 @@ describe('SidebarFooter', () => {
 
     const settingsBtn = () => renderer.root.findByProps({ testID: 'sidebar-settings' });
     expect(settingsBtn().props.accessibilityState.selected).toBe(false);
-    jest.mocked(Pressable).mockClear();
 
     act(() => renderer.update(atDestination('settings')));
 
     expect(settingsBtn().props.accessibilityState.selected).toBe(true);
-    expect(renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' })).toHaveLength(1);
+    expect(
+      renderer.root.findAllByProps({ testID: 'sidebar-cancel-selection' }, { deep: false }),
+    ).toHaveLength(1);
     expect(renderer.root.findByType(SidebarProfileButton)).toBeTruthy();
   });
 
@@ -201,7 +203,7 @@ describe('SidebarFooter', () => {
         renderer = create(atDestination());
       });
       const actions = renderer.root
-        .findAllByType(Pressable)
+        .findAllByType(SidebarPressable)
         .filter(
           ({ props }) =>
             props.testID === 'sidebar-subscription' || props.testID === 'sidebar-settings',
@@ -243,7 +245,13 @@ describe('SidebarFooter', () => {
       const newChat = () => renderer.root.findByProps({ testID: 'sidebar-new-chat' });
       expect(newChat().props.disabled).toBe(true);
       expect(newChat().parent?.props).toMatchObject({ interactive: true, shape: 'circle' });
-      expect(newChat().props.style({ pressed: false })).toMatchObject({
+      expect(
+        StyleSheet.flatten(
+          newChat()
+            .findByType('GesturePressable' as never)
+            .props.style({ pressed: false }),
+        ),
+      ).toMatchObject({
         height: appSidebar.dockHeight,
         opacity: 0.4,
         width: appSidebar.dockHeight,

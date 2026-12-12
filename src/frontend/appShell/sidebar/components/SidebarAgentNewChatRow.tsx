@@ -1,9 +1,9 @@
 import { cn } from '@cherrystudio/ui/utils';
 import type { ReactNode } from 'react';
 import { Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 
 import NewConversationIcon from '../../icons/NewConversationIcon';
+import { SidebarPressable } from './SidebarPressable';
 import { SidebarRowContent } from './SidebarRowContent';
 
 export type SidebarAgentNewChatRowProps = {
@@ -28,7 +28,7 @@ export function SidebarAgentNewChatRow({
   testID,
 }: SidebarAgentNewChatRowProps) {
   return (
-    <Pressable
+    <SidebarPressable
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -49,6 +49,6 @@ export function SidebarAgentNewChatRow({
           </View>
         </SidebarRowContent>
       )}
-    </Pressable>
+    </SidebarPressable>
   );
 }

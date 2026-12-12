@@ -2,8 +2,7 @@ import MinusIcon from '@cherrystudio/app-icons/icons/minus';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import { useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
-
-import { useImagePanResponder } from './use-image-pan-responder';
+import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 
 const MIN = -45;
 const MAX = 45;
@@ -38,39 +37,64 @@ export function ImageAdjustmentSlider({
   const [width, setWidth] = useState(0);
   const trackWidth = Math.max(0, width - THUMB_SIZE);
   const position = ((value - MIN) / (MAX - MIN)) * trackWidth;
-  const drag = useRef({ start: value, current: value, width: trackWidth, cancelled: false });
-  const panHandlers = useImagePanResponder({
-    onStartShouldSetPanResponder: () => !disabled && trackWidth > 0,
-    onPanResponderGrant: (event) => {
-      const pointerX = event.nativeEvent.locationX;
+  const drag = useRef<{ start: number; current: number; width: number; failed: boolean } | null>(
+    null,
+  );
+  const enabled = !disabled && trackWidth > 0;
+  const cancel = () => {
+    if (!drag.current) return;
+    drag.current = null;
+    onCancel();
+  };
+  const commit = () => {
+    const active = drag.current;
+    if (!active) return;
+    if (!enabled) return cancel();
+    drag.current = null;
+    onCommit(active.current);
+  };
+
+  // A stationary tap can finish without activating Pan. Keep the preview until
+  // one recognizer commits or both fail, regardless of native callback order.
+  const finalize = (_event: unknown, success: boolean) => {
+    if (!drag.current) return;
+    if (success) return commit();
+    if (drag.current.failed) return cancel();
+    drag.current.failed = true;
+  };
+  const pan = Gesture.Pan()
+    .enabled(enabled)
+    .runOnJS(true)
+    .minDistance(0)
+    .maxPointers(1)
+    .onBegin(({ x }) => {
+      if (!enabled) return;
       const next =
-        Math.abs(pointerX - position - THUMB_SIZE / 2) <= THUMB_TOUCH_RADIUS
+        Math.abs(x - position - THUMB_SIZE / 2) <= THUMB_TOUCH_RADIUS
           ? value
-          : clamp(MIN + ((pointerX - THUMB_SIZE / 2) / trackWidth) * (MAX - MIN));
-      drag.current = { start: next, current: next, width: trackWidth, cancelled: false };
+          : clamp(MIN + ((x - THUMB_SIZE / 2) / trackWidth) * (MAX - MIN));
+      drag.current = { start: next, current: next, width: trackWidth, failed: false };
       onPreview(next);
-    },
-    onPanResponderMove: (_event, gesture) => {
-      if (disabled || gesture.numberActiveTouches > 1 || Math.abs(gesture.dy) > 24) {
-        drag.current.cancelled = true;
-        onCancel();
-      } else if (!drag.current.cancelled) {
-        const next = clamp(drag.current.start + (gesture.dx / drag.current.width) * (MAX - MIN));
-        if (next !== drag.current.current) {
-          drag.current.current = next;
-          onPreview(next);
-        }
+    })
+    .onTouchesDown(({ numberOfTouches }) => {
+      if (numberOfTouches > 1) cancel();
+    })
+    .onUpdate(({ translationX, translationY, numberOfPointers }) => {
+      const active = drag.current;
+      if (!active) return;
+      if (!enabled || numberOfPointers > 1 || Math.abs(translationY) > 24) return cancel();
+      const next = clamp(active.start + (translationX / active.width) * (MAX - MIN));
+      if (next !== active.current) {
+        active.current = next;
+        onPreview(next);
       }
-    },
-    onPanResponderRelease: () => {
-      if (!drag.current.cancelled) onCommit(drag.current.current);
-    },
-    onPanResponderTerminationRequest: () => true,
-    onPanResponderTerminate: () => {
-      drag.current.cancelled = true;
-      onCancel();
-    },
-  });
+    })
+    .onFinalize(finalize);
+  const tap = Gesture.Tap()
+    .enabled(enabled)
+    .maxDuration(Number.MAX_SAFE_INTEGER)
+    .runOnJS(true)
+    .onFinalize(finalize);
 
   return (
     <View>
@@ -93,40 +117,41 @@ export function ImageAdjustmentSlider({
         >
           <MinusIcon className="size-4 text-muted-foreground" />
         </Pressable>
-        <View
-          {...panHandlers}
-          accessible
-          accessibilityRole="adjustable"
-          accessibilityLabel={label}
-          accessibilityState={{ disabled }}
-          accessibilityValue={{ min: MIN, max: MAX, now: value, text: `${value}${unit}` }}
-          accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
-          onAccessibilityAction={({ nativeEvent }) => {
-            if (!disabled && nativeEvent.actionName === 'increment') onCommit(clamp(value + 1));
-            if (!disabled && nativeEvent.actionName === 'decrement') onCommit(clamp(value - 1));
-          }}
-          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
-          className={
-            disabled
-              ? 'h-11 min-w-0 flex-1 justify-center px-2 opacity-40'
-              : 'h-11 min-w-0 flex-1 justify-center px-2'
-          }
-        >
-          <View pointerEvents="none" className="h-0.5 rounded-full bg-foreground-tertiary" />
+        <GestureDetector gesture={Gesture.Race(pan, tap)}>
           <View
-            pointerEvents="none"
-            className="absolute top-5 h-1 bg-primary"
-            style={{
-              left: THUMB_SIZE / 2 + Math.min(trackWidth / 2, position),
-              width: Math.abs(position - trackWidth / 2),
+            accessible
+            accessibilityRole="adjustable"
+            accessibilityLabel={label}
+            accessibilityState={{ disabled }}
+            accessibilityValue={{ min: MIN, max: MAX, now: value, text: `${value}${unit}` }}
+            accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
+            onAccessibilityAction={({ nativeEvent }) => {
+              if (!disabled && nativeEvent.actionName === 'increment') onCommit(clamp(value + 1));
+              if (!disabled && nativeEvent.actionName === 'decrement') onCommit(clamp(value - 1));
             }}
-          />
-          <View
-            pointerEvents="none"
-            className="absolute top-3.5 size-4 rounded-full border-2 border-background bg-primary"
-            style={{ left: position }}
-          />
-        </View>
+            onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+            className={
+              disabled
+                ? 'h-11 min-w-0 flex-1 justify-center px-2 opacity-40'
+                : 'h-11 min-w-0 flex-1 justify-center px-2'
+            }
+          >
+            <View pointerEvents="none" className="h-0.5 rounded-full bg-foreground-tertiary" />
+            <View
+              pointerEvents="none"
+              className="absolute top-5 h-1 bg-primary"
+              style={{
+                left: THUMB_SIZE / 2 + Math.min(trackWidth / 2, position),
+                width: Math.abs(position - trackWidth / 2),
+              }}
+            />
+            <View
+              pointerEvents="none"
+              className="absolute top-3.5 size-4 rounded-full border-2 border-background bg-primary"
+              style={{ left: position }}
+            />
+          </View>
+        </GestureDetector>
         <Pressable
           accessibilityLabel={increaseLabel}
           accessibilityRole="button"

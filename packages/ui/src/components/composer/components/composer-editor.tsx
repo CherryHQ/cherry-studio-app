@@ -23,7 +23,7 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { easing } from '../../../motion';
+import { duration, easing } from '../../../motion';
 import type { ComposerInputProps } from '../composer.types';
 import {
   compactPlaceholderBoxStyle,
@@ -42,7 +42,7 @@ const fieldActionInsetStyle = { paddingRight: restingActionSlotWidth };
 // travel, so the transcript reads one motion with a small early growth instead of two
 // overlapping ones. Interruptions reverse it; Reduce Motion lands directly.
 const activeTransitionMotion = {
-  duration: 90,
+  duration: duration.micro,
   easing: easing.settle,
   reduceMotion: ReduceMotion.System,
 } as const;

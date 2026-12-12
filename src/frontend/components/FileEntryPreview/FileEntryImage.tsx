@@ -1,7 +1,7 @@
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import type { ResolvedFile } from '@/shared/contracts/file';
@@ -27,7 +27,7 @@ export function FileEntryImage({
   });
 
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={entry.filename}
       accessibilityRole="button"
       onPress={() => openFileEntry({ entry, uri })}
@@ -47,6 +47,6 @@ export function FileEntryImage({
           source={preview.data?.previewUri ?? (preview.isPending ? undefined : uri)}
         />
       </View>
-    </Pressable>
+    </TactilePressable>
   );
 }

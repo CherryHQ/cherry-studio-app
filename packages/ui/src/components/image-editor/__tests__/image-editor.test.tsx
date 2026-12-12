@@ -31,6 +31,16 @@ const mockPanMinDistance = jest.fn();
 
 jest.mock('react-native-gesture-handler', () => ({
   Gesture: {
+    Race: (...gestures: object[]) => gestures,
+    Tap: () => {
+      const tap = {
+        enabled: () => tap,
+        maxDuration: () => tap,
+        runOnJS: () => tap,
+        onFinalize: () => tap,
+      };
+      return tap;
+    },
     Pan: () => {
       const builder = new Proxy(
         { handlers: {} },

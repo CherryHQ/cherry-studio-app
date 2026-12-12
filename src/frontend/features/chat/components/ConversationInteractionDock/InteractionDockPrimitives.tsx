@@ -7,18 +7,22 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import { BackgroundPressExclusion, Button, Input, Surface } from '@cherrystudio/ui/components';
 import {
-  computeKeyboardLift,
+  BackgroundPressExclusion,
+  Button,
+  Input,
+  Surface,
+  TactilePressable,
+} from '@cherrystudio/ui/components';
+import {
+  KeyboardSpacer,
   KEYBOARD_CLEARANCE_GAP,
   SHEET_GEOMETRY,
   SHEET_SURFACE_STYLE,
 } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, useWindowDimensions, View } from 'react-native';
-import { useReanimatedKeyboardAnimation } from 'react-native-keyboard-controller';
-import Animated, { useAnimatedStyle } from 'react-native-reanimated';
+import { ScrollView, Text, useWindowDimensions, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
@@ -37,21 +41,6 @@ function formatDetailJson(value: unknown): string {
   } catch {
     return String(value);
   }
-}
-
-function DockKeyboardSpacer({ bottomInset }: { bottomInset: number }) {
-  const { height, progress } = useReanimatedKeyboardAnimation();
-  const animatedStyle = useAnimatedStyle(() => ({
-    height: computeKeyboardLift(height.get(), progress.get(), bottomInset),
-  }));
-
-  return (
-    <Animated.View
-      className="shrink-0"
-      style={animatedStyle}
-      testID="interaction-dock-keyboard-spacer"
-    />
-  );
 }
 
 export function DockCardSurface({
@@ -106,7 +95,9 @@ export function DockCardSurface({
               <View className="shrink-0" style={{ height: bottomInset }} />
             )}
           </View>
-          {avoidKeyboard ? <DockKeyboardSpacer bottomInset={bottomInset} /> : null}
+          {avoidKeyboard ? (
+            <KeyboardSpacer bottomInset={bottomInset} testID="interaction-dock-keyboard-spacer" />
+          ) : null}
         </View>
       </View>
     </BackgroundPressExclusion>
@@ -156,7 +147,7 @@ export function DockHeader({
           ) : null}
           {showStepper ? (
             <>
-              <Pressable
+              <TactilePressable
                 accessibilityLabel={t('chat.question.previous')}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: Boolean(disablePrevious) }}
@@ -167,7 +158,7 @@ export function DockHeader({
                 testID="interaction-dock-step-prev"
               >
                 <ChevronLeftIcon className="size-4 text-foreground-tertiary" />
-              </Pressable>
+              </TactilePressable>
               {stepLabel ? (
                 <Text
                   accessibilityLabel={stepAccessibilityLabel}
@@ -177,7 +168,7 @@ export function DockHeader({
                   {stepLabel}
                 </Text>
               ) : null}
-              <Pressable
+              <TactilePressable
                 accessibilityLabel={t('chat.question.next')}
                 accessibilityRole="button"
                 accessibilityState={{ disabled: Boolean(disableNext) }}
@@ -188,11 +179,11 @@ export function DockHeader({
                 testID="interaction-dock-step-next"
               >
                 <ChevronRightIcon className="size-4 text-foreground-tertiary" />
-              </Pressable>
+              </TactilePressable>
             </>
           ) : null}
           {collapsible && onCollapse ? (
-            <Pressable
+            <TactilePressable
               accessibilityLabel={t('chat.interaction.collapse')}
               accessibilityRole="button"
               className="size-7 items-center justify-center rounded-full active:bg-secondary"
@@ -201,7 +192,7 @@ export function DockHeader({
               testID="interaction-dock-collapse"
             >
               <ChevronDownIcon className="size-4 text-foreground-tertiary" />
-            </Pressable>
+            </TactilePressable>
           ) : null}
         </View>
       ) : null}
@@ -284,12 +275,13 @@ export function DockPreviewStrip({
 
   const isBlocks = detail.kind === 'blocks';
   const toggleButton = (
-    <Pressable
+    <TactilePressable
       accessibilityHint={t('chat.interaction.viewDetails')}
       accessibilityLabel={accessibilityLabel ?? preview.text}
       accessibilityRole="button"
       accessibilityState={{ expanded }}
-      className={`shrink-0 flex-row items-center justify-between gap-2.5 px-3 py-2.5 active:opacity-80 ${isBlocks ? '' : 'rounded-xl bg-code-block'}`}
+      contentClassName="flex-row items-center justify-between gap-2.5 px-3 py-2.5"
+      className={`shrink-0 active:opacity-80 ${isBlocks ? '' : 'rounded-xl bg-code-block'}`}
       onPress={() =>
         setExpandState((current) => ({
           expanded: !(current.key === detailKey && current.expanded),
@@ -315,7 +307,7 @@ export function DockPreviewStrip({
       ) : (
         <ChevronDownIcon className="size-3.5 shrink-0 text-foreground-tertiary" />
       )}
-    </Pressable>
+    </TactilePressable>
   );
 
   return (
@@ -510,12 +502,13 @@ export function NumberedOptionRow({
   testID?: string;
 }) {
   return (
-    <Pressable
+    <TactilePressable
       accessibilityHint={description}
       accessibilityLabel={label}
       accessibilityRole={multiple ? 'checkbox' : 'radio'}
       accessibilityState={{ checked: selected, disabled }}
-      className={`flex-row items-center gap-3 py-2.5 active:opacity-75 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
+      contentClassName="flex-row items-center gap-3 py-2.5"
+      className={`active:opacity-75 ${index > 0 ? 'border-t border-border-subtle' : ''}`}
       disabled={disabled}
       onPress={onPress}
       testID={testID}
@@ -536,7 +529,7 @@ export function NumberedOptionRow({
         {description ? <Text className="text-muted-foreground text-xs">{description}</Text> : null}
       </View>
       {selected ? <CheckIcon className="size-4 shrink-0 text-foreground" /> : null}
-    </Pressable>
+    </TactilePressable>
   );
 }
 
