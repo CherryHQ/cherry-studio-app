@@ -106,6 +106,7 @@ export interface PreferenceSchema {
   'chat.completion_notifications.enabled': boolean;
   'chat.multi_model.cards_enabled': boolean;
   'chat.process.auto_collapse': boolean;
+  'agent.subagents.enabled': boolean;
   'agent.default_model_id': string | null;
   'chat.web_search.compression.cutoff_limit': number;
   'chat.web_search.compression.method': WebSearchCompressionMethod;
@@ -178,6 +179,7 @@ export const PreferenceDefaults = {
   'chat.completion_notifications.enabled': true,
   'chat.multi_model.cards_enabled': true,
   'chat.process.auto_collapse': true,
+  'agent.subagents.enabled': true,
   'agent.default_model_id': null,
   'chat.web_search.compression.cutoff_limit': 2000,
   'chat.web_search.compression.method': 'cutoff',
