@@ -9,8 +9,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { duration, easing, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { duration, easing, spring } from '../../motion/tokens';
 
 export type RollingNumberProps = {
   value: number | string;

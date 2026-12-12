@@ -3,6 +3,16 @@ module.exports = function (api) {
 
   return {
     presets: ['babel-preset-expo'],
+    overrides: [
+      {
+        // Match Metro's inlineRequires in Jest so reading a token or capability
+        // doesn't initialize unrelated native views from the same entry point.
+        test: ['./packages/ui/src/motion/index.ts', './packages/ui/src/materials/index.ts'],
+        env: {
+          test: { presets: [['babel-preset-expo', { lazyImports: () => true }]] },
+        },
+      },
+    ],
     plugins: [
       // Must precede class-property transforms. Legacy mode matches the desktop
       // lifecycle decorators, which pass every argument explicitly and therefore

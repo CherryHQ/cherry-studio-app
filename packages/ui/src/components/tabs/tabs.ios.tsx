@@ -1,4 +1,4 @@
-import { GlassView, isGlassEffectAPIAvailable, isLiquidGlassAvailable } from 'expo-glass-effect';
+import { GlassView } from 'expo-glass-effect';
 import { type ReactNode, useEffect, useState } from 'react';
 import {
   type LayoutChangeEvent,
@@ -17,13 +17,14 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useResolveClassNames } from 'uniwind';
 
+import { supportsLiquidGlass } from '../../materials/glass-capability';
 import { duration, easing } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { TabsContent } from './tabs-content';
 import type { TabsProps } from './tabs.types';
 
 const indicatorInset = 3;
-const supportsGlass = isLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+const supportsGlass = supportsLiquidGlass();
 
 type Segment = { width: number; x: number };
 
