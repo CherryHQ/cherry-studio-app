@@ -1,11 +1,12 @@
-import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { Button, SelectionIndicator, TactilePressable } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
+import { FlashList } from '@shopify/flash-list';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { memo, useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { FlatList, Pressable, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
@@ -42,7 +43,7 @@ export function PaintingImageSelection({
     resolveHeaderContentInset(useHeaderHeight(), fallbackHeaderHeight),
     fallbackHeaderHeight,
   );
-  const size = Math.max(1, (width - 44) / 2);
+  const size = Math.max(1, (width - 2 * layoutSpacing.pageGutter - layoutSpacing.itemGap) / 2);
   const toggle = useCallback(
     (id: string) => setSelected((current) => toggleSelection(current, id)),
     [],
@@ -56,29 +57,27 @@ export function PaintingImageSelection({
         selection={{ onExit: onClose, selectedCount: selected.size }}
       />
       <View className="flex-1" style={{ marginLeft: left, marginRight: right }} onLayout={onLayout}>
-        <FlatList
+        <FlashList
           data={width > 0 ? ids : []}
           extraData={selected}
           keyExtractor={(id) => id}
           numColumns={2}
-          initialNumToRender={8}
-          maxToRenderPerBatch={8}
-          windowSize={5}
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{
             paddingTop: topInset + 12,
             paddingHorizontal: layoutSpacing.pageGutter,
             paddingBottom: Math.max(footerHeight + 16, 112),
           }}
-          columnWrapperClassName="gap-3"
           renderItem={({ item, index }) => (
-            <SelectableImage
-              id={item}
-              selected={selected.has(item)}
-              size={size}
-              onToggle={toggle}
-              label={t('sharing.selectImage', { index: index + 1 })}
-            />
+            <View className={index % 2 ? 'items-end' : 'items-start'}>
+              <SelectableImage
+                id={item}
+                selected={selected.has(item)}
+                size={size}
+                onToggle={toggle}
+                label={t('sharing.selectImage', { index: index + 1 })}
+              />
+            </View>
           )}
         />
       </View>
@@ -140,7 +139,7 @@ const SelectableImage = memo(function SelectableImage({
   label: string;
 }) {
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={label}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: selected }}
@@ -154,6 +153,6 @@ const SelectableImage = memo(function SelectableImage({
       <View className="absolute top-3 right-3">
         <SelectionIndicator selected={selected} variant="overlay" />
       </View>
-    </Pressable>
+    </TactilePressable>
   );
 });

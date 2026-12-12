@@ -4,60 +4,19 @@ const appSourceFiles = ['src/**/*.{ts,tsx}'];
 const uiPackageFiles = ['packages/ui/src/**/*.{ts,tsx}'];
 const uiIgnores = ['**/__tests__/**', '**/*.test.{ts,tsx}', 'packages/ui/stories/**'];
 
-// Exact legacy paths and owned CherryUI layout clipping exceptions.
-const legacyUiAllowlist = {
-  directExpoHaptics: ['src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx'],
-  imports: {
-    Easing: [],
-    FlatList: [
-      'src/frontend/components/ArtifactPreview/components/ArtifactImagePages/ArtifactImagePages.tsx',
-      'src/frontend/features/drawings/components/PaintingTemplateStrip.tsx',
-      'src/frontend/features/paintings/components/PaintingImageSelection.tsx',
-    ],
-    PanResponder: ['packages/ui/src/components/image-editor/use-image-pan-responder.ts'],
-    runOnJS: [],
-  },
-  rules: {
-    'no-inline-motion-config': [
-      'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
-      'packages/ui/src/components/composer/components/composer-editor.tsx',
-      'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
-      'src/frontend/hooks/useCanvasCamera.ts',
-      'src/frontend/hooks/useImageZoom.ts',
-    ],
-    'no-layout-animated-style': [
-      // Like DisclosureContent, AnchoredDrawer owns the measured layout clip in CherryUI.
-      'packages/ui/src/components/anchored-drawer/anchored-drawer.tsx',
-      'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
-      'packages/ui/src/components/composer/components/composer-dock.tsx',
-      'packages/ui/src/components/composer/components/composer-editor.tsx',
-      'packages/ui/src/components/composer/components/morph-menu/morph-menu.tsx',
-      'packages/ui/src/components/disclosure/disclosure-content.tsx',
-      'packages/ui/src/components/image-editor/image-crop-canvas.tsx',
-      'packages/ui/src/components/menu/anchored-menu-surface.tsx',
-      'src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx',
-      'src/frontend/features/chat/components/ChatInput/components/ChatInputEffortOverlay.tsx',
-      // The popover's height limit follows the moving dock and keyboard.
-      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/ChatArtifactsDrawer.tsx',
-      'src/frontend/features/chat/components/ChatWorkspace/components/ChatComposerClearance.tsx',
-      'src/frontend/features/chat/components/ChatWorkspace/components/ChatTranscriptEdgeScrims.tsx',
-      'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx',
-      'src/frontend/features/chat/components/ConversationInteractionDock/InteractionDockPrimitives.tsx',
-      'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx',
-    ],
-    'no-native-deps-array': [],
-    'no-numeric-border-radius': [
-      'packages/ui/src/background-activity/background-activity.preview.tsx',
-      'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
-      'packages/ui/src/components/tabs/tabs.ios.tsx',
-    ],
-    'no-numeric-font-weight': [
-      'packages/ui/src/background-activity/background-activity.preview.tsx',
-      'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
-    ],
-    'require-reduce-motion': [],
-  },
-};
+// Only these CherryUI primitives own measured layout clips or keyboard space.
+// All other package and product files retain the animated layout guard.
+const cherryUiLayoutClipPrimitives = [
+  'packages/ui/src/components/anchored-drawer/anchored-drawer.tsx',
+  'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
+  'packages/ui/src/components/composer/components/composer-dock.tsx',
+  'packages/ui/src/components/composer/components/composer-editor.tsx',
+  'packages/ui/src/components/composer/components/morph-menu/morph-menu.tsx',
+  'packages/ui/src/components/disclosure/disclosure-content.tsx',
+  'packages/ui/src/components/image-editor/image-crop-canvas.tsx',
+  'packages/ui/src/components/menu/anchored-menu-surface.tsx',
+  'packages/ui/src/layout/keyboard-spacer.tsx',
+];
 
 const productOnlyRules = new Set([
   'no-manual-press-scale',
@@ -106,7 +65,10 @@ function uiRuleBlocks(files) {
             !['no-raw-black-white', 'no-arbitrary-pixel-size'].includes(name)
               ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
               : files,
-          ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
+          ignores:
+            !isProduct && name === 'no-layout-animated-style'
+              ? [...uiIgnores, ...cherryUiLayoutClipPrimitives]
+              : uiIgnores,
           rules: { [`${namespace}/${name}`]: 'error' },
         })),
     ),
@@ -195,19 +157,19 @@ const symbolImportRestrictions = [
   {
     packageName: 'react-native',
     importName: 'PanResponder',
-    exemptFiles: legacyUiAllowlist.imports.PanResponder,
+    exemptFiles: [],
     message: 'Use React Native Gesture Handler or Reanimated instead of PanResponder.',
   },
   {
     packageName: 'react-native-reanimated',
     importName: 'Easing',
-    exemptFiles: ['packages/ui/src/motion/tokens.ts', ...legacyUiAllowlist.imports.Easing],
+    exemptFiles: ['packages/ui/src/motion/tokens.ts'],
     message: 'Use easing tokens from @cherrystudio/ui/motion.',
   },
   {
     packageName: 'react-native-reanimated',
     importName: 'runOnJS',
-    exemptFiles: legacyUiAllowlist.imports.runOnJS,
+    exemptFiles: [],
     message: 'Use scheduleOnRN from react-native-worklets.',
   },
   {
@@ -221,6 +183,15 @@ const symbolImportRestrictions = [
 
 const productSymbolImportRestrictions = [
   {
+    packageName: 'react-native-gesture-handler',
+    importName: 'Pressable',
+    includeTests: true,
+    // Sidebar targets must yield to the drawer pan in the same gesture arena.
+    exemptFiles: ['src/frontend/appShell/sidebar/components/SidebarPressable.tsx'],
+    message:
+      'Use Button or TactilePressable from @cherrystudio/ui/components. Inside the sidebar use SidebarPressable.',
+  },
+  {
     packageName: 'expo-image',
     importName: 'Image',
     // The preview decoder uses Image.loadAsync to validate image bytes without rendering.
@@ -230,9 +201,9 @@ const productSymbolImportRestrictions = [
   {
     packageName: 'react-native',
     importName: 'FlatList',
-    exemptFiles: legacyUiAllowlist.imports.FlatList,
+    exemptFiles: [],
     message:
-      "Use LegendList from '@legendapp/list/react-native' for vertical/paginated lists (specialized pagers/grids require an explicit allowlist entry).",
+      "Use LegendList from '@legendapp/list/react-native' for lists or FlashList from '@shopify/flash-list' for grids.",
   },
   {
     packageName: 'react-native',
@@ -250,23 +221,28 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
     ? [...symbolImportRestrictions, ...productSymbolImportRestrictions]
     : symbolImportRestrictions;
   // Flat config replaces rule options. Every block carries its scope's full import policy.
-  function block(matchingFiles, exemptFile) {
+  function block(matchingFiles, exemptFile, base = false) {
     const symbolPaths = symbols
-      .filter(({ exemptFiles }) => !exemptFiles.includes(exemptFile))
+      .filter(
+        ({ exemptFiles, includeTests }) =>
+          (!base || includeTests) && !exemptFiles.includes(exemptFile),
+      )
       .map(({ packageName, importName, message }) => ({
         name: packageName,
         importNames: [importName],
         message,
       }));
     return {
-      name: `${name}/ui-imports`,
+      name: base ? name : `${name}/ui-imports`,
       files: matchingFiles,
-      ignores: uiIgnores,
+      ignores: base ? [] : uiIgnores,
       rules: {
         'no-restricted-imports': [
           'error',
           {
-            paths: [...paths, ...sharedUiImportRestrictions, ...productPaths, ...symbolPaths],
+            paths: base
+              ? [...paths, ...symbolPaths]
+              : [...paths, ...sharedUiImportRestrictions, ...productPaths, ...symbolPaths],
             patterns,
           },
         ],
@@ -276,6 +252,8 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
 
   const exemptFiles = new Set(symbols.flatMap(({ exemptFiles }) => exemptFiles));
   return [
+    // The base app policy also covers test files, which skip visual guardrails.
+    ...(isProduct ? [block(files, undefined, true)] : []),
     block(files),
     ...Array.from(exemptFiles, (file) =>
       block(
@@ -289,7 +267,6 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
 module.exports = {
   appSourceFiles,
   uiPackageFiles,
-  legacyUiAllowlist,
   uiRuleBlocks,
   uiImportBlocks,
 };

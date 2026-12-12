@@ -443,25 +443,33 @@ function EffortOverlayHost({
     Math.max(progress.get(), closeFrame.get()?.reveal ?? 0),
   );
   const sliderStyle = useAnimatedStyle(() => ({
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- The pill clip must grow from the gauge height without stretching the centered track.
     height: interpolate(
       progress.value,
       [0, 1],
       [gaugeFrame.height, sliderFrame.height],
       Extrapolation.CLAMP,
     ),
-    left: interpolate(
-      progress.value,
-      [0, 1],
-      [gaugeFrame.left, sliderFrame.left],
-      Extrapolation.CLAMP,
-    ),
     opacity: closeOpacity.get(),
-    top: interpolate(
-      progress.value,
-      [0, 1],
-      [gaugeFrame.top, sliderFrame.top],
-      Extrapolation.CLAMP,
-    ),
+    transform: [
+      {
+        translateX: interpolate(
+          progress.value,
+          [0, 1],
+          [gaugeFrame.left, sliderFrame.left],
+          Extrapolation.CLAMP,
+        ),
+      },
+      {
+        translateY: interpolate(
+          progress.value,
+          [0, 1],
+          [gaugeFrame.top, sliderFrame.top],
+          Extrapolation.CLAMP,
+        ),
+      },
+    ],
+    // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reveal the fixed-width effort track inside the expanding capsule without scaling its thumb.
     width: interpolate(
       progress.value,
       [0, 1],
@@ -508,7 +516,7 @@ function EffortOverlayHost({
 
       <Animated.View
         accessibilityElementsHidden={isClosing}
-        className="absolute z-2 rounded-full"
+        className="absolute top-0 left-0 z-2 rounded-full"
         importantForAccessibility={isClosing ? 'no-hide-descendants' : 'auto'}
         pointerEvents={isClosing ? 'none' : 'auto'}
         style={[sliderContainerStyle, { shadowColor: scrimColor }, sliderStyle]}

@@ -23,6 +23,7 @@ jest.mock('react-native-streamdown', () => ({ StreamdownText: () => null }));
 
 let mockTheme = 'light';
 jest.mock('uniwind', () => ({
+  useResolveClassNames: () => ({}),
   useCSSVariable: (names: string[]) => names.map((name) => name),
   useUniwind: () => ({ theme: mockTheme }),
 }));

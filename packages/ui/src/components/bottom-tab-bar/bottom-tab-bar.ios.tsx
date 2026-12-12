@@ -35,7 +35,7 @@ import { scheduleOnRN } from 'react-native-worklets';
 import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../haptics';
-import { easing, pressMotion, spring } from '../../motion';
+import { duration, easing, pressMotion, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
 import { BottomTabBarLensFrame } from './bottom-tab-bar-lens-frame/bottom-tab-bar-lens-frame';
 import { getBottomTabBarLoupeEffect } from './bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
@@ -48,13 +48,12 @@ import {
 } from './bottom-tab-bar.types';
 
 const LOUPE_BLOOM_TIMING = {
-  duration: 85,
+  duration: duration.loupeBloom,
   easing: easing.settle,
   reduceMotion: ReduceMotion.Never,
 } as const;
-const LOUPE_HOLD_MS = 140;
 const LOUPE_SETTLE_TIMING = {
-  duration: 220,
+  duration: duration.loupeSettle,
   easing: easing.settle,
   reduceMotion: ReduceMotion.Never,
 } as const;
@@ -481,14 +480,14 @@ export function BottomTabBar<TValue extends string>({
         withSequence(
           ReduceMotion.Never,
           withTiming(1, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
+          withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
       velocityX.set(
         withSequence(
           ReduceMotion.Never,
           withTiming(direction * 750, LOUPE_BLOOM_TIMING),
-          withDelay(LOUPE_HOLD_MS, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
+          withDelay(duration.loupeHold, withTiming(0, LOUPE_SETTLE_TIMING), ReduceMotion.Never),
         ),
       );
     },

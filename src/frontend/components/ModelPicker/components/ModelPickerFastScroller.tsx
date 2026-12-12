@@ -1,6 +1,6 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { duration } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
-import * as Haptics from 'expo-haptics';
 import {
   type RefObject,
   useCallback,
@@ -123,7 +123,7 @@ export function ModelPickerFastScroller({
   const navigate = useCallback(
     (index: number) => {
       if (anchors[index]) {
-        void Haptics.selectionAsync().catch(() => undefined);
+        haptics.selection();
         onNavigate(index);
       }
     },

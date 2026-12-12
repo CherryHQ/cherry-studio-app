@@ -30,6 +30,7 @@ export function ChatComposerClearance({
       Math.max(0, -keyboardHeight.get() - keyboardProgress.get() * keyboardOffset);
     const heightDelta = (liveDockHeight?.get() ?? settledHeight) - settledHeight;
     return {
+      // eslint-disable-next-line cherry-motion/no-layout-animated-style -- Reserve the settled composer inset for child layout while only the live lift translates.
       paddingBottom: contentBottomInset + settledHeight,
       transform: [{ translateY: -(lift + heightDelta) / 2 }],
     };
