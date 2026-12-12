@@ -38,6 +38,18 @@
       "import": "./src/components/index.ts",
       "default": "./src/components/index.ts"
     },
+    "./materials": {
+      "types": "./src/materials/index.ts",
+      "react-native": "./src/materials/index.ts",
+      "import": "./src/materials/index.ts",
+      "default": "./src/materials/index.ts"
+    },
+    "./layout": {
+      "types": "./src/layout/index.ts",
+      "react-native": "./src/layout/index.ts",
+      "import": "./src/layout/index.ts",
+      "default": "./src/layout/index.ts"
+    },
     "./shell": {
       "types": "./src/shell.ts",
       "react-native": "./src/shell.ts",
@@ -69,10 +81,10 @@
       "default": "./src/utils/index.ts"
     },
     "./motion": {
-      "types": "./src/motion.ts",
-      "react-native": "./src/motion.ts",
-      "import": "./src/motion.ts",
-      "default": "./src/motion.ts"
+      "types": "./src/motion/index.ts",
+      "react-native": "./src/motion/index.ts",
+      "import": "./src/motion/index.ts",
+      "default": "./src/motion/index.ts"
     },
     "./motion-preferences": {
       "types": "./src/motion-preferences.ts",

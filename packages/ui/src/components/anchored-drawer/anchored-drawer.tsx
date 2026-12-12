@@ -9,8 +9,8 @@ import Animated, {
 } from 'react-native-reanimated';
 import { scheduleOnRN } from 'react-native-worklets';
 
-import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { spring } from '../../motion/tokens';
 import { cn } from '../../utils';
 
 const DRAWER_SPRING = { ...spring.settle, reduceMotion: ReduceMotion.Never };

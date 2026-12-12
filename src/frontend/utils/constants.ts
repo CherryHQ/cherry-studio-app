@@ -1,9 +1,6 @@
-import {
-  isGlassEffectAPIAvailable,
-  isLiquidGlassAvailable as isSystemLiquidGlassAvailable,
-} from 'expo-glass-effect';
+import { supportsLiquidGlass } from '@cherrystudio/ui/materials';
 
-export const isLiquidGlassAvailable = isSystemLiquidGlassAvailable() && isGlassEffectAPIAvailable();
+export const isLiquidGlassAvailable = supportsLiquidGlass();
 
 // Gap kept between the keyboard and the focused input inside scrollable forms.
 export const keyboardBottomOffset = 16;
@@ -22,7 +19,7 @@ export const keyboardBottomOffset = 16;
 // deliberate on its part — `(0.4, 0, 0.2, 1)` is shared by both platforms so they look
 // identical, and the author's comment on it explains that he already tried a snappier,
 // front-loaded curve and backed it out. Changing it would mean patching two native
-// files with nothing tying them to `easing.settle` in packages/ui/src/motion.ts.
+// files with nothing tying them to `easing.settle` in @cherrystudio/ui/motion.
 //
 // 800ms, a shade above the library's 650ms default, picked by eye. Tap-to-settled
 // measured on a debug build: 389ms with the transition bypassed entirely, 379ms with it

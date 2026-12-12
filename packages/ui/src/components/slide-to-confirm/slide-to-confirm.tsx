@@ -14,8 +14,8 @@ import Animated, {
 import { scheduleOnRN } from 'react-native-worklets';
 
 import { haptics } from '../../haptics';
-import { spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { spring } from '../../motion/tokens';
 import { cn } from '../../utils';
 
 export type SlideToConfirmProps = {
