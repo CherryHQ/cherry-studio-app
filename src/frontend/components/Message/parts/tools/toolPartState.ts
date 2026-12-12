@@ -71,6 +71,16 @@ export function getToolStatusTone(
   return isError ? 'danger' : 'default';
 }
 
+export function isSubagentToolPart(part: ToolMessagePart) {
+  return (
+    part.toolRef?.source === 'meta' &&
+    part.toolRef.name === getToolName(part) &&
+    ['subagent', 'list_subagents', 'message_subagent', 'stop_subagent', 'retry_subagent'].includes(
+      part.toolRef.name,
+    )
+  );
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
   return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
 }

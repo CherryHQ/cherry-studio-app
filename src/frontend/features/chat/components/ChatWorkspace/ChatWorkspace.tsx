@@ -1,7 +1,7 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
 import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
+import { Text, View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
 
 import {
@@ -162,7 +162,11 @@ export function ChatWorkspace({
   const { editing } = useChatEditing();
   const projectedMessages = useMemo(() => {
     const projected = mergedMessages
-      .filter((message) => message.display.role !== 'system')
+      .filter(
+        (message) =>
+          message.display.role !== 'system' ||
+          message.display.systemEvent?.type === 'subagent-report',
+      )
       .map((message) => message.display);
     // A page around an older message is not the transcript's end.
     if (!pendingSend || hasNewerMessages) return projected;
@@ -266,6 +270,13 @@ export function ChatWorkspace({
   const renderChatMessage = useCallback(
     (message: MessageListItem) => {
       if (message.role === 'system') {
+        if (message.systemEvent?.type === 'subagent-report') {
+          return (
+            <Text className="px-5 py-2 text-center text-xs text-muted-foreground">
+              {t('chat.subagent.title')} · {message.systemEvent.description}
+            </Text>
+          );
+        }
         return message.systemEvent?.type === 'fork-origin' ? (
           <ChatForkOriginDivider sourceSessionId={message.systemEvent.sourceSessionId} />
         ) : null;
@@ -280,7 +291,7 @@ export function ChatWorkspace({
         />
       );
     },
-    [assistantPresentation, isAssistantToolbarEnabled, renderUsage],
+    [assistantPresentation, isAssistantToolbarEnabled, renderUsage, t],
   );
   const messageListExtraData = useMemo(
     () => ({

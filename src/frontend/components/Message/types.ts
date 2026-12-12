@@ -50,10 +50,13 @@ export type MessageListItem = Readonly<{
   }>;
   role: 'assistant' | 'system' | 'user';
   /** Feature-owned timeline event synthesized beside persisted messages. */
-  systemEvent?: Readonly<{
-    type: 'fork-origin';
-    sourceSessionId: string;
-  }>;
+  systemEvent?: Readonly<
+    | {
+        type: 'fork-origin';
+        sourceSessionId: string;
+      }
+    | { type: 'subagent-report'; description: string }
+  >;
   /** Message-owned runtime timing and materialized provider statistics. */
   stats?: MessageStats;
   usage?: MessageUsageSummary;

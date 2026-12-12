@@ -1,5 +1,6 @@
 import {
   deriveToolGroupSummary,
+  isSubagentToolPart,
   type ToolMessagePart,
 } from '@/frontend/components/Message/parts/tools/toolPartState';
 import {
@@ -37,6 +38,54 @@ function message(id: string, overrides: Partial<AgentMessageView> = {}): AgentMe
 }
 
 describe('agentMessageProjection', () => {
+  test('renders automatic subagent updates as events and typed text as a user question', () => {
+    const update = message('update', {
+      role: 'user',
+      parts: [{ id: 'subagent-report-task', type: 'text', text: 'Report', state: 'done' }],
+    });
+    expect(toAgentMessageListItem(update)).toMatchObject({
+      role: 'system',
+      systemEvent: { type: 'subagent-report', description: 'Report' },
+    });
+    expect(
+      toAgentMessageListItem({
+        ...update,
+        parts: [{ id: 'input-0', type: 'text', text: 'Report', state: 'done' }],
+      })?.role,
+    ).toBe('user');
+  });
+
+  test('only local subagents use the task disclosure and unwrap the final report', () => {
+    const value = { report: 'Findings', totalTokens: 54 };
+    const item = toAgentMessageListItem(
+      message('delegation', {
+        parts: [
+          {
+            id: 'task',
+            type: 'dynamic-tool',
+            toolCallId: 'task-1',
+            toolRef: { source: 'meta', name: 'subagent' },
+            toolName: 'subagent',
+            title: 'subagent',
+            state: 'output-available',
+            input: { description: 'Review', prompt: 'Review these notes.' },
+            output: { value, artifacts: [] },
+          },
+        ],
+      }),
+    );
+    const task = item?.data.parts?.[0] as ToolMessagePart;
+    expect(isSubagentToolPart(task)).toBe(true);
+    expect(task.output).toEqual(value);
+    expect(isSubagentToolPart({ ...task, toolRef: undefined })).toBe(false);
+    expect(
+      isSubagentToolPart({
+        ...task,
+        toolRef: { source: 'mcp', serverId: 's', rawToolName: 'subagent' },
+      }),
+    ).toBe(false);
+  });
+
   test('parses the web tool envelope once when projecting the tool and its links', () => {
     const output = {
       artifacts: [],

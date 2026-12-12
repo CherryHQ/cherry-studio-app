@@ -1,9 +1,11 @@
+import BotIcon from '@cherrystudio/app-icons/icons/bot';
 import BrainIcon from '@cherrystudio/app-icons/icons/brain';
 import WrenchIcon from '@cherrystudio/app-icons/icons/wrench';
 import { MessagePart } from '@cherrystudio/ui/components';
 import { memo, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
+import { useSubagents, subagentStatus } from '@/frontend/components/Subagent';
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
 import { useMessageListDisclosureToggle } from '../../list/MessageListDisclosureContext';
@@ -13,6 +15,7 @@ import {
   deriveToolGroupSummary,
   getToolDisplayState,
   getToolName,
+  isSubagentToolPart,
   type ToolMessagePart,
 } from './toolPartState';
 import { useToolTitle } from './ToolRendererContext';
@@ -21,6 +24,7 @@ import { useReadFileOcrStatus } from './useReadFileOcrStatus';
 import { useToolGroupActivity } from './useToolGroupActivity';
 
 type ToolGroupPartProps = {
+  messageId?: string;
   children: ReactNode;
   expanded: boolean;
   isStreaming: boolean;
@@ -45,6 +49,7 @@ function getPreparationStatusKey(part: ToolMessagePart) {
 /** Keep the lightweight summary visible; tool detail readers only mount after a press. */
 export const ToolGroupPart = memo(
   function ToolGroupPart({
+    messageId,
     children,
     expanded,
     isStreaming,
@@ -56,7 +61,19 @@ export const ToolGroupPart = memo(
     const getTitle = useToolTitle();
     const handleDisclosureToggle = useMessageListDisclosureToggle();
     const summary = deriveToolGroupSummary(tools);
-    const isRunning = isStreaming && (isThinking || summary.state === 'running');
+    const subagents = tools.length > 0 && tools.every(isSubagentToolPart);
+    const { tasks } = useSubagents();
+    const pending = subagents
+      ? tools.filter((part) => {
+          const task = tasks.find(
+            (item) => item.originId === messageId && item.callId === part.toolCallId,
+          );
+          return task
+            ? subagentStatus(task).active
+            : isStreaming && getToolDisplayState(part) === 'running';
+        }).length
+      : 0;
+    const isRunning = pending > 0 || (isStreaming && (isThinking || summary.state === 'running'));
     const awaitingTool = tools.findLast((part) => part.state === 'approval-requested');
     const activeTool =
       isRunning && !awaitingTool
@@ -76,6 +93,8 @@ export const ToolGroupPart = memo(
     let activity: string;
     if (showThinking) {
       activity = thinkingTitle;
+    } else if (subagents && (tools.length > 1 || !visibleTool)) {
+      activity = t('chat.subagent.title');
     } else if (nested) {
       const titleKey = getBuiltInToolTitleKey(nested.name);
       activity = titleKey ? t(titleKey) : (nested.title ?? nested.name);
@@ -100,11 +119,18 @@ export const ToolGroupPart = memo(
       : (ocrStatus ?? transcriptionStatus ?? (preparationKey ? t(preparationKey) : undefined));
     const countStatusText =
       tools.length > 1 ? t('chat.toolGroup.title', { count: tools.length }) : undefined;
-    const statusText = liveStatusText ?? countStatusText;
+    const progress =
+      subagents && tools.length > 1 && isRunning && !showThinking
+        ? t('chat.subagent.progress', {
+            done: tools.length - pending,
+            total: tools.length,
+          })
+        : undefined;
+    const statusText = progress ?? liveStatusText ?? countStatusText;
     const display = useToolGroupActivity(
       activity,
       toolName,
-      isRunning && !liveStatusText && summary.dangerCount === 0,
+      isRunning && !liveStatusText && !progress && summary.dangerCount === 0,
     );
     const presentation = display.toolName ? getBuiltInToolDisplay(display.toolName) : undefined;
 
@@ -114,7 +140,10 @@ export const ToolGroupPart = memo(
         icon={
           !display.toolName && display.title === thinkingTitle
             ? BrainIcon
-            : (presentation?.icon ?? WrenchIcon)
+            : subagents ||
+                (display.toolName === 'subagent' && visibleTool && isSubagentToolPart(visibleTool))
+              ? BotIcon
+              : (presentation?.icon ?? WrenchIcon)
         }
         imageSource={presentation?.imageSource}
         onDisclosureToggle={handleDisclosureToggle}
@@ -129,6 +158,7 @@ export const ToolGroupPart = memo(
     );
   },
   (previous, next) =>
+    previous.messageId === next.messageId &&
     previous.expanded === next.expanded &&
     previous.isStreaming === next.isStreaming &&
     previous.isThinking === next.isThinking &&

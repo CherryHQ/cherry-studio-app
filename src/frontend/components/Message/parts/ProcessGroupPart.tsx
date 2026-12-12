@@ -137,6 +137,7 @@ export const ProcessGroupPart = memo(
             isStreaming={isStreaming}
             isThinking={isThinking}
             onGroupExpandedChange={onGroupExpandedChange}
+            messageId={message.id}
             tools={group.tools}
           >
             {isExpanded ? group.items.map(renderItem) : null}
@@ -195,6 +196,7 @@ function ProcessToolGroup({
   ...props
 }: {
   groupKey: string;
+  messageId: string;
   onGroupExpandedChange: (key: string, expanded: boolean) => void;
   children: ReactNode;
   expanded: boolean;

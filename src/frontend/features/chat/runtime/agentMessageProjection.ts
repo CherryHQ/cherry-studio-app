@@ -92,6 +92,7 @@ function toToolPart(
 ): CherryMessagePart {
   const metadata = deferred ?? result;
   const base = {
+    ...(part.toolRef.source === 'meta' ? { toolRef: part.toolRef } : {}),
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
       : {}),
@@ -371,6 +372,11 @@ export function toAgentMessageListItem(
   }
 
   const model = resolveMessageModel(message);
+  const first = message.parts[0];
+  const report =
+    message.role === 'user' && first?.type === 'text' && first.id.startsWith('subagent-report-')
+      ? first.text
+      : undefined;
   const item = {
     agentSessionId: message.sessionId,
     createdAt: message.createdAt,
@@ -410,7 +416,8 @@ export function toAgentMessageListItem(
     ...(message.siblings && message.role === 'user'
       ? { questionBranch: { siblings: message.siblings.map((sibling) => sibling.id) } }
       : {}),
-    role: message.role,
+    role: report ? 'system' : message.role,
+    ...(report ? { systemEvent: { type: 'subagent-report' as const, description: report } } : {}),
     ...(message.stats ? { stats: message.stats } : {}),
     status: toDisplayStatus(message.status),
     ...(message.turnId ? { turnId: message.turnId } : {}),

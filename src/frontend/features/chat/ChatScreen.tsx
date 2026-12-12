@@ -32,6 +32,7 @@ import { createComposerValue } from '@/frontend/components/Composer/ComposerDraf
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
+import { SubagentDock, SubagentProvider, useSubagents } from '@/frontend/components/Subagent';
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
@@ -90,11 +91,16 @@ export function ChatScreen() {
 
 function ChatRouteContent() {
   const params = useLocalSearchParams<ChatRouteParamsInput>();
+  const preview = useIsPreview();
   const { target, session, isRouteCommitted, restoreState, retry } = useRestoreChatRoute(
     parseChatRoute(params),
   );
   return target ? (
-    <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
+    <SubagentProvider
+      sessionId={!preview && target.kind === 'session' ? target.sessionId : undefined}
+    >
+      <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
+    </SubagentProvider>
   ) : (
     <ChatRouteResolver restoreState={restoreState} retry={retry} />
   );
@@ -138,6 +144,7 @@ function ResolvedChatContent({
   const { t } = useTranslation();
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
+  const { current: childTask } = useSubagents();
   const isPreview = useIsPreview();
   const [focusSource] = useState(() => createComposerValue(false));
   const [subscriptionModelSource] = useState(() =>
@@ -408,18 +415,20 @@ function ResolvedChatContent({
     () => (
       <View pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-        <ChatInput
-          agentId={resolvedAgentId}
-          controls={controls}
-          contextUsage={contextUsage}
-          dismissKeyboardOnSend
-          imageResult={imageResult}
-          placeholder={inputPlaceholder}
-          sessionId={sessionId}
-          sshDraftId={sshDraftId}
-          selectionHandoff={selectionHandoff}
-          subscriptionModelSource={subscriptionModelSource}
-        />
+        <SubagentDock>
+          <ChatInput
+            agentId={resolvedAgentId}
+            controls={controls}
+            contextUsage={contextUsage}
+            dismissKeyboardOnSend
+            imageResult={imageResult}
+            placeholder={inputPlaceholder}
+            sessionId={sessionId}
+            sshDraftId={sshDraftId}
+            selectionHandoff={selectionHandoff}
+            subscriptionModelSource={subscriptionModelSource}
+          />
+        </SubagentDock>
       </View>
     ),
     [
@@ -528,7 +537,7 @@ function ResolvedChatContent({
                           assistantAvatar={agent.agent?.avatar}
                           assistantAvatarUri={agent.agent?.avatarUri}
                           assistantName={agent.agent?.name}
-                          isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
+                          isAssistantToolbarEnabled={!isPreview && Boolean(sessionId) && !childTask}
                           isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
                           artifactsMessages={liveResourceMessages}
                           contentBottomInset={contentBottomInset}
