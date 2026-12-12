@@ -383,6 +383,11 @@ describe('Button', () => {
       variant: 'destructive',
     },
     {
+      labelClassName: 'text-error',
+      surfaceClassNames: ['border', 'border-border-strong', 'bg-transparent', 'shadow-none'],
+      variant: 'destructive-outline',
+    },
+    {
       labelClassName: 'text-foreground',
       surfaceClassNames: ['bg-transparent', 'shadow-none'],
       variant: 'ghost',
@@ -462,6 +467,41 @@ describe('Button', () => {
     expect(spinner.props.importantForAccessibility).toBe('no');
     expect(tree.root.findAllByProps({ testID: 'icon' })).toHaveLength(0);
   });
+
+  test.each([
+    ['default', ['min-h-11', 'px-4', 'py-2']],
+    ['sm', ['min-h-9', 'px-4', 'py-0']],
+  ] as const)('keeps the %s destructive-outline pill height content-driven', (size, classes) => {
+    const tree = render('Delete', { shape: 'pill', size, variant: 'destructive-outline' });
+    const surface = findSurface(tree).props.className.split(' ');
+    expect(surface).toEqual(expect.arrayContaining(['rounded-full', ...classes]));
+  });
+
+  test.each([
+    { disabled: true, loading: false },
+    { disabled: false, loading: true },
+  ])(
+    'blocks destructive-outline presses with disabled=$disabled and loading=$loading',
+    ({ disabled, loading }) => {
+      const onPress = jest.fn();
+      const tree = render('Delete', {
+        disabled,
+        haptic: 'medium',
+        loading,
+        onPress,
+        variant: 'destructive-outline',
+      });
+      const pressable = findPressable(tree);
+      expect(pressable.props.disabled).toBe(true);
+      expect(pressable.props.accessibilityState).toEqual({ busy: loading, disabled: true });
+      const spinners = tree.root.findAllByProps({ testID: 'spinner' }, { deep: false });
+      expect(spinners).toHaveLength(loading ? 1 : 0);
+      if (loading) expect(spinners[0].props.color).toBe('#ffffff');
+      act(() => pressable.props.onPress({}));
+      expect(onPress).not.toHaveBeenCalled();
+      expect(mockImpactAsync).not.toHaveBeenCalled();
+    },
+  );
 
   test('uses a medium spinner for a large button', () => {
     const tree = render('Save', { loading: true, size: 'lg' });
@@ -696,6 +736,7 @@ describe('Button', () => {
     for (const variant of [
       'default',
       'destructive',
+      'destructive-outline',
       'outline',
       'secondary',
       'ghost',

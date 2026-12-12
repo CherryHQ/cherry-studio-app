@@ -1,4 +1,4 @@
-import { Switch } from '@cherrystudio/ui/components';
+import { RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { PropsWithChildren } from 'react';
 import { StyleSheet } from 'react-native';
@@ -79,7 +79,10 @@ jest.mock('@cherrystudio/ui/components', () => {
         ),
     },
     Input: TextInput,
-    Spinner: () => null,
+    RadioGroup: Object.assign(
+      ({ children, ...props }: PropsWithChildren) => createElement(View, props, children),
+      { Item: () => null },
+    ),
     Surface: ({ children, ...props }: PropsWithChildren<object>) =>
       createElement(View, props, children),
     Switch: (props: { onValueChange: (value: boolean) => void; value: boolean }) =>
@@ -592,7 +595,13 @@ it('renders boolean switch and compact segmented select inside elicitation form'
   expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');
 
   act(() => renderer.root.findByType(Switch).props.onValueChange(true));
-  act(() => renderer.root.findByProps({ accessibilityLabel: 'Prod' }).props.onPress());
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBe('staging');
+  expect(group.props.allowDeselect).toBe(true);
+  act(() => group.props.onValueChange(undefined));
+  expect(group.props.value).toBeUndefined();
+  const prod = group.findByProps({ accessibilityLabel: 'Prod' });
+  act(() => group.props.onValueChange(prod.props.value));
   await act(async () => findByTestID('remote-interaction-action-accept').props.onPress());
 
   expect(test.respond).toHaveBeenCalledWith({
@@ -793,11 +802,10 @@ it('renders segmented yes/no controls for required boolean fields without defaul
   expect(test.respond).not.toHaveBeenCalled();
   expect(renderer.root.findByProps({ children: 'remoteAgent.form.required' })).toBeDefined();
 
-  act(() =>
-    renderer.root
-      .findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' })
-      .props.onPress(),
-  );
+  const group = renderer.root.findByType(RadioGroup);
+  expect(group.props.value).toBeUndefined();
+  const no = group.findByProps({ accessibilityLabel: 'Proceed? · remoteAgent.form.no' });
+  act(() => group.props.onValueChange(no.props.value));
   await act(async () => findByTestID('remote-interaction-action-submit').props.onPress());
   expect(test.respond).toHaveBeenCalledWith({
     kind: 'submit',
