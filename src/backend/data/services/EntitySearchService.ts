@@ -119,6 +119,9 @@ export class EntitySearchService {
   private async searchSessions(q: string, limit: number, updatedAtFrom?: number, agentId?: string) {
     const pattern = likePattern(q);
     const conditions: SQL[] = [sql`${agentSessionTable.name} LIKE ${pattern} ESCAPE '\\'`];
+    conditions.push(
+      sql`NOT EXISTS (SELECT 1 FROM agent_subagent task WHERE task.id = agent_session.id)`,
+    );
     if (agentId) conditions.push(eq(agentSessionTable.agentId, agentId));
     if (updatedAtFrom !== undefined) {
       conditions.push(gte(agentSessionTable.updatedAt, updatedAtFrom));

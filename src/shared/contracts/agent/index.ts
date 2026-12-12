@@ -20,6 +20,15 @@
  */
 
 export {
+  SubagentCommandSchema,
+  SubagentTaskSchema,
+  type SubagentCommand,
+  type SubagentRun,
+  type SubagentTask,
+  type SubagentSummary,
+  type SubagentProtocol,
+} from './subagents';
+export {
   AgentContextUsageSchema,
   type AgentContextUsage,
   AgentMessageDeltaSchema,

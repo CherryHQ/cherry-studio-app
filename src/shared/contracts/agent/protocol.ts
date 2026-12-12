@@ -38,6 +38,7 @@ export class AgentProtocolError extends Error {
 }
 
 export interface AgentProtocol {
+  readonly subagents?: import('./subagents').SubagentProtocol;
   /** Whether the host can admit a submission, including by reopening a suspended generation. */
   isAccepting(): boolean;
   subscribeAccepting(listener: () => void): () => void;

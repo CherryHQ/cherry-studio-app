@@ -28,6 +28,7 @@ import {
   sqliteSelection,
 } from '@/backend/data/db/readSqliteRows';
 import {
+  agentSubagentTable,
   agentSessionMessageTable,
   agentSessionTable,
   agentTable,
@@ -71,6 +72,8 @@ import {
 import { requireActiveFolder } from '@/backend/data/services/utils/fileLibraryRows';
 import { toSearchableText } from '@/backend/data/services/utils/searchSnippet';
 import {
+  SubagentTaskSchema,
+  type SubagentTask,
   AgentMessageSiblingSchema,
   AgentProtocolError,
   type AgentMessageSibling,
@@ -129,6 +132,43 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
   constructor(private readonly dbService: DbService) {
     super();
   }
+
+  private async tasksWhere(condition: ReturnType<typeof eq>) {
+    const rows = await this.dbService
+      .getDb()
+      .select({ data: agentSubagentTable.data })
+      .from(agentSubagentTable)
+      .where(condition)
+      .orderBy(asc(agentSubagentTable.createdAt), asc(agentSubagentTable.id));
+    return rows.map(({ data }) => SubagentTaskSchema.parse(JSON.parse(data)));
+  }
+
+  readonly subagents = {
+    get: async (id: string) => (await this.tasksWhere(eq(agentSubagentTable.id, id)))[0] ?? null,
+    list: (parentId: string) => this.tasksWhere(eq(agentSubagentTable.parentId, parentId)),
+    pending: () => this.tasksWhere(eq(agentSubagentTable.pending, true)),
+    save: async (task: SubagentTask) => {
+      const data = JSON.stringify(SubagentTaskSchema.parse(task));
+      const pending = task.runs.some(
+        (run) =>
+          ['queued', 'running', 'stopping'].includes(run.state) || run.delivery?.sent === false,
+      );
+      await this.dbService.withWriteTx(async (tx) => {
+        await tx
+          .insert(agentSubagentTable)
+          .values({
+            id: task.id,
+            parentId: task.parentId,
+            originId: task.originId,
+            callId: task.callId,
+            createdAt: task.createdAt,
+            data,
+            pending,
+          })
+          .onConflictDoUpdate({ target: agentSubagentTable.id, set: { data, pending } });
+      });
+    },
+  };
 
   async listUnsettledAssistantMessages() {
     return this.dbService
