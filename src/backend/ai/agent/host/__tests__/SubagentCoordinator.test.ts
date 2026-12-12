@@ -1,6 +1,6 @@
 import { v7 as uuid } from 'uuid';
 
-import type { SubagentRun, SubagentTask } from '@/shared/contracts/agent';
+import type { AgentMessagePart, SubagentRun, SubagentTask } from '@/shared/contracts/agent';
 
 import {
   createSqliteStoreHarness,
@@ -49,25 +49,30 @@ async function fixture() {
     userMessageId: uuid(),
     assistantMessageId: originId,
   });
-  const submit = jest.fn(async (task: SubagentTask, run: SubagentRun) => {
-    const input = {
-      ...facts,
-      sessionId: task.id,
-      userMessageId: run.userId,
-      assistantMessageId: run.answerId,
-    };
-    if (await store.getSession(task.id)) await store.reserveSubmission(input);
-    else await store.reserveInitialSubmission({ ...input, agentId });
-  });
+  const isolated = new Set<string>();
+  const submit = jest.fn(
+    async (task: SubagentTask, run: SubagentRun, _steer: boolean, _signal: AbortSignal) => {
+      const input = {
+        ...facts,
+        sessionId: task.id,
+        userMessageId: run.userId,
+        assistantMessageId: run.answerId,
+      };
+      if (await store.getSession(task.id)) await store.reserveSubmission(input);
+      else await store.reserveInitialSubmission({ ...input, agentId });
+    },
+  );
   const settle = (
     assistantMessageId: string,
     status: 'success' | 'cancelled' | 'interrupted' = 'success',
+    output?: AgentMessagePart[],
   ) =>
     store.finalizeAssistantMessage({
       assistantMessageId,
       status,
       parts:
-        status === 'success' ? [{ id: 'text', type: 'text', text: 'Found', state: 'done' }] : [],
+        output ??
+        (status === 'success' ? [{ id: 'text', type: 'text', text: 'Found', state: 'done' }] : []),
       usage: null,
       error: null,
       contextCheckpoint: null,
@@ -87,11 +92,12 @@ async function fixture() {
       enabled: () => true,
       resolveModel: async () => modelId,
       status: () => null,
+      isIsolated: (id: string) => isolated.has(id),
     });
   coordinator = create();
-  const start = (callId: string, abort = signal) =>
+  const start = (callId: string, abort = signal, workspaceFolderId: string | null = null) =>
     coordinator.invoke(
-      { parentId, originId, callId },
+      { parentId, originId, callId, workspaceFolderId },
       {
         action: 'start',
         description: 'Research',
@@ -105,7 +111,19 @@ async function fixture() {
     await jest.advanceTimersByTimeAsync(1);
     await coordinator.suspend();
   };
-  return { start, drain, parentId, originId, store, submit, stop, settle, create, signal };
+  return {
+    start,
+    drain,
+    isolated,
+    parentId,
+    originId,
+    store,
+    submit,
+    stop,
+    settle,
+    create,
+    signal,
+  };
 }
 
 test('replays an interrupted wait without resubmitting or adding a parent turn', async () => {
@@ -161,7 +179,12 @@ test('stopping an answer cancels admitted and queued work, never another answer'
   await coordinator.stopOwned(parentId, uuid());
   await drain();
   expect(stop).not.toHaveBeenCalled();
+  const persisted = (await coordinator.get(first!.id))!;
+  expect(await coordinator.canExecute(persisted, first!.answerId)).toBe(true);
   await coordinator.stopOwned(parentId, originId);
+  expect(await coordinator.canExecute((await coordinator.get(first!.id))!, first!.answerId)).toBe(
+    false,
+  );
   await drain();
   await drain();
   expect(submit).toHaveBeenCalledTimes(3);
@@ -169,6 +192,12 @@ test('stopping an answer cancels admitted and queued work, never another answer'
   expect((await coordinator.activity(parentId)).every((item) => item.state === 'stopped')).toBe(
     true,
   );
+  expect((await coordinator.activity(parentId)).map((task) => task.hasAnswer)).toEqual([
+    true,
+    true,
+    true,
+    false,
+  ]);
   await results;
 });
 
@@ -210,5 +239,128 @@ test('retry replies and cancellation belong to the retrying answer', async () =>
   expect(await coordinator.activity(parentId)).toMatchObject([
     { originId, callId: 'a', state: 'interrupted' },
     { originId: next, callId: 'b', state: 'stopped' },
+  ]);
+});
+
+test('stop interrupts admission and prevents a queued call from starting', async () => {
+  const { start, parentId, originId, submit, signal, drain } = await fixture();
+  let release!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let cancelled = false;
+  submit.mockImplementationOnce(async (_task, _run, _steer, abort) => {
+    abort?.addEventListener('abort', () => {
+      cancelled = true;
+      release();
+    });
+    await wait;
+    abort?.throwIfAborted();
+  });
+  const results = Promise.all(['a', 'b', 'c', 'd'].map((id) => start(id)));
+  coordinator.resume(signal);
+  await jest.advanceTimersByTimeAsync(5);
+  const stopping = coordinator.stopOwned(parentId, originId);
+  const abortedAtStop = cancelled;
+  release();
+  await stopping;
+  await drain();
+  await drain();
+  await results;
+  expect(abortedAtStop).toBe(true);
+  expect(submit.mock.calls.map(([task]) => task.callId)).not.toContain('d');
+});
+
+test('an isolated session cannot block another task when cancellation fails', async () => {
+  const { start, parentId, originId, isolated, drain, settle, stop } = await fixture();
+  const first = start('a');
+  await drain();
+  const [blocked] = await coordinator.activity(parentId);
+  isolated.add(blocked!.id);
+  stop.mockRejectedValue(new Error('Failed to recover'));
+  await coordinator.stopOwned(parentId, originId);
+  const second = start('b');
+  await drain();
+  const [, other] = await coordinator.activity(parentId);
+  expect(other?.state).toBe('running');
+  await settle(other!.answerId);
+  await drain();
+  await expect(first).resolves.toMatchObject({ runs: [{ state: 'interrupted' }] });
+  await expect(second).resolves.toMatchObject({ report: 'Found' });
+});
+
+test('each attempt owns its workspace, files and citation links', async () => {
+  const { start, parentId, originId, signal, drain, settle, store } = await fixture();
+  const folder = uuid();
+  const first = start('a', signal, folder);
+  await drain();
+  const [child] = await coordinator.activity(parentId);
+  await settle(child!.answerId, 'success', [
+    { id: 'text', type: 'text', state: 'done', text: 'Evidence [cite:web-1]' },
+    { id: 'source', type: 'source-url', sourceId: 'web-1', url: 'https://example.org/page' },
+    {
+      id: 'file',
+      type: 'file',
+      purpose: 'artifact',
+      fileEntryId: uuid(),
+      filename: 'result.txt',
+      mediaType: 'text/plain',
+    },
+  ]);
+  await drain();
+  const result = await first;
+  expect(result).toMatchObject({ files: [{ filename: 'result.txt' }] });
+  const next = coordinator.invoke(
+    { parentId, originId, callId: 'b', workspaceFolderId: null },
+    { action: 'message', id: child!.id, message: 'Only text' },
+    signal,
+  );
+  await drain();
+  const [, follow] = await coordinator.activity(parentId);
+  await settle(follow!.answerId);
+  await drain();
+  expect(await next).toMatchObject({ report: 'Found', files: [] });
+  expect(result).toMatchObject({ report: expect.stringContaining('https://example.org/page') });
+  expect((await store.subagents.get(child!.id))?.runs.map((run) => run.workspaceFolderId)).toEqual([
+    folder,
+    null,
+  ]);
+});
+
+test('deleting a follow-up prunes its private turn and keeps the earlier task usable', async () => {
+  const { start, drain, parentId, originId, store, settle, signal } = await fixture();
+  const first = start('a');
+  await drain();
+  const [child] = await coordinator.activity(parentId);
+  await settle(child!.answerId);
+  await drain();
+  await first;
+  await settle(originId);
+  const next = uuid();
+  await store.reserveSubmission({
+    ...facts,
+    sessionId: parentId,
+    userMessageId: uuid(),
+    assistantMessageId: next,
+  });
+  const follow = coordinator.invoke(
+    { parentId, originId: next, callId: 'follow' },
+    { action: 'message', id: child!.id, message: 'Delete this' },
+    signal,
+  );
+  await drain();
+  const [, deleted] = await coordinator.activity(parentId);
+  await settle(deleted!.answerId);
+  await drain();
+  await follow;
+  await settle(next);
+  const revision = await store.getRuntimeRevision(child!.id);
+  const message = await store.getMessage(parentId, next);
+  await store.deleteTurn({ sessionId: parentId, turnId: message!.turnId! });
+  expect(await store.getMessage(child!.id, deleted!.answerId)).toBeNull();
+  expect((await store.getSession(child!.id))?.activeNodeId).toBe(child!.answerId);
+  expect(await store.getRuntimeRevision(child!.id)).toBeGreaterThan(revision!);
+  expect(await store.subagents.list(parentId, originId)).toMatchObject([
+    { id: child!.id, runs: [{ originId }] },
   ]);
 });

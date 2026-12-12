@@ -24,6 +24,7 @@ export type SubagentCommand = z.infer<typeof SubagentCommandSchema>;
 export const SubagentRunSchema = z.object({
   originId: z.string(),
   callId: z.string(),
+  workspaceFolderId: z.string().nullable().default(null),
   userId: z.uuid(),
   answerId: z.uuid(),
   prompt: z.string(),
@@ -63,6 +64,7 @@ export type SubagentSummary = SubagentTask & {
 // The transcript only needs a live status and a durable address for opening a particular result.
 export type SubagentActivity = Pick<SubagentRun, 'originId' | 'callId' | 'answerId' | 'state'> & {
   id: string;
+  hasAnswer: boolean;
   description: string;
 };
 export interface SubagentProtocol {

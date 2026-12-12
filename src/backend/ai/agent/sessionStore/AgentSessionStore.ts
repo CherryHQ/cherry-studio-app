@@ -178,6 +178,7 @@ export interface SubagentStore {
   get(id: string): Promise<SubagentTask | null>;
   list(parentId: string, through?: string): Promise<SubagentTask[]>;
   isAnswerOpen(parentId: string, originId: string): Promise<boolean>;
+  answerIds(parentId: string): Promise<ReadonlySet<string>>;
   pending(): Promise<SubagentTask[]>;
   save(task: SubagentTask): Promise<void>;
 }

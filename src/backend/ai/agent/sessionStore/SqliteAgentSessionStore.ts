@@ -169,6 +169,23 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
         );
       return !!row && (UNSETTLED_MESSAGE_STATUSES as readonly string[]).includes(row.status);
     },
+    answerIds: async (parentId: string) => {
+      const rows = await this.dbService
+        .getDb()
+        .select({ id: agentSessionMessageTable.id })
+        .from(agentSubagentTable)
+        .innerJoin(
+          agentSessionMessageTable,
+          eq(agentSessionMessageTable.sessionId, agentSubagentTable.id),
+        )
+        .where(
+          and(
+            eq(agentSubagentTable.parentId, parentId),
+            eq(agentSessionMessageTable.role, 'assistant'),
+          ),
+        );
+      return new Set(rows.map(({ id }) => id));
+    },
     pending: () => this.tasksWhere(eq(agentSubagentTable.pending, true)),
     save: async (task: SubagentTask) => {
       const data = JSON.stringify(SubagentTaskSchema.parse(task));
@@ -966,6 +983,7 @@ export class SqliteAgentSessionStore extends BaseService implements AgentSession
 
       const deletedMessageIds = turnRows.map((row) => row.id);
       const deletedIds = new Set(deletedMessageIds);
+      await removeDelegatedTurns(tx, input.sessionId, deletedIds);
       await tx
         .update(agentSessionTable)
         .set({
@@ -1859,6 +1877,54 @@ async function insertSubmission(
       toAgentMessageView({ ...row, parts: [] }),
     ),
   };
+}
+
+// The FK removes a whole task with its first answer. Later answers can be deleted
+// independently, so remove only their private message pairs in the same transaction.
+async function removeDelegatedTurns(tx: Database, parentId: string, removed: ReadonlySet<string>) {
+  const tasks = await tx
+    .select({ data: agentSubagentTable.data })
+    .from(agentSubagentTable)
+    .where(eq(agentSubagentTable.parentId, parentId));
+  for (const row of tasks) {
+    const task = SubagentTaskSchema.parse(JSON.parse(row.data));
+    if (removed.has(task.originId)) continue;
+    const deleted = task.runs.filter((run) => removed.has(run.originId));
+    if (!deleted.length) continue;
+    for (const run of deleted) {
+      const rows = await tx
+        .select({
+          id: agentSessionMessageTable.id,
+          parentId: agentSessionMessageTable.parentId,
+          role: agentSessionMessageTable.role,
+          createdAt: agentSessionMessageTable.createdAt,
+        })
+        .from(agentSessionMessageTable)
+        .where(
+          and(
+            eq(agentSessionMessageTable.sessionId, task.id),
+            inArray(agentSessionMessageTable.id, [run.userId, run.answerId]),
+          ),
+        );
+      if (!rows.length) continue;
+      await clearCheckpointsFrom(tx, task.id, rows.find((row) => row.role === 'user') ?? rows[0]!);
+      await removeTurnRows(tx, task.id, rows);
+    }
+    task.runs = task.runs.filter((run) => !removed.has(run.originId));
+    await tx
+      .update(agentSubagentTable)
+      .set({
+        data: JSON.stringify(task),
+        pending: task.runs.some(isActiveSubagentRun),
+      })
+      .where(eq(agentSubagentTable.id, task.id));
+    await tx
+      .update(agentSessionTable)
+      .set({
+        runtimeRevision: sql`${agentSessionTable.runtimeRevision} + 1`,
+      })
+      .where(eq(agentSessionTable.id, task.id));
+  }
 }
 
 /**
