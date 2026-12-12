@@ -128,5 +128,18 @@ and success, warning, or error for a confirmed outcome.
 | Trigger a haptic from a semantic intent value | `triggerHaptic` |
 | Call a named semantic haptic directly, such as `haptics.selection()` | `haptics` |
 
-Static UI, motion, haptics, and platform-boundary rules are enforced by `pnpm lint` and
-`pnpm ui:check-boundaries`. Update the **Public exports** cells above when any entry point changes.
+## Enforcement
+
+`pnpm lint` checks UI, motion, and haptics in product code under `src/`.
+
+- Import `Image`, `ImageProps`, and `ImageSource` from `@cherrystudio/ui/components`. The preview
+  service in `filePreviewStorage.ts` uses `expo-image` for bounded decoding with `Image.loadAsync`.
+  Canvas code can still use `useImage` and `ImageRef`.
+- Use `BlurBackdrop`, `ProgressiveBlur`, or `EdgeScrim` from `@cherrystudio/ui/materials` for blur
+  and gradients. ESLint flags direct imports from `expo-blur` and `expo-linear-gradient`.
+- `cherry-ui/no-arbitrary-spacing-radius` checks literal classes and static template text in
+  `className` and `cn(...)`. Use the [spacing and radius scales](../../DESIGN.md#shape-and-spacing)
+  (for example, `p-2.5` and `rounded-3xl`) and [Layout](#layout) for page gutters and card padding.
+
+`pnpm ui:check-boundaries` keeps `expo-blur`, `expo-linear-gradient`, and `expo-glass-effect` inside
+CherryUI and checks the **Public exports** cells above. Update them when an entry point changes.
