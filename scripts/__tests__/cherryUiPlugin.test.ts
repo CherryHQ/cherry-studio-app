@@ -379,6 +379,9 @@ describe('legacy UI exceptions', () => {
 
 describe('React Native UI imports', () => {
   const eslint = new ESLint({ cwd: root, overrideConfig: eslintConfig, overrideConfigFile: true });
+  const gestureHandler = 'react-native-gesture-handler';
+  const textInputReplacement =
+    "Use Input (with variant='bare' or multilineMode='autoGrow'|'fill' when needed) or SearchField from '@cherrystudio/ui/components'.";
   const productFiles = [
     'src/frontend/appShell/cloud/AlipayCheckoutPanel.tsx',
     'src/shared/data/types/probe.ts',
@@ -403,6 +406,7 @@ describe('React Native UI imports', () => {
       Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
       Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
       ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
+      TextInput: textInputReplacement,
       Modal:
         "Use navigation screens, Dialog, or BottomSheet from '@cherrystudio/ui/components' instead of raw react-native Modal.",
     };
@@ -417,6 +421,19 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
+    ['react-native', 'TextInputInstance'],
+    ['react-native', 'TextInputProps'],
+    [gestureHandler, 'TextInputProps'],
+  ])('allows product fields to reference %s type %s', async (source, name) => {
+    const [result] = await eslint.lintText(
+      `import type { ${name} } from '${source}'; export type { ${name} };`,
+      { filePath: 'src/frontend/features/settings/profile/ProfileSettingsScreen.tsx' },
+    );
+    expect(result.messages).toEqual([]);
+  });
+
+  it.each([
+    ['packages/ui/src/components/input/input.tsx', 'TextInput'],
     ['packages/ui/src/components/menu/menu-overlay.tsx', 'Modal'],
     [
       'packages/ui/src/components/loading/spinner/spinner-control/spinner-control.android.tsx',
@@ -426,7 +443,6 @@ describe('React Native UI imports', () => {
     expect(await lintImports(filePath, [name])).toEqual([]);
   });
 
-  const gestureHandler = 'react-native-gesture-handler';
   const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
   const touchableErrors = touchables.map(
     (name) =>
@@ -434,18 +450,23 @@ describe('React Native UI imports', () => {
   );
 
   it.each(productFiles)('blocks Gesture Handler controls in %s', async (filePath) => {
-    const messages = await lintImports(filePath, ['Switch', ...touchables], gestureHandler);
+    const messages = await lintImports(
+      filePath,
+      ['Switch', 'TextInput', ...touchables],
+      gestureHandler,
+    );
     const restricted = messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports');
     expect(restricted.map(({ message }) => message)).toEqual([
       `'Switch' import from '${gestureHandler}' is restricted. Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.`,
+      `'TextInput' import from '${gestureHandler}' is restricted. ${textInputReplacement}`,
       ...touchableErrors,
     ]);
   });
 
-  it('blocks Gesture Handler touchables but allows Switch inside CherryUI', async () => {
+  it('blocks Gesture Handler touchables but allows Switch and TextInput inside CherryUI', async () => {
     const messages = await lintImports(
       'packages/ui/src/components/image-editor/use-image-pan-responder.ts',
-      ['Switch', ...touchables],
+      ['Switch', 'TextInput', ...touchables],
       gestureHandler,
     );
     expect(messages.map(({ message }) => message)).toEqual(touchableErrors);

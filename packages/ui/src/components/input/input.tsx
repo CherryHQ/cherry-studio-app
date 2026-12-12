@@ -9,6 +9,7 @@ import {
   type TextInputProps,
   useWindowDimensions,
   Text,
+  TextInput,
   View,
   type TextInputInstance,
 } from 'react-native';
@@ -56,28 +57,29 @@ function resolveCSSNumber(value: number | string | undefined, fallback: number):
 }
 
 function NativeInput({
-  accessibilityLabel,
   allowFontScaling = true,
   autoCapitalize = 'sentences',
   autoCorrect = true,
   autoFocus = false,
   className,
   disabled,
+  editable,
   invalid,
-  keyboardType,
   locked: _locked,
   multiline = false,
+  multilineMode = 'fixed',
   maxFontSizeMultiplier,
   onChangeText,
   onLayout,
+  readOnly,
   ref,
-  returnKeyType,
   scrollEnabled,
   secureTextEntry = false,
   style,
-  testID,
+  textAlignVertical,
   type: _type,
   value,
+  variant = 'outline',
   ...inputProps
 }: NativeInputProps) {
   const [text, changeText] = useFieldText(value, onChangeText);
@@ -95,9 +97,11 @@ function NativeInput({
     },
     [ref],
   );
+  const isDisabled = disabled ?? textField?.disabled ?? false;
+  const canEdit = !isDisabled && editable !== false && readOnly !== true;
   const autoFocusProps = useAutoFocus({
     autoFocus,
-    disabled: disabled ?? textField?.disabled ?? false,
+    disabled: !canEdit,
     inputRef,
     onLayout,
   });
@@ -125,6 +129,38 @@ function NativeInput({
   const multilineHeight = Math.ceil(
     baseLineHeight * effectiveFontScale * multilineVisibleLines + multilineVerticalPadding,
   );
+  const tint = typeof selectionTint === 'string' ? selectionTint : undefined;
+  const nativeProps: TextInputProps = {
+    allowFontScaling,
+    autoCapitalize,
+    autoCorrect,
+    autoFocus: canEdit && autoFocusProps.autoFocus,
+    cursorColor: tint,
+    selectionColor: typeof selectionColor === 'string' ? selectionColor : undefined,
+    selectionHandleColor: tint,
+    ...inputProps,
+    editable: canEdit,
+    maxFontSizeMultiplier,
+    multiline,
+    onChangeText: changeText,
+    onLayout: autoFocusProps.onLayout,
+    scrollEnabled: scrollEnabled ?? (multiline ? multilineMode !== 'autoGrow' : undefined),
+    secureTextEntry,
+    style: multiline && multilineMode === 'fixed' ? [{ height: multilineHeight }, style] : style,
+    textAlignVertical:
+      textAlignVertical ?? (multiline && multilineMode !== 'fixed' ? 'top' : undefined),
+    value: text,
+  };
+  if (variant === 'bare') {
+    return (
+      <TextInput
+        {...nativeProps}
+        ref={handleInputRef}
+        className={className}
+        placeholderTextColor={inputProps.placeholderTextColor ?? tint}
+      />
+    );
+  }
   const inputClassName = cn(
     multiline
       ? 'min-h-10 rounded-lg border border-border py-2 text-base shadow-none ios:shadow-none ios:focus:outline-transparent android:border-border android:shadow-none android:[elevation:0] android:focus:border-border'
@@ -136,30 +172,11 @@ function NativeInput({
 
   return (
     <HeroInput
+      {...nativeProps}
       ref={handleInputRef}
-      accessibilityLabel={accessibilityLabel}
-      allowFontScaling={allowFontScaling}
-      autoCapitalize={autoCapitalize}
-      autoCorrect={autoCorrect}
-      autoFocus={autoFocusProps.autoFocus}
       className={inputClassName}
-      cursorColor={typeof selectionTint === 'string' ? selectionTint : undefined}
-      selectionColor={typeof selectionColor === 'string' ? selectionColor : undefined}
-      selectionHandleColor={typeof selectionTint === 'string' ? selectionTint : undefined}
-      isDisabled={disabled}
+      isDisabled={isDisabled}
       isInvalid={invalid}
-      {...inputProps}
-      keyboardType={keyboardType}
-      maxFontSizeMultiplier={maxFontSizeMultiplier}
-      multiline={multiline}
-      onChangeText={changeText}
-      onLayout={autoFocusProps.onLayout}
-      returnKeyType={returnKeyType}
-      scrollEnabled={scrollEnabled ?? (multiline ? true : undefined)}
-      secureTextEntry={secureTextEntry}
-      style={multiline ? [{ height: multilineHeight }, style] : style}
-      testID={testID}
-      value={text}
     />
   );
 }

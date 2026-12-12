@@ -82,6 +82,7 @@ jest.mock('@/frontend/components/Message', () => {
 });
 jest.mock('@cherrystudio/ui/components', () => ({
   ContentState: { Error: () => null, Loading: () => null },
+  Input: jest.requireActual('react-native').TextInput,
   MessagePart: { Process: ({ children }: { children: ReactNode }) => children },
   Section: ({ children }: { children: ReactNode }) => children,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),

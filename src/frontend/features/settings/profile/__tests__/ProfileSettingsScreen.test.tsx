@@ -85,6 +85,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   return {
     Button: host('Button'),
     Image: host('Image'),
+    Input: jest.requireActual('react-native').TextInput,
     Section: Object.assign(host('Section'), { Item: SectionItem }),
     useToast: () => ({ toast: { show: mockToast } }),
   };

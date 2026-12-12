@@ -1,10 +1,10 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
-import { Button, Image, Section, useToast } from '@cherrystudio/ui/components';
+import { Button, Image, Input, Section, useToast } from '@cherrystudio/ui/components';
 import { loggerService } from '@logger';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, TextInput, View, type TextInputInstance } from 'react-native';
+import { Keyboard, Text, View, type TextInputInstance } from 'react-native';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getAppLogo } from '@/frontend/appShell/branding';
@@ -174,21 +174,20 @@ export default function ProfileSettingsScreen() {
             size={profileAvatarSize}
           />
         </AvatarImagePicker>
-        <TextInput
+        <Input
           accessibilityLabel={t('settings.profile.userName')}
           autoCorrect={false}
           className="min-w-40 max-w-full border-b border-border-strong px-2 pb-1.5 text-center font-semibold text-xl text-foreground"
-          cursorColor={mutedForegroundColor}
           onBlur={() => commitName()}
           onChangeText={setNameDraft}
           onSubmitEditing={blurInput}
           placeholder={t('settings.profile.namePlaceholder')}
-          placeholderTextColor={mutedForegroundColor}
           ref={inputRef}
           returnKeyLabel="done"
           returnKeyType="done"
           selectionColor={mutedForegroundColor}
           value={nameDraft}
+          variant="bare"
         />
       </View>
       <Section title={t('account.title')}>

@@ -45,8 +45,10 @@ export type InputPasswordVisibilityAccessibilityLabels = {
 
 export type InputTextProps = InputBaseProps & {
   blurOnVisibilityToggle?: never;
+  multilineMode?: 'fixed' | 'autoGrow' | 'fill';
   style?: StyleProp<TextStyle>;
   type?: 'text';
+  variant?: 'outline' | 'bare';
   visibilityAccessibilityLabels?: never;
 };
 
