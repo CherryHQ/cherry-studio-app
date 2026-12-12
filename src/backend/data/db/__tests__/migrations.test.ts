@@ -1069,6 +1069,7 @@ describe('bundled SQLite migrations', () => {
         'agent_session_message_part',
         'agent_session_tool_output',
         'agent_skill',
+        'agent_subagent',
         'agent_tool_binding',
         'ai_usage_record',
         'app_state',
@@ -1240,6 +1241,18 @@ describe('bundled SQLite migrations', () => {
         'pos',
         'reply_id',
       ]);
+      expect(columnNames(database, 'agent_subagent')).toEqual([
+        'id',
+        'parent_id',
+        'origin_id',
+        'call_id',
+        'created_at',
+        'pending',
+        'data',
+      ]);
+      expect(indexList(database, 'agent_subagent')).toContainEqual(
+        expect.objectContaining({ name: 'agent_subagent_origin_call_idx', unique: 1 }),
+      );
       expect(columnNames(database, 'agent_tool_binding')).toEqual([
         'id',
         'agent_id',
@@ -1342,6 +1355,20 @@ describe('bundled SQLite migrations', () => {
             table: 'agent_session',
           }),
           expect.objectContaining({ from: 'model_id', on_delete: 'SET NULL', table: 'user_model' }),
+        ]),
+      );
+      expect(getForeignKeys(database, 'agent_subagent')).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            from: 'parent_id',
+            on_delete: 'CASCADE',
+            table: 'agent_session',
+          }),
+          expect.objectContaining({
+            from: 'origin_id',
+            on_delete: 'CASCADE',
+            table: 'agent_session_message',
+          }),
         ]),
       );
       expect(getForeignKeys(database, 'agent_tool_binding')).toEqual([
