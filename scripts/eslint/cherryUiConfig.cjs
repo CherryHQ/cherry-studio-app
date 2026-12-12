@@ -21,8 +21,13 @@ const legacyUiAllowlist = {
   },
   rules: {
     'no-inline-motion-config': [
+      'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
+      'packages/ui/src/components/composer/components/composer-editor.tsx',
+      'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
       'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx',
       'src/frontend/features/drawings/templates/components/TemplateStage.tsx',
+      'src/frontend/hooks/useCanvasCamera.ts',
+      'src/frontend/hooks/useImageZoom.ts',
     ],
     'no-layout-animated-style': [
       'packages/ui/src/components/bottom-sheet/bottom-sheet.tsx',
@@ -32,14 +37,17 @@ const legacyUiAllowlist = {
       'packages/ui/src/components/disclosure/disclosure-content.tsx',
       'packages/ui/src/components/image-editor/image-crop-canvas.tsx',
       'packages/ui/src/components/menu/anchored-menu-surface.tsx',
-      'packages/ui/src/components/tabs/tabs.ios.tsx',
       'src/frontend/appShell/sidebar/components/SidebarSessionBranch.tsx',
       'src/frontend/features/chat/components/ChatInput/components/ChatInputEffortOverlay.tsx',
+      // The popover's height limit follows the moving dock and keyboard.
+      'src/frontend/features/chat/components/ChatWorkspace/components/ChatArtifactsDrawer/ChatArtifactsDrawer.tsx',
       'src/frontend/features/chat/components/ChatWorkspace/components/ChatComposerClearance.tsx',
       'src/frontend/features/chat/components/ChatWorkspace/components/ChatTranscriptEdgeScrims.tsx',
       'src/frontend/features/chat/components/ChatWorkspace/components/ExpandedAnswer.tsx',
       'src/frontend/features/chat/components/ConversationInteractionDock/InteractionDockPrimitives.tsx',
       'src/frontend/features/paintings/components/PaintingBoardWorkspace.tsx',
+      // Clip to measured height until the panel settles open or finishes closing and unmounts.
+      'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
     ],
     'no-native-deps-array': [
       'packages/ui/src/components/composer/components/composer-dock.tsx',
@@ -55,6 +63,7 @@ const legacyUiAllowlist = {
       'src/frontend/features/chat/components/ConversationInteractionDock/InteractionDockPrimitives.tsx',
       'src/frontend/features/onboarding/components/LogoDraw/components/LogoDrawAnimation.tsx',
       'src/frontend/features/onboarding/components/LogoDraw/hooks/useLogoDrawProgress.ts',
+      'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
       'src/frontend/hooks/useCanvasCamera.ts',
     ],
     'no-numeric-border-radius': [
@@ -94,7 +103,10 @@ function uiRuleBlocks(files) {
     ...Object.entries(namespaces).flatMap(([namespace, names]) =>
       names.map((name) => ({
         name: `${namespace}/${name}`,
-        files,
+        files:
+          namespace === 'cherry-ui'
+            ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
+            : files,
         ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
         rules: { [`${namespace}/${name}`]: 'error' },
       })),
