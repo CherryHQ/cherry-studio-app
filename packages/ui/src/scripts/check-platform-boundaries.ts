@@ -49,10 +49,6 @@ const platformImportExemptions: Record<string, Record<string, string>> = {
     '@shopify/react-native-skia':
       'onboarding artwork: types the canvas attachment used to start and cancel the timeline',
   },
-  'src/frontend/utils/constants.ts': {
-    'expo-glass-effect':
-      'navigation gateway: exposes one capability boolean without leaking provider types',
-  },
 };
 
 type ModuleReference = {
@@ -350,7 +346,9 @@ async function checkUiCapabilities() {
 
   for (const [heading, entryPoint] of [
     ['Components', 'components/index.ts'],
-    ['Motion', 'motion.ts'],
+    ['Materials', 'materials/index.ts'],
+    ['Layout', 'layout/index.ts'],
+    ['Motion', 'motion/index.ts'],
     ['Motion Preferences', 'motion-preferences.ts'],
     ['Haptics', 'haptics.ts'],
   ]) {

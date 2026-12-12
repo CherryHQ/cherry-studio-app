@@ -3,6 +3,70 @@
 Shared Cherry Studio UI for the mobile app. This package owns product interaction
 components and the mobile WebP runtime for the desktop UI icon set.
 
+## Public UI entry points
+
+Feature code supplies data, actions, and content. Choose the entry point that owns the presentation.
+
+| Under `packages/ui/src/` | Import path | Responsibility |
+| --- | --- | --- |
+| `components/` | `@cherrystudio/ui/components` | Controls, product primitives, and media including `Image`, `ImageProps`, and `ImageSource` |
+| `materials/` | `@cherrystudio/ui/materials` | Glass capability, surfaces, blur, and edge fades |
+| `layout/` | `@cherrystudio/ui/layout` | Page gutters and card padding |
+| `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, hooks, and transitions |
+| `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
+| `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
+
+Existing material and motion components remain available through `@cherrystudio/ui/components`.
+The app shell retains its dedicated `@cherrystudio/ui/shell` entry point.
+
+## Materials
+
+Use `Surface` for shaped chrome, `ScrollShadow` for scroll indicators, and `ProgressiveBlur` for
+edge-anchored blur. `supportsLiquidGlass()` checks both system and effect API availability.
+`isLiquidGlassAvailable()` exposes the system check alone.
+
+`EdgeScrim` fades from `color` toward `transparentColor` in the specified direction. It defaults to
+a top-to-bottom background fade. Pass `colors` for explicit stops, with optional `locations`.
+Explicit `start` and `end` coordinates override the corresponding direction endpoints.
+
+```tsx
+import { BlurBackdrop, BlurTargetView, EdgeScrim } from '@cherrystudio/ui/materials';
+
+<View>
+  <BlurTargetView ref={target}>{content}</BlurTargetView>
+  <BlurBackdrop
+    blurMethod="dimezisBlurViewSdk31Plus"
+    blurTarget={target}
+    className="absolute inset-x-0 bottom-0 h-12"
+    intensity={30}
+  />
+  <EdgeScrim className="absolute inset-x-0 bottom-0 h-12" direction="bottom-to-top" />
+</View>;
+```
+
+The Android blur target wraps the sampled content. Keep the backdrop outside that target.
+Both overlays default to `pointerEvents="none"`. Use `pointerEvents="box-none"` when children
+need to receive touches.
+
+## Layout
+
+`PageContainer` owns the horizontal gutter and adds `flex-1` when `flex` is set. `CardContainer`
+owns its inner padding and uses `bg-card rounded-2xl`. Set `bordered` to add a subtle border.
+Both accept `className`, `style`, `testID`, and children.
+
+| Prop | Default | Scale | Class map |
+| --- | --- | --- | --- |
+| `gutter` | `default` | `none` removes the gutter, `compact` uses `px-3`, `default` uses `px-4`, `wide` uses `px-6` | `PAGE_GUTTER_CLASSES` |
+| `padding` | `md` | `none` removes padding, `sm` uses `p-3`, `md` uses `p-4`, `lg` uses `p-5` | `CARD_PADDING_CLASSES` |
+
+```tsx
+import { CardContainer, PageContainer } from '@cherrystudio/ui/layout';
+
+<PageContainer flex gutter="compact">
+  <CardContainer padding="lg">{content}</CardContainer>
+</PageContainer>;
+```
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1119,7 +1183,19 @@ content scrolls. `useComposerMenu().close(afterClose)` can defer a composed acti
 
 ## Motion
 
-Curves, springs, durations, and tier presets are exported from `@cherrystudio/ui/motion`:
+Import motion tokens and reusable transitions from `@cherrystudio/ui/motion`. Components exported
+by this entry point read the internal `motion/tokens.ts` directly to avoid circular imports.
+
+`Presence` mounts its children when `visible` is true (the default) and removes them when false.
+Choose `fade` (default) or `fade-scale`. Both skip transitions while the system setting is pending
+or Reduce Motion is on. For keyed replacements in a stable slot, use `MorphSlot`.
+
+`useBreathingOpacity({ active, minOpacity, maxOpacity, restingOpacity, durationMs })` returns a
+shared opacity value. It pulses only during active foreground work with motion enabled. Defaults
+are 0.28 to 0.65 over 1300ms per direction and 0.28 at rest.
+
+This entry point also exports `AnchoredDrawer`, `RollingNumber`, `SlideToConfirm`,
+`TactilePressable`, and `useTactilePress` with their public types.
 
 ```tsx
 import { duration, easing, pressMotion, spring } from '@cherrystudio/ui/motion';
@@ -1135,7 +1211,8 @@ translateX.set(withTiming(next, { duration: duration.base, easing: easing.settle
 - **Durations (`duration`)**: `instant` (120ms tactile feedback), `fast` (200ms cross-fades),
   `base` (250ms size/position changes), and `slow` (350ms overshoot arrivals).
 - **Tier presets**: `pressMotion` (`scale`, `subtleScale`, `pressIn`, `pressOut`) and
-  `ambientMotion` (`pulseDuration`, `shimmerDuration`).
+  `ambientMotion` (`pulseDuration`, `shimmerDuration`). `shimmerTextMotion` pairs the shimmer
+  duration with linear easing for continuous glyph highlights.
 
 Components name curve and duration pairings after the gesture. This vocabulary covers package
 components; app-local easings remain outside it.

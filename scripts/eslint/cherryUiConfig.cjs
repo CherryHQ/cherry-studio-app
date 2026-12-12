@@ -165,7 +165,7 @@ const symbolImportRestrictions = [
   {
     packageName: 'react-native-reanimated',
     importName: 'Easing',
-    exemptFiles: ['packages/ui/src/motion.ts', ...legacyUiAllowlist.imports.Easing],
+    exemptFiles: ['packages/ui/src/motion/tokens.ts', ...legacyUiAllowlist.imports.Easing],
     message: 'Use easing tokens from @cherrystudio/ui/motion.',
   },
   {

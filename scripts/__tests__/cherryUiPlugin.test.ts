@@ -9,7 +9,7 @@ import { legacyUiAllowlist } from '../eslint/cherryUiConfig.cjs';
 import { rules } from '../eslint/cherryUiPlugin.cjs';
 
 const root = path.resolve(__dirname, '../..');
-const motionTokens = path.join(root, 'packages/ui/src/motion.ts');
+const motionTokens = path.join(root, 'packages/ui/src/motion/tokens.ts');
 const { languageOptions } = todoConfig[0];
 const tester = new RuleTester({ languageOptions });
 
