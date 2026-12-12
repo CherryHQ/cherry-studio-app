@@ -25,8 +25,8 @@ import { buildDesktopTaskPipViewModel, type DesktopTaskPipViewModel } from './de
 import { GenericToolPart } from './GenericToolPart';
 import type { ToolMessagePart } from './toolPartState';
 
-const CARD_BASE_CLASS = 'gap-1 overflow-hidden rounded-2xl border border-border px-3.5 py-3';
-const CARD_STYLE = { borderCurve: 'continuous' } as const;
+const CARD_BASE_CLASS =
+  'gap-1 overflow-hidden rounded-2xl border-continuous border border-border px-3.5 py-3';
 
 export function DesktopTaskPipPart({ part }: { part: ToolMessagePart }) {
   return part.state === 'output-available' ? (
@@ -151,11 +151,7 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
   );
 
   if (!openSheet || !target) {
-    return (
-      <View className={`${CARD_BASE_CLASS} bg-card`} style={CARD_STYLE}>
-        {content}
-      </View>
-    );
+    return <View className={`${CARD_BASE_CLASS} bg-card`}>{content}</View>;
   }
 
   const action = t(
@@ -187,7 +183,7 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
         {({ pressed }) => (
           <Animated.View
             className={`${CARD_BASE_CLASS} ${pressed ? 'bg-secondary' : 'bg-card'}`}
-            style={[CARD_STYLE, animatedStyle]}
+            style={animatedStyle}
           >
             {content}
           </Animated.View>

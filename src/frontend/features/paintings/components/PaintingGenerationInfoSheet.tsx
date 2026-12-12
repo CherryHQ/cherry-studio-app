@@ -126,7 +126,7 @@ export function PaintingGenerationInfoSheet({
                 </Button.Label>
               </Button>
             </View>
-            <View className="rounded-2xl bg-card p-4" style={{ borderCurve: 'continuous' }}>
+            <View className="rounded-2xl border-continuous bg-card p-4">
               <Text
                 className="text-base text-foreground"
                 selectable

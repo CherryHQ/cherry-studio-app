@@ -1,5 +1,5 @@
 import LockIcon from '@cherrystudio/app-icons/icons/lock';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { CloudModelOffer } from '@/frontend/appShell/cloud';
 import type { CloudAmdStatus } from '@/shared/contracts/cloud';
@@ -61,9 +61,8 @@ export function CloudModelTag({ label, locked = false }: { label: string; locked
   return (
     <View
       accessibilityElementsHidden
-      className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl bg-tag-amber px-2 py-0.5"
+      className="max-w-[45%] shrink-0 flex-row items-center justify-center gap-1 rounded-xl border-continuous bg-tag-amber px-2 py-0.5"
       importantForAccessibility="no-hide-descendants"
-      style={styles.tag}
       testID={locked ? 'cloud-model-lock-tag' : 'cloud-model-plan-tag'}
     >
       {locked ? <LockIcon className="size-3 shrink-0 text-tag-amber-foreground" /> : null}
@@ -71,9 +70,3 @@ export function CloudModelTag({ label, locked = false }: { label: string; locked
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  tag: {
-    borderCurve: 'continuous',
-  },
-});

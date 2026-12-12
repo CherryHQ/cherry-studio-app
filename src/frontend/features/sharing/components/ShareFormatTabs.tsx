@@ -39,9 +39,9 @@ export function ShareFormatTabs({
   return (
     <ScrollView
       horizontal
-      style={{ flexGrow: 0 }}
+      className="grow-0"
       showsHorizontalScrollIndicator={false}
-      contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', paddingHorizontal: 16 }}
+      contentContainerClassName="grow justify-center px-4"
     >
       <Tabs
         accessibilityLabel={t('documentExport.format')}

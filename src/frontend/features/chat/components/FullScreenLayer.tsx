@@ -95,6 +95,7 @@ export function FullScreenLayerHost({ children }: PropsWithChildren) {
   const { height: windowHeight } = useWindowDimensions();
   const ref = useRef<ViewInstance>(null);
   const [restingBottom, setRestingBottom] = useState<number>();
+  const elevated = isPresented && restingBottom !== undefined;
   const measure = () => {
     if (!isPresented)
       ref.current?.measureInWindow((_x, y, _width, height) => setRestingBottom(y + height));
@@ -103,15 +104,11 @@ export function FullScreenLayerHost({ children }: PropsWithChildren) {
     <View
       // Screen readers stay inside the layer, as they would in the composer it covers.
       accessibilityViewIsModal={isPresented}
-      className="flex-1"
+      className={elevated ? 'z-20 flex-1' : 'flex-1'}
       collapsable={false}
       onLayout={measure}
       ref={ref}
-      style={
-        isPresented && restingBottom !== undefined
-          ? { marginBottom: Math.min(0, restingBottom - windowHeight), zIndex: 20 }
-          : undefined
-      }
+      style={elevated ? { marginBottom: Math.min(0, restingBottom - windowHeight) } : undefined}
     >
       {children}
     </View>

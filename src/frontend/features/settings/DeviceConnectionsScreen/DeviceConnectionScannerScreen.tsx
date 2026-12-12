@@ -68,10 +68,9 @@ export function DeviceConnectionScannerScreen() {
         <View
           className={
             showCamera
-              ? 'aspect-square w-full overflow-hidden rounded-3xl bg-black'
-              : 'aspect-square w-full justify-center overflow-hidden rounded-3xl bg-card px-6'
+              ? 'aspect-square w-full overflow-hidden rounded-3xl border-continuous bg-constant-black'
+              : 'aspect-square w-full justify-center overflow-hidden rounded-3xl border-continuous bg-card px-6'
           }
-          style={styles.viewport}
         >
           {isPreparing ? (
             <ContentState.Loading title={t('settings.deviceConnections.scan.loadingCamera')} />
@@ -96,10 +95,10 @@ export function DeviceConnectionScannerScreen() {
               />
               <View className="flex-1 items-center justify-center" pointerEvents="none">
                 <View className="aspect-square w-2/3">
-                  <View className="absolute top-0 left-0 size-10 rounded-tl-3xl border-white border-t-4 border-l-4" />
-                  <View className="absolute top-0 right-0 size-10 rounded-tr-3xl border-white border-t-4 border-r-4" />
-                  <View className="absolute bottom-0 left-0 size-10 rounded-bl-3xl border-white border-b-4 border-l-4" />
-                  <View className="absolute right-0 bottom-0 size-10 rounded-br-3xl border-white border-r-4 border-b-4" />
+                  <View className="absolute top-0 left-0 size-10 rounded-tl-3xl border-constant-white border-t-4 border-l-4" />
+                  <View className="absolute top-0 right-0 size-10 rounded-tr-3xl border-constant-white border-t-4 border-r-4" />
+                  <View className="absolute bottom-0 left-0 size-10 rounded-bl-3xl border-constant-white border-b-4 border-l-4" />
+                  <View className="absolute right-0 bottom-0 size-10 rounded-br-3xl border-constant-white border-r-4 border-b-4" />
                 </View>
               </View>
             </>
@@ -142,9 +141,3 @@ export function DeviceConnectionScannerScreen() {
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  viewport: {
-    borderCurve: 'continuous',
-  },
-});

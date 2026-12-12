@@ -48,7 +48,7 @@ export function PaintingWorkspaceEditor({
     <>
       <ComposerEditorAccessories testID="painting-composer">
         {active && attachments.length > 0 ? (
-          <Composer.Collapsible style={attachmentRowStyle}>
+          <Composer.Collapsible contentClassName="pt-0.5 pb-2">
             <ComposerAttachmentStrip
               attachments={attachments}
               onAttachmentRemove={onAttachmentRemove}
@@ -70,11 +70,7 @@ export function PaintingWorkspaceEditor({
               testID="painting-composer-reference"
             >
               {first.status === 'ready' && first.uri ? (
-                <Image
-                  contentFit="cover"
-                  source={first.uri}
-                  style={{ height: '100%', width: '100%' }}
-                />
+                <Image contentFit="cover" source={first.uri} className="size-full" />
               ) : null}
               {attachments.length > 1 ? (
                 <View className="absolute right-0 bottom-0 min-w-4 items-center rounded-tl-sm bg-foreground px-1">
@@ -106,5 +102,3 @@ export function PaintingWorkspaceEditor({
     </>
   );
 }
-
-const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;
