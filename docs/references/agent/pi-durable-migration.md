@@ -373,12 +373,19 @@ system-UI cancellation. See
 [Background Activity Presentation](../background-activity-presentation.md). Explicit user stop invokes
 Pi abort. Unsafe tools do not automatically re-execute after interruption. Current accounts, tool
 implementations and approval policy are reconstructed; credentials are resolved at request time and
-never serialized. Native task demand, including background compaction, holds the KeepAlive lease.
+never serialized. Runnable native task demand, including background compaction, holds the KeepAlive
+lease. Tasks sleeping until a future wake time, such as a retry backoff, and blocked tasks remain
+unfinished work without holding that lease on their own.
 
 Pi uses its default 1,000 ms window to coalesce streaming progress writes. Normal close flushes
 held progress. An abrupt process death can lose deltas from that window. Explicit stop projects
 the partial answer recorded in `pi.live` as aborted. `restart_limit` settles an input as failed
-and `interrupted` settles it as interrupted. The Harness owns sleep timers and task wakeups.
+and `interrupted` settles it as interrupted. The
+[Host projection](../../../src/backend/ai/agent/host/durableHostProjection.ts) preserves
+`isPaused: true` on a running turn when the runtime supplies it. The
+[Pi observer](../../../src/backend/ai/agent/runtime/pi/PiDurableObserver.ts) reports `isPaused: false`
+on active turns. Mobile does not call `harness.retryTask()`. The Harness owns sleep timers and task
+wakeups.
 
 Usage has a durable idempotent outbox; compaction usage belongs to the session rather than an
 invented assistant turn.
@@ -434,15 +441,15 @@ remains deferred). Recovery can migrate retained tool v3 inputs and checkpoints 
 tasks. An older Harness can block newer tasks as `task_too_old` or misinterpret a signal-only sleep
 even if the SQLite schema was readable.
 
-Schema v3 is a one-way upgrade, and older runtimes (such as Pi 1.8.0) also reject persisted
-`pi.live` v4 documents even on SQLite schema v3. An older runtime that supports only schema v2 or
-`pi.live` v3 cannot open these working files, and in-place downgrade is unsupported across both
-schema v3 and `pi.live` v4 writes. Before a planned rollback, finish or explicitly stop active and
-queued work, settle Cherry receipts and capture context with the current runtime. An older runtime
-must start without the incompatible working file and rebuild from Cherry history. The cache clearing
-action reopens an empty file at the current schema, so clearing alone does not prepare it for an
-older runtime. A compatible Cherry backup excludes the Pi file. Keep unsettled or failed working
-files for recovery under a compatible runtime. Upgrades never delete them automatically.
+Before a planned rollback, finish or explicitly stop active and queued work, settle Cherry receipts
+and capture context with the current runtime. The
+[cache clearing action](#clearing-the-working-file) deletes the working file and reopens an empty
+database at SQLite schema v3. Pi 1.8.0 supports schema v3 but rejects persisted `pi.live` v4
+documents. It can open the cleared file and rebuild from Cherry history as long as no new
+`pi.live` v4 document is written before rollback. Runtimes limited to SQLite schema v2 must start
+with the reopened v3 file removed so they can create a compatible database and rebuild from Cherry.
+A compatible Cherry backup excludes the Pi file. Keep unsettled or failed working files for
+recovery under a compatible runtime. Upgrades never delete them automatically.
 
 ### Code Mode Replay
 
@@ -457,11 +464,12 @@ variable names for lookup results. Clients without the native bridge can read st
 results but cannot offer the JavaScript capability.
 
 A started script journals discovery answers from the live catalog and reuses persisted discovery
-data on same-version replay. A prelude or driver change can alter the sandbox fingerprint even if
-SQLite can migrate the file. A run that already recorded an incompatible fingerprint settles with a
-sandbox error on resume. Completed child tool calls keep their effects. Check their receipts before
-rerunning the script. Before an upgrade that changes the fingerprint, finish or explicitly stop
-unfinished scripts and settle their Cherry output while the current runtime still owns the file. Use
+data on same-version replay. Upgrading from Pi 1.8.0 to 1.9.1 changes the Code Mode prelude included
+in [Mobile's native driver fingerprint](../../../src/backend/ai/agent/runtime/pi/piCodemodeSandbox.ts).
+Pi 1.9.1 rejects resuming an unsettled 1.8.0 script with a recorded fingerprint and reports a
+sandbox error before issuing new calls. Completed child tool calls keep their effects. Check their
+receipts before rerunning the script. Before deploying 1.9.1, finish or explicitly stop unsettled
+scripts and settle their results in Cherry while the 1.8.0 runtime still owns the working file. Use
 the [normal clearing flow](#clearing-the-working-file) if discarding settled working copies is part
 of the upgrade plan.
 
@@ -489,6 +497,12 @@ summarizer fails, the compaction hook can fail the native task before Pi falls b
 request. It uses `{ kind: "failure", failure, detail? }` alongside the upstream `decline` and
 `summary` tags, and blocking compaction and overflow recovery preserve structured provider failure
 detail (#2238).
+
+The [Pi Durable 1.9.1 patch](../../../patches/@earendil-works__pi-durable@1.9.1.patch) also retains
+two-stage payload-overflow recovery. It selects how much prior history to keep by UTF-8 byte budget
+and protects the current run, including its input. If the rebuilt request still exceeds payload
+limits, a second pass can compact up to the protected boundary when eligible history remains.
+
 `Tx.waitForEntryPublication()` uses Pi's conversation creation and append gates without loading a
 transcript entry. Cold history reads only load bodies for the selected turns. `SqliteStorage` accepts
 `maxPayloadReadBytes` (2 MiB on Android, matching the CursorWindow budget, and unset on iOS).
@@ -578,6 +592,7 @@ inspection delay remains unattributed, and device performance checks remain pend
 | --- | --- | --- |
 | Pi Code Mode `ranking.js` and Pi Durable `tool-search.js` | Chinese whole names and adjacent Han pairs remain discoverable with or without `Intl.Segmenter`. Pi Durable admits explicitly named deferred tools before ranked matches, even when their count exceeds `limit` | [piToolSearch.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piToolSearch.test.ts); upstream must satisfy Chinese and Latin cases and select exact names regardless of BM25 rank |
 | Pi Durable `writeOutput` and store-commit budget | Host boundary: textual console overflow stays in the private working cache, with pending writes counted at admission and the merged store bounded atomically at script settlement; explicit image outputs use managed artifacts. Neither path exposes an unmanaged device path | [piDurableTools.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piDurableTools.test.ts); require an upstream host-output API with atomic store quotas and cancellation/artifact ownership preserved |
+| Pi Durable `harness/compaction`, `harness/generation`, and `harness/types` | Payload-overflow recovery compacts older history to a byte budget, protects the current input, and tightens the compaction range if the rebuilt request still exceeds payload limits and eligible history remains | [piPayloadCompaction.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piPayloadCompaction.test.ts) covers current-input preservation and escalation for local and provider payload limits |
 | Pi AI structured diagnostics and retry | Preserve safe provider status, code, type, cause and retryability, including streamed terminal errors. Explicit subscription limits remain terminal. Transient failures, including transient 429s, retain retry classification alongside upstream continuation and error handling | [piProviderStreamErrors.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piProviderStreamErrors.test.ts), [PiDurableAgentRuntime.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/PiDurableAgentRuntime.test.ts); require candidate parity for those failure categories |
 | Pi AI Google signatures over Chat Completions | Protocol compatibility: capture streamed `extra_content.google.thought_signature` in the existing durable tool-call field and replay it only for the same provider, model and API; legacy encrypted reasoning remains in `reasoning_details` | [piApiAdapters.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piApiAdapters.test.ts); retire when upstream preserves Google tool signatures through streamed response parsing and replay, with cross-model isolation unchanged |
 | Pi AI Mistral thinking chunks over Chat Completions | Protocol compatibility: parse nested thinking/text chunk lists without coercion, retain optional reasoning signatures and closure metadata in Pi's existing signature field, and replay structured thinking only for the same provider, model and API; scalar reasoning and OpenRouter details keep their existing formats | [piMistralReasoning.test.ts](../../../src/backend/ai/agent/runtime/pi/__tests__/piMistralReasoning.test.ts); retire when upstream preserves streamed Mistral content and persisted reasoning through follow-up requests and tool continuations, with cross-model isolation unchanged |
@@ -636,4 +651,10 @@ Device acceptance remains pending for the following checks.
 - Exercise Expo `ImageManipulator` with real native codecs on iOS and Android.
 - Make live provider calls through the native runtime.
 - Reopen and resume an actual on-device working file from a shipped app, including schema v2
-  migration. Check normal close and process death separately.
+  migration. Check normal close and process death separately. Acceptance requires reopening files
+  with queued inputs, retry backoff, recorded unsafe tool intent, nested calls, active compaction,
+  and unsettled results still awaiting writeback to Cherry.
+- Verify that backup creation and restore both reject while native work is unfinished. Once native
+  work is idle, verify that backup reconciles unsettled results into Cherry, drains usage, and saves
+  context checkpoints before copying `cherry.db`. Restore the backup and verify the settled results
+  are present and working copies rebuild on demand from Cherry.

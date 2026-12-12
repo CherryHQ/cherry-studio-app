@@ -178,14 +178,14 @@ Model direct call OR Code Mode script in native QuickJS
   adapter rather than adding them to the Office service.
 - All nine Office tools declare `RuntimeTool.deferred`, following the same contract as Skill
   installation/adaptation and library management. The Pi adapter forwards this metadata rather
-  than maintaining a separate list of Office names. The model discovers
-  Office tools through upstream `tool_search`; scripts use `searchTools`, `describeTool`, and
-  `describeNamespace`. Keep both direct-model and nested-tool callers allowed. Discovery affects
-  prompt loading, not the tool's authorization or availability.
-- Reuse the current 600-token Code Mode declaration budget rather than placing every Office schema
-  in the initial prompt. A client without the native script bridge can still call an available
-  Office tool directly; if a selected renderer itself needs native QuickJS, gate that format on
-  the renderer's actual requirements separately.
+  than maintaining a separate list of Office names. The model discovers Office tools through
+  upstream `tool_search`. Keep both direct-model and nested-tool callers allowed. Discovery only
+  controls prompt loading. The same authorization and availability rules apply to both callers.
+- Mobile sets `inlineBudget: 0` for Code Mode, so the initial prompt omits Office tool declarations.
+  Scripts look up signatures on demand with `api()` and can also use `searchTools()`, `describeTool()`,
+  and `describeNamespace()` for discovery. A client without the native script bridge can still call
+  an available Office tool directly. If a selected renderer itself needs native QuickJS, gate that
+  format on the renderer's actual requirements separately.
 - Every nested call must run through the same resolution, approval, cancellation, failure handling,
   and artifact checks as a direct call. Parent and child calls have no fixed per-turn count limit.
   Batching reduces calls but does not remove input, operation-count, or output limits.
