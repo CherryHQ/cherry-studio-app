@@ -93,6 +93,7 @@ jest.mock('react-native-reanimated', () => {
     },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (factory: () => object) => factory(),
+    useReducedMotion: () => false,
     useSharedValue,
     withSpring: (value: number, config?: unknown) => mockWithSpring(value, config),
     withTiming: (value: number, config?: unknown) => mockWithTiming(value, config),
@@ -642,6 +643,9 @@ describe('Button', () => {
     const tree = render('Continue', { onPress: jest.fn() });
     const change = subscribe.mock.calls.find(([event]) => event === 'reduceMotionChanged')?.[1];
     if (!change) throw new Error('Missing system motion subscription');
+
+    act(() => findPressable(tree).props.onPressIn({}));
+    expect(mockWithTiming).not.toHaveBeenCalled();
 
     act(() => change(false));
     act(() => findPressable(tree).props.onPressIn({}));

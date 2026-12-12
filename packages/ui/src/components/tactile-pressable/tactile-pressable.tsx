@@ -1,7 +1,8 @@
 import type { ReactNode } from 'react';
-import { Pressable, type PressableProps, type StyleProp, type ViewStyle } from 'react-native';
+import { Pressable, type PressableProps, type StyleProp, View, type ViewStyle } from 'react-native';
 import Animated from 'react-native-reanimated';
 
+import { cn } from '../../utils';
 import { useTactilePress } from '../button/use-tactile-press';
 
 export type TactilePressableProps = PressableProps & {
@@ -12,6 +13,7 @@ export type TactilePressableProps = PressableProps & {
 
 export function TactilePressable({
   children,
+  className,
   contentClassName,
   contentStyle,
   disabled,
@@ -22,8 +24,10 @@ export function TactilePressable({
 }: TactilePressableProps) {
   const { animatedStyle, handlePressIn, handlePressOut } = useTactilePress({ disabled, scaleTo });
   const renderContent = (content: ReactNode) => (
-    <Animated.View className={contentClassName} style={[contentStyle, animatedStyle]}>
-      {content}
+    <Animated.View style={animatedStyle}>
+      <View className={contentClassName} style={contentStyle}>
+        {content}
+      </View>
     </Animated.View>
   );
 
@@ -31,6 +35,7 @@ export function TactilePressable({
     // Keep the native press target outside the scaled surface so Android hitSlop can extend it.
     <Pressable
       {...props}
+      className={cn(!disabled && typeof children !== 'function' && 'active:opacity-80', className)}
       disabled={disabled}
       onPressIn={(event) => {
         handlePressIn();

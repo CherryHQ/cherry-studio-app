@@ -3,6 +3,7 @@ import { type StyleProp, View, type ViewStyle } from 'react-native';
 import Animated, {
   type EntryExitAnimationFunction,
   LayoutAnimationConfig,
+  ReduceMotion,
   withSpring,
   withTiming,
 } from 'react-native-reanimated';
@@ -18,7 +19,13 @@ export type MorphSlotProps = {
   animated?: boolean;
 };
 
-const swapTiming = { duration: duration.fast, easing: easing.settle };
+// The live preference gates both transitions, overriding Reanimated's startup snapshot.
+const swapTiming = {
+  duration: duration.fast,
+  easing: easing.settle,
+  reduceMotion: ReduceMotion.Never,
+};
+const swapSpring = { ...spring.morph, reduceMotion: ReduceMotion.Never };
 const swapScale = 0.9;
 
 const slotEnter: EntryExitAnimationFunction = () => {
@@ -27,7 +34,7 @@ const slotEnter: EntryExitAnimationFunction = () => {
     initialValues: { opacity: 0, transform: [{ scale: swapScale }] },
     animations: {
       opacity: withTiming(1, swapTiming),
-      transform: [{ scale: withSpring(1, spring.morph) }],
+      transform: [{ scale: withSpring(1, swapSpring) }],
     },
   };
 };
@@ -38,7 +45,7 @@ const slotExit: EntryExitAnimationFunction = () => {
     initialValues: { opacity: 1, transform: [{ scale: 1 }] },
     animations: {
       opacity: withTiming(0, swapTiming),
-      transform: [{ scale: withSpring(swapScale, spring.morph) }],
+      transform: [{ scale: withSpring(swapScale, swapSpring) }],
     },
   };
 };

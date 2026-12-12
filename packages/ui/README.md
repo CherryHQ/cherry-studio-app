@@ -471,7 +471,9 @@ composed content. Callers do not need an Expo UI `Host`. The visually compact `x
 `TactilePressable` adds Button's press scale and spring recovery to a custom surface. It keeps
 React Native's `Pressable` outermost for `hitSlop` and accessibility. Callers style the surface
 with `contentClassName` or `contentStyle` and can override the pressed scale with `scaleTo`.
-Disabled controls and Reduce Motion skip scaling. `useTactilePress` and `useTactilePressScale`
+Disabled controls and Reduce Motion skip scaling. Plain children get Button's `active:opacity-80`
+feedback even under Reduce Motion. Override it with `className` or pass a child function that
+uses `pressed` to provide its own feedback. `useTactilePress` and `useTactilePressScale`
 are available from the component entry point for controls that own their press target.
 
 `MorphSlot` cross-fades and scales an in-place state swap when the caller changes `slotKey`.
@@ -481,6 +483,7 @@ instant swaps. The slot also swaps instantly when system Reduce Motion is enable
 ```tsx
 <TactilePressable
   accessibilityLabel={isStreaming ? stopLabel : sendLabel}
+  accessibilityRole="button"
   onPress={isStreaming ? stop : send}
 >
   <MorphSlot slotKey={isStreaming ? 'stop' : 'send'}>
