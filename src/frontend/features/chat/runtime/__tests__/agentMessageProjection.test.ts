@@ -1,5 +1,6 @@
 import {
   deriveToolGroupSummary,
+  incompleteSubagentState,
   isSubagentToolPart,
   type ToolMessagePart,
 } from '@/frontend/components/Message/parts/tools/toolPartState';
@@ -38,23 +39,6 @@ function message(id: string, overrides: Partial<AgentMessageView> = {}): AgentMe
 }
 
 describe('agentMessageProjection', () => {
-  test('renders automatic subagent updates as events and typed text as a user question', () => {
-    const update = message('update', {
-      role: 'user',
-      parts: [{ id: 'subagent-report-task', type: 'text', text: 'Report', state: 'done' }],
-    });
-    expect(toAgentMessageListItem(update)).toMatchObject({
-      role: 'system',
-      systemEvent: { type: 'subagent-report', description: 'Report' },
-    });
-    expect(
-      toAgentMessageListItem({
-        ...update,
-        parts: [{ id: 'input-0', type: 'text', text: 'Report', state: 'done' }],
-      })?.role,
-    ).toBe('user');
-  });
-
   test('only local subagents use the task disclosure and unwrap the final report', () => {
     const value = { report: 'Findings', totalTokens: 54 };
     const item = toAgentMessageListItem(
@@ -77,6 +61,7 @@ describe('agentMessageProjection', () => {
     const task = item?.data.parts?.[0] as ToolMessagePart;
     expect(isSubagentToolPart(task)).toBe(true);
     expect(task.output).toEqual(value);
+    expect(incompleteSubagentState(task)).toBeUndefined();
     expect(isSubagentToolPart({ ...task, toolRef: undefined })).toBe(false);
     expect(
       isSubagentToolPart({
@@ -85,6 +70,30 @@ describe('agentMessageProjection', () => {
       }),
     ).toBe(false);
   });
+
+  test.each(['stopped', 'failed', 'interrupted'])(
+    'a copied tool receipt preserves a %s outcome without the private transcript',
+    (state) => {
+      const item = toAgentMessageListItem(
+        message('copied', {
+          parts: [
+            {
+              id: 'task',
+              type: 'dynamic-tool',
+              toolCallId: 'call',
+              toolRef: { source: 'meta', name: 'subagent' },
+              toolName: 'subagent',
+              title: 'subagent',
+              state: 'output-available',
+              input: { description: 'Review' },
+              output: { value: { state }, artifacts: [] },
+            },
+          ],
+        }),
+      );
+      expect(incompleteSubagentState(item?.data.parts?.[0] as ToolMessagePart)).toBe(state);
+    },
+  );
 
   test('parses the web tool envelope once when projecting the tool and its links', () => {
     const output = {

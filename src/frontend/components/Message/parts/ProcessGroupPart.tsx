@@ -17,8 +17,14 @@ import {
   groupMessageProcessItems,
   type MessageProcessItem,
 } from './partitionMessageParts';
+import { SubagentProcess } from './tools/SubagentProcess';
 import { ToolGroupPart } from './tools/ToolGroupPart';
-import type { ToolMessagePart } from './tools/toolPartState';
+import {
+  getToolDisplayState,
+  getToolName,
+  isSubagentToolPart,
+  type ToolMessagePart,
+} from './tools/toolPartState';
 import { useMessageProcessElapsed } from './useMessageProcessElapsed';
 
 type ProcessGroupItem = MessageProcessItem & { key: string };
@@ -71,6 +77,10 @@ export const ProcessGroupPart = memo(
     const [userExpanded, setUserExpanded] = useState<boolean>();
     const isStreaming = message.status === 'pending';
     const groups = useMemo(() => groupMessageProcessItems(items), [items]);
+    const tools = useMemo(
+      () => groups.flatMap((group) => (group.kind === 'tools' ? group.tools : [])),
+      [groups],
+    );
     const latestActivityPart = findLatestActivityPart(messageParts);
 
     const renderItem = ({ index, key, part }: ProcessGroupItem) => (
@@ -97,10 +107,7 @@ export const ProcessGroupPart = memo(
         statusText = <ProcessElapsedLabel startedAt={startedAt} />;
       }
     } else {
-      const count = groups.reduce(
-        (total, group) => total + (group.kind === 'tools' ? group.tools.length : 0),
-        0,
-      );
+      const count = tools.length;
       const durationMs = getProcessDuration(
         message.stats,
         items.map(({ part }) => part),
@@ -116,6 +123,35 @@ export const ProcessGroupPart = memo(
     const onGroupExpandedChange = useCallback((key: string, expanded: boolean) => {
       setExpandedGroups((current) => ({ ...current, [key]: expanded }));
     }, []);
+    // Keep the normal process and its tools one tap away without nesting another disclosure.
+    const delegated = tools.filter(
+      (tool) =>
+        isSubagentToolPart(tool) &&
+        !['list_subagents', 'stop_subagent'].includes(getToolName(tool)),
+    );
+    if (delegated.length)
+      return (
+        <SubagentProcess
+          key={isAutoCollapseEnabled && !isStreaming ? 'settled' : 'live'}
+          defaultExpanded={!isAutoCollapseEnabled}
+          otherActivity={
+            isStreaming
+              ? tools.findLast(
+                  (tool) =>
+                    !isSubagentToolPart(tool) &&
+                    (getToolDisplayState(tool) === 'running' ||
+                      tool.state === 'approval-requested'),
+                )
+              : undefined
+          }
+          tools={delegated}
+          messageId={message.id}
+          streaming={isStreaming}
+          stopped={message.status === 'paused'}
+        >
+          {() => items.map(renderItem)}
+        </SubagentProcess>
+      );
     const expanded =
       isStreaming || (userExpanded ?? (message.status !== 'success' || !isAutoCollapseEnabled));
     const content =
@@ -137,7 +173,6 @@ export const ProcessGroupPart = memo(
             isStreaming={isStreaming}
             isThinking={isThinking}
             onGroupExpandedChange={onGroupExpandedChange}
-            messageId={message.id}
             tools={group.tools}
           >
             {isExpanded ? group.items.map(renderItem) : null}
@@ -196,7 +231,6 @@ function ProcessToolGroup({
   ...props
 }: {
   groupKey: string;
-  messageId: string;
   onGroupExpandedChange: (key: string, expanded: boolean) => void;
   children: ReactNode;
   expanded: boolean;

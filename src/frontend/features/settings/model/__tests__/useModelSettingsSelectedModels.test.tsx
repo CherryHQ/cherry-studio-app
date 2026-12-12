@@ -47,7 +47,7 @@ jest.mock('@/frontend/components/Policy', () => ({ withResourcePolicy: (view: un
 jest.mock('@/frontend/data/hooks', () => ({}));
 jest.mock('../../components/SettingsScrollPage', () => ({}));
 jest.mock('@/frontend/components/ModelPicker', () => ({
-  MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming', 'subagent'],
+  MODEL_SETTING_KINDS: ['default', 'translate', 'painting', 'naming'],
   useModelPickerData: jest.requireActual(
     '@/frontend/components/ModelPicker/hooks/useModelPickerData',
   ).useModelPickerData,
@@ -67,7 +67,6 @@ test.each([
     default: selectedId,
     translate: selectedId,
     naming: selectedId,
-    subagent: selectedId,
     painting: null,
   };
   let selected: ReturnType<typeof useModelSettingsSelectedModels> | undefined;
@@ -80,7 +79,6 @@ test.each([
     renderer = create(<Probe />);
   });
   expect(selected?.default?.model.name).toBe(modelId);
-  expect(selected?.subagent?.model.name).toBe(modelId);
   expect(selected?.translate?.model.name).toBe(general);
   expect(selected?.naming?.model.name).toBe(general);
   act(() => renderer.unmount());
