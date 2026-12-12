@@ -133,8 +133,8 @@ API-specific exceptions stay narrow:
 
 | Warning family | Owner and decision |
 | --- | --- |
-| EAS CLI installed locally | Expo Doctor 1.21.5 rejects any `eas-cli` in the dependency tree. Keep this development dependency deliberately: the lockfile pins the CLI/plugin pair and the launcher resolves both before a build starts. This avoids the failed nested-download launch and does not rely on a global CLI. The Doctor check remains enabled and reported as a tooling-policy exception. |
-| React Native Directory metadata | `package.json` excludes only enumerated local modules/workspace packages. Third-party unknown-package and `react-native-background-actions` architecture warnings remain visible; metadata absence is not compatibility evidence. The background-execution owner must verify the retained native patch on a device. |
+| EAS CLI installed locally | Keep `eas-cli` as a local development dependency. The lockfile pins the CLI/plugin pair and the launcher resolves both before a build starts, avoiding the failed nested-download launch and reliance on a global CLI. Keep the Expo Doctor check enabled and report its local-CLI warning as a tooling-policy exception. |
+| React Native Directory metadata | `package.json` excludes only enumerated local modules and workspace packages, including `backup-storage`. Third-party unknown-package and `react-native-background-actions` architecture warnings remain visible; metadata absence is not compatibility evidence. The background-execution owner must verify the retained native patch on a device. |
 | Storybook script/bin collision | The app scripts are `dev:storybook` and `dev:storybook:clear`; the `storybook` package binary keeps its name. |
 | Metro export fallback | Build 195 still recorded these warnings. The follow-up below adopts Sentry's Expo Router 58 fix and exports the two existing hash browser targets. Keep package exports enabled; no generic resolver fallback is added. A new bundle is needed to confirm the warnings are gone. |
 | Android/OpenSSL deprecated APIs, Kotlin casts, hidden C++ overloads | Upstream native dependencies own these diagnostics. Retain behavior pending a concrete defect or compatible upstream migration; warnings alone do not justify editing generated or vendored native output. |
@@ -192,30 +192,8 @@ authority, and the image crop activity's exported flag; they do not establish an
 manifest. Worklets Bundle Mode remains required by Streamdown, and conflicting terminal color
 variables affect log rendering. These diagnostics remain visible.
 
-This follow-up installs dependencies with scripts disabled and adds regression coverage without
-running tests, type checks, bundling, native builds, or device acceptance. The checks below are
-historical results from before these dependency changes.
-
-## Validation Results
-
-On 2026-11-03, the authorized focused validation passed:
-
-- 15 tooling suites / 93 tests, including the EAS launcher, Sentry plugin ordering, cached YAML
-  restoration, migrated native patch guards, patch reapplication, and Metro resolution.
-- 13 application suites / 158 tests covering the changed adapters, hooks, error handling, and
-  render callback behavior; 4 AI runtime suites / 37 tests covering the touched provider transports.
-- The standalone YAML C regression compiled and ran with `-funsigned-char -Werror=switch`, using
-  YAML 0.7.1 sources restored through the patched vendoring script. A control copy with the three
-  original `char` return types failed the same regression at the `SCN_FAIL` assertion.
-- Complete repository `pnpm typecheck`, `pnpm lint`, and `pnpm format:check`.
-
-Expo Doctor 1.21.5 passed 18/20 checks. Dependency versions, duplicate dependencies, and the
-Storybook script-name check pass. The two retained failures are the local EAS CLI policy above
-and third-party Directory metadata: `react-native-background-actions` lacks a New Architecture
-test marker, and six packages lack metadata (`@preeternal/react-native-file-hash`,
-`@siteed/sherpa-onnx.rn`, `@swmansion/react-native-bottom-sheet`, `expo-blob`, `react-native-anydoc`,
-and `react-native-nitro-theme-transition`). The local `backup-storage` module is explicitly
-excluded alongside the other local modules. Doctor is not reported as fully passing.
+The follow-up added regression coverage. The upgraded dependency baseline still requires the
+acceptance evidence below.
 
 ## Acceptance Evidence Still Required
 
