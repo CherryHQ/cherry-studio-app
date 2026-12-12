@@ -1,4 +1,4 @@
-import type { BlurTint } from 'expo-blur';
+import type { BlurBackdropTint } from '@cherrystudio/ui/materials';
 import type { SharedValue } from 'react-native-reanimated';
 
 export type ChatInputEffortBackdropProps = {
@@ -6,6 +6,6 @@ export type ChatInputEffortBackdropProps = {
   focusFrame: { height: number; top: number } | null;
   progress: SharedValue<number>;
   scrimColor: string;
-  tint?: BlurTint;
+  tint?: BlurBackdropTint;
   variant: 'app' | 'keyboard';
 };

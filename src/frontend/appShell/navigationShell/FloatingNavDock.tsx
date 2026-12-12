@@ -1,6 +1,6 @@
 import { BottomTabBar, type BottomTabBarItem, Surface } from '@cherrystudio/ui/components';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
-import { LinearGradient } from 'expo-linear-gradient';
 import {
   memo,
   type ReactNode,
@@ -278,7 +278,7 @@ function FloatingNavDockContent() {
       style={[animatedContainerStyle, { paddingBottom: bottomPadding }]}
       testID="floating-nav-dock"
     >
-      <LinearGradient
+      <EdgeScrim
         colors={defaultFadeColors}
         end={DOCK_FADE_END}
         locations={DOCK_FADE_LOCATIONS}

@@ -1,7 +1,7 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Spinner, Surface } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -99,9 +99,10 @@ export function SidebarFooter({
         pointerEvents="none"
         style={{ height: backgroundHeight }}
       >
-        <LinearGradient
+        <EdgeScrim
           colors={[fadeStartColor, surfaceColor, surfaceColor]}
           locations={[0, fadeHeight / backgroundHeight, 1]}
+          pointerEvents="auto"
           style={StyleSheet.absoluteFill}
         />
       </View>

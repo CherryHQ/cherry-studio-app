@@ -25,7 +25,7 @@ jest.mock('@cherrystudio/ui/components', () => {
 
 jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...names: unknown[]) => names.join(' ') }));
 
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
 
 jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => false }));
 

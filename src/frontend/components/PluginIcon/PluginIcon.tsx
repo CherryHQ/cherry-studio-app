@@ -1,7 +1,6 @@
 import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
-import { Avatar } from '@cherrystudio/ui/components';
-import type { ImageSource } from 'expo-image';
+import { Avatar, type ImageSource } from '@cherrystudio/ui/components';
 import { useResolveClassNames } from 'uniwind';
 
 import opticalScales from '@/assets/plugins/optical-scales.json';

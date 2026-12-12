@@ -37,10 +37,7 @@ jest.mock('expo-router', () => ({
   useIsFocused: () => true,
   useRouter: () => ({ push: jest.fn() }),
 }));
-jest.mock('expo-linear-gradient', () => ({
-  LinearGradient: (props: object) =>
-    jest.requireActual('react').createElement('LinearGradient', props),
-}));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 jest.mock('uniwind', () => ({
   useResolveClassNames: () => ({ backgroundColor: 'rgba(255,255,255,0)' }),
 }));
@@ -182,6 +179,6 @@ describe('PaintingBoardList', () => {
     expect(buttons).toHaveLength(2);
     expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'footer', variant: 'tonal' });
     expect(buttons[1].props).toMatchObject({ shape: 'pill', size: 'footer' });
-    expect(renderer.root.findAllByType('LinearGradient' as never)).toHaveLength(1);
+    expect(renderer.root.findAllByType('EdgeScrim' as never)).toHaveLength(1);
   });
 });

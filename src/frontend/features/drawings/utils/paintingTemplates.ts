@@ -1,4 +1,4 @@
-import type { ImageProps } from 'expo-image';
+import type { ImageProps } from '@cherrystudio/ui/components';
 
 import catalog from '@/assets/paintings/templates/catalog.json';
 import englishTemplates from '@/assets/paintings/templates/locales/en-us.json';

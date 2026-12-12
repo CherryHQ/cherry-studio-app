@@ -48,7 +48,10 @@ jest.mock('@cherrystudio/ui/components', () => ({
   Surface: ({ children }: { children: ReactNode }) => children,
   Spinner: () => null,
 }));
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+jest.mock('@cherrystudio/ui/materials', () => ({
+  EdgeScrim: () => null,
+  supportsLiquidGlass: () => false,
+}));
 jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockRouterPush }) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native-gesture-handler', () => ({ Pressable: jest.fn(() => null) }));
