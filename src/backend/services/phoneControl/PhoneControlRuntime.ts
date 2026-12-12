@@ -1,11 +1,17 @@
 import { v4 as uuid } from 'uuid';
 
 import type { PreferenceService } from '@/backend/data/PreferenceService';
-import type { KeepAliveSource } from '@/backend/services/keepAlive/KeepAliveCoordinator';
-import type { ScreenAwakePort } from '@/backend/services/screenAwake';
 import type {
+  KeepAliveLease,
+  KeepAliveSource,
+} from '@/backend/services/keepAlive/KeepAliveCoordinator';
+import type { ScreenAwakePort } from '@/backend/services/screenAwake';
+import { isHelperConnected } from '@/shared/contracts/phoneControl';
+import type {
+  PhoneControlMode,
   PhoneControlModule,
   PhoneControlPipState,
+  PhoneControlSelfCheck,
   PhoneControlState,
   PhoneControlTaskStep,
 } from '@/shared/contracts/phoneControl';
@@ -25,6 +31,8 @@ import { TaskGate } from './TaskGate';
 
 const logger = loggerService.withContext('PhoneControl');
 const LEASE_TAG = 'phone-control';
+const PAIRING_TIMEOUT_MS = 120_000;
+const PAIRING_TERMINAL_PHASES = new Set(['idle', 'connected', 'failed', 'error', 'cancelled']);
 const ENABLED = 'feature.phone_control.enabled';
 const BLOCKED_PACKAGES = 'feature.phone_control.blocked_packages';
 const MAX_RECENT_STEPS = 8;
@@ -88,6 +96,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
   private disposal?: Promise<void>;
   private selfCheckRequest = 0;
   private pairingSubscription?: { remove(): void };
+  private pairingLease?: KeepAliveLease;
+  private pairingTimer?: ReturnType<typeof setTimeout>;
   private pairingWork = Promise.resolve();
 
   constructor(private readonly deps: RuntimeDependencies) {}
@@ -113,6 +123,41 @@ export class PhoneControlRuntime implements PhoneControlModule {
     return check;
   };
 
+  reconnectHelper = async () => {
+    const { preference, driver } = this.deps;
+    if (
+      this.disposal ||
+      this.deps.isAvailable?.() === false ||
+      !preference.readCached(ENABLED) ||
+      preference.readCached('feature.phone_control.mode') !== 'virtual_display'
+    )
+      return false;
+    return driver.reconnectHelper();
+  };
+
+  private async checkExecution(mode: PhoneControlMode, check: PhoneControlSelfCheck) {
+    const virtual = mode === 'virtual_display';
+    if (
+      virtual &&
+      check.accessibilityEnabled &&
+      check.canCreateVirtualDisplay &&
+      !isHelperConnected(check)
+    ) {
+      if (await this.reconnectHelper().catch(() => false)) check = await this.runSelfCheck();
+    }
+    if (
+      !check.accessibilityEnabled ||
+      !(check.canDispatchTouch || (virtual && isHelperConnected(check)))
+    ) {
+      if (virtual && check.accessibilityEnabled)
+        throw new Error('Reconnect the Phone Control helper (wireless_shell_disconnected).');
+      throw new Error(
+        'Phone Control requires a supported Android device with its accessibility service enabled.',
+      );
+    }
+    return check;
+  }
+
   listInstalledApps = () => this.deps.driver.listInstalledApps();
   openAccessibilitySettings = () => this.deps.driver.openAccessibilitySettings();
   openOverlaySettings = () => this.deps.driver.openOverlaySettings();
@@ -130,27 +175,25 @@ export class PhoneControlRuntime implements PhoneControlModule {
   startGuidedPairing = () =>
     this.queuePairing(async () => {
       if (this.disposal) return false;
-      const phase = this.snapshot.pairingStatus?.phase;
-      if (
-        this.pairingSubscription &&
-        phase !== 'idle' &&
-        phase !== 'failed' &&
-        phase !== 'connected'
-      )
-        return true;
-      this.pairingSubscription ??= this.deps.driver.addListener(
-        'onPairingStatusChanged',
-        (status) => {
-          this.publish({ pairingStatus: Object.freeze({ ...status }) });
-          if (status.phase === 'connected') {
-            void this.runSelfCheck().catch((error: unknown) =>
-              logger.warn('Could not refresh Phone Control capabilities after pairing', { error }),
-            );
-          }
-        },
-      );
+      if (this.pairingLease) return true;
       let started = false;
       try {
+        this.pairingLease = this.deps.keepAlive.acquire('phone-control-pairing');
+        this.pairingTimer = setTimeout(() => this.releasePairingLease(), PAIRING_TIMEOUT_MS);
+        this.pairingSubscription ??= this.deps.driver.addListener(
+          'onPairingStatusChanged',
+          (status) => {
+            if (PAIRING_TERMINAL_PHASES.has(status.phase)) this.releasePairingLease();
+            this.publish({ pairingStatus: Object.freeze({ ...status }) });
+            if (status.phase === 'connected') {
+              void this.runSelfCheck().catch((error: unknown) =>
+                logger.warn('Could not refresh Phone Control capabilities after pairing', {
+                  error,
+                }),
+              );
+            }
+          },
+        );
         started = await this.deps.driver.startGuidedPairing();
         return started;
       } finally {
@@ -160,6 +203,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   stopGuidedPairing = () =>
     this.queuePairing(async () => {
+      this.releasePairingLease();
       if (!this.pairingSubscription) return;
       try {
         await this.deps.driver.stopGuidedPairing();
@@ -177,7 +221,15 @@ export class PhoneControlRuntime implements PhoneControlModule {
     return result;
   }
 
+  private releasePairingLease() {
+    clearTimeout(this.pairingTimer);
+    this.pairingTimer = undefined;
+    this.pairingLease?.release();
+    this.pairingLease = undefined;
+  }
+
   private clearPairingSubscription() {
+    this.releasePairingLease();
     this.pairingSubscription?.remove();
     this.pairingSubscription = undefined;
     if (this.snapshot.pairingStatus?.phase !== 'idle') this.publish({ pairingStatus: null });
@@ -210,11 +262,38 @@ export class PhoneControlRuntime implements PhoneControlModule {
       return false;
     }
     if (targetPackageName && targetPackageName === this.deps.ownPackageName) return false;
-    if (task.resumeMode === 'virtual_display') {
+    if (task.resumeMode === 'virtual_display' || task.surface?.mode === 'virtual_display') {
       if (!targetPackageName) return false;
       const { driver } = this.deps;
+      const current = await this.runSelfCheck().catch(() => null);
+      if (gate.generation !== generation) return false;
+      if (!current?.accessibilityEnabled) {
+        gate.pause('unknown', 'Check the Phone Control accessibility service before resuming.');
+        return false;
+      }
+      // A helper can disconnect while the operator is paused and no captures are running.
+      if (task.surface?.mode === 'virtual_display') {
+        const available = await driver.isSurfaceAvailable(task.surface, current).catch(() => false);
+        if (gate.generation !== generation) return false;
+        if (available) {
+          gate.resume();
+          return true;
+        }
+        task.resumeMode = 'virtual_display';
+        task.surface = undefined;
+        this.publish({ displayId: null });
+        await driver.destroyVirtualDisplay().catch(() => undefined);
+        if (gate.generation !== generation) return false;
+      }
+      const check = await this.checkExecution('virtual_display', current).catch(() => null);
+      if (gate.generation !== generation) return false;
+      if (!check) {
+        gate.pause('shell_disconnected', 'Check the helper connection and accessibility service.');
+        return false;
+      }
       const surface = await driver
         .prepareExecutionSurface({
+          selfCheck: check,
           preferredMode: 'virtual_display',
           keepScreenAwake: task.keepScreenAwake,
         })
@@ -411,6 +490,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
   dispose = () => {
     return (this.disposal ??= Promise.resolve().then(async () => {
+      this.releasePairingLease();
       try {
         await Promise.all([this.stopTask(), this.stopGuidedPairing()]);
       } finally {
@@ -464,7 +544,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
 
       await syncBlockedPackages();
       signal.throwIfAborted();
-      const [preferredMode, shouldStayAwake, shouldShowCapsule, visionModelId, check, apps] =
+      const [preferredMode, shouldStayAwake, shouldShowCapsule, visionModelId, initialCheck, apps] =
         await Promise.all([
           preference.get('feature.phone_control.mode'),
           preference.get('feature.phone_control.keep_screen_awake'),
@@ -474,7 +554,7 @@ export class PhoneControlRuntime implements PhoneControlModule {
           driver.listInstalledApps(),
         ]);
       signal.throwIfAborted();
-      if (!check.platformSupported)
+      if (!initialCheck.platformSupported)
         throw new Error('Phone Control requires a supported Android device.');
       const targetApp = apps.find(({ packageName }) => packageName === request.targetPackageName);
       if (request.targetPackageName && (!targetApp || request.targetPackageName === ownPackageName))
@@ -484,6 +564,8 @@ export class PhoneControlRuntime implements PhoneControlModule {
       // A new virtual display has no app to observe until a specific target is launched.
       if (preferredMode === 'virtual_display' && !targetApp)
         throw new Error('Background mode requires package_name from phone_list_apps.');
+      const check = await this.checkExecution(preferredMode, initialCheck);
+      signal.throwIfAborted();
       task.keepScreenAwake = shouldStayAwake;
       const surface = await driver.prepareExecutionSurface({
         preferredMode,
@@ -492,13 +574,6 @@ export class PhoneControlRuntime implements PhoneControlModule {
       });
       this.setSurface(task, surface);
       signal.throwIfAborted();
-      if (
-        surface.mode === 'foreground_accessibility' &&
-        (!check.accessibilityEnabled || !check.canDispatchTouch)
-      )
-        throw new Error(
-          'Phone Control requires a supported Android device with its accessibility service enabled.',
-        );
 
       if (shouldStayAwake) awake = screenAwake.acquire(LEASE_TAG);
       alive = keepAlive.acquire(LEASE_TAG, (error) => gate.pause('unknown', error.message));

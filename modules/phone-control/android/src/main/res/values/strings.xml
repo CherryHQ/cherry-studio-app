@@ -11,7 +11,8 @@
   <string name="phone_control_pairing_searching">Open Wireless debugging and choose Pair device with pairing code.</string>
   <string name="phone_control_pairing_reply">Enter 6-digit pairing code</string>
   <string name="phone_control_pairing_working">Pairing and connecting…</string>
-  <string name="phone_control_pairing_success">Ready for background mode</string>
+  <string name="phone_control_pairing_success">Background helper connected</string>
+  <string name="phone_control_pairing_retry">Pairing expired. Tap to reopen Phone Control and try again with a new code.</string>
   <string name="phone_control_pairing_invalid">Check the six-digit code. If it expired, open a new pairing dialog.</string>
   <string name="phone_control_pairing_not_found">Pairing service not found. Open the pairing dialog and reply with the code.</string>
   <string name="phone_control_pairing_connect_error">Paired, but could not connect. Check Wireless debugging and try again.</string>

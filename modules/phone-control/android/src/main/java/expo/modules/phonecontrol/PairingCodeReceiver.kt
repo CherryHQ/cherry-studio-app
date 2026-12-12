@@ -1,6 +1,5 @@
 package expo.modules.phonecontrol
 
-import android.app.NotificationManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -14,17 +13,14 @@ class PairingCodeReceiver : BroadcastReceiver() {
     val pending = goAsync()
     CoroutineScope(Dispatchers.Main.immediate).launch {
       try {
-        val session = PhoneControlPairingNotifier.active
-        if (session == null) {
-          // The previous app process died. A notification cannot recreate its pairing authority.
-          context.getSystemService(NotificationManager::class.java).apply {
-            cancel(PhoneControlPairingNotifier.QUIET_ID)
-            cancel(PhoneControlPairingNotifier.READY_ID)
+        withTimeoutOrNull(8_000) {
+          val session = PhoneControlPairingNotifier.active
+          if (session == null) {
+            PhoneControlPairingNotifier.notifyExpiredReply(context, intent)
+          } else {
+            // The session owns pairing IO. Timeout only ends the broadcast's wait.
+            session.submit(intent)?.join()
           }
-        } else {
-          val job = session.submit(intent)
-          // The session owns the IO job. Release the broadcast before its execution deadline.
-          withTimeoutOrNull(7_000) { job?.join() }
         }
       } finally {
         pending.finish()

@@ -8,6 +8,7 @@ import android.graphics.Point
 import android.hardware.display.DisplayManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -107,7 +108,6 @@ internal class VirtualDisplayShellBridge(
 
   suspend fun create(options: Map<String, Any?>): Map<String, Any?> {
     if (!supportsVirtualDisplay || closed || pairing) return status()
-    reconnectHelperIfPaired()
     return createDisplay(options)
   }
 
@@ -179,10 +179,9 @@ internal class VirtualDisplayShellBridge(
   }
 
   fun observeFramePackage(id: Int, owner: String) {
-    val target = activeDisplay?.takeIf { it.id == id } ?: return
+    if (activeDisplay?.id != id) return
     if (framesRedacted || (framePackage != null && framePackage != owner)) {
       // Frames may have arrived while the previous owner or password field was still visible.
-      target.invalidate()
       requestFreshFrame(id)
     }
     framePackage = owner
@@ -191,8 +190,9 @@ internal class VirtualDisplayShellBridge(
 
   fun requestFreshFrame(id: Int) {
     val target = activeDisplay?.takeIf { it.id == id && id == displayId } ?: return
+    target.invalidate()
     target.discardPendingImages()
-    // Exclude the entire dispatch millisecond, including frames cached just before the action.
+    // The IPC has returned. Drop queued buffers and exclude even the current millisecond.
     freshAfterMs = SystemClock.elapsedRealtime() + 1L
   }
 
@@ -215,8 +215,7 @@ internal class VirtualDisplayShellBridge(
     val target = activeDisplay?.takeIf { it.id == requestedDisplay && displayId == requestedDisplay } ?: return false
     val component = intent.component ?: return false
     target.invalidate()
-    requestFreshFrame(requestedDisplay)
-    return callHelper(target.owner, false) {
+    return onDisplay(requestedDisplay) {
       it.launchApp(requestedDisplay, component.packageName, component.flattenToShortString())
     }
   }
@@ -256,7 +255,6 @@ internal class VirtualDisplayShellBridge(
       if (callHelper(target.owner, -1) { it.setClipText(text) } != 0) return false
       delay(80)
       if (topPackage(id) != expectedPackage || !safeToType()) return false
-      requestFreshFrame(id)
       pasted = onDisplay(id) { it.injectCtrlKey(id, KeyEvent.KEYCODE_V) }
       if (pasted) delay(150)
     } finally {
@@ -267,7 +265,12 @@ internal class VirtualDisplayShellBridge(
 
   private suspend fun onDisplay(id: Int, call: (IPhoneControlShell) -> Boolean): Boolean {
     val target = activeDisplay?.takeIf { it.id == id && displayId == id } ?: return false
-    return callHelper(target.owner, false, call)
+    try {
+      return callHelper(target.owner, false, call)
+    } finally {
+      // A lost reply can still mean input was injected. Never reuse an in-flight frame.
+      if (activeDisplay === target) requestFreshFrame(id)
+    }
   }
 
   private suspend fun <T> callHelper(shell: IPhoneControlShell?, fallback: T, block: (IPhoneControlShell) -> T): T =
@@ -435,9 +438,10 @@ internal class VirtualDisplayShellBridge(
       if (requestedConnectPort != null && attempt(discoverLocalPorts(CONNECT_SERVICE, discoveryMs))) {
         return ShellConnection.CONNECTED
       }
+      val publishedPort = LocalAdbPortProbe.findConnectPort(attempted)
+      if (publishedPort != null && attempt(listOf(publishedPort))) return ShellConnection.CONNECTED
       val lastPort = pairingPreferences.getInt("lastConnectPort", 0)
       if (lastPort in 1..65535 && attempt(listOf(lastPort))) return ShellConnection.CONNECTED
-      if (attempt(LocalAdbPortProbe.findConnectPorts(attempted))) return ShellConnection.CONNECTED
     }
     // A failed relaunch cannot undo authentication already proved during this attempt.
     if (closed || alreadyAuthenticated) return ShellConnection.FAILED
@@ -459,10 +463,12 @@ internal class VirtualDisplayShellBridge(
     return pairingResult(isPaired, attached, failure, method)
   }
 
-  suspend fun reconnectHelperIfPaired() {
-    if (closed || pairing || Build.VERSION.SDK_INT < 31 || HelperHub.shell != null || !isPaired) return
-    connectionLock.withLock {
-      if (!pairing && HelperHub.shell == null) reconnectHelperIfPairedLocked(adbConnected = false)
+  suspend fun reconnectHelperIfPaired(): Boolean {
+    if (closed || pairing || !supportsVirtualDisplay) return false
+    return connectionLock.withLock {
+      if (closed || pairing) return@withLock false
+      if (HelperHub.shell != null) return@withLock helperCapabilities() != null
+      isPaired && reconnectHelperIfPairedLocked(adbConnected = false)
     }
   }
 
@@ -515,7 +521,7 @@ internal class VirtualDisplayShellBridge(
       HelperHub.revokeNonce(nonce)
       // Cancellation may race the handoff after the provider consumed the nonce.
       attached = !closed && HelperHub.shell != null && withContext(NonCancellable) { helperCapabilities() != null }
-      if (!attached) HelperHub.detach(nonce)
+      if (!attached) HelperHub.resetHelper(nonce)
       if (!attached && wirelessNonce == nonce) wirelessNonce = null
       withContext(Dispatchers.IO + NonCancellable) { runCatching { launcher?.close() } }
     }
@@ -523,13 +529,14 @@ internal class VirtualDisplayShellBridge(
   }
 
   private fun detachWirelessHelper() {
-    wirelessNonce?.let(HelperHub::detach)
+    wirelessNonce?.let(HelperHub::resetHelper)
     wirelessNonce = null
   }
 
   private suspend fun clearPairing(): Boolean {
     destroy()
-    detachWirelessHelper()
+    HelperHub.resetHelper()
+    wirelessNonce = null
     nextReconnectAt = 0L
     return withContext(Dispatchers.IO) {
       synchronized(adbLock) {
@@ -609,7 +616,13 @@ internal class VirtualDisplayShellBridge(
     val queue = ArrayDeque<NsdServiceInfo>()
     var discovery: NsdManager.DiscoveryListener? = null
     var settle: Runnable? = null
+    val multicastLock: WifiManager.MulticastLock? = runCatching {
+      context.applicationContext.getSystemService(WifiManager::class.java)
+        ?.createMulticastLock("Cherry:PhoneControlDiscovery")
+    }.getOrNull()
     try {
+      // Discovery may still work without a lock on devices that deny multicast control.
+      runCatching { multicastLock?.acquire() }
       withTimeoutOrNull(timeoutMs) {
         suspendCancellableCoroutine<Unit> { continuation ->
           var resolving = false
@@ -712,6 +725,7 @@ internal class VirtualDisplayShellBridge(
       discovery?.let { runCatching { nsd.stopServiceDiscovery(it) } }
       watches.values.toList().forEach { it() }
       services.clear()
+      if (multicastLock?.isHeld == true) runCatching { multicastLock.release() }
     }
   }
 

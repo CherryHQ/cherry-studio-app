@@ -205,6 +205,34 @@ internal class PhoneControlPairingNotifier(
   companion object {
     var active: PhoneControlPairingNotifier? = null
       private set
+
+    fun notifyExpiredReply(context: Context, intent: Intent) {
+      // Never recover a pairing code or start a new session on behalf of a dead process.
+      if (intent.action != REPLY) return
+      val launch = PhoneControlModule.pairingRetryIntent(context) ?: return
+      val manager = context.getSystemService(NotificationManager::class.java)
+      val retry = PendingIntent.getActivity(context, READY_ID, launch,
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+      val message = context.getString(R.string.phone_control_pairing_retry)
+      try {
+        manager.cancel(QUIET_ID)
+        manager.createNotificationChannel(NotificationChannel(READY_CHANNEL,
+          context.getString(R.string.phone_control_pairing_channel), NotificationManager.IMPORTANCE_HIGH))
+        val notification = Notification.Builder(context, READY_CHANNEL)
+          .setSmallIcon(android.R.drawable.ic_dialog_info)
+          .setContentTitle(context.getString(R.string.phone_control_pairing_title))
+          .setContentText(message)
+          .setStyle(Notification.BigTextStyle().bigText(message))
+          .setContentIntent(retry)
+          .setAutoCancel(true)
+          .setVisibility(Notification.VISIBILITY_SECRET)
+          .build()
+        manager.notify(READY_ID, notification)
+      } catch (_: SecurityException) {
+        // Notification permission may have been revoked since the original reply action.
+      }
+    }
+
     private const val QUIET_CHANNEL = "phone_control_pairing"
     private const val READY_CHANNEL = "phone_control_pairing_code"
     internal const val QUIET_ID = 0x504301

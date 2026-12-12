@@ -334,6 +334,34 @@ test('does not verify completion from a missing screenshot or a failed capture',
   }
 });
 
+test.each(['no_focused_input', 'input_unverified'])(
+  'reports %s and reobserves the virtual display before another decision',
+  async (message) => {
+    const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
+    jest.spyOn(task.driver, 'isSurfaceAvailable').mockResolvedValue(true);
+    task.capture.mockImplementation(async (displayId, includeScreenshot) => ({
+      ...observe('Notes', includeScreenshot, 1),
+      displayId,
+    }));
+    task.perform.mockResolvedValueOnce({ ok: false, message });
+    task.decide
+      .mockResolvedValueOnce({
+        type: 'action',
+        action: { type: 'input_text', text: 'A new note' },
+        description: 'Enter the note',
+      })
+      .mockResolvedValue(complete);
+    const result = await task.run();
+    expect(result.steps[0]?.detail).toContain(message);
+    const next = task.decide.mock.calls[1]?.[0];
+    expect(next?.feedback).toContain(message);
+    if (message === 'no_focused_input')
+      expect(next?.feedback).toContain('Tap the intended editable field');
+    expect(next?.observation.screenshotBase64).toBe(screenshot);
+    expect(task.perform).toHaveBeenCalledTimes(1);
+  },
+);
+
 test('types with the helper and requests fresh pixels on every vision-only observation', async () => {
   const task = setup({ getSurface: () => ({ mode: 'virtual_display', displayId: 8 }) });
   let captureCount = 0;
@@ -369,7 +397,7 @@ test('types with the helper and requests fresh pixels on every vision-only obser
 });
 
 test.each(['foreground_accessibility', 'virtual_display'] as const)(
-  'requires a focused editable node only in the foreground (%s)',
+  'uses the foreground tree for input preflight and lets native revalidate virtual focus (%s)',
   async (mode) => {
     const displayId = mode === 'virtual_display' ? 8 : 0;
     const task = setup({ getSurface: () => ({ mode, displayId }) });

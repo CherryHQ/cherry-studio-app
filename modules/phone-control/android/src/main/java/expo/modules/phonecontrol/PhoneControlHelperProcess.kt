@@ -47,10 +47,7 @@ object PhoneControlHelperProcess {
       val context = shellContext()
       val service = PhoneControlShellService(context, appUid, args[0])
       val token = attach(context, args[0], appUid, args[2], nonce, service) ?: exitProcess(1)
-      token.linkToDeath({
-        service.releaseAll()
-        exitProcess(0)
-      }, 0)
+      service.watchClient(token)
       Looper.loop()
     } catch (error: Exception) {
       Log.e("CherryPhoneHelper", "Helper startup failed", error)

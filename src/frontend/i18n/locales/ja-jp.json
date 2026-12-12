@@ -1868,7 +1868,7 @@
   "phoneControl.overlay.stopFailed": "スマートフォンのタスクを停止できませんでした",
   "phoneControl.overlay.takeOver": "操作を引き継ぐ",
   "phoneControl.readiness.background": "バックグラウンドで実行できます",
-  "phoneControl.readiness.backgroundDescription": "別の画面でタスクが進む間も、スマートフォンを使えます。",
+  "phoneControl.readiness.backgroundDescription": "バックグラウンドモードには、ユーザー補助サービスと、ワイヤレスデバッグまたは USB によるヘルパーへの接続が必要です。",
   "phoneControl.readiness.foreground": "画面上で実行できます",
   "phoneControl.readiness.foregroundDescription": "アプリが開いたりボタンがタップされたりする様子を画面で確認できます。",
   "phoneControl.readiness.off": "オフ",

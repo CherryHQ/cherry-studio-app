@@ -1,24 +1,28 @@
 import { PermissionsAndroid, Platform } from 'react-native';
 
-import type {
-  PhoneControlModule,
-  PhoneControlPairingPhase,
-  PhoneControlPairingStatus,
-  PhoneControlSelfCheck,
+import {
+  isHelperConnected,
+  type PhoneControlModule,
+  type PhoneControlPairingPhase,
+  type PhoneControlPairingStatus,
+  type PhoneControlSelfCheck,
 } from '@/shared/contracts/phoneControl';
 
 export function getPairingPhase(
   status: PhoneControlPairingStatus | null | undefined,
-  check: Pick<PhoneControlSelfCheck, 'checkedAt' | 'helperStatus'> | null,
+  check: Pick<PhoneControlSelfCheck, 'checkedAt' | 'helperStatus' | 'helperConnected'> | null,
 ): PhoneControlPairingPhase {
-  if (check?.helperStatus === 'connected') return 'connected';
+  if (isHelperConnected(check)) return 'connected';
   // A successful notification can outlive the connection. Prefer a later device check.
   if (status?.phase === 'connected' && check && check.checkedAt > status.updatedAt) return 'idle';
   return status?.phase ?? 'idle';
 }
 
 export async function openGuidedPairingSettings(
-  phone: Pick<PhoneControlModule, 'startGuidedPairing' | 'openWirelessDebuggingSettings'>,
+  phone: Pick<
+    PhoneControlModule,
+    'startGuidedPairing' | 'stopGuidedPairing' | 'openWirelessDebuggingSettings'
+  >,
   isCurrent: () => boolean,
 ) {
   let notificationsAllowed = true;
@@ -38,6 +42,11 @@ export async function openGuidedPairingSettings(
   // Post the reply notification before Android backgrounds Cherry to show Settings.
   const started = await phone.startGuidedPairing?.().catch(() => false);
   if (!isCurrent()) return;
-  const opened = await phone.openWirelessDebuggingSettings();
-  return { opened, needsManual: !notificationsAllowed || !started };
+  let opened = false;
+  try {
+    opened = await phone.openWirelessDebuggingSettings();
+    return { opened, needsManual: !notificationsAllowed || !started };
+  } finally {
+    if (started && !opened) await phone.stopGuidedPairing?.().catch(() => {});
+  }
 }

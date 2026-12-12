@@ -13,6 +13,7 @@ import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.Point
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
@@ -74,6 +75,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   override fun onInterrupt() = Unit
 
   override fun onAccessibilityEvent(event: AccessibilityEvent) {
+    if (Build.VERSION.SDK_INT < 30) return
     val emit = eventListener ?: return
     val displayId = eventDisplayId(event) ?: return
     when (event.eventType) {
@@ -86,7 +88,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
             activities[event.windowId] = pkg to activity
           }
         }
-        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED && Build.VERSION.SDK_INT >= 28 &&
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOWS_CHANGED &&
           event.windowChanges and AccessibilityEvent.WINDOWS_CHANGE_REMOVED != 0) activities.remove(event.windowId)
         // Expire in-flight display captures even when only a neighboring window changed.
         observedWindows.remove(displayId)
@@ -145,6 +147,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   }
 
   private fun eventDisplayId(event: AccessibilityEvent): Int? {
+    if (Build.VERSION.SDK_INT < 30) return null
     if (Build.VERSION.SDK_INT >= 33 && event.displayId >= 0) return event.displayId
     val displays = windowsOnAllDisplays
     var result: Int? = null
@@ -159,8 +162,10 @@ class PhoneControlAccessibilityService : AccessibilityService() {
       watchedVirtualPackage == null) Display.DEFAULT_DISPLAY else null
   }
 
-  internal fun currentWindow(displayId: Int): Window? =
-    withCurrentRoot(displayId) { window, _ -> window }
+  internal fun currentWindow(displayId: Int): Window? {
+    if (Build.VERSION.SDK_INT < 30) return null
+    return withCurrentRoot(displayId) { window, _ -> window }
+  }
 
   internal fun readScreen(displayId: Int): Screen? = withCurrentRoot(displayId) { window, root ->
     if (root == null) return@withCurrentRoot Screen(window, emptyList(), false)
@@ -194,6 +199,27 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     Screen(window, nodes, hasPasswordField)
   }
 
+  private inline fun <T> withFocusedEditableNode(displayId: Int, read: (AccessibilityNodeInfo) -> T): T? =
+    withCurrentRoot(displayId) { window, root ->
+      val node = root?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: return@withCurrentRoot null
+      try {
+        if (node.windowId != window.id || !node.isFocused || !node.isEditable || !node.isEnabled ||
+          !node.isVisibleToUser || isSensitiveNode(node)) return@withCurrentRoot null
+        read(node)
+      } finally {
+        node.recycle()
+      }
+    }
+
+  internal fun hasFocusedEditableNode(displayId: Int): Boolean =
+    withFocusedEditableNode(displayId) { true } ?: false
+
+  internal fun focusedInputSignature(displayId: Int): Pair<String?, Int?> =
+    withFocusedEditableNode(displayId) { node ->
+      val text = if (node.isShowingHintText) "" else node.text?.toString()
+      text to text?.length
+    } ?: (null to null)
+
   internal fun setText(displayId: Int, expectedWindow: Window, text: String): Boolean =
     withCurrentRoot(displayId) { window, root ->
       if (root == null || window != expectedWindow || text.length > MAX_INPUT_TEXT) return@withCurrentRoot false
@@ -218,8 +244,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     } ?: false
 
   private fun setNodeText(node: AccessibilityNodeInfo, text: String): Boolean {
-    if (!node.isEnabled || node.isPassword ||
-      (Build.VERSION.SDK_INT >= 34 && node.isAccessibilityDataSensitive)) return false
+    if (!node.isEnabled || isSensitiveNode(node)) return false
     val args = Bundle().apply {
       putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, text)
     }
@@ -230,6 +255,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
 
   internal suspend fun dispatchTouch(displayId: Int, path: Path, durationMs: Long): Boolean =
     withTimeoutOrNull(durationMs + 2_000) {
+      if (Build.VERSION.SDK_INT < 30) return@withTimeoutOrNull false
       suspendCancellableCoroutine { continuation ->
         val gesture = GestureDescription.Builder()
           .setDisplayId(displayId)
@@ -261,6 +287,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     } ?: false
 
   internal suspend fun screenshot(displayId: Int, window: Window, size: Point): PhoneControlScreenshot? = withTimeoutOrNull(2_000) {
+    if (Build.VERSION.SDK_INT < 30) return@withTimeoutOrNull null
     if (Build.VERSION.SDK_INT < 34 && !mayExposeScreenshot(displayId, window)) return@withTimeoutOrNull null
     suspendCancellableCoroutine { continuation ->
       val executor = Dispatchers.Default.asExecutor()
@@ -333,19 +360,39 @@ class PhoneControlAccessibilityService : AccessibilityService() {
   private fun isBlockedOwner(owner: String): Boolean =
     owner in blockedPackages || owner == settingsPackage || owner == packageName || isProtectedPhoneControlPackage(owner)
 
-  // The selected root is checked separately. Never use focus to exclude a neighboring window.
+  private fun isEdgeBar(window: AccessibilityWindowInfo, size: Point): Boolean {
+    val bounds = Rect().also(window::getBoundsInScreen)
+    if (bounds.isEmpty || size.x <= 0 || size.y <= 0) return false
+    // Absolute pixel allowances must never exempt a full overlay on a small virtual display.
+    if (bounds.height() > size.y / 4 && bounds.width() > size.x / 4) return false
+    val horizontal = (bounds.top == 0 || bounds.bottom == size.y) &&
+      bounds.width() >= size.x * 0.8 && bounds.height() <= maxOf(size.y * 0.15, 220.0)
+    val vertical = (bounds.left == 0 || bounds.right == size.x) &&
+      bounds.height() >= size.y * 0.8 && bounds.width() <= maxOf(size.x * 0.15, 160.0)
+    return horizontal || vertical
+  }
+
+  // Only passive system bars may lack an inspectable root. Always check neighboring apps and IMEs.
   private fun mayCaptureDisplay(windows: List<AccessibilityWindowInfo>, selectedId: Int): Boolean {
+    if (Build.VERSION.SDK_INT < 30) return false
+    val displayId = windows.firstOrNull { it.id == selectedId }?.displayId ?: return false
+    val size = Point()
+    getSystemService(DisplayManager::class.java)?.getDisplay(displayId)?.getRealSize(size)
     for (window in windows) {
       if (window.id == selectedId) continue
-      if (window.type != AccessibilityWindowInfo.TYPE_APPLICATION &&
-        window.type != AccessibilityWindowInfo.TYPE_SYSTEM &&
-        window.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD &&
-        window.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY) continue
+      when (window.type) {
+        AccessibilityWindowInfo.TYPE_SYSTEM -> {
+          if (window.isActive || window.isFocused) return false
+          if (isEdgeBar(window, size)) continue
+        }
+        AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY -> return false
+        AccessibilityWindowInfo.TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_INPUT_METHOD -> Unit
+        else -> continue
+      }
       val root = window.root ?: return false
       try {
         val owner = root.packageName?.toString() ?: return false
-        val ownOverlay = owner == packageName && window.type == AccessibilityWindowInfo.TYPE_SYSTEM &&
-          !window.isActive && !window.isFocused
+        val ownOverlay = owner == packageName && window.type == AccessibilityWindowInfo.TYPE_SYSTEM
         if ((!ownOverlay && isBlockedOwner(owner)) || hasSensitiveContent(root)) return false
       } finally {
         root.recycle()
@@ -380,6 +427,7 @@ class PhoneControlAccessibilityService : AccessibilityService() {
     fullDisplay: Boolean = false,
     read: (Window, AccessibilityNodeInfo?) -> T,
   ): T? {
+    if (Build.VERSION.SDK_INT < 30) return null
     if (getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true) {
       return read(observe(displayId, Window(-1, null, null, Rect(), "keyguard")), null)
     }

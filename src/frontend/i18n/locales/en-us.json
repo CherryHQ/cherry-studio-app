@@ -1893,7 +1893,7 @@
   "phoneControl.overlay.stopFailed": "Could not stop the phone task",
   "phoneControl.overlay.takeOver": "Take over",
   "phoneControl.readiness.background": "Ready for background tasks",
-  "phoneControl.readiness.backgroundDescription": "Your phone stays free while tasks run on a separate screen.",
+  "phoneControl.readiness.backgroundDescription": "Background mode requires Accessibility and a helper paired via Wireless debugging or USB.",
   "phoneControl.readiness.foreground": "Ready for on-screen tasks",
   "phoneControl.readiness.foregroundDescription": "You can watch tasks open apps and tap controls on your screen.",
   "phoneControl.readiness.off": "Off",

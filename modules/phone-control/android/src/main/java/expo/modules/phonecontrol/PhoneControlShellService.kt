@@ -32,6 +32,7 @@ import android.view.Surface
 import java.io.File
 import java.util.UUID
 import java.util.concurrent.TimeUnit
+import kotlin.system.exitProcess
 
 internal class PhoneControlShellService(
   private val context: Context,
@@ -133,7 +134,30 @@ internal class PhoneControlShellService(
     synchronized(displays) { releaseDisplay(displayId) }
   }
 
-  fun releaseAll() {
+  private var clientToken: IBinder? = null
+  private val clientDeath = IBinder.DeathRecipient {
+    try { releaseAll() } finally { exitProcess(0) }
+  }
+
+  fun watchClient(token: IBinder) {
+    clientToken = token
+    token.linkToDeath(clientDeath, 0)
+  }
+
+  override fun shutdown() = asShell {
+    try {
+      releaseAll()
+    } finally {
+      // The main loop starts after watchClient, even when reset races the initial handoff.
+      handler.post {
+        runCatching { clientToken?.unlinkToDeath(clientDeath, 0) }
+        clientToken = null
+        exitProcess(0)
+      }
+    }
+  }
+
+  private fun releaseAll() {
     synchronized(runningCommands) {
       releasing = true
       runningCommands.forEach { runCatching { it.destroyForcibly() } }

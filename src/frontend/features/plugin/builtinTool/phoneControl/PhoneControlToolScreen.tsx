@@ -1,5 +1,5 @@
 import { Button, Chip, Section, Surface, useToast } from '@cherrystudio/ui/components';
-import { Redirect } from 'expo-router';
+import { Redirect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Platform, Text, View } from 'react-native';
@@ -16,6 +16,7 @@ import { matchesModelPickerBadges } from '@/frontend/components/ModelPicker/badg
 import { usePreference } from '@/frontend/data';
 import { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
+import { isHelperConnected } from '@/shared/contracts/phoneControl';
 
 import { isPhoneControlAvailable } from '../../../../../../modules/phone-control';
 import { BUILTIN_TOOLS } from '../builtinTools';
@@ -23,11 +24,7 @@ import { BuiltinToolPage } from '../components/BuiltinToolPage';
 import { PhoneControlAdvancedSettings } from './PhoneControlAdvancedSettings';
 import { PhoneControlAppAccess } from './PhoneControlAppAccess';
 import { PhoneControlPairingSheet } from './PhoneControlPairingSheet';
-import {
-  getPhoneControlReadiness,
-  isHelperConnected,
-  PHONE_CONTROL_READINESS_KEYS,
-} from './phoneControlReadiness';
+import { getPhoneControlReadiness, PHONE_CONTROL_READINESS_KEYS } from './phoneControlReadiness';
 import { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
 const READINESS_DESCRIPTIONS = {
@@ -62,10 +59,16 @@ function PhoneControlSettings() {
   const { t } = useTranslation();
   const { toast } = useToast();
   const phone = usePhoneControl();
-  const check = usePhoneControlSelfCheck(phone.runSelfCheck);
+  const router = useRouter();
+  const { pairing } = useLocalSearchParams<{ pairing?: string }>();
   const openProviderSetup = useOpenProviderSetup(BUILTIN_TOOLS.phoneControl.pathname);
   const [enabled, setEnabled] = usePreference('feature.phone_control.enabled');
   const [mode, setMode] = usePreference('feature.phone_control.mode');
+  const isBackground = mode === 'virtual_display';
+  const check = usePhoneControlSelfCheck(
+    phone.runSelfCheck,
+    enabled && isBackground ? phone.reconnectHelper : undefined,
+  );
   const [visionModelId, setVisionModelId] = usePreference('feature.phone_control.vision_model_id');
   const [confirmSensitive, setConfirmSensitive] = usePreference(
     'feature.phone_control.confirm_sensitive_actions',
@@ -83,13 +86,16 @@ function PhoneControlSettings() {
     (selfCheck?.androidApiLevel ?? Number(Platform.Version)) >= 31 &&
     selfCheck?.canCreateVirtualDisplay !== false;
   const readiness = getPhoneControlReadiness(enabled, mode, floatingCapsule, selfCheck);
-  const isBackground = mode === 'virtual_display';
   const connected = isHelperConnected(selfCheck);
   const foregroundLabel = t('phoneControl.mode.foreground.label');
   const backgroundLabel = t('phoneControl.mode.virtualDisplay.label');
   const modelLabel = t('phoneControl.visionModel.title');
   const followChatLabel = t('phoneControl.visionModel.followChat');
-  const closePicker = () => setPicker(null);
+  const retryPairing = pairing === 'retry';
+  const closePicker = () => {
+    if (retryPairing) router.setParams({ pairing: undefined });
+    setPicker(null);
+  };
 
   const savePreference = async (update: () => Promise<void>) => {
     const outcome = await save(update);
@@ -115,13 +121,13 @@ function PhoneControlSettings() {
         label: t('phoneControl.mode.useForeground'),
         onPress: () => void savePreference(() => setMode('foreground_accessibility')),
       };
-    } else if (isBackground && !connected) {
-      nextStep = { label: t('phoneControl.guided.setUp'), onPress: () => setPicker('guided') };
-    } else if (!isBackground && !selfCheck.accessibilityEnabled) {
+    } else if (!selfCheck.accessibilityEnabled) {
       nextStep = {
         label: t('phoneControl.setup.accessibility.open'),
         onPress: () => openSettings(phone.openAccessibilitySettings),
       };
+    } else if (isBackground && !connected) {
+      nextStep = { label: t('phoneControl.guided.setUp'), onPress: () => setPicker('guided') };
     } else if (floatingCapsule && !selfCheck.overlayPermissionGranted) {
       nextStep = {
         label: t('phoneControl.setup.capsule.open'),
@@ -136,7 +142,11 @@ function PhoneControlSettings() {
       ? t('phoneControl.selfCheck.unchecked')
       : t(connected ? 'phoneControl.helper.connected' : 'phoneControl.mode.needsPairing');
   const statusTitle = t(PHONE_CONTROL_READINESS_KEYS[readiness]);
-  const statusDescription = t(READINESS_DESCRIPTIONS[readiness]);
+  const statusDescription = t(
+    isBackground && supportsBackground && readiness === 'setup'
+      ? READINESS_DESCRIPTIONS.background
+      : READINESS_DESCRIPTIONS[readiness],
+  );
 
   return (
     <>
@@ -211,6 +221,31 @@ function PhoneControlSettings() {
             }}
             selected={!isBackground}
           />
+          <Section.Item
+            accessibilityHint={t('phoneControl.setup.accessibility.description')}
+            label={t('phoneControl.selfCheck.accessibility')}
+            onPress={() => openSettings(phone.openAccessibilitySettings)}
+            testID="phone-control-open-accessibility"
+            trailing={
+              <Text className="text-sm text-muted-foreground">
+                {t(
+                  !selfCheck
+                    ? 'phoneControl.selfCheck.unchecked'
+                    : selfCheck.accessibilityEnabled
+                      ? 'phoneControl.selfCheck.ready'
+                      : 'phoneControl.selfCheck.missing',
+                )}
+              </Text>
+            }
+          />
+          {selfCheck?.supportsRestrictedSettingsUnlock && !selfCheck.accessibilityEnabled ? (
+            <Section.Item
+              description={t('phoneControl.setup.accessibility.restrictedSettings')}
+              label={t('phoneControl.setup.accessibility.openAppInfo')}
+              onPress={() => openSettings(phone.openAppDetailsSettings)}
+              testID="phone-control-open-app-details"
+            />
+          ) : null}
           {isBackground && supportsBackground && !connected ? (
             <Section.Item
               label={t('phoneControl.guided.title')}
@@ -263,7 +298,7 @@ function PhoneControlSettings() {
           screenAwake={screenAwake}
         />
       </BuiltinToolPage>
-      {picker === 'guided' || picker === 'manual' ? (
+      {retryPairing || picker === 'guided' || picker === 'manual' ? (
         <PhoneControlPairingSheet
           initialManual={picker === 'manual'}
           onClosed={closePicker}

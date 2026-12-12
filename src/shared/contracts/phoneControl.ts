@@ -59,6 +59,12 @@ export type PhoneControlBlockedReason = 'system_dialog' | 'protected_app' | 'key
 
 export type PhoneControlHelperStatus = 'connected' | 'disconnected' | 'unavailable';
 
+export function isHelperConnected(
+  check: Pick<PhoneControlSelfCheck, 'helperConnected' | 'helperStatus'> | null,
+) {
+  return check?.helperConnected === true && check.helperStatus === 'connected';
+}
+
 export interface PhoneControlSelfCheck {
   platformSupported: boolean;
   androidApiLevel: number | null;
@@ -205,6 +211,8 @@ export type PhoneControlPairingPhase =
   | 'pairing'
   | 'connecting'
   | 'connected'
+  | 'cancelled'
+  | 'error'
   | 'failed';
 
 export interface PhoneControlPairingStatus {
@@ -257,6 +265,7 @@ export interface PhoneControlState {
 export interface PhoneControlModule {
   getSnapshot(): PhoneControlState;
   subscribe(listener: () => void): () => void;
+  reconnectHelper(): Promise<boolean>;
   runSelfCheck(): Promise<PhoneControlSelfCheck>;
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
   openAccessibilitySettings(): Promise<boolean>;

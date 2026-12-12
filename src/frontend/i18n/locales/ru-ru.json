@@ -1943,7 +1943,7 @@
   "phoneControl.overlay.stopFailed": "Не удалось остановить задачу на телефоне",
   "phoneControl.overlay.takeOver": "Взять управление",
   "phoneControl.readiness.background": "Всё готово для фоновых задач",
-  "phoneControl.readiness.backgroundDescription": "Пока задачи выполняются на отдельном экране, телефон остаётся в вашем распоряжении.",
+  "phoneControl.readiness.backgroundDescription": "Для фонового режима нужна служба специальных возможностей и подключение помощника через беспроводную отладку или USB.",
   "phoneControl.readiness.foreground": "Всё готово для задач на экране",
   "phoneControl.readiness.foregroundDescription": "На экране видно, как открываются приложения и нажимаются кнопки.",
   "phoneControl.readiness.off": "Выключено",

@@ -1,6 +1,7 @@
 import { startActivityAsync } from 'expo-intent-launcher';
 
 import { raceAbort } from '@/backend/utils/raceAbort';
+import { isHelperConnected } from '@/shared/contracts/phoneControl';
 import type {
   PhoneControlActionRequest,
   PhoneControlActionResult,
@@ -51,6 +52,7 @@ export class PhoneControlDriver {
       supportsImeIsolation: check.supportsImeIsolation ?? null,
     };
   };
+  reconnectHelper = () => this.native.reconnectHelper();
   listInstalledApps = () => this.native.listInstalledApps();
 
   setBlockedPackages(packages: string[]): Promise<void> {
@@ -73,7 +75,7 @@ export class PhoneControlDriver {
 
     const check = selfCheck ?? (await this.runSelfCheck().catch(() => null));
     if (!check) throw new Error('Cannot verify background mode (self_check_failed).');
-    if (!check.helperConnected)
+    if (!isHelperConnected(check))
       throw new Error('Reconnect the Phone Control helper (wireless_shell_disconnected).');
     if (!check.canCreateVirtualDisplay)
       throw new Error(
@@ -92,13 +94,13 @@ export class PhoneControlDriver {
     throw new Error('Could not create a virtual display (virtual_display_creation_failed).');
   }
 
-  async isSurfaceAvailable(surface: PhoneControlSurface) {
+  async isSurfaceAvailable(surface: PhoneControlSurface, selfCheck?: PhoneControlSelfCheck) {
     if (surface.mode === 'foreground_accessibility') return true;
     const [check, display] = await Promise.all([
-      this.runSelfCheck(),
+      selfCheck ?? this.runSelfCheck(),
       this.native.getVirtualDisplayStatus(),
     ]);
-    return check.helperConnected && surface.displayId === display.displayId;
+    return isHelperConnected(check) && surface.displayId === display.displayId;
   }
 
   launchApp = (packageName: string, displayId: number) =>

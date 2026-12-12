@@ -1868,7 +1868,7 @@
   "phoneControl.overlay.stopFailed": "無法停止手機任務",
   "phoneControl.overlay.takeOver": "接管",
   "phoneControl.readiness.background": "可以執行背景任務",
-  "phoneControl.readiness.backgroundDescription": "任務會在獨立畫面中執行，你可以照常使用手機。",
+  "phoneControl.readiness.backgroundDescription": "背景模式需要開啟無障礙服務，並透過無線偵錯或 USB 連接助手。",
   "phoneControl.readiness.foreground": "可以在螢幕上執行任務",
   "phoneControl.readiness.foregroundDescription": "你可以在螢幕上看到任務開啟應用程式、點選控制項的過程。",
   "phoneControl.readiness.off": "已關閉",

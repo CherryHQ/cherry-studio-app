@@ -1918,7 +1918,7 @@
   "phoneControl.overlay.stopFailed": "Sarcina de pe telefon nu a putut fi oprită",
   "phoneControl.overlay.takeOver": "Preia controlul",
   "phoneControl.readiness.background": "Pregătit pentru sarcini în fundal",
-  "phoneControl.readiness.backgroundDescription": "Poți folosi telefonul în timp ce sarcinile rulează pe un ecran separat.",
+  "phoneControl.readiness.backgroundDescription": "Modul în fundal necesită serviciul de accesibilitate și conectarea asistentului prin depanare wireless sau USB.",
   "phoneControl.readiness.foreground": "Pregătit pentru sarcini pe ecran",
   "phoneControl.readiness.foregroundDescription": "Poți vedea pe ecran cum se deschid aplicațiile și cum sunt apăsate butoanele.",
   "phoneControl.readiness.off": "Oprit",

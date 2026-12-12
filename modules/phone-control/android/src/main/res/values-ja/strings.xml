@@ -1,11 +1,18 @@
 <resources>
+  <string name="phone_control_service_label">Cherry スマートフォン操作</string>
+  <string name="phone_control_service_description">スマートフォン操作の使用中に、Cherry が画面を読み取ったりアプリを操作したりできるようにします。</string>
+  <string name="phone_control_capsule_label">Cherry スマートフォン操作</string>
+  <string name="phone_control_takeover_label">操作が必要です</string>
+  <string name="phone_control_stop">停止</string>
+  <string name="phone_control_user_done">完了</string>
   <string name="phone_control_review_confirm">確認する</string>
   <string name="phone_control_pairing_channel">ワイヤレスデバッグのペア設定コード</string>
   <string name="phone_control_pairing_title">Cherry のスマートフォン操作をペア設定</string>
   <string name="phone_control_pairing_searching">ワイヤレスデバッグを開き、「ペア設定コードによるデバイスのペア設定」を選択してください。</string>
   <string name="phone_control_pairing_reply">6 桁のペア設定コードを入力</string>
   <string name="phone_control_pairing_working">ペア設定して接続しています…</string>
-  <string name="phone_control_pairing_success">バックグラウンドで操作できます</string>
+  <string name="phone_control_pairing_success">バックグラウンドヘルパーに接続しました</string>
+  <string name="phone_control_pairing_retry">ペア設定の有効期限が切れました。タップしてスマートフォン操作を開き、新しいコードでもう一度お試しください。</string>
   <string name="phone_control_pairing_invalid">6 桁のコードを確認してください。有効期限が切れた場合はペア設定画面を開き直してください。</string>
   <string name="phone_control_pairing_not_found">ペア設定サービスが見つかりません。ペア設定画面を開き、コードを返信してください。</string>
   <string name="phone_control_pairing_connect_error">ペア設定できましたが、接続できませんでした。ワイヤレスデバッグを確認して再試行してください。</string>

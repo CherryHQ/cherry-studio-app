@@ -1868,7 +1868,7 @@
   "phoneControl.overlay.stopFailed": "Không thể dừng tác vụ trên điện thoại",
   "phoneControl.overlay.takeOver": "Tiếp quản",
   "phoneControl.readiness.background": "Sẵn sàng chạy tác vụ nền",
-  "phoneControl.readiness.backgroundDescription": "Bạn có thể dùng điện thoại như bình thường trong khi tác vụ chạy trên màn hình riêng.",
+  "phoneControl.readiness.backgroundDescription": "Chế độ nền cần dịch vụ trợ năng và kết nối với trợ lý qua tính năng gỡ lỗi không dây hoặc USB.",
   "phoneControl.readiness.foreground": "Sẵn sàng chạy tác vụ trên màn hình",
   "phoneControl.readiness.foregroundDescription": "Bạn có thể theo dõi các thao tác mở ứng dụng và nhấn nút ngay trên màn hình.",
   "phoneControl.readiness.off": "Đã tắt",

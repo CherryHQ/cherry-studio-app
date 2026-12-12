@@ -1893,7 +1893,7 @@
   "phoneControl.overlay.stopFailed": "Telefondaki görev durdurulamadı",
   "phoneControl.overlay.takeOver": "Kontrolü devral",
   "phoneControl.readiness.background": "Arka plan görevleri için hazır",
-  "phoneControl.readiness.backgroundDescription": "Görevler ayrı bir ekranda çalışırken telefonunuzu kullanabilirsiniz.",
+  "phoneControl.readiness.backgroundDescription": "Arka plan modu için erişilebilirlik hizmeti ve kablosuz hata ayıklama veya USB üzerinden yardımcı bağlantısı gerekir.",
   "phoneControl.readiness.foreground": "Ekrandaki görevler için hazır",
   "phoneControl.readiness.foregroundDescription": "Uygulamaların açıldığını ve düğmelere dokunulduğunu ekranınızda görebilirsiniz.",
   "phoneControl.readiness.off": "Kapalı",

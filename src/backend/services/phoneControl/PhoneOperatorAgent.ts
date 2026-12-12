@@ -622,7 +622,9 @@ export class PhoneOperatorAgent {
         isVerifying = false;
         feedback = result.ok
           ? 'The action was dispatched. Check the screen to determine what happened.'
-          : `Android reported ${result.message ?? 'an action failure'}. Inspect the screen before retrying.`;
+          : result.message === 'no_focused_input'
+            ? 'Android reported no_focused_input. Tap the intended editable field before typing again.'
+            : `Android reported ${result.message ?? 'an action failure'}. Inspect the screen before retrying.`;
         if (!result.ok && gate.isCurrent(generation)) {
           if (result.message === 'app_conflict') gate.pause('app_conflict');
           else await this.recoverSurface(task, surface, generation);

@@ -62,6 +62,7 @@ export interface PhoneControlNativeModule extends Pick<
   EventEmitter<PhoneControlNativeEvents>,
   'addListener'
 > {
+  reconnectHelper(): Promise<boolean>;
   getSelfCheck(): Promise<PhoneControlSelfCheck>;
   listInstalledApps(): Promise<PhoneControlAppInfo[]>;
   setBlockedPackages(packages: string[]): Promise<void>;
@@ -135,6 +136,7 @@ function inactiveDisplay(): PhoneControlVirtualDisplayStatus {
 const unsupported = async () => false;
 const noOperation = async () => {};
 const fallback: PhoneControlNativeModule = {
+  reconnectHelper: unsupported,
   getSelfCheck: async () => unsupportedSelfCheck(),
   listInstalledApps: async () => [],
   setBlockedPackages: noOperation,

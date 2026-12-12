@@ -6,10 +6,10 @@ import { Text, View } from 'react-native';
 
 import type { usePhoneControl } from '@/frontend/hooks/phoneControl';
 import { useAsyncAction } from '@/frontend/hooks/useAsyncAction';
-import type { PhoneControlOemFamily } from '@/shared/contracts/phoneControl';
+import { isHelperConnected, type PhoneControlOemFamily } from '@/shared/contracts/phoneControl';
 
 import { PhoneControlDiagnostics } from './PhoneControlDiagnostics';
-import { isHelperConnected, needsOemSecurityGuidance } from './phoneControlReadiness';
+import { needsOemSecurityGuidance } from './phoneControlReadiness';
 import type { usePhoneControlSelfCheck } from './usePhoneControlSelfCheck';
 
 function getOemBackgroundItem(oemFamily: PhoneControlOemFamily | undefined, t: TFunction) {
@@ -105,21 +105,6 @@ export function PhoneControlAdvancedSettings({
       {expanded ? (
         <>
           <Section title={t('phoneControl.settings.permissions')}>
-            <Section.Item
-              description={t('phoneControl.setup.accessibility.description')}
-              label={t('phoneControl.selfCheck.accessibility')}
-              onPress={() => openSettings(phone.openAccessibilitySettings)}
-              testID="phone-control-open-accessibility"
-              trailing={permission(check?.accessibilityEnabled)}
-            />
-            {check?.supportsRestrictedSettingsUnlock && !check.accessibilityEnabled ? (
-              <Section.Item
-                description={t('phoneControl.setup.accessibility.restrictedSettings')}
-                label={t('phoneControl.setup.accessibility.openAppInfo')}
-                onPress={() => openSettings(phone.openAppDetailsSettings)}
-                testID="phone-control-open-app-details"
-              />
-            ) : null}
             <Section.Item
               description={t('phoneControl.setup.capsule.description')}
               label={t('phoneControl.selfCheck.overlay')}

@@ -28,6 +28,8 @@ const PHASE_LABELS = {
   connecting: 'phoneControl.guided.connecting',
   connected: 'phoneControl.helper.connected',
   failed: 'phoneControl.guided.failed',
+  error: 'phoneControl.guided.failed',
+  cancelled: 'phoneControl.guided.idle',
 } as const satisfies Record<PhoneControlPairingPhase, string>;
 
 export function PhoneControlPairingSheet({

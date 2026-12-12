@@ -1893,7 +1893,7 @@
   "phoneControl.overlay.stopFailed": "Δεν ήταν δυνατή η διακοπή της εργασίας στο τηλέφωνο",
   "phoneControl.overlay.takeOver": "Ανάληψη ελέγχου",
   "phoneControl.readiness.background": "Έτοιμο για εργασίες στο παρασκήνιο",
-  "phoneControl.readiness.backgroundDescription": "Όσο οι εργασίες εκτελούνται σε ξεχωριστή οθόνη, μπορείτε να χρησιμοποιείτε το τηλέφωνο.",
+  "phoneControl.readiness.backgroundDescription": "Η λειτουργία παρασκηνίου απαιτεί την υπηρεσία προσβασιμότητας και σύνδεση του βοηθού μέσω ασύρματου εντοπισμού σφαλμάτων ή USB.",
   "phoneControl.readiness.foreground": "Έτοιμο για εργασίες στην οθόνη",
   "phoneControl.readiness.foregroundDescription": "Βλέπετε τις εφαρμογές να ανοίγουν και τις ενέργειες να εκτελούνται στην οθόνη σας.",
   "phoneControl.readiness.off": "Ανενεργό",

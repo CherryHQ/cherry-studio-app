@@ -54,6 +54,7 @@ test('declares the Android capabilities and binds the configured accessibility s
       'SYSTEM_ALERT_WINDOW',
       'FOREGROUND_SERVICE',
       'INTERNET',
+      'CHANGE_WIFI_MULTICAST_STATE',
       'POST_NOTIFICATIONS',
       'WAKE_LOCK',
       'REQUEST_IGNORE_BATTERY_OPTIMIZATIONS',
@@ -122,8 +123,10 @@ test('gates the helper handoff on shell identity, the installed APK and a single
     /Os\.setgid\(Process\.SHELL_UID\)[\s\S]*?Os\.setuid\(Process\.SHELL_UID\)[\s\S]*?ProcessBuilder/,
   );
   expect(helper).toContain('val nonce = readNonce()');
-  expect(helper).toMatch(
-    /token\.linkToDeath[\s\S]*?service\.releaseAll\(\)[\s\S]*?exitProcess\(0\)/,
+  expect(helper).toContain('service.watchClient(token)');
+  expect(shell).toContain('token.linkToDeath(clientDeath, 0)');
+  expect(shell).toMatch(
+    /clientDeath = IBinder\.DeathRecipient[\s\S]*?releaseAll\(\)[\s\S]*?exitProcess\(0\)/,
   );
   expect(hub).toMatch(/binder\.linkToDeath[\s\S]*?connection\.value = null/);
 });
@@ -154,6 +157,7 @@ test('ships the AIDL protocol and retains all runtime entry points under R8', ()
     'int setClipText(String text);',
     'boolean restoreClip();',
     'boolean injectCtrlKey(int displayId, int keyCode);',
+    'oneway void shutdown();',
   ]);
   for (const name of [
     'IPhoneControlShell',
@@ -189,6 +193,7 @@ test('keeps touch exploration disabled in XML and all phone-control Kotlin sourc
 
 const methods = [
   'getSelfCheck',
+  'reconnectHelper',
   'listInstalledApps',
   'setBlockedPackages',
   'launchApp',
@@ -270,7 +275,17 @@ test('scopes direct replies to the current pairing session and releases the broa
   );
   expect(notifier).toContain('MAX_ALERTS = 3');
   expect(receiver).toMatch(
-    /goAsync\(\)[\s\S]*?session.submit\(intent\)[\s\S]*?finally\s*\{\s*pending.finish\(\)/,
+    /goAsync\(\)[\s\S]*?withTimeoutOrNull\(8_000\)[\s\S]*?session.submit\(intent\)[\s\S]*?finally\s*\{\s*pending.finish\(\)/,
+  );
+  expect(receiver).toMatch(/if \(session == null\)[\s\S]*?notifyExpiredReply\(context, intent\)/);
+  const retry = notifier.split('fun notifyExpiredReply(')[1]!.split('private const val')[0]!;
+  expect(retry).toContain('if (intent.action != REPLY) return');
+  expect(retry).not.toMatch(/RemoteInput|pairAndConnect/);
+  expect(retry).toMatch(
+    /pairingRetryIntent\(context\)[\s\S]*?PendingIntent.getActivity[\s\S]*?FLAG_IMMUTABLE[\s\S]*?phone_control_pairing_retry[\s\S]*?setContentIntent\(retry\)[\s\S]*?notify\(READY_ID/,
+  );
+  expect(bridge).toMatch(
+    /Intent.ACTION_VIEW[\s\S]*?\/plugins\/tools\/phone-control\?pairing=retry[\s\S]*?setComponent\(launch.component\)/,
   );
   const keys = [
     ...new Set(
@@ -279,9 +294,15 @@ test('scopes direct replies to the current pairing session and releases the broa
   ];
   const locales = readdirSync(join(android, 'res')).filter((name) => /^values(?:-|$)/.test(name));
   expect(locales).toHaveLength(13);
+  const stringKeys = (source: string) =>
+    [...source.matchAll(/<string name="([^"]+)">[^<]+<\/string>/g)].map(([, key]) => key).sort();
+  const expected = stringKeys(readFileSync(join(android, 'res/values/strings.xml'), 'utf8'));
+  expect(expected).toEqual(
+    expect.arrayContaining(['phone_control_capsule_label', 'phone_control_pairing_retry', ...keys]),
+  );
   for (const locale of locales) {
     const strings = readFileSync(join(android, 'res', locale, 'strings.xml'), 'utf8');
-    for (const key of keys) expect(strings).toContain(`name="${key}"`);
+    expect({ locale, keys: stringKeys(strings) }).toEqual({ locale, keys: expected });
   }
 });
 
@@ -384,9 +405,11 @@ test('reports helper connectivity and actual display capabilities independently 
   expect(check).toContain('"canCreateVirtualDisplay" to displaySupported');
   expect(check).toContain('"supportsIndependentFocus" to independentFocus');
   expect(check).toContain('"supportsImeIsolation" to imeIsolation');
-  expect(check).toContain('"canCaptureScreen" to (canCapture || displayReady)');
+  expect(check).toContain('"canCaptureScreen" to (canCapture || (displayReady && accessibility))');
   expect(check).toContain('"canDispatchTouch" to (canDispatch || displayReady)');
-  expect(check).toContain('"recommendedMode" to if (displayReady) "virtual_display"');
+  expect(check).toContain(
+    '"recommendedMode" to if (displayReady && accessibility) "virtual_display"',
+  );
   expect(check).not.toMatch(/"wirelessShellConnected"|"independentFocusSupported" to/);
 });
 
@@ -410,16 +433,20 @@ test('discovers only on-device ADB endpoints and probes the TLS greeting before 
   expect(virtualDisplay).toContain('nsd.resolveService(');
   expect(virtualDisplay).toContain('it.isLoopbackAddress || it in addresses');
   expect(virtualDisplay).toMatch(
-    /discoverLocalPorts\(CONNECT_SERVICE,[\s\S]*?getInt\("lastConnectPort"[\s\S]*?LocalAdbPortProbe.findConnectPorts\(/,
+    /discoverLocalPorts\(CONNECT_SERVICE,[\s\S]*?LocalAdbPortProbe.findConnectPort\([\s\S]*?getInt\("lastConnectPort"/,
   );
   const probe = kotlinSource('LocalAdbPortProbe');
-  expect(probe).toContain('"/proc/net/tcp", "/proc/net/tcp6"');
+  expect(probe).not.toContain('/proc/net/tcp');
+  expect(probe).toContain('"/system/bin/getprop", "service.adb.tls.port"');
+  expect(probe).toMatch(/publishedPort\(\)\?\.takeIf \{ it !in excluded && offersAdbTls\(it\)/);
+  const discovery = virtualDisplay.split('private suspend fun discoverLocalPorts(')[1]!;
+  expect(discovery).toMatch(
+    /requestedPort != null\) return listOf\(requestedPort\)[\s\S]*?createMulticastLock[\s\S]*?try \{[\s\S]*?multicastLock\?\.acquire\(\)[\s\S]*?nsd.discoverServices[\s\S]*?finally \{[\s\S]*?multicastLock.release\(\)/,
+  );
   expect(probe).toContain('SocketChannel.open()');
   expect(probe.match(/InetSocketAddress\(([^,]+),/g)).toEqual(['InetSocketAddress("127.0.0.1",']);
   expect(probe).toContain('reply.getInt(0) == stls');
   expect(probe).toContain('reply.getInt(20) == stls.inv()');
-  expect(probe).toMatch(/fun findConnectPorts\([^)]*\): List<Int>/);
-  expect(probe).not.toContain('.firstOrNull');
 });
 
 test('settles local discovery, drops lost services and tries other ports before revoking pairing', () => {
@@ -437,7 +464,7 @@ test('settles local discovery, drops lost services and tries other ports before 
     ?.split('private suspend fun')[0];
   expect(connect).toMatch(/ShellConnection\.UNAUTHORIZED -> unauthorized = true/);
   expect(connect).toMatch(
-    /findConnectPorts\([\s\S]*?if \(unauthorized\) \{[^}]*putBoolean\("paired", false\)/,
+    /findConnectPort\([\s\S]*?if \(unauthorized\) \{[^}]*putBoolean\("paired", false\)/,
   );
   expect(connect).toContain('return ShellConnection.CONNECTED');
 });
@@ -466,10 +493,10 @@ test('checks the virtual display task owner independently of the accessibility w
   );
   expect(capture).toContain('includeScreenshot && !sensitive');
   expect(capture).toContain('currentOwner != shellPackage');
-  expect(bridge).toContain('if (!virtual && accessibility == null)');
+  expect(bridge).toContain('if (accessibility == null)');
   expect(bridge).toContain('if (virtual) Rect(0, 0, size.x, size.y)');
   expect(bridge).toContain(
-    'displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::safeToType)',
+    'displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::canPaste)',
   );
   expect(virtualDisplay).toMatch(
     /finally\s*\{\s*restored = withContext\(NonCancellable\)[^\n]*restoreClip\(\)/,
@@ -545,19 +572,19 @@ test('detaches both launches from ADB and retains the verified Binder after clos
     /openStream\("exec:sh -c [\s\S]*?launch.detached[\s\S]*?openOutputStream\(\)[\s\S]*?"\$nonce\\n"[\s\S]*?HelperHub.connections.first[\s\S]*?helperCapabilities\(\) != null[\s\S]*?launcher\?\.close\(\)/,
   );
   expect(launch).not.toMatch(/openOutputStream\(\)\.use/);
-  expect(launch).toContain('if (!attached) HelperHub.detach(nonce)');
+  expect(launch).toContain('if (!attached) HelperHub.resetHelper(nonce)');
   expect(
     virtualDisplay.split('private fun disconnectLocked()')[1]?.split('private fun')[0],
   ).not.toContain('detach');
 });
 
 test('bounds paired helper recovery at setup boundaries without retrying agent actions', () => {
+  const check = bridge.split('private suspend fun selfCheck()')[1]!.split('private fun')[0]!;
+  expect(check).not.toContain('reconnectHelper');
   expect(bridge).toMatch(
-    /fun selfCheck\(\)[\s\S]*?reconnectHelperIfPaired\(\)[\s\S]*?helperCapabilities\(\)/,
+    /AsyncFunction\("reconnectHelper"\)[\s\S]*?getBridge\(\)\?\.reconnectHelperIfPaired\(\) == true/,
   );
-  expect(virtualDisplay).toMatch(
-    /fun create\(options[\s\S]*?reconnectHelperIfPaired\(\)[\s\S]*?val shell = HelperHub.shell/,
-  );
+  expect(virtualDisplay.match(/\breconnectHelperIfPaired\(\)/g)).toHaveLength(1);
   expect(virtualDisplay).toMatch(/fun afterAdbConnect\([\s\S]*?reconnectHelperIfPaired/);
   expect(virtualDisplay).toContain(
     'identity.hasIdentity && pairingPreferences.getBoolean("paired", false)',
@@ -608,7 +635,22 @@ test('only falls back to clipboard on virtual displays after rechecking window s
   const input = bridge.split('"input_text" -> {')[1]!.split('"back", "home"')[0]!;
   expect(input).toMatch(/mayExposeScreenshot\(id, window, fullDisplay = false\)/);
   expect(input).toMatch(
-    /!safeToType\(\)[\s\S]*?accessibility.setText\(id, window, text\)[\s\S]*?applied \|\| \(virtual &&[\s\S]*?inputTextViaClipboard\(id, text, currentPackage, ::safeToType\)/,
+    /!safeToType\(\)[\s\S]*?accessibility.setText\(id, window, text\)[\s\S]*?!accessibility.hasFocusedEditableNode\(id\)[\s\S]*?"no_focused_input"[\s\S]*?!virtual[\s\S]*?focusedInputSignature\(id\)[\s\S]*?inputTextViaClipboard\(id, text, currentPackage, ::canPaste\)/,
+  );
+  expect(input).toMatch(
+    /fun canPaste\(\)[\s\S]*?safeToType\(\) && accessibility.hasFocusedEditableNode\(id\)/,
+  );
+  expect(input).toMatch(
+    /inputTextViaClipboard[\s\S]*?!accessibility.hasFocusedEditableNode\(id\)[\s\S]*?val after = accessibility.focusedInputSignature\(id\)[\s\S]*?after == before[\s\S]*?"input_unverified"/,
+  );
+  const focus = service
+    .split('fun <T> withFocusedEditableNode')[1]!
+    .split('internal fun setText(')[0]!;
+  expect(focus).toMatch(
+    /FOCUS_INPUT[\s\S]*?!node.isFocused[\s\S]*?!node.isEditable[\s\S]*?isSensitiveNode\(node\)[\s\S]*?read\(node\)[\s\S]*?node.recycle\(\)/,
+  );
+  expect(focus).toMatch(
+    /fun focusedInputSignature[\s\S]*?withFocusedEditableNode\(displayId\)[\s\S]*?isShowingHintText[\s\S]*?node.text/,
   );
   const paste = virtualDisplay
     .split('suspend fun inputTextViaClipboard(')[1]!
@@ -768,6 +810,7 @@ test('returns a stable inert bridge when the Expo native module is unavailable',
     recommendedMode: 'foreground_accessibility',
     issues: ['platform_unsupported'],
   });
+  await expect(fallback.reconnectHelper()).resolves.toBe(false);
   await expect(fallback.listInstalledApps()).resolves.toEqual([]);
   await expect(fallback.setBlockedPackages(['com.example.private'])).resolves.toBeUndefined();
   await expect(fallback.captureState(0, true)).resolves.toBeNull();
@@ -819,3 +862,85 @@ test.each([
     else expect(requireOptionalNativeModule).not.toHaveBeenCalled();
   },
 );
+
+test('shuts down the authenticated helper before discarding its identity or replacing the pairing', () => {
+  const reset = hub.split('fun resetHelper(')[1]!.split('@Suppress')[0]!;
+  expect(reset).toMatch(
+    /pending.clear\(\)[\s\S]*?attachedNonce != nonce[\s\S]*?shell\?\.shutdown\(\)[\s\S]*?connection.value = null/,
+  );
+  expect(virtualDisplay).toMatch(
+    /fun clearPairing\(\)[\s\S]*?destroy\(\)[\s\S]*?HelperHub.resetHelper\(\)[\s\S]*?identity.reset\(\)/,
+  );
+  expect(shell).toMatch(
+    /override fun shutdown\(\) = asShell[\s\S]*?releaseAll\(\)[\s\S]*?unlinkToDeath[\s\S]*?exitProcess\(0\)/,
+  );
+  expect(shell).toMatch(
+    /fun releaseAll\(\)[\s\S]*?releasing = true[\s\S]*?forEach\(::releaseDisplay\)/,
+  );
+});
+
+test('guards accessibility callbacks and API 30 entry points on Android 8–10', () => {
+  for (const [name, operation] of [
+    ['onAccessibilityEvent', 'eventDisplayId(event)'],
+    ['eventDisplayId', 'windowsOnAllDisplays'],
+    ['currentWindow', 'withCurrentRoot(displayId)'],
+    ['withCurrentRoot', 'windowsOnAllDisplays'],
+    ['mayCaptureDisplay', '?.displayId'],
+    ['dispatchTouch', '.setDisplayId(displayId)'],
+    ['screenshot', 'takeScreenshot(displayId'],
+  ] as const) {
+    const start = service.indexOf('fun ' + (name === 'withCurrentRoot' ? '<T> ' : '') + name + '(');
+    expect(start).toBeGreaterThan(0);
+    const body = service.slice(start).split(/\n  (?:private|internal|override) /)[0]!;
+    expect(body).toContain(operation);
+    expect(body.slice(0, body.indexOf(operation))).toMatch(
+      /if \(Build.VERSION.SDK_INT < 30\) return/,
+    );
+  }
+  expect(service).toContain('Build.VERSION.SDK_INT >= 33 && event.displayId >= 0');
+  expect(service).toContain('Build.VERSION.SDK_INT >= 34) takeScreenshotOfWindow');
+});
+
+test('only passive edge decorations bypass full-display root checks, never IMEs or overlays', () => {
+  const bars = service.split('fun isEdgeBar(')[1]!.split('private fun mayCaptureDisplay')[0]!;
+  expect(bars).toContain('window::getBoundsInScreen');
+  expect(bars).toMatch(
+    /bounds.top == 0 \|\| bounds.bottom == size.y[\s\S]*?bounds.height\(\) <= maxOf\(size.y \* 0.15, 220.0\)/,
+  );
+  expect(bars).toMatch(
+    /bounds.left == 0 \|\| bounds.right == size.x[\s\S]*?bounds.width\(\) <= maxOf\(size.x \* 0.15, 160.0\)/,
+  );
+  const scan = service
+    .split('private fun mayCaptureDisplay(')[1]!
+    .split('internal fun matchesTarget')[0]!;
+  expect(scan).toMatch(/getDisplay\(displayId\)[\s\S]*?getRealSize\(size\)/);
+  expect(scan).toMatch(
+    /TYPE_SYSTEM -> \{\s*if \(window.isActive \|\| window.isFocused\) return false\s*if \(isEdgeBar\(window, size\)\) continue\s*\}/,
+  );
+  expect(scan).toContain('TYPE_ACCESSIBILITY_OVERLAY -> return false');
+  expect(scan).toMatch(
+    /TYPE_APPLICATION, AccessibilityWindowInfo.TYPE_INPUT_METHOD -> Unit[\s\S]*?window.root \?: return false[\s\S]*?isBlockedOwner\(owner\)[\s\S]*?hasSensitiveContent\(root\)/,
+  );
+  expect(service).toMatch(/isKeyguardLocked == true[\s\S]*?"keyguard"/);
+});
+
+test('invalidates queued and cached frames after input IPC, including lost replies', () => {
+  const dispatch = bridge.split('fun beforeDispatch()')[1]!.split('val ok = when')[0]!;
+  expect(dispatch).not.toContain('requestFreshFrame');
+  expect(bridge).toMatch(
+    /accessibility.setText\(id, window, text\)\s*if \(applied\) \{\s*if \(virtual\) displayBridge\?\.requestFreshFrame\(id\)/,
+  );
+  for (const method of ['sendTap', 'sendSwipe', 'sendBack', 'sendHome', 'inputTextViaClipboard']) {
+    const body = virtualDisplay
+      .split('fun ' + method + '(')[1]!
+      .split(/\n  (?:private )?suspend fun /)[0]!;
+    expect(body).toContain('onDisplay(id) { it.inject');
+    expect(body).not.toContain('requestFreshFrame');
+  }
+  expect(virtualDisplay).toMatch(
+    /fun onDisplay\([\s\S]*?callHelper\(target.owner, false, call\)\s*\} finally \{[\s\S]*?requestFreshFrame\(id\)/,
+  );
+  expect(virtualDisplay).toMatch(
+    /fun requestFreshFrame\([\s\S]*?target.invalidate\(\)\s*target.discardPendingImages\(\)[\s\S]*?freshAfterMs = SystemClock.elapsedRealtime\(\) \+ 1L/,
+  );
+});

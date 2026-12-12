@@ -1893,7 +1893,7 @@
   "phoneControl.overlay.stopFailed": "Aufgabe auf dem Smartphone konnte nicht gestoppt werden",
   "phoneControl.overlay.takeOver": "Übernehmen",
   "phoneControl.readiness.background": "Bereit für Hintergrundaufgaben",
-  "phoneControl.readiness.backgroundDescription": "Du kannst dein Handy weiter nutzen, während Aufgaben auf einem separaten Bildschirm laufen.",
+  "phoneControl.readiness.backgroundDescription": "Der Hintergrundmodus erfordert den Bedienungshilfedienst und eine Verbindung zum Hilfsdienst über drahtloses Debugging oder USB.",
   "phoneControl.readiness.foreground": "Bereit für Aufgaben auf dem Bildschirm",
   "phoneControl.readiness.foregroundDescription": "Du siehst auf dem Bildschirm, wie Apps geöffnet und bedient werden.",
   "phoneControl.readiness.off": "Aus",

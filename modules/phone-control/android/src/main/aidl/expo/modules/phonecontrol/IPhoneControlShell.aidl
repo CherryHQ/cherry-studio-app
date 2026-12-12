@@ -21,4 +21,5 @@ interface IPhoneControlShell {
   int setClipText(String text);
   boolean restoreClip();
   boolean injectCtrlKey(int displayId, int keyCode);
+  oneway void shutdown();
 }

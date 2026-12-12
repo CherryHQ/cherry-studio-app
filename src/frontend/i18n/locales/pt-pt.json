@@ -1918,7 +1918,7 @@
   "phoneControl.overlay.stopFailed": "Não foi possível parar a tarefa no telemóvel",
   "phoneControl.overlay.takeOver": "Assumir o controlo",
   "phoneControl.readiness.background": "Tudo pronto para tarefas em segundo plano",
-  "phoneControl.readiness.backgroundDescription": "Pode continuar a usar o telemóvel enquanto as tarefas decorrem num ecrã separado.",
+  "phoneControl.readiness.backgroundDescription": "O modo em segundo plano requer o serviço de acessibilidade e uma ligação ao assistente por depuração sem fios ou USB.",
   "phoneControl.readiness.foreground": "Tudo pronto para tarefas no ecrã",
   "phoneControl.readiness.foregroundDescription": "Pode ver as aplicações a abrir e os controlos a serem tocados no seu ecrã.",
   "phoneControl.readiness.off": "Desativado",

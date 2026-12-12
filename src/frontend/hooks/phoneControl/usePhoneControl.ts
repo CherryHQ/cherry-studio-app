@@ -13,6 +13,7 @@ export function usePhoneControl() {
   // The runtime exposes bound methods whose identities survive snapshot updates.
   return {
     state,
+    reconnectHelper: phoneControl.reconnectHelper,
     runSelfCheck: phoneControl.runSelfCheck,
     listInstalledApps: phoneControl.listInstalledApps,
     pauseTask: phoneControl.pauseTask,

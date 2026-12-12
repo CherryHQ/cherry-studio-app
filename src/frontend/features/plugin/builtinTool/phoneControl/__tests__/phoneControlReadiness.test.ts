@@ -22,7 +22,7 @@ const ready: PhoneControlSelfCheck = {
   supportsImeIsolation: null,
   needsXiaomiSecuritySetting: false,
   needsOemShellSecuritySetting: false,
-  recommendedMode: 'foreground_accessibility',
+  recommendedMode: 'virtual_display',
   issues: [],
   checkedAt: 1,
 };
@@ -40,6 +40,17 @@ describe.each(['virtual_display', 'foreground_accessibility'] as const)('%s', (m
     ).toBe('setup');
   });
 
+  test('requires accessibility even with a connected helper', () => {
+    expect(
+      getPhoneControlReadiness(true, mode, false, {
+        ...ready,
+        accessibilityEnabled: false,
+        canCaptureScreen: false,
+        recommendedMode: 'foreground_accessibility',
+      }),
+    ).toBe('setup');
+  });
+
   test('overlay permission is required only when the capsule is enabled', () => {
     const check = { ...ready, overlayPermissionGranted: false };
     expect(getPhoneControlReadiness(true, mode, true, check)).toBe('setup');
@@ -49,8 +60,8 @@ describe.each(['virtual_display', 'foreground_accessibility'] as const)('%s', (m
   });
 });
 
-test('background tasks work without accessibility or foreground touch input', () => {
-  const check = { ...ready, accessibilityEnabled: false, canDispatchTouch: false };
+test('an accessible display can use the helper for touch input', () => {
+  const check = { ...ready, canDispatchTouch: false };
   expect(getPhoneControlReadiness(true, 'virtual_display', true, check)).toBe('background');
   expect(
     getPhoneControlReadiness(true, 'virtual_display', true, {

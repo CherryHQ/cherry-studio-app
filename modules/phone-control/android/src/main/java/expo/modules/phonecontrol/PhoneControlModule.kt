@@ -9,6 +9,7 @@ import android.content.pm.ApplicationInfo
 import android.content.pm.PackageManager
 import android.graphics.Path
 import android.graphics.Rect
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -85,6 +86,9 @@ class PhoneControlModule : Module() {
 
     AsyncFunction("getSelfCheck") Coroutine { ->
       withContext(Dispatchers.Main.immediate) { selfCheck() }
+    }
+    AsyncFunction("reconnectHelper") Coroutine { ->
+      withContext(Dispatchers.Main.immediate) { getBridge()?.reconnectHelperIfPaired() == true }
     }
     AsyncFunction("listInstalledApps") Coroutine { ->
       withContext(Dispatchers.IO) { listInstalledApps() }
@@ -312,7 +316,6 @@ class PhoneControlModule : Module() {
     val setup = app?.let(::AndroidOemSetup)
     val bridge = getBridge()
     val supported = Build.VERSION.SDK_INT >= 30 && app != null
-    bridge?.reconnectHelperIfPaired()
     val helper = bridge?.helperCapabilities()
     val helperConnected = helper != null
     val accessibility = supported && service != null
@@ -357,14 +360,14 @@ class PhoneControlModule : Module() {
         else -> "unavailable"
       },
       "canCreateVirtualDisplay" to displaySupported,
-      "canCaptureScreen" to (canCapture || displayReady),
+      "canCaptureScreen" to (canCapture || (displayReady && accessibility)),
       "canDispatchTouch" to (canDispatch || displayReady),
       "touchSlopPx" to touchSlopPx,
       "supportsIndependentFocus" to independentFocus,
       "supportsImeIsolation" to imeIsolation,
       "needsXiaomiSecuritySetting" to needsXiaomiSetting,
       "needsOemShellSecuritySetting" to (setup?.needsOemShellSecuritySetting() == true),
-      "recommendedMode" to if (displayReady) "virtual_display" else "foreground_accessibility",
+      "recommendedMode" to if (displayReady && accessibility) "virtual_display" else "foreground_accessibility",
       "issues" to buildList {
         if (!supported) add("platform_unsupported")
         if (supported && !accessibility) add("accessibility_unavailable")
@@ -591,7 +594,7 @@ class PhoneControlModule : Module() {
     val window = if (needsTarget) accessibility?.currentWindow(id) else null
     var currentPackage = window?.packageName
     if (needsTarget) {
-      if (!virtual && accessibility == null) return actionResult(false, "accessibility_unavailable")
+      if (accessibility == null) return actionResult(false, "accessibility_unavailable")
       if (!virtual && window == null) return actionResult(false, "window_unavailable")
       if (window?.blockedReason != null) return actionResult(false, "app_conflict")
       if (virtual) {
@@ -601,7 +604,7 @@ class PhoneControlModule : Module() {
         }
         currentPackage = currentPackage ?: shellPackage ?: return actionResult(false, "target_changed")
         if (protectedPackage(currentPackage) ||
-          accessibility?.currentWindow(Display.DEFAULT_DISPLAY)?.packageName == currentPackage) {
+          accessibility.currentWindow(Display.DEFAULT_DISPLAY)?.packageName == currentPackage) {
           return actionResult(false, "app_conflict")
         }
       }
@@ -629,9 +632,7 @@ class PhoneControlModule : Module() {
     fun beforeDispatch(): String? {
       if (!ownsDisplay(id)) return "display_unavailable"
       if (virtual && !hasUnlockedDevice()) return "keyguard"
-      val failure = consumeConfirmation(token)
-      if (failure == null) displayBridge?.requestFreshFrame(id)
-      return failure
+      return consumeConfirmation(token)
     }
 
     val ok = when (type) {
@@ -686,18 +687,33 @@ class PhoneControlModule : Module() {
       }
       "input_text" -> {
         val text = request["text"] as? String ?: return actionResult(false, "invalid_text")
-        // Reuse the complete window scan: passwords, data-sensitive nodes and incomplete scans
-        // all fail closed. Recheck after setText, which can itself move the input focus.
-        fun safeToType(): Boolean = hasUnlockedDevice() && service === accessibility && if (window == null) {
-          accessibility?.currentWindow(id) == null
-        } else {
-          accessibility?.mayExposeScreenshot(id, window, fullDisplay = false) == true
-        }
-        if (virtual && !safeToType()) return actionResult(false, "target_changed")
+        if (accessibility == null || window == null) return actionResult(false, "no_focused_input")
+        fun safeToType(): Boolean = hasUnlockedDevice() && service === accessibility &&
+          accessibility.mayExposeScreenshot(id, window, fullDisplay = false)
+        if (!safeToType()) return actionResult(false, "target_changed")
         beforeDispatch()?.let { return actionResult(false, it) }
-        val applied = window != null && accessibility != null && accessibility.setText(id, window, text)
-        applied || (virtual && currentPackage != null &&
-          displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::safeToType) == true)
+        val applied = accessibility.setText(id, window, text)
+        if (applied) {
+          if (virtual) displayBridge?.requestFreshFrame(id)
+          return actionResult(true)
+        }
+
+        // ACTION_SET_TEXT may have moved focus. Only the helper display supports clipboard fallback.
+        if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
+        if (!virtual || currentPackage == null) return actionResult(false, "action_rejected")
+        val before = accessibility.focusedInputSignature(id)
+        fun canPaste(): Boolean = safeToType() && accessibility.hasFocusedEditableNode(id) &&
+          accessibility.focusedInputSignature(id) == before
+        val pasted = displayBridge?.inputTextViaClipboard(id, text, currentPackage, ::canPaste) == true
+        if (!safeToType()) return actionResult(false, "target_changed")
+        if (!accessibility.hasFocusedEditableNode(id)) return actionResult(false, "no_focused_input")
+        if (!pasted) return actionResult(false, "action_rejected")
+        val after = accessibility.focusedInputSignature(id)
+        val value = after.first ?: return actionResult(false, "input_unverified")
+        if (after == before || (value != text && (text.isEmpty() || !value.contains(text)))) {
+          return actionResult(false, "input_unverified")
+        }
+        true
       }
       "back", "home", "recents" -> {
         if (type == "recents" && id != Display.DEFAULT_DISPLAY) {
@@ -780,6 +796,20 @@ class PhoneControlModule : Module() {
     else mapOf("ok" to ok)
 
   companion object {
+    internal fun pairingRetryIntent(app: Context): Intent? {
+      val launch = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return null
+      // Match app.config.ts for side-by-side development, preview and production installs.
+      val scheme = when {
+        app.packageName.endsWith(".dev") -> "cherrystudio-dev"
+        app.packageName.endsWith(".preview") -> "cherrystudio-preview"
+        else -> "cherrystudio"
+      }
+      return Intent(Intent.ACTION_VIEW, Uri.parse("$scheme:///plugins/tools/phone-control?pairing=retry"))
+        .setComponent(launch.component)
+        .setPackage(app.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
     // An evicted nonce would become usable again. Fail closed at the process-wide limit.
     private const val MAX_CONSUMED_TOKENS = 16_384
     private val consumedTokens = HashSet<String>()

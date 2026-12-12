@@ -1,13 +1,8 @@
 package expo.modules.phonecontrol
 
-import android.os.Process
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runInterruptible
 import java.io.DataInputStream
-import java.io.File
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.nio.ByteBuffer
@@ -17,43 +12,10 @@ import java.util.concurrent.TimeUnit
 
 internal object LocalAdbPortProbe {
   private const val TIMEOUT_MS = 300
-  private const val MAX_CANDIDATES = 32
-  private val whitespace = Regex("\\s+")
-  private val ephemeral = 32768..65535
 
-  suspend fun findConnectPorts(excluded: Set<Int>): List<Int> {
-    val candidates = runInterruptible(Dispatchers.IO) {
-      buildSet {
-        publishedPort()?.let { add(it) }
-        for (table in listOf("/proc/net/tcp", "/proc/net/tcp6")) {
-          try {
-            File(table).useLines { lines ->
-              for (line in lines.drop(1).take(4096)) {
-                if (size >= MAX_CANDIDATES) break
-                val fields = line.trim().split(whitespace, limit = 9)
-                if (fields.size < 8 || fields[3] != "0A") continue
-                val uid = fields[7].toIntOrNull()
-                if (uid != Process.SHELL_UID && uid != 0) continue
-                val port = fields[1].substringAfterLast(':').toIntOrNull(16) ?: continue
-                if (port in ephemeral) add(port)
-              }
-            }
-          } catch (_: IOException) {
-            // Android may restrict these tables independently of the published ADB port.
-          } catch (_: SecurityException) {
-          }
-        }
-      } - excluded
-    }
-    val found = mutableListOf<Int>()
-    // MAX_CANDIDATES and the per-socket timeouts bound the work without dropping a partial batch.
-    for (batch in candidates.chunked(4)) {
-      val results = coroutineScope {
-        batch.map { port -> async { runInterruptible(Dispatchers.IO) { port.takeIf(::offersAdbTls) } } }.awaitAll()
-      }
-      found.addAll(results.filterNotNull())
-    }
-    return found
+  // Wireless debugging is available only on releases where app access to /proc/net is restricted.
+  suspend fun findConnectPort(excluded: Set<Int>): Int? = runInterruptible(Dispatchers.IO) {
+    publishedPort()?.takeIf { it !in excluded && offersAdbTls(it) }
   }
 
   private fun publishedPort(): Int? {
@@ -66,7 +28,7 @@ internal object LocalAdbPortProbe {
     }
     return try {
       if (!process.waitFor(200, TimeUnit.MILLISECONDS)) null else
-        process.inputStream.bufferedReader().use { it.readLine()?.trim()?.toIntOrNull() }?.takeIf { it in ephemeral }
+        process.inputStream.bufferedReader().use { it.readLine()?.trim()?.toIntOrNull() }?.takeIf { it in 1..65535 }
     } catch (_: IOException) {
       null
     } finally {

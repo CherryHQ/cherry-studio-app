@@ -61,12 +61,17 @@ internal object HelperHub {
   }
 
   @Synchronized
-  fun detach(nonce: String) {
-    pending.remove(nonce)
-    if (attachedNonce == nonce) {
-      attachedNonce = null
-      connection.value = null
+  fun resetHelper(nonce: String? = null) {
+    if (nonce == null) {
+      pending.clear()
+    } else {
+      pending.remove(nonce)
+      if (attachedNonce != nonce) return
     }
+    // shutdown is one-way. An already dead helper has no resources left to release.
+    runCatching { shell?.shutdown() }
+    attachedNonce = null
+    connection.value = null
   }
 
   @Suppress("DEPRECATION")
@@ -91,7 +96,7 @@ internal object HelperHub {
 }
 
 internal object PhoneControlProtocol {
-  const val VERSION = 2
+  const val VERSION = 3
   const val HELPER_CLASS = "expo.modules.phonecontrol.PhoneControlHelperProcess"
   val packagePattern = Regex("[A-Za-z0-9_]+(?:\\.[A-Za-z0-9_]+)+")
   val componentPattern = Regex("[A-Za-z0-9_.]+/[A-Za-z0-9_.\$]+")

@@ -1,11 +1,18 @@
 <resources>
+  <string name="phone_control_service_label">Contrôle du téléphone par Cherry</string>
+  <string name="phone_control_service_description">Permet à Cherry de lire l’écran et de manipuler les applications lorsque vous utilisez le contrôle du téléphone.</string>
+  <string name="phone_control_capsule_label">Contrôle du téléphone par Cherry</string>
+  <string name="phone_control_takeover_label">Intervention requise</string>
+  <string name="phone_control_stop">Arrêter</string>
+  <string name="phone_control_user_done">Terminé</string>
   <string name="phone_control_review_confirm">Vérifier</string>
   <string name="phone_control_pairing_channel">Codes d’association pour le débogage sans fil</string>
   <string name="phone_control_pairing_title">Associer Cherry pour contrôler le téléphone</string>
   <string name="phone_control_pairing_searching">Ouvrez le débogage sans fil et choisissez d’associer l’appareil à l’aide d’un code.</string>
   <string name="phone_control_pairing_reply">Saisir le code d’association à 6 chiffres</string>
   <string name="phone_control_pairing_working">Association et connexion en cours…</string>
-  <string name="phone_control_pairing_success">Prêt à fonctionner en arrière-plan</string>
+  <string name="phone_control_pairing_success">Assistant en arrière-plan connecté</string>
+  <string name="phone_control_pairing_retry">L’association a expiré. Appuyez ici pour rouvrir le contrôle du téléphone et réessayer avec un nouveau code.</string>
   <string name="phone_control_pairing_invalid">Vérifiez le code à six chiffres. S’il a expiré, rouvrez la fenêtre d’association.</string>
   <string name="phone_control_pairing_not_found">Service d’association introuvable. Ouvrez la fenêtre d’association et répondez avec le code.</string>
   <string name="phone_control_pairing_connect_error">Association réussie, mais connexion impossible. Vérifiez le débogage sans fil et réessayez.</string>

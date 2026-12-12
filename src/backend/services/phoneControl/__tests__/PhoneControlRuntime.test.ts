@@ -60,6 +60,11 @@ function setup({
   selfCheck?: Partial<PhoneControlSelfCheck>;
 } = {}) {
   const events = new EventEmitter();
+  const check = { ...available, ...selfCheck };
+  if (!check.accessibilityEnabled) {
+    check.canCaptureScreen = false;
+    check.recommendedMode = 'foreground_accessibility';
+  }
   const native = {
     ...getPhoneControl(),
     addListener: ((event, listener) => {
@@ -70,7 +75,8 @@ function setup({
         },
       };
     }) satisfies PhoneControlNativeModule['addListener'],
-    getSelfCheck: jest.fn(async () => ({ ...available, ...selfCheck })),
+    getSelfCheck: jest.fn(async () => check),
+    reconnectHelper: jest.fn(async () => false),
     startGuidedPairing: jest.fn(async () => true),
     stopGuidedPairing: jest.fn(async () => {}),
     openAppDetailsSettings: jest.fn(async () => true),
@@ -96,9 +102,14 @@ function setup({
       height: 640,
       uiTree: [],
       capturedAt: 1,
-      screenshotBase64: includeScreenshot ? 'bm90ZXM=' : undefined,
+      screenshotBase64: includeScreenshot && check.canCaptureScreen ? 'bm90ZXM=' : undefined,
     })),
     createVirtualDisplay: jest.fn(async () => ({
+      displayId: 8,
+      independentFocusSupported: true,
+      imeIsolationSupported: true,
+    })),
+    getVirtualDisplayStatus: jest.fn(async () => ({
       displayId: 8,
       independentFocusSupported: true,
       imeIsolationSupported: true,
@@ -229,10 +240,87 @@ test.each([31, 32, 33])(
   },
 );
 
-test('runs on the helper display when accessibility and foreground touch are unavailable', async () => {
+test.each(['foreground_accessibility', 'virtual_display'] as const)(
+  'blocks %s before launch or capture when accessibility is off',
+  async (mode) => {
+    const task = setup({
+      preferences: { 'feature.phone_control.mode': mode },
+      selfCheck: { accessibilityEnabled: false },
+    });
+    task.complete();
+    await expect(
+      task.runtime.runTask(request, new AbortController().signal),
+    ).resolves.toMatchObject({
+      status: 'error',
+      summary: expect.stringContaining('accessibility service'),
+    });
+    expect(task.native.createVirtualDisplay).not.toHaveBeenCalled();
+    expect(task.native.launchApp).not.toHaveBeenCalled();
+    expect(task.native.captureState).not.toHaveBeenCalled();
+    expect(task.prepareDecision).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  [false, 'virtual_display'],
+  [true, 'foreground_accessibility'],
+  [false, 'foreground_accessibility'],
+] as const)('refuses privileged reconnect when enabled=%s and mode=%s', async (enabled, mode) => {
+  const { runtime, native } = setup({
+    preferences: { 'feature.phone_control.enabled': enabled, 'feature.phone_control.mode': mode },
+    selfCheck: { helperConnected: false, helperStatus: 'disconnected' },
+  });
+  await runtime.runSelfCheck();
+  await expect(runtime.reconnectHelper()).resolves.toBe(false);
+  expect(native.reconnectHelper).not.toHaveBeenCalled();
+});
+
+test('only background execution reconnects, then checks actual capabilities before display creation', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  const offline = {
+    ...available,
+    helperConnected: false,
+    helperStatus: 'disconnected' as const,
+    canDispatchTouch: false,
+  };
+  native.getSelfCheck.mockResolvedValueOnce(offline).mockResolvedValueOnce(offline);
+  await runtime.runSelfCheck();
+  expect(native.reconnectHelper).not.toHaveBeenCalled();
+  native.reconnectHelper.mockResolvedValueOnce(true);
+  task.complete();
+  await expect(runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'completed',
+  });
+  expect(native.reconnectHelper).toHaveBeenCalledTimes(1);
+  expect(native.getSelfCheck).toHaveBeenCalledTimes(3);
+  expect(runtime.getSnapshot().lastSelfCheck?.helperConnected).toBe(true);
+  expect(native.launchApp).toHaveBeenCalledWith(app.packageName, 8);
+});
+
+test('a reconnect reply cannot override an unconfirmed helper or a revoked service', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  native.getSelfCheck
+    .mockResolvedValueOnce({ ...available, helperConnected: false, helperStatus: 'disconnected' })
+    .mockResolvedValueOnce({
+      ...available,
+      accessibilityEnabled: false,
+      canCaptureScreen: false,
+      recommendedMode: 'foreground_accessibility',
+    });
+  native.reconnectHelper.mockResolvedValueOnce(true);
+  await expect(runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
+    status: 'error',
+  });
+  expect(native.createVirtualDisplay).not.toHaveBeenCalled();
+  expect(native.captureState).not.toHaveBeenCalled();
+});
+
+test('uses helper touch input when accessibility is available without foreground gestures', async () => {
   const task = setup({
     preferences: { 'feature.phone_control.mode': 'virtual_display' },
-    selfCheck: { accessibilityEnabled: false, canDispatchTouch: false },
+    selfCheck: { canDispatchTouch: false },
   });
   task.complete();
   await expect(task.runtime.runTask(request, new AbortController().signal)).resolves.toMatchObject({
@@ -329,10 +417,55 @@ test.each(['stop', 'dispose'] as const)(
   },
 );
 
+test.each(['connected', 'error', 'cancelled', 'failed', 'idle', 'stop', 'dispose'] as const)(
+  'releases the guided pairing lease once on %s',
+  async (phase) => {
+    const { runtime, events, native, keepAlive, keepAliveRelease } = setup();
+    native.startGuidedPairing.mockImplementation(async () => {
+      expect(keepAlive.acquire).toHaveBeenCalledWith('phone-control-pairing');
+      events.emit('onPairingStatusChanged', { phase: 'searching', updatedAt: 1 });
+      return true;
+    });
+    await runtime.startGuidedPairing();
+    await runtime.startGuidedPairing();
+    expect(keepAlive.acquire).toHaveBeenCalledTimes(1);
+    expect(native.startGuidedPairing).toHaveBeenCalledTimes(1);
+    events.emit('onPairingStatusChanged', { phase: 'code_ready', updatedAt: 2 });
+    expect(keepAliveRelease).not.toHaveBeenCalled();
+    if (phase === 'stop') await runtime.stopGuidedPairing();
+    else if (phase === 'dispose') await runtime.dispose();
+    else events.emit('onPairingStatusChanged', { phase, updatedAt: 3 });
+    expect(keepAliveRelease).toHaveBeenCalledTimes(1);
+    await runtime.dispose();
+    expect(keepAliveRelease).toHaveBeenCalledTimes(1);
+  },
+);
+
+test('bounds pairing protection to 120 seconds and clears timers when restarting', async () => {
+  jest.useFakeTimers();
+  const { runtime, keepAliveRelease } = setup();
+  try {
+    await runtime.startGuidedPairing();
+    jest.advanceTimersByTime(5000);
+    await runtime.stopGuidedPairing();
+    await runtime.startGuidedPairing();
+    jest.advanceTimersByTime(119999);
+    expect(keepAliveRelease).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(1);
+    expect(keepAliveRelease).toHaveBeenCalledTimes(2);
+    await runtime.stopGuidedPairing();
+    expect(keepAliveRelease).toHaveBeenCalledTimes(2);
+  } finally {
+    await runtime.dispose();
+    jest.useRealTimers();
+  }
+});
+
 test('releases the listener after a refused start and can start pairing again', async () => {
-  const { runtime, native, events } = setup();
+  const { runtime, native, events, keepAliveRelease } = setup();
   native.startGuidedPairing.mockResolvedValueOnce(false);
   await expect(runtime.startGuidedPairing()).resolves.toBe(false);
+  expect(keepAliveRelease).toHaveBeenCalledTimes(1);
   expect(events.listenerCount('onPairingStatusChanged')).toBe(0);
   await expect(runtime.startGuidedPairing()).resolves.toBe(true);
   expect(events.listenerCount('onPairingStatusChanged')).toBe(1);
@@ -451,6 +584,11 @@ test('ignores protected Cherry window events and captures during foreground cold
 
 test.each([
   [{ helperConnected: false, helperStatus: 'disconnected' }, 'wireless_shell_disconnected'],
+  [
+    { helperConnected: false, helperStatus: 'disconnected', canDispatchTouch: false },
+    'wireless_shell_disconnected',
+  ],
+  [{ helperConnected: false, helperStatus: 'connected' }, 'wireless_shell_disconnected'],
   [{ canCreateVirtualDisplay: false }, 'virtual_display_unavailable'],
   [{}, 'virtual_display_creation_failed'],
 ] as const)(
@@ -488,7 +626,7 @@ test.each(['lost display', 'handoff'] as const)(
         'feature.phone_control.mode': 'virtual_display',
         'feature.phone_control.keep_screen_awake': false,
       },
-      selfCheck: { accessibilityEnabled: false, canDispatchTouch: false },
+      selfCheck: { canDispatchTouch: false },
     });
     const { runtime, native, events } = task;
     const { result } = await task.start();
@@ -544,9 +682,13 @@ test.each(['lost display', 'handoff'] as const)(
       launching.resolve();
       return launched.promise;
     });
+    expect(native.reconnectHelper).toHaveBeenCalledTimes(1);
+    native.getSelfCheck.mockResolvedValueOnce(disconnected);
+    native.reconnectHelper.mockResolvedValueOnce(true);
     const resume = runtime.resumeTask();
     const again = runtime.resumeTask();
     await launching.promise;
+    expect(native.reconnectHelper).toHaveBeenCalledTimes(2);
     expect(runtime.getSnapshot().status).toBe('waiting_user');
     expect(native.createVirtualDisplay).toHaveBeenCalledTimes(2);
     expect(native.createVirtualDisplay).toHaveBeenLastCalledWith({ keepScreenAwake: false });
@@ -681,6 +823,41 @@ test.each(['completion', 'stop', 'dispose'] as const)(
   },
 );
 
+test('rechecks accessibility and replaces a display lost during a manual pause', async () => {
+  const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
+  const { runtime, native } = task;
+  const { result } = await task.start();
+  await runtime.pauseTask();
+  native.getSelfCheck.mockResolvedValueOnce({
+    ...available,
+    accessibilityEnabled: false,
+    canCaptureScreen: false,
+    recommendedMode: 'foreground_accessibility',
+  });
+  await expect(runtime.resumeTask()).resolves.toBe(false);
+  expect(native.reconnectHelper).not.toHaveBeenCalled();
+  expect(native.captureState).toHaveBeenCalledTimes(1);
+  native.getSelfCheck.mockResolvedValueOnce({
+    ...available,
+    helperStatus: 'disconnected',
+    helperConnected: false,
+    canDispatchTouch: false,
+  });
+  native.reconnectHelper.mockResolvedValueOnce(true);
+  native.createVirtualDisplay.mockResolvedValueOnce({
+    displayId: 9,
+    independentFocusSupported: true,
+    imeIsolationSupported: true,
+  });
+  await expect(runtime.resumeTask()).resolves.toBe(true);
+  expect(native.reconnectHelper).toHaveBeenCalledTimes(1);
+  expect(native.destroyVirtualDisplay).toHaveBeenCalledTimes(1);
+  expect(native.launchApp).toHaveBeenLastCalledWith(app.packageName, 9);
+  task.complete();
+  await expect(result).resolves.toMatchObject({ status: 'completed' });
+  expect(native.captureState).toHaveBeenLastCalledWith(9, true);
+});
+
 test('native touch and capsule events pause, resume, reveal and stop the active task', async () => {
   const task = setup({ preferences: { 'feature.phone_control.mode': 'virtual_display' } });
   const { runtime, native, events } = task;
@@ -711,7 +888,15 @@ test('native touch and capsule events pause, resume, reveal and stop the active 
     latestScreenshotBase64: null,
   });
 
+  const resumed = Promise.withResolvers<void>();
+  const unsubscribe = runtime.subscribe(() => {
+    if (runtime.getSnapshot().status === 'running') resumed.resolve();
+  });
   events.emit('onPhoneControlCapsuleAction', { action: 'user_done' });
+  await resumed.promise;
+  unsubscribe();
+  expect(native.reconnectHelper).not.toHaveBeenCalled();
+  expect(native.createVirtualDisplay).toHaveBeenCalledTimes(1);
   expect(runtime.getSnapshot()).toMatchObject({ status: 'running', pauseReason: null });
   events.emit('onUserTouchInterrupt', { displayId: 0, reason: 'app_conflict' });
   expect(runtime.getSnapshot()).toMatchObject({

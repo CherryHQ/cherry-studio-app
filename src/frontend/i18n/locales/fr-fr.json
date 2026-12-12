@@ -1918,7 +1918,7 @@
   "phoneControl.overlay.stopFailed": "Impossible d’arrêter la tâche sur le téléphone",
   "phoneControl.overlay.takeOver": "Prendre le contrôle",
   "phoneControl.readiness.background": "Prêt pour les tâches en arrière-plan",
-  "phoneControl.readiness.backgroundDescription": "Votre téléphone reste disponible pendant que les tâches s’exécutent sur un écran distinct.",
+  "phoneControl.readiness.backgroundDescription": "Le mode en arrière-plan nécessite le service d’accessibilité et une connexion à l’assistant via le débogage sans fil ou USB.",
   "phoneControl.readiness.foreground": "Prêt pour les tâches à l’écran",
   "phoneControl.readiness.foregroundDescription": "Vous pouvez suivre à l’écran l’ouverture des applications et les appuis sur les commandes.",
   "phoneControl.readiness.off": "Désactivé",

@@ -1868,7 +1868,7 @@
   "phoneControl.overlay.stopFailed": "无法停止手机任务",
   "phoneControl.overlay.takeOver": "接管",
   "phoneControl.readiness.background": "可以运行后台任务",
-  "phoneControl.readiness.backgroundDescription": "任务在独立屏幕上运行，你可以照常使用手机。",
+  "phoneControl.readiness.backgroundDescription": "后台模式需要开启无障碍服务，并通过无线调试或 USB 连接助手。",
   "phoneControl.readiness.foreground": "可以在屏幕上执行任务",
   "phoneControl.readiness.foregroundDescription": "你可以在屏幕上看到任务打开应用、点按控件的过程。",
   "phoneControl.readiness.off": "已关闭",

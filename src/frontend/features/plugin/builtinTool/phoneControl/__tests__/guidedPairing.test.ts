@@ -16,7 +16,8 @@ const permission = PermissionsAndroid.PERMISSIONS.POST_NOTIFICATIONS;
 const current = () => true;
 const openWirelessDebuggingSettings = jest.fn(async () => true);
 const startGuidedPairing = jest.fn(async () => true);
-const phone = { startGuidedPairing, openWirelessDebuggingSettings };
+const stopGuidedPairing = jest.fn(async () => {});
+const phone = { startGuidedPairing, stopGuidedPairing, openWirelessDebuggingSettings };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -84,9 +85,28 @@ test('dismissing during pairing startup does not navigate away from Cherry', asy
   expect(openWirelessDebuggingSettings).not.toHaveBeenCalled();
 });
 
+test('stops discovery and releases pairing protection if Settings cannot open', async () => {
+  openWirelessDebuggingSettings.mockResolvedValueOnce(false);
+  await expect(openGuidedPairingSettings(phone, current)).resolves.toMatchObject({ opened: false });
+  expect(stopGuidedPairing).toHaveBeenCalledTimes(1);
+
+  openWirelessDebuggingSettings.mockRejectedValueOnce(new Error('Settings unavailable'));
+  await expect(openGuidedPairingSettings(phone, current)).rejects.toThrow('Settings unavailable');
+  expect(stopGuidedPairing).toHaveBeenCalledTimes(2);
+});
+
 test('shows connection immediately, then honors a later observed disconnect', () => {
   const status = { phase: 'connected', updatedAt: 2 } as const;
-  expect(getPairingPhase(status, { helperStatus: 'disconnected', checkedAt: 1 })).toBe('connected');
-  expect(getPairingPhase(status, { helperStatus: 'disconnected', checkedAt: 3 })).toBe('idle');
-  expect(getPairingPhase(null, { helperStatus: 'connected', checkedAt: 4 })).toBe('connected');
+  const offline = { helperStatus: 'disconnected', helperConnected: false } as const;
+  expect(getPairingPhase(status, { ...offline, checkedAt: 1 })).toBe('connected');
+  expect(getPairingPhase(status, { ...offline, checkedAt: 3 })).toBe('idle');
+  expect(
+    getPairingPhase(null, { helperStatus: 'connected', helperConnected: true, checkedAt: 4 }),
+  ).toBe('connected');
+});
+
+test('a stale connected label cannot hide the pairing steps', () => {
+  expect(
+    getPairingPhase(null, { helperStatus: 'connected', helperConnected: false, checkedAt: 4 }),
+  ).toBe('idle');
 });
