@@ -88,6 +88,7 @@ class maps for list content or other containers that already own their view.
 | --- | --- |
 | Horizontal page gutters and optional fill | `PageContainer`, `PAGE_GUTTER_CLASSES` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
+| Numeric gaps, gutters, and list padding for native styles and safe-area calculations | `layoutSpacing` |
 
 ## Motion
 
