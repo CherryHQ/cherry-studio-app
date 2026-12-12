@@ -1,5 +1,5 @@
 import { BackgroundPressExclusion, ContentState } from '@cherrystudio/ui/components';
-import { type ReactNode, useCallback, useMemo } from 'react';
+import { type ReactNode, useCallback, useMemo, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 import type { SharedValue } from 'react-native-reanimated';
@@ -9,12 +9,18 @@ import {
   type ConversationMessage,
   ConversationReadError,
   type ConversationSnapshot,
+  type ConversationSourceRef,
 } from '@/frontend/appShell/conversation';
 import { useConversationFeedbackHint } from '@/frontend/appShell/feedback';
 import { useComposerDeliveryReceipt } from '@/frontend/components/Composer';
 import { MessageFailureReportProvider, type MessageListItem } from '@/frontend/components/Message';
+import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { DataApiError, ErrorCode } from '@/shared/data/api/errors';
 
+import {
+  type ChatSubscriptionModelSource,
+  getSubscriptionPromptMessageId,
+} from '../../chatSubscriptionRecovery';
 import { useChatEditing } from '../../context/ChatEditingProvider';
 import { useMessageCitationSources } from '../../hooks/useMessageCitationSources';
 import { type PendingChatSend } from '../../runtime';
@@ -35,8 +41,12 @@ import { shouldWaitForInitialHistoryLayout } from './hooks/useMessageListInitial
 import { getTimestampMessageIds } from './messageTimestamps';
 import { MessageTranslationProvider } from './translation/MessageTranslationProvider';
 
+const getNoModelChoice = () => undefined;
+const subscribeToNoModelChoice = () => () => {};
+
 type ChatWorkspaceProps = {
-  executionSource: 'local' | 'desktop' | 'team';
+  subscriptionModelSource?: ChatSubscriptionModelSource;
+  executionSource: ConversationSourceRef['kind'];
   onQuoteTargetRestored?: (target: { dataKey: string; messageId: string }) => void;
   onQuoteWindowReady?: () => void;
   onQuoteTakeover?: () => void;
@@ -77,6 +87,7 @@ type ChatWorkspaceProps = {
 
 export function ChatWorkspace({
   executionSource,
+  subscriptionModelSource,
   onQuoteTargetRestored,
   onQuoteWindowReady,
   onQuoteTakeover,
@@ -175,6 +186,29 @@ export function ChatWorkspace({
     !hasNewerMessages &&
     latestProjectedMessage?.role === 'assistant' &&
     (latestProjectedMessage.status === 'success' || latestProjectedMessage.status === 'paused')
+      ? latestProjectedMessage.id
+      : undefined;
+  const modelChoice = useSyncExternalStore(
+    subscriptionModelSource?.subscribe ?? subscribeToNoModelChoice,
+    subscriptionModelSource?.get ?? getNoModelChoice,
+  );
+  const currentModelChoice = modelChoice?.sessionId === sessionId ? modelChoice : undefined;
+  const isEnterprise = isEnterpriseProfile();
+  const subscriptionPromptMessageId = getSubscriptionPromptMessageId({
+    executionSource,
+    hasNewerMessages,
+    isEnterprise,
+    latestMessage: latestProjectedMessage,
+    modelChoice: currentModelChoice,
+  });
+  const failureModelSwitchMessageId =
+    executionSource === 'local' &&
+    !isEnterprise &&
+    !hasNewerMessages &&
+    currentModelChoice &&
+    !currentModelChoice.isUsingSubscriptionModel &&
+    latestProjectedMessage?.role === 'assistant' &&
+    latestProjectedMessage.status === 'error'
       ? latestProjectedMessage.id
       : undefined;
   // Pagination may not have loaded the persisted boundary yet. Rendering no
@@ -342,6 +376,23 @@ export function ChatWorkspace({
           <ChatMessageRowProvider
             breakAfterMessageId={forkBoundary?.id}
             disclaimerMessageId={disclaimerMessageId}
+            subscriptionPrompt={
+              subscriptionPromptMessageId && currentModelChoice
+                ? {
+                    messageId: subscriptionPromptMessageId,
+                    planName: currentModelChoice.planName,
+                    open: currentModelChoice.open,
+                  }
+                : undefined
+            }
+            failureModelSwitch={
+              failureModelSwitchMessageId && currentModelChoice
+                ? {
+                    messageId: failureModelSwitchMessageId,
+                    open: currentModelChoice.open,
+                  }
+                : undefined
+            }
             editingMessageId={editing?.messageId}
             messages={mergedMessages}
             timestampMessageIds={timestampMessageIds}

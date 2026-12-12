@@ -345,6 +345,7 @@ type TurnRowExtraData = {
   rowCount: number;
   stale: boolean;
   t: ReturnType<typeof useTranslation>['t'];
+  totalCount?: number;
 };
 
 const ChatTurnLoadMoreRow = memo(function ChatTurnLoadMoreRow({
@@ -378,10 +379,12 @@ const ChatTurnRow = memo(function ChatTurnRow({
   index: number;
   item: ChatTurn;
 }) {
-  const { locale, noText, numbersFromLatest, onSelect, rowCount, stale, t } = extraData;
-  const number = (numbersFromLatest ? rowCount - index : index + 1).toLocaleString(locale);
+  const { locale, noText, numbersFromLatest, onSelect, rowCount, stale, t, totalCount } = extraData;
+  const turnNumber = (totalCount ?? rowCount) - (rowCount - 1 - index);
+  const number = (numbersFromLatest ? rowCount - index : turnNumber).toLocaleString(locale);
   const preview = item.preview || noText;
-  const targetProgress = !numbersFromLatest && rowCount > 1 ? index / (rowCount - 1) : undefined;
+  const targetProgress =
+    totalCount !== undefined && totalCount > 1 ? (turnNumber - 1) / (totalCount - 1) : undefined;
 
   return (
     <Pressable
@@ -429,6 +432,7 @@ function ChatTurnDirectoryList({
   numbersFromLatest,
   onSelect,
   rows,
+  totalCount,
 }: {
   hasNextPage: boolean;
   isFetchNextPageError: boolean;
@@ -439,6 +443,7 @@ function ChatTurnDirectoryList({
   numbersFromLatest: boolean;
   onSelect(turn: ChatTurn, targetProgress?: number): Promise<void>;
   rows: readonly ChatTurn[];
+  totalCount?: number;
 }) {
   const { i18n, t } = useTranslation();
   const items = useMemo<TurnListItem[]>(() => {
@@ -520,6 +525,7 @@ function ChatTurnDirectoryList({
       rowCount: rows.length,
       stale: isStale,
       t,
+      totalCount,
     }),
     [
       i18n.resolvedLanguage,
@@ -531,6 +537,7 @@ function ChatTurnDirectoryList({
       onSelect,
       rows.length,
       t,
+      totalCount,
     ],
   );
 
@@ -592,6 +599,13 @@ function ChatTurnDirectoryPanel({
     return [...byId.values()].toReversed();
   }, [turns.data?.pages]);
   const { fetchNextPage, hasNextPage, isFetching } = turns;
+  const knownTotalCount = turns.data?.pages[0]?.totalCount;
+  const totalCount =
+    knownTotalCount !== undefined
+      ? Math.max(knownTotalCount, rows.length)
+      : hasNextPage
+        ? undefined
+        : rows.length;
   const loadMore = useCallback(() => {
     if (hasNextPage && !isFetching) void fetchNextPage({ cancelRefetch: false });
   }, [fetchNextPage, hasNextPage, isFetching]);
@@ -614,12 +628,12 @@ function ChatTurnDirectoryPanel({
               >
                 {t('chat.turns.title')}
               </Text>
-              {!navigator.numbersFromLatest && rows.length > 0 ? (
+              {totalCount !== undefined && totalCount > 0 ? (
                 <Text
                   className="shrink-0 text-muted-foreground text-xs tabular-nums"
                   numberOfLines={1}
                 >
-                  {rows.length.toLocaleString(i18n.resolvedLanguage)}
+                  {totalCount.toLocaleString(i18n.resolvedLanguage)}
                 </Text>
               ) : null}
             </View>
@@ -662,9 +676,10 @@ function ChatTurnDirectoryPanel({
               isStale={turns.isStale}
               listKey={listKey}
               loadMore={loadMore}
-              numbersFromLatest={Boolean(navigator.numbersFromLatest)}
+              numbersFromLatest={Boolean(navigator.numbersFromLatest) && totalCount === undefined}
               onSelect={onSelect}
               rows={rows}
+              totalCount={totalCount}
             />
           )}
         </BackgroundPressExclusion>

@@ -1,25 +1,12 @@
 # Built-In MCP Roadmap
 
-> Status (2026-09-10): future work, except for the implemented decisions below. The current code
-> is described in [Built-In MCP Integrations](./built-in-mcp-design.md). Updated regression suites
-> have not been executed in this session; device and live-account acceptance remain outstanding.
+> Status: this roadmap tracks future design work. Live-account and device acceptance are tracked
+> separately in the implementation references.
 
-## Implemented Decisions
-
-1. **Multiple authorization methods per definition.** `PluginDefinition.authMethods` owns each
-   method's field rules or interactive runtime factory and request authorization. The runtime
-   manager and connection page select methods from that registry. GitHub supports OAuth App
-   authorization alongside personal-token entry; Feishu supports device authorization. Amap
-   continues to use a Web Service key.
-2. **Local native credentials, without sync.** SecureStore owns applications and completed grants;
-   SQLite owns connection metadata and references. Pending authorization lives only in memory.
-   Failures require the user to repeat the flow; no legacy credential compatibility is provided.
-3. **Caller-independent renewal.** Callers share one renewal result. Cancelling a tool call stops
-   only its wait. The complete native token bundle is replaced while the grant identity still matches.
-4. **GitHub callback authorization and local status.** A system authentication session returns to
-   the method runtime for PKCE validation and account confirmation. Local credential status,
-   token renewal, same-account reconnection and best-effort remote revocation are implemented.
-   Live-account and device acceptance remain pending.
+[Built-In MCP Integrations](./built-in-mcp-design.md) and the
+[module contract](../../../src/backend/services/builtInMcp/README.md) document implemented auth
+methods, native credential storage, renewal, GitHub and Feishu browser authorization, and bundled
+guides.
 
 ## Persistence
 
@@ -197,13 +184,8 @@ resource ledger. No local or remote MCP JSON is promoted into a file grant by sh
 
 ## Plugin Instruction Resources
 
-Bundled instruction resources are implemented for GitHub, Amap and Feishu through the existing
-plugin registry. The [module contract](../../../src/backend/services/builtInMcp/README.md#plugin-guides)
-defines the TypeScript guide data, source/revision attribution, authoring validation and
-size limits. The Host prepares only guide sections whose required tools are executable for this
-Agent and connection, without changing saved prompts, chat history or MCP permissions. Configuration
-changes apply to the next turn and execution-time revocation remains immediate. Guides are consumed
-by the Agent and are not displayed on plugin detail pages.
+See [Plugin Guides](../../../src/backend/services/builtInMcp/README.md#plugin-guides) for the bundled
+guide contract.
 
 General Skill management, imports, on-demand loading of longer guides and task shortcuts remain
 future work. Visual workflow editing, background scheduling, executable extensions, and a third-party

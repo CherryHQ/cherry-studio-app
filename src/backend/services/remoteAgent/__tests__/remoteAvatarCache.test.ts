@@ -1,0 +1,147 @@
+import { createHash } from 'node:crypto';
+
+import { fromByteArray } from 'base64-js';
+
+import { peekCachedRemoteAvatarUri, resolveRemoteAvatarUri } from '../remoteAvatarCache';
+
+const mockFiles = new Map<string, Uint8Array>();
+jest.mock('expo-file-system', () => {
+  class Directory {
+    readonly uri: string;
+    constructor(parent: string, name: string) {
+      this.uri = `${parent}/${name}`;
+    }
+    create() {}
+  }
+  class File {
+    uri: string;
+    constructor(parent: Directory, name: string) {
+      this.uri = `${parent.uri}/${name}`;
+    }
+    get exists() {
+      return mockFiles.has(this.uri);
+    }
+    get size() {
+      return mockFiles.get(this.uri)?.byteLength ?? 0;
+    }
+    async bytes() {
+      return mockFiles.get(this.uri)!;
+    }
+    create() {
+      mockFiles.set(this.uri, new Uint8Array());
+    }
+    async write(bytes: Uint8Array) {
+      mockFiles.set(this.uri, bytes);
+    }
+    async move(destination: File) {
+      mockFiles.set(destination.uri, mockFiles.get(this.uri)!);
+      this.delete();
+      this.uri = destination.uri;
+    }
+    delete() {
+      mockFiles.delete(this.uri);
+    }
+  }
+  return { Directory, File, Paths: { cache: 'file:///cache' } };
+});
+
+const path = (digest: string, ext: 'webp' | 'png' = 'webp') =>
+  `file:///cache/RemoteAgentAvatars/${digest}.${ext}`;
+
+function avatar(
+  content: string | Uint8Array,
+  mediaType: 'image/webp' | 'image/png' = 'image/webp',
+) {
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content;
+  return {
+    bytes,
+    result: {
+      digest: createHash('sha256').update(bytes).digest('hex'),
+      mediaType,
+      dataBase64: fromByteArray(bytes),
+      byteLength: bytes.byteLength,
+    },
+  };
+}
+
+beforeEach(() => mockFiles.clear());
+
+it('persists verified bytes by digest and resolves a memory hit synchronously', async () => {
+  const { bytes, result } = avatar('fetched avatar');
+  const fetchAvatar = jest.fn(async () => result);
+  const { digest } = result;
+  expect(peekCachedRemoteAvatarUri(digest)).toBeUndefined();
+  await expect(resolveRemoteAvatarUri(digest, fetchAvatar)).resolves.toBe(path(digest));
+  expect(mockFiles).toEqual(new Map([[path(digest), bytes]]));
+
+  expect(peekCachedRemoteAvatarUri(digest)).toBe(path(digest));
+  await expect(resolveRemoteAvatarUri(digest, fetchAvatar)).resolves.toBe(path(digest));
+  expect(fetchAvatar).toHaveBeenCalledTimes(1);
+});
+
+it('reuses a verified file on disk before fetching and warms the memory lookup', async () => {
+  const { bytes, result } = avatar('disk avatar', 'image/png');
+  const uri = path(result.digest, 'png');
+  mockFiles.set(uri, bytes);
+  const fetchAvatar = jest.fn();
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(uri);
+  expect(fetchAvatar).not.toHaveBeenCalled();
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBe(uri);
+});
+
+it('shares one fetch per digest even when the first caller cancels its wait', async () => {
+  const { result } = avatar('shared avatar');
+  const controller = new AbortController();
+  const fetchAvatar = jest.fn(async () => result);
+  const first = resolveRemoteAvatarUri(result.digest, fetchAvatar, controller.signal);
+  const second = resolveRemoteAvatarUri(result.digest, fetchAvatar);
+  controller.abort();
+  await expect(first).resolves.toBeUndefined();
+  await expect(second).resolves.toBe(path(result.digest));
+  expect(fetchAvatar).toHaveBeenCalledTimes(1);
+});
+
+it('rejects a digest mismatch without storing bytes and allows a later retry', async () => {
+  const { result } = avatar('real bytes');
+  const altered = avatar('fake bytes');
+  const fetchAvatar = jest
+    .fn(async () => result)
+    .mockResolvedValueOnce({
+      ...result,
+      dataBase64: altered.result.dataBase64,
+    });
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBeUndefined();
+  expect(mockFiles.size).toBe(0);
+  expect(peekCachedRemoteAvatarUri(result.digest)).toBeUndefined();
+
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(
+    path(result.digest),
+  );
+});
+
+it('replaces a corrupted disk entry only after verifying the fetched bytes', async () => {
+  const { bytes, result } = avatar('replacement bytes');
+  const uri = path(result.digest);
+  mockFiles.set(uri, new Uint8Array(bytes.byteLength));
+  const fetchAvatar = jest.fn(async () => result);
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBe(uri);
+  expect(fetchAvatar).toHaveBeenCalledTimes(1);
+  expect(mockFiles.get(uri)).toEqual(bytes);
+});
+
+it('falls back for invalid digests, invalid lengths, and failed requests', async () => {
+  const { result } = avatar('unavailable avatar');
+  const fetchAvatar = jest.fn().mockRejectedValue(new Error('Unavailable'));
+  await expect(resolveRemoteAvatarUri('../invalid', fetchAvatar)).resolves.toBeUndefined();
+  expect(fetchAvatar).not.toHaveBeenCalled();
+  await expect(resolveRemoteAvatarUri(result.digest, fetchAvatar)).resolves.toBeUndefined();
+  expect(fetchAvatar).toHaveBeenCalledTimes(1);
+
+  const oversized = avatar(new Uint8Array(45_001)).result;
+  for (const invalid of [oversized, { ...result, byteLength: result.byteLength + 1 }]) {
+    await expect(
+      resolveRemoteAvatarUri(invalid.digest, async () => invalid),
+    ).resolves.toBeUndefined();
+  }
+  expect(mockFiles.size).toBe(0);
+});

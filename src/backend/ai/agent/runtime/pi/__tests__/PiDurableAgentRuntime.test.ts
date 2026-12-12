@@ -3021,6 +3021,107 @@ describe('Persistent Agent facade', () => {
     }
   });
 
+  test('names the selected language model in the system prompt using its trimmed ID', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const model = { providerId: uuid(), modelId: '  qwen4-35b-a3b  ' };
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, kind: 'language', model },
+      });
+      await submitAndWait(runtime, input('language'));
+
+      const prompt = getCurrentSystemPrompt(state.requests[0]!.messages);
+      expect(prompt).toContain('<model>\nYou are powered by the model qwen4-35b-a3b.\n</model>');
+      expect(prompt).not.toContain(model.providerId);
+      expect(prompt.indexOf('<model>')).toBeGreaterThan(prompt.indexOf('<current-date>'));
+    } finally {
+      await runtime.close();
+    }
+  });
+
+  test('switching models in an existing conversation appends only the model system section', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    const now = jest.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 11, 12).getTime());
+    try {
+      await runtime.initialize(state.database, state.ports);
+      const engine: PiDurableRuntime = await opened.mock.results[0]!.value;
+      await runtime.ensureConversation(seed);
+      await submitAndWait(runtime, input('first-model'));
+
+      await runtime.configure(lane, {
+        ...seed.configuration,
+        model: { ...reference, modelId: 'second-model' },
+      });
+      await submitAndWait(runtime, input('second-model'));
+
+      const history = await engine.history(lane.sessionId, 20);
+      const systemEntries = history.entries.filter(SystemEntry.is).toReversed();
+      expect(systemEntries).toHaveLength(2);
+      expect(systemEntries[0]?.model?.[0]).toMatchObject({
+        sections: {
+          'cherry-runtime': 'Help.',
+          'current-date': expect.any(String),
+          model: '<model>\nYou are powered by the model model.\n</model>',
+        },
+      });
+      expect(
+        systemEntries[1]?.model?.find((message) => message.role === 'system')?.sections,
+      ).toEqual({
+        model: '<model>\nYou are powered by the model second-model.\n</model>',
+      });
+    } finally {
+      now.mockRestore();
+      opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
+  test('omits the model section for an image conversation', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    const opened = jest.spyOn(PiDurableRuntime, 'open');
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, kind: 'image' },
+      });
+
+      const registry = opened.mock.calls[0]![1].registry!;
+      const sections = registry.snapshot().extension('cherry.capabilities:session')?.sections;
+      const keys = sections?.map(({ key }) => key);
+      expect(keys).toContain('current-date');
+      expect(keys).not.toContain('model');
+    } finally {
+      opened.mockRestore();
+      await runtime.close();
+    }
+  });
+
+  test('omits the model section when the language model ID is blank after trimming', async () => {
+    const state = fixture();
+    const runtime = state.create();
+    try {
+      await runtime.initialize(state.database, state.ports);
+      await runtime.ensureConversation({
+        ...seed,
+        configuration: { ...seed.configuration, model: { ...reference, modelId: '   ' } },
+      });
+      await submitAndWait(runtime, input('without-model-section'));
+
+      const prompt = getCurrentSystemPrompt(state.requests[0]!.messages);
+      expect(prompt).toContain('<current-date>');
+      expect(prompt).not.toContain('<model>');
+    } finally {
+      await runtime.close();
+    }
+  });
+
   test.each(['openai-responses', 'openai-completions'] as const)(
     'preserves the %s request prefix across midnight and reopen, updating only the date',
     async (api) => {

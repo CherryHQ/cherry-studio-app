@@ -27,6 +27,7 @@ export {
 } from './billingCheckoutAdapter';
 export { CloudAmdReturnBridge } from './CloudAmdReturnBridge';
 export { CloudAvatarRing } from './CloudAvatarRing';
+export { CloudSubscriptionRoute } from './CloudSubscriptionRoute';
 export { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 export type { CloudModelOffer } from './cloudModelOffers';
 export { toCloudModelPreview } from './cloudModelPreview';

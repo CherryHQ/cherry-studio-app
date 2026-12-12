@@ -36,9 +36,11 @@ const HTTP_METHODS = new Set<HttpMethod>([
   'DELETE',
   'GET',
   'HEAD',
+  'MKCOL',
   'OPTIONS',
   'PATCH',
   'POST',
+  'PROPFIND',
   'PUT',
 ]);
 const HTTP_RESPONSE_TYPES = new Set(['json', 'text', 'arraybuffer']);

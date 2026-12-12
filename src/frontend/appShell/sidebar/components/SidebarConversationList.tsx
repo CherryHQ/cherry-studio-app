@@ -44,6 +44,7 @@ import {
   useConversationPreview,
   useConversationAgentStatus,
 } from '@/frontend/appShell/conversation';
+import { useRemoteAgentAvatarUri } from '@/frontend/appShell/conversation/remote';
 import {
   TeamCatalogErrorNotice,
   useOptionalTeamCatalogOverlay,
@@ -427,6 +428,8 @@ function SidebarAgentRowContent({
   pressed: boolean;
   status?: ConversationListStatus;
 }) {
+  const { catalog } = useConversationSource();
+  const remoteAvatarUri = useRemoteAgentAvatarUri(agent.remoteAvatar, catalog);
   const isCloud = agent.source?.kind === 'team';
   return (
     <SidebarRowContent
@@ -438,7 +441,7 @@ function SidebarAgentRowContent({
             accessibilityLabel={agent.name}
             avatar={agent.avatar}
             emoji={agent.emoji}
-            uri={agent.avatarUri}
+            uri={remoteAvatarUri ?? agent.avatarUri}
             size={SIDEBAR_LEADING_SIZE}
           />
         </SidebarAgentIconSlot>

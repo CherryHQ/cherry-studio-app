@@ -75,13 +75,47 @@ const PlanDisplaySchema = PlanDisplayTextSchema.extend({
 
 export type CloudPlanDisplay = z.infer<typeof PlanDisplaySchema>;
 
+export const CloudPlanMonthlyAllowanceSchema = z.object({
+  allocation_id: z.string().min(1),
+  measurement_kind: z.enum(['money', 'requests']),
+  currency: z.enum(['CNY', 'USD']).optional().catch(undefined),
+  limit_units: UnitsSchema,
+  display_limit_units: UnitsSchema.optional().catch(undefined),
+  window_type: z
+    .enum(['rolling', 'calendar_day', 'subscription_month'])
+    .optional()
+    .catch(undefined),
+  duration_seconds: z.number().int().positive().optional().catch(undefined),
+});
+
+export type CloudPlanMonthlyAllowance = z.infer<typeof CloudPlanMonthlyAllowanceSchema>;
+
 export const PlanSchema = z.object({
   id: z.string().min(1),
   display_name: z.string(),
   is_free: z.boolean(),
   purchase_available: z.boolean().optional(),
-  models: z.array(z.object({ id: z.string().min(1) })).optional(),
+  models: z
+    .array(
+      z.object({
+        id: z.string().min(1),
+        display_name: z.string().trim().optional().catch(undefined),
+        monthly_allowance: CloudPlanMonthlyAllowanceSchema.optional().catch(undefined),
+      }),
+    )
+    .optional()
+    .catch(undefined),
   display: PlanDisplaySchema.optional().catch(undefined),
+  app_store_product_ids: z
+    .array(z.string())
+    .nullish()
+    .catch(undefined)
+    .transform((ids) => {
+      const normalized = ids?.map((id) => id.trim()).filter((id) => id.length > 0);
+      return normalized && normalized.length > 0 ? [...new Set(normalized)] : undefined;
+    })
+    .optional()
+    .catch(undefined),
   subscription_price: z
     .object({
       product_name: z.string(),
@@ -105,6 +139,33 @@ export const CloudPlansSchema = z.object({
     }),
   ),
 });
+export const CloudPublicPlansSchema = z
+  .object({
+    measured_at: z.iso.datetime(),
+    plans: z.array(PlanSchema),
+  })
+  .transform(({ measured_at, plans }) => ({
+    measured_at,
+    entitlements: [] as z.output<typeof CloudPlansSchema>['entitlements'],
+    available_plans: plans.map((plan) => ({
+      ...plan,
+      models: plan.models?.map((model) => {
+        const allowance = model.monthly_allowance;
+        if (
+          allowance &&
+          allowance.measurement_kind === 'money' &&
+          allowance.display_limit_units === undefined &&
+          allowance.limit_units > 0
+        ) {
+          return {
+            ...model,
+            monthly_allowance: { ...allowance, display_limit_units: allowance.limit_units },
+          };
+        }
+        return model;
+      }),
+    })),
+  }));
 export const CloudAccountSchema = z.object({
   measured_at: z.iso.datetime(),
   account: z.object({ id: z.string().min(1), status: z.enum(['active', 'disabled']) }),
@@ -342,6 +403,9 @@ export type CloudUnavailableReason =
   | 'activation_required'
   | 'reauth_required'
   | 'account_disabled';
+/** The runtime issues a distinct target for each eligible sign-in. */
+export type CloudAccountClosureTarget = Readonly<{ apiOrigin: string }>;
+
 export type CloudState = Readonly<{
   phase: 'signed_out' | 'loading' | 'ready' | 'error';
   isRefreshing: boolean;
@@ -349,6 +413,7 @@ export type CloudState = Readonly<{
   /** Named plan coverage and badge metadata. Inference uses the account and model directory. */
   plans: CloudPlans | null;
   apiOrigin?: string;
+  accountClosure?: Readonly<{ target: CloudAccountClosureTarget; enabled: boolean }>;
   accountIssue?: 'reauth_required' | 'account_disabled';
   models: readonly CloudModel[];
   /** Status for the AMD setup flow. The signed model catalog owns availability. */
@@ -358,11 +423,15 @@ export type CloudState = Readonly<{
   billing?: CloudBillingMethodsState;
 }>;
 export type CloudRefreshMode = 'manual' | 'background' | 'if-stale';
+export type CloudDefaultModelSwitch = Readonly<{ modelId: string; modelName: string }>;
+
 export interface CloudModule {
   getState(): CloudState;
   subscribe(listener: () => void): () => void;
+  subscribeDefaultModelSwitch?(listener: (model: CloudDefaultModelSwitch) => void): () => void;
   refresh(mode?: CloudRefreshMode): Promise<void>;
   refreshProvider(): Promise<void>;
+  refreshAccountClosure(target: CloudAccountClosureTarget): Promise<boolean>;
   refreshAmd(): Promise<void>;
   createActivationEntry(modelId: string): Promise<string>;
   refreshBillingMethods?(mode?: CloudRefreshMode): Promise<void>;
@@ -465,17 +534,39 @@ function isCloudModelQuotaExhausted(account: CloudAccount, modelId: string): boo
   );
 }
 
+/** Models covered by a live paid entitlement that can serve the requested use now. */
+export function getAvailableCloudSubscriptionModelIds(
+  state: CloudState,
+  use: CloudModelUse,
+  now = Date.now(),
+): ReadonlySet<string> {
+  if (state.phase !== 'ready' || !state.account) return new Set();
+  const covered = new Set(
+    getActiveCloudEntitlements(state, now).flatMap((entry) => entry.model_ids),
+  );
+  return new Set(
+    state.models
+      .filter(
+        (model) =>
+          covered.has(model.id) &&
+          !model.is_free &&
+          !isCloudAmdModel(model) &&
+          cloudModelUnavailable(state, model.id, use, now) === undefined,
+      )
+      .map((model) => model.id),
+  );
+}
+
 export function resolveCloudDefaultModelId(state: CloudState, now = Date.now()): string | null {
   if (state.phase !== 'ready' || !state.account) return null;
   const account = state.account;
-  const match = state.models.find(
+  const usableDefaults = state.models.filter(
     (model) =>
-      model.is_default &&
-      model.is_free &&
+      model.is_default === true &&
       cloudModelUnavailable(state, model.id, 'agent', now) === undefined &&
       !isCloudModelQuotaExhausted(account, model.id),
   );
-  return match?.id ?? null;
+  return (usableDefaults.find((model) => !model.is_free) ?? usableDefaults[0])?.id ?? null;
 }
 
 /** For an existing model reference, defer incomplete catalog checks to request-time admission. */

@@ -1,7 +1,7 @@
 {
   "name": "cherry-studio-app",
   "main": "index.ts",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "engines": {
     "node": "24.x"
   },
@@ -120,7 +120,7 @@
     "@ai-sdk/xai": "3.0.126",
     "@anthropic-ai/vertex-sdk": "0.22.0",
     "@babel/runtime": "^7.29.2",
-    "@cherryinternal/accounts-portal": "0.3.0",
+    "@cherryinternal/accounts-portal": "0.3.1",
     "@cherrystudio/ai-core": "2.6.4",
     "@cherrystudio/ai-runtime": "workspace:*",
     "@cherrystudio/ai-sdk-provider": "0.1.15",
@@ -138,10 +138,10 @@
     "@cherrystudio/universal": "workspace:*",
     "@cherrystudio/web-search": "0.9.1",
     "@e965/xlsx": "0.20.3",
-    "@earendil-works/chord": "1.8.0",
-    "@earendil-works/pi-ai": "1.8.0",
-    "@earendil-works/pi-codemode": "1.8.0",
-    "@earendil-works/pi-durable": "1.8.0",
+    "@earendil-works/chord": "1.9.1",
+    "@earendil-works/pi-ai": "1.9.1",
+    "@earendil-works/pi-codemode": "1.9.1",
+    "@earendil-works/pi-durable": "1.9.1",
     "@expo/dom-webview": "~58.0.2",
     "@expo/metro-runtime": "~58.0.16",
     "@expo/ui": "~58.0.26",

@@ -1,10 +1,18 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
+import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { AccountAvatarMenu } from '@/frontend/appShell/cloud';
+import { useAccount } from '@/frontend/appShell/account';
+import {
+  AccountAvatarMenu,
+  canShowCloudUpgradeEntries,
+  openSubscriptionSheet,
+  selectCloudSubscriptionSummary,
+} from '@/frontend/appShell/cloud';
+import { useCloud } from '@/frontend/hooks/useCloud';
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { getNavTitleKey, WIDE_RAIL_DESTINATIONS } from './dockTabs';
@@ -75,6 +83,7 @@ export function WideNavRail() {
       </ScrollView>
 
       <View className="shrink-0 items-center gap-2.5 pt-2">
+        <WideRailSubscriptionButton />
         <Pressable
           accessibilityLabel={t('navigation.settings')}
           accessibilityRole="button"
@@ -103,5 +112,33 @@ export function WideNavRail() {
         />
       </View>
     </View>
+  );
+}
+
+function WideRailSubscriptionButton() {
+  const { t } = useTranslation();
+  const { state: account } = useAccount();
+  const { state: cloud } = useCloud();
+  const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {
+    includeModels: false,
+    isEnterprise: account.isEnterprise,
+  });
+  const canShowUpgrade = canShowCloudUpgradeEntries({
+    platform: Platform.OS,
+    distributionChannel: cloud.distributionChannel,
+    billingState: cloud.billing,
+  });
+  if (account.isEnterprise || isSubscribed || !canShowUpgrade) return null;
+
+  return (
+    <Pressable
+      accessibilityLabel={t('cloud.subscription')}
+      accessibilityRole="button"
+      className="size-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80"
+      onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
+      testID="wide-rail-subscription"
+    >
+      <SparklesIcon className="size-5 text-muted-foreground" />
+    </Pressable>
   );
 }

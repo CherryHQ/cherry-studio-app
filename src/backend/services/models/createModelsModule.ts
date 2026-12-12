@@ -1,3 +1,5 @@
+import type { ModelListResult } from '@cherrystudio/ai-runtime/provider';
+
 import type {
   ChatModelCheckResult,
   CheckModelsHealthInput,
@@ -46,7 +48,7 @@ type ModelsAi = {
     providerId: string;
     requestOptions: { signal: AbortSignal };
     throwOnError: true;
-  }): Promise<RemoteModel[]>;
+  }): Promise<ModelListResult>;
 };
 
 export type ModelsModuleDependencies = {
@@ -153,7 +155,7 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
       if (issue) throw new ProviderSetupError(issue);
     }
     throwIfAborted(signal);
-    const [localModels, remoteModels] = await runPullRequest(signal, (requestSignal) =>
+    const [localModels, remoteCatalog] = await runPullRequest(signal, (requestSignal) =>
       Promise.all([
         dependencies.models.list({ providerId }),
         dependencies.ai.listModels({
@@ -172,11 +174,11 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
       dependencies.isSystemSupportedModel(provider, model),
     );
     const supportedRemoteModels = dependencies
-      .materializeRemoteModels(provider, remoteModels)
+      .materializeRemoteModels(provider, remoteCatalog.models)
       .filter((model) => dependencies.isSystemSupportedModel(provider, model));
     const preview = buildPullPreview(
       providerId,
-      supportedLocalModels,
+      remoteCatalog.isComplete ? supportedLocalModels : [],
       supportedRemoteModels,
       localModels,
     );

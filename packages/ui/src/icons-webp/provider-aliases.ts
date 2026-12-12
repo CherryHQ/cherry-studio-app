@@ -2,6 +2,7 @@ import { PROVIDER_ID_ALIASES as DESKTOP_PROVIDER_ID_ALIASES } from '../icons/des
 
 export const PROVIDER_ID_ALIASES: Readonly<Record<string, string>> = {
   ...DESKTOP_PROVIDER_ID_ALIASES,
-  // The managed subscription provider shares desktop's CherryAI brand artwork.
-  'cherryai-subscription': 'cherryin',
+  // Cherry Cloud subscription models without their own artwork, such as Auto, show the official Cherry mark.
+  // Mirrors desktop PR #26737 until the next `pnpm design:sync`.
+  'cherryai-subscription': 'cherry',
 };

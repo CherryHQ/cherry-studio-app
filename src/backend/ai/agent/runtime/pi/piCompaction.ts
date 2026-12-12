@@ -157,12 +157,17 @@ export function resolvePiCompactionPolicy(
   };
 }
 
+export type PiOverflowCompactionPlan = false | { keepRecentBytes?: number } | undefined;
+
 /** A byte budget opts the generation into two-stage overflow recovery. */
-export function planPiOverflowCompaction(message: AssistantMessage, maxPayloadBytes: number) {
+export function planPiOverflowCompaction(
+  message: AssistantMessage,
+  maxPayloadBytes: number,
+): PiOverflowCompactionPlan {
   const error = readPiTerminalError(message);
   if (!error) return undefined;
   const facts = { ...error, ...error.context };
-  if (isOversizedAiAttachment(facts)) return false as const;
+  if (isOversizedAiAttachment(facts)) return false;
   const reason = classifyAiFailureReason(facts);
   if (reason === 'payload_too_large') return { keepRecentBytes: Math.floor(maxPayloadBytes / 4) };
   if (reason === 'context_length') return {};

@@ -1,6 +1,7 @@
 import type { InteractionResponse } from '../interaction';
 import type { RemoteTaskQueries } from './tasks';
 import type {
+  RemoteAgentAvatar,
   RemoteAttachment,
   RemoteAttachmentDraftTarget,
   RemoteCommand,
@@ -37,8 +38,16 @@ export interface RemoteAgentSource {
     cursor: string | undefined,
     signal: AbortSignal,
   ): Promise<
-    RemotePage<{ id: string; name: string; emoji?: string; model?: RemoteModelSummary | null }>
+    RemotePage<{
+      id: string;
+      name: string;
+      emoji?: string;
+      model?: RemoteModelSummary | null;
+      avatar?: RemoteAgentAvatar;
+    }>
   >;
+  peekAvatarUri?(digest: string): string | undefined;
+  readAvatar?(digest: string, signal?: AbortSignal): Promise<string | undefined>;
   listModels(
     agentId: string,
     search: string,
@@ -71,7 +80,7 @@ export interface RemoteAgentSource {
     cursor: string | undefined,
     signal: AbortSignal,
     includeTurnPreviews?: boolean,
-  ): Promise<RemotePage<RemoteHistoryIndexItem>>;
+  ): Promise<RemotePage<RemoteHistoryIndexItem> & { userTurnCount?: number }>;
   readResource(resource: RemoteResource, signal: AbortSignal): Promise<RemoteResourceValue>;
   start(input: RemoteStartInput): Promise<RemoteStartOperation>;
   send(target: string, text: string, attachments?: RemoteAttachment[]): Promise<RemoteCommand>;

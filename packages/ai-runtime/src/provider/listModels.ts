@@ -80,6 +80,12 @@ export interface ModelListContext extends VertexModelListContext {
   diagnostics?: ProviderRuntimeDiagnostics;
 }
 
+export type ModelListResult = {
+  models: Partial<Model>[];
+  /** A recovered catalog failure may hide entries, so absence cannot justify removal. */
+  isComplete: boolean;
+};
+
 type ModelFetcher = {
   match: (provider: Provider) => boolean;
   fetch: (
@@ -87,7 +93,7 @@ type ModelFetcher = {
     context: ModelListContext,
     signal?: AbortSignal,
     options?: { throwOnError?: boolean },
-  ) => Promise<Partial<Model>[]>;
+  ) => Promise<Partial<Model>[] | ModelListResult>;
 };
 
 function emitDiagnostic(context: ModelListContext, diagnostic: ModelListDiagnostic): void {
@@ -114,7 +120,7 @@ function handleOptionalModelListFailure<T>(
   options: { throwOnError?: boolean } | undefined,
   details: { endpoint: string; providerId: string },
   context: ModelListContext,
-): { data: T[] } {
+): { data: T[]; failed: true } {
   if (options?.throwOnError) {
     throw error;
   }
@@ -126,13 +132,13 @@ function recoverOptionalModelListFailure<T>(
   error: unknown,
   details: { endpoint: string; providerId: string },
   context: ModelListContext,
-): { data: T[] } {
+): { data: T[]; failed: true } {
   emitDiagnostic(context, {
     code: 'optional-model-list-failed',
     ...details,
     error,
   });
-  return { data: [] };
+  return { data: [], failed: true };
 }
 
 // ── API Layer ──
@@ -324,7 +330,10 @@ const lmStudioFetcher: ModelFetcher = {
         { providerId: provider.id, endpoint: 'lmstudio-native-models' },
         context,
       );
-      return listOpenAICompatibleModels(provider, context, formatApiHost(root), signal);
+      return {
+        models: await listOpenAICompatibleModels(provider, context, formatApiHost(root), signal),
+        isComplete: false,
+      };
     }
     return dedup(response.models, (m) => m.key).map((m) => {
       const capabilities: Model['capabilities'] = [];
@@ -489,7 +498,7 @@ const vertexFetcher: ModelFetcher = {
       throwOnError: options?.throwOnError,
       signal,
     });
-    if (!request) return [];
+    if (!request) return { models: [], isComplete: false };
 
     type PublisherGroup =
       | z.infer<typeof VertexPublisherModelsResponseSchema>['publisherModels']
@@ -533,7 +542,8 @@ const vertexFetcher: ModelFetcher = {
       }),
     );
 
-    if (options?.throwOnError && publisherModelGroups.some((g) => g === null)) {
+    const isComplete = publisherModelGroups.every((group) => group !== null);
+    if (options?.throwOnError && !isComplete) {
       if (firstPublisherError instanceof Error) {
         throw firstPublisherError;
       }
@@ -573,7 +583,7 @@ const vertexFetcher: ModelFetcher = {
       );
     });
 
-    return filteredModels;
+    return { models: filteredModels, isComplete };
   },
 };
 
@@ -830,7 +840,7 @@ export const tokenDanceFetcher: ModelFetcher = {
 
 const openRouterFetcher: ModelFetcher = {
   match: (p) => matchesPreset(p, 'openrouter'),
-  fetch: async (provider, context, signal, options) => {
+  fetch: async (provider, context, signal) => {
     const headers = await providerHeaders(provider, context);
     const modelsApiUrls =
       provider.endpointConfigs?.[ENDPOINT_TYPE.OPENAI_CHAT_COMPLETIONS]?.modelsApiUrls;
@@ -848,9 +858,8 @@ const openRouterFetcher: ModelFetcher = {
           responseSchema: OpenAIModelsResponseSchema,
           abortSignal: signal,
         }).catch((error) =>
-          handleOptionalModelListFailure<OpenAIModelResponseItem>(
+          recoverOptionalModelListFailure<OpenAIModelResponseItem>(
             error,
-            options,
             {
               providerId: provider.id,
               endpoint: 'openrouter-embedding-models',
@@ -904,7 +913,7 @@ const openRouterFetcher: ModelFetcher = {
       ...imageModelsResponse.data,
       ...rerankModelsResponse.data,
     ];
-    return dedup(all, (m) => m.id).map((m) => {
+    const models = dedup(all, (m) => m.id).map((m) => {
       const imageModel = imageModelsById.get(m.id);
       const capabilities: Model['capabilities'] = [];
       if (imageModel) capabilities.push(MODEL_CAPABILITY.IMAGE_GENERATION);
@@ -920,6 +929,12 @@ const openRouterFetcher: ModelFetcher = {
           : {}),
       });
     });
+    return {
+      models,
+      isComplete: [embedModelsResponse, imageModelsResponse, rerankModelsResponse].every(
+        (response) => !('failed' in response),
+      ),
+    };
   },
 };
 
@@ -997,7 +1012,10 @@ const ppioFetcher: ModelFetcher = {
     for (const model of embed.data) mergeModel(model);
     for (const model of reranker.data) mergeModel(model, [MODEL_CAPABILITY.RERANK]);
 
-    return Array.from(modelsById.values());
+    return {
+      models: Array.from(modelsById.values()),
+      isComplete: !('failed' in embed || 'failed' in reranker),
+    };
   },
 };
 
@@ -1299,15 +1317,17 @@ export async function listModels(
   context: ModelListContext,
   abortSignal?: AbortSignal,
   options?: { throwOnError?: boolean },
-): Promise<Partial<Model>[]> {
+): Promise<ModelListResult> {
   try {
     const fetcher = fetchers.find((f) => f.match(provider))!;
-    return await fetcher.fetch(provider, context, abortSignal, options);
+    const result = await fetcher.fetch(provider, context, abortSignal, options);
+    abortSignal?.throwIfAborted();
+    return Array.isArray(result) ? { models: result, isComplete: true } : result;
   } catch (error) {
     emitDiagnostic(context, { code: 'model-list-failed', error, providerId: provider.id });
     if (options?.throwOnError) {
       throw error;
     }
-    return [];
+    return { models: [], isComplete: false };
   }
 }

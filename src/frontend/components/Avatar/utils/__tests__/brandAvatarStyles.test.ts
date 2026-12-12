@@ -1,5 +1,7 @@
 import { resolveProviderIcon } from '@cherrystudio/ui/icons';
 
+import { getCloudProviderIconSource } from '@/frontend/utils/modelIcons';
+
 import {
   DEFAULT_BRAND_ICON_SCALE,
   getBrandAvatarFallback,
@@ -7,7 +9,7 @@ import {
 } from '../brandAvatarStyles';
 
 describe('brand avatar styles', () => {
-  it.each(['cherryin', 'aihubmix', 'lmstudio', 'anthropic', 'yi', 'groq', 'aws-bedrock'])(
+  it.each(['cherry', 'cherryin', 'aihubmix', 'lmstudio', 'anthropic', 'yi', 'groq', 'aws-bedrock'])(
     'fills both frame shapes with the %s brand background',
     (providerId) => {
       const icon = resolveProviderIcon(providerId)!;
@@ -15,6 +17,13 @@ describe('brand avatar styles', () => {
       expect(getBrandAvatarIconDisplayConfig(icon, 'circle')).toEqual({ scale: 1 });
     },
   );
+
+  it('fills both frame shapes with the cherryai-subscription app logo background', () => {
+    const icon = getCloudProviderIconSource()!;
+    expect(icon).toBeDefined();
+    expect(getBrandAvatarIconDisplayConfig(icon)).toEqual({ scale: 1 });
+    expect(getBrandAvatarIconDisplayConfig(icon, 'circle')).toEqual({ scale: 1 });
+  });
 
   it('preserves inset marks and keeps their corners inside a circular frame', () => {
     const icon = resolveProviderIcon('openai')!;
@@ -28,6 +37,7 @@ describe('brand avatar styles', () => {
   it.each([
     ['yi', 'zero-one'],
     ['cherryai', 'cherryin'],
+    ['cherryai-subscription', 'cherry'],
   ])('uses the same layout for %s and its resolved %s artwork', (alias, providerId) => {
     for (const shape of ['circle', 'rounded'] as const) {
       expect(getBrandAvatarIconDisplayConfig(resolveProviderIcon(alias)!, shape)).toEqual(

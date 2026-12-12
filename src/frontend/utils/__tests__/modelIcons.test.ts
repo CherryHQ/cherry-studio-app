@@ -1,7 +1,11 @@
 import { resolveModelAssetIcon } from '@cherrystudio/ui/icons/models';
-import { resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
+import { PROVIDER_ICONS, resolveProviderAssetIcon } from '@cherrystudio/ui/icons/providers';
 
-import { resolveModelIconSources } from '../modelIcons';
+import {
+  getCloudProviderIconSource,
+  resolveModelIconSources,
+  resolveProviderBrandIcon,
+} from '../modelIcons';
 
 describe('model icon identity', () => {
   test.each([
@@ -41,5 +45,54 @@ describe('model icon identity', () => {
       isProviderFallback: true,
       modelIconSource: undefined,
     });
+  });
+
+  test('uses the app logo for cherryai-subscription provider and reserves cherry mark for auto model', () => {
+    const cherryIcon = resolveProviderAssetIcon('cherry');
+    const cloudProviderIcon = getCloudProviderIconSource();
+    expect(cherryIcon).toBeDefined();
+    expect(cloudProviderIcon).toBeDefined();
+    expect(resolveProviderAssetIcon('cherryai-subscription')).toBe(cherryIcon);
+    expect(resolveProviderBrandIcon(null, undefined, 'cherryai-subscription')).toBe(
+      cloudProviderIcon,
+    );
+
+    const autoModel = resolveModelIconSources('auto', 'cherryai-subscription');
+    expect(autoModel.iconSource).toBe(cherryIcon);
+    expect(autoModel.isProviderFallback).toBe(false);
+    expect(autoModel.modelIconSource).toBe(cherryIcon);
+
+    const unknownCloudModel = resolveModelIconSources(
+      'custom-cloud-model',
+      'cherryai-subscription',
+    );
+    expect(unknownCloudModel.iconSource).toBe(cloudProviderIcon);
+    expect(unknownCloudModel.isProviderFallback).toBe(true);
+    expect(unknownCloudModel.modelIconSource).toBeUndefined();
+
+    const makerModel = resolveModelIconSources('deepseek-chat', 'cherryai-subscription');
+    expect(makerModel.iconSource).toBe(resolveModelAssetIcon('deepseek'));
+    expect(makerModel.isProviderFallback).toBe(false);
+  });
+
+  test('resolves explicit logoKey verbatim without alias remapping while keeping default fallback aliased', () => {
+    expect(resolveProviderBrandIcon('icon:doubao', 'volcengine', 'custom-1')).toBe(
+      PROVIDER_ICONS.doubao,
+    );
+    expect(resolveProviderBrandIcon('icon:cherry', 'openai', 'custom-1')).toBe(
+      PROVIDER_ICONS.cherry,
+    );
+    expect(resolveProviderBrandIcon(null, 'doubao', 'custom-1')).toBe(
+      resolveProviderAssetIcon('volcengine'),
+    );
+
+    const modelFallback = resolveModelIconSources(
+      'custom/unknown-model',
+      'custom-1',
+      'model',
+      'icon:doubao',
+    );
+    expect(modelFallback.iconSource).toBe(PROVIDER_ICONS.doubao);
+    expect(modelFallback.isProviderFallback).toBe(true);
   });
 });

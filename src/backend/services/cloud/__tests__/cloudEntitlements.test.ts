@@ -1,8 +1,10 @@
 import {
   CloudAccountSchema,
   CloudPlansSchema,
+  CloudPublicPlansSchema,
   cloudModelUnavailable,
   getActiveCloudEntitlements,
+  getAvailableCloudSubscriptionModelIds,
   CloudModelCatalogSchema,
   resolveCloudDefaultModelId,
   type CloudState,
@@ -406,11 +408,11 @@ describe('catalog default model resolution', () => {
     ).toBe('deepseek-free');
   });
 
-  test('returns null for paid, locked AMD, non-agent, exhausted, or guest default models', () => {
+  test('returns null for unentitled, locked AMD, non-agent, exhausted, or guest default models', () => {
     const state = cloudSnapshot();
     const base = state.models[0]!;
     state.account!.entitlements[0]!.is_free = true;
-    state.account!.entitlements[0]!.model_ids = ['paid-default', 'translate-only', 'exhausted'];
+    state.account!.entitlements[0]!.model_ids = ['translate-only', 'exhausted'];
     const models = [
       { ...base, id: 'paid-default', is_free: false, is_default: true },
       {
@@ -518,6 +520,17 @@ describe('catalog default model resolution', () => {
     );
   });
 
+  test('prefers the first usable paid default and falls back to free when paid quota is exhausted', () => {
+    const state = cloudSnapshot();
+    const paid = { ...state.models[0]!, is_default: true };
+    const free = { ...paid, id: 'free', is_free: true, requires_plan: false };
+    const catalog = { ...state, models: [free, paid] };
+    expect(resolveCloudDefaultModelId(catalog, now)).toBe(paid.id);
+    const window = state.account!.quota_pools[0]!.windows[0]!;
+    window.used_units = window.limit_units;
+    expect(resolveCloudDefaultModelId(catalog, now)).toBe(free.id);
+  });
+
   test('skips ineligible default models and picks the first usable free default', () => {
     const state = cloudSnapshot();
     const base = state.models[0]!;
@@ -561,4 +574,110 @@ describe('catalog default model resolution', () => {
 
     expect(resolveCloudDefaultModelId({ ...state, models }, now)).toBe('usable-free-default');
   });
+});
+
+test('parses plan model allowances without requiring the new fields on older payloads', () => {
+  const allowance = {
+    allocation_id: 'monthly',
+    measurement_kind: 'money',
+    currency: 'CNY',
+    limit_units: 90_000_000,
+    display_limit_units: 60_000_000,
+    window_type: 'rolling',
+    duration_seconds: 604_800,
+  };
+  const { available_plans: plans } = CloudPlansSchema.parse({
+    measured_at: '2026-10-31T00:00:00Z',
+    entitlements: [],
+    available_plans: [
+      {
+        id: 'plus',
+        display_name: 'Plus',
+        is_free: false,
+        models: [
+          { id: 'display', display_name: '  Plan model  ', monthly_allowance: allowance },
+          { id: 'legacy' },
+          { id: 'invalid', display_name: 12, monthly_allowance: { ...allowance, limit_units: -1 } },
+        ],
+      },
+      { id: 'old', display_name: 'Old', is_free: false },
+    ],
+  });
+  expect(plans[0]).toMatchObject({
+    models: [
+      { id: 'display', display_name: 'Plan model', monthly_allowance: allowance },
+      { id: 'legacy' },
+      { id: 'invalid', display_name: undefined, monthly_allowance: undefined },
+    ],
+  });
+  expect(plans[1]?.models).toBeUndefined();
+});
+
+test('CloudPublicPlansSchema maps public plans and money allowances for guest previews', () => {
+  const parsed = CloudPublicPlansSchema.parse({
+    measured_at: '2026-10-31T00:00:00Z',
+    plans: [
+      {
+        id: 'plus',
+        display_name: 'Cherry Plus',
+        is_free: false,
+        subscription_price: {
+          product_name: 'Cherry Plus',
+          currency: 'CNY',
+          interval: 'month',
+          unit_amount: 1990,
+        },
+        models: [
+          {
+            id: 'deepseek-v4.1-flash',
+            display_name: 'DeepSeek V4.1 Flash 1017',
+            monthly_allowance: {
+              allocation_id: 'pool-1',
+              measurement_kind: 'money',
+              currency: 'CNY',
+              limit_units: 60_000_000,
+            },
+          },
+          {
+            id: 'requests-model',
+            monthly_allowance: {
+              allocation_id: 'pool-2',
+              measurement_kind: 'requests',
+              limit_units: 300,
+            },
+          },
+        ],
+      },
+    ],
+  });
+
+  expect(parsed.entitlements).toEqual([]);
+  expect(parsed.available_plans[0]?.models?.[0]?.monthly_allowance).toMatchObject({
+    currency: 'CNY',
+    limit_units: 60_000_000,
+    display_limit_units: 60_000_000,
+  });
+  expect(parsed.available_plans[0]?.models?.[1]?.monthly_allowance).toMatchObject({
+    measurement_kind: 'requests',
+    limit_units: 300,
+  });
+});
+
+test('subscription picker requires current paid coverage without hiding on stale local quota', () => {
+  const state = cloudSnapshot();
+  const model = state.models[0]!;
+  const { quota_pools, entitlements } = state.account!;
+  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now)).toEqual(new Set([model.id]));
+  expect(
+    getAvailableCloudSubscriptionModelIds({ ...state, phase: 'error' }, 'agent', now).size,
+  ).toBe(0);
+  expect(
+    getAvailableCloudSubscriptionModelIds(state, 'agent', Date.parse(entitlements[0]!.expires_at!))
+      .size,
+  ).toBe(0);
+
+  // Quota enforcement happens at the gateway; stale client quota snapshots must not hide recovery models.
+  const window = quota_pools[0]!.windows[0]!;
+  window.used_units = window.limit_units;
+  expect(getAvailableCloudSubscriptionModelIds(state, 'agent', now)).toEqual(new Set([model.id]));
 });

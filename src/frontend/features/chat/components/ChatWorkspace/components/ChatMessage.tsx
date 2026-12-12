@@ -21,6 +21,7 @@ import { MessageQuotePreview } from '../../../quotes/MessageQuotePreview';
 import { ChatShareSelectionRow } from '../../../share/ChatShareControls';
 import { useIsChatShareSelecting } from '../../../share/chatShareSelection';
 import { useAssistantMessageActions } from '../context/AssistantMessageActionsProvider';
+import type { ChatSubscriptionPrompt } from '../context/ChatMessageRowContext';
 import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { AssistantMessageToolbar } from './AssistantMessageToolbar';
 import { MessageAnswerGroup } from './MessageAnswerGroup';
@@ -38,6 +39,7 @@ type ChatMessageProps = {
   isMessageActionsEnabled: boolean;
   message: MessageListItem;
   shouldShowDisclaimer?: boolean;
+  subscriptionPrompt?: ChatSubscriptionPrompt;
   shouldShowTimestamp: boolean;
   attachments?: ReactNode;
   accessories?: ReactNode;
@@ -150,6 +152,7 @@ function AssistantChatMessage({
   presentation,
   renderUsage,
   shouldShowDisclaimer = false,
+  subscriptionPrompt,
 }: {
   accessories: ReactNode;
   attachments: ReactNode;
@@ -157,6 +160,7 @@ function AssistantChatMessage({
   presentation: AssistantMessagePresentation;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   shouldShowDisclaimer?: boolean;
+  subscriptionPrompt?: ChatSubscriptionPrompt;
 }) {
   const { selectBranch } = useAssistantMessageActions();
   const isSelecting = useIsChatShareSelecting();
@@ -171,6 +175,7 @@ function AssistantChatMessage({
         message={message}
         renderUsage={renderUsage}
         shouldShowDisclaimer={shouldShowDisclaimer}
+        subscriptionPrompt={subscriptionPrompt}
       />
     </>
   );
@@ -194,11 +199,13 @@ function AssistantMessageFooter({
   message,
   renderUsage,
   shouldShowDisclaimer,
+  subscriptionPrompt,
 }: {
   isSelecting: boolean;
   message: MessageListItem;
   renderUsage: ((message: MessageListItem) => ReactNode) | undefined;
   shouldShowDisclaimer: boolean;
+  subscriptionPrompt?: ChatSubscriptionPrompt;
 }) {
   const { t } = useTranslation();
   const { id, status } = message;
@@ -232,6 +239,20 @@ function AssistantMessageFooter({
         </BackgroundPressExclusion>
       ) : null}
       <MessageTranslationContent message={message} />
+      {phase === 'settled' && subscriptionPrompt ? (
+        <BackgroundPressExclusion>
+          <View className="flex-row flex-wrap items-center gap-2" testID="chat-subscription-prompt">
+            <Text className="text-xs text-muted-foreground">
+              {t('chat.subscription.switchNotice', {
+                plan: subscriptionPrompt.planName || 'CherryAI',
+              })}
+            </Text>
+            <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="tonal">
+              {t('cloud.subscription.useModel')}
+            </Button>
+          </View>
+        </BackgroundPressExclusion>
+      ) : null}
       {showDisclaimer ? (
         <Animated.Text
           className="text-xs text-foreground-tertiary"
@@ -346,6 +367,7 @@ export const ChatMessage = memo(function ChatMessage({
   isMessageActionsEnabled,
   message,
   shouldShowDisclaimer = false,
+  subscriptionPrompt,
   shouldShowTimestamp,
   attachments,
   accessories,
@@ -381,6 +403,7 @@ export const ChatMessage = memo(function ChatMessage({
         presentation={assistantPresentation}
         renderUsage={renderUsage}
         shouldShowDisclaimer={shouldShowDisclaimer}
+        subscriptionPrompt={subscriptionPrompt}
       />
     );
 

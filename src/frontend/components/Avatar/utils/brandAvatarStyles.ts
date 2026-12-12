@@ -3,6 +3,8 @@ import { GENERAL_ICONS } from '@cherrystudio/ui/icons/general';
 import { MODEL_ICONS } from '@cherrystudio/ui/icons/models';
 import { PROVIDER_ICONS } from '@cherrystudio/ui/icons/providers';
 
+import { isCloudProviderIconSource } from '@/frontend/utils/modelIcons';
+
 export interface BrandAvatarDisplayConfig {
   scale: number;
 }
@@ -21,6 +23,7 @@ const FULL_FRAME_PROVIDER_IDS = [
   'aionlabs',
   'anthropic',
   'aws-bedrock',
+  'cherry',
   'cherryin',
   'coze',
   'felo',
@@ -64,7 +67,7 @@ export function getBrandAvatarIconDisplayConfig(
   icon: IconSource,
   shape: 'circle' | 'rounded' = 'rounded',
 ): BrandAvatarDisplayConfig {
-  if (getFullFrameProviderIcons().has(icon)) {
+  if (getFullFrameProviderIcons().has(icon) || isCloudProviderIconSource(icon)) {
     return { scale: 1 };
   }
 

@@ -19,7 +19,11 @@ export type MenuItem = Readonly<{
   onPress: () => void;
 }>;
 
+export type MenuActionTiming = 'onSelect' | 'afterClose';
+
 export type ActionMenuProps = {
+  /** Use onSelect when the action must survive the trigger unmounting during dismissal. */
+  actionTiming?: MenuActionTiming;
   children: ReactElement;
   items: readonly MenuItem[];
 };

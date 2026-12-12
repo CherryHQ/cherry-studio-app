@@ -1,19 +1,17 @@
 import Building2Icon from '@cherrystudio/app-icons/icons/building-2';
 import CircleUserRoundIcon from '@cherrystudio/app-icons/icons/circle-user-round';
-import LogInIcon from '@cherrystudio/app-icons/icons/log-in';
 import LogOutIcon from '@cherrystudio/app-icons/icons/log-out';
 import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Image, PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
+import { PopoverMenu, type PopoverMenuItem, Surface } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { type PropsWithChildren, useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AccessibilityInfo, AppState, Platform, Text, View } from 'react-native';
+import { AccessibilityInfo, AppState, Platform, Pressable, Text, View } from 'react-native';
 import { useReducedMotion } from 'react-native-reanimated';
 
 import { useAccountActions } from '@/frontend/appShell/account';
 import { getCurrentAccountRoute } from '@/frontend/appShell/account/accountNavigation';
-import { getAppLogo } from '@/frontend/appShell/branding';
 import { ProfileAvatarImage } from '@/frontend/components/Avatar';
 import { usePreference } from '@/frontend/data/hooks';
 import { useCloud, useCloudForegroundRefresh } from '@/frontend/hooks/useCloud';
@@ -103,6 +101,25 @@ export function AccountAvatarMenu({
   const displayName = userName.trim() || t('settings.profile.title');
   const avatarImage = <ProfileAvatarImage accessibilityLabel={displayName} size={36} />;
 
+  if (!isSignedIn) {
+    const signInDisabled = disabled || account.isBusy;
+    return (
+      <Pressable
+        accessibilityLabel={t('account.login.signIn')}
+        accessibilityRole="button"
+        accessibilityState={{ disabled: signInDisabled }}
+        className="active:opacity-60"
+        disabled={signInDisabled}
+        onPress={() => openSignIn()}
+        testID={testID}
+      >
+        <AccountTriggerAvatar active={false} isSubscribed={false} quotas={quotas}>
+          {avatarImage}
+        </AccountTriggerAvatar>
+      </Pressable>
+    );
+  }
+
   const DetailIcon =
     organization?.kind === 'organization'
       ? Building2Icon
@@ -111,11 +128,9 @@ export function AccountAvatarMenu({
         : null;
   const subtitle = organization
     ? organization.label
-    : isSignedIn
-      ? account.name || account.maskedIdentifier || t('account.signedIn')
-      : t('account.notSignedIn');
+    : account.name || account.maskedIdentifier || t('account.signedIn');
 
-  const isSubscribed = isSignedIn && !account.isEnterprise && summary.isSubscribed;
+  const isSubscribed = !account.isEnterprise && summary.isSubscribed;
   const showCloudRow =
     !account.isEnterprise &&
     (isSubscribed ||
@@ -188,46 +203,35 @@ export function AccountAvatarMenu({
     });
   }
 
-  if (!isSignedIn) {
+  if (canSwitchOrganization) {
     items.push({
       disabled: account.isBusy,
-      icon: <LogInIcon className="size-4 text-popover-foreground" />,
-      id: 'sign-in',
-      label: t('account.login.signIn'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-sign-in',
-    });
-  } else {
-    if (canSwitchOrganization) {
-      items.push({
-        disabled: account.isBusy,
-        icon: <Building2Icon className="size-4 text-popover-foreground" />,
-        id: 'switch-organization',
-        label: t('account.switchOrganization'),
-        onPress: () => switchOrganization(),
-        testID: 'account-menu-switch-organization',
-      });
-    }
-
-    items.push({
-      disabled: account.isBusy,
-      icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
-      id: 'switch-account',
-      label: t('account.switch'),
-      onPress: () => openSignIn(),
-      testID: 'account-menu-switch-account',
-    });
-
-    items.push({
-      destructive: true,
-      disabled: account.isBusy,
-      icon: <LogOutIcon className="size-4 text-destructive" />,
-      id: 'sign-out',
-      label: t('account.signOut'),
-      onPress: requestSignOut,
-      testID: 'account-menu-sign-out',
+      icon: <Building2Icon className="size-4 text-popover-foreground" />,
+      id: 'switch-organization',
+      label: t('account.switchOrganization'),
+      onPress: () => switchOrganization(),
+      testID: 'account-menu-switch-organization',
     });
   }
+
+  items.push({
+    disabled: account.isBusy,
+    icon: <CircleUserRoundIcon className="size-4 text-popover-foreground" />,
+    id: 'switch-account',
+    label: t('account.switch'),
+    onPress: () => openSignIn(),
+    testID: 'account-menu-switch-account',
+  });
+
+  items.push({
+    destructive: true,
+    disabled: account.isBusy,
+    icon: <LogOutIcon className="size-4 text-destructive" />,
+    id: 'sign-out',
+    label: t('account.signOut'),
+    onPress: requestSignOut,
+    testID: 'account-menu-sign-out',
+  });
 
   const header = (
     <View className="flex-row items-center gap-2.5">
@@ -283,7 +287,6 @@ export function AccountAvatarMenu({
     >
       <AccountTriggerAvatar
         active={active && !disabled}
-        isEnterprise={account.isEnterprise}
         isSubscribed={isSubscribed}
         quotas={quotas}
       >
@@ -318,12 +321,10 @@ function scheduleSubscriptionExpiry(expiresAt: number, onExpiry: (at: number) =>
 function AccountTriggerAvatar({
   active,
   children,
-  isEnterprise,
   isSubscribed,
   quotas,
 }: PropsWithChildren<{
   active: boolean;
-  isEnterprise: boolean;
   isSubscribed: boolean;
   quotas: readonly CloudQuotaWindowEntry[];
 }>) {
@@ -360,28 +361,16 @@ function AccountTriggerAvatar({
   }, [frameCount, index, rotating]);
 
   const activeQuota = reducedMotion ? quotas[0] : quotas[index - 1];
-  const enterpriseCornerBadge = isEnterprise ? (
-    <View
-      aria-hidden
-      className="absolute right-0 bottom-0 size-4 overflow-hidden rounded-full border border-background bg-background"
-      pointerEvents="none"
-    >
-      <Image accessibilityIgnoresInvertColors className="size-full" source={getAppLogo()} />
-    </View>
-  ) : null;
 
   return isSubscribed ? (
-    <View className="relative size-11 items-center justify-center">
+    <View className="size-11 items-center justify-center">
       <CloudAvatarRing active={ringActive} ratio={activeQuota?.ratio}>
         {children}
       </CloudAvatarRing>
     </View>
   ) : (
     <Surface interactive shape="circle">
-      <View className="relative size-11 items-center justify-center">
-        {children}
-        {enterpriseCornerBadge}
-      </View>
+      <View className="size-11 items-center justify-center">{children}</View>
     </Surface>
   );
 }

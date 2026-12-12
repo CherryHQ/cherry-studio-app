@@ -6,6 +6,7 @@ export interface BackupStorageModule {
   readControl(documentUri: string): string | null;
   writeControl(documentUri: string, value: string): void;
   sealDirectory(uri: string): Promise<void>;
+  saveToDownloads?(sourceUri: string, filename: string): Promise<string>;
 }
 
 export function getBackupStorage(): BackupStorageModule | null {

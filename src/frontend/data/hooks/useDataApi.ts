@@ -133,6 +133,7 @@ export function useQuery<TPath extends ApiPath>(
     isError: result.isError,
     isLoading: result.isLoading,
     isPending: result.isPending,
+    isSuccess: result.isSuccess,
     isRefreshing: result.isFetching && !result.isLoading,
     refetch: result.refetch,
   };

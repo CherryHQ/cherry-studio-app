@@ -4,7 +4,7 @@ import { memo, useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { ModelSearchControls, useModelSettingSelections } from '@/frontend/components/ModelPicker';
+import { ModelSearchControls } from '@/frontend/components/ModelPicker';
 import { areAllSelected } from '@/frontend/components/Selection';
 import type { Model, UniqueModelId } from '@/shared/data/types/model';
 import type { Provider } from '@/shared/data/types/provider';
@@ -14,9 +14,11 @@ import {
   ProviderModelRow,
   providerModelRowEstimatedHeights,
 } from '../../../models/components/ProviderModelRow';
+import { useProtectedProviderModelIds } from '../../../models/hooks/useProtectedProviderModelIds';
 import {
   buildProviderModelPullListItems,
   filterProviderModelPullPreview,
+  getRemovableModelIds,
   type ProviderModelPullListItem,
   type ProviderModelPullPreview,
   type ProviderModelPullSectionKey,
@@ -32,7 +34,7 @@ import {
 type PullSectionMap<T> = Record<ProviderModelPullSectionKey, T>;
 
 type PullListExtraData = {
-  protectedIds: ReadonlySet<string>;
+  protectedIds: ReadonlySet<UniqueModelId>;
   isApplying: boolean;
   onToggleAll: (ids: readonly UniqueModelId[]) => void;
   onToggleModel: (id: UniqueModelId) => void;
@@ -44,6 +46,7 @@ type PullListExtraData = {
 };
 
 export function ProviderModelPullPreviewContent({
+  externalSearchText,
   isApplying,
   preview,
   provider,
@@ -51,6 +54,7 @@ export function ProviderModelPullPreviewContent({
   toggleAll,
   toggleModel,
 }: {
+  externalSearchText?: string;
   isApplying: boolean;
   preview: ProviderModelPullPreview;
   provider: Provider | undefined;
@@ -59,13 +63,9 @@ export function ProviderModelPullPreviewContent({
   toggleModel: (id: UniqueModelId) => void;
 }) {
   const { t } = useTranslation();
-  const { selections } = useModelSettingSelections();
-  const protectedIds = useMemo(
-    () => new Set(Object.values(selections).filter((id): id is UniqueModelId => id !== null)),
-    [selections],
-  );
+  const protectedIds = useProtectedProviderModelIds();
   const [searchText, setSearchText] = useState('');
-  const deferredSearchText = useDeferredValue(searchText);
+  const deferredSearchText = useDeferredValue(externalSearchText ?? searchText);
   const [modelPurpose, setModelPurpose] = useState<ProviderModelPurpose>('all');
   const missingCount = preview.missing.length;
   const previewModels = useMemo(() => [...preview.added, ...preview.missing], [preview]);
@@ -100,9 +100,7 @@ export function ProviderModelPullPreviewContent({
   const sectionIds = useMemo<PullSectionMap<readonly UniqueModelId[]>>(
     () => ({
       added: displayedPreview.added.map((model) => model.id),
-      missing: displayedPreview.missing
-        .filter((model) => !protectedIds.has(model.id))
-        .map((model) => model.id),
+      missing: getRemovableModelIds(displayedPreview.missing, protectedIds),
     }),
     [displayedPreview, protectedIds],
   );
@@ -141,6 +139,22 @@ export function ProviderModelPullPreviewContent({
     ],
   );
   const isSearchEmpty = displayedPreview.added.length + displayedPreview.missing.length === 0;
+  const purposeTabs = showsModelPurposeTabs ? (
+    <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
+  ) : null;
+  const listHeader =
+    externalSearchText === undefined ? (
+      <ModelSearchControls
+        onChangeText={setSearchText}
+        placeholder={t('modelPicker.searchPlaceholder')}
+        value={searchText}
+      >
+        {purposeTabs}
+      </ModelSearchControls>
+    ) : purposeTabs ? (
+      <View className="px-4 pt-1 pb-2">{purposeTabs}</View>
+    ) : null;
+
   return (
     <LegendList
       alwaysBounceVertical={false}
@@ -163,17 +177,7 @@ export function ProviderModelPullPreviewContent({
           </View>
         ) : null
       }
-      ListHeaderComponent={
-        <ModelSearchControls
-          onChangeText={setSearchText}
-          placeholder={t('modelPicker.searchPlaceholder')}
-          value={searchText}
-        >
-          {showsModelPurposeTabs ? (
-            <ProviderModelPurposeTabs onChange={setModelPurpose} value={effectiveModelPurpose} />
-          ) : null}
-        </ModelSearchControls>
-      }
+      ListHeaderComponent={listHeader}
       maintainVisibleContentPosition={false}
       recycleItems
       renderItem={renderPullListItem}

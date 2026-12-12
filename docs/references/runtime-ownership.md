@@ -272,14 +272,15 @@ user-owned verification policy.
 - `McpRuntimeService` owns MCP clients and tool caches; the host stops it.
 - `WebSearchService` owns API-key rotation state; the host stops it.
 - `RegionService` owns the Config Service `POST /v1/resolve` egress-region lookup (`CN` or
-  `GLOBAL`), ten-minute success cache and explicit unknown-region result; detection is independent
-  of data-collection consent, and the host aborts and joins it. `ProviderCatalogRuntime` owns
-  post-ready provider seeding. Discovery and initial recommendations share
-  `getProviderCatalogEdition`: all distributions use detected `CN`/`GLOBAL` regions to select
-  domestic/global entries, falling back to the device region when detection is unavailable. Only a
-  missing device region retains the domestic default. Domestic-store builds also permit a detected
-  overseas VPN exit. Provider list queries join that initialization; existing seeded installations
-  do not wait for region detection. Backup admission includes pending seeding.
+  `GLOBAL`), session-pinned success result (with 30-second backoff retries if cold-start detection
+  fails), and explicit unknown-region result; detection is independent of data-collection consent,
+  and the host aborts and joins it. `ProviderCatalogRuntime` owns refreshing already-installed
+  preset providers against the catalog without blocking on region detection. Discovery and catalog
+  ranking share `getProviderCatalogEdition`: all distributions use detected `CN`/`GLOBAL` regions
+  to select domestic/global entries, falling back to the device region when detection is
+  unavailable. Only a missing device region retains the domestic default. Domestic-store builds also
+  permit a detected overseas VPN exit. Provider list queries wait for catalog runtime readiness so
+  installed preset metadata is up to date. Backup admission includes pending catalog runtime work.
 - `ProviderRegistryUpdaterService` owns user-requested dual-source model-metadata checks and updates,
   approved-cache activation, shared first downloads and request cancellation; the host stops it.
   Model workflows require a compatible saved or downloaded snapshot and expose retry when none is available.

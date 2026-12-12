@@ -9,6 +9,7 @@ const SubscriptionSheetRequestSchema = z.object({
   modelId: z.string().optional(),
   modelName: z.string().optional(),
   planId: z.string().optional(),
+  agreed: z.boolean().optional(),
 });
 
 export type SubscriptionSheetRequest = Readonly<z.infer<typeof SubscriptionSheetRequestSchema>>;

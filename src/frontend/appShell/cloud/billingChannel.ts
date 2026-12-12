@@ -2,6 +2,7 @@ import type {
   CloudBillingMethods,
   CloudBillingMethodsState,
   CloudDistributionChannel,
+  CloudPlans,
   CloudStoreProvider,
 } from '@/shared/contracts/cloud';
 import { resolveCloudDistributionChannel } from '@/shared/contracts/cloudDistributionChannel';
@@ -14,6 +15,10 @@ export type CloudStoreProductMapping = Readonly<{
   plan_id: string;
   product_id: string;
   base_plan_id?: string;
+}>;
+export type CloudPublicAppStorePlanProducts = Readonly<{
+  plan_id: string;
+  product_ids: readonly string[];
 }>;
 
 export type CloudBillingSurface = 'native' | 'web';
@@ -81,6 +86,36 @@ export function findStoreProductMapping(
   return getStoreProductMappings(billingState, provider).find(
     (mapping) => mapping.plan_id === planId,
   );
+}
+
+export function getPublicAppStorePlanProducts(
+  plans: readonly Pick<CloudPlans['available_plans'][number], 'id' | 'app_store_product_ids'>[],
+): readonly CloudPublicAppStorePlanProducts[] {
+  return plans.flatMap((plan) => {
+    const productIds = [
+      ...new Set(
+        (plan.app_store_product_ids ?? []).map((id) => id.trim()).filter((id) => id.length > 0),
+      ),
+    ];
+    return productIds.length > 0 ? [{ plan_id: plan.id, product_ids: productIds }] : [];
+  });
+}
+
+export function matchPublicAppStoreProducts<T extends { productId: string }>(
+  planProducts: readonly CloudPublicAppStorePlanProducts[],
+  storeProducts: readonly T[],
+): { byPlanId: Record<string, T>; complete: boolean } {
+  const productById = new Map(storeProducts.map((item) => [item.productId, item]));
+  const matches: [string, T][] = [];
+  for (const entry of planProducts) {
+    const matchedId = entry.product_ids.find((productId) => productById.has(productId));
+    const product = matchedId ? productById.get(matchedId) : undefined;
+    if (product) matches.push([entry.plan_id, product]);
+  }
+  return {
+    byPlanId: Object.fromEntries(matches),
+    complete: matches.length === planProducts.length,
+  };
 }
 
 export function resolveCloudBillingResolution({
@@ -169,16 +204,23 @@ export function canShowCloudUpgradeEntries({
   implementedMethods?: readonly CloudBillingMethod[];
 }): boolean {
   const channel = resolveCloudDistributionChannel({ platform, updateChannel: distributionChannel });
-  if (channel !== 'production-google-play') return true;
   const resolution = resolveCloudBillingResolution({
     platform,
     distributionChannel,
     billingState,
     implementedMethods,
   });
-  return (
-    resolution.canPurchase &&
-    resolution.primaryMethod === 'google_play' &&
-    getStoreProductMappings(billingState, 'google_play').length > 0
-  );
+  if (channel === 'production-google-play') {
+    return (
+      resolution.canPurchase &&
+      resolution.primaryMethod === 'google_play' &&
+      getStoreProductMappings(billingState, 'google_play').length > 0
+    );
+  }
+  if (billingState?.phase !== 'ready') return true;
+  if (!resolution.canPurchase) return resolution.unavailableReason === 'legacy_session';
+  if (resolution.storeChannel) {
+    return getStoreProductMappings(billingState, resolution.storeChannel).length > 0;
+  }
+  return true;
 }

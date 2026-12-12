@@ -113,7 +113,6 @@ jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
-    Image: (props: object) => createElement('Image', props),
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
       return createElement('PopoverMenu', props, props.children, props.header);
@@ -122,7 +121,6 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
-jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => 1 }));
 jest.mock('@/frontend/components/Avatar', () => ({ ProfileAvatarImage: () => null }));
 jest.mock('@/frontend/data/CacheService', () => ({ cacheService: {} }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => ['Lin'] }));
@@ -187,15 +185,28 @@ beforeEach(() => {
   mockCloudState = { phase: 'ready', isRefreshing: false, account: null, plans: null, models: [] };
 });
 
-test('signed-out state shows only sign-in in the account section and opens profile from header', () => {
-  const { item, items, renderer } = renderMenu();
-  expect(items.map((entry) => entry.id)).toEqual(['sign-in']);
-  act(() => item('sign-in')!.onPress());
+test('signed-out avatar opens sign-in directly without an account popover', () => {
+  const { renderer } = renderMenu();
+  expect(PopoverMenu).not.toHaveBeenCalled();
+  const trigger = renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0];
+  expect(trigger.props).toMatchObject({
+    accessibilityLabel: 'account.login.signIn',
+    accessibilityRole: 'button',
+    accessibilityState: { disabled: false },
+  });
+  act(() => trigger.props.onPress());
   expect(mockOpenSignIn).toHaveBeenCalledTimes(1);
+  act(() => renderer.unmount());
+});
 
-  act(() => lastPopoverProps!.onHeaderPress!());
-  expect(mockOnBeforeNavigate).toHaveBeenCalledTimes(1);
-  expect(mockPush).toHaveBeenCalledWith('/settings/profile');
+test('disables direct sign-in while the account is busy', () => {
+  mockAccountState = { ...baseAccount, isBusy: true };
+  const { renderer } = renderMenu();
+  expect(renderer.root.findAllByProps({ testID: 'account-avatar-menu' })[0].props).toMatchObject({
+    disabled: true,
+    accessibilityState: { disabled: true },
+  });
+  expect(PopoverMenu).not.toHaveBeenCalled();
   act(() => renderer.unmount());
 });
 
@@ -440,6 +451,8 @@ test('enterprise organization hides cloud subscription row and keeps organizatio
   };
   mockCloudState = subscribedState;
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual([
     'switch-organization',
     'switch-account',
@@ -460,6 +473,8 @@ test('private deployment hides switch-organization and keeps switch-account and 
     privateAddress: 'https://ai.acme.internal/api',
   };
   const { items, renderer } = renderMenu();
+  expect(renderer.root.findAllByType(CloudAvatarRing)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => Boolean(node.props['aria-hidden']))).toHaveLength(0);
   expect(items.map((entry) => entry.id)).toEqual(['switch-account', 'sign-out']);
   act(() => renderer.unmount());
 });

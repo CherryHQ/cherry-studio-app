@@ -11,7 +11,7 @@ import type { Provider } from '@/shared/data/types/provider';
 type ModelPickerIconProps = {
   model: Pick<Model, 'modelId' | 'name' | 'providerId'> & { id?: string };
   /** Absent while the model's provider is still loading; the initial stands in. */
-  provider?: Pick<Provider, 'id' | 'presetProviderId'>;
+  provider?: Pick<Provider, 'id' | 'logoKey' | 'presetProviderId'>;
   builtinOnly?: boolean;
   size?: number;
 };
@@ -22,6 +22,8 @@ export function ModelPickerIcon({ model, provider, builtinOnly, size = 32 }: Mod
   const { iconSource, isProviderFallback, modelIconSource } = resolveModelIconSources(
     model.modelId,
     provider?.presetProviderId ?? provider?.id ?? (builtinOnly ? model.providerId : undefined),
+    'model',
+    provider?.logoKey,
   );
   const providerAvatarUri = useProviderAvatar(
     builtinOnly ? undefined : (provider?.id ?? model.providerId),

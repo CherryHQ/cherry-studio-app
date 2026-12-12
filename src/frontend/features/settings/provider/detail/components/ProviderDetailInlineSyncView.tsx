@@ -1,0 +1,100 @@
+import { ContentState } from '@cherrystudio/ui/components';
+import { useTranslation } from 'react-i18next';
+import { View } from 'react-native';
+
+import type { Provider } from '@/shared/data/types/provider';
+
+import { ProviderModelSyncError } from '../../models/components/ProviderModelSyncError';
+import type { useProviderInlineModelSync } from '../hooks/useProviderInlineModelSync';
+import { ProviderModelPullPreviewContent } from '../modelAdd/components/ProviderModelPullPreviewContent';
+
+export function ProviderDetailInlineSyncView({
+  hasConfiguredModels,
+  isConfiguredModelsLoading,
+  onAddModelManually,
+  onConfigure,
+  provider,
+  searchText,
+  sync,
+}: {
+  hasConfiguredModels: boolean;
+  isConfiguredModelsLoading: boolean;
+  onAddModelManually: () => void;
+  onConfigure: () => void;
+  provider: Provider | undefined;
+  searchText: string;
+  sync: ReturnType<typeof useProviderInlineModelSync>;
+}) {
+  const { t } = useTranslation();
+  const {
+    close,
+    isApplying,
+    isPreviewLoading,
+    loadSyncPreview,
+    preview,
+    selectedIds,
+    syncLoadResult,
+    toggleAll,
+    toggleModel,
+  } = sync;
+
+  if (preview) {
+    return (
+      <ProviderModelPullPreviewContent
+        externalSearchText={searchText}
+        isApplying={isApplying}
+        preview={preview}
+        provider={provider}
+        selectedIds={selectedIds}
+        toggleAll={toggleAll}
+        toggleModel={toggleModel}
+      />
+    );
+  }
+
+  if (
+    isPreviewLoading ||
+    syncLoadResult === undefined ||
+    (syncLoadResult === 'empty' && isConfiguredModelsLoading)
+  ) {
+    return (
+      <View className="px-6 py-10">
+        <ContentState.Loading title={t('settings.provider.models.pulling')} />
+      </View>
+    );
+  }
+
+  const retryAction = { children: t('common.retry'), onPress: loadSyncPreview };
+  if (syncLoadResult !== 'empty' && syncLoadResult !== 'ready') {
+    return (
+      <ProviderModelSyncError
+        error={syncLoadResult}
+        onAddModelManually={onAddModelManually}
+        onConfigure={onConfigure}
+        onRetry={loadSyncPreview}
+      />
+    );
+  }
+
+  return (
+    <View className="px-6 py-10">
+      {hasConfiguredModels ? (
+        <ContentState.Empty
+          primaryAction={{ children: t('common.done'), onPress: close }}
+          secondaryAction={retryAction}
+          title={t('settings.provider.models.pullUpToDate')}
+        />
+      ) : (
+        <ContentState.Empty
+          description={t('settings.provider.models.pullEmptyDescription')}
+          primaryAction={{
+            children: t('settings.provider.models.addTitle'),
+            onPress: onAddModelManually,
+          }}
+          secondaryAction={retryAction}
+          title={t('settings.provider.models.pullEmpty')}
+        />
+      )}
+    </View>
+  );
+}

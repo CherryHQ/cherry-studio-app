@@ -1,5 +1,6 @@
-import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
+import PlusIcon from '@cherrystudio/app-icons/icons/plus';
 import {
+  ContentState,
   LockedGroupSlice,
   type MenuItem,
   ScrollInteractionBoundary,
@@ -13,6 +14,7 @@ import { duration, easing } from '@cherrystudio/ui/motion';
 import { cn } from '@cherrystudio/ui/utils';
 import type { LegendListRef } from '@legendapp/list/react-native';
 import { AnimatedLegendList } from '@legendapp/list/reanimated';
+import { useQuery as useTanStackQuery } from '@tanstack/react-query';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -22,42 +24,30 @@ import { LinearTransition, ReduceMotion, useReducedMotion } from 'react-native-r
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
 import { InlineSearch } from '@/frontend/components/InlineSearch';
 import { withPolicy, withResourcePolicy } from '@/frontend/components/Policy';
-import { useInfiniteQuery, useMutation, useQuery, useReorder } from '@/frontend/data';
+import { queryKeys, useBackendModule, useMutation, useQuery, useReorder } from '@/frontend/data';
 import { dataApiCollectionFilters } from '@/frontend/data/utils/optimisticQueryUpdate';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
-import { matchesSearchKeywords, toSearchKeywords } from '@/frontend/utils/search';
+import { toSearchKeywords } from '@/frontend/utils/search';
+import type { ProviderCatalogEntry } from '@/shared/contracts';
 import { CLOUD_PROVIDER_ID } from '@/shared/contracts/cloud';
 import { isEnterpriseProfile } from '@/shared/data/activeProfile';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { Provider } from '@/shared/data/types/provider';
 
 import { SettingsGroupedSeparator } from '../components/SettingsServiceRow';
+import { ProviderCatalogListRow } from './components/ProviderCatalogListRow';
+import { buildProviderListModel, type ProviderListItem } from './components/providerListItems';
 import { ProviderListRow } from './components/ProviderListRow';
+import { ProviderQuickActionsSection } from './components/ProviderQuickActionsSection';
 import { useProviderSetup } from './hooks/useProviderSetup';
-import { PROVIDER_LIST_PAGE_SIZE, PROVIDER_LIST_STALE_TIME } from './providerListQuery';
+import { PROVIDER_LIST_STALE_TIME } from './providerListQuery';
 
 const PROVIDER_ROW_ESTIMATED_HEIGHT = 56;
+const EMPTY_PROVIDERS: readonly Provider[] = [];
+const EMPTY_CATALOG_ENTRIES: readonly ProviderCatalogEntry[] = [];
 const providerListTransition = LinearTransition.duration(duration.base)
   .easing(easing.settle)
   .reduceMotion(ReduceMotion.System);
-
-type ProviderListItem =
-  | { id: string; kind: 'header'; isFirst: boolean; title: string }
-  | {
-      id: string;
-      kind: 'provider';
-      provider: Provider;
-      groupId: 'pinned' | 'enabled' | 'disabled';
-      groupIndex: number;
-      groupSize: number;
-      isEnabled: boolean;
-      isFirst: boolean;
-      isLast: boolean;
-      isPending: boolean;
-      isPinned: boolean;
-      /** The list's final row, which closes an organization's locked group. */
-      endsList?: boolean;
-    };
 
 type ProviderListExtraData = {
   canEditProviders: boolean;
@@ -69,6 +59,7 @@ type ProviderListExtraData = {
 const ProviderListHeader = withPolicy(RouteHeader, (policy) =>
   policy.canEdit('provider') ? {} : { rightActions: undefined },
 );
+
 /**
  * One item's share of its card, so the list can stay virtualized. An organization's providers share
  * one locked group instead of a card per section.
@@ -149,6 +140,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const { t } = useTranslation();
   const router = useRouter();
   const { toast } = useToast();
+  const providersModule = useBackendModule('providers');
   const { isPreparing, openSetup } = useProviderSetup();
   const reducedMotion = useReducedMotion();
   const scroll = useSortableScrollController<LegendListRef>();
@@ -163,6 +155,7 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
   const isFiltering = keywords.length > 0;
   const hasPendingProviderUpdate = pendingProviderStates.size > 0;
   const canReorderProviders = canEditProviders && !isFiltering && !hasPendingProviderUpdate;
+  const showQuickActions = canEditProviders && !isFiltering;
 
   useFocusEffect(
     useCallback(() => {
@@ -210,21 +203,9 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         : updateProviderEnabled({
             body: { isEnabled },
             params: { id: provider.id },
-          })
-            .then(() => {
-              toast.show({
-                label: t(
-                  isEnabled
-                    ? 'settings.provider.toast.enabled'
-                    : 'settings.provider.toast.disabled',
-                  { name: provider.name },
-                ),
-                variant: 'success',
-              });
-            })
-            .catch(() => {
-              toast.show({ label: t('settings.provider.toast.toggleFailed'), variant: 'danger' });
-            });
+          }).catch(() => {
+            toast.show({ label: t('settings.provider.toast.toggleFailed'), variant: 'danger' });
+          });
 
       void update.finally(() => {
         pendingProviderIdsRef.current.delete(provider.id);
@@ -238,27 +219,20 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     [isPreparing, openSetup, t, toast, updateProviderEnabled],
   );
 
-  const providersPageQuery = useInfiniteQuery('/providers/page', {
-    limit: PROVIDER_LIST_PAGE_SIZE,
-    staleTime: PROVIDER_LIST_STALE_TIME,
-  });
-  const loadNextProviderPage = providersPageQuery.loadNext;
-  const pagedProviders = useMemo(
-    () => providersPageQuery.pages.flatMap((page) => page.items),
-    [providersPageQuery.pages],
-  );
   const allProvidersQuery = useQuery('/providers', {
-    enabled: isFiltering,
     staleTime: PROVIDER_LIST_STALE_TIME,
   });
-  const listedProviders = useMemo(() => {
-    const providers = isFiltering ? (allProvidersQuery.data ?? pagedProviders) : pagedProviders;
-    return providers.filter(
-      (provider) =>
-        (provider.id !== CLOUD_PROVIDER_ID || !isEnterpriseProfile()) &&
-        (!isFiltering || matchesSearchKeywords(keywords, [provider.name])),
-    );
-  }, [allProvidersQuery.data, isFiltering, keywords, pagedProviders]);
+  const catalogQuery = useTanStackQuery({
+    enabled: canEditProviders,
+    queryFn: providersModule.listCatalog,
+    queryKey: queryKeys.providers.catalog(),
+    staleTime: PROVIDER_LIST_STALE_TIME,
+  });
+  const savedProviders = allProvidersQuery.data ?? EMPTY_PROVIDERS;
+  const catalogEntries = canEditProviders
+    ? (catalogQuery.data ?? EMPTY_CATALOG_ENTRIES)
+    : EMPTY_CATALOG_ENTRIES;
+
   const openProvider = useCallback(
     (provider: Provider) => {
       if (isNavigatingRef.current) {
@@ -273,65 +247,60 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
     },
     [router],
   );
-
-  const { disabledMovable, disabledMovableIds, enabledMovable, enabledMovableIds, providerItems } =
-    useMemo(() => {
-      const items: ProviderListItem[] = [];
-      const enabledGroup: Provider[] = [];
-      const disabledGroup: Provider[] = [];
-
-      for (const isEnabled of [true, false]) {
-        // Move once, using the persisted order after refresh. The switch responds immediately.
-        const providers = listedProviders.filter((provider) => provider.isEnabled === isEnabled);
-        const movableProviders = providers.filter((provider) => provider.id !== CLOUD_PROVIDER_ID);
-        if (isEnabled) {
-          enabledGroup.push(...movableProviders);
-        } else {
-          disabledGroup.push(...movableProviders);
-        }
-
-        const count = providers.length;
-        if (count === 0) continue;
-
-        items.push({
-          id: isEnabled ? 'enabled' : 'disabled',
-          kind: 'header',
-          isFirst: items.length === 0,
-          title: t(
-            isEnabled ? 'settings.provider.section.enabled' : 'settings.provider.section.disabled',
-            { count },
-          ),
-        });
-        let movableCursor = 0;
-        providers.forEach((provider, index) => {
-          const isPinned = provider.id === CLOUD_PROVIDER_ID;
-          const groupIndex = isPinned ? 0 : movableCursor++;
-          items.push({
-            id: provider.id,
-            kind: 'provider',
-            provider,
-            groupId: isPinned ? 'pinned' : isEnabled ? 'enabled' : 'disabled',
-            groupIndex,
-            groupSize: isPinned ? 1 : movableProviders.length,
-            isEnabled: pendingProviderStates.get(provider.id) ?? provider.isEnabled,
-            isFirst: index === 0,
-            isLast: index === providers.length - 1,
-            isPending: pendingProviderStates.has(provider.id),
-            isPinned,
-          });
-        });
+  const openCatalogPreset = useCallback(
+    (entry: ProviderCatalogEntry) => {
+      if (isNavigatingRef.current) {
+        return;
       }
 
-      const last = items.at(-1);
-      if (last?.kind === 'provider') last.endsList = true;
-      return {
-        disabledMovable: disabledGroup,
-        disabledMovableIds: disabledGroup.map((provider) => provider.id),
-        enabledMovable: enabledGroup,
-        enabledMovableIds: enabledGroup.map((provider) => provider.id),
-        providerItems: items,
-      };
-    }, [listedProviders, pendingProviderStates, t]);
+      isNavigatingRef.current = true;
+      router.push({
+        pathname: '/settings/provider/[providerId]',
+        params: {
+          autoEnable: 'true',
+          presetId: entry.id,
+          providerId: entry.id,
+          providerName: entry.name,
+        },
+      });
+    },
+    [router],
+  );
+  const openCustomProvider = useCallback(() => {
+    if (isNavigatingRef.current) {
+      return;
+    }
+
+    isNavigatingRef.current = true;
+    router.push('/settings/provider/new');
+  }, [router]);
+  const openDesktopSync = useCallback(() => {
+    if (isNavigatingRef.current) {
+      return;
+    }
+
+    isNavigatingRef.current = true;
+    router.push({
+      pathname: '/settings/provider/desktop-sync',
+      params: { returnTo: '/settings/provider' },
+    });
+  }, [router]);
+
+  const { disabledMovable, disabledMovableIds, enabledMovable, enabledMovableIds, providerItems } =
+    useMemo(
+      () =>
+        buildProviderListModel({
+          canEditProviders,
+          catalogEntries,
+          disabledTitle: (count) => t('settings.provider.section.disabled', { count }),
+          enabledTitle: (count) => t('settings.provider.section.enabled', { count }),
+          isEnterprise: isEnterpriseProfile(),
+          keywords,
+          pendingProviderStates,
+          savedProviders,
+        }),
+      [canEditProviders, catalogEntries, keywords, pendingProviderStates, savedProviders, t],
+    );
 
   const handleReorderProviderGroup = useCallback(
     (groupId: string, fromIndex: number, toIndex: number) => {
@@ -366,6 +335,17 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
           <Sortable.Chrome>
             <ProviderListSlice item={item}>
               <Section.Header accessibilityRole="header" title={item.title} />
+            </ProviderListSlice>
+          </Sortable.Chrome>
+        );
+      }
+
+      if (item.kind === 'catalog') {
+        return (
+          <Sortable.Chrome className="mx-4">
+            <ProviderListSlice item={item}>
+              {item.isFirst ? null : <SettingsGroupedSeparator />}
+              <ProviderCatalogListRow entry={item.entry} onOpen={openCatalogPreset} />
             </ProviderListSlice>
           </Sortable.Chrome>
         );
@@ -437,67 +417,59 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
         </View>
       );
     },
-    [canEditProviders, canReorderProviders, openProvider, t, toggleProviderEnabled],
-  );
-  const loadMoreProviders = useCallback(() => {
-    if (!isFiltering && !hasPendingProviderUpdate) {
-      void loadNextProviderPage();
-    }
-  }, [hasPendingProviderUpdate, isFiltering, loadNextProviderPage]);
-  const listFooter = useMemo(
-    () =>
-      providersPageQuery.isLoading ||
-      providersPageQuery.isLoadingMore ||
-      (isFiltering && allProvidersQuery.isPending) ? (
-        <View className="h-16 items-center justify-center">
-          <Spinner accessibilityLabel={t('settings.provider.loading')} />
-        </View>
-      ) : null,
     [
-      allProvidersQuery.isPending,
-      isFiltering,
-      providersPageQuery.isLoading,
-      providersPageQuery.isLoadingMore,
+      canEditProviders,
+      canReorderProviders,
+      openCatalogPreset,
+      openProvider,
       t,
+      toggleProviderEnabled,
     ],
   );
-  const openProviderCatalog = useCallback(() => {
-    router.push('/settings/provider/catalog');
-  }, [router]);
-  const openDesktopSync = useCallback(() => {
-    router.push({
-      pathname: '/settings/provider/desktop-sync',
-      params: { returnTo: '/settings/provider' },
-    });
-  }, [router]);
-  const menuItems = useMemo<readonly MenuItem[]>(
-    () => [
-      {
-        id: 'open-provider-catalog',
-        label: t('settings.provider.actions.add'),
-        onPress: openProviderCatalog,
-      },
-      {
-        id: 'sync-from-desktop',
-        label: t('settings.provider.desktopSync.menuLabel'),
-        onPress: openDesktopSync,
-      },
-    ],
-    [openDesktopSync, openProviderCatalog, t],
-  );
+
+  const isLoading = allProvidersQuery.isPending || (canEditProviders && catalogQuery.isPending);
+  const hasCatalogError = canEditProviders && catalogQuery.isError;
+  const loadError =
+    allProvidersQuery.isError || hasCatalogError ? (
+      <ContentState.Error
+        primaryAction={{
+          children: t('common.retry'),
+          onPress: () => {
+            if (allProvidersQuery.isError) void allProvidersQuery.refetch();
+            if (hasCatalogError) void catalogQuery.refetch();
+          },
+        }}
+        title={t('settings.provider.catalog.loadFailed')}
+      />
+    ) : null;
+  const loadingIndicator = isLoading ? (
+    <View className="h-16 items-center justify-center">
+      <Spinner accessibilityLabel={t('settings.provider.loading')} />
+    </View>
+  ) : null;
+  const quickActions = showQuickActions ? (
+    <ProviderQuickActionsSection onOpenDesktopSync={openDesktopSync} />
+  ) : null;
+  const listHeader =
+    quickActions || loadError ? (
+      <Sortable.Chrome className="gap-4 px-4 pt-2 pb-4">
+        {quickActions}
+        {loadError}
+      </Sortable.Chrome>
+    ) : null;
   const rightActions = useMemo<HeaderToolbarAction[]>(
     () => [
       {
-        accessibilityLabel: t('common.more'),
-        icon: EllipsisIcon,
-        items: menuItems,
-        key: 'provider-actions',
-        nativeIcon: require('@/assets/header-toolbar/ellipsis.png'),
-        testID: 'provider-actions',
-        type: 'menu',
+        accessibilityLabel: t('settings.provider.add.title'),
+        icon: PlusIcon,
+        key: 'provider-add-custom',
+        nativeIcon: require('@/assets/header-toolbar/plus.png'),
+        onPress: openCustomProvider,
+        testID: 'provider-add-custom',
+        type: 'icon',
       },
     ],
-    [menuItems, t],
+    [openCustomProvider, t],
   );
 
   return (
@@ -544,10 +516,9 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
                       keyboardDismissMode="on-drag"
                       keyboardShouldPersistTaps="handled"
                       keyExtractor={keyExtractor}
-                      ListFooterComponent={listFooter}
+                      ListFooterComponent={loadingIndicator}
+                      ListHeaderComponent={listHeader}
                       maintainVisibleContentPosition={false}
-                      onEndReached={loadMoreProviders}
-                      onEndReachedThreshold={0.7}
                       onScroll={scroll.onScroll}
                       recycleItems
                       ref={scroll.setRef}
@@ -563,16 +534,13 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
             )}
           </Sortable.Root>
         ) : (
-          <View className="px-4">
-            <Section>
-              <Section.Item
-                label={
-                  providersPageQuery.isLoading || (isFiltering && allProvidersQuery.isPending)
-                    ? t('settings.provider.loading')
-                    : t('settings.provider.search.empty')
-                }
-              />
-            </Section>
+          <View className="gap-4 px-4 pt-2">
+            {quickActions}
+            {loadError ?? loadingIndicator ?? (
+              <Section>
+                <Section.Item label={t('settings.provider.search.empty')} />
+              </Section>
+            )}
           </View>
         )}
       </View>

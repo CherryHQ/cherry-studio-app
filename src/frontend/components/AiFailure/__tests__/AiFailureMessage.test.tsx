@@ -4,10 +4,10 @@ import { Platform } from 'react-native';
 import { act, create } from 'react-test-renderer';
 
 import { loadLocaleCatalog } from '@/frontend/i18n/resources';
-import { CLOUD_PROVIDER_ID, type CloudState } from '@/shared/contracts/cloud';
+import { CLOUD_PROVIDER_ID, CloudModelSchema, type CloudState } from '@/shared/contracts/cloud';
 import { APP_LANGUAGES, DEFAULT_APP_LANGUAGE } from '@/shared/utils/languages';
 
-import { AiFailureMessage } from '../AiFailureMessage';
+import { AiFailureMessage, AiFailureModelSwitchContext } from '../AiFailureMessage';
 
 const mockPush = jest.fn();
 const mockOpenSubscriptionSheet = jest.fn();
@@ -28,6 +28,14 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 
+const emptyCloud: CloudState = {
+  phase: 'ready',
+  account: null,
+  models: [],
+  plans: null,
+  isRefreshing: false,
+};
+
 const englishCatalog = loadLocaleCatalog(DEFAULT_APP_LANGUAGE);
 
 async function createTestI18n(language: string, catalog: typeof englishCatalog) {
@@ -42,7 +50,10 @@ async function createTestI18n(language: string, catalog: typeof englishCatalog) 
 }
 
 describe('AiFailureMessage', () => {
-  beforeEach(() => jest.clearAllMocks());
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseCloud.mockReturnValue({ state: emptyCloud });
+  });
   afterEach(() => jest.restoreAllMocks());
 
   test.each([
@@ -216,13 +227,22 @@ describe('AiFailureMessage', () => {
     },
   );
 
-  test('offers only the usage action for exhausted cloud quota', async () => {
+  test('offers only the usage action for exhausted paid model quota', async () => {
+    mockUseCloud.mockReturnValue({
+      state: { ...emptyCloud, models: [CloudModelSchema.parse({ id: 'paid', is_free: false })] },
+    });
     const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
     let renderer!: ReturnType<typeof create>;
     act(() => {
       renderer = create(
         <I18nextProvider i18n={i18n}>
-          <AiFailureMessage data={{ code: 'cloud_quota_exhausted', reasonCode: 'quota' }} />
+          <AiFailureMessage
+            data={{
+              code: 'cloud_quota_exhausted',
+              reasonCode: 'quota',
+              context: { modelId: 'paid' },
+            }}
+          />
         </I18nextProvider>,
       );
     });
@@ -233,8 +253,107 @@ describe('AiFailureMessage', () => {
     expect(mockPush).toHaveBeenCalledWith('/settings/usage');
     expect(renderer.root.findAllByProps({ testID: 'ai-failure-upgrade' })).toHaveLength(0);
     expect(renderer.root.findAllByType('Button' as never)).toHaveLength(1);
-    expect(mockUseCloud).not.toHaveBeenCalled();
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      englishCatalog['chat.errorPart.message.quota'],
+    );
     expect(mockPush).toHaveBeenCalledTimes(1);
+    act(() => renderer.unmount());
+  });
+  test.each([
+    ['production-apk', false, 'Upgrade'],
+    ['production-google-play', false, undefined],
+    ['production-google-play', true, 'Use subscription model'],
+  ] as const)(
+    'offers free quota recovery on %s with subscription=%s',
+    async (distributionChannel, subscribed, primary) => {
+      jest.replaceProperty(Platform, 'OS', 'android');
+      mockUseCloud.mockReturnValue({
+        state: {
+          ...emptyCloud,
+          distributionChannel,
+          billing: { phase: 'unsupported' },
+          models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+          account: {
+            account: { id: 'a', status: 'active' },
+            device: { id: 'd' },
+            measured_at: '2026-01-01T00:00:00Z',
+            quota_pools: [],
+            entitlements: subscribed
+              ? [
+                  {
+                    plan_id: 'plus',
+                    is_free: false,
+                    status: 'active',
+                    model_ids: ['paid'],
+                  },
+                ]
+              : [],
+          },
+        } satisfies CloudState,
+      });
+      const onSwitch = jest.fn();
+      const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+      let renderer!: ReturnType<typeof create>;
+      act(() => {
+        renderer = create(
+          <I18nextProvider i18n={i18n}>
+            <AiFailureModelSwitchContext value={onSwitch}>
+              <AiFailureMessage
+                data={{
+                  code: 'cloud_quota_exhausted',
+                  reasonCode: 'quota',
+                  context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+                }}
+              />
+            </AiFailureModelSwitchContext>
+          </I18nextProvider>,
+        );
+      });
+      expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+        englishCatalog['cloud.error.freeDailyLimit'],
+      );
+      const buttons = renderer.root.findAllByType('Button' as never);
+      expect(buttons.map((button) => button.props.children)).toEqual(
+        primary ? [primary, 'View usage'] : ['View usage'],
+      );
+      if (primary) act(() => buttons[0]?.props.onPress());
+      expect(onSwitch).toHaveBeenCalledTimes(subscribed ? 1 : 0);
+      expect(mockOpenSubscriptionSheet).toHaveBeenCalledTimes(primary === 'Upgrade' ? 1 : 0);
+      act(() => renderer.unmount());
+    },
+  );
+
+  test('does not misclassify upstream provider rate-limit quota errors on a free model as the free daily limit', async () => {
+    jest.replaceProperty(Platform, 'OS', 'android');
+    mockUseCloud.mockReturnValue({
+      state: {
+        ...emptyCloud,
+        distributionChannel: 'production-apk',
+        billing: { phase: 'unsupported' },
+        models: [CloudModelSchema.parse({ id: 'free', is_free: true })],
+      },
+    });
+    const i18n = await createTestI18n(DEFAULT_APP_LANGUAGE, englishCatalog);
+    let renderer!: ReturnType<typeof create>;
+    act(() => {
+      renderer = create(
+        <I18nextProvider i18n={i18n}>
+          <AiFailureMessage
+            data={{
+              reasonCode: 'quota',
+              source: { layer: 'provider', code: 'RATE_LIMITED' },
+              context: { providerId: CLOUD_PROVIDER_ID, modelId: 'free' },
+            }}
+          />
+        </I18nextProvider>,
+      );
+    });
+    expect(renderer.root.findByType('MessagePartError').props.message).toBe(
+      englishCatalog['chat.errorPart.message.quota'],
+    );
+    expect(
+      renderer.root.findAllByType('Button' as never).map((button) => button.props.children),
+    ).toEqual(['View usage']);
     act(() => renderer.unmount());
   });
 });

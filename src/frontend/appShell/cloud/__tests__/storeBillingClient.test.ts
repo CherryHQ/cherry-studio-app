@@ -118,3 +118,87 @@ test('isolates in-flight verifications across account switches via resetStoreBil
   expect(cloud.verifyStorePurchase).toHaveBeenCalledTimes(2);
   expect(native.finishTransaction).toHaveBeenCalledTimes(1);
 });
+
+test('does not coalesce an active purchase onto an in-flight restore verification', async () => {
+  const { cloud, native, record } = storeMocks();
+  const restoreStarted = Promise.withResolvers<void>();
+  const restoreGate = Promise.withResolvers<{
+    plan_id: string;
+    status: string;
+    expires_at: string | undefined;
+  }>();
+  cloud.verifyStorePurchase
+    .mockImplementationOnce(() => {
+      restoreStarted.resolve();
+      return restoreGate.promise;
+    })
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined });
+
+  const input = {
+    cloud,
+    native,
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    expectedAccountId: 'account',
+  };
+  const restore = verifyAndFinishStoreTransaction({ ...input, intent: 'restore' });
+  await restoreStarted.promise;
+
+  const purchase = verifyAndFinishStoreTransaction({ ...input, intent: 'purchase' });
+  expect(purchase).not.toBe(restore);
+
+  await expect(purchase).resolves.toMatchObject({ status: 'active' });
+  restoreGate.resolve({ plan_id: 'plus', status: 'active', expires_at: undefined });
+  await expect(restore).resolves.toBeNull();
+
+  expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(1, {
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    intent: 'restore',
+  });
+  expect(cloud.verifyStorePurchase).toHaveBeenNthCalledWith(2, {
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    intent: 'purchase',
+  });
+  expect(native.finishTransaction).toHaveBeenCalledTimes(1);
+  expect(native.finishTransaction).toHaveBeenCalledWith(record.purchaseReference);
+});
+
+test('preserves purchase intent across bridge restore recovery after a transient failure or pending verification', async () => {
+  const { cloud, native, record } = storeMocks();
+  cloud.verifyStorePurchase
+    .mockRejectedValueOnce(new Error('Network unavailable'))
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'pending', expires_at: undefined })
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined })
+    .mockResolvedValueOnce({ plan_id: 'plus', status: 'active', expires_at: undefined });
+
+  const input = {
+    cloud,
+    native,
+    provider: record.provider,
+    purchaseReference: record.purchaseReference,
+    expectedAccountId: 'account',
+  };
+
+  await expect(verifyAndFinishStoreTransaction({ ...input, intent: 'purchase' })).rejects.toThrow(
+    'Network unavailable',
+  );
+  await expect(
+    verifyAndFinishStoreTransaction({ ...input, intent: 'restore' }),
+  ).resolves.toMatchObject({ status: 'pending' });
+  await expect(
+    verifyAndFinishStoreTransaction({ ...input, intent: 'restore' }),
+  ).resolves.toMatchObject({ status: 'active' });
+  await expect(
+    verifyAndFinishStoreTransaction({ ...input, intent: 'restore' }),
+  ).resolves.toMatchObject({ status: 'active' });
+
+  expect(cloud.verifyStorePurchase.mock.calls.map(([call]) => call.intent)).toEqual([
+    'purchase',
+    'purchase',
+    'purchase',
+    'restore',
+  ]);
+  expect(native.finishTransaction).toHaveBeenCalledTimes(2);
+});

@@ -4,104 +4,71 @@ import { application } from '@/backend/core/application/Application';
 import { installTestHost, uninstallTestHost } from '@/backend/core/application/testHost';
 import { storageMutationGate } from '@/backend/core/storage/StorageMutationGate';
 import { userProviderTable } from '@/backend/data/db/schemas/userProvider';
+import * as seeding from '@/backend/data/db/seeding';
 import { createServiceTestDatabase } from '@/backend/data/serviceTestDatabase';
-import type { NetworkRegion } from '@/backend/services/region';
 
 import { ProviderCatalogRuntime } from '../ProviderCatalogRuntime';
 
 let database: ReturnType<typeof createServiceTestDatabase>;
 let catalog: ProviderCatalogRuntime;
-let region: jest.Mock<Promise<NetworkRegion | null>, []>;
-let mockDeviceRegion: string | null = 'CN';
-
-jest.mock('expo-localization', () => ({
-  getLocales: () => [{ languageTag: 'zh-CN', regionCode: mockDeviceRegion }],
-}));
 
 beforeEach(async () => {
-  mockDeviceRegion = 'CN';
   database = createServiceTestDatabase();
-  region = jest.fn(async () => 'CN');
-  await installTestHost({ DbService: database.dbService, RegionService: { getRegion: region } }, [
-    ProviderCatalogRuntime,
-  ]);
+  await installTestHost({ DbService: database.dbService }, [ProviderCatalogRuntime]);
   catalog = application.get('ProviderCatalogRuntime');
 });
+
 afterEach(async () => {
+  jest.restoreAllMocks();
   await uninstallTestHost();
   database.sqlite.close();
 });
 
-test.each([
-  { ipRegion: 'CN' as NetworkRegion | null, deviceRegion: 'US', international: false },
-  { ipRegion: 'GLOBAL' as NetworkRegion | null, deviceRegion: 'CN', international: true },
-  { ipRegion: null, deviceRegion: 'CN', international: false },
-  { ipRegion: null, deviceRegion: 'US', international: true },
-  { ipRegion: null, deviceRegion: null, international: false },
-])(
-  'seeds recommendations for IP $ipRegion and device region $deviceRegion',
-  async ({ ipRegion, deviceRegion, international }) => {
-    region.mockResolvedValue(ipRegion);
-    mockDeviceRegion = deviceRegion;
-    await catalog.ensureReady();
-    const providers = await database.database.select().from(userProviderTable);
-    expect(providers.some((provider) => provider.providerId === 'deepseek')).toBe(true);
-    for (const id of ['openai', 'anthropic', 'gemini']) {
-      expect(providers.some((provider) => provider.providerId === id)).toBe(international);
-    }
-  },
-);
-
-test('shutdown releases catalog admission while region detection is pending', async () => {
-  let requested!: () => void;
-  const started = new Promise<void>((resolve) => {
-    requested = resolve;
-  });
-  region.mockImplementation(
-    () =>
-      new Promise(() => {
-        requested();
-      }),
-  );
-  const initialization = catalog.ensureReady();
-  const rejected = expect(initialization).rejects.toThrow();
-  await started;
-  await catalog._doStop();
-  await rejected;
-  expect(catalog.hasPendingStorageWork()).toBe(false);
+test('does not pre-seed ordinary providers on a fresh database', async () => {
+  await catalog.ensureReady();
   expect(await database.database.select().from(userProviderTable)).toEqual([]);
 });
 
-test('a later cold start in China preserves international providers, credentials and disabled choices', async () => {
-  region.mockResolvedValue('GLOBAL');
+test('a later cold start preserves installed providers, credentials and disabled choices', async () => {
+  await database.database.insert(userProviderTable).values({
+    providerId: 'openai',
+    name: 'My OpenAI',
+    presetProviderId: 'openai',
+    isEnabled: true,
+    apiKeys: [{ id: 'saved', key: 'test-key', isEnabled: true }],
+    orderKey: 'a0',
+  });
+
   await catalog.ensureReady();
-  await database.database
-    .update(userProviderTable)
-    .set({
-      name: 'My OpenAI',
-      isEnabled: true,
-      apiKeys: [{ id: 'saved', key: 'test-key', isEnabled: true }],
-    })
+  const [saved] = await database.database
+    .select()
+    .from(userProviderTable)
     .where(eq(userProviderTable.providerId, 'openai'));
+  expect(saved).toMatchObject({
+    providerId: 'openai',
+    name: 'My OpenAI',
+    isEnabled: true,
+    apiKeys: [{ id: 'saved', key: 'test-key', isEnabled: true }],
+  });
+
   const before = await database.database.select().from(userProviderTable);
   await uninstallTestHost();
-  region.mockClear().mockResolvedValue('CN');
-  await installTestHost({ DbService: database.dbService, RegionService: { getRegion: region } }, [
-    ProviderCatalogRuntime,
-  ]);
+  await installTestHost({ DbService: database.dbService }, [ProviderCatalogRuntime]);
   await application.get('ProviderCatalogRuntime').ensureReady();
   expect(await database.database.select().from(userProviderTable)).toEqual(before);
-  expect(region).not.toHaveBeenCalled();
 });
 
-test('a deliberately emptied provider list is not repopulated after a region change', async () => {
+test('an emptied provider list stays empty across restarts', async () => {
+  await database.database.insert(userProviderTable).values({
+    providerId: 'openai',
+    name: 'OpenAI',
+    presetProviderId: 'openai',
+    orderKey: 'a0',
+  });
   await catalog.ensureReady();
   await database.database.delete(userProviderTable);
   await uninstallTestHost();
-  region.mockResolvedValue('GLOBAL');
-  await installTestHost({ DbService: database.dbService, RegionService: { getRegion: region } }, [
-    ProviderCatalogRuntime,
-  ]);
+  await installTestHost({ DbService: database.dbService }, [ProviderCatalogRuntime]);
   await application.get('ProviderCatalogRuntime').ensureReady();
   expect(await database.database.select().from(userProviderTable)).toEqual([]);
 });
@@ -113,23 +80,24 @@ test('backup admission sees pending initialization and frozen storage rejects a 
   } finally {
     release();
   }
-  let finish!: (value: NetworkRegion) => void;
-  let requested!: () => void;
-  const reachedRegion = new Promise<void>((resolve) => {
-    requested = resolve;
+
+  let finish!: () => void;
+  let started!: () => void;
+  const reachedSeed = new Promise<void>((resolve) => {
+    started = resolve;
   });
-  region.mockImplementation(
+  jest.spyOn(seeding, 'seedPresetProviders').mockImplementationOnce(
     () =>
-      new Promise((resolve) => {
+      new Promise<void>((resolve) => {
         finish = resolve;
-        requested();
+        started();
       }),
   );
+
   const initializing = catalog.ensureReady();
   expect(catalog.hasPendingStorageWork()).toBe(true);
-  await reachedRegion;
-  finish('CN');
+  await reachedSeed;
+  finish();
   await initializing;
   expect(catalog.hasPendingStorageWork()).toBe(false);
-  expect((await database.database.select().from(userProviderTable)).length).toBeGreaterThan(0);
 });

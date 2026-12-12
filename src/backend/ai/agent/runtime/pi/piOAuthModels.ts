@@ -1,4 +1,4 @@
-import { listModels } from '@cherrystudio/ai-runtime/provider';
+import { listModels, type ModelListResult } from '@cherrystudio/ai-runtime/provider';
 import { ENDPOINT_TYPE, MODEL_CAPABILITY } from '@cherrystudio/provider-registry';
 import type { Model as PiModel } from '@earendil-works/pi-ai';
 import { getSupportedThinkingLevels } from '@earendil-works/pi-ai/models';
@@ -47,7 +47,7 @@ export async function listPiOAuthModels(
   provider: Provider,
   auth: ResolvedPiOAuth,
   signal: AbortSignal,
-): Promise<Partial<Model>[]> {
+): Promise<ModelListResult> {
   if (auth.id === 'openrouter') {
     // OpenRouter OAuth mints an ordinary API key. Keep discovery on the existing provider path.
     requireOAuthEndpoint(provider, 'openrouter');
@@ -64,9 +64,9 @@ export async function listPiOAuthModels(
       { throwOnError: true },
     );
   }
-  const models = Object.values(await catalog(auth.id));
+  const entries = Object.values(await catalog(auth.id));
   signal.throwIfAborted();
-  return models
+  const models = entries
     .filter((model) => !auth.availableModelIds || auth.availableModelIds.includes(model.id))
     .map((model) => ({
       modelId: model.id,
@@ -86,7 +86,8 @@ export async function listPiOAuthModels(
       isEnabled: true,
       presetModelId: model.id,
       reasoning: model.reasoning ? modelReasoning(model) : undefined,
-    }));
+    })) satisfies Partial<Model>[];
+  return { models, isComplete: true };
 }
 
 function modelReasoning(model: PiModel<SupportedPiApi>): NonNullable<Model['reasoning']> {

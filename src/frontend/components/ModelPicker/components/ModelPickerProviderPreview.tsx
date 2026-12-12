@@ -25,6 +25,7 @@ export function ModelPickerProviderPreview({
         <View className="size-12 overflow-hidden rounded-xl border-continuous">
           <ProviderAvatar
             builtinOnly={anchor.provider.builtinOnly}
+            logoKey={anchor.provider.logoKey}
             presetProviderId={anchor.provider.presetProviderId}
             providerId={anchor.provider.id}
             providerName={anchor.provider.name}

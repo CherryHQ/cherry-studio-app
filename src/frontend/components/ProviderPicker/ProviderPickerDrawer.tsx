@@ -17,7 +17,7 @@ const providerPickerSizes = ['medium', 'full'] as const satisfies BottomSheetSiz
 
 export type ProviderPickerItem = {
   key: string;
-  provider: Pick<Provider, 'id' | 'name' | 'presetProviderId'>;
+  provider: Pick<Provider, 'id' | 'logoKey' | 'name' | 'presetProviderId'>;
 };
 
 type ProviderPickerDrawerProps = {
@@ -119,6 +119,7 @@ export function ProviderPickerDrawer({
                 onPress={() => onSelect(item)}
               >
                 <ProviderAvatar
+                  logoKey={item.provider.logoKey}
                   presetProviderId={item.provider.presetProviderId}
                   providerId={item.provider.id}
                   providerName={item.provider.name}

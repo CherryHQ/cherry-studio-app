@@ -1,7 +1,11 @@
 import type { ComposerInputHandle } from '@cherrystudio/ui/components';
 import { useLayoutEffect } from 'react';
 import { AppState, type AppStateStatus } from 'react-native';
-import { KeyboardController, useKeyboardHandler } from 'react-native-keyboard-controller';
+import {
+  KeyboardController,
+  useKeyboardHandler,
+  useReanimatedFocusedInput,
+} from 'react-native-keyboard-controller';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { useComposerPresentation } from '../useComposerPresentation';
@@ -215,6 +219,45 @@ test('dismisses active composer keyboard on background and re-enforces dismissal
   // Focusing again after returning from background works normally.
   act(() => presentation.actions.setFocusedInput(inputRef.current));
   keyboard('onStart', field, 320);
+  expectLayout(true, true);
+});
+
+test('ignores a zero-duration resync of the old field after resume until it regains focus', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  expectLayout(true, true);
+  act(() => emitAppState('background'));
+  act(() => emitAppState('active'));
+
+  const { input }: ReturnType<typeof useReanimatedFocusedInput> = jest
+    .mocked(useReanimatedFocusedInput)
+    .mock.results.at(-1)!.value;
+  jest.mocked(input.get).mockReturnValueOnce(null);
+  keyboard('onStart', field, 320, 0);
+  expectLayout(false, false);
+  expect(presentation.signals.isInputFocused.get()).toBe(false);
+
+  // Native focus can be reported before the React focus callback.
+  jest.mocked(input.get).mockReturnValueOnce({ ...input.value!, target: field });
+  keyboard('onStart', field, 320, 0);
+  expectLayout(true, true);
+});
+
+test('reclaims tracking on a positive-duration keyboard open after background before focus callbacks fire', () => {
+  act(() => presentation.actions.setFocusedInput(inputRef.current));
+  keyboard('onStart', field, 320);
+  act(() => emitAppState('background'));
+  act(() => emitAppState('active'));
+
+  const { input }: ReturnType<typeof useReanimatedFocusedInput> = jest
+    .mocked(useReanimatedFocusedInput)
+    .mock.results.at(-1)!.value;
+  jest.mocked(input.get).mockReturnValueOnce(null);
+  keyboard('onStart', field, 320, 0);
+  expectLayout(false, false);
+
+  jest.mocked(input.get).mockReturnValueOnce(null);
+  keyboard('onStart', field, 320, 250);
   expectLayout(true, true);
 });
 

@@ -1,21 +1,30 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 
-import { usePrefetchInfiniteQuery } from '@/frontend/data/hooks';
+import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 
-import { PROVIDER_LIST_PAGE_SIZE, PROVIDER_LIST_STALE_TIME } from '../providerListQuery';
+import { PROVIDER_LIST_STALE_TIME } from '../providerListQuery';
 
 export function useProviderListNavigation() {
   const router = useRouter();
-  const prefetchInfiniteQuery = usePrefetchInfiniteQuery();
+  const api = useApiClient();
+  const providers = useBackendModule('providers');
+  const queryClient = useQueryClient();
 
   const prepareProviderList = useCallback(() => {
     // Preload data only: route preloading can replay the iOS entrance animation.
-    void prefetchInfiniteQuery('/providers/page', {
-      limit: PROVIDER_LIST_PAGE_SIZE,
+    void queryClient.prefetchQuery({
+      queryFn: () => api.get('/providers'),
+      queryKey: queryKeys.providers.list(),
       staleTime: PROVIDER_LIST_STALE_TIME,
     });
-  }, [prefetchInfiniteQuery]);
+    void queryClient.prefetchQuery({
+      queryFn: providers.listCatalog,
+      queryKey: queryKeys.providers.catalog(),
+      staleTime: PROVIDER_LIST_STALE_TIME,
+    });
+  }, [api, providers, queryClient]);
 
   const openProviderList = useCallback(() => {
     prepareProviderList();

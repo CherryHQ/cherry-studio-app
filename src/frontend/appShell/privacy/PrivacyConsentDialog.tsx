@@ -2,9 +2,8 @@ import { Button, Dialog } from '@cherrystudio/ui/shell';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
-
-import { getPrivacyPolicyUrl } from './privacyPolicy';
 
 /** Consent must be saved before closing, including when Android Back is pressed. */
 const ignoreClose = () => undefined;
@@ -23,7 +22,9 @@ export function PrivacyConsentDialog({
   open,
 }: PrivacyConsentDialogProps) {
   const { i18n, t } = useTranslation();
-  const policyUrl = getPrivacyPolicyUrl(i18n.language);
+  const policyUrl = getLegalLinkUrl('privacyPolicy', {
+    language: i18n.resolvedLanguage ?? i18n.language,
+  });
 
   return (
     <Dialog
