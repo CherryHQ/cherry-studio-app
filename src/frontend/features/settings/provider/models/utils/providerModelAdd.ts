@@ -208,7 +208,8 @@ export function getProviderModelPrimaryType(
       (capability) =>
         capability === MODEL_CAPABILITY.AUDIO_GENERATION ||
         capability === MODEL_CAPABILITY.VIDEO_GENERATION ||
-        capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
+        capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT ||
+        capability === MODEL_CAPABILITY.REALTIME,
     )
   )
     return null;
@@ -414,6 +415,7 @@ export function buildProviderModelCapabilityFields(
       MODEL_CAPABILITY.AUDIO_GENERATION,
       MODEL_CAPABILITY.VIDEO_GENERATION,
       MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
+      MODEL_CAPABILITY.REALTIME,
     ])
       capabilities.delete(capability);
   }
@@ -496,7 +498,8 @@ export function buildProviderModelCapabilityFields(
       (capability) =>
         capability === MODEL_CAPABILITY.AUDIO_GENERATION ||
         capability === MODEL_CAPABILITY.VIDEO_GENERATION ||
-        capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT,
+        capability === MODEL_CAPABILITY.AUDIO_TRANSCRIPT ||
+        capability === MODEL_CAPABILITY.REALTIME,
     )
   ) {
     fields.inputModalities = [

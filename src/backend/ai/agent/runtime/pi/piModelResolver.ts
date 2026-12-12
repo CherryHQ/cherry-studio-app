@@ -46,6 +46,7 @@ import { createUniqueModelId, type Model } from '@/shared/data/types/model';
 import { resolveEndpointDialect } from '@/shared/data/types/provider';
 import type { Provider } from '@/shared/data/types/provider';
 import { DEV_MOCK_PROVIDER_ID, isDevMockProviderEnabled } from '@/shared/utils/devMockProvider';
+import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
 import {
   DEFAULT_MODEL_CONTEXT_WINDOW,
   DEFAULT_MODEL_MAX_OUTPUT_TOKENS,
@@ -839,6 +840,12 @@ async function resolveConfiguredPiModel(runtimeModel: RuntimeModel) {
     throw new Error(`Model is not configured: ${uniqueModelId}`);
   }
 
+  if (!isTextGenerationModel(model)) {
+    throw new PiModelResolutionError(
+      'unsupported-endpoint',
+      'The selected model does not generate text.',
+    );
+  }
   const connection = resolveProviderConnection(provider, model);
   const piBinding = requirePiLanguageBinding(resolvePiLanguageBinding(provider, connection));
   const adapter = resolvePiApiAdapter(

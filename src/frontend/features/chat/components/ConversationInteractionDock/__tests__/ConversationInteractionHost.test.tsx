@@ -1,6 +1,6 @@
 import { Switch } from '@cherrystudio/ui/components';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { PropsWithChildren } from 'react';
+import type { PropsWithChildren, ReactNode } from 'react';
 import { StyleSheet } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -10,10 +10,25 @@ import {
   NavigationShellActionsContext,
 } from '@/frontend/appShell/navigationShell/state';
 import type { InteractionForm } from '@/shared/contracts/interaction';
+import type { RealtimeVoiceCall } from '@/shared/contracts/voice';
 
+import { RealtimeVoiceSlot } from '../../../voice/RealtimeVoiceDock';
 import { ConversationInteractionHost } from '../ConversationInteractionHost';
 
 const mockToast = jest.fn();
+let mockCall: RealtimeVoiceCall | null = null;
+const mockRealtime = {
+  getCall: () => mockCall,
+  subscribe: () => () => {},
+  getLevels: () => ({ input: 0, output: 0 }),
+  subscribeLevels: () => () => {},
+  setMuted: jest.fn(async () => {}),
+  setRoute: jest.fn(async () => {}),
+  end: jest.fn(async () => {}),
+  stopWork: jest.fn(async () => {}),
+  sendToSession: jest.fn(async () => {}),
+  sendText: jest.fn(),
+};
 const mockDismissInput = jest.fn();
 const mockRecipientQuery = jest.fn((_path?: unknown, _options?: unknown) => ({
   data: undefined as { name: string } | undefined,
@@ -41,6 +56,7 @@ let mockComposerExpansion = createComposerExpansionMock();
 let composerMountCount = 0;
 
 jest.mock('@/frontend/data', () => ({
+  useBackendModule: () => ({ realtime: mockRealtime }),
   useQuery: (path: unknown, options: unknown) => mockRecipientQuery(path, options),
 }));
 
@@ -118,7 +134,9 @@ jest.mock('react-native-safe-area-context', () => ({
 }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
+  Easing: jest.requireActual('react-native').Easing,
   default: { View: jest.requireActual('react-native').View },
+  useReducedMotion: () => true,
   useAnimatedStyle: (factory: () => object) => factory(),
   useSharedValue: (initial: boolean) => {
     let current = initial;
@@ -206,6 +224,7 @@ async function renderHost(
   sessionId: string | undefined = 'session-1',
   isSheet = false,
   onHeightChange?: (height: number) => void,
+  composer: ReactNode = <ComposerMarker />,
 ) {
   await act(async () => {
     const tree = (
@@ -216,7 +235,7 @@ async function renderHost(
           sessionId={sessionId}
           snapshot={test.snapshot}
         >
-          <ComposerMarker />
+          {composer}
         </ConversationInteractionHost>
       </QueryClientProvider>
     );
@@ -257,6 +276,7 @@ beforeEach(() => {
   jest.clearAllMocks();
   mockComposerExpansion = createComposerExpansionMock();
   composerMountCount = 0;
+  mockCall = null;
   mockRecipientQuery.mockReturnValue({ data: undefined, isPending: false, refetch: jest.fn() });
   queryClient = new QueryClient({ defaultOptions: { queries: { gcTime: 0, retry: false } } });
 });
@@ -1168,4 +1188,52 @@ it('defaults an unloaded cached interaction to collapsed and keeps the fallback 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(queryByTestID('interaction-dock-loading')).toHaveLength(0);
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
+});
+
+it('preempts the inline voice dock without ending capture or dropping its text and Agent controls', async () => {
+  const test = fixture();
+  const approval = test.snapshot;
+  test.update({ ...approval, interactions: [] });
+  mockCall = {
+    id: 'call',
+    sessionId: 'session-1',
+    phase: 'listening',
+    startedAt: Date.now(),
+    route: 'speaker',
+    muted: false,
+    work: { turnId: 'work', status: 'running' },
+    transcript: [],
+  };
+  const composer = (
+    <RealtimeVoiceSlot sessionId="session-1">
+      <ComposerMarker />
+    </RealtimeVoiceSlot>
+  );
+  await renderHost(test, 'session-1', false, undefined, composer);
+  expect(
+    findByTestID('composer-dock').findAllByProps({ testID: 'realtime-voice-dock' }).length,
+  ).toBeGreaterThan(0);
+  await act(async () =>
+    findByTestID('realtime-text-input').props.onChangeText('Send these details'),
+  );
+
+  test.update(approval);
+  await renderHost(test, 'session-1', false, undefined, composer);
+  expect(findHostByTestID('interaction-dock-composer-slot').props.accessibilityElementsHidden).toBe(
+    true,
+  );
+  expect(findByTestID('tool-approval-dock')).toBeDefined();
+  expect(findByTestID('realtime-text-input').props.value).toBe('Send these details');
+  expect(mockRealtime.end).not.toHaveBeenCalled();
+  expect(mockRealtime.setMuted).not.toHaveBeenCalled();
+
+  test.update({ ...approval, interactions: [] });
+  await renderHost(test, 'session-1', false, undefined, composer);
+  expect(findHostByTestID('interaction-dock-composer-slot').props.accessibilityElementsHidden).toBe(
+    false,
+  );
+  await act(async () => findPressableByTestID('realtime-send-to-session').props.onPress());
+  expect(mockRealtime.sendToSession).toHaveBeenCalledWith('Send these details');
+  await act(async () => findPressableByTestID('realtime-stop-agent').props.onPress());
+  expect(mockRealtime.stopWork).toHaveBeenCalledTimes(1);
 });

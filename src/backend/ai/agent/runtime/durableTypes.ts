@@ -460,6 +460,8 @@ export interface DurableAgentRuntime {
     signal?: AbortSignal,
   ): Promise<void>;
   configure(lane: RuntimeLane, configuration: RuntimeConversationConfiguration): Promise<void>;
+  /** Add context to an idle working copy without scheduling a generation. */
+  recordExternalContext(lane: RuntimeLane, texts: readonly string[]): Promise<boolean>;
   /**
    * Replaces answer text parts anywhere in this copy's history without replaying tools or changing
    * provider affinity. Undefined means this copy cannot represent the edit and Cherry must rebuild

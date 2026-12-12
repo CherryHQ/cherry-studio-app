@@ -2,6 +2,7 @@ import { VoiceError, type VoiceErrorCode } from '@/shared/contracts/voice';
 
 const VOICE_ERROR_KEYS = {
   'service-not-configured': 'deepseek.setupRequired',
+  'provider-not-configured': 'settings.voice.cloud.unavailable',
   unsupported: 'voice.error.unsupported',
   'not-configured': 'voice.error.notConfigured',
   'offline-recognition-unavailable': 'voice.error.offlineRecognitionUnavailable',

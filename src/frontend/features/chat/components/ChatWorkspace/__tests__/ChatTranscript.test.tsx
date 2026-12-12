@@ -1,5 +1,6 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
+import { RealtimeVoiceLiveMessages } from '../../../voice/RealtimeVoiceLiveMessages';
 import { ChatTranscript } from '../ChatTranscript';
 import type { ChatTurnNavigator } from '../chatTurns';
 
@@ -8,7 +9,9 @@ let mockSpeechPlaybackInset = 0;
 let mockIsSelecting = false;
 let mockCoverVisible = false;
 let mockComposerPresented = false;
-const mockList = jest.fn((_props: { contentTopInset: number }) => null);
+const mockList = jest.fn(
+  (_props: { contentTopInset: number; footer?: React.ReactElement }) => null,
+);
 const mockEdgeScrims = jest.fn(
   (_props: { bottomAccessoryHeight?: unknown; contentTopInset: number; statusBarInset: number }) =>
     null,
@@ -16,6 +19,10 @@ const mockEdgeScrims = jest.fn(
 const mockTurnDirectory = jest.fn(
   (_props: { navigator: ChatTurnNavigator; scrollProgress: unknown; turnCount?: number }) => null,
 );
+
+jest.mock('../../../voice/RealtimeVoiceLiveMessages', () => ({
+  RealtimeVoiceLiveMessages: () => null,
+}));
 
 jest.mock('expo-router/react-navigation', () => ({ useHeaderHeight: () => mockHeaderHeight }));
 
@@ -117,6 +124,20 @@ describe('ChatTranscript', () => {
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+  });
+
+  test('mounts the call transcript in the current local message list footer', () => {
+    act(() => {
+      renderer = create(transcript({ realtimeSessionId: 's1' }));
+    });
+    const footer = mockList.mock.lastCall?.[0].footer;
+    expect(footer?.type).toBe(RealtimeVoiceLiveMessages);
+    expect(footer?.props).toMatchObject({ sessionId: 's1' });
+
+    act(() => renderer!.update(transcript({ realtimeSessionId: 's1', hasNewerMessages: true })));
+    expect(mockList.mock.lastCall?.[0].footer).toBeUndefined();
+    act(() => renderer!.update(transcript()));
+    expect(mockList.mock.lastCall?.[0].footer).toBeUndefined();
   });
 
   test('mounts the resource drawer only for a session with an unobstructed transcript', () => {

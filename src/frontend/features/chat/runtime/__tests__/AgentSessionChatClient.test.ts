@@ -200,6 +200,8 @@ function protocolWithObservation(
 ): jest.Mocked<AgentProtocol> {
   return {
     cancelSubmission: jest.fn(),
+    createSession: jest.fn(),
+    recordExternalContext: jest.fn(),
     compactContext: jest.fn(),
     steerQueuedInput: jest.fn(),
     cancelTurn: jest.fn(),

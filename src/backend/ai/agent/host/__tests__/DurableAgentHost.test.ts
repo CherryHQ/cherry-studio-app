@@ -107,6 +107,7 @@ function fixture(overrides: Partial<MobileAgentHostPorts> = {}) {
     listeners.get(laneKey(turn.identity))?.({ type: 'turn.updated', turn });
   };
   const conversations: DurableAgentRuntime = {
+    recordExternalContext: jest.fn(async () => true),
     steer: jest.fn(async () => ({ status: 'not-found' as const })),
     inputParents: async (lane, ids) =>
       (copies.get(laneKey(lane))?.turns ?? []).flatMap((turn) => {
@@ -10145,4 +10146,38 @@ describe('quoted requests through durable execution', () => {
     expect(internals.screenSuppressedRequests.size).toBe(0);
     expect(internals.statusListeners.size).toBe(0);
   });
+});
+
+test('records voice reference while the delegated turn runs and syncs it after settlement', async () => {
+  const f = fixture();
+  const running = await f.reserve('running');
+  await f.host.initialize();
+  const events = jest.fn();
+  const observation = await f.host.observeSession(f.sessionId, events);
+  const messageId = uuid();
+  const turns = [{ id: 'voice', role: 'user' as const, text: 'A voice-only discussion' }];
+  try {
+    const message = await f.host.recordExternalContext({
+      sessionId: f.sessionId,
+      messageId,
+      turns,
+    });
+    expect(message.parentId).toBe(running.assistantMessageId);
+    expect(events).toHaveBeenCalledWith({ type: 'message.finalized', message });
+    expect(f.conversations.recordExternalContext).not.toHaveBeenCalled();
+    expect(f.conversations.submit).not.toHaveBeenCalled();
+    expect(f.conversations.stop).not.toHaveBeenCalled();
+
+    f.emit({ ...running, status: 'completed' });
+    await settle();
+
+    expect(f.conversations.recordExternalContext).toHaveBeenCalledWith(
+      { sessionId: f.sessionId, slot: 0 },
+      [expect.stringContaining('A voice-only discussion')],
+    );
+    expect((await f.store.getSession(f.sessionId))?.activeNodeId).toBe(messageId);
+  } finally {
+    observation.unsubscribe();
+    await f.host.close();
+  }
 });

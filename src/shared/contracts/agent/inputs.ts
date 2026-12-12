@@ -7,6 +7,7 @@ import * as z from 'zod';
 
 import { UniqueModelIdSchema } from '@/shared/data/types/model';
 import { SkillActionSchema, SkillIdSchema } from '@/shared/data/types/skill';
+import { VoiceConversationTurnSchema } from '@/shared/data/types/uiParts';
 
 import { AgentImageGenerationSchema, AgentInputPartsSchema } from './views';
 
@@ -72,6 +73,21 @@ export const AgentSubmitMessageInputSchema = z.strictObject({
   skillAction: SkillActionSchema.optional(),
 });
 export type AgentSubmitMessageInput = z.infer<typeof AgentSubmitMessageInputSchema>;
+export const AgentCreateSessionInputSchema = z.strictObject({
+  agentId: z.string().min(1),
+  sessionId: z.string().min(1),
+  workspaceFolderId: z.uuid().optional(),
+  sessionModelId: UniqueModelIdSchema.optional(),
+});
+export type AgentCreateSessionInput = z.infer<typeof AgentCreateSessionInputSchema>;
+
+export const AgentRecordExternalContextInputSchema = z.strictObject({
+  sessionId: z.string().min(1),
+  messageId: z.string().min(1),
+  turns: z.array(VoiceConversationTurnSchema).min(1),
+});
+export type AgentRecordExternalContextInput = z.infer<typeof AgentRecordExternalContextInputSchema>;
+
 export const AgentStartSessionInputSchema = z.strictObject({
   agentId: z.string().min(1),
   /** Optional workspace chosen before sending the first message. */

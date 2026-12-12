@@ -58,6 +58,7 @@ export interface AgentRuntime {
 }
 
 export interface AgentRuntimeSession {
+  recordExternalContext?(text: string): Promise<void>;
   execute(request: RuntimeExecutionRequest): AsyncIterable<RuntimeEvent>;
   cancel(turnId: string): Promise<void>;
   respondApproval(input: {

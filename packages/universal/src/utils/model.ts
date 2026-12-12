@@ -43,6 +43,10 @@ export function supportsVertexImageEndpoint(
   );
 }
 
+export function isRealtimeModel(model: Model): boolean {
+  return model.capabilities.includes(MODEL_CAPABILITY.REALTIME);
+}
+
 export const isReasoningModel = (model: Model): boolean =>
   model.capabilities.includes(MODEL_CAPABILITY.REASONING) || model.reasoning != null;
 

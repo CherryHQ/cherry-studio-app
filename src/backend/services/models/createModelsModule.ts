@@ -19,6 +19,7 @@ import type { AddModelInput, ModelListQuery } from '@/shared/data/api/schemas/mo
 import { createUniqueModelId, type Model, type UniqueModelId } from '@/shared/data/types/model';
 import type { ApiKeyEntry, AuthConfig, Provider } from '@/shared/data/types/provider';
 import { isTextGenerationModel } from '@/shared/utils/modelPurpose';
+import { supportsAnyCloudVoiceModel } from '@/shared/utils/voiceModelSupport';
 
 import { getProviderConfigurationIssue } from '../providers/providerConfiguration';
 
@@ -170,12 +171,13 @@ export function createModelsModule(dependencies: ModelsModuleDependencies): Mode
       throw new ModelPullError(classifyPullFailure(error));
     });
     throwIfAborted(signal);
-    const supportedLocalModels = localModels.filter((model) =>
-      dependencies.isSystemSupportedModel(provider, model),
-    );
+    const isSupported = (model: Model) =>
+      dependencies.isSystemSupportedModel(provider, model) ||
+      supportsAnyCloudVoiceModel(provider, model);
+    const supportedLocalModels = localModels.filter(isSupported);
     const supportedRemoteModels = dependencies
       .materializeRemoteModels(provider, remoteCatalog.models)
-      .filter((model) => dependencies.isSystemSupportedModel(provider, model));
+      .filter(isSupported);
     const preview = buildPullPreview(
       providerId,
       remoteCatalog.isComplete ? supportedLocalModels : [],

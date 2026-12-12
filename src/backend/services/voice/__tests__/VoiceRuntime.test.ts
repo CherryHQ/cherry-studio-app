@@ -7,6 +7,7 @@ import {
   type SpeechPlaybackRate,
   type VoiceEngineId,
   type VoiceEngineStatus,
+  type VoiceSelectionId,
 } from '@/shared/contracts/voice';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 
@@ -60,6 +61,7 @@ function setup({
   transcription,
   systemTranscription,
   cloudTranscription,
+  cloud,
   canSpeakInBackground,
   isBackgrounded,
   beginBackgroundPlayback,
@@ -68,9 +70,10 @@ function setup({
   transcription?: TranscriptionEngine;
   systemTranscription?: TranscriptionEngine;
   cloudTranscription?: TranscriptionEngine;
+  cloud?: VoiceRuntimeDependencies['cloud'];
   dictation?: Partial<Record<VoiceEngineId, DictationEngine>>;
   speech?: Partial<Record<VoiceEngineId, SpeechEngine>>;
-  selected?: Partial<Record<'dictation' | 'speech' | 'transcription', VoiceEngineId>>;
+  selected?: Partial<Record<'dictation' | 'speech' | 'transcription', VoiceSelectionId>>;
   canSpeakInBackground?: () => boolean;
   isBackgrounded?: () => boolean;
   beginBackgroundPlayback?: VoiceRuntimeDependencies['beginBackgroundPlayback'];
@@ -87,6 +90,7 @@ function setup({
         deepseek: cloudTranscription,
       },
     },
+    cloud,
     preference: {
       get: async (key) =>
         (key === 'feature.voice.dictation_engine'
@@ -113,65 +117,73 @@ function setup({
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
-test('forwards committed rates only to current non-preview speech, preserving its pause and progress', async () => {
-  const { engine } = speechEngine();
-  let rate: SpeechPlaybackRate = 0.75;
-  let onCommit: (() => void) | undefined;
-  const unsubscribe = jest.fn();
-  const runtime = setup({
-    speech: { system: engine },
-    playbackRate: {
-      get: () => rate,
-      subscribe(listener) {
-        onCommit = listener;
-        return unsubscribe;
+test.each(['system', 'openai::gpt-4o-mini-tts'] as const)(
+  'forwards committed rates only to current non-preview speech on %s, preserving pause and progress',
+  async (selection) => {
+    const { engine } = speechEngine();
+    let rate: SpeechPlaybackRate = 0.75;
+    let onCommit: (() => void) | undefined;
+    const unsubscribe = jest.fn();
+    const runtime = setup({
+      selected: { speech: selection },
+      ...(selection === 'system'
+        ? { speech: { system: engine } }
+        : { cloud: { dictation: jest.fn(), speech: () => engine, listVoices: jest.fn() } }),
+      playbackRate: {
+        get: () => rate,
+        subscribe(listener) {
+          onCommit = listener;
+          return unsubscribe;
+        },
       },
-    },
-  });
-  const commitRate = (next: SpeechPlaybackRate) => {
-    rate = next;
-    onCommit?.();
-  };
-  const controls = { pause: jest.fn(), resume: jest.fn(), setPlaybackRate: jest.fn() };
+    });
+    const commitRate = (next: SpeechPlaybackRate) => {
+      rate = next;
+      onCommit?.();
+    };
+    const controls = { pause: jest.fn(), resume: jest.fn(), setPlaybackRate: jest.fn() };
 
-  const reading = runtime.module.speak('Answer.');
-  await flush();
-  const [request] = jest.mocked(engine.speak).mock.calls[0]!;
-  expect(request.getPlaybackRate?.()).toBe(0.75);
-  request.playback?.onControls(controls);
-  request.playback?.onPhase('playing');
-  request.playback?.onProgress({ completedChunks: 2, totalChunks: 3 });
+    const reading = runtime.module.speak('Answer.');
+    await flush();
+    const [request] = jest.mocked(engine.speak).mock.calls[0]!;
+    expect(request.getPlaybackRate?.()).toBe(0.75);
+    request.playback?.onControls(controls);
+    request.playback?.onPhase('playing');
+    request.playback?.onProgress({ completedChunks: 2, totalChunks: 3 });
 
-  commitRate(1.25);
-  expect(request.getPlaybackRate?.()).toBe(1.25);
-  runtime.module.pauseSpeaking();
-  const paused = runtime.module.getActivity();
-  commitRate(2);
-  expect(controls.setPlaybackRate.mock.calls).toEqual([[1.25], [2]]);
-  expect(controls.pause).toHaveBeenCalledTimes(1);
-  expect(controls.resume).not.toHaveBeenCalled();
-  expect(runtime.module.getActivity()).toBe(paused);
+    commitRate(1.25);
+    expect(request.getPlaybackRate?.()).toBe(1.25);
+    runtime.module.pauseSpeaking();
+    const paused = runtime.module.getActivity();
+    commitRate(2);
+    expect(controls.setPlaybackRate.mock.calls).toEqual([[1.25], [2]]);
+    expect(controls.pause).toHaveBeenCalledTimes(1);
+    expect(controls.resume).not.toHaveBeenCalled();
+    expect(runtime.module.getActivity()).toBe(paused);
 
-  runtime.module.stopSpeaking();
-  commitRate(1.5);
-  expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
-  await reading;
+    runtime.module.stopSpeaking();
+    commitRate(1.5);
+    expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
+    await reading;
 
-  const audition = runtime.module.speak('Sample.', { preview: { engine: 'system', voiceId: '' } });
-  await flush();
-  const [preview] = jest.mocked(engine.speak).mock.calls[1]!;
-  expect(preview.getPlaybackRate).toBeUndefined();
-  const previewSetRate = jest.fn();
-  preview.playback?.onControls({ ...controls, setPlaybackRate: previewSetRate });
-  preview.playback?.onPhase('playing');
-  commitRate(1);
-  expect(previewSetRate).not.toHaveBeenCalled();
-  expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
+    const audition = runtime.module.speak('Sample.', {
+      preview: { engine: selection, voiceId: '' },
+    });
+    await flush();
+    const [preview] = jest.mocked(engine.speak).mock.calls[1]!;
+    expect(preview.getPlaybackRate).toBeUndefined();
+    const previewSetRate = jest.fn();
+    preview.playback?.onControls({ ...controls, setPlaybackRate: previewSetRate });
+    preview.playback?.onPhase('playing');
+    commitRate(1);
+    expect(previewSetRate).not.toHaveBeenCalled();
+    expect(controls.setPlaybackRate).toHaveBeenCalledTimes(2);
 
-  await runtime.dispose();
-  await audition;
-  expect(unsubscribe).toHaveBeenCalledTimes(1);
-});
+    await runtime.dispose();
+    await audition;
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+  },
+);
 
 test('a preview reuses speech cancellation and cleanup, and stops on backgrounding even after opt-in', async () => {
   const cleanup = deferred();
@@ -1173,5 +1185,80 @@ test('the chosen system engine runs without a downloaded SenseVoice model', asyn
   ).rejects.toMatchObject({ code: 'no-speech' });
   expect(systemRun).toHaveBeenCalledTimes(1);
   expect(localRun).not.toHaveBeenCalled();
+  await runtime.dispose();
+});
+
+test('runs cloud dictation through the single voice activity and releases it on completion', async () => {
+  const id = 'provider::whisper-1';
+  const { engine, result, session } = dictationEngine();
+  const runtime = setup({
+    selected: { dictation: id },
+    cloud: { dictation: () => engine, speech: jest.fn(), listVoices: jest.fn() },
+  });
+  try {
+    await expect(runtime.module.getEffectiveEngine('dictation')).resolves.toBe(id);
+    const active = await runtime.module.startDictation();
+    expect(runtime.module.getActivity()).toEqual({ kind: 'dictating' });
+    active.stop();
+    expect(session.stop).toHaveBeenCalledTimes(1);
+    result.resolve('cloud transcript');
+    await expect(active.result).resolves.toBe('cloud transcript');
+    expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('cloud audition is request-scoped and cancellation releases the speaking activity', async () => {
+  const id = 'provider::tts-1';
+  const speech = speechEngine();
+  const listVoices = jest.fn(async () => [{ id: 'echo', name: 'Echo' }]);
+  const runtime = setup({
+    selected: { speech: id },
+    cloud: { dictation: jest.fn(), speech: () => speech.engine, listVoices },
+  });
+  try {
+    await expect(runtime.module.listVoices(id)).resolves.toEqual([{ id: 'echo', name: 'Echo' }]);
+    expect(listVoices).toHaveBeenCalledWith(id, 'speech', expect.any(AbortSignal));
+    const controller = new AbortController();
+    const preview = runtime.module.speak('Sample', {
+      preview: { engine: id, voiceId: 'echo' },
+      signal: controller.signal,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(speech.engine.speak).toHaveBeenCalledWith(expect.objectContaining({ voiceId: 'echo' }));
+    expect(runtime.module.getActivity()).toMatchObject({ kind: 'speaking', preview: true });
+    controller.abort();
+    await preview;
+    expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
+    await expect(
+      runtime.module.speak('Sample', { preview: { engine: 'other::tts-1', voiceId: 'echo' } }),
+    ).rejects.toMatchObject({ code: 'failed' });
+  } finally {
+    await runtime.dispose();
+  }
+});
+
+test('a realtime lease joins a displaced dictation and rejects competing capture or playback', async () => {
+  const dictation = dictationEngine();
+  const runtime = setup({
+    dictation: { system: dictation.engine },
+    selected: { dictation: 'system' },
+  });
+  const session = await runtime.module.startDictation();
+  const undecided = expect(session.result).rejects.toBeDefined();
+  const lease = runtime.claimRealtime('call-session');
+  await lease.ready;
+  await undecided;
+  expect(runtime.module.getActivity()).toEqual({ kind: 'realtime', sessionId: 'call-session' });
+  await expect(runtime.module.startDictation()).rejects.toMatchObject({ code: 'busy' });
+  await expect(runtime.module.speak('Another audio source')).rejects.toMatchObject({
+    code: 'busy',
+  });
+  expect(() => runtime.claimRealtime('second')).toThrow(VoiceError);
+  runtime.background();
+  expect(lease.signal.aborted).toBe(true);
+  lease.release();
+  expect(runtime.module.getActivity()).toEqual({ kind: 'idle' });
   await runtime.dispose();
 });

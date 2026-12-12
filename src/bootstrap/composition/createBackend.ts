@@ -39,6 +39,7 @@ import { loggerService } from '@/shared/core/logger/LoggerService';
 import { FileEntryIdSchema } from '@/shared/data/types/file';
 import type { UniqueModelId } from '@/shared/data/types/model';
 import { resolveAppLanguage } from '@/shared/utils/languages';
+import { supportsAnyCloudVoiceModel } from '@/shared/utils/voiceModelSupport';
 
 import { createLazyServicePort } from './createLazyServicePort';
 
@@ -351,8 +352,10 @@ export function createBackend(
       getRegion: () => infrastructure.region.getRegion(),
       accounts: infrastructure.providerAccounts,
       hasAvailableModels: async (provider) =>
-        (await services.model.list({ providerId: provider.id, enabled: true })).some((model) =>
-          getModelSupport().isModelSupportedBySystem(provider, model),
+        (await services.model.list({ providerId: provider.id, enabled: true })).some(
+          (model) =>
+            getModelSupport().isModelSupportedBySystem(provider, model) ||
+            (!model.isHidden && supportsAnyCloudVoiceModel(provider, model)),
         ),
       avatars: {
         persist: saveProviderAvatar,
@@ -501,9 +504,12 @@ export function createBackend(
       // eslint-disable-next-line @typescript-eslint/no-require-imports -- keep this module out of backend composition startup
       require('@/backend/services/voice');
     return createVoice({
+      getAgent: () => resolveAgent(),
       getRegion: async () => (await infrastructure.region.getRegion()) ?? 'CN',
       preference: services.preference,
       permissions: services.devicePermissions,
+      models: services.model,
+      providers: services.provider,
       language: () => appLanguage(services.preference.readCached('app.language')),
       transcriptionLanguage: () =>
         appLanguage(
@@ -523,7 +529,7 @@ export function createBackend(
   const notifyAccepting = () => {
     for (const listener of acceptingListeners) listener();
   };
-  const resolveAgent = () => {
+  const resolveAgent = (): MobileAgentHost => {
     if (configuredAgent) return configuredAgent;
     getLanguageServing();
     const agent = services.agent;

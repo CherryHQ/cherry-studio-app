@@ -141,6 +141,7 @@ export function MessageList({
   dataKey,
   enteringMessageId,
   extraData,
+  footer,
   initialLayoutReady = true,
   initialScrollTarget,
   hasNewerMessages = false,
@@ -421,6 +422,7 @@ export function MessageList({
                     keyboardOffset={keyboardOffset}
                     keyboardShouldPersistTaps={keyboardShouldPersistTaps}
                     ListHeaderComponent={listHeader}
+                    ListFooterComponent={footer}
                     {...(!dataKey ? { initialScrollAtEnd: true } : {})}
                     maintainVisibleContentPosition={MAINTAIN_VISIBLE_CONTENT_POSITION}
                     onContentSizeChange={handleListContentSizeChange}

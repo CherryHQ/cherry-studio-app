@@ -158,3 +158,11 @@ test('toolbar ordering is a portable, inheritable preference with the standard d
   expect(INHERITABLE_PREFERENCE_KEYS).toContain(key);
   expect(DEVICE_LOCAL_PREFERENCE_KEYS).not.toContain(key);
 });
+
+test('new cloud speech and realtime preferences preserve opt-in on existing installs', () => {
+  expect(getDefaultValue('feature.voice.speech_voice_id')).toBe('');
+  expect(getDefaultValue('feature.voice.realtime_model_id')).toBeNull();
+  expect(getDefaultValue('feature.voice.realtime_voice_id')).toBe('');
+  expect(getDefaultValue('feature.voice.realtime_audio_route')).toBe('speaker');
+  expect(getDefaultValue('feature.voice.realtime_delegate_work')).toBe(false);
+});
