@@ -217,12 +217,9 @@ export function ProviderDetailConfigPanel({
     translateY,
   ]);
 
-  const clipStyle = useAnimatedStyle(
-    () => ({
-      height: isSettledOpen || !isHeightControlled.get() ? 'auto' : clipHeight.get(),
-    }),
-    [clipHeight, isHeightControlled, isSettledOpen],
-  );
+  const clipStyle = useAnimatedStyle(() => ({
+    height: isSettledOpen || !isHeightControlled.get() ? 'auto' : clipHeight.get(),
+  }));
 
   const innerStyle = useAnimatedStyle(() => ({
     opacity: opacity.get(),

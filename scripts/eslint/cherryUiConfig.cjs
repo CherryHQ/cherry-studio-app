@@ -17,7 +17,7 @@ const legacyUiAllowlist = {
       'packages/ui/src/components/bottom-tab-bar/bottom-tab-bar.ios.tsx',
       'packages/ui/src/components/composer/components/composer-editor.tsx',
       'src/frontend/appShell/navigationShell/NavTabStrip.tsx',
-      'src/frontend/features/chat/voice/ChatInputPrimaryAction.tsx',
+      'src/frontend/hooks/useCanvasCamera.ts',
       'src/frontend/hooks/useImageZoom.ts',
     ],
     'no-layout-animated-style': [
@@ -42,9 +42,7 @@ const legacyUiAllowlist = {
       // Clip to measured height until the panel settles open or finishes closing and unmounts.
       'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
     ],
-    'no-native-deps-array': [
-      'src/frontend/features/settings/provider/detail/components/ProviderDetailConfigPanel.tsx',
-    ],
+    'no-native-deps-array': [],
     'no-numeric-border-radius': [
       'packages/ui/src/background-activity/background-activity.preview.tsx',
       'packages/ui/src/components/markdown-text/components/markdown-text.tsx',
