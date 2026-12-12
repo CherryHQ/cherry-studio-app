@@ -1,48 +1,61 @@
-import { existsSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import path from 'node:path';
 
-import { type Rule, RuleTester } from 'eslint';
+import { Linter, RuleTester } from 'eslint';
 
-const {
-  rules,
-}: { rules: Record<string, Rule.RuleModule> } = require('../eslint/cherryUiPlugin.cjs');
-const {
-  legacyUiAllowlist,
-}: {
-  legacyUiAllowlist: {
-    directExpoHaptics: string[];
-    imports: Record<string, string[]>;
-    rules: Record<string, string[]>;
-  };
-} = require('../eslint/cherryUiConfig.cjs');
+import eslintConfig from '../../eslint.config';
+import todoConfig from '../../eslint.todo.config';
+import { legacyUiAllowlist } from '../eslint/cherryUiConfig.cjs';
+import { rules } from '../eslint/cherryUiPlugin.cjs';
 
 const root = path.resolve(__dirname, '../..');
 const motionTokens = path.join(root, 'packages/ui/src/motion.ts');
-const tester = new RuleTester({
-  languageOptions: { parserOptions: { ecmaFeatures: { jsx: true } } },
-});
+const { languageOptions } = todoConfig[0];
+const tester = new RuleTester({ languageOptions });
 
+const animations = "import { withTiming, withSpring } from 'react-native-reanimated'; ";
 const hardcodedMotion =
   "[cherry-motion] Hardcoded motion config -> Use shared tokens (spring.*, duration.*, easing.*, pressMotion) from '@cherrystudio/ui/motion' -> See DESIGN.md#motion.";
 tester.run('no-inline-motion-config', rules['no-inline-motion-config'], {
   valid: [
-    'withSpring(target, spring.tactile);',
-    'withSpring(target, { ...spring.tactile, damping: spring.morph.damping });',
-    'withTiming(target, { duration: duration.fast, easing: easing.settle });',
-    'withTiming(target, { duration: 0 });',
-    { filename: motionTokens, code: 'withSpring(target, { stiffness: 200 });' },
+    animations + 'withSpring(target, spring.tactile);',
+    animations + 'withSpring(target, { ...spring.tactile, damping: spring.morph.damping });',
+    animations + 'const config = { duration: duration.fast }; withTiming(target, config);',
+    animations + 'withTiming(target, { duration: 0 });',
+    animations + 'let config = { duration: 180 }; config = spring.tactile; withSpring(1, config);',
+    animations + 'function demo(withTiming) { withTiming(1, { duration: 180 }); }',
+    "import { withTiming } from 'other'; withTiming(1, { duration: 180 });",
+    { filename: motionTokens, code: animations + 'withSpring(target, { stiffness: 200 });' },
   ],
   invalid: [
-    ...['stiffness', 'damping', 'dampingRatio', 'mass'].map((key) => ({
-      code: `withSpring(target, { ...spring.tactile, ${key}: 20 });`,
+    ...['stiffness', 'damping', 'dampingRatio', 'mass', 'duration'].map((key) => ({
+      code: animations + `withSpring(target, { ...spring.tactile, ${key}: 20 });`,
       errors: [hardcodedMotion],
     })),
-    { code: "withTiming(target, { 'duration': 180 });", errors: [hardcodedMotion] },
+    { code: animations + "withTiming(target, { 'duration': 180 });", errors: [hardcodedMotion] },
+    {
+      code: animations + 'withSpring(target, { duration: 180 as const });',
+      errors: [hardcodedMotion],
+    },
+    {
+      code:
+        animations +
+        'const config = { duration: 180 }; withTiming(1, config); withTiming(0, config);',
+      errors: [hardcodedMotion],
+    },
+    {
+      code: "import { withSpring as spring } from 'react-native-reanimated'; const config = { duration: 180 } as const; spring(1, config);",
+      errors: [hardcodedMotion],
+    },
+    {
+      code: "import * as R from 'react-native-reanimated'; R.withTiming(1, { duration: 180 });",
+      errors: [hardcodedMotion],
+    },
   ],
 });
 
 const missingReduceMotion =
-  "[cherry-motion] Animation file lacks Reduce Motion handling -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences', ReduceMotion, or a caller-passed reducedMotion boolean -> See DESIGN.md#motion.";
+  "[cherry-motion] No Reduce Motion preference handling found for this animation -> Use useLiveReducedMotion / useAmbientMotion from '@cherrystudio/ui/motion-preferences', ReduceMotion.System, or a caller-passed reducedMotion boolean -> See DESIGN.md#motion.";
 tester.run('require-reduce-motion', rules['require-reduce-motion'], {
   valid: [
     'const animation = withSpring;',
@@ -57,6 +70,13 @@ tester.run('require-reduce-motion', rules['require-reduce-motion'], {
     ),
     'function useGesture(reducedMotion) { return reducedMotion ? 0 : withTiming(1); }',
     'withTiming(target, { reduceMotion: ReduceMotion.System });',
+    'const config = { reduceMotion: ReduceMotion.System } as const; function animate() { withTiming(1, config); }',
+    'function Button(props) { return props.reducedMotion ? 1 : withTiming(1, { reduceMotion: ReduceMotion.Never }); }',
+    'function Button() { const reduced = useLiveReducedMotion(); return () => reduced ? 0 : withSpring(1); }',
+    "import { useLiveReducedMotion as usePref } from '@cherrystudio/ui/motion-preferences'; function Card() { return usePref() ? 1 : withTiming(1); }",
+    'function Phrase({ still }) { if (still) return 1; return withTiming(1); }',
+    'withRepeat(animation, -1, false, undefined, ReduceMotion.System);',
+    'const enter = () => withTiming(1); function Card() { const reduced = useLiveReducedMotion(); return <View entering={reduced ? undefined : enter} />; }',
     { filename: motionTokens, code: 'withSpring(target);' },
     { filename: 'src/ui/__tests__/fixture.js', code: 'withSpring(target);' },
     { filename: 'src/ui/fixture.test.tsx', code: 'withTiming(target);' },
@@ -64,6 +84,35 @@ tester.run('require-reduce-motion', rules['require-reduce-motion'], {
   invalid: [
     { code: 'withSpring(target); withTiming(target);', errors: [missingReduceMotion] },
     { code: 'withRepeat(animation, -1);', errors: [missingReduceMotion] },
+    { code: 'withTiming(1, { reduceMotion: ReduceMotion.Never });', errors: [missingReduceMotion] },
+    {
+      code: 'const reducedMotion = ReduceMotion.Never; withTiming(1, { reduceMotion: reducedMotion });',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'withTiming(1, { reduceMotion: ReduceMotion.System }); withSpring(1);',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'const enter = () => withTiming(1); function Card() { useLiveReducedMotion(); return <View entering={enabled ? enter : undefined} />; }',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'const config = { reduceMotion: ReduceMotion.Never }; function animate() { return withSpring(1, config); }',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'function Good() { useLiveReducedMotion(); withTiming(1); } function Bad() { withSpring(1); }',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'const config = { reduceMotion: ReduceMotion.System }; const good = () => withTiming(1, config); const bad = () => withTiming(1);',
+      errors: [missingReduceMotion],
+    },
+    {
+      code: 'function Card() { function unrelated() { useAmbientMotion(); } return withTiming(1); }',
+      errors: [missingReduceMotion],
+    },
     { code: "withTiming(target); const name = 'useReducedMotion';", errors: [missingReduceMotion] },
     {
       code: "import { useReducedMotion } from 'react-native-reanimated'; withTiming(target);",
@@ -83,7 +132,10 @@ tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
     'const style = { height: 12, gap: 8 };',
     'useAnimatedStyle(() => ({ rowGap: 8, top: -4, opacity: alpha.value }));',
     'useAnimatedStyle(() => ({ transform: [{ translateY: y.value }], opacity: alpha.value }));',
-    'useAnimatedStyle(() => { function measure() { return { height: 12 }; } return { opacity: measure().height }; });',
+    'useAnimatedStyle(() => { function measure() { return { height: y.value }; } return { opacity: measure().height }; });',
+    "const fixedWidth = 48; const limit = '100%' as const; useAnimatedStyle(() => ({ width: fixedWidth, maxHeight: limit, opacity: opacity.get() }));",
+    'useAnimatedStyle(() => ({ shadowOffset: { width: x.get(), height: y.get() } }));',
+    "import { useAnimatedStyle } from 'other'; useAnimatedStyle(() => ({ height: y.get() }));",
   ],
   invalid: [
     {
@@ -94,35 +146,104 @@ tester.run('no-layout-animated-style', rules['no-layout-animated-style'], {
       code: "useAnimatedStyle(function () { if (active) return { 'rowGap': gap.value }; return { bottom: y.value }; });",
       errors: [animatedLayout('rowGap'), animatedLayout('bottom')],
     },
+    {
+      code: 'useAnimatedStyle(() => active ? { height: progress.get() } : { height: 0 });',
+      errors: [animatedLayout('height')],
+    },
+    {
+      code: 'useAnimatedStyle(() => { const style = { minHeight: y.get() }; return active ? style : ready ? { maxHeight: y.value } : { flexBasis: z.get() }; });',
+      errors: [
+        animatedLayout('minHeight'),
+        animatedLayout('maxHeight'),
+        animatedLayout('flexBasis'),
+      ],
+    },
+    {
+      code: 'const width = 48; useAnimatedStyle(() => { const width = x.get(); return { width, ...(active && { minWidth: x.value, maxWidth: max }) }; });',
+      errors: [animatedLayout('width'), animatedLayout('minWidth'), animatedLayout('maxWidth')],
+    },
+    {
+      code: 'let width = 48; useAnimatedStyle(() => ({ width }));',
+      errors: [animatedLayout('width')],
+    },
+    {
+      code: "import { useAnimatedStyle as style } from 'react-native-reanimated'; style(() => ({ marginStart: x.get(), paddingEnd: y.value }));",
+      errors: [animatedLayout('marginStart'), animatedLayout('paddingEnd')],
+    },
   ],
 });
 
+const hooks =
+  "import { useAnimatedStyle, useAnimatedReaction, useDerivedValue } from 'react-native-reanimated'; ";
 const dependencies =
   '[cherry-reanimated] Explicit dependency array is ignored on native and logs Metro warnings -> Remove the dependency array argument -> See DESIGN.md#implementation-guardrails.';
 tester.run('no-native-deps-array', rules['no-native-deps-array'], {
   valid: [
-    'useAnimatedStyle(() => ({ opacity: alpha.value }));',
-    'useDerivedValue(() => progress.value, undefined);',
-    'useAnimatedReaction(prepare, react);',
+    hooks + 'useAnimatedStyle(() => ({ opacity: alpha.value }));',
+    hooks + 'useAnimatedStyle(fn, null);',
+    hooks + 'useDerivedValue(() => progress.value, undefined);',
+    hooks + 'useAnimatedReaction(prepare, react);',
+    hooks + 'function demo(useAnimatedStyle) { useAnimatedStyle(fn, []); }',
+    "import { useAnimatedStyle } from 'other'; useAnimatedStyle(fn, []);",
+    'function useDerivedValue() {} useDerivedValue(fn, []);',
   ],
   invalid: [
-    { code: 'useAnimatedStyle(() => ({ opacity }), [opacity]);', errors: [dependencies] },
-    { code: 'useDerivedValue(() => progress.value, []);', errors: [dependencies] },
-    { code: 'useAnimatedReaction(prepare, react, deps);', errors: [dependencies] },
+    { code: hooks + 'useAnimatedStyle(() => ({ opacity }), [opacity]);', errors: [dependencies] },
+    { code: hooks + 'useDerivedValue(() => progress.value, []);', errors: [dependencies] },
+    { code: hooks + 'useAnimatedReaction(prepare, react, deps);', errors: [dependencies] },
+    { code: hooks + 'useAnimatedReaction(prepare, react, null);', errors: [dependencies] },
+    { code: hooks + 'useDerivedValue(fn, null);', errors: [dependencies] },
+    {
+      code: "import { useAnimatedStyle as style } from 'react-native-reanimated'; style(fn, []);",
+      errors: [dependencies],
+    },
+    {
+      code: "import * as R from 'react-native-reanimated'; R.useAnimatedReaction(prepare, react, []);",
+      errors: [dependencies],
+    },
   ],
 });
 
+const hapticsImport = "import { haptics, triggerHaptic } from '@cherrystudio/ui/haptics'; ";
 const pressIn =
   "[cherry-haptics] Do not trigger haptics inside onPressIn (scroll cancellation misfires) -> Trigger on commit/detent (onPress/onChange) via '@cherrystudio/ui/haptics' -> See DESIGN.md#haptics.";
 tester.run('no-press-in-trigger', rules['no-press-in-trigger'], {
   valid: [
-    '<Button onPressIn={() => scale.set(0.97)} onPress={() => haptics.light()} />;',
-    "<Slider onChange={() => triggerHaptic('selection')} />;",
+    hapticsImport + '<Button onPressIn={() => scale.set(0.97)} onPress={() => haptics.light()} />;',
+    hapticsImport + "<Slider onChange={() => triggerHaptic('selection')} />;",
+    hapticsImport + 'function Button(haptics) { return <View onPressIn={haptics.selection} />; }',
+    hapticsImport +
+      'const handler = () => { const later = () => haptics.light(); }; <View onPressIn={handler} />;',
+    "import { haptics, triggerHaptic } from 'other'; <View onPressIn={() => haptics.light()} />; <View onPressIn={triggerHaptic} />;",
+    'const handlePressIn = () => scale.set(1); <View onPressIn={handlePressIn} />;',
   ],
   invalid: [
-    { code: '<Button onPressIn={() => haptics.light()} />;', errors: [pressIn] },
+    ...[
+      '<Button onPressIn={() => haptics.light()} />;',
+      "<Button onPressIn={async () => { await triggerHaptic('light'); }} />;",
+      '<Button onPressIn={haptics.selection} />;',
+      '<Button onPressIn={triggerHaptic} />;',
+      '<Button onPressIn={active ? () => haptics.light() : undefined} />;',
+      'const handlePressIn = () => haptics.light(); <Button onPressIn={handlePressIn} />;',
+      'function handlePressIn() { haptics.selection(); } <Button onPressIn={handlePressIn} />;',
+      'const handler = useCallback(() => haptics.light(), []); <Button onPressIn={handler} />;',
+      'const handler = React.useCallback(() => haptics.light(), []); <Button onPressIn={handler} />;',
+    ].map((code) => ({ code: hapticsImport + code, errors: [pressIn] })),
     {
-      code: "<Button onPressIn={async () => { await triggerHaptic('light'); }} />;",
+      code: "import { haptics as feedback } from '@cherrystudio/ui/haptics'; <Button onPressIn={feedback.light} />;",
+      errors: [pressIn],
+    },
+    {
+      filename: path.join(root, 'packages/ui/src/components/button/button.tsx'),
+      code: "import { haptics } from '../../haptics'; <Button onPressIn={haptics.selection} />;",
+      errors: [pressIn],
+    },
+    {
+      code: "import * as Haptics from 'expo-haptics'; <Button onPressIn={Haptics.selectionAsync} />;",
+      errors: [pressIn],
+    },
+    {
+      code: "import { impactAsync as impact } from 'expo-haptics'; <Button onPressIn={() => impact()} />;",
       errors: [pressIn],
     },
   ],
@@ -134,6 +255,7 @@ tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
   valid: [
     'const style = { borderRadius: 0, borderTopLeftRadius: 9999, borderBottomLeftRadius: radius };',
     '<View className="rounded-full" />;',
+    'const payload = { borderRadius: 8 };',
   ],
   invalid: [
     ...[
@@ -152,14 +274,25 @@ tester.run('no-numeric-font-weight', rules['no-numeric-font-weight'], {
   valid: [
     "const style = { fontWeight: 'normal' };",
     'const style = { fontWeight: regularWeight };',
-    'const style = { fontWeight: 300 };',
+    'const payload = { fontWeight: 300 };',
     '<Text className="font-semibold" />;',
   ],
   invalid: [
-    ...['400', '500', '600', '700', '800', '900'].map((weight) => ({
-      code: `const style = { fontWeight: '${weight}' };`,
+    ...[100, 200, 300, 400, 500, 600, 700, 800, 900].flatMap((weight) =>
+      [weight, String(weight)].map((value) => ({
+        code: `const style = { fontWeight: ${JSON.stringify(value)} };`,
+        errors: [fontWeight],
+      })),
+    ),
+    {
+      code: "const styles = StyleSheet.create({ title: { fontWeight: '300' } });",
       errors: [fontWeight],
-    })),
+    },
+    { code: '<Text style={{ fontWeight: 300 }} />;', errors: [fontWeight] },
+    {
+      code: "const title = { fontWeight: '300' as const }; <Text style={[base, title]} />;",
+      errors: [fontWeight],
+    },
     { code: 'const style = { fontWeight: 650 };', errors: [fontWeight] },
   ],
 });
@@ -169,6 +302,8 @@ tester.run('no-identical-ternary-style', rules['no-identical-ternary-style'], {
     "active ? 'text-foreground' : 'text-muted-foreground';",
     'active ? 1 : 1;',
     "active ? 'text-foreground' : fallback;",
+    "const status = ready ? 'ok' : 'ok';",
+    "<Text accessibilityLabel={active ? 'Title' : 'Title'} />;",
   ],
   invalid: [
     {
@@ -180,11 +315,64 @@ tester.run('no-identical-ternary-style', rules['no-identical-ternary-style'], {
   ],
 });
 
-it('keeps legacy UI allowlists on existing files', () => {
-  const files = [
-    ...legacyUiAllowlist.directExpoHaptics,
-    ...Object.values(legacyUiAllowlist.imports).flat(),
-    ...Object.values(legacyUiAllowlist.rules).flat(),
-  ];
-  expect(files.filter((file) => !existsSync(path.join(root, file)))).toEqual([]);
+it.each([
+  ['src/backend/services/fixture.ts', 0],
+  ['src/shared/data/fixture.ts', 0],
+  ['src/frontend/components/fixture.tsx', 3],
+  ['packages/ui/src/components/fixture.tsx', 3],
+] as const)('scopes visual rules in %s', (filename, count) => {
+  const messages = new Linter({ cwd: root }).verify(
+    "const style = { fontWeight: 300, borderRadius: 8, color: active ? 'red' : 'red' };",
+    eslintConfig,
+    { filename },
+  );
+  expect(messages.filter((message) => message.fatal)).toEqual([]);
+  expect(messages.filter((message) => message.ruleId?.startsWith('cherry-ui/'))).toHaveLength(
+    count,
+  );
+});
+
+describe('legacy UI exceptions', () => {
+  const linter = new Linter({ cwd: root });
+  function violations(filename: string, ruleId: string, options?: object) {
+    const source = readFileSync(path.join(root, filename), 'utf8');
+    const messages = linter.verify(
+      source,
+      {
+        files: ['**/*.{ts,tsx}'],
+        languageOptions,
+        plugins: { cherry: { rules } },
+        rules: { [ruleId]: options ? ['error', options] : 'error' },
+      },
+      { filename, allowInlineConfig: false },
+    );
+    expect(messages.filter((message) => message.fatal)).toEqual([]);
+    return messages.filter((message) => message.ruleId === ruleId);
+  }
+
+  it.each(
+    Object.entries(legacyUiAllowlist.rules).flatMap(([rule, files]) =>
+      files.map((file) => ({ rule, file })),
+    ),
+  )('$rule still reports in $file', ({ file, rule }) => {
+    expect(violations(file, `cherry/${rule}`).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ...legacyUiAllowlist.directExpoHaptics.map((file) => ({
+      file,
+      name: 'expo-haptics',
+      importNames: undefined,
+    })),
+    ...Object.entries(legacyUiAllowlist.imports).flatMap(([symbol, files]) =>
+      files.map((file) => ({
+        file,
+        name: ['Easing', 'runOnJS'].includes(symbol) ? 'react-native-reanimated' : 'react-native',
+        importNames: [symbol],
+      })),
+    ),
+  ])('$file still imports $importNames from $name', ({ file, name, importNames }) => {
+    const paths = [importNames ? { name, importNames } : { name }];
+    expect(violations(file, 'no-restricted-imports', { paths }).length).toBeGreaterThan(0);
+  });
 });
