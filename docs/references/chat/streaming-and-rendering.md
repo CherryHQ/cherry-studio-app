@@ -129,6 +129,20 @@ calls the client directly for the same operation.
 
 ## Rendering
 
+- Keep previously visible text readable as the answer grows. Measure first readable text,
+  stability of existing lines, and exact agreement with the final message separately.
+- Local and cloud model sessions (`AgentSessionChatClient`), enterprise team streams and desktop
+  sync share the text publication policy in `shared/utils/scheduling.ts`. The opening burst of an
+  empty part publishes on the next timer turn. Short parts use a 50 ms window measured from
+  the last publication, so a slow network does not add another full window. A growing part
+  gets one millisecond per 150 characters, capped at three seconds. Earlier parts do not delay
+  the next answer. New input can advance the deadline and never postpones it.
+- Only presentation is batched. Team events update the transcript immediately, and desktop
+  applies and acknowledges batches independently of painting. Structure and completion bypass
+  the text timer. A full local message supersedes its own pending deltas.
+- Native GFM streaming keeps progressive parsing and paints text and blocks at full contrast.
+  During an iOS text render only the latest waiting input is retained. Explicit clears, style
+  changes and finalization supersede outstanding work. A failed parse keeps the last good view.
 - Text and reasoning remain Markdown-capable shared message parts.
 - Reasoning list messages carry only their identity, state and content availability. Pressing the
   status expands an on-demand plain-text reader in `MessagePart.TextBody`'s 192-point virtualized

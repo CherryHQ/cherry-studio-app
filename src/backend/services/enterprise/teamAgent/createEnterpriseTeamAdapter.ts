@@ -17,6 +17,7 @@ import {
   type TeamSubmitResult,
 } from '@/shared/contracts/teamAgent';
 import { imageMediaTypeFromHeader } from '@/shared/utils/imageFileTypes';
+import { createScheduledFlush, getStreamingTextIntervalMs } from '@/shared/utils/scheduling';
 
 import type { AccountRuntime } from '../account/AccountRuntime';
 import { createEnterpriseRequest } from '../enterpriseApi';
@@ -504,6 +505,26 @@ export function createEnterpriseTeamAdapter(
               }
             };
             let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+            const present = () => {
+              if (signal.aborted) return;
+              assertCurrent();
+              const transcript = transcripts.get(key);
+              if (!transcript) return;
+              const currentMeta = employeeFor(target.agentId);
+              snapshot(
+                employeeView(transcript, currentMeta.employee, currentMeta.agentId, meta.session),
+              );
+            };
+            let presentationError: unknown;
+            const textFlush = createScheduledFlush(() => {
+              try {
+                present();
+              } catch (error) {
+                // Route asynchronous projection failures through the watcher's error handling.
+                presentationError = error;
+                idle.abort();
+              }
+            });
             try {
               const response = await connect();
               assertCurrent();
@@ -537,10 +558,23 @@ export function createEnterpriseTeamAdapter(
                 if (next && next !== current) {
                   transcripts.set(key, next);
                   streamVersions.set(key, (streamVersions.get(key) ?? 0) + 1);
-                  const currentMeta = employeeFor(target.agentId);
-                  snapshot(
-                    employeeView(next, currentMeta.employee, currentMeta.agentId, meta.session),
-                  );
+                  // Apply every delta immediately. Only coalesce pure text projections.
+                  if (
+                    event.type === 'live-delta' &&
+                    !event.streamDone &&
+                    event.run === undefined &&
+                    event.queued === undefined &&
+                    event.pending === undefined
+                  ) {
+                    for (const { partIndex, type } of event.deltas) {
+                      const part = current?.live?.parts[partIndex];
+                      if (part?.type === type)
+                        textFlush.schedule(getStreamingTextIntervalMs(part.text.length));
+                    }
+                  } else {
+                    textFlush.markFlushed();
+                    present();
+                  }
                 }
                 // A settled run can still have trailing messages, tool results and reply metadata.
                 terminal = event.streamDone === true;
@@ -549,13 +583,15 @@ export function createEnterpriseTeamAdapter(
               const decoder = new TextDecoder();
               while (true) {
                 const chunk = await reader.read();
-                if (chunk.done || idleTimedOut) break;
+                if (chunk.done || idle.signal.aborted) break;
                 heartbeat();
                 parse(decoder.decode(chunk.value, { stream: true }));
                 if (terminal) break;
               }
+              if (presentationError) throw presentationError;
               return terminal;
             } catch (error) {
+              if (presentationError) throw presentationError;
               if (idleTimedOut && !signal.aborted && !(error instanceof TeamAgentError))
                 return false;
               throw error;
@@ -563,7 +599,10 @@ export function createEnterpriseTeamAdapter(
               clearTimeout(timer);
               idle.abort();
               linked?.dispose();
+              const pending = textFlush.isScheduled();
+              textFlush.cancel();
               await reader?.cancel().catch(() => {});
+              if (pending) present();
             }
           }),
         submit: async (target, submission, signal): Promise<TeamSubmitResult> => {
