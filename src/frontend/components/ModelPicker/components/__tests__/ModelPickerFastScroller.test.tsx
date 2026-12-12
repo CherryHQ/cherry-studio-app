@@ -1,3 +1,4 @@
+import { haptics } from '@cherrystudio/ui/haptics';
 import { type ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
@@ -27,7 +28,7 @@ let mockScrollHandlers: ScrollHandlers;
 
 jest.mock('@/frontend/components/Avatar', () => ({ ProviderAvatar: () => null }));
 jest.mock('../ModelPickerBackdrop', () => ({ ModelPickerBackdrop: () => null }));
-jest.mock('expo-haptics', () => ({ selectionAsync: jest.fn().mockResolvedValue(undefined) }));
+jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('react-native-gesture-handler', () => {
   const chain = (handlers: object = {}) => {
@@ -124,6 +125,7 @@ describe('ModelPickerFastScroller interactions', () => {
     });
 
   beforeEach(() => {
+    jest.mocked(haptics.selection).mockClear();
     mockWithTimingCalls = [];
     onNavigate = jest.fn();
     act(() => {
@@ -147,11 +149,13 @@ describe('ModelPickerFastScroller interactions', () => {
 
   test('previews on press and navigates only after a completed release', () => {
     beginTap(80);
+    expect(haptics.selection).not.toHaveBeenCalled();
     expect(onNavigate).not.toHaveBeenCalled();
     expect(preview()).toHaveLength(1);
     expect(preview()[0]!.findByProps({ children: 'Provider 2' })).toBeDefined();
 
     finishTap();
+    expect(haptics.selection).toHaveBeenCalledTimes(1);
     expect(onNavigate).toHaveBeenCalledWith(1);
     expect(preview()).toHaveLength(0);
   });

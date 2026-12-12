@@ -73,7 +73,7 @@ function ChatTranscriptEdgeScrimsContent({
     const rawHeight = bottomAccessoryHeight?.get() ?? 0;
     const height = Math.max(0, rawHeight - BOTTOM_COMPOSER_TOP_OVERLAP);
     return {
-      height,
+      transform: [{ translateY: height > 0 ? -height : 0 }],
       opacity: height > 0 ? 1 : 0,
     };
   });
@@ -97,22 +97,24 @@ function ChatTranscriptEdgeScrimsContent({
         </View>
       ) : null}
       {bottomAccessoryHeight ? (
-        <Animated.View
-          pointerEvents="none"
-          style={[styles.bottomScrim, bottomScrimStyle]}
-          testID="chat-transcript-bottom-scrim"
-        >
-          <View pointerEvents="none" className="h-7">
-            <EdgeScrim
-              colors={bottomColors}
-              end={TOP_SCRIM_GRADIENT_END}
-              pointerEvents="none"
-              start={TOP_SCRIM_GRADIENT_START}
-              style={StyleSheet.absoluteFill}
-            />
-          </View>
-          <View className="flex-1 bg-chat-background" pointerEvents="none" />
-        </Animated.View>
+        <View className="absolute inset-0 overflow-hidden" pointerEvents="none">
+          <Animated.View
+            pointerEvents="none"
+            style={[styles.bottomScrim, bottomScrimStyle]}
+            testID="chat-transcript-bottom-scrim"
+          >
+            <View pointerEvents="none" className="h-7">
+              <EdgeScrim
+                colors={bottomColors}
+                end={TOP_SCRIM_GRADIENT_END}
+                pointerEvents="none"
+                start={TOP_SCRIM_GRADIENT_START}
+                style={StyleSheet.absoluteFill}
+              />
+            </View>
+            <View className="flex-1 bg-chat-background" pointerEvents="none" />
+          </Animated.View>
+        </View>
       ) : null}
     </>
   );
@@ -120,7 +122,8 @@ function ChatTranscriptEdgeScrimsContent({
 
 const styles = StyleSheet.create({
   bottomScrim: {
-    bottom: 0,
+    top: '100%',
+    height: '100%',
     left: 0,
     overflow: 'hidden',
     position: 'absolute',

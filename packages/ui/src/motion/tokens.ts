@@ -56,6 +56,14 @@ export const spring = {
 } as const;
 
 export const duration = {
+  /** Finish the composer shape change early in the keyboard transition. */
+  micro: 90,
+  /** Tab highlight and magnifying lens phases. */
+  washIn: 100,
+  washOut: 180,
+  loupeBloom: 85,
+  loupeHold: 140,
+  loupeSettle: 220,
   /** Tactile press-in and crisp micro-state swaps. */
   instant: 120,
   /** Cross-fades, and anything that should be over before a shape settles. */
@@ -64,6 +72,14 @@ export const duration = {
   base: 250,
   /** Long enough for an overshoot to read as one rather than as a wobble. */
   slow: 350,
+} as const;
+
+/** Programmatic pan and zoom timing, bounds settling, and momentum after a canvas fling. */
+export const gestureMotion = {
+  duration: 240,
+  panDeceleration: 0.994,
+  zoomSettle: { dampingRatio: 1, duration: 300 },
+  cameraSettle: { dampingRatio: 1, duration: 320 },
 } as const;
 
 /** Shared tactile press-in and spring recovery tokens for interactive controls. */

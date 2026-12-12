@@ -1,10 +1,14 @@
+import { LegendList } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
-import { FlatList, PixelRatio, Text, View } from 'react-native';
+import { PixelRatio, Text, View } from 'react-native';
 import { WebView } from 'react-native-webview';
+import { withUniwind } from 'uniwind';
 
 import { ZoomableImage } from '../ArtifactImageViewer/ZoomableImage';
 
 export type ArtifactImagePage = { uri: string; width: number; height: number; label: string };
+// Resolve padding and gaps before LegendList measures its virtual rows.
+const ImagePageList = withUniwind(LegendList<ArtifactImagePage>);
 const ORIGINAL_IMAGE_PIXELS = 6_000_000;
 
 export function ArtifactImagePages({
@@ -61,19 +65,19 @@ export function ArtifactImagePages({
     );
   }
   return (
-    <FlatList
+    <ImagePageList
       data={images}
+      estimatedItemSize={width}
+      recycleItems={false}
       scrollEnabled={!zoomedUri}
-      initialNumToRender={1}
+      extraData={width}
       keyExtractor={(page) => page.uri}
-      maxToRenderPerBatch={2}
-      windowSize={3}
       contentContainerClassName="items-center gap-4 py-4"
       renderItem={({ item }) => {
         const pageWidth = Math.min(width, item.width / PixelRatio.get());
         const pageHeight = (pageWidth * item.height) / item.width;
         return (
-          <View className="gap-2" style={{ width: pageWidth }}>
+          <View className="self-center gap-2" style={{ width: pageWidth }}>
             {images.length > 1 ? (
               <Text className="text-center text-muted-foreground text-sm">{item.label}</Text>
             ) : null}

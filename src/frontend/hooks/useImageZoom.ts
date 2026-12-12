@@ -1,3 +1,4 @@
+import { gestureMotion } from '@cherrystudio/ui/motion';
 import { useCallback, useLayoutEffect, useMemo } from 'react';
 import { Gesture } from 'react-native-gesture-handler';
 import {
@@ -16,8 +17,11 @@ const MAX_SCALE = 4;
 const PINCH_MIN_OVERSCALE = 0.85;
 const PINCH_MAX_OVERSCALE = 1.15;
 const DOUBLE_TAP_SCALE = 2.5;
-const ZOOM_SPRING = { dampingRatio: 1, duration: 300, reduceMotion: ReduceMotion.System } as const;
-const ZOOM_TIMING = { duration: 240, reduceMotion: ReduceMotion.System } as const;
+const ZOOM_SPRING = { ...gestureMotion.zoomSettle, reduceMotion: ReduceMotion.System } as const;
+const ZOOM_TIMING = {
+  duration: gestureMotion.duration,
+  reduceMotion: ReduceMotion.System,
+} as const;
 
 export function useImageZoom({
   height,

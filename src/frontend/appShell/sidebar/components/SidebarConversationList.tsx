@@ -26,7 +26,6 @@ import {
 } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
-import { Pressable } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
 import {
@@ -75,6 +74,7 @@ import {
   useSidebarBranchLayoutRefresh,
   useSidebarBranchTransition,
 } from './SidebarBranchScrollView';
+import { SidebarPressable } from './SidebarPressable';
 import { SidebarAgentIconSlot, SidebarRowContent, SIDEBAR_LEADING_SIZE } from './SidebarRowContent';
 import {
   SidebarSessionBranchFrame,
@@ -302,7 +302,7 @@ function SidebarAgentGroup({
         {onSelect ? (
           <View className="flex-row items-center">
             <View className="min-w-0 flex-1">
-              <Pressable
+              <SidebarPressable
                 accessibilityRole="button"
                 accessibilityLabel={t('conversation.destination.new', { name: agent.name })}
                 accessibilityValue={
@@ -316,9 +316,9 @@ function SidebarAgentGroup({
                 {({ pressed }) => (
                   <SidebarAgentRowContent agent={agent} pressed={pressed} status={status} />
                 )}
-              </Pressable>
+              </SidebarPressable>
             </View>
-            <Pressable
+            <SidebarPressable
               accessibilityRole="button"
               accessibilityLabel={t(
                 expanded ? 'conversation.destination.collapse' : 'conversation.destination.expand',
@@ -326,22 +326,15 @@ function SidebarAgentGroup({
               )}
               accessibilityState={{ expanded }}
               onPress={toggle}
+              className="min-h-12 w-11 items-center justify-center rounded-xl"
+              pressedClassName="bg-sidebar-accent"
               testID={`share-agent-expand-${agent.id}`}
             >
-              {({ pressed }) => (
-                <View
-                  className={cn(
-                    'min-h-12 w-11 items-center justify-center rounded-xl',
-                    pressed && 'bg-sidebar-accent',
-                  )}
-                >
-                  {disclosure}
-                </View>
-              )}
-            </Pressable>
+              {disclosure}
+            </SidebarPressable>
           </View>
         ) : (
-          <Pressable
+          <SidebarPressable
             accessibilityRole="button"
             accessibilityLabel={
               agent.source?.kind === 'team'
@@ -363,7 +356,7 @@ function SidebarAgentGroup({
                 <View className="w-5 shrink-0 items-center">{disclosure}</View>
               </SidebarAgentRowContent>
             )}
-          </Pressable>
+          </SidebarPressable>
         )}
       </View>
       <SidebarDisclosureExpanded value={expanded}>
@@ -1085,7 +1078,7 @@ function DestinationSessionRow({
       >
         {(renderCanvas) => (
           <View className="min-w-0">
-            <Pressable
+            <SidebarPressable
               accessibilityLabel={session.title || t('session.list.untitled')}
               accessibilityValue={
                 status
@@ -1118,7 +1111,7 @@ function DestinationSessionRow({
                   </SidebarRowContent>,
                 )
               }
-            </Pressable>
+            </SidebarPressable>
           </View>
         )}
       </SidebarSessionBranchFrame>
@@ -1435,7 +1428,7 @@ function LoadMore({
 }) {
   const { t } = useTranslation();
   return (
-    <Pressable
+    <SidebarPressable
       accessibilityLabel={label ?? t('session.list.loadMore')}
       accessibilityRole="button"
       accessibilityState={{ disabled }}
@@ -1453,6 +1446,6 @@ function LoadMore({
           </Text>
         </SidebarRowContent>
       )}
-    </Pressable>
+    </SidebarPressable>
   );
 }

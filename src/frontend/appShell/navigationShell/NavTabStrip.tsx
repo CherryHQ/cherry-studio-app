@@ -58,12 +58,12 @@ export const navPreviewEnter: EntryExitAnimationFunction = () => {
 };
 
 const HORIZONTAL_PRESS_IN_TIMING = {
-  duration: 100,
+  duration: duration.washIn,
   easing: easing.settle,
   reduceMotion: ReduceMotion.System,
 } as const;
 const HORIZONTAL_PRESS_OUT_TIMING = {
-  duration: 180,
+  duration: duration.washOut,
   easing: easing.settle,
   reduceMotion: ReduceMotion.System,
 } as const;
