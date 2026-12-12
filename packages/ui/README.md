@@ -5,6 +5,29 @@ components and the mobile WebP runtime for the desktop UI icon set.
 
 ## Components
 
+`AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
+Settled open content sizes naturally, and a changed `bounceKey` pulses an open drawer.
+
+`SlideToConfirm` confirms at 80% of the thumb's measured travel and gives one medium haptic.
+Pass localized instructions in `label` and a localized action in `confirmAccessibilityLabel`.
+Screen readers activate the button directly and Reduce Motion users can tap it.
+
+`RollingNumber` rolls numbers and plain numeric strings up or down with tabular digits. Other
+strings keep their supplied formatting and update immediately.
+
+```tsx
+import { AnchoredDrawer, RollingNumber, SlideToConfirm } from '@cherrystudio/ui/components';
+
+<AnchoredDrawer bounceKey={attempt} open={showSummary}>
+  <RollingNumber value={itemCount} />
+  <SlideToConfirm
+    confirmAccessibilityLabel={confirmLabel}
+    label={slideLabel}
+    onConfirm={confirm}
+  />
+</AnchoredDrawer>;
+```
+
 `FileBrowserRow` shares the library's file/folder presentation: a 40-point preview, single-line
 filename with middle truncation, optional secondary metadata, and a caller-composed trailing slot.
 It keeps the preview outside touch and accessibility handling so opening, selection and context-menu
