@@ -86,9 +86,6 @@ jest.mock('@/frontend/appShell/account', () => ({
   ...jest.requireActual('@/frontend/appShell/account/accountRoute'),
   useAccount: () => ({ state: mockAccount }),
 }));
-jest.mock('@/frontend/appShell/privacy', () =>
-  jest.requireActual('@/frontend/appShell/privacy/privacyPolicy'),
-);
 jest.mock('@/frontend/utils/openExternalUrl', () => ({
   openAlipayAppUrl: jest.fn(),
   openExternalUrl: jest.fn(),
@@ -545,7 +542,7 @@ test('shows restore and legal links for unsubscribed store sheets', () => {
   )!;
   act(() => agreementLink.props.onPress({ stopPropagation: jest.fn() }));
   expect(openExternalUrl).toHaveBeenCalledWith(
-    'https://cloud.cherryai.com.cn/login/legal/cn/subscription-service/v1',
+    'https://cherryai.com.cn/legal/cherrystudio/subscription-terms',
   );
 });
 
@@ -2376,3 +2373,26 @@ test.each([
     expect(jest.mocked(openExternalUrl)).toHaveBeenCalledWith(expectedUrl);
   },
 );
+
+test('opens the global subscription service agreement when resolved to the global site', () => {
+  jest.mocked(openExternalUrl).mockClear();
+  const root = renderSheet({
+    actionProps: {
+      region: 'global',
+      storeChannel: 'app_store',
+      priceOverrideLabel: '$9.99/mo',
+      onPrimaryAction: jest.fn(),
+    },
+  });
+
+  const links = root.findAllByType(Text).filter(({ props }) => props.accessibilityRole === 'link');
+  const agreementLink = links.find(
+    ({ props }) =>
+      flattenText(props.children) ===
+      'Subscription Service Agreement (including auto-renewal rules)',
+  )!;
+  act(() => agreementLink.props.onPress({ stopPropagation: jest.fn() }));
+  expect(openExternalUrl).toHaveBeenCalledWith(
+    'https://cherryai.com/legal/flash/subscription-terms',
+  );
+});

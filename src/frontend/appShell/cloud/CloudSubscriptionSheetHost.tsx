@@ -831,6 +831,7 @@ function CloudSubscriptionSheetContent({
       ? formatStoreBillingPeriod(storeProduct.billingPeriod, storeProduct.displayPrice, t)
       : undefined;
     const sharedActions = {
+      region: resolution.region,
       storeChannel,
       isPrimaryBusy: kind === 'submitting',
       isRestoreBusy: kind === 'restoring',

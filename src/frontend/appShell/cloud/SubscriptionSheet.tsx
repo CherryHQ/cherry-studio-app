@@ -7,6 +7,7 @@ import { Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ModelAvatar } from '@/frontend/components/Avatar';
+import { getLegalLinkUrl } from '@/frontend/utils/legalLinks';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
 import { CLOUD_PROVIDER_NAME, type CloudStoreProvider } from '@/shared/contracts/cloud';
 
@@ -29,6 +30,7 @@ import type { SubscriptionSheetRequest } from './subscriptionSheetStore';
 export type SubscriptionSheetActionProps = Readonly<{
   primaryCtaLabel?: string;
   checkoutPanel?: { body: ReactNode; footer?: ReactNode };
+  region?: string;
   storeChannel?: CloudStoreProvider;
   allowPlanPriceFallback?: boolean;
   isBillingLoading?: boolean;
@@ -56,20 +58,6 @@ type SubscriptionSheetProps = {
     | SubscriptionSheetActionProps
     | ((plan: CloudPlanSummary | undefined) => SubscriptionSheetActionProps);
 };
-
-const SUBSCRIPTION_SERVICE_AGREEMENT_URL =
-  'https://cloud.cherryai.com.cn/login/legal/cn/subscription-service/v1';
-const CN_QUOTA_DETAILS_URL = 'https://cherryai.com.cn/subscription#plus-rates-title';
-const GLOBAL_QUOTA_DETAILS_URL = 'https://cherryai.com/subscription/usage';
-
-function getQuotaDetailsUrl(groups: readonly CloudPlanAllowanceGroup[], language: string): string {
-  if (groups.some((group) => group.kind === 'CNY')) return CN_QUOTA_DETAILS_URL;
-  if (groups.some((group) => group.kind === 'USD')) return GLOBAL_QUOTA_DETAILS_URL;
-  const tag = language.toLowerCase();
-  return tag === 'zh-cn' || /^zh-hans(?:-|$)/.test(tag)
-    ? CN_QUOTA_DETAILS_URL
-    : GLOBAL_QUOTA_DETAILS_URL;
-}
 
 export function SubscriptionSheet({
   onClose,
@@ -129,8 +117,19 @@ export function SubscriptionSheet({
   const hasModelAllowance = summary.planAllowanceGroups.some((group) =>
     group.models.some((model) => model.allowance !== undefined),
   );
+  const allowanceCurrency = summary.planAllowanceGroups.some((group) => group.kind === 'CNY')
+    ? 'CNY'
+    : summary.planAllowanceGroups.some((group) => group.kind === 'USD')
+      ? 'USD'
+      : actionPlan?.subscription_price?.currency;
+  const legalContext = {
+    region: actionProps?.region,
+    currency: allowanceCurrency,
+    language,
+  };
+  const subscriptionTermsUrl = getLegalLinkUrl('subscriptionTerms', legalContext);
   const quotaDetailsUrl = hasModelAllowance
-    ? getQuotaDetailsUrl(summary.planAllowanceGroups, language)
+    ? getLegalLinkUrl('subscriptionQuotaDetails', legalContext)
     : undefined;
 
   return (
@@ -291,6 +290,7 @@ export function SubscriptionSheet({
                 plan={actionPlan}
                 planTitle={planTitle}
                 priceLabel={resolvedPriceLabel}
+                subscriptionTermsUrl={subscriptionTermsUrl}
               />
             )}
           </View>
@@ -474,6 +474,7 @@ function SubscriptionSheetFooter({
   planTitle,
   plan,
   priceLabel,
+  subscriptionTermsUrl,
 }: {
   actionProps?: SubscriptionSheetActionProps;
   agreed: boolean;
@@ -482,6 +483,7 @@ function SubscriptionSheetFooter({
   planTitle: string;
   plan?: CloudPlanSummary;
   priceLabel?: string;
+  subscriptionTermsUrl: string;
 }) {
   const { t } = useTranslation();
   const showPrimary = !isSubscribed || Boolean(actionProps?.onPrimaryAction);
@@ -512,7 +514,7 @@ function SubscriptionSheetFooter({
       className="text-link underline"
       onPress={(event) => {
         event.stopPropagation();
-        void openExternalUrl(SUBSCRIPTION_SERVICE_AGREEMENT_URL);
+        void openExternalUrl(subscriptionTermsUrl);
       }}
     />
   );
@@ -551,7 +553,7 @@ function SubscriptionSheetFooter({
               <Text
                 accessibilityRole="link"
                 className="text-link underline"
-                onPress={() => void openExternalUrl(SUBSCRIPTION_SERVICE_AGREEMENT_URL)}
+                onPress={() => void openExternalUrl(subscriptionTermsUrl)}
               >
                 {t('cloud.sheet.subscriptionServiceAgreement')}
               </Text>
