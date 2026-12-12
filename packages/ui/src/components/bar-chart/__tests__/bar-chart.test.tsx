@@ -103,26 +103,28 @@ test('taps clamp to the chart and a cancelled drag restores the externally selec
   expect(select).toHaveBeenLastCalledWith(2);
   act(() => renderer.update(chart(1)));
   const { pan } = gestures();
-  pan.onTouchesDown({ allTouches: [{ x: 110, y: 0 }] });
+  pan.onBegin();
   pan.onStart({ x: -10 });
   expect(select).toHaveBeenLastCalledWith(0);
   act(() => renderer.update(chart(0)));
   gestures().pan.onUpdate({ x: 250 });
   expect(select).toHaveBeenLastCalledWith(2);
-  gestures().pan.onFinalize({}, false);
+  gestures().pan.onEnd({}, false);
   expect(select).toHaveBeenLastCalledWith(1);
 });
 
-test('a vertical drag rejects the tap even without a parent scroll view', () => {
+test('the native recognizer waits for horizontal travel and yields vertical drags to scrolling', () => {
   const { pan, tap } = gestures();
-  const fail = jest.fn();
-  pan.onTouchesDown({ allTouches: [{ x: 20, y: 5 }] });
-  pan.onTouchesMove({ allTouches: [{ x: 21, y: 30 }] }, { fail });
-  pan.onFinalize({}, false);
+  expect(tap.maxDistance).toBeGreaterThan(0);
+  expect(pan.activeOffsetX).toEqual([-tap.maxDistance, tap.maxDistance]);
+  expect(pan.failOffsetY).toEqual([-tap.maxDistance, tap.maxDistance]);
+});
+
+test('a vertical drag rejects the tap even without a parent scroll view', () => {
+  const { tap } = gestures();
   // A failed pan leaves the tap eligible until its own travel limit is crossed.
   const canTap = (distance: number) => distance <= (tap.maxDistance ?? Infinity);
   tap.onEnd({ x: 21 }, canTap(25));
-  expect(fail).toHaveBeenCalledTimes(1);
   expect(select).not.toHaveBeenCalled();
   tap.onEnd({ x: 21 }, canTap(1));
   expect(select).toHaveBeenCalledWith(0);
