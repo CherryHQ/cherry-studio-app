@@ -44,11 +44,8 @@ jest.mock('react-native', () => ({
       mockSubscribeAppState(...args),
   },
 }));
-jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200 },
-  easing: { inOut: 'inOut' },
-}));
 jest.mock('react-native-reanimated', () => ({
+  Easing: { bezier: () => 'bezier', linear: 'linear' },
   ReduceMotion: { Never: 'never' },
   useReducedMotion: () => mockInitialReducedMotion,
   useSharedValue: () => mockOpacity,

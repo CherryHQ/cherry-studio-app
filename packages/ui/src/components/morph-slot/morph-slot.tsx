@@ -1,15 +1,9 @@
 import { type ReactNode, useState } from 'react';
 import { type StyleProp, View, type ViewStyle } from 'react-native';
-import Animated, {
-  type EntryExitAnimationFunction,
-  LayoutAnimationConfig,
-  ReduceMotion,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
 
-import { duration, easing, spring } from '../../motion';
 import { useLiveReducedMotion } from '../../motion-preferences';
+import { getPresenceMotion } from '../../motion/presence/presence';
 
 export type MorphSlotProps = {
   slotKey: string;
@@ -17,37 +11,6 @@ export type MorphSlotProps = {
   className?: string;
   style?: StyleProp<ViewStyle>;
   animated?: boolean;
-};
-
-// The live preference gates both transitions, overriding Reanimated's startup snapshot.
-const swapTiming = {
-  duration: duration.fast,
-  easing: easing.settle,
-  reduceMotion: ReduceMotion.Never,
-};
-const swapSpring = { ...spring.morph, reduceMotion: ReduceMotion.Never };
-const swapScale = 0.9;
-
-const slotEnter: EntryExitAnimationFunction = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 0, transform: [{ scale: swapScale }] },
-    animations: {
-      opacity: withTiming(1, swapTiming),
-      transform: [{ scale: withSpring(1, swapSpring) }],
-    },
-  };
-};
-
-const slotExit: EntryExitAnimationFunction = () => {
-  'worklet';
-  return {
-    initialValues: { opacity: 1, transform: [{ scale: 1 }] },
-    animations: {
-      opacity: withTiming(0, swapTiming),
-      transform: [{ scale: withSpring(swapScale, swapSpring) }],
-    },
-  };
 };
 
 export function MorphSlot({
@@ -74,11 +37,7 @@ export function MorphSlot({
   return (
     <View className={className} style={style}>
       <LayoutAnimationConfig key={previous.boundaryKey} skipEntering skipExiting>
-        <Animated.View
-          key={slotKey}
-          entering={shouldAnimate ? slotEnter : undefined}
-          exiting={shouldAnimate ? slotExit : undefined}
-        >
+        <Animated.View key={slotKey} {...getPresenceMotion('fade-scale', !shouldAnimate)}>
           {children}
         </Animated.View>
       </LayoutAnimationConfig>

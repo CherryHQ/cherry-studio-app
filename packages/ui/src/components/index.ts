@@ -123,6 +123,7 @@ export type {
   IconPickerSection,
 } from './icon-picker-bottom-sheet';
 export { Image } from './image';
+export type { ImageProps, ImageSource } from './image';
 export { ImageEditor } from './image-editor';
 export type { ImageCrop, ImageEdit, ImageEditorLabels } from './image-editor';
 export { ImagePreviewToolbar } from './image-preview-toolbar';

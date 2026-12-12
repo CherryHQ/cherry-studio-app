@@ -6,7 +6,8 @@ props and composition examples.
 
 ## Components
 
-Import all entries in this table from `@cherrystudio/ui/components`.
+Import all entries in this table from `@cherrystudio/ui/components`. Existing material and motion
+imports here remain available alongside the dedicated entry points below.
 
 | Use case | Public exports |
 | --- | --- |
@@ -26,7 +27,7 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Labeled option selection | `SelectField` |
 | Controlled calendar range | `DateRangePicker` |
 | Groups and settings rows | `Section` |
-| Surface shape and tone | `Surface` |
+| Surface shape and tone (also in Materials) | `Surface` |
 | Horizontal navigation among peer views | `Tabs` |
 | Floating bottom navigation and its geometry | `BottomTabBar`, `BOTTOM_TAB_BAR_PILL_HEIGHT`, `BOTTOM_TAB_BAR_PILL_WIDTH`, `BOTTOM_TAB_BAR_ROW_HEIGHT` |
 | Path navigation | `Breadcrumbs` |
@@ -40,7 +41,7 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Overlay host and navigation | `Portal`, `OverlayNavigationProvider`, `useOverlayNavigation` |
 | Transient outcome or undo feedback | `Toast`, `useToast` |
 | Scroll and tap arbitration | `ScrollInteractionBoundary` |
-| Scroll edge fades and blur | `ScrollShadow`, `ProgressiveBlur` |
+| Scroll edge fades and blur (also in Materials) | `ScrollShadow`, `ProgressiveBlur` |
 | Return-to-bottom action and layout size | `ScrollToBottomButton`, `scrollToBottomButtonSize` |
 | Expandable content (unmounts when closed) and chevron | `DisclosureContent`, `DisclosureChevron` |
 | Inline anchor drawer (keeps subtree state mounted while closed) with optional bounce pulse | `AnchoredDrawer` |
@@ -58,11 +59,35 @@ Import all entries in this table from `@cherrystudio/ui/components`.
 | Loading indicators and placeholders | `Spinner`, `Skeleton`, `ShimmerText`, `TextAnimation` |
 | Activity and generation visuals | `DotMatrixSquare2`, `DotMatrixSquare6`, `DotMatrixSquare19`, `DotMatrixSquare20`, `ImageGenerationLoader`, `PrismSweep` |
 | Identity image, fallback, and badge | `Avatar` |
-| Image display, crop editor, and preview controls | `Image`, `ImageEditor`, `ImagePreviewToolbar` |
+| Image display with `ImageProps` and `ImageSource`, crop editor, and preview controls | `Image`, `ImageEditor`, `ImagePreviewToolbar` |
 | File and folder row | `FileBrowserRow` |
 | Inline attachment and file preview, plugins, and native open | `FileAttachmentPreview`, `FilePreview`, `FilePreviewPluginProvider`, `openFilePreview` |
 | Small ordered preview stack | `CardStack` |
 | Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
+
+## Materials
+
+Import from `@cherrystudio/ui/materials`. The caller owns placement and the surface colors for
+custom gradients. CherryUI owns glass availability, material rendering, and fallback geometry.
+
+| Use case | Public exports |
+| --- | --- |
+| Token-backed surface with optional iOS glass | `Surface` |
+| Progressive edge blur and scroll shadows | `ProgressiveBlur`, `ScrollShadow` |
+| Directional fade or a gradient with explicit color stops | `EdgeScrim` |
+| Translucent backdrop and its Android sampling target | `BlurBackdrop`, `BlurTargetView` |
+| Check both system support and effect API availability | `supportsLiquidGlass` |
+| Query system glass support alone | `isLiquidGlassAvailable` |
+
+## Layout
+
+Import from `@cherrystudio/ui/layout`. Page gutters and card padding are independent. Use the
+class maps for list content or other containers that already own their view.
+
+| Use case | Public exports |
+| --- | --- |
+| Horizontal page gutters and optional fill | `PageContainer`, `PAGE_GUTTER_CLASSES` |
+| Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |
 
 ## Motion
 
@@ -78,6 +103,11 @@ defines the tactile, morph, spatial, and ambient tiers.
 | Press-in scale, timing, and spring recovery | `pressMotion` |
 | Pulse and shimmer timing for active progress | `ambientMotion` |
 | Timing and easing for continuous glyph highlights | `shimmerTextMotion` |
+| Mount and unmount with a fade or a fade and scale | `Presence` |
+| Breathing opacity during active foreground work | `useBreathingOpacity` |
+| Press feedback on a wrapped or custom target | `TactilePressable`, `useTactilePress` |
+| Keyed content swaps and anchored inline reveals | `MorphSlot`, `AnchoredDrawer` |
+| Directional digit changes and drag confirmation | `RollingNumber`, `SlideToConfirm` |
 
 ## Motion Preferences
 

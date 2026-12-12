@@ -3,6 +3,21 @@ module.exports = function (api) {
 
   return {
     presets: ['babel-preset-expo'],
+    overrides: [
+      {
+        // Match Metro's inlineRequires in Jest so reading a token or capability
+        // doesn't initialize unrelated native views from the same entry point.
+        // Function matcher avoids Babel's ConfigError when Metro calls loadPartialConfigSync() without a filename.
+        test: (filename) =>
+          typeof filename === 'string' &&
+          /(?:^|\/)packages\/ui\/src\/(?:motion|materials)\/index\.ts$/.test(
+            filename.replace(/\\/g, '/'),
+          ),
+        env: {
+          test: { presets: [['babel-preset-expo', { lazyImports: () => true }]] },
+        },
+      },
+    ],
     plugins: [
       // Must precede class-property transforms. Legacy mode matches the desktop
       // lifecycle decorators, which pass every argument explicitly and therefore

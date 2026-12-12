@@ -109,8 +109,9 @@ Installed libraries cover these primitives: `@noble/hashes` (hashing in JavaScri
 | Bounded local text reading | `readFileText` in `src/frontend/utils/readFileText.ts`, shared by file viewing and authored HTML conversion |
 | Product UI components | CherryUI in `packages/ui`; see [UI Components](./ui-components.md) |
 | Public CherryUI exports, import paths, and guardrails | [UI Capabilities](./ui-capabilities.md) |
-| Edge-anchored progressive glass blur | `ProgressiveBlur` from `@cherrystudio/ui/components`, shared by chat header (`MainHeaderView`), share sheet (`ShareSheet`), and iOS sidebar fades (`SidebarFade`) |
-| Shared motion vocabulary | `@cherrystudio/ui/motion` in `packages/ui/src/motion.ts` (4-tier curves, springs, durations, `pressMotion`, `ambientMotion`) |
+| Surfaces, glass availability, blur, and edge fades | `@cherrystudio/ui/materials` in `packages/ui/src/materials/index.ts`. `ProgressiveBlur`, `Surface`, and `ScrollShadow` remain available from `@cherrystudio/ui/components`. |
+| Page gutters and card padding | `PageContainer` and `CardContainer` from `@cherrystudio/ui/layout` |
+| Shared motion vocabulary and transitions | `@cherrystudio/ui/motion` in `packages/ui/src/motion/index.ts` exposes the shared tokens, `Presence`, `useBreathingOpacity`, and interaction components |
 | Image zoom and translation bounds | `useImageZoom` in `src/frontend/hooks/useImageZoom.ts`; callers own gesture arbitration |
 | Before-and-after text previews | `TextChangePreview` in `src/frontend/components/TextChangePreview`; shared by question review and Skill adaptation receipts |
 | Semantic haptic feedback | `@cherrystudio/ui/haptics` in `packages/ui/src/haptics.ts` (`triggerHaptic`, `haptics`, `HapticIntent`) |

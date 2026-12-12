@@ -1,6 +1,6 @@
 const path = require('node:path');
 
-const motionTokenFile = path.resolve(__dirname, '../../packages/ui/src/motion.ts');
+const motionTokenFile = path.resolve(__dirname, '../../packages/ui/src/motion/tokens.ts');
 const hapticsModule = path.resolve(__dirname, '../../packages/ui/src/haptics');
 
 function propertyName(node) {
