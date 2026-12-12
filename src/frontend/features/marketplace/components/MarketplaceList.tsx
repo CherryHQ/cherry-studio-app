@@ -1,7 +1,9 @@
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import type { ReactElement } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useResolveClassNames } from 'uniwind';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
 
@@ -31,15 +33,18 @@ export function MarketplaceList({
   const dockClearance = useRootNavigationDockClearance();
   const columns = useMarketplaceColumns();
   const isCardLayout = columns >= 2;
+  const listStyle = useResolveClassNames(
+    isCardLayout ? 'w-full max-w-[880px] flex-1 self-center' : 'flex-1',
+  );
+  const contentStyle = useResolveClassNames(isCardLayout ? 'px-2 pt-1' : 'pt-1');
 
   return (
     <LegendList
       key={columns}
       alwaysBounceVertical={false}
       contentContainerStyle={{
-        paddingBottom: bottom + dockClearance + 24,
-        paddingHorizontal: isCardLayout ? 8 : 0,
-        paddingTop: 4,
+        ...contentStyle,
+        paddingBottom: bottom + dockClearance + layoutSpacing.listBottomPadding,
       }}
       contentInsetAdjustmentBehavior="never"
       data={entries}
@@ -61,13 +66,8 @@ export function MarketplaceList({
         </View>
       )}
       showsVerticalScrollIndicator={false}
-      style={[styles.list, isCardLayout && styles.wideList]}
+      style={listStyle}
       testID={testID}
     />
   );
 }
-
-const styles = StyleSheet.create({
-  list: { flex: 1 },
-  wideList: { alignSelf: 'center', maxWidth: 880, width: '100%' },
-});

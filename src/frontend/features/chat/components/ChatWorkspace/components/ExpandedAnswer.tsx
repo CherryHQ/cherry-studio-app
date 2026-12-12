@@ -42,6 +42,7 @@ import Animated, {
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { scheduleOnRN } from 'react-native-worklets';
+import { useResolveClassNames } from 'uniwind';
 
 import { useFocusedBackPress } from '@/frontend/appShell/navigation';
 import { AiFailureModelSwitchContext } from '@/frontend/components/AiFailure';
@@ -74,8 +75,6 @@ import { MessageTranslationContent } from '../translation/MessageTranslation';
 import { AssistantMessageToolbar } from './AssistantMessageToolbar';
 import { AnswerDots, AnswerStatus, useAnswerGroup } from './MessageAnswerCards';
 
-/** A card's corner radius, which the layer grows from and shrinks back to. */
-const CARD_RADIUS = 16;
 /**
  * Past this point of growing the layer covers screen chrome (header and floating dock), and
  * shrinking back below it returns them, so they come and go inside the motion instead of after it.
@@ -181,7 +180,10 @@ export function ExpandedAnswerProvider({
           style={transcriptClipStyle}
         >
           {/* Clipping must not resize the list's viewport or move the card it returns to. */}
-          <View style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : fillStyle}>
+          <View
+            className={fixedTranscriptHeight ? undefined : 'flex-1'}
+            style={fixedTranscriptHeight ? { height: fixedTranscriptHeight } : undefined}
+          >
             {children}
           </View>
         </Animated.View>
@@ -402,12 +404,14 @@ function ExpandedAnswer({
 
   const contentOffset = useMemo(() => ({ x: shownIndex * width, y: 0 }), [shownIndex, width]);
 
+  const { borderRadius } = useResolveClassNames('rounded-2xl');
+  const cardRadius = typeof borderRadius === 'number' ? borderRadius : 0;
   const frameStyle = useAnimatedStyle(() => {
     const from = origin.get();
     const value = progress.get();
     if (!from) return { borderRadius: 0, height, left: 0, opacity: value, top: 0, width };
     return {
-      borderRadius: interpolate(value, [0, 1], [CARD_RADIUS, 0], Extrapolation.CLAMP),
+      borderRadius: interpolate(value, [0, 1], [cardRadius, 0], Extrapolation.CLAMP),
       height: interpolate(value, [0, 1], [from.height, height], Extrapolation.CLAMP),
       left: interpolate(value, [0, 1], [from.left, 0], Extrapolation.CLAMP),
       // Blends with the card it leaves and lands on, so the card's own text shows through.
@@ -603,5 +607,4 @@ function AnswerPage({
   );
 }
 
-const fillStyle = { flex: 1 } as const;
 const UNCLIPPED_MAX_HEIGHT = '100%' as const;

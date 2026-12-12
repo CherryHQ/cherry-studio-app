@@ -87,11 +87,10 @@ function ProviderListSliceView({
   ) : (
     <View
       className={cn(
-        'overflow-hidden bg-card',
+        'overflow-hidden border-continuous bg-card',
         item.isFirst && 'rounded-t-2xl',
         item.isLast && 'rounded-b-2xl',
       )}
-      style={styles.cardSlice}
     >
       {children}
     </View>
@@ -546,9 +545,6 @@ function ProviderListView({ canEditProviders = true }: { canEditProviders?: bool
 }
 
 const styles = StyleSheet.create({
-  cardSlice: {
-    borderCurve: 'continuous',
-  },
   list: {
     flex: 1,
   },

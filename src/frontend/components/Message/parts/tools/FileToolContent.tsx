@@ -1,3 +1,4 @@
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -84,7 +85,7 @@ function FileToolCompletedContent({ isCode, text }: { isCode: boolean; text: str
       <ScrollView
         alwaysBounceVertical={false}
         className="max-h-48 rounded-lg bg-code-block"
-        contentContainerStyle={styles.content}
+        contentContainerClassName="px-3 py-2"
         nestedScrollEnabled
         onScrollBeginDrag={stopFollowing}
         testID="file-tool-completed-content"
@@ -134,6 +135,6 @@ function FileToolContentText({ isCode, text }: { isCode: boolean; text: string }
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: 12, paddingVertical: 8 },
+  content: { paddingHorizontal: layoutSpacing.itemGap, paddingVertical: layoutSpacing.compactGap },
   list: { flex: 1 },
 });

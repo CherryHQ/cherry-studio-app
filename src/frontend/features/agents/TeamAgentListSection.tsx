@@ -96,11 +96,10 @@ export function TeamAgentListSection({
         <View className="mx-auto w-full max-w-[720px]">
           <View
             className={cn(
-              'overflow-hidden bg-card',
+              'overflow-hidden border-continuous bg-card',
               isFirst && 'rounded-t-2xl',
               isLast && 'rounded-b-2xl',
             )}
-            style={styles.cardSlice}
           >
             {isFirst ? null : <View className="mx-4 h-px bg-border" />}
             <View className="flex-row items-center pr-2">
@@ -208,6 +207,5 @@ export function TeamAgentListSection({
 }
 
 const styles = StyleSheet.create({
-  cardSlice: { borderCurve: 'continuous' },
   list: { flex: 1 },
 });

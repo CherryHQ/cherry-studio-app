@@ -138,7 +138,7 @@ function TemplateCard({
           cachePolicy="memory-disk"
           contentFit="cover"
           source={template.preview}
-          style={{ height: '100%', width: '100%' }}
+          className="size-full"
         />
       </View>
       <Text className="font-medium text-foreground text-sm" numberOfLines={1}>

@@ -7,7 +7,8 @@ import {
 } from '@legendapp/list/react-native';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
+import { useResolveClassNames } from 'uniwind';
 
 import { useLibraryMasterDetail } from '@/frontend/appShell/pane/state';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
@@ -175,6 +176,7 @@ export function FileLibraryList({
     ],
   );
 
+  const listStyle = useResolveClassNames('w-full max-w-[800px] flex-1 self-center');
   const contentContainerStyle = useMemo(
     () => ({
       paddingBottom: bottomInset,
@@ -187,7 +189,7 @@ export function FileLibraryList({
   // empty.
   const listEmpty = useMemo(
     () => (
-      <View style={styles.empty}>
+      <View className="grow">
         {error ? (
           <View className="min-h-48 flex-1 justify-center px-6 pb-24">
             <ContentState.Error
@@ -252,7 +254,7 @@ export function FileLibraryList({
         recycleItems
         renderItem={renderLibraryItem}
         showsVerticalScrollIndicator={false}
-        style={styles.list}
+        style={listStyle}
         testID="file-library-list"
       />
       <FileLibrarySelectionControls
@@ -330,8 +332,3 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
 function FileLibraryItemSeparator() {
   return <View className="h-px bg-border" />;
 }
-
-const styles = StyleSheet.create({
-  list: { alignSelf: 'center', flex: 1, maxWidth: 800, width: '100%' },
-  empty: { flexGrow: 1 },
-});

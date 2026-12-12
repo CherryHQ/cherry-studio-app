@@ -246,10 +246,7 @@ function AiUsageRanking({
               contentClassName="items-center gap-2"
               onPress={() => onSelect(bucket)}
             >
-              <Text
-                className="font-semibold text-2xl text-foreground"
-                style={{ fontVariant: ['tabular-nums'] }}
-              >
+              <Text className="font-semibold text-2xl text-foreground tabular-nums">
                 {percent(value)}
               </Text>
               <View className="h-24 w-9 justify-end overflow-hidden rounded-xl bg-secondary">
@@ -349,10 +346,7 @@ export function AiUsageValueRow({ label, value }: { label: string; value: string
   return (
     <View className="flex-row justify-between gap-4 py-2">
       <Text className="flex-1 text-muted-foreground text-sm">{label}</Text>
-      <Text
-        className="max-w-[60%] text-right font-medium text-foreground text-sm"
-        style={{ fontVariant: ['tabular-nums'] }}
-      >
+      <Text className="max-w-[60%] text-right font-medium text-foreground text-sm tabular-nums">
         {value}
       </Text>
     </View>
@@ -413,9 +407,8 @@ export function AiUsageComposition({
               <Text className="shrink text-muted-foreground text-xs">{group.label}</Text>
             </View>
             <Text
-              className="font-semibold text-3xl text-foreground"
+              className="font-semibold text-3xl text-foreground tabular-nums"
               accessibilityLabel={formatUsageNumber(isEmpty ? 0 : group.total, locale)}
-              style={{ fontVariant: ['tabular-nums'] }}
             >
               {format(group.total)}
             </Text>

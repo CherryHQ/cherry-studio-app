@@ -17,6 +17,8 @@ let mockAnswers = new Map<string, MessageListItem>();
 let mockFocused = true;
 let mockComposerHeight = 116;
 
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ borderRadius: 14.4 }) }));
+
 jest.mock('expo-router', () => ({
   useFocusEffect: (effect: () => void | (() => void)) => {
     const { useEffect } = jest.requireActual<typeof import('react')>('react');
@@ -329,7 +331,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   test('closing and reopening preserves the measured workspace height and resets maxHeight', async () => {
@@ -343,7 +346,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
 
     // Reopening without losing baseline height clips at the same inset instead of compounding.
     act(() => renderer!.root.findByProps({ testID: 'open' }).props.onPress({ id: 'a1' }));
@@ -389,7 +393,8 @@ describe('ExpandedAnswerProvider', () => {
     await act(() => new Promise(requestAnimationFrame));
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   test('Android hides screen chrome immediately on open, releases it below half progress on close, and keeps the host elevated until the spring settles', async () => {
@@ -503,7 +508,8 @@ describe('ExpandedAnswerProvider', () => {
     expect(renderer!.root.findAllByProps({ testID: 'expanded-answer' })).toHaveLength(0);
     expect(transcriptClip().props.className).toBe('flex-1');
     expect(transcriptClip().props.style).toEqual({ maxHeight: '100%' });
-    expect(viewport.props.style).toEqual({ flex: 1 });
+    expect(viewport.props.className).toBe('flex-1');
+    expect(viewport.props.style).toBeUndefined();
   });
 
   async function open(

@@ -103,7 +103,7 @@ function LineageCell({
           contentFit="cover"
           recyclingKey={thumbnail.fileEntryId}
           source={thumbnail.uri}
-          style={{ height: '100%', width: '100%' }}
+          className="size-full"
         />
       ) : node.status.kind === 'generating' ? (
         <Spinner color={foreground} size="sm" />

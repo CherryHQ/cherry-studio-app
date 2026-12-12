@@ -1,5 +1,6 @@
 import CodeXmlIcon from '@cherrystudio/app-icons/icons/code-xml';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { splitTextBlocks } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { type PropsWithChildren, useMemo } from 'react';
@@ -63,7 +64,10 @@ function MarkdownSourcePreview({ source, bottomInset }: { source: string; bottom
       nestedScrollEnabled
       recycleItems={false}
       renderItem={renderSourceBlock}
-      contentContainerStyle={[styles.content, { paddingBottom: 20 + bottomInset }]}
+      contentContainerStyle={[
+        styles.content,
+        { paddingBottom: layoutSpacing.sheetGutter + bottomInset },
+      ]}
       style={styles.list}
     />
   );
@@ -83,6 +87,6 @@ function renderSourceBlock({ item }: LegendListRenderItemProps<string>) {
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
-  content: { padding: 20 },
+  content: { padding: layoutSpacing.sheetGutter },
   source: { fontSize: 12.5, lineHeight: 20 },
 });
