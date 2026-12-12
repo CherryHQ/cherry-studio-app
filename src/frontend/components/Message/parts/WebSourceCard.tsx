@@ -1,5 +1,4 @@
-import { BackgroundPressExclusion } from '@cherrystudio/ui/components';
-import { Image } from 'expo-image';
+import { BackgroundPressExclusion, Image } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, View } from 'react-native';

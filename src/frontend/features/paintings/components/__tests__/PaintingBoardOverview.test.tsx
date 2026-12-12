@@ -51,10 +51,7 @@ jest.mock('@react-native-masked-view/masked-view', () => {
     default: (props: object) => createElement('MaskedView', props),
   };
 });
-jest.mock('expo-linear-gradient', () => {
-  const { createElement } = jest.requireActual('react');
-  return { LinearGradient: (props: object) => createElement('LinearGradient', props) };
-});
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 jest.mock('@cherrystudio/app-icons/icons/circle-alert', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/image', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);

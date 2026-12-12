@@ -1,9 +1,8 @@
-import { ambientMotion } from '@cherrystudio/ui/motion';
+import { ambientMotion, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
-import { useBreathingOpacity } from '@/frontend/hooks/useBreathingOpacity';
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
 
 import type { DictationState } from './useDictation';

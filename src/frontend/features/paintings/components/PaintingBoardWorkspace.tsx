@@ -13,8 +13,8 @@ import {
   useToast,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import * as Clipboard from 'expo-clipboard';
-import { LinearGradient } from 'expo-linear-gradient';
 import { Stack, useIsFocused } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useCallback, useRef, useState } from 'react';
@@ -712,12 +712,12 @@ function PaintingBoardContent({
         </Animated.View>
         {showBoardChrome ? (
           <>
-            <LinearGradient
+            <EdgeScrim
               colors={[topScrimColor ?? 'transparent', clearScrimColor ?? 'transparent']}
               pointerEvents="none"
               style={[styles.topEdgeScrim, { height: (isInPane ? 0 : insets.top) + 72 }]}
             />
-            <LinearGradient
+            <EdgeScrim
               colors={[clearScrimColor ?? 'transparent', bottomScrimColor ?? 'transparent']}
               pointerEvents="none"
               style={[styles.bottomEdgeScrim, { height: Math.max(insets.bottom, 16) + 168 }]}

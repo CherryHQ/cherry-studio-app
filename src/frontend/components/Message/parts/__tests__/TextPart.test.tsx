@@ -1,3 +1,4 @@
+import { Image } from '@cherrystudio/ui/components';
 import { Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -12,6 +13,7 @@ type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 jest.mock('@cherrystudio/ui/components', () => ({
   AnchoredInfoPopover: (props: object) =>
     jest.requireActual('react').createElement('AnchoredInfoPopover', props),
+  Image: 'Image',
 }));
 
 jest.mock('@/frontend/hooks/useThemeColor', () => ({ useThemeColor: () => '#000000' }));
@@ -91,6 +93,28 @@ describe('TextPart', () => {
       renderer!.root.findAllByType(Text).find((node) => node.props.className === 'text-link')?.props
         .children,
     ).toBe(label);
+  });
+
+  test('keeps the selectable message label intact and its inline skill icon decorative', () => {
+    const reference = { type: 'skill-action', action: 'create', label: 'Create skill', offset: 0 };
+    const text = `${reference.label} for this project`;
+    act(() => {
+      renderer = create(
+        <TextPart
+          isStreaming={false}
+          renderMode="plainText"
+          part={{ ...part, text, providerMetadata: { cherry: { references: [reference] } } }}
+        />,
+      );
+    });
+
+    expect(renderer!.root.findByProps({ accessibilityLabel: text }).props.selectable).toBe(true);
+    expect(renderer!.root.findByType(Image).props).toMatchObject({
+      accessible: false,
+      accessibilityIgnoresInvertColors: true,
+      contentFit: 'cover',
+      tintColor: '#000000',
+    });
   });
 
   test('routes old tool link syntax through the legacy parser', () => {

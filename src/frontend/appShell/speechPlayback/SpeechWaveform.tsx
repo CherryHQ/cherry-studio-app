@@ -1,4 +1,5 @@
 import { easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import Animated, {
@@ -12,8 +13,6 @@ import Animated, {
 } from 'react-native-reanimated';
 
 import type { SpeechPhase } from '@/shared/contracts/voice';
-
-import { useLiveReducedMotion } from './useLiveReducedMotion';
 
 const BAR_SPECS = [
   { id: 'left', delay: 0, duration: 480, min: 0.35, max: 0.9, staticActive: 0.6 },
@@ -104,7 +103,7 @@ export function SpeechWaveform({ phase }: { phase: Exclude<SpeechPhase, 'prepari
   return (
     <View
       accessibilityElementsHidden
-      className="h-3.5 w-4 flex-row items-center justify-center gap-[2.5px]"
+      className="h-3.5 w-4 flex-row items-center justify-center gap-0.5"
       importantForAccessibility="no-hide-descendants"
       testID={`speech-waveform-${phase}`}
     >
