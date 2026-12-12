@@ -379,22 +379,23 @@ describe('legacy UI exceptions', () => {
 
 describe('React Native UI imports', () => {
   const eslint = new ESLint({ cwd: root, overrideConfig: eslintConfig, overrideConfigFile: true });
+  const productFiles = [
+    'src/frontend/appShell/cloud/AlipayCheckoutPanel.tsx',
+    'src/shared/data/types/probe.ts',
+    'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
+    'src/frontend/utils/openExternalUrl.ts',
+  ];
 
-  async function lintImports(filePath: string, names: string[]) {
+  async function lintImports(filePath: string, names: string[], source = 'react-native') {
     const imports = names.join(', ');
     const [result] = await eslint.lintText(
-      `import { ${imports} } from 'react-native'; export { ${imports} };`,
+      `import { ${imports} } from '${source}'; export { ${imports} };`,
       { filePath },
     );
     return result.messages;
   }
 
-  it.each([
-    'src/frontend/appShell/cloud/AlipayCheckoutPanel.tsx',
-    'src/shared/data/types/probe.ts',
-    'src/frontend/components/ModelPicker/components/ModelPickerFastScroller.tsx',
-    'src/frontend/utils/openExternalUrl.ts',
-  ])('reports the CherryUI replacement for each banned import in %s', async (filePath) => {
+  it.each(productFiles)('reports native UI replacements in %s', async (filePath) => {
     const replacements = {
       TouchableWithoutFeedback:
         "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
@@ -423,5 +424,42 @@ describe('React Native UI imports', () => {
     ],
   ])('allows the native adapter import in %s', async (filePath, name) => {
     expect(await lintImports(filePath, [name])).toEqual([]);
+  });
+
+  const gestureHandler = 'react-native-gesture-handler';
+  const touchables = ['TouchableOpacity', 'TouchableHighlight', 'TouchableWithoutFeedback'];
+  const touchableErrors = touchables.map(
+    (name) =>
+      `'${name}' import from '${gestureHandler}' is restricted. Use TactilePressable or Button from '@cherrystudio/ui/components', or react-native Pressable with Gesture Handler gestures.`,
+  );
+
+  it.each(productFiles)('blocks Gesture Handler controls in %s', async (filePath) => {
+    const messages = await lintImports(filePath, ['Switch', ...touchables], gestureHandler);
+    const restricted = messages.filter(({ ruleId }) => ruleId === 'no-restricted-imports');
+    expect(restricted.map(({ message }) => message)).toEqual([
+      `'Switch' import from '${gestureHandler}' is restricted. Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.`,
+      ...touchableErrors,
+    ]);
+  });
+
+  it('blocks Gesture Handler touchables but allows Switch inside CherryUI', async () => {
+    const messages = await lintImports(
+      'packages/ui/src/components/image-editor/use-image-pan-responder.ts',
+      ['Switch', ...touchables],
+      gestureHandler,
+    );
+    expect(messages.map(({ message }) => message)).toEqual(touchableErrors);
+  });
+
+  it.each([
+    ['Pressable', 'GestureDetector'],
+    ['ScrollView', 'Gesture'],
+  ])('allows Gesture Handler %s and %s in product code', async (...names) => {
+    const messages = await lintImports(
+      'src/frontend/components/fixture.tsx',
+      names,
+      gestureHandler,
+    );
+    expect(messages).toEqual([]);
   });
 });
