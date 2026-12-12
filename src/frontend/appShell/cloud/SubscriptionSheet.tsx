@@ -99,7 +99,6 @@ export function SubscriptionSheet({
   const actionProps =
     typeof providedActions === 'function' ? providedActions(actionPlan) : providedActions;
   const planTitle = actionPlan?.display_name ?? CLOUD_PROVIDER_NAME;
-  const headerTitle = actionPlan?.display_name ?? t('cloud.subscription');
   const language = i18n.resolvedLanguage ?? i18n.language;
   const expiryTime = summary.activeExpiresAt ? Date.parse(summary.activeExpiresAt) : NaN;
   const expiryDate = Number.isFinite(expiryTime)
@@ -154,14 +153,14 @@ export function SubscriptionSheet({
           className="min-w-0 flex-1 text-center text-[17px] font-semibold text-foreground"
           numberOfLines={1}
         >
-          {headerTitle}
+          {t('cloud.subscription')}
         </Text>
         <View className="w-12 shrink-0" />
       </View>
 
       <ScrollView
         className="flex-1"
-        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-6"
+        contentContainerClassName="w-full max-w-2xl self-center gap-6 px-5 pb-8 pt-4"
         contentInsetAdjustmentBehavior="never"
       >
         {checkout ? (
@@ -198,8 +197,14 @@ export function SubscriptionSheet({
               </View>
             ) : null}
 
-            {badge || isSubscribed || contextualSubtitle || storeDescription ? (
-              <View className="items-center gap-2 pt-2">
+            <View className="gap-2">
+              <View className="flex-row flex-wrap items-center gap-2.5">
+                <Text
+                  accessibilityRole="header"
+                  className="text-[28px] font-bold tracking-tight text-foreground"
+                >
+                  {planTitle}
+                </Text>
                 {badge ? (
                   <View className="max-w-full rounded-full bg-brand/10 px-2.5 py-0.5">
                     <Text className="text-xs font-medium text-brand" numberOfLines={1}>
@@ -207,39 +212,33 @@ export function SubscriptionSheet({
                     </Text>
                   </View>
                 ) : null}
-                {isSubscribed ? (
-                  <View className="flex-row flex-wrap items-center justify-center gap-x-2 gap-y-1">
-                    <View className="flex-row items-center justify-center gap-1.5">
-                      <View className="size-2 shrink-0 rounded-full bg-success" />
-                      <Text className="shrink text-center text-sm leading-5 text-muted-foreground tabular-nums">
-                        {expiryDate
-                          ? t('cloud.sheet.activeUntil', { date: expiryDate })
-                          : t('cloud.sheet.activeStatus')}
-                      </Text>
-                    </View>
-                    {resolvedPriceLabel ? (
-                      <Text className="text-sm font-medium text-muted-foreground tabular-nums">
-                        {resolvedPriceLabel}
-                      </Text>
-                    ) : null}
-                  </View>
-                ) : contextualSubtitle ? (
-                  <Text
-                    className="text-center text-sm leading-5 text-muted-foreground"
-                    numberOfLines={3}
-                  >
-                    {contextualSubtitle}
-                  </Text>
-                ) : storeDescription ? (
-                  <Text
-                    className="text-center text-xs leading-5 text-muted-foreground"
-                    numberOfLines={2}
-                  >
-                    {storeDescription}
-                  </Text>
-                ) : null}
               </View>
-            ) : null}
+              {isSubscribed ? (
+                <View className="flex-row flex-wrap items-center gap-x-2 gap-y-1">
+                  <View className="flex-row items-center gap-1.5">
+                    <View className="size-2 shrink-0 rounded-full bg-success" />
+                    <Text className="shrink text-sm leading-5 text-muted-foreground tabular-nums">
+                      {expiryDate
+                        ? t('cloud.sheet.activeUntil', { date: expiryDate })
+                        : t('cloud.sheet.activeStatus')}
+                    </Text>
+                  </View>
+                  {resolvedPriceLabel ? (
+                    <Text className="text-sm font-medium text-muted-foreground tabular-nums">
+                      {resolvedPriceLabel}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : contextualSubtitle ? (
+                <Text className="text-sm leading-5 text-muted-foreground" numberOfLines={3}>
+                  {contextualSubtitle}
+                </Text>
+              ) : storeDescription ? (
+                <Text className="text-xs leading-5 text-muted-foreground" numberOfLines={2}>
+                  {storeDescription}
+                </Text>
+              ) : null}
+            </View>
 
             {highlights.length > 0 || hasAllowance ? (
               <View className="gap-8">

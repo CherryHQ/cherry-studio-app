@@ -307,10 +307,12 @@ test('shows live plan details and submits that plan through the default pill but
     'These are the equivalent limits when using only the corresponding model for the entire month, not separate allowances for each model (billed at official rates, view).',
   );
   const headers = root.findAllByProps({ accessibilityRole: 'header' });
-  expect(headers.map(({ props }) => flattenText(props.children))).toContain('Cherry Plus');
+  expect(headers.map(({ props }) => flattenText(props.children))).toEqual(
+    expect.arrayContaining([en['cloud.subscription'], 'Cherry Plus']),
+  );
   expect(texts.filter((item) => item === 'Cherry Plus')).toHaveLength(1);
   expect(texts).not.toContain('$9.99/mo');
-  expect(texts).not.toContain(en['cloud.subscription']);
+  expect(texts).toContain(en['cloud.subscription']);
   expect(texts).not.toContain(en['cloud.sheet.monthlyUsageColumn']);
 
   expect(primary.props.disabled).toBe(true);
