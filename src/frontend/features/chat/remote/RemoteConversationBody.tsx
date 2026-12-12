@@ -1,4 +1,5 @@
 import {
+  Composer,
   composerContentGap,
   ContentState,
   getComposerBottomPadding,
@@ -21,6 +22,7 @@ import {
   useConversationWorkspaces,
 } from '@/frontend/appShell/conversation';
 import {
+  clearActiveRemoteDraft,
   type DraftId,
   type PendingRemoteSubmission,
   type RemoteDraftHandoff,
@@ -29,9 +31,12 @@ import {
   useConversationDraft,
   useConversationHistory,
   useConversationSnapshot,
+  readActiveRemoteDraft,
   readRemoteDraft,
   useRemoteAgentAvatarUri,
   useRemoteDraftModel,
+  useRemoteDraftPersistence,
+  writeActiveRemoteDraft,
 } from '@/frontend/appShell/conversation/remote';
 import type { RemoteChatTarget } from '@/frontend/appShell/navigation/chat';
 import { useNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
@@ -40,6 +45,8 @@ import {
   ComposerDropArea,
   ComposerSessionProvider,
   getComposerExtraBottomOffset,
+  useComposerActions,
+  useComposerDraftSelector,
 } from '@/frontend/components/Composer';
 import { ConversationStatus } from '@/frontend/components/ConversationStatus';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -377,6 +384,12 @@ export function RemoteConversationBody({
           initialDraft={() => readRemoteDraft(draftKey)}
           isFocused={isFocused}
         >
+          <RemoteDraftPersistence
+            draftKey={draftKey}
+            source={source}
+            activeDraftId={activeDraftId}
+            agentId={target.agentId ?? agent?.id}
+          />
           <ComposerDropArea enabled={hasComposer && supportsAttachments}>
             <FullScreenLayerHost>
               {/* Native background taps yield to scrolling and excluded message content. */}
@@ -490,6 +503,43 @@ export function RemoteConversationBody({
   );
 }
 
+function RemoteDraftPersistence({
+  draftKey,
+  source,
+  activeDraftId,
+  agentId,
+}: {
+  draftKey: string;
+  source: RemoteConversationSource;
+  activeDraftId?: DraftId;
+  agentId?: string;
+}) {
+  const { getState } = useComposerActions();
+  const text = useComposerDraftSelector((draft) => draft);
+  const persistenceOptions = useMemo(
+    () => ({
+      getLatestText: () => getState().draft,
+      onPersist: (_: string, savedText: string) => {
+        if (!activeDraftId) return;
+        if (savedText.length > 0) {
+          const saved = readActiveRemoteDraft(source);
+          const resolvedAgentId =
+            agentId ?? (saved?.draftId === activeDraftId ? saved.agentId : undefined);
+          writeActiveRemoteDraft(source, {
+            draftId: activeDraftId,
+            ...(resolvedAgentId ? { agentId: resolvedAgentId } : {}),
+          });
+        } else {
+          clearActiveRemoteDraft(source, activeDraftId);
+        }
+      },
+    }),
+    [activeDraftId, agentId, getState, source],
+  );
+  useRemoteDraftPersistence(draftKey, text, persistenceOptions);
+  return null;
+}
+
 /** Keep cached resolved Agents usable on drafts even when a subsequent catalog refresh fails. */
 export function hasRemoteDraftAgentsError(
   existing: boolean,
@@ -535,7 +585,7 @@ const RemoteConversationComposerDock = memo(function RemoteConversationComposerD
             <View className="absolute inset-0 dark:bg-secondary" />
           </View>
         ) : null}
-        {conversationStatus}
+        <Composer.ExpansionMeasure>{conversationStatus}</Composer.ExpansionMeasure>
         {/* Agent-scoped workspace controls reset on agent switch; initial hydration stays mounted. */}
         <RemoteComposer key={composerKey} {...composerProps} />
       </View>

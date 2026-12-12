@@ -26,7 +26,7 @@ export function useComposerPresentation(
   const isInputFocused = useSharedValue(false);
   const keyboard = useSharedValue(hiddenKeyboard);
   const keyboardDismissPending = useSharedValue(false);
-  // A native picker can return with the last Android input tag and old keyboard coordinates.
+  // A native picker or background return can replay the last Android input tag and coordinates.
   const inputReplaced = useSharedValue(false);
   const keyboardTracking = useDerivedValue(
     () => !inputReplaced.get() && keyboard.get().target === inputTag.get(),
@@ -39,11 +39,11 @@ export function useComposerPresentation(
         'worklet';
         const visible = event.height > 0 && event.progress > 0;
         if (visible && inputReplaced.get() && event.target === inputTag.get()) {
-          // A zero-duration Android window resync can repeat the previous field's tag.
-          // Only a genuinely focused field can reclaim that already-open keyboard.
+          // A zero-duration Android window resync without focus repeats the old field's tag;
+          // a focused field or a positive-duration keyboard open reclaims tracking.
           const hasFocus = focusedField.get()?.target === event.target;
           if (!hasFocus && event.duration === 0) return;
-          if (hasFocus) inputReplaced.set(false);
+          if (hasFocus || event.duration > 0) inputReplaced.set(false);
         }
         if (visible && event.target === inputTag.get()) {
           keyboardDismissPending.set(false);
@@ -117,6 +117,7 @@ export function useComposerPresentation(
       softKeyboardOpenWhileActiveRef.current = false;
       activeInputRef.current = null;
       isInputFocused.set(false);
+      inputReplaced.set(true);
       dismissedForKeyboardRef.current = false;
       keyboardDismissPending.set(false);
       if (retainEditing) setIsEditing(false);
@@ -145,6 +146,7 @@ export function useComposerPresentation(
     return () => subscription?.remove();
   }, [
     inputRef,
+    inputReplaced,
     isComposerKeyboardVisible,
     isInputFocused,
     keyboard,
