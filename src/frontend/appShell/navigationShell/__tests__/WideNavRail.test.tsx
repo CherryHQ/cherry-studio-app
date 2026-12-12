@@ -12,13 +12,11 @@ let mockShellState = {
   shellMode: 'wide-rail' as 'compact-dock' | 'vertical-rail' | 'wide-rail',
 };
 
-const mockPush = jest.fn();
 const mockOpenSubscription = jest.fn();
 let mockAccount = { isEnterprise: false, isSignedIn: false };
 let mockSubscribed = false;
 let mockCanUpgrade = true;
 
-jest.mock('expo-router', () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock('@/frontend/appShell/account', () => ({ useAccount: () => ({ state: mockAccount }) }));
 jest.mock('@/frontend/hooks/useCloud', () => ({ useCloud: () => ({ state: {} }) }));
 jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
@@ -143,25 +141,22 @@ describe('WideNavRail', () => {
     expect(mockOpenSubscription).toHaveBeenCalledWith({ source: 'sidebar' });
   });
 
-  it('opens usage for subscribers even when new purchases are unavailable and hides the action for Enterprise', () => {
+  it('hides the subscription action when subscribed, Enterprise, or new purchases are unavailable', () => {
     mockSubscribed = true;
-    mockCanUpgrade = false;
+    mockCanUpgrade = true;
     mockAccount = { isEnterprise: false, isSignedIn: true };
     act(() => {
       renderer = create(<WideNavRail />);
     });
-    const subscription = renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })[0];
-    expect(subscription.props.accessibilityLabel).toBe('Plus');
-    act(() => subscription.props.onPress());
-    expect(mockPush).toHaveBeenCalledWith('/settings/usage');
-    expect(mockOpenSubscription).not.toHaveBeenCalled();
+    expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
 
+    mockSubscribed = false;
     mockAccount.isEnterprise = true;
     act(() => renderer!.update(<WideNavRail />));
     expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
 
     mockAccount.isEnterprise = false;
-    mockSubscribed = false;
+    mockCanUpgrade = false;
     act(() => renderer!.update(<WideNavRail />));
     expect(renderer!.root.findAllByProps({ testID: 'wide-rail-subscription' })).toHaveLength(0);
   });

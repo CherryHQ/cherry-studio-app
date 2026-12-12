@@ -841,8 +841,215 @@ test('switches an open page to guest preview on sign-out without auto-opening lo
   expect(mockRouterBack).not.toHaveBeenCalled();
   expect(mockRouterPush).toHaveBeenCalledTimes(1);
   expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
-    'Subscribe · $9.99/mo',
+    'Subscribe to Cherry Plus',
   );
+});
+
+test('loads localized App Store prices while signed out without flashing backend pricing', async () => {
+  setupHost('app_store');
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [
+        {
+          ...plusPlan,
+          app_store_product_ids: ['plus.month', 'plus.fallback'],
+        },
+        {
+          ...proPlan,
+          app_store_product_ids: ['pro.month'],
+        },
+      ],
+      entitlements: [],
+    },
+  };
+  const prices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(prices.promise);
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props.loading).toBe(true);
+  expect(primary.props.disabled).toBe(true);
+  expect(primary.props.children).toBe('Subscribe to Cherry Plus');
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+  expect(mockStore.native.getProducts).toHaveBeenCalledWith([
+    { productId: 'plus.month' },
+    { productId: 'plus.fallback' },
+    { productId: 'pro.month' },
+  ]);
+
+  await act(async () =>
+    prices.resolve([
+      {
+        productId: 'plus.month',
+        displayPrice: '¥18',
+        billingPeriod: 'P1M',
+        description: 'Monthly Cherry Plus membership',
+      },
+      {
+        productId: 'pro.month',
+        displayPrice: '¥68',
+        billingPeriod: 'P1M',
+      },
+    ]),
+  );
+
+  expect(primary.props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe · ¥18/mo',
+  });
+  expect(allTextStrings(root)).toContain('Monthly Cherry Plus membership');
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  // Reopening while signed out reuses the cached guest StoreKit prices within TTL.
+  act(closeSubscriptionSheet);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(1);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · ¥18/mo',
+  );
+
+  // Clicking subscribe routes to /login with agreed preserved, and sign-in switches to account mappings.
+  acceptAgreement(root);
+  mockRouterPush.mockClear();
+  act(() => root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.onPress());
+  const pushed = mockRouterReplace.mock.calls[0][0] as { params: { returnTo: string } };
+  const token = new URLSearchParams(pushed.params.returnTo.split('?')[1]).get('subscriptionReturn');
+
+  mockStore.native.getProducts.mockResolvedValueOnce([
+    { productId: 'store-plus', displayPrice: '8,49 €', billingPeriod: 'P1M' },
+  ]);
+  mockPathname = '/login';
+  await updateHost();
+  mockAccount = signedIn;
+  mockPathname = '/settings';
+  mockGlobalSearchParams = { subscriptionReturn: token! };
+  mockSnapshot = {
+    ...storeState(),
+    distributionChannel: 'production-ios',
+    billing: storeMethods('app_store'),
+    phase: 'ready',
+    plans: mockSnapshot.plans,
+  };
+  await updateHost();
+
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(mockStore.native.getProducts).toHaveBeenLastCalledWith([{ productId: 'store-plus' }]);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props.children).toBe(
+    'Subscribe · 8,49 €/mo',
+  );
+});
+
+test('omits backend price and retries on foreground when signed-out App Store query fails', async () => {
+  setupHost('app_store');
+  const returnToApp = simulateAppReturn();
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, app_store_product_ids: ['plus.month'] }],
+      entitlements: [],
+    },
+  };
+  mockStore.native.getProducts
+    .mockRejectedValueOnce(new Error('StoreKit unavailable'))
+    .mockResolvedValueOnce([
+      { productId: 'plus.month', displayPrice: '$7.99', billingPeriod: 'P1M' },
+    ]);
+
+  const root = await renderHost();
+  const primary = root.findByProps({ testID: 'subscription-sheet-primary-cta' });
+  expect(primary.props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  acceptAgreement(root);
+  expect(primary.props.disabled).toBe(false);
+
+  await act(async () => returnToApp());
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(primary.props.children).toBe('Subscribe · $7.99/mo');
+});
+
+test('shows loading when reopening signed-out App Store view after an empty response and retries on foreground', async () => {
+  setupHost('app_store');
+  const returnToApp = simulateAppReturn();
+  mockAccount = { ...signedIn, isSignedIn: false };
+  mockSnapshot = {
+    ...mockSnapshot,
+    phase: 'signed_out',
+    guestCatalog: 'ready',
+    account: null,
+    billing: undefined,
+    plans: {
+      measured_at: '2026-01-01T00:00:00Z',
+      available_plans: [{ ...plusPlan, app_store_product_ids: ['plus.month'] }],
+      entitlements: [],
+    },
+  };
+  const retryPrices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockResolvedValueOnce([]).mockReturnValueOnce(retryPrices.promise);
+
+  const root = await renderHost();
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  // Returning to foreground retries even when the prior StoreKit query returned [].
+  await act(async () => returnToApp());
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(2);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: true,
+    disabled: true,
+  });
+
+  await act(async () => retryPrices.resolve([]));
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+
+  // Closing and reopening shows loading while re-querying instead of skipping loading on stale empty cache.
+  const reopenPrices = Promise.withResolvers<StoreProductInfo[]>();
+  mockStore.native.getProducts.mockReturnValueOnce(reopenPrices.promise);
+  act(closeSubscriptionSheet);
+  await act(async () => openSubscriptionSheet({ source: 'usage' }));
+  expect(mockStore.native.getProducts).toHaveBeenCalledTimes(3);
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: true,
+    disabled: true,
+    children: 'Subscribe to Cherry Plus',
+  });
+  expect(allTextStrings(root)).not.toContain('$9.99/mo');
+
+  await act(async () =>
+    reopenPrices.resolve([{ productId: 'plus.month', displayPrice: '¥18', billingPeriod: 'P1M' }]),
+  );
+  expect(root.findByProps({ testID: 'subscription-sheet-primary-cta' }).props).toMatchObject({
+    loading: false,
+    disabled: true,
+    children: 'Subscribe · ¥18/mo',
+  });
 });
 
 test('retains loaded store prices across dismissal and refetches for a different account', async () => {

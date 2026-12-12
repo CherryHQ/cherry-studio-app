@@ -13,14 +13,11 @@ import {
 import { useCloud } from '@/frontend/hooks/useCloud';
 import { appSidebar } from '@/frontend/utils/constants';
 
-import { useSidebarActions } from '../context';
-
 export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
   const { t } = useTranslation();
-  const { openSettingsSubpage } = useSidebarActions('SidebarSubscriptionButton');
   const { state: account } = useAccount();
   const { state: cloud } = useCloud();
-  const { activePlan, isSubscribed } = selectCloudSubscriptionSummary(cloud, {
+  const { isSubscribed } = selectCloudSubscriptionSummary(cloud, {
     includeModels: false,
     isEnterprise: account.isEnterprise,
   });
@@ -29,11 +26,9 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
     distributionChannel: cloud.distributionChannel,
     billingState: cloud.billing,
   });
-  if (account.isEnterprise || (!isSubscribed && !canShowUpgrade)) return null;
+  if (account.isEnterprise || isSubscribed || !canShowUpgrade) return null;
 
-  const label = isSubscribed
-    ? activePlan?.display_name?.trim() || t('cloud.subscription')
-    : t('cloud.subscription');
+  const label = t('cloud.subscription');
 
   return (
     <View className="shrink">
@@ -43,10 +38,7 @@ export function SidebarSubscriptionButton({ disabled }: { disabled: boolean }) {
           accessibilityRole="button"
           accessibilityState={{ disabled }}
           disabled={disabled}
-          onPress={() => {
-            if (account.isSignedIn && isSubscribed) openSettingsSubpage('/settings/usage');
-            else openSubscriptionSheet({ source: 'sidebar' });
-          }}
+          onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
           style={({ pressed }) => ({
             alignItems: 'center',
             flexDirection: 'row',

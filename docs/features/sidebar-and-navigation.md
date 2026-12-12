@@ -21,8 +21,8 @@ caller-preserving sign-in/setup return flows.
   the subscription and quota-window states.
   [Light and dark drawer footers](../../.github/images/sidebar/profile-footer.png)
 - The subscription pill button (`testID:sidebar-subscription`) sits to the left of Settings with a
-  visible label. It opens usage for paid subscribers and the subscription page for eligible
-  accounts and signed-out previews; signing in resumes purchase or usage.
+  visible label. It opens the subscription page for eligible non-subscribed accounts and signed-out
+  previews, and is hidden once the account has an active paid subscription.
 - Compact iOS uses the native `UITabBar` for Chat, pinned tabs, and More (`floating-nav-tab-<id>`).
   Long-pressing a pinned bottom tab opens the native UIKit menu to reorder or unpin it; holding a
   module card in More pins it to the bottom bar.
