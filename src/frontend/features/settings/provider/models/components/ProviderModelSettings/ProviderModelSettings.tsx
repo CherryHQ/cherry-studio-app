@@ -5,6 +5,7 @@ import {
   Section,
   useToast,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -341,5 +342,5 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  pricingContent: { paddingBottom: 24 },
+  pricingContent: { paddingBottom: layoutSpacing.listBottomPadding },
 });

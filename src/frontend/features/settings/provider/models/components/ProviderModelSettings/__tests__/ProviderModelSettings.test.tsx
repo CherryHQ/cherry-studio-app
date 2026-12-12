@@ -12,6 +12,7 @@ jest.mock('react-native-keyboard-controller', () => ({ KeyboardAvoidingView: () 
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('../../../../components/ProviderValueSheet', () => ({ ProviderValueSheet: () => null }));
 jest.mock('../../ProviderModelPricingEditor', () => ({ ProviderModelPricingEditor: () => null }));
+jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   const element = (type: string) => (props: object) => createElement(type, props);

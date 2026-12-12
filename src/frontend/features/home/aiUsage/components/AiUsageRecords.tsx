@@ -7,6 +7,7 @@ import {
   Section,
   SearchField,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRef } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -122,8 +123,8 @@ export function AiUsageRecords({
         keyExtractor={(item) => item.id}
         ItemSeparatorComponent={RecordSeparator}
         contentContainerStyle={{
-          paddingHorizontal: 20,
-          paddingBottom: insets.bottom + 24,
+          paddingHorizontal: layoutSpacing.sheetGutter,
+          paddingBottom: insets.bottom + layoutSpacing.listBottomPadding,
           flexGrow: 1,
         }}
         keyboardShouldPersistTaps="handled"

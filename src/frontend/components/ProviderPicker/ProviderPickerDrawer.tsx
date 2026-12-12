@@ -5,6 +5,7 @@ import {
   type BottomSheetSizes,
   SearchField,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Pressable, ScrollView, Text, View } from 'react-native';
@@ -56,7 +57,7 @@ export function ProviderPickerDrawer({
   const insets = useSafeAreaInsets();
   const [sheetSize, setSheetSize] = useState<BottomSheetSize>('medium');
   const contentContainerStyle = useMemo(
-    () => ({ paddingBottom: 24 + insets.bottom }),
+    () => ({ paddingBottom: insets.bottom + layoutSpacing.listBottomPadding }),
     [insets.bottom],
   );
   const handleSearchFocus = useCallback(() => setSheetSize('full'), []);

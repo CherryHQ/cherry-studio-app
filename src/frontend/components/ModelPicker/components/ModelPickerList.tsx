@@ -1,4 +1,5 @@
 import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { BlurTargetView } from '@cherrystudio/ui/materials';
 import { cn } from '@cherrystudio/ui/utils';
 import {
@@ -156,7 +157,9 @@ export function ModelPickerList({
       selectedModelId,
       selectedModelIds,
       isFull: (selectedModelIds?.length ?? 0) >= maxSelectedCount,
-      trailingInset: isFastScrollerVisible ? MODEL_PICKER_FAST_SCROLLER_WIDTH + 8 : undefined,
+      trailingInset: isFastScrollerVisible
+        ? MODEL_PICKER_FAST_SCROLLER_WIDTH + layoutSpacing.compactGap
+        : undefined,
     }),
     [
       contentInset,
@@ -256,7 +259,7 @@ export function ModelPickerList({
     [fastScrollAnchors],
   );
   const listContentContainerStyle = useMemo(
-    () => ({ paddingBottom: 24 + bottomInset }),
+    () => ({ paddingBottom: bottomInset + layoutSpacing.listBottomPadding }),
     [bottomInset],
   );
   const emptyButton =

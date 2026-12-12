@@ -3,6 +3,7 @@ import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
 import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -383,5 +384,8 @@ function FilePickerFileRow({
 
 const styles = StyleSheet.create({
   list: { flex: 1 },
-  listContent: { paddingBottom: 16, paddingHorizontal: 20 },
+  listContent: {
+    paddingBottom: layoutSpacing.pageGutter,
+    paddingHorizontal: layoutSpacing.sheetGutter,
+  },
 });

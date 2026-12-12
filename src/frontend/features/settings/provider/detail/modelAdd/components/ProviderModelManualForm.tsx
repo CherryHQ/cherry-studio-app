@@ -1,4 +1,5 @@
 import { Button, Input, TextField } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, StyleSheet, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
@@ -118,9 +119,9 @@ export function ProviderModelManualForm({
 
 const styles = StyleSheet.create({
   scrollContent: {
-    gap: 24,
+    gap: layoutSpacing.sectionGap,
     paddingBottom: 32,
-    paddingHorizontal: 16,
-    paddingTop: 20,
+    paddingHorizontal: layoutSpacing.pageGutter,
+    paddingTop: layoutSpacing.sheetGutter,
   },
 });

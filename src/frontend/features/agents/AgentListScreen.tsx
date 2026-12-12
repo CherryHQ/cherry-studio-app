@@ -10,6 +10,7 @@ import {
   useSortableScrollController,
   useToast,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -87,7 +88,11 @@ function AgentListScreenBody() {
   const pendingDeletionIds = usePendingDeletionIds(agentSelectionScope);
   const bottomInset = useListBottomInset();
   const listContentStyle = useMemo(
-    () => ({ paddingBottom: bottomInset, paddingHorizontal: 16, paddingTop: 8 }),
+    () => ({
+      paddingBottom: bottomInset,
+      paddingHorizontal: layoutSpacing.pageGutter,
+      paddingTop: layoutSpacing.listTopPadding,
+    }),
     [bottomInset],
   );
   const visibleAgents = useMemo(

@@ -1,5 +1,6 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import { BottomSheet, Button, ContentState, Section } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -90,7 +91,7 @@ export function FileFolderPicker({
     >
       <LegendList
         key={folderId ?? 'root'}
-        contentContainerStyle={{ paddingBottom: 24 }}
+        contentContainerStyle={{ paddingBottom: layoutSpacing.listBottomPadding }}
         data={query.error ? [] : children}
         estimatedItemSize={64}
         extraData={{ isSaving, selectedFolderId }}
