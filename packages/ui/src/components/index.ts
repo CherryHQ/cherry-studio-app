@@ -21,6 +21,7 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
+export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
