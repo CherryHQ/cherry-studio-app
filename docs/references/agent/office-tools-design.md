@@ -157,7 +157,7 @@ rendering belongs inside a bounded tool operation, with its own cancellation and
 
 ## Pi Durable Integration
 
-Use the existing Pi Durable 1.3 integration and its public extension/task APIs. The
+Use the existing Pi Durable integration and its public extension/task APIs. The
 [migration reference](./pi-durable-migration.md) owns persistence and recovery behavior; Office does
 not introduce another harness, conversation engine, tool dispatcher, or long-term document store.
 
