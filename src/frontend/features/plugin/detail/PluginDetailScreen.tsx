@@ -2,7 +2,7 @@ import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import SquareArrowOutUpRightIcon from '@cherrystudio/app-icons/icons/square-arrow-out-up-right';
-import { Button, ContentState, useAlert, useToast } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography, useAlert, useToast } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -143,10 +143,10 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
               <PluginIdentity entry={entry} />
             ) : (
               <View className="gap-2">
-                <Text className="text-2xl font-semibold text-foreground">{name}</Text>
-                <Text className="text-sm text-muted-foreground">
+                <Typography.SectionTitle>{name}</Typography.SectionTitle>
+                <Typography.Description>
                   {t('plugins.unavailableDescription')}
-                </Text>
+                </Typography.Description>
               </View>
             )}
             {connection ? (
@@ -171,17 +171,17 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                   {connection.accountLabel}
                 </Text>
                 {connection.authorization?.reason ? (
-                  <Text className="text-sm text-muted-foreground">
+                  <Typography.Description>
                     {t(`plugins.errors.${connection.authorization.reason}`)}
-                  </Text>
+                  </Typography.Description>
                 ) : null}
               </View>
             ) : null}
             {disconnectResult?.revocation === 'unconfirmed' && !connection ? (
               <View className="gap-3">
-                <Text className="text-sm text-muted-foreground">
+                <Typography.Description>
                   {t('plugins.authorization.revocationUnconfirmed')}
-                </Text>
+                </Typography.Description>
                 {disconnectResult.managementUrl ? (
                   <Button
                     variant="outline"
@@ -201,9 +201,7 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                   >
                     {t('plugins.capabilities')}
                   </Text>
-                  <Text className="text-base text-foreground">
-                    {t(`plugins.catalog.${pluginId}.description`)}
-                  </Text>
+                  <Typography.Body>{t(`plugins.catalog.${pluginId}.description`)}</Typography.Body>
                 </View>
                 <View className="gap-4">
                   <Text
@@ -212,13 +210,13 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                   >
                     {t('plugins.examples.title')}
                   </Text>
-                  <Text className="text-base text-foreground">
+                  <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.first`)}
-                  </Text>
-                  <Text className="text-base text-foreground">
+                  </Typography.Body>
+                  <Typography.Body>
                     {t(`plugins.catalog.${pluginId}.examples.second`)}
-                  </Text>
-                  <Text className="text-sm text-muted-foreground">{t('plugins.usage')}</Text>
+                  </Typography.Body>
+                  <Typography.Description>{t('plugins.usage')}</Typography.Description>
                 </View>
                 <View className="gap-3">
                   <Text
@@ -227,12 +225,10 @@ function PluginDetail({ pluginId }: { pluginId: PluginId }) {
                   >
                     {t('plugins.privacy')}
                   </Text>
-                  <Text className="text-sm text-muted-foreground">
+                  <Typography.Description>
                     {t(`plugins.catalog.${pluginId}.access`)}
-                  </Text>
-                  <Text className="text-sm text-muted-foreground">
-                    {t('plugins.privacyDescription')}
-                  </Text>
+                  </Typography.Description>
+                  <Typography.Description>{t('plugins.privacyDescription')}</Typography.Description>
                   <View className="flex-row flex-wrap items-start gap-4">
                     <Button
                       size="inline"
