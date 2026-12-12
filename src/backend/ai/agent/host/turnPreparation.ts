@@ -224,6 +224,8 @@ function createTurnUsageAttribution(agent: AgentDefinition): TurnUsageAttributio
  */
 export type TurnScope = {
   through?: string | null;
+  /** A delegated turn inherits the originating workspace, including an explicit unbound workspace. */
+  workspaceFolderId?: string | null;
   readOnlyTools?: boolean;
   recovering?: boolean;
 };
@@ -259,7 +261,12 @@ export async function prepareTurn(
 ): Promise<TurnPlan> {
   const documentParserMode = dependencies.documentParserMode();
   const { sessionId } = parsed;
-  const { session, configuredAgent } = await loadTurnAgent(dependencies, parsed, signal);
+  const { session, configuredAgent } = await loadTurnAgent(
+    dependencies,
+    parsed,
+    signal,
+    scope.workspaceFolderId,
+  );
 
   const { storedTurnContext, runtimeContextCheckpoint } = await loadTurnContext(
     dependencies,
@@ -288,6 +295,7 @@ async function loadTurnAgent(
   dependencies: TurnPreparationDependencies,
   parsed: AgentSubmitMessageInput,
   signal: AbortSignal,
+  workspaceFolderId?: string | null,
 ) {
   const session = await raceAbort(dependencies.store.getSession(parsed.sessionId), signal);
   if (!session) fail('SESSION_NOT_FOUND', `Session does not exist: ${parsed.sessionId}`);
@@ -296,7 +304,10 @@ async function loadTurnAgent(
     signal,
   );
   if (!configuredAgent) fail('AGENT_NOT_FOUND', `Agent does not exist: ${session.agentId}`);
-  return { session, configuredAgent };
+  return {
+    session: workspaceFolderId === undefined ? session : { ...session, workspaceFolderId },
+    configuredAgent,
+  };
 }
 
 /**
@@ -428,17 +439,22 @@ export async function prepareDurableTurn(
   signal: AbortSignal,
   scope: TurnScope = {},
   /** Recovery supplies the admitted identity; null must not inherit the current binding. */
-  workspaceFolderId?: string | null,
+  workspaceFolderId: string | null | undefined = scope.workspaceFolderId,
   options?: {
     hasMessages?: boolean;
     recovering?: boolean;
   },
 ): Promise<TurnPlan> {
-  const { session, configuredAgent } = await loadTurnAgent(dependencies, parsed, signal);
+  const { session, configuredAgent } = await loadTurnAgent(
+    dependencies,
+    parsed,
+    signal,
+    workspaceFolderId,
+  );
   return prepareResolvedTurn(
     dependencies,
     parsed,
-    workspaceFolderId === undefined ? session : { ...session, workspaceFolderId },
+    session,
     configuredAgent,
     {
       anchorFound: true,
@@ -463,8 +479,14 @@ export async function prepareQueuedTurn(
   referencedFileEntryIds: readonly string[],
   activeConfiguration: RuntimeConversationConfiguration,
   signal: AbortSignal,
+  workspaceFolderId?: string | null,
 ): Promise<TurnPlan> {
-  const { session, configuredAgent } = await loadTurnAgent(dependencies, parsed, signal);
+  const { session, configuredAgent } = await loadTurnAgent(
+    dependencies,
+    parsed,
+    signal,
+    workspaceFolderId,
+  );
   const overrides = resolveTurnOverrides(parsed, session, configuredAgent);
   const requestedModel = overrides.modelId
     ? parseUniqueModelId(overrides.modelId)
