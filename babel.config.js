@@ -10,7 +10,7 @@ module.exports = function (api) {
         // Function matcher avoids Babel's ConfigError when Metro calls loadPartialConfigSync() without a filename.
         test: (filename) =>
           typeof filename === 'string' &&
-          /(?:^|\/)packages\/ui\/src\/(?:motion|materials)\/index\.ts$/.test(
+          /(?:^|\/)packages\/ui\/src\/(?:motion|materials|layout)\/index\.ts$/.test(
             filename.replace(/\\/g, '/'),
           ),
         env: {
