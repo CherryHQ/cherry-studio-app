@@ -2,10 +2,10 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import { Button, Input, Switch } from '@cherrystudio/ui/components';
+import { Button, Input, RadioGroup, Switch } from '@cherrystudio/ui/components';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
+import { ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import type {
@@ -40,8 +40,6 @@ import {
 
 const FORM_INPUT_CLASS =
   'min-h-10 rounded-xl border border-border-subtle bg-code-block px-3 py-2 text-sm shadow-none ios:shadow-none android:border-border-subtle android:focus:border-border';
-const COMPACT_QUESTION_INPUT_CLASS =
-  'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
 export type RemoteInteractionDockProps = {
   avoidKeyboard?: boolean;
@@ -394,7 +392,8 @@ function QuestionDockView({
           <View className="min-w-0 flex-1">
             <Input
               accessibilityLabel={`${field.label} · ${customPlaceholder}`}
-              className={COMPACT_QUESTION_INPUT_CLASS}
+              className="min-h-9 px-0 py-1 text-sm"
+              variant="bare"
               disabled={locked}
               onChangeText={(text) => state.setCustomText(field, text)}
               onSubmitEditing={handlePrimary}
@@ -811,54 +810,81 @@ function StructuredFieldRow({
     ? t('remoteAgent.form.requiredLabel', { label: field.label })
     : field.label;
 
-  if (field.kind === 'boolean') {
-    if (field.required && field.defaultValue === undefined) {
-      const booleanOptions = [
-        { label: t('remoteAgent.form.yes'), value: true },
-        { label: t('remoteAgent.form.no'), value: false },
-      ] as const;
-      return (
-        <View className="gap-1.5 py-1" testID={testID}>
-          <View className="flex-row items-center justify-between gap-3">
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="font-medium text-foreground text-sm">{field.label}</Text>
-              {field.description ? (
-                <Text className="text-muted-foreground text-xs">{field.description}</Text>
-              ) : null}
-            </View>
-            <View accessibilityRole="radiogroup" className="flex-row rounded-lg bg-secondary p-0.5">
-              {booleanOptions.map((option) => {
-                const active = draft === option.value;
-                return (
-                  <Pressable
-                    key={String(option.value)}
-                    accessibilityLabel={`${field.label} · ${option.label}`}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: active, disabled }}
-                    className={`min-h-7 items-center justify-center rounded-md px-2.5 ${active ? 'bg-popover shadow-xs' : ''}`}
-                    disabled={disabled}
-                    onPress={() => state.setValue(field.id, option.value)}
+  if (
+    (field.kind === 'boolean' && field.required && field.defaultValue === undefined) ||
+    (field.kind === 'select' && isCompactSegmentedSelect(field))
+  ) {
+    const isBoolean = field.kind === 'boolean';
+    const options = isBoolean
+      ? [
+          { label: t('remoteAgent.form.yes'), value: 'yes' },
+          { label: t('remoteAgent.form.no'), value: 'no' },
+        ]
+      : field.options;
+    const value =
+      typeof draft === 'boolean'
+        ? draft
+          ? 'yes'
+          : 'no'
+        : typeof draft === 'object'
+          ? draft.selected[0]
+          : undefined;
+
+    return (
+      <View className="gap-1.5 py-1" testID={testID}>
+        <View className="flex-row items-center justify-between gap-3">
+          <View className="min-w-0 flex-1 gap-0.5">
+            <Text className="font-medium text-foreground text-sm">{field.label}</Text>
+            {field.description ? (
+              <Text className="text-muted-foreground text-xs">{field.description}</Text>
+            ) : null}
+          </View>
+          <RadioGroup
+            accessibilityLabel={accessibilityLabel}
+            allowDeselect={!isBoolean}
+            className="flex-row rounded-lg bg-secondary p-0.5"
+            disabled={disabled}
+            value={value}
+            onValueChange={(next: string | undefined) => {
+              // The form toggles the tapped option, including the one being cleared.
+              const tapped = next ?? value;
+              if (tapped === undefined) return;
+              if (isBoolean) state.setValue(field.id, tapped === 'yes');
+              else state.select(field, tapped);
+            }}
+          >
+            {options.map((option) => (
+              <RadioGroup.Item
+                key={option.value}
+                value={option.value}
+                accessibilityLabel={isBoolean ? `${field.label} · ${option.label}` : option.label}
+              >
+                {({ selected }) => (
+                  <View
+                    className={`min-h-7 items-center justify-center rounded-md px-2.5 ${selected ? 'bg-popover shadow-xs' : ''}`}
                   >
                     <Text
-                      className={`text-xs ${active ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                      className={`text-xs ${selected ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
                       numberOfLines={1}
                     >
                       {option.label}
                     </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-          {error ? (
-            <Text accessibilityRole="alert" className="text-right text-error text-xs">
-              {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-            </Text>
-          ) : null}
+                  </View>
+                )}
+              </RadioGroup.Item>
+            ))}
+          </RadioGroup>
         </View>
-      );
-    }
+        {error ? (
+          <Text accessibilityRole="alert" className="text-right text-error text-xs">
+            {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
+          </Text>
+        ) : null}
+      </View>
+    );
+  }
 
+  if (field.kind === 'boolean') {
     return (
       <View className="gap-1 py-1" testID={testID}>
         <View className="flex-row items-center justify-between gap-3">
@@ -886,49 +912,6 @@ function StructuredFieldRow({
 
   if (field.kind === 'select') {
     const selected = typeof draft === 'object' ? draft.selected : [];
-    if (isCompactSegmentedSelect(field)) {
-      return (
-        <View className="gap-1.5 py-1" testID={testID}>
-          <View className="flex-row items-center justify-between gap-3">
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="font-medium text-foreground text-sm">{field.label}</Text>
-              {field.description ? (
-                <Text className="text-muted-foreground text-xs">{field.description}</Text>
-              ) : null}
-            </View>
-            <View className="flex-row rounded-lg bg-secondary p-0.5">
-              {field.options.map((option) => {
-                const active = selected.includes(option.value);
-                return (
-                  <Pressable
-                    key={option.value}
-                    accessibilityLabel={option.label}
-                    accessibilityRole="radio"
-                    accessibilityState={{ checked: active, disabled }}
-                    className={`min-h-7 items-center justify-center rounded-md px-2.5 ${active ? 'bg-popover shadow-xs' : ''}`}
-                    disabled={disabled}
-                    onPress={() => state.select(field, option.value)}
-                  >
-                    <Text
-                      className={`text-xs ${active ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                      numberOfLines={1}
-                    >
-                      {option.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </View>
-          </View>
-          {error ? (
-            <Text accessibilityRole="alert" className="text-right text-error text-xs">
-              {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-            </Text>
-          ) : null}
-        </View>
-      );
-    }
-
     const customLabel = t(
       field.customText?.mode === 'note' ? 'chat.question.custom' : 'remoteAgent.form.custom',
     );

@@ -7,25 +7,28 @@ export type RadioGroupValue = string | number;
 type RadioGroupChildren<TValue> = {
   children: ReactNode;
   options?: never;
-  value: TValue;
+  value: TValue | null | undefined;
 };
 
 export type RadioGroupProps<TValue extends RadioGroupValue = string> = {
   accessibilityLabel?: string;
   className?: string;
   disabled?: boolean;
-  onValueChange: (value: NoInfer<TValue>) => void;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 } & (
-  | {
-      children: (option: NoInfer<TValue>) => ReactNode;
-      options: readonly TValue[];
-      value: NoInfer<TValue>;
-    }
-  | (string extends TValue ? RadioGroupChildren<string> : never)
-  | (number extends TValue ? RadioGroupChildren<number> : never)
-);
+  | { allowDeselect?: false; onValueChange: (value: NoInfer<TValue>) => void }
+  | { allowDeselect: true; onValueChange: (value: NoInfer<TValue> | undefined) => void }
+) &
+  (
+    | {
+        children: (option: NoInfer<TValue>) => ReactNode;
+        options: readonly TValue[];
+        value: NoInfer<TValue> | null | undefined;
+      }
+    | (string extends TValue ? RadioGroupChildren<string> : never)
+    | (number extends TValue ? RadioGroupChildren<number> : never)
+  );
 
 export type RadioGroupItemState = {
   selected: boolean;

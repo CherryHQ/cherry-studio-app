@@ -7,13 +7,7 @@ import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
-import {
-  BackgroundPressExclusion,
-  Button,
-  Input,
-  Spinner,
-  Surface,
-} from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Input, Surface } from '@cherrystudio/ui/components';
 import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -39,9 +33,6 @@ const SHEET_SURFACE_STYLE = {
   borderTopLeftRadius: TOP_CORNER_RADIUS,
   borderTopRightRadius: TOP_CORNER_RADIUS,
 };
-
-const COMPACT_FIELD_CLASS =
-  'min-h-9 border-0 bg-transparent px-0 py-1 text-sm shadow-none ios:shadow-none android:border-0 android:focus:border-0';
 
 function formatDetailJson(value: unknown): string {
   try {
@@ -396,40 +387,18 @@ export function DockActionPill({
   testID?: string;
   tone: 'destructive' | 'primary' | 'secondary';
 }) {
-  if (tone === 'destructive') {
-    return (
-      <Pressable
-        accessibilityHint={accessibilityHint}
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        accessibilityState={{ busy: loading, disabled: disabled || loading }}
-        className="min-h-11 flex-row items-center justify-center gap-2 rounded-full border border-border-strong px-4 py-2 active:opacity-75 disabled:opacity-45"
-        disabled={disabled || loading}
-        onPress={onPress}
-        testID={testID}
-      >
-        {loading ? (
-          <Spinner accessibilityElementsHidden importantForAccessibility="no" size="sm" />
-        ) : null}
-        <Text
-          className="min-w-0 shrink text-center font-medium text-base text-error"
-          numberOfLines={2}
-        >
-          {label}
-        </Text>
-      </Pressable>
-    );
-  }
-
   return (
     <Button
       accessibilityHint={accessibilityHint}
+      accessibilityLabel={label}
       disabled={disabled}
       loading={loading}
       onPress={onPress}
       shape="pill"
       testID={testID}
-      variant={tone === 'primary' ? 'default' : 'outline'}
+      variant={
+        tone === 'destructive' ? 'destructive-outline' : tone === 'primary' ? 'default' : 'outline'
+      }
     >
       <Button.Label numberOfLines={2}>{label}</Button.Label>
     </Button>
@@ -451,57 +420,27 @@ export function DockCompactPill({
   testID?: string;
   variant: 'default' | 'destructive' | 'outline' | 'quiet';
 }) {
-  if (variant === 'destructive') {
-    return (
-      <Pressable
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        accessibilityState={{ busy: loading, disabled: disabled || loading }}
-        className="min-h-9 shrink-0 flex-row items-center justify-center gap-1.5 rounded-full border border-border-strong px-4 active:opacity-75 disabled:opacity-45"
-        disabled={disabled || loading}
-        onPress={onPress}
-        testID={testID}
-      >
-        {loading ? (
-          <Spinner accessibilityElementsHidden importantForAccessibility="no" size="sm" />
-        ) : null}
-        <Text className="font-medium text-error text-sm" numberOfLines={1}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  }
-
-  if (variant === 'quiet') {
-    return (
-      <Pressable
-        accessibilityLabel={label}
-        accessibilityRole="button"
-        accessibilityState={{ disabled }}
-        className="min-h-9 shrink-0 items-center justify-center px-2 active:opacity-65 disabled:opacity-40"
-        disabled={disabled}
-        onPress={onPress}
-        testID={testID}
-      >
-        <Text className="font-medium text-muted-foreground text-sm" numberOfLines={1}>
-          {label}
-        </Text>
-      </Pressable>
-    );
-  }
-
   return (
     <Button
       key={variant}
+      accessibilityLabel={label}
       disabled={disabled}
       loading={loading}
       onPress={onPress}
       shape="pill"
-      size="sm"
+      size={variant === 'quiet' ? 'xs' : 'sm'}
       testID={testID}
-      variant={variant}
+      variant={
+        variant === 'destructive' ? 'destructive-outline' : variant === 'quiet' ? 'ghost' : variant
+      }
     >
-      <Button.Label numberOfLines={1}>{label}</Button.Label>
+      {variant === 'quiet' ? (
+        <Text className="py-0.5 font-medium text-muted-foreground text-sm" numberOfLines={1}>
+          {label}
+        </Text>
+      ) : (
+        <Button.Label numberOfLines={1}>{label}</Button.Label>
+      )}
     </Button>
   );
 }
@@ -536,7 +475,8 @@ export function InlineGuidanceRow({
         <View className="min-w-0 flex-1">
           <Input
             accessibilityLabel={accessibilityLabel}
-            className={COMPACT_FIELD_CLASS}
+            className="min-h-9 px-0 py-1 text-sm"
+            variant="bare"
             disabled={disabled}
             maxLength={maxLength}
             onChangeText={onChangeText}

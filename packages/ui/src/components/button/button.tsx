@@ -34,6 +34,7 @@ import { useTactilePress } from './use-tactile-press';
 export type ButtonVariant =
   | 'default'
   | 'destructive'
+  | 'destructive-outline'
   | 'ghost'
   | 'link'
   | 'outline'
@@ -133,6 +134,10 @@ const variantStyles: Record<ButtonVariant, { label: string; root: string; shadow
     label: 'text-destructive-foreground',
     root: 'bg-destructive',
     shadow: 'shadow-xs',
+  },
+  'destructive-outline': {
+    label: 'text-error',
+    root: 'border border-border-strong bg-transparent shadow-none',
   },
   ghost: {
     label: 'text-foreground',
@@ -272,6 +277,12 @@ function ButtonRoot({
       root,
       shapeStyles[shape],
       sizeStyles[resolvedSize].root,
+      variant === 'destructive-outline' &&
+        shape === 'pill' &&
+        !isIconOnly &&
+        (resolvedSize === 'sm'
+          ? 'min-h-9 px-4 py-0'
+          : resolvedSize === 'default' && 'min-h-11 py-2'),
       isIconOnly ? sizeStyles[resolvedSize].iconOnly : undefined,
       pressed && variant === 'ghost' && 'bg-secondary',
     );
