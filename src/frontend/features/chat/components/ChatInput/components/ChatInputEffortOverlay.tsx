@@ -497,14 +497,8 @@ function EffortOverlayHost({
         importantForAccessibility="no-hide-descendants"
         onPress={close}
         pointerEvents="auto"
-        style={{
-          height: viewportHeight,
-          left: 0,
-          position: 'absolute',
-          top: 0,
-          width: viewportWidth,
-          zIndex: 1,
-        }}
+        className="absolute top-0 left-0 z-1"
+        style={{ height: viewportHeight, width: viewportWidth }}
         testID={
           keyboardOverlayVisible
             ? 'chat-input-effort-keyboard-backdrop'
@@ -514,7 +508,7 @@ function EffortOverlayHost({
 
       <Animated.View
         accessibilityElementsHidden={isClosing}
-        className="rounded-full"
+        className="absolute z-2 rounded-full"
         importantForAccessibility={isClosing ? 'no-hide-descendants' : 'auto'}
         pointerEvents={isClosing ? 'none' : 'auto'}
         style={[sliderContainerStyle, { shadowColor: scrimColor }, sliderStyle]}
@@ -552,14 +546,16 @@ function EffortOverlayHost({
           accessibilityLabel={accessibilityLabel}
           accessibilityRole="button"
           onPress={open}
-          style={[styles.reopenTrigger, layout.gaugeFrame]}
+          className="absolute z-3"
+          style={layout.gaugeFrame}
           testID="chat-input-effort-reopen"
         />
       ) : null}
 
       <Animated.View
         pointerEvents="none"
-        style={[labelContainerStyle, layout.labelFrame, labelStyle]}
+        className="absolute z-2 items-center justify-center"
+        style={[layout.labelFrame, labelStyle]}
       >
         <View testID="chat-input-effort-label">
           {/* Reserve the widest effort label so a centered label never re-centers mid-rotation. */}
@@ -642,18 +638,7 @@ const emptyFrame: ChatInputEffortFrame = { height: 0, left: 0, top: 0, width: 0 
 // Keep the floating shadow outside the clip used by the gauge-to-slider morph.
 const sliderContainerStyle = {
   elevation: 8,
-  position: 'absolute',
   shadowOffset: { height: 8, width: 0 },
   shadowOpacity: 0.16,
   shadowRadius: 20,
-  zIndex: 2,
 } as const;
-const labelContainerStyle = {
-  alignItems: 'center',
-  justifyContent: 'center',
-  position: 'absolute',
-  zIndex: 2,
-} as const;
-const styles = StyleSheet.create({
-  reopenTrigger: { position: 'absolute', zIndex: 3 },
-});

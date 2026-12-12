@@ -30,6 +30,7 @@ const closeOpacityTiming = { ...timing, duration: duration.instant };
 export type DisclosureContentProps = {
   animateOnMount?: boolean;
   children?: ReactNode;
+  contentClassName?: string;
   onAnimatingChange?: (animating: boolean) => void;
   onClosed?: () => void;
   style?: StyleProp<ViewStyle>;
@@ -48,6 +49,7 @@ const DisclosureBody = memo(
 export function DisclosureContent({
   animateOnMount = true,
   children,
+  contentClassName,
   onAnimatingChange,
   onClosed,
   style,
@@ -214,7 +216,11 @@ export function DisclosureContent({
     >
       {mounted ? (
         <View
-          className={isMeasuringOpen ? 'absolute top-0 right-0 left-0' : undefined}
+          className={
+            [contentClassName, isMeasuringOpen && 'absolute top-0 right-0 left-0']
+              .filter(Boolean)
+              .join(' ') || undefined
+          }
           onLayout={measure}
           style={style}
         >

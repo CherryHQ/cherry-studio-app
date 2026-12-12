@@ -416,12 +416,159 @@ it.each([
   );
 });
 
+const staticStyle = { messageId: 'staticStyle' };
+tester.run('no-static-inline-style', rules['no-static-inline-style'], {
+  valid: [
+    '<View className="flex-1 gap-2" style={{ paddingBottom: insets.bottom, width, height: height * 2 }} />;',
+    '<ScrollView contentContainerStyle={{ paddingHorizontal: layoutSpacing.pageGutter, gap: layoutSpacing.itemGap }} />;',
+    '<View style={[StyleSheet.absoluteFill, { gap: 0, paddingTop: 0, width: 1, minHeight: 0, shadowOffset: { width: 8, height: 4 } }]} />;',
+    "const data = { width: 20, height: 30, gap: 8 }; <View data={data} style={{ width: '100%', height: measured }} />;",
+    'const animated = useAnimatedStyle(() => ({ height: 24, gap: 4 })); <Animated.View style={animated} />;',
+    'const GAP = 8; const snap = size + GAP; <View style={{ gap: GAP }} />;',
+    'const limit = 234; <View style={{ maxHeight: limit }} onLayout={e => setClipped(e.nativeEvent.layout.height > limit)} />;',
+    'const size = 44; function Row({ size }) { return <View style={{ width: size }} />; }',
+    'const styles = StyleSheet.create({ list: { flex: 1 }, content: { gap: 12 } }); <LegendList style={styles.list} contentContainerStyle={[styles.content, measured]} />;',
+    "import { KeyboardAvoidingView as KeyboardView } from 'react-native-keyboard-controller'; <KeyboardView style={{ flex: 1 }} />;",
+    ...[
+      'Svg',
+      'Line',
+      'Circle',
+      'Path',
+      'Rect',
+      'WebView',
+      'LegendList',
+      'FlashList',
+      'KeyboardAvoidingView',
+      'KeyboardAwareScrollView',
+      'BlurTargetView',
+      'OverKeyboardView',
+      'GestureHandlerRootView',
+    ].map(
+      (tag) => `<${tag} style={{ flex: 1, height: 24 }} contentContainerStyle={{ gap: 8 }} />;`,
+    ),
+  ],
+  invalid: [
+    ...[
+      'padding',
+      'paddingStart',
+      'paddingHorizontal',
+      'margin',
+      'marginVertical',
+      'marginBottom',
+      'gap',
+      'rowGap',
+      'columnGap',
+      'height',
+      'width',
+      'minHeight',
+      'minWidth',
+      'maxHeight',
+      'maxWidth',
+    ].map((prop) => ({ code: `<View style={{ ${prop}: 12 }} />;`, errors: [staticStyle] })),
+    ...[
+      "fontVariant: ['tabular-nums']",
+      "borderCurve: 'continuous'",
+      "width: '100%', height: '100%'",
+      'marginLeft: -4',
+      'flex: 1',
+      'flexGrow: 0',
+      'zIndex: 0',
+      'zIndex: -3',
+    ].map((property) => ({
+      code: `<Animated.View style={{ ${property} }} />;`,
+      errors: [staticStyle],
+    })),
+    {
+      code: 'const row = { gap: 8 } as const; <ScrollView contentContainerStyle={[row, { paddingBottom: insets.bottom }]} />; <View style={row} />;',
+      errors: [staticStyle],
+    },
+    {
+      code: 'const size = 36; <Input style={compact ? { height: size, minHeight: 36, width: 64 } : undefined} />;',
+      errors: [staticStyle, staticStyle, staticStyle],
+    },
+    {
+      code: 'const inset = { paddingTop: 4 }; <Pressable style={({ pressed }) => ({ ...inset, opacity: pressed ? 0.6 : 1 })} />;',
+      errors: [staticStyle],
+    },
+    {
+      code: 'const styles = StyleSheet.create({ row: { flex: 1 }, list: { gap: 8 } }); <View style={styles.row} />; <FlashList style={[styles.row, styles.list]} />;',
+      errors: [staticStyle],
+    },
+    {
+      code: "StyleSheet.create({ row: { paddingBottom: 12, borderCurve: 'continuous' } });",
+      errors: [staticStyle, staticStyle],
+    },
+    {
+      code: "import { StyleSheet as S } from 'react-native'; S.create({ card: { width: 20 } });",
+      errors: [staticStyle],
+    },
+    {
+      code: '<Pressable style={({ pressed }) => { return [base, pressed && { gap: 8 }]; }} />;',
+      errors: [staticStyle],
+    },
+  ],
+});
+
+const rawColor = { messageId: 'rawColor' };
+tester.run('no-raw-black-white', rules['no-raw-black-white'], {
+  valid: [
+    '<View className="bg-constant-black/30 text-constant-white border-border" />;',
+    '<Text accessibilityLabel="text-white" className="text-foreground" />;',
+    "const label = 'bg-black'; cn('bg-whiteboard text-blackish dark:ring-constant-white');",
+  ],
+  invalid: [
+    { code: "useResolveClassNames('bg-black/50');", errors: [rawColor] },
+    ...[
+      'bg-black',
+      'text-white',
+      'dark:border-white/60',
+      'fill-black/5',
+      'stroke-white',
+      'active:ring-black/100!',
+    ].map((token) => ({ code: `<View className="rounded-md ${token}" />;`, errors: [rawColor] })),
+    {
+      code: 'const bg = "bg-black"; <View className={active ? bg : "bg-card"} />;',
+      errors: [rawColor],
+    },
+    {
+      code: 'cn({ "text-white": active }, ["fill-black", dim && "ring-white/25"]);',
+      errors: [rawColor, rawColor, rawColor],
+    },
+    {
+      code: '<ScrollView contentContainerClassName={`${base} bg-white/80`} />;',
+      errors: [rawColor],
+    },
+  ],
+});
+
+it.each([
+  ['src/frontend/components/Row.tsx', true],
+  ['src/shared/Row.tsx', true],
+  ['packages/ui/src/components/row.tsx', false],
+] as const)('checks fixed colors and scopes static layout in %s', (filename, product) => {
+  const messages = new Linter({ cwd: root }).verify(
+    '<View className="bg-black" style={{ gap: 4 }} />;',
+    eslintConfig,
+    { filename },
+  );
+  expect(messages.filter(({ fatal }) => fatal)).toEqual([]);
+  expect(messages.filter(({ ruleId }) => ruleId === 'cherry-ui/no-raw-black-white')).toHaveLength(
+    1,
+  );
+  expect(
+    messages.filter(({ ruleId }) => ruleId === 'cherry-ui/no-static-inline-style'),
+  ).toHaveLength(product ? 1 : 0);
+});
+
 const borderRadius =
   '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) or useResolveClassNames(...) for style-object APIs -> See DESIGN.md#shape-and-spacing.';
 tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
   valid: [
     'const style = { borderRadius: 0, borderTopLeftRadius: 9999, borderBottomLeftRadius: radius };',
     'const style = { borderStartStartRadius: 0, borderEndEndRadius: 9999 };',
+    'const square = 0; const pill = 9999; <View style={{ borderRadius: square, borderTopLeftRadius: pill }} />;',
+    'const radius = 16; const data = { borderRadius: radius };',
+    'const radius = 16; function Card(radius) { return <View style={{ borderRadius: radius }} />; }',
     "const radius = useResolveClassNames('rounded-xl'); const style = { borderStartEndRadius: radius.borderRadius };",
     '<View className="rounded-full" style={{ borderEndStartRadius: radius }} />;',
     'const payload = { borderRadius: 8, borderTopRightRadius: 12, borderEndStartRadius: 16 };',
@@ -441,6 +588,22 @@ tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
     {
       code: 'StyleSheet.create({ card: { borderBottomLeftRadius: 16, borderTopRightRadius: 12 } });',
       errors: [borderRadius, borderRadius],
+    },
+    {
+      code: 'const CARD_RADIUS = 16 as const; <View style={[base, active ? { borderRadius: CARD_RADIUS } : null]} />;',
+      errors: [borderRadius],
+    },
+    {
+      code: 'const radius = 32; useAnimatedStyle(() => ({ borderTopLeftRadius: radius }));',
+      errors: [borderRadius],
+    },
+    {
+      code: 'const radius = 16; <View style={{ borderRadius: active ? radius : 0 }} />;',
+      errors: [borderRadius],
+    },
+    {
+      code: 'const radius = 12; StyleSheet.create({ card: { borderTopRightRadius: radius } });',
+      errors: [borderRadius],
     },
     {
       code: 'const style = { borderEndStartRadius: 12 as const };',
@@ -600,6 +763,8 @@ describe('React Native UI imports', () => {
       Image: "Use Image from '@cherrystudio/ui/components'.",
       Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
       Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
+      SafeAreaView:
+        "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
       ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
       TextInput: textInputReplacement,
       Modal:
@@ -618,6 +783,11 @@ describe('React Native UI imports', () => {
   });
 
   it.each([
+    [
+      'react-native-safe-area-context',
+      'SafeAreaView',
+      "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
+    ],
     ['expo-image', 'Image', '@cherrystudio/ui/components'],
     [
       'react-native-reanimated',
@@ -641,6 +811,14 @@ describe('React Native UI imports', () => {
     expect(result.messages).toMatchObject([
       { ruleId: 'no-restricted-imports', message: expect.stringContaining('useReducedMotion') },
     ]);
+  });
+
+  it('allows safe-area measurements and keeps native safe-area adapters available in CherryUI', async () => {
+    const source = 'react-native-safe-area-context';
+    expect(await lintImports(productFiles[0], ['useSafeAreaInsets'], source)).toEqual([]);
+    expect(
+      await lintImports('packages/ui/src/layout/fixture.tsx', ['SafeAreaView'], source),
+    ).toEqual([]);
   });
 
   it('allows live product preferences and the native read inside CherryUI', async () => {

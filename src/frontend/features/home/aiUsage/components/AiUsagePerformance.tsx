@@ -72,10 +72,7 @@ export function AiUsagePerformance({
               <View className="min-w-0 flex-1 basis-[40%] gap-2" key={metric}>
                 <Text className="text-muted-foreground text-xs">{t(label)}</Text>
                 <View className="gap-1">
-                  <Text
-                    className="font-semibold text-3xl text-foreground"
-                    style={{ fontVariant: ['tabular-nums'] }}
-                  >
+                  <Text className="font-semibold text-3xl text-foreground tabular-nums">
                     {formatUsageNumber(
                       value === null ? null : metric === 'tokensPerSecond' ? value : value / 1000,
                       locale,

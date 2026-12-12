@@ -179,7 +179,8 @@ describe('FullScreenLayer', () => {
     expect(host().props.style).toBeUndefined();
 
     act(() => renderer!.update(tree(true, false)));
-    expect(host().props.style).toEqual({ marginBottom: -116, zIndex: 20 });
+    expect(host().props.style).toEqual({ marginBottom: -116 });
+    expect(host().props.className).toContain('z-20');
     expect(host().props.accessibilityViewIsModal).toBe(true);
 
     act(() => renderer!.update(tree(false, false)));
@@ -201,7 +202,8 @@ describe('FullScreenLayer', () => {
     act(() => host().props.onLayout());
 
     act(() => renderer!.update(tree(true, false)));
-    expect(host().props.style).toEqual({ marginBottom: 0, zIndex: 20 });
+    expect(host().props.style).toEqual({ marginBottom: 0 });
+    expect(host().props.className).toContain('z-20');
   });
 
   function tree(first: boolean, second: boolean) {

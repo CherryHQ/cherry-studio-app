@@ -49,6 +49,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useResolveClassNames } from 'uniwind';
 
 import { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from '../../layout/keyboard-geometry';
+import { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from '../../layout/sheet-geometry';
 import { cn } from '../../utils';
 import { focusMenuTarget } from '../menu/menu-focus';
 import { useNavigationOverlay } from '../portal/overlay-navigation';
@@ -56,8 +57,6 @@ import { useNavigationOverlay } from '../portal/overlay-navigation';
 const CLOSED_INDEX = 0;
 const OPEN_INDEX = 1;
 const TOP_INSET = 12;
-const MAX_CARD_WIDTH = 720;
-const TOP_CORNER_RADIUS = 32;
 const OVERLAY_HANDLE_HEIGHT = 32;
 const RESIZABLE_HANDLE_HEIGHT = 44;
 const HEIGHT_RATIOS = {
@@ -218,7 +217,7 @@ export function BottomSheet(props: BottomSheetProps) {
   const isConstrainedPane = bounds.insetLeft > insets.left || bounds.insetRight > insets.right;
   const isWideWindow = windowWidth >= 800 || isConstrainedPane;
   const paneWidth = Math.max(0, windowWidth - effectiveLeft - effectiveRight);
-  const cardWidth = Math.max(0, Math.min(MAX_CARD_WIDTH, paneWidth));
+  const cardWidth = Math.max(0, Math.min(SHEET_GEOMETRY.maxWidth, paneWidth));
   const availableCardHeight = Math.max(0, windowHeight - insets.top - TOP_INSET);
   const { height, onSizeChange, size, sizes } = props;
   const hasHeader = title != null || Boolean(backAction || closeAction || headerAction);
@@ -621,7 +620,7 @@ export function BottomSheet(props: BottomSheetProps) {
           }
           pointerEvents={!active || childCount > 0 ? 'none' : 'auto'}
           style={[
-            styles.card,
+            SHEET_SURFACE_STYLE,
             followsKeyboardContentHeight
               ? { flex: 1, width: cardWidth }
               : { height: cardHeight, width: cardWidth },
@@ -789,11 +788,6 @@ function resolveSheetHeights(
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderCurve: 'continuous',
-    borderTopLeftRadius: TOP_CORNER_RADIUS,
-    borderTopRightRadius: TOP_CORNER_RADIUS,
-  },
   layout: {
     alignItems: 'center',
   },

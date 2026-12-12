@@ -1,5 +1,6 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import { ScrollInteractionBoundary } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { type Href, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -130,12 +131,11 @@ export function MoreScreen() {
         {(scrollHandlers) => (
           <ScrollView
             {...scrollHandlers}
+            contentContainerClassName="grow pt-3"
             contentContainerStyle={{
-              flexGrow: 1,
-              paddingBottom: insets.bottom + dockClearance + 24,
-              paddingLeft: insets.left + 16,
-              paddingRight: insets.right + 16,
-              paddingTop: 12,
+              paddingBottom: insets.bottom + dockClearance + layoutSpacing.listBottomPadding,
+              paddingLeft: insets.left + layoutSpacing.pageGutter,
+              paddingRight: insets.right + layoutSpacing.pageGutter,
             }}
             contentInsetAdjustmentBehavior="automatic"
             scrollEnabled={!dragState && !armedCardId}

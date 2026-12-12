@@ -9,6 +9,7 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { loggerService } from '@logger';
 import { useIsFocused, usePathname, useRouter } from 'expo-router';
@@ -23,7 +24,7 @@ import {
   useState,
 } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, Text, View } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -80,7 +81,6 @@ import { createAgentSkillBindingDraft } from './utils/agentSkillSettings';
 import { createAgentToolBindingDraft } from './utils/agentToolSettings';
 
 const agentFormAvatarSize = 96;
-const agentFormContentPadding = 12;
 const EMPTY_FOLDERS: readonly FileFolder[] = [];
 const logger = loggerService.withContext('AgentEditor');
 // Organization providers cannot be added from here.
@@ -564,14 +564,11 @@ function AgentEditForm({
   // `contentInsetAdjustmentBehavior`, because presenting the image picker's
   // full-screen modal wipes whatever the scroll view adjusted for itself.
   const scrollContentStyle = useMemo(
-    () => [
-      styles.scrollContent,
-      {
-        paddingBottom:
-          agentFormContentPadding +
-          (presentation.presentation === 'sheet' || template ? 0 : safeAreaInsets.bottom),
-      },
-    ],
+    () => ({
+      paddingBottom:
+        layoutSpacing.itemGap +
+        (presentation.presentation === 'sheet' || template ? 0 : safeAreaInsets.bottom),
+    }),
     [presentation.presentation, safeAreaInsets.bottom, template],
   );
   const title = isEditing ? t('agent.edit.title') : t('agent.create.title');
@@ -617,16 +614,17 @@ function AgentEditForm({
         behavior="padding"
         enabled={presentation.presentation !== 'sheet'}
         keyboardVerticalOffset={headerHeight}
-        style={styles.scroll}
+        className="flex-1"
       >
         <ScrollView
           alwaysBounceVertical={false}
+          contentContainerClassName="gap-6 px-4 pt-3"
           contentContainerStyle={scrollContentStyle}
           contentInsetAdjustmentBehavior="never"
           keyboardDismissMode="on-drag"
           keyboardShouldPersistTaps="handled"
           showsVerticalScrollIndicator={false}
-          style={styles.scroll}
+          className="flex-1"
         >
           <View className="gap-6">
             {/* The hero is the one primary object: who this Agent is. Create and edit
@@ -973,14 +971,3 @@ function AgentEditForm({
     </AgentEditorFrame>
   );
 }
-
-const styles = StyleSheet.create({
-  scroll: {
-    flex: 1,
-  },
-  scrollContent: {
-    gap: 24,
-    paddingHorizontal: 16,
-    paddingTop: agentFormContentPadding,
-  },
-});

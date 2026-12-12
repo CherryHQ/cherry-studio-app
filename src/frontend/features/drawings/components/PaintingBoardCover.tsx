@@ -56,7 +56,7 @@ export function PaintingBoardCover({
                   contentFit="cover"
                   recyclingKey={cell.key}
                   source={cell.uri}
-                  style={{ height: '100%', width: '100%' }}
+                  className="size-full"
                   transition={120}
                 />
               ) : (

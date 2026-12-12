@@ -18,7 +18,7 @@ export function ChatInputEffortGauge({
   ref,
 }: ChatInputEffortGaugeProps) {
   return (
-    <View ref={ref} collapsable={false} style={gaugeFootprintStyle}>
+    <View ref={ref} collapsable={false} className="size-8">
       <Composer.Action
         accessibilityLabel={accessibilityLabel}
         className="bg-transparent"
@@ -31,5 +31,3 @@ export function ChatInputEffortGauge({
     </View>
   );
 }
-
-const gaugeFootprintStyle = { height: 32, width: 32 } as const;

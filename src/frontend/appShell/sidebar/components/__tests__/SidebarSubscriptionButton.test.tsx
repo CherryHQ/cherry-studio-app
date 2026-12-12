@@ -18,6 +18,7 @@ let mockAccount: { isEnterprise: boolean; isSignedIn: boolean };
 let mockCloud: CloudState;
 let renderer: ReactTestRenderer;
 
+jest.mock('uniwind', () => ({ useResolveClassNames: () => ({}) }));
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');

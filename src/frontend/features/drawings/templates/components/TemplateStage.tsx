@@ -345,7 +345,8 @@ export function TemplateStage({
 
         <Animated.View
           pointerEvents={mode === 'browse' ? 'auto' : 'none'}
-          style={[styles.tabs, { top: tabsTop }, browseChromeStyle]}
+          className="absolute inset-x-0 gap-2.5"
+          style={[{ top: tabsTop }, browseChromeStyle]}
         >
           <View className="mx-auto h-1.5 w-9 rounded-full bg-border-strong" />
           <ScrollView
@@ -414,7 +415,8 @@ export function TemplateStage({
 
         <Animated.View
           pointerEvents={mode === 'browse' ? 'box-none' : 'none'}
-          style={[styles.footer, { top: cardTop + cardHeight + 28 }]}
+          className="absolute inset-x-0 gap-6"
+          style={{ top: cardTop + cardHeight + 28 }}
         >
           <Animated.View className="items-center gap-1 px-8" style={infoStyle}>
             <Text className="text-center font-semibold text-2xl text-foreground" numberOfLines={1}>
@@ -513,7 +515,7 @@ function StageCard({
           cachePolicy="memory-disk"
           contentFit="cover"
           source={template.preview}
-          style={styles.fill}
+          className="size-full"
         />
       </View>
     </Animated.View>
@@ -522,10 +524,7 @@ function StageCard({
 
 const styles = StyleSheet.create({
   ambient: { ...StyleSheet.absoluteFill, transform: [{ scale: 1.2 }] },
-  fill: { height: '100%', width: '100%' },
-  footer: { gap: 24, left: 0, position: 'absolute', right: 0 },
   group: { left: 0, position: 'absolute', right: 0 },
   panel: { bottom: 0, left: 0, position: 'absolute', right: 0 },
-  tabs: { gap: 10, left: 0, position: 'absolute', right: 0 },
   useHeader: { left: 0, position: 'absolute', right: 0 },
 });

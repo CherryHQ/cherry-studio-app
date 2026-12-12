@@ -15,7 +15,7 @@ jest.mock('heroui-native/hooks', () => ({
 }));
 
 jest.mock('heroui-native/utils', () => ({
-  cn: (...classes: (false | null | string | undefined)[]) => classes.filter(Boolean).join(' '),
+  cn: jest.requireActual('tailwind-merge').twMerge,
 }));
 
 jest.mock('uniwind', () => {
@@ -98,6 +98,22 @@ describe('Input', () => {
     mockNativeInputNode.focus.mockClear();
     mockTextFieldState = undefined;
     jest.restoreAllMocks();
+  });
+
+  test('lets a compact number field override the outline minimum height', () => {
+    renderInput(
+      <Input
+        accessibilityLabel="Count"
+        inputMode="numeric"
+        className="h-9 min-h-9 w-16 text-center"
+        value="1"
+      />,
+    );
+    const input = renderer!.root.findByProps({ mockComponent: 'hero-input' });
+    const classes = input.props.className.split(' ');
+    expect(classes).toEqual(expect.arrayContaining(['h-9', 'min-h-9', 'w-16', 'text-center']));
+    expect(classes).not.toContain('min-h-10');
+    expect(input.props.style).toBeUndefined();
   });
 
   test('uses the HeroUI outline by default', () => {

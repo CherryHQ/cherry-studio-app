@@ -142,10 +142,9 @@ export function AiUsageTrend({
           <Text
             className={
               metric === 'cost'
-                ? 'font-medium text-base text-foreground'
-                : 'font-semibold text-4xl text-foreground'
+                ? 'font-medium text-base text-foreground tabular-nums'
+                : 'font-semibold text-4xl text-foreground tabular-nums'
             }
-            style={{ fontVariant: ['tabular-nums'] }}
           >
             {metric === 'cost'
               ? t('aiUsage.cost')
@@ -201,10 +200,7 @@ export function AiUsageTrend({
           >
             {chart.currency ? (
               <View className="flex-row items-baseline justify-between gap-3">
-                <Text
-                  className="shrink font-semibold text-2xl text-foreground"
-                  style={{ fontVariant: ['tabular-nums'] }}
-                >
+                <Text className="shrink font-semibold text-2xl text-foreground tabular-nums">
                   {formatUsageCost(chart.total, chart.currency, locale, 'narrowSymbol')}
                 </Text>
                 <Text className="text-muted-foreground text-xs">{chart.currency}</Text>
@@ -230,10 +226,7 @@ export function AiUsageTrend({
         {metrics.map(([label, amount]) => (
           <View className="min-h-9 flex-row items-center justify-between gap-4" key={label}>
             <Text className="min-w-0 flex-1 text-muted-foreground text-sm">{label}</Text>
-            <Text
-              className="max-w-[60%] shrink text-right font-medium text-base text-foreground"
-              style={{ fontVariant: ['tabular-nums'] }}
-            >
+            <Text className="max-w-[60%] shrink text-right font-medium text-base text-foreground tabular-nums">
               {amount}
             </Text>
           </View>
@@ -267,9 +260,8 @@ export function AiUsageTrend({
             <View className="min-w-0 max-w-[60%] shrink items-end gap-1">
               {costs.map((cost) => (
                 <Text
-                  className="text-right font-medium text-base text-foreground"
+                  className="text-right font-medium text-base text-foreground tabular-nums"
                   key={cost.currency}
-                  style={{ fontVariant: ['tabular-nums'] }}
                 >
                   {formatUsageCost(cost.total, cost.currency, locale)}
                 </Text>

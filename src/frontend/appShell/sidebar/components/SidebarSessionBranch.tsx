@@ -6,7 +6,7 @@ import { View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
 import Animated, { useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import Svg, { Circle, Line, Path } from 'react-native-svg';
-import { useUniwind } from 'uniwind';
+import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
@@ -246,6 +246,7 @@ export function SidebarSessionBranchToggle({
   disabled?: boolean;
 }) {
   const { t } = useTranslation();
+  const buttonStyle = useResolveClassNames('min-h-11 w-11 items-center justify-center');
   return (
     <Pressable
       accessibilityRole="button"
@@ -257,10 +258,7 @@ export function SidebarSessionBranchToggle({
       disabled={disabled}
       onPress={action.toggle}
       style={({ pressed }) => ({
-        width: 44,
-        minHeight: 44,
-        alignItems: 'center',
-        justifyContent: 'center',
+        ...buttonStyle,
         opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
       })}
       testID={`sidebar-session-expand-${sessionId}`}

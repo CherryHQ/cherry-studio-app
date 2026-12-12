@@ -47,9 +47,6 @@ export function ChatInputPrimaryAction({
   );
 }
 
-// The send glyph's circle fills 938 of its 1024 units, so a 32pt icon draws a 29pt disc. Matching
-// it keeps the slot one size whichever action holds it.
-const DISC_SIZE = 29;
 /** Listening rests a little smaller and speech grows it back; the editor clips anything larger. */
 const QUIET_SCALE = 0.86;
 
@@ -92,9 +89,10 @@ function DictationButton({ state, level, start, stop }: Dictation) {
       }}
       testID="chat-composer-dictation"
     >
+      {/* Match the 29pt circle drawn inside the 32pt send glyph. */}
       <Animated.View
-        className="items-center justify-center rounded-full bg-foreground"
-        style={[{ height: DISC_SIZE, width: DISC_SIZE }, discStyle]}
+        className="size-7.25 items-center justify-center rounded-full bg-foreground"
+        style={discStyle}
       >
         {state === 'finishing' ? (
           <Spinner

@@ -1,7 +1,6 @@
 import { Button, Input, TextField } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -57,7 +56,7 @@ export function ProviderModelManualForm({
         <View className="flex-1">
           <KeyboardAwareScrollView
             bottomOffset={16}
-            contentContainerStyle={styles.scrollContent}
+            contentContainerClassName="gap-6 px-4 pt-5 pb-8"
             contentInsetAdjustmentBehavior="automatic"
             disableScrollOnKeyboardHide
             keyboardDismissMode="on-drag"
@@ -116,12 +115,3 @@ export function ProviderModelManualForm({
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  scrollContent: {
-    gap: layoutSpacing.sectionGap,
-    paddingBottom: 32,
-    paddingHorizontal: layoutSpacing.pageGutter,
-    paddingTop: layoutSpacing.sheetGutter,
-  },
-});

@@ -14,6 +14,13 @@ import {
   resolveTurnDirectoryTickCount,
 } from '../components/ChatTurnDirectory';
 
+jest.mock('uniwind', () => ({
+  useResolveClassNames: (classes: string) =>
+    classes === 'pt-1.5 pr-3 pb-2.5 pl-2'
+      ? { paddingTop: 6, paddingBottom: 10, paddingLeft: 8, paddingRight: 12 }
+      : {},
+}));
+
 const mockToastShow = jest.fn();
 const mockHaptic = jest.fn();
 let mockReducedMotion = false;

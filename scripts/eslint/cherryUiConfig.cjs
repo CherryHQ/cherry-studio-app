@@ -62,6 +62,7 @@ const legacyUiAllowlist = {
 const productOnlyRules = new Set([
   'no-manual-press-scale',
   'no-arbitrary-spacing-radius',
+  'no-static-inline-style',
   'no-input-color-overrides',
 ]);
 const namespaces = {
@@ -76,6 +77,8 @@ const namespaces = {
   'cherry-ui': [
     'no-input-color-overrides',
     'no-arbitrary-spacing-radius',
+    'no-static-inline-style',
+    'no-raw-black-white',
     'no-numeric-border-radius',
     'no-numeric-font-weight',
     'no-identical-ternary-style',
@@ -97,7 +100,9 @@ function uiRuleBlocks(files) {
         .map((name) => ({
           name: `${namespace}/${name}`,
           files:
-            namespace === 'cherry-ui' && !productOnlyRules.has(name)
+            namespace === 'cherry-ui' &&
+            !productOnlyRules.has(name) &&
+            name !== 'no-raw-black-white'
               ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
               : files,
           ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
@@ -124,6 +129,8 @@ const sharedUiImportRestrictions = [
 ];
 
 const productUiReplacements = {
+  SafeAreaView:
+    "Use useSafeAreaInsets() from 'react-native-safe-area-context' with layout classes/styles instead of SafeAreaView.",
   Button: "Use Button from '@cherrystudio/ui/components'.",
   Image: "Use Image from '@cherrystudio/ui/components'.",
   Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
@@ -141,6 +148,11 @@ const productUiImportRestrictions = [
     importNames: [name],
     message,
   })),
+  {
+    name: 'react-native-safe-area-context',
+    importNames: ['SafeAreaView'],
+    message: productUiReplacements.SafeAreaView,
+  },
   {
     name: 'expo-image',
     importNames: ['ImageProps', 'ImageSource'],

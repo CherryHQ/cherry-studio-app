@@ -106,7 +106,10 @@ const IosTabScreen = memo(function IosTabScreen({
 }: IosTabScreenProps) {
   return (
     <Screen activityState={activityState} enabled style={StyleSheet.absoluteFill}>
-      <Animated.View style={[baseScreenStyle, animatedStyle]}>
+      <Animated.View
+        className="relative flex-1 overflow-hidden"
+        style={[baseScreenStyle, animatedStyle]}
+      >
         {render?.()}
         {isRevealed ? (
           <Animated.View pointerEvents="none" style={[scrimBaseStyle, underlayScrimStyle]} />
@@ -249,7 +252,11 @@ function IosTabEdgeBackSurface({
 
   return (
     <GestureDetector gesture={gesture}>
-      <View collapsable={false} style={[styles.screenContent, { backgroundColor }]}>
+      <View
+        collapsable={false}
+        className="relative flex-1 overflow-hidden"
+        style={{ backgroundColor }}
+      >
         {children}
       </View>
     </GestureDetector>
@@ -413,10 +420,7 @@ function IosMainTabsContent({
   });
 
   const moreStackRoute = getNavStackRoute('more');
-  const baseScreenStyle = useMemo(
-    () => [styles.screenContent, { backgroundColor }],
-    [backgroundColor],
-  );
+  const baseScreenStyle = useMemo(() => ({ backgroundColor }), [backgroundColor]);
   const scrimBaseStyle = useMemo(
     () => [StyleSheet.absoluteFill, { backgroundColor: scrimColor }],
     [scrimColor],
@@ -507,5 +511,4 @@ export function MainTabsNavigator() {
 
 const styles = StyleSheet.create({
   screenContainer: { flex: 1 },
-  screenContent: { flex: 1, position: 'relative', overflow: 'hidden' },
 });

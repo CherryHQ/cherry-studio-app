@@ -251,6 +251,9 @@ function classNameVisitors(check, sourceCode) {
   const selector = sourceCode
     ? 'JSXAttribute[name.name=/[cC]lassName$/]'
     : 'JSXAttribute[name.name="className"]';
+  const calls = sourceCode
+    ? 'CallExpression[callee.name=/^(cn|useResolveClassNames)$/]'
+    : 'CallExpression[callee.name="cn"]';
 
   function inspect(node) {
     node = unwrap(node);
@@ -287,7 +290,7 @@ function classNameVisitors(check, sourceCode) {
     [selector]({ value }) {
       inspect(value?.type === 'JSXExpressionContainer' ? value.expression : value);
     },
-    'CallExpression[callee.name="cn"]'(node) {
+    [calls](node) {
       node.arguments.forEach(inspect);
     },
   };
@@ -487,8 +490,197 @@ function noManualPressScale({ sourceCode, report }) {
   };
 }
 
+const nativeStyleTargets = new Set([
+  'Svg',
+  'Line',
+  'Circle',
+  'Path',
+  'Rect',
+  'WebView',
+  'LegendList',
+  'FlashList',
+  'KeyboardAvoidingView',
+  'KeyboardAwareScrollView',
+  'BlurTargetView',
+  'OverKeyboardView',
+  'GestureHandlerRootView',
+  'ScreenContainer',
+  'SearchField',
+]);
+
+function isNativeStyleProp(sourceCode, attr) {
+  if (attr.type !== 'JSXAttribute' || !['style', 'contentContainerStyle'].includes(attr.name.name))
+    return false;
+  const tag = attr.parent.name;
+  const imported = importedBinding(sourceCode, tag);
+  return (
+    nativeStyleTargets.has(imported?.name ?? memberName(tag) ?? tag.name) ||
+    imported?.source.startsWith('@legendapp/list') ||
+    imported?.source === 'react-native-svg'
+  );
+}
+
+function isSharedGeometry(sourceCode, expression) {
+  const variable = binding(sourceCode, expression);
+  if (!variable) return false;
+  // Exported dimensions can also drive geometry in a different module.
+  if (variable.defs[0]?.parent?.parent?.type === 'ExportNamedDeclaration') return true;
+  return variable.references.some(
+    (ref) =>
+      ref.isRead() &&
+      sourceCode
+        .getAncestors(ref.identifier)
+        .some(
+          (parent) =>
+            parent.type === 'BinaryExpression' &&
+            ['+', '-', '*', '/', '%', '<', '<=', '>', '>='].includes(parent.operator),
+        ),
+  );
+}
+
+function numericLiteral(node) {
+  if (node?.type === 'Literal' && typeof node.value === 'number') return node.value;
+  if (node?.type !== 'UnaryExpression' || typeof node.argument.value !== 'number') return;
+  if (node.operator === '-') return -node.argument.value;
+  if (node.operator === '+') return node.argument.value;
+}
+
+function isStaticStyleProperty(sourceCode, property) {
+  const key = propertyName(property);
+  const expression = unwrap(property.value);
+  const value = localValue(sourceCode, expression);
+  const number = numericLiteral(value);
+  if (number !== undefined) {
+    if (key === 'flex') return number === 1;
+    if (key === 'flexGrow') return number === 0;
+    if (key === 'zIndex') return Number.isInteger(number);
+    if (number === 0 || isSharedGeometry(sourceCode, expression)) return false;
+    if (/^(?:padding|margin|gap$|rowGap$|columnGap$)/.test(key)) return true;
+    return number !== 1 && /^(?:width|height|(?:min|max)(?:Width|Height))$/.test(key);
+  }
+  if (key === 'borderCurve') return value?.value === 'continuous';
+  if (key === 'fontVariant') {
+    return (
+      value?.type === 'ArrayExpression' &&
+      value.elements.length === 1 &&
+      unwrap(value.elements[0])?.value === 'tabular-nums'
+    );
+  }
+  // Report a full-size pair once, and leave percentage-based sizing alone.
+  return (
+    key === 'height' &&
+    value?.value === '100%' &&
+    property.parent.properties.some(
+      (p) => propertyName(p) === 'width' && localValue(sourceCode, p.value)?.value === '100%',
+    )
+  );
+}
+
+function noStaticInlineStyle({ sourceCode, report }) {
+  const seen = new Set();
+
+  // Follow only values that reach a style prop, never nested data such as shadowOffset.
+  function inspect(expression) {
+    const style = localValue(sourceCode, expression);
+    if (!style || seen.has(style)) return;
+    seen.add(style);
+    if (style.type === 'ObjectExpression') {
+      for (const property of style.properties) {
+        if (property.type === 'SpreadElement') inspect(property.argument);
+        else if (isStaticStyleProperty(sourceCode, property)) {
+          report({
+            node: property,
+            messageId: 'staticStyle',
+            data: { prop: propertyName(property) },
+          });
+        }
+      }
+    } else if (style.type === 'ArrayExpression') {
+      style.elements.forEach(inspect);
+    } else if (style.type === 'ConditionalExpression') {
+      inspect(style.consequent);
+      inspect(style.alternate);
+    } else if (style.type === 'LogicalExpression') {
+      if (style.operator !== '&&') inspect(style.left);
+      inspect(style.right);
+    } else if (functionTypes.has(style.type)) {
+      if (style.body.type !== 'BlockStatement') {
+        inspect(style.body);
+        return;
+      }
+      someInBody(sourceCode, style.body, (node) => {
+        if (node.type === 'ReturnStatement') inspect(node.argument);
+        return false;
+      });
+    }
+  }
+
+  return {
+    'JSXAttribute[name.name=/^(style|contentContainerStyle)$/]'(attr) {
+      if (!isNativeStyleProp(sourceCode, attr)) inspect(attr.value?.expression);
+    },
+    CallExpression({ callee, arguments: args, parent }) {
+      if (memberName(callee) !== 'create') return;
+      const owner = importedBinding(sourceCode, callee.object);
+      if ((owner?.name ?? callee.object.name) !== 'StyleSheet') return;
+      const entries = localValue(sourceCode, args[0]);
+      if (entries?.type !== 'ObjectExpression') return;
+      const refs = binding(sourceCode, parent.id)?.references ?? [];
+      for (const entry of entries.properties) {
+        // A sheet can mix native-only list styles with ordinary View styles.
+        const uses = refs.filter(
+          (ref) => ref.isRead() && memberName(ref.identifier.parent) === propertyName(entry),
+        );
+        if (
+          uses.length &&
+          uses.every((ref) =>
+            sourceCode
+              .getAncestors(ref.identifier)
+              .some((ancestor) => isNativeStyleProp(sourceCode, ancestor)),
+          )
+        )
+          continue;
+        inspect(entry.value);
+      }
+    },
+  };
+}
+
 module.exports = {
   rules: {
+    'no-static-inline-style': {
+      meta: {
+        schema: [],
+        messages: {
+          staticStyle:
+            '[cherry-ui] Static "{{prop}}" style -> Use Uniwind className or contentContainerClassName. Use layoutSpacing for numeric layout APIs.',
+        },
+      },
+      create: noStaticInlineStyle,
+    },
+    'no-raw-black-white': {
+      meta: {
+        schema: [],
+        messages: {
+          rawColor:
+            '[cherry-ui] Raw color "{{className}}" -> Use a semantic color or constant-black / constant-white for fixed overlays.',
+        },
+      },
+      create({ sourceCode, report }) {
+        return classNameVisitors((node, text) => {
+          if (typeof text !== 'string') return;
+          for (const className of text.split(/\s+/)) {
+            if (
+              /(?:^|:)!?(?:bg|text|border|fill|stroke|ring)-(?:black|white)(?:\/\d+)?!?$/.test(
+                className,
+              )
+            ) {
+              report({ node, messageId: 'rawColor', data: { className } });
+            }
+          }
+        }, sourceCode);
+      },
+    },
     'no-manual-press-scale': {
       meta: {
         schema: [],
@@ -778,15 +970,16 @@ module.exports = {
         return {
           'ObjectExpression > Property'(node) {
             if (!radiusProperties.has(propertyName(node))) return;
-            const radius = unwrap(node.value);
-            if (radius.type !== 'Literal') return;
-            const { value } = radius;
-            if (
-              typeof value === 'number' &&
-              value !== 0 &&
-              value !== 9999 &&
-              isStyleContext(context.sourceCode, node)
-            ) {
+            const radius = localValue(context.sourceCode, node.value);
+            const values =
+              radius?.type === 'ConditionalExpression'
+                ? [radius.consequent, radius.alternate]
+                : [radius];
+            const hardcoded = values.some((branch) => {
+              const value = numericLiteral(localValue(context.sourceCode, branch));
+              return value !== undefined && value !== 0 && value !== 9999;
+            });
+            if (hardcoded && isStyleContext(context.sourceCode, node)) {
               context.report({ node, messageId: 'radius' });
             }
           },
