@@ -1,10 +1,11 @@
 import { easing } from '@cherrystudio/ui/motion';
+import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withTiming,
@@ -54,21 +55,22 @@ export function SidebarTitle({ name, width }: SidebarTitleProps) {
   const lap = !fits && textWidth > width ? textWidth + lapGap : 0;
 
   const isVisible = useSidebarPresence() !== 'closed';
-  const reducedMotion = useReducedMotion();
+  const canScroll = useAmbientMotion(isVisible && lap > 0);
   const offset = useSharedValue(0);
   useEffect(() => {
     cancelAnimation(offset);
     offset.value = 0;
-    if (!isVisible || reducedMotion || !lap) return;
+    if (!canScroll) return;
     // The second copy sits exactly one lap behind, so snapping back to 0 is seamless.
     offset.value = withDelay(
       lapDelay,
       withTiming(-lap, { duration: (lap / lapSpeed) * 1000, easing: easing.linear }, (finished) => {
         if (finished) offset.value = 0;
       }),
+      ReduceMotion.Never,
     );
     return () => cancelAnimation(offset);
-  }, [isVisible, lap, offset, reducedMotion]);
+  }, [canScroll, lap, offset]);
   const lapStyle = useAnimatedStyle(() => ({ transform: [{ translateX: offset.value }] }));
 
   return (

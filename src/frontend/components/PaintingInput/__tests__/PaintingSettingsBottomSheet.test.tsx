@@ -41,6 +41,9 @@ jest.mock('@cherrystudio/ui/components', () => {
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { selection: jest.fn() } }));
 let mockReducedMotion = false;
 let mockOnAnimationFinished: ((finished: boolean) => void) | undefined;
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useRef } = jest.requireActual('react');
   const { View: AnimatedView } = jest.requireActual('react-native');
@@ -50,7 +53,6 @@ jest.mock('react-native-reanimated', () => {
     Easing: { bezier: () => jest.fn(), linear: jest.fn() },
     ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (resolve: () => unknown) => resolve(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
       const value = useRef(initial);
       return { get: () => value.current, set: (next: number) => (value.current = next) };

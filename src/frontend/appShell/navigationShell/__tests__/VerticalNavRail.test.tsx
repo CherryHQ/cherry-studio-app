@@ -60,6 +60,9 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
+  fadeFastEnter: {},
+  fadeExit: {},
+  rowLayoutTransition: {},
   duration: { fast: 200 },
   easing: { settle: 'settle' },
 }));
@@ -67,11 +70,6 @@ jest.mock('@cherrystudio/ui/motion-preferences', () => ({ useLiveReducedMotion: 
 
 jest.mock('react-native-reanimated', () => {
   const { View } = jest.requireActual('react-native');
-  const transition = {
-    duration: () => transition,
-    easing: () => transition,
-    reduceMotion: () => transition,
-  };
   return {
     __esModule: true,
     default: {
@@ -80,11 +78,7 @@ jest.mock('react-native-reanimated', () => {
         return createElement(View, props);
       },
     },
-    FadeIn: transition,
-    FadeOut: transition,
-    LinearTransition: transition,
     ReduceMotion: { Never: 'never', System: 'system' },
-    ZoomIn: transition,
     useAnimatedStyle: (factory: () => object) => factory(),
     useSharedValue: <T,>(initialValue: T) => createMockSharedValue(initialValue),
     withTiming: (value: number) => value,

@@ -17,6 +17,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import type { TFunction } from 'i18next';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -34,7 +35,6 @@ import {
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -127,7 +127,7 @@ export function PaintingSettingsBottomSheet({
   const activeSubpage = activeStack && !activeStack.exiting ? activeStack.page : null;
   const gif = getGifParamConstraints(resolvedMode, values);
   const { onLayout, width } = useLayoutWidth();
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const progress = useSharedValue(0);
   const direction = I18nManager.isRTL ? -1 : 1;
   const travel = reduced ? 0 : width * direction;
@@ -720,7 +720,7 @@ function RatioStrip({
   const { t } = useTranslation();
   const scroller = useRef<ScrollViewInstance>(null);
   const offset = useRef(0);
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const { onLayout, width: viewportWidth } = useLayoutWidth();
   const { onLayout: onTextLayout, width: textWidth } = useLayoutWidth();
   const cards = options.map((option) => ({

@@ -8,6 +8,7 @@ import {
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { memo, useCallback, useMemo, useRef, useState } from 'react';
@@ -27,7 +28,6 @@ import Animated, {
   ReduceMotion,
   type SharedValue,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -158,7 +158,7 @@ export function ChatTurnDirectory({
   const [isOpen, setIsOpen] = useState(false);
   const [hasExited, setHasExited] = useState(true);
   const motion = useSharedValue(0);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const presentation = useRef({ open: false, closeId: 0 });
   const tickCount = resolveTurnDirectoryTickCount(turnCount);
 
@@ -177,7 +177,7 @@ export function ChatTurnDirectory({
         : withTiming(1, {
             duration: duration.slow,
             easing: easing.overshoot,
-            reduceMotion: ReduceMotion.System,
+            reduceMotion: ReduceMotion.Never,
           }),
     );
   }, [motion, reducedMotion]);
@@ -202,7 +202,7 @@ export function ChatTurnDirectory({
         {
           duration: duration.base,
           easing: easing.settle,
-          reduceMotion: ReduceMotion.System,
+          reduceMotion: ReduceMotion.Never,
         },
         (finished) => {
           if (finished) scheduleOnRN(finishExit, closeId);

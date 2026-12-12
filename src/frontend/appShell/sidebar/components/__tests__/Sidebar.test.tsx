@@ -69,14 +69,16 @@ jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200, instant: 120 },
   easing: { settle: (value: number) => value },
 }));
+jest.mock('@cherrystudio/ui/motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
 jest.mock('react-native-reanimated', () => {
   const { useState } = jest.requireActual('react');
   return {
     __esModule: true,
     default: { View: jest.requireActual('react-native').View },
-    ReduceMotion: { System: 'system' },
+    ReduceMotion: { Never: 'never' },
     useAnimatedStyle: (style: () => object) => style(),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) => {
       const [sharedValue] = useState(() => {
         let value = initial;
@@ -620,7 +622,7 @@ describe('Sidebar', () => {
     expect(mockWithTiming).toHaveBeenCalledWith(1, {
       duration: duration.fast,
       easing: easing.settle,
-      reduceMotion: 'system',
+      reduceMotion: 'never',
     });
   });
 
@@ -641,7 +643,7 @@ describe('Sidebar', () => {
     });
     expect(mockWithTiming).toHaveBeenLastCalledWith(
       0,
-      { duration: duration.instant, easing: easing.settle, reduceMotion: 'system' },
+      { duration: duration.instant, easing: easing.settle, reduceMotion: 'never' },
       expect.any(Function),
     );
 
@@ -687,7 +689,7 @@ describe('Sidebar', () => {
       expect(mockWithTiming).toHaveBeenLastCalledWith(1, {
         duration: duration.fast,
         easing: easing.settle,
-        reduceMotion: 'system',
+        reduceMotion: 'never',
       });
 
       if (closedAgain) {

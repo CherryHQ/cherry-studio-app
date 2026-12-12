@@ -1,4 +1,5 @@
 import { duration, easing } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { type Href, useGlobalSearchParams, useRouter, useSegments } from 'expo-router';
 import type { DrawerContentComponentProps } from 'expo-router/drawer';
 import { type NavigationState, StackActions, TabActions } from 'expo-router/react-navigation';
@@ -17,7 +18,6 @@ import { Keyboard, StyleSheet, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withTiming,
 } from 'react-native-reanimated';
@@ -410,7 +410,7 @@ function SidebarContent({
     setClosingSearchWidth(activeSearchWidth);
   }
   const [isSearchVisible, setIsSearchVisible] = useState(isSearching);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const searchOpacity = useSharedValue(reducedMotion && isSearching ? 1 : 0);
   const searchOverlayStyle = useAnimatedStyle(() => ({ opacity: searchOpacity.get() }));
 
@@ -429,7 +429,7 @@ function SidebarContent({
         withTiming(1, {
           duration: duration.fast,
           easing: easing.settle,
-          reduceMotion: ReduceMotion.System,
+          reduceMotion: ReduceMotion.Never,
         }),
       );
       return;
@@ -443,7 +443,7 @@ function SidebarContent({
     searchOpacity.set(
       withTiming(
         0,
-        { duration: duration.instant, easing: easing.settle, reduceMotion: ReduceMotion.System },
+        { duration: duration.instant, easing: easing.settle, reduceMotion: ReduceMotion.Never },
         (finished) => {
           if (finished) scheduleOnRN(finishClose);
         },

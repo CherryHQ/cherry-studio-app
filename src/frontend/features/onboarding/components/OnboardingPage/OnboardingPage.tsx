@@ -1,17 +1,16 @@
 import { Button } from '@cherrystudio/ui/components';
-import { duration, easing } from '@cherrystudio/ui/motion';
+import { duration, easing, fadeFastEnter } from '@cherrystudio/ui/motion';
+import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
 import { useCallback, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View, type ViewInstance } from 'react-native';
 import { KeyboardAvoidingView } from 'react-native-keyboard-controller';
 import Animated, {
-  FadeIn,
   ReduceMotion,
   useAnimatedReaction,
   useAnimatedStyle,
   useSharedValue,
-  useReducedMotion,
   withTiming,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -82,7 +81,7 @@ export function OnboardingPage({
   const insets = useSafeAreaInsets();
   const isStartupCoverVisible = useStartupCoverVisible();
   const welcome = variant === 'welcome';
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const autoPlay = welcome && !reducedMotion && !isStartupCoverVisible;
   // Only an entry from the welcome screen needs a measured, moving mark.
   const [hasHeroMotion, setHasHeroMotion] = useState(welcome);
@@ -98,9 +97,9 @@ export function OnboardingPage({
   // Starting setup settles the drawing before the spatial transition.
   const attachLogo = useCallback(
     (logo: LogoDrawAnimationRef | null) => {
-      if (!welcome || reducedMotion) logo?.finish();
+      if (!welcome) logo?.finish();
     },
-    [reducedMotion, welcome],
+    [welcome],
   );
 
   useFocusedBackPress(onBack ?? (() => {}), Boolean(onBack));
@@ -109,11 +108,13 @@ export function OnboardingPage({
     (target) => {
       if (target === undefined) return;
       progress.set(
-        withTiming(target, {
-          duration: duration.base,
-          easing: easing.settle,
-          reduceMotion: ReduceMotion.System,
-        }),
+        reducedMotion
+          ? target
+          : withTiming(target, {
+              duration: duration.base,
+              easing: easing.settle,
+              reduceMotion: ReduceMotion.Never,
+            }),
       );
     },
   );
@@ -146,7 +147,7 @@ export function OnboardingPage({
   const heading = (
     <Animated.View
       className="gap-3"
-      entering={FadeIn.duration(duration.fast).reduceMotion(ReduceMotion.System)}
+      entering={reducedMotion ? undefined : fadeFastEnter}
       key={title}
     >
       <Text
@@ -279,7 +280,11 @@ export function OnboardingPage({
               pointerEvents="none"
               style={[{ transformOrigin: 'top left' }, markStyle]}
             >
-              <LogoDrawAnimation ref={attachLogo} autoPlay={autoPlay} size={HERO_SIZE} />
+              {reducedMotion ? (
+                <OnboardingMark />
+              ) : (
+                <LogoDrawAnimation ref={attachLogo} autoPlay={autoPlay} size={HERO_SIZE} />
+              )}
             </Animated.View>
           ) : null}
         </View>

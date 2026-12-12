@@ -90,12 +90,10 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({ haptics: { success: () => mockSuccessHaptic() } }));
-jest.mock('@cherrystudio/ui/motion', () => ({ duration: { fast: 120 } }));
+jest.mock('@cherrystudio/ui/motion', () => ({ fadeFastEnter: {} }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
-  FadeIn: { duration: () => ({ reduceMotion: () => ({}) }) },
-  ReduceMotion: { System: 'system' },
 }));
 jest.mock('@/frontend/data/providers/useProviderRegistryRefresh', () => ({
   useProviderRegistryRefresh: jest.fn(),
