@@ -6,9 +6,12 @@ import { RollingNumber, type RollingNumberProps } from '../index';
 
 let mockReducedMotion = false;
 const mockWithSpring = jest.fn((target: number, _config: object) => target);
-const mockWithTiming = jest.fn((target: number, _config: object) => target);
+const mockWithTiming = jest.fn(
+  (target: number, _config: object, _finish?: (finished: boolean) => void) => target,
+);
 
 jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => mockReducedMotion }));
+jest.mock('react-native-worklets', () => ({ scheduleOnRN: (callback: () => void) => callback() }));
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: jest.requireActual('react-native').View },
@@ -41,6 +44,7 @@ describe('RollingNumber', () => {
   }
 
   const labels = () => renderer!.root.findAllByType(Text).map((node) => node.props.children);
+  const finishExit = () => mockWithTiming.mock.calls.findLast(([target]) => target === 0)![2]!;
   const accessibleValue = () =>
     renderer!.root.findAllByType(View).find((node) => node.props.testID === 'number')!.props
       .accessibilityLabel;
@@ -80,6 +84,32 @@ describe('RollingNumber', () => {
       easing: easing.settle,
       reduceMotion: 'never',
     });
+  });
+
+  it('unmounts the outgoing line after its fade without restarting the current line', () => {
+    renderNumber({ value: 10 });
+    renderNumber({ value: 11 });
+    expect(labels()).toEqual(['10', '11']);
+    const finish = finishExit();
+    jest.clearAllMocks();
+    act(() => finish(true));
+    expect(labels()).toEqual(['11']);
+    expect(mockWithSpring).not.toHaveBeenCalled();
+    expect(mockWithTiming).not.toHaveBeenCalled();
+  });
+
+  it('ignores a stale fade completion even when the same numbers roll again', () => {
+    renderNumber({ value: 10 });
+    renderNumber({ value: 11 });
+    const stale = finishExit();
+    renderNumber({ value: 10 });
+    renderNumber({ value: 11 });
+    const latest = finishExit();
+
+    act(() => stale(true));
+    expect(labels()).toEqual(['10', '11']);
+    act(() => latest(true));
+    expect(labels()).toEqual(['11']);
   });
 
   it('snaps outstanding transitions and future values when Reduce Motion becomes active', () => {
