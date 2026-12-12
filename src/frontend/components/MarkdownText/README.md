@@ -9,7 +9,7 @@ quiet gray superscript treatment, while this adapter decodes it back to the orig
 before opening it. Ordinary body links keep the standard link treatment.
 
 Complete top-level Mermaid fences become a [Mermaid diagram block](../MermaidDiagram/README.md)
-through CherryUI's `renderMermaid` slot. Fences inside quotes, lists, or longer code examples and
+through CherryUI's `blockRenderers.mermaid` entry. This is the only entry registered by the app. Fences inside quotes, lists, or longer code examples and
 fences still streaming stay ordinary code blocks, as does any diagram that cannot be rendered.
 
 ## Code blocks

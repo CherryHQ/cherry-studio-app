@@ -36,6 +36,7 @@ describe('MarkdownText adapter', () => {
 
     expect(mockCherryMarkdownText).toHaveBeenCalledWith(
       expect.objectContaining({
+        blockRenderers: { mermaid: expect.any(Function) },
         citationLinkPrefix: 'cite:',
         fontSizeStep: 1,
         isStreaming: false,
