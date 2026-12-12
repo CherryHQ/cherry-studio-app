@@ -1,11 +1,11 @@
 import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
+import { BlurTargetView } from '@cherrystudio/ui/materials';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
   type LegendListRef,
   type LegendListRenderItemProps,
 } from '@legendapp/list/react-native';
-import { BlurTargetView } from 'expo-blur';
 import {
   memo,
   type ReactElement,

@@ -147,12 +147,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
   },
 }));
 
-jest.mock('expo-linear-gradient', () => {
-  const { createElement } = jest.requireActual('react');
-  return {
-    LinearGradient: (props: object) => createElement('LinearGradient', props),
-  };
-});
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: 'EdgeScrim' }));
 
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
@@ -271,13 +266,13 @@ describe('FloatingNavDock', () => {
     renderer = undefined;
   });
 
-  test('keeps the borderless dock and toggles mounted surface backdrops without remounting LinearGradient', () => {
+  test('keeps the borderless dock and toggles mounted surface backdrops without remounting EdgeScrim', () => {
     act(() => {
       renderer = create(<FloatingNavDock />);
     });
     const dock = renderer!.root.findByProps({ testID: 'floating-nav-dock' });
     expect(dock.findAllByType('Surface' as never)).toHaveLength(0);
-    const gradient = dock.findByType('LinearGradient' as never);
+    const gradient = dock.findByType('EdgeScrim' as never);
     const chatBackdrop = dock.findByProps({ className: 'absolute inset-0 bg-chat-background' });
     expect(gradient.props.pointerEvents).toBe('none');
     expect(gradient.props.style).toMatchObject({ opacity: 1 });
@@ -287,7 +282,7 @@ describe('FloatingNavDock', () => {
     mockShellState.activeDestination = 'chat';
     mockShellState.activeDockTab = 'chat';
     act(() => renderer!.update(<FloatingNavDock />));
-    expect(dock.findByType('LinearGradient' as never)).toBe(gradient);
+    expect(dock.findByType('EdgeScrim' as never)).toBe(gradient);
     expect(gradient.props.style).toMatchObject({ opacity: 0 });
     expect(
       dock.findByProps({ className: 'absolute inset-0 bg-chat-background' }).props.style,

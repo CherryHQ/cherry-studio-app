@@ -2,8 +2,8 @@ import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import { Image, ImageGenerationLoader } from '@cherrystudio/ui/components';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import MaskedView from '@react-native-masked-view/masked-view';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
@@ -312,9 +312,10 @@ export function PaintingBoardOverview({
         {/* Fade a themed surface through alpha only, so the header never picks up a dark band. */}
         <MaskedView
           maskElement={
-            <LinearGradient
+            <EdgeScrim
               colors={['black', 'black', 'transparent']}
               locations={[0, 0.6, 1]}
+              pointerEvents="auto"
               style={StyleSheet.absoluteFill}
             />
           }

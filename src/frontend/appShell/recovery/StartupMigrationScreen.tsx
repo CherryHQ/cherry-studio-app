@@ -1,6 +1,7 @@
+import { Image } from '@cherrystudio/ui/components';
 import { ambientMotion, duration, easing } from '@cherrystudio/ui/motion';
 import { use, useEffect } from 'react';
-import { Image, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Animated, {
   cancelAnimation,
   useAnimatedStyle,
@@ -64,7 +65,7 @@ export function StartupMigrationScreen({
             <Image
               accessibilityIgnoresInvertColors
               className="size-full"
-              resizeMode="cover"
+              contentFit="cover"
               source={logo}
             />
           </View>

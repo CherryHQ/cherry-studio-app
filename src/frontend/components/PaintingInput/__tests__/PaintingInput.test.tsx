@@ -55,7 +55,7 @@ const support: ImageGenerationSupport = {
 
 jest.mock('@cherrystudio/app-icons/icons/settings-2', () => () => null);
 jest.mock('@react-native-masked-view/masked-view', () => () => null);
-jest.mock('expo-linear-gradient', () => ({ LinearGradient: () => null }));
+jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {

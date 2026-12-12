@@ -8,8 +8,8 @@ import {
   Spinner,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
-import { LinearGradient } from 'expo-linear-gradient';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -231,7 +231,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
           onLayout={({ nativeEvent }) => setSelectionFooterHeight(nativeEvent.layout.height)}
           style={{ paddingBottom: Math.max(bottom, 12) }}
         >
-          <LinearGradient
+          <EdgeScrim
             colors={[clearBackground ?? 'transparent', backgroundColor, backgroundColor]}
             locations={[0, 0.38, 1]}
             pointerEvents="none"

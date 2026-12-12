@@ -2,7 +2,7 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import SearchIcon from '@cherrystudio/app-icons/icons/search';
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { ActionMenu, type MenuItem, Surface } from '@cherrystudio/ui/components';
-import { LinearGradient } from 'expo-linear-gradient';
+import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -51,7 +51,7 @@ export function SidebarHeader() {
   return (
     <View className="absolute top-0 right-0 left-0" pointerEvents="box-none">
       {/* Match the body's top inset so the first resting row stays outside the fade. */}
-      <LinearGradient
+      <EdgeScrim
         colors={[surfaceColor, surfaceColor, transparentSurfaceColor ?? 'transparent']}
         locations={[0, rowBottom / headerInset, 1]}
         pointerEvents="none"

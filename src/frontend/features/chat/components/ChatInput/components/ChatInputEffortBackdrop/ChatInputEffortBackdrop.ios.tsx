@@ -1,4 +1,4 @@
-import { BlurView } from 'expo-blur';
+import { BlurBackdrop } from '@cherrystudio/ui/materials';
 import { StyleSheet } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 import { useUniwind } from 'uniwind';
@@ -16,8 +16,8 @@ export function ChatInputEffortBackdrop({
 }: ChatInputEffortBackdropProps) {
   const { theme } = useUniwind();
   const blurTint = tint ?? (theme === 'dark' ? 'dark' : 'light');
-  // Blurs keep a fixed intensity and fade as layers: expo-blur rebuilds its effect on every
-  // intensity change, which dropped a frame per transition when intensity followed `progress`.
+  // Changing intensity rebuilt the native blur and dropped a frame on each transition.
+  // Keep intensity fixed and fade the layers with `progress`.
   const blurStyle = useAnimatedStyle(() => ({ opacity: progress.value }));
   const scrimStyle = useAnimatedStyle(() => ({
     opacity: progress.value * scrimOpacity[variant],
@@ -26,7 +26,12 @@ export function ChatInputEffortBackdrop({
   return (
     <>
       <Animated.View pointerEvents="none" style={[StyleSheet.absoluteFill, blurStyle]}>
-        <BlurView intensity={blurIntensity} style={StyleSheet.absoluteFill} tint={blurTint} />
+        <BlurBackdrop
+          intensity={blurIntensity}
+          pointerEvents="auto"
+          style={StyleSheet.absoluteFill}
+          tint={blurTint}
+        />
       </Animated.View>
       <Animated.View
         pointerEvents="none"
