@@ -168,6 +168,70 @@ describe('BottomSheet', () => {
     expect(navigated).toHaveBeenCalledWith(true);
   });
 
+  function renderControlledSheet() {
+    const onClose = jest.fn();
+    const onClosed = jest.fn();
+    let navigation!: ReturnType<typeof useOverlayNavigation>;
+    function Sheet({ open }: { open: boolean }) {
+      const controller = useOverlayNavigation();
+      useLayoutEffect(() => {
+        navigation = controller;
+      }, [controller]);
+      return (
+        <BottomSheet onClose={onClose} onClosed={onClosed} open={open} size="medium">
+          <Text>Files</Text>
+        </BottomSheet>
+      );
+    }
+    const sheet = (open: boolean) => (
+      <OverlayNavigationProvider>
+        <Sheet open={open} />
+      </OverlayNavigationProvider>
+    );
+    act(() => {
+      renderer = create(sheet(true));
+    });
+    const setOpen = (open: boolean) => act(() => renderer!.update(sheet(open)));
+    return { navigation, onClose, onClosed, setOpen };
+  }
+
+  test('navigation requested during a controlled close waits for native settlement', async () => {
+    const { navigation, setOpen } = renderControlledSheet();
+    setOpen(false);
+    expect(mockBottomSheetProps.index).toBe(0);
+
+    const navigated = jest.fn();
+    let pending!: Promise<void>;
+    await act(async () => {
+      pending = navigation.prepareForNavigation(new AbortController().signal).then(navigated);
+    });
+    expect(navigated).not.toHaveBeenCalled();
+
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    await pending;
+    expect(navigated).toHaveBeenCalledWith(true);
+  });
+
+  test('reopening during dismissal disarms stale close events until the next close', () => {
+    const { navigation, onClose, onClosed, setOpen } = renderControlledSheet();
+    setOpen(false);
+    const previousSettle = mockBottomSheetProps.onSettle as (index: number) => void;
+    setOpen(true);
+
+    act(() => previousSettle(0));
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(mockBottomSheetProps.index).toBe(1);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(onClosed).not.toHaveBeenCalled();
+    expect(navigation.hasOverlays()).toBe(true);
+
+    setOpen(false);
+    expect(navigation.hasOverlays()).toBe(true);
+    act(() => (mockBottomSheetProps.onSettle as (index: number) => void)(0));
+    expect(onClosed).toHaveBeenCalledTimes(1);
+    expect(navigation.hasOverlays()).toBe(false);
+  });
+
   test('reports one user dismissal after the close motion settles', () => {
     const onClose = jest.fn();
 

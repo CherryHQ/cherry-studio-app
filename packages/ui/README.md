@@ -11,7 +11,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | --- | --- | --- |
 | `components/` | `@cherrystudio/ui/components` | Controls, product primitives, and media including `Image`, `ImageProps`, and `ImageSource` |
 | `materials/` | `@cherrystudio/ui/materials` | Glass capability, surfaces, blur, and edge fades |
-| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, and numeric spacing |
+| `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
@@ -72,6 +72,11 @@ For native style props and inset calculations, import `layoutSpacing` from the s
 It supplies `pageGutter`, `sheetGutter`, `compactGap`, `itemGap`, `sectionGap`, `listTopPadding`, and
 `listBottomPadding`. For example, a sheet list can use `paddingHorizontal: layoutSpacing.sheetGutter`
 and `paddingBottom: insets.bottom + layoutSpacing.listBottomPadding` without a second container.
+
+For sheets and docks, call `computeKeyboardLift(keyboardHeight, progress, bottomInset, gap?)`
+inside `useAnimatedStyle`. Pass the negative keyboard height and the bottom inset already applied
+by the container. The lift replaces that inset with `KEYBOARD_CLEARANCE_GAP` (12 points by default)
+as the keyboard opens.
 
 In product code, `cherry-ui/no-arbitrary-spacing-radius` checks padding, margin, gap, and radius
 classes. `cherry-ui/no-numeric-border-radius` also checks individual physical and logical corners
