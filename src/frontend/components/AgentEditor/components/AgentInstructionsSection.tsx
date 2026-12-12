@@ -4,8 +4,6 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, Text, View } from 'react-native';
 
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
-
 type AgentInstructionsSectionProps = {
   onBlur: () => void;
   onChangeText: (value: string) => void;
@@ -108,7 +106,6 @@ function AgentInstructionsSheet({
 
 function AgentInstructionsInput({ onBlur, onChangeText, value }: AgentInstructionsSectionProps) {
   const { t } = useTranslation();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
 
   return (
     <View className="min-h-0 flex-1 pb-6">
@@ -122,7 +119,6 @@ function AgentInstructionsInput({ onBlur, onChangeText, value }: AgentInstructio
         onBlur={onBlur}
         onChangeText={onChangeText}
         placeholder={t('agent.form.instructionsPlaceholder')}
-        selectionColor={mutedForegroundColor}
         testID="agent-instructions-input"
         value={value}
         variant="bare"

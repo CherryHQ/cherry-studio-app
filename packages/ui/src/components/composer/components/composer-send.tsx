@@ -1,14 +1,10 @@
 import PauseIcon from '@cherrystudio/app-icons/icons/pause';
 import SendIcon from '@cherrystudio/app-icons/icons/send';
 import { useLayoutEffect, useRef } from 'react';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withSpring,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, useSharedValue, withSpring } from 'react-native-reanimated';
 
 import { spring } from '../../../motion';
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { cn } from '../../../utils';
 import type { ComposerSendProps } from '../composer.types';
 import { useComposerActions, useComposerState } from '../hooks/use-composer-context';
@@ -28,7 +24,7 @@ export function ComposerSend({ testID }: ComposerSendProps) {
   const isStopping = streaming && stop !== undefined;
   const isActive = isStopping || canSend;
   const target = isStopping ? 1 : 0;
-  const reduced = useReducedMotion();
+  const reduced = useLiveReducedMotion();
   const progress = useSharedValue(target);
   const previousTarget = useRef(target);
   useLayoutEffect(() => {

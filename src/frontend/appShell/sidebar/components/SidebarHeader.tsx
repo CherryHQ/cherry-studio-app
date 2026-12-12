@@ -22,6 +22,7 @@ import { useSidebarDesktopPrewarm } from '../hooks/useSidebarDesktopPrewarm';
 import { useSidebarHeaderTop } from '../hooks/useSidebarHeaderTop';
 import { useSidebarColumn } from '../SidebarColumn';
 import { useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import { getSidebarSurface } from '../sidebarSurface';
 import { SidebarTitle } from './SidebarTitle';
 
 /**
@@ -43,9 +44,10 @@ export function SidebarHeader() {
   const headerInset = rowBottom + appSidebar.headerGapY;
   const showCloseButton = column.kind === 'overlay';
   const { theme } = useUniwind();
-  const surfaceColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
+  const surface = getSidebarSurface(theme);
+  const surfaceColor = useThemeColor(surface.token);
   const { backgroundColor: transparentSurfaceColor } = useResolveClassNames(
-    theme === 'dark' ? 'bg-sidebar/0' : 'bg-background/0',
+    surface.transparentClassName,
   );
 
   return (

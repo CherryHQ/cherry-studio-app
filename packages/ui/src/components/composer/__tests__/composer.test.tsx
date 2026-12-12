@@ -12,10 +12,6 @@ jest.mock('react-native-worklets', () => ({ scheduleOnRN: jest.fn() }));
 
 let mockReducedMotion = false;
 
-jest.mock('../../button/use-button-reduced-motion', () => ({
-  useButtonReducedMotion: () => mockReducedMotion,
-}));
-
 jest.mock('heroui-native/utils', () => {
   const { twMerge } = require('tailwind-merge');
 
@@ -69,6 +65,10 @@ jest.mock('expo-glass-effect', () => {
   };
 });
 
+jest.mock('../../../motion-preferences', () => ({
+  useLiveReducedMotion: () => mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => {
   const React = jest.requireActual('react');
   const { View } = jest.requireActual('react-native');
@@ -87,7 +87,6 @@ jest.mock('react-native-reanimated', () => {
     useAnimatedReaction: jest.fn(),
     useAnimatedStyle: (factory: () => object) => factory(),
     useDerivedValue: (read: () => unknown) => ({ get: read }),
-    useReducedMotion: () => mockReducedMotion,
     useSharedValue: (initial: number) =>
       React.useRef({
         get() {

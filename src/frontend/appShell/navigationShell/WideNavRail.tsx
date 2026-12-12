@@ -1,8 +1,9 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, View } from 'react-native';
+import { Platform, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useAccount } from '@/frontend/appShell/account';
@@ -55,12 +56,12 @@ export function WideNavRail() {
         {WIDE_RAIL_DESTINATIONS.map((dest) => {
           const isActive = activeDestination === dest;
           return (
-            <Pressable
+            <TactilePressable
               key={dest}
               accessibilityLabel={t(getNavTitleKey(dest))}
               accessibilityRole="tab"
               accessibilityState={{ selected: isActive }}
-              className={`h-10 w-10 items-center justify-center rounded-xl active:scale-[0.97] active:bg-secondary ${
+              className={`h-10 w-10 items-center justify-center rounded-xl active:bg-secondary ${
                 isActive ? 'bg-secondary-active' : ''
               }`}
               onPress={() => {
@@ -77,18 +78,18 @@ export function WideNavRail() {
                 id={dest}
                 size={22}
               />
-            </Pressable>
+            </TactilePressable>
           );
         })}
       </ScrollView>
 
       <View className="shrink-0 items-center gap-2.5 pt-2">
         <WideRailSubscriptionButton />
-        <Pressable
+        <TactilePressable
           accessibilityLabel={t('navigation.settings')}
           accessibilityRole="button"
           accessibilityState={{ selected: isSettingsActive }}
-          className={`h-10 w-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80 ${
+          className={`h-10 w-10 items-center justify-center rounded-full active:opacity-80 ${
             isSettingsActive ? 'bg-secondary-active border-border-selected border' : ''
           }`}
           onPress={() => {
@@ -103,7 +104,7 @@ export function WideNavRail() {
             color={isSettingsActive ? foregroundColor : mutedForegroundColor}
             size={20}
           />
-        </Pressable>
+        </TactilePressable>
 
         <AccountAvatarMenu
           preferredAlign="start"
@@ -131,14 +132,14 @@ function WideRailSubscriptionButton() {
   if (account.isEnterprise || isSubscribed || !canShowUpgrade) return null;
 
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={t('cloud.subscription')}
       accessibilityRole="button"
-      className="size-10 items-center justify-center rounded-full active:scale-[0.97] active:opacity-80"
+      className="size-10 items-center justify-center rounded-full active:opacity-80"
       onPress={() => openSubscriptionSheet({ source: 'sidebar' })}
       testID="wide-rail-subscription"
     >
       <SparklesIcon className="size-5 text-muted-foreground" />
-    </Pressable>
+    </TactilePressable>
   );
 }

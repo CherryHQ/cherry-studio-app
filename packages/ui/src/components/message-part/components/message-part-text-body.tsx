@@ -6,8 +6,8 @@ import {
 } from '@legendapp/list/react-native';
 import { use, useCallback, useEffect, useRef } from 'react';
 import { type NativeScrollEvent, type NativeSyntheticEvent, StyleSheet, Text } from 'react-native';
-import { useReducedMotion } from 'react-native-reanimated';
 
+import { useLiveReducedMotion } from '../../../motion-preferences';
 import { splitTextBlocks } from '../../../utils/text-blocks';
 import { MessagePartSectionBody } from './message-part-sections';
 import { MessagePartStreamingContext } from './message-part-streaming-context';
@@ -34,7 +34,7 @@ export function MessagePartTextBody({
 }) {
   const blocks = splitTextBlocks(value);
   const parentStreaming = use(MessagePartStreamingContext);
-  const reducedMotion = useReducedMotion();
+  const reducedMotion = useLiveReducedMotion();
   const shouldAutoScroll = autoScroll ?? (variant === 'preview' && parentStreaming === true);
   const listRef = useRef<LegendListRef>(null);
   const pinnedToBottomRef = useRef(true);
