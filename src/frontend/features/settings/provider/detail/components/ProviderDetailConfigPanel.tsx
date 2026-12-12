@@ -12,14 +12,7 @@ import { haptics } from '@cherrystudio/ui/haptics';
 import { useQueryClient } from '@tanstack/react-query';
 import { useCallback, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import {
-  Keyboard,
-  ScrollView,
-  type ScrollViewInstance,
-  StyleSheet,
-  Text,
-  View,
-} from 'react-native';
+import { Keyboard, ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
 
 import { BackendProvider, queryKeys, useBackendModule } from '@/frontend/data';
 import { useCommittedCallback } from '@/frontend/hooks/useCommittedCallback';
@@ -307,7 +300,7 @@ function ConfigDrawer({
                     onScroll={scroll.onScroll}
                     ref={scroll.setRef}
                     scrollEnabled={!isDragging && resolvedContentHeight > MAX_DRAWER_SCROLL_HEIGHT}
-                    style={styles.drawerScroll}
+                    className="flex-1"
                   >
                     {sections}
                   </ScrollView>
@@ -432,9 +425,3 @@ function ConfigAccountSection({
     section
   );
 }
-
-const styles = StyleSheet.create({
-  drawerScroll: {
-    flex: 1,
-  },
-});

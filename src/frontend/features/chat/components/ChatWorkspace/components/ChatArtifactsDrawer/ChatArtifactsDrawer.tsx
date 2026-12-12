@@ -74,7 +74,7 @@ const DOCK_CACHE_KEY = 'chat.artifacts_handle_dock';
 const TUCK_DELAY = 2200;
 const PANEL_MAX_HEIGHT = 410;
 const HANDLE_SIZE = { width: HANDLE_WIDTH, height: HANDLE_HEIGHT };
-const BAR_SIZE = { width: 4.5, height: 40 };
+const BAR_WIDTH = 4.5;
 const FILE_PREVIEW_SIZE = 40;
 const MORPH = { duration: duration.fast, easing: easing.inOut };
 const PANEL_TIMING = {
@@ -199,7 +199,7 @@ function ArtifactsHandle({
   }));
   const barStyle = useAnimatedStyle(() => ({
     opacity: (1 - wakeProgress.get()) * breath.get(),
-    transform: [{ translateX: (HANDLE_WIDTH - BAR_SIZE.width - 10) * edgeProgress.get() }],
+    transform: [{ translateX: (HANDLE_WIDTH - BAR_WIDTH - 10) * edgeProgress.get() }],
   }));
   const capsuleStyle = useAnimatedStyle(() => ({
     opacity: wakeProgress.get(),
@@ -417,8 +417,8 @@ function ArtifactsHandle({
                 testID="chat-artifacts-handle"
               >
                 <Animated.View
-                  className="absolute left-[5px] rounded-full bg-foreground"
-                  style={[BAR_SIZE, barStyle]}
+                  className="absolute left-[5px] h-10 rounded-full bg-foreground"
+                  style={[{ width: BAR_WIDTH }, barStyle]}
                 />
                 <Animated.View style={capsuleStyle}>
                   <Surface

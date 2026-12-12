@@ -23,7 +23,7 @@ export function ComposerAttachments({
   if (attachments.length === 0) return null;
 
   return (
-    <Composer.Collapsible style={attachmentRowStyle}>
+    <Composer.Collapsible contentClassName="pt-0.5 pb-2">
       <ComposerAttachmentStrip
         transfer={transfer}
         attachments={attachments}
@@ -33,7 +33,3 @@ export function ComposerAttachments({
     </Composer.Collapsible>
   );
 }
-
-// The tiles bleed to the surface's edge horizontally so the row reads as
-// scrollable, but keep the composer's own rhythm above and below.
-const attachmentRowStyle = { paddingBottom: 8, paddingTop: 2 } as const;

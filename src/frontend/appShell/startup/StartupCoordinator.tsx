@@ -1,5 +1,5 @@
 import { type PropsWithChildren } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 
 import { StartupCoverVisibleProvider, StartupReadinessProvider } from './StartupReadinessContext';
 import { useStartupLifecycle } from './useStartupLifecycle';
@@ -17,7 +17,7 @@ export function StartupCoordinator({ bootstrapReady, children }: StartupCoordina
         accessibilityElementsHidden={lifecycle.coverVisible}
         importantForAccessibility={lifecycle.coverVisible ? 'no-hide-descendants' : 'auto'}
         pointerEvents={lifecycle.coverVisible ? 'none' : 'auto'}
-        style={styles.root}
+        className="flex-1"
       >
         <StartupCoverVisibleProvider visible={lifecycle.coverVisible}>
           {children}
@@ -26,7 +26,3 @@ export function StartupCoordinator({ bootstrapReady, children }: StartupCoordina
     </StartupReadinessProvider>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1 },
-});

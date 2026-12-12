@@ -3,4 +3,5 @@ export type { CardContainerProps, CardPadding } from './card-container';
 export { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from './keyboard-geometry';
 export { PAGE_GUTTER_CLASSES, PageContainer } from './page-container';
 export type { PageContainerProps, PageGutter } from './page-container';
+export { SHEET_GEOMETRY, SHEET_SURFACE_STYLE } from './sheet-geometry';
 export { layoutSpacing } from './spacing';

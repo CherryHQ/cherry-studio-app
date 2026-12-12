@@ -482,10 +482,9 @@ function ToolbarLabelMeasure({
   return (
     <View
       accessibilityElementsHidden
-      className="absolute start-0 top-0 flex-row opacity-0"
+      className="absolute start-0 top-0 w-250 flex-row opacity-0"
       importantForAccessibility="no-hide-descendants"
       pointerEvents="none"
-      style={styles.measureBox}
     >
       <Text
         className={textClassName}
@@ -546,10 +545,6 @@ function FadingModelLabel({ label, naturalWidth }: { label: string; naturalWidth
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  measureBox: { width: 1000 },
-});
 
 function WorkspaceHeaderBanner({ banner }: { banner: ReactNode }) {
   const isEditorPresented = useComposerExpansion()?.state.isPresented ?? false;

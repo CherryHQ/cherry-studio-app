@@ -1,6 +1,6 @@
 import { TactilePressable } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 import Animated, { FadeInDown, FadeOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -33,17 +33,18 @@ export function InlineSelectionToolbar({
       entering={FadeInDown.duration(180)}
       exiting={FadeOutDown.duration(140)}
       pointerEvents="box-none"
-      style={[
-        styles.container,
-        { paddingBottom: Math.max(insets.bottom - 2, selectionToolbarGap) },
-      ]}
+      className="absolute inset-x-0 bottom-0 z-20 px-3"
+      style={{
+        paddingTop: selectionToolbarGap,
+        paddingBottom: Math.max(insets.bottom - 2, selectionToolbarGap),
+      }}
     >
-      <View className="bg-background/85" pointerEvents="none" style={styles.backdrop} />
       <View
-        className="flex-row justify-between gap-2"
-        style={styles.controls}
-        testID="selection-toolbar"
-      >
+        className="absolute inset-x-0 bottom-0 bg-background/85"
+        pointerEvents="none"
+        style={{ top: selectionToolbarGap }}
+      />
+      <View className="flex-row items-center justify-between gap-2" testID="selection-toolbar">
         <TactilePressable
           accessibilityLabel={selectionLabel}
           accessibilityRole="button"
@@ -92,25 +93,3 @@ export function InlineSelectionToolbar({
     </Animated.View>
   );
 }
-
-const styles = StyleSheet.create({
-  backdrop: {
-    bottom: 0,
-    left: 0,
-    position: 'absolute',
-    right: 0,
-    top: selectionToolbarGap,
-  },
-  container: {
-    bottom: 0,
-    left: 0,
-    paddingHorizontal: 12,
-    paddingTop: selectionToolbarGap,
-    position: 'absolute',
-    right: 0,
-    zIndex: 20,
-  },
-  controls: {
-    alignItems: 'center',
-  },
-});

@@ -29,12 +29,11 @@ export function SidebarRowContent({
 }) {
   return (
     <View
-      className={cn('flex-row items-center rounded-xl', className)}
+      className={cn('flex-row items-center rounded-xl py-2.5', className)}
       style={{
         gap: SIDEBAR_ROW_GAP,
         paddingLeft: SIDEBAR_ROW_INSET,
         paddingRight: trailingInset,
-        paddingVertical: 10,
       }}
     >
       {leading}

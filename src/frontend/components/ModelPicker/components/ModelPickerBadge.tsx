@@ -1,6 +1,6 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { ModelPickerBadge as ModelPickerBadgeValue } from '../utils/modelPickerBadges';
 
@@ -22,13 +22,12 @@ export function ModelPickerBadge({
       accessibilityElementsHidden
       className={
         isFree
-          ? 'justify-center rounded-sm bg-tag-green px-1.25'
+          ? 'justify-center rounded-sm border-continuous bg-tag-green px-1.25'
           : variant === 'icon'
             ? 'size-4 items-center justify-center'
-            : 'h-5 flex-row items-center justify-center rounded-lg bg-tag-blue px-1.5'
+            : 'h-5 flex-row items-center justify-center rounded-lg border-continuous bg-tag-blue px-1.5'
       }
       importantForAccessibility="no-hide-descendants"
-      style={styles.badge}
       testID={`${testIDPrefix}-${badge}`}
     >
       {isFree ? (
@@ -41,9 +40,3 @@ export function ModelPickerBadge({
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  badge: {
-    borderCurve: 'continuous',
-  },
-});

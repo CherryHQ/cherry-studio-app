@@ -1,4 +1,5 @@
 import { Button, SelectionIndicator } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { usePreventRemove } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -66,10 +67,10 @@ export function PaintingImageSelection({
           contentInsetAdjustmentBehavior="never"
           contentContainerStyle={{
             paddingTop: topInset + 12,
-            paddingHorizontal: 16,
+            paddingHorizontal: layoutSpacing.pageGutter,
             paddingBottom: Math.max(footerHeight + 16, 112),
           }}
-          columnWrapperStyle={{ gap: 12 }}
+          columnWrapperClassName="gap-3"
           renderItem={({ item, index }) => (
             <SelectableImage
               id={item}

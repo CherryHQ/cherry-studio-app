@@ -1,5 +1,6 @@
 import XIcon from '@cherrystudio/app-icons/icons/x';
 import { Button, ContentState, SearchField, Spinner, Surface } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import {
   LegendList,
@@ -313,6 +314,6 @@ const styles = StyleSheet.create({
   page: { flex: 1 },
   list: { flex: 1 },
   dimmedList: { opacity: 0.6 },
-  listContent: { flexGrow: 1, paddingBottom: 12 },
+  listContent: { flexGrow: 1, paddingBottom: layoutSpacing.itemGap },
   searchField: { flex: 1 },
 });

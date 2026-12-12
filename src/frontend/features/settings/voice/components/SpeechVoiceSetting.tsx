@@ -102,11 +102,10 @@ export function SpeechVoiceSetting({ engine }: { engine: VoiceEngineId }) {
               return (
                 <View
                   className={cn(
-                    'flex-row items-center gap-3 rounded-2xl px-3',
+                    'flex-row items-center gap-3 rounded-2xl border-continuous px-3',
                     isPreviewing && 'bg-secondary/60',
                   )}
                   key={value}
-                  style={{ borderCurve: 'continuous' }}
                 >
                   <Button
                     accessibilityLabel={t(

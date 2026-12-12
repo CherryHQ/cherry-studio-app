@@ -1,6 +1,6 @@
 import { Image } from '@cherrystudio/ui/components';
 import { type ComponentProps, useMemo, useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated from 'react-native-reanimated';
 
@@ -69,7 +69,7 @@ export function ZoomableImage({
             onError={onError}
             onLoad={onLoad}
             source={uri}
-            style={styles.image}
+            className="size-full"
             transition={120}
           />
         </Animated.View>
@@ -77,10 +77,3 @@ export function ZoomableImage({
     </GestureDetector>
   );
 }
-
-const styles = StyleSheet.create({
-  image: {
-    height: '100%',
-    width: '100%',
-  },
-});

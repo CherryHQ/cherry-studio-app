@@ -361,7 +361,7 @@ export function ModelPickerFastScroller({
                 onScroll={handleScroll}
                 scrollEventThrottle={16}
                 showsVerticalScrollIndicator={false}
-                style={styles.scrollView}
+                className="w-full flex-1"
                 testID="model-picker-provider-scroll"
               >
                 {anchors.map((anchor, anchorIndex) => (
@@ -430,7 +430,6 @@ function ModelPickerFastScrollAnchorIcon({
 }
 
 const styles = StyleSheet.create({
-  scrollView: { flex: 1, width: '100%' },
   scrollContent: { paddingVertical: RAIL_INSET },
   navigationItem: { height: NAVIGATION_ITEM_HEIGHT },
 });

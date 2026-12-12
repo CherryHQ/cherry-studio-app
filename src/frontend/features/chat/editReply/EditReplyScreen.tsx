@@ -6,10 +6,11 @@ import {
   useAlert,
   useToast,
 } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, Text, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -156,11 +157,12 @@ function ReplyEditor({ message, target }: { message: AgentMessageView; target: E
       <KeyboardAwareScrollView
         alwaysBounceVertical={false}
         bottomOffset={keyboardBottomOffset}
-        contentContainerStyle={[styles.content, { paddingBottom: 24 + insets.bottom }]}
+        contentContainerClassName="gap-2 px-4 pt-4"
+        contentContainerStyle={{ paddingBottom: layoutSpacing.listBottomPadding + insets.bottom }}
         contentInsetAdjustmentBehavior="never"
         keyboardDismissMode="interactive"
         keyboardShouldPersistTaps="handled"
-        style={styles.scroll}
+        className="flex-1"
       >
         <Text className="px-1 text-muted-foreground text-xs">
           {t('chat.messageActions.editDescription')}
@@ -271,8 +273,3 @@ function ReplySegment({
     </Section>
   );
 }
-
-const styles = StyleSheet.create({
-  content: { gap: 8, paddingHorizontal: 16, paddingTop: 16 },
-  scroll: { flex: 1 },
-});

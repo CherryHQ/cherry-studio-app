@@ -17,8 +17,8 @@ import type { ToolPartDetailProps } from './toolPartState';
 
 type AgentMutationResult = ReturnType<typeof AgentMutationToolResultSchema.parse>;
 
-const CARD_STYLE = { borderCurve: 'continuous' } as const;
-const CARD_CLASS = 'gap-2.5 overflow-hidden rounded-2xl border border-border bg-card p-3.5';
+const CARD_CLASS =
+  'gap-2.5 overflow-hidden rounded-2xl border-continuous border border-border bg-card p-3.5';
 const FOOTER_CLASS =
   'flex-row items-center justify-between gap-2.5 border-t border-border-subtle pt-2';
 
@@ -55,7 +55,7 @@ function SavedAgentCard({ agent, status }: AgentMutationResult) {
 
   return (
     <BackgroundPressExclusion>
-      <View className={CARD_CLASS} style={CARD_STYLE} testID="agent-tool-card">
+      <View className={CARD_CLASS} testID="agent-tool-card">
         <View className="flex-row items-center gap-2.5">
           <AgentAvatar
             avatar={liveAgent?.avatar}

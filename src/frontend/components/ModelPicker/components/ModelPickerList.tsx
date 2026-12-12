@@ -297,7 +297,7 @@ export function ModelPickerList({
   }
 
   return (
-    <View style={styles.list} testID="model-picker-list">
+    <View className="flex-1" testID="model-picker-list">
       <BlurTargetView ref={blurTarget} style={styles.list}>
         <LegendList<ModelPickerListItem>
           ref={listRef}

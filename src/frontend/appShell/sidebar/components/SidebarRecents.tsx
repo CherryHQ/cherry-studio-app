@@ -4,6 +4,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from 'react
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { Pressable } from 'react-native-gesture-handler';
+import { useResolveClassNames } from 'uniwind';
 
 import { ConversationSourceBoundary } from '@/frontend/appShell/conversation';
 import { useChatSource } from '@/frontend/appShell/navigation/chat';
@@ -144,6 +145,7 @@ export function SidebarRecents({
 }
 
 function SidebarSelectionHeader() {
+  const buttonStyle = useResolveClassNames('min-h-11 max-w-[60%] justify-center');
   const { t } = useTranslation();
   const selection = useSidebarSelection();
   const selectedCount = useSidebarSelectionSnapshot((state) => state.selectedIds.size);
@@ -167,9 +169,7 @@ function SidebarSelectionHeader() {
         hitSlop={4}
         onPress={selection.toggleAll}
         style={({ pressed }) => ({
-          justifyContent: 'center',
-          maxWidth: '60%',
-          minHeight: 44,
+          ...buttonStyle,
           opacity: disabled ? 0.4 : pressed ? 0.6 : 1,
         })}
         testID="sidebar-select-all"

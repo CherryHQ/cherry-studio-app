@@ -51,7 +51,7 @@ export function SettingNumberInput({
         onChangeText={handleChangeText}
         onSubmitEditing={commitValue}
         returnKeyType="done"
-        style={compact ? { height: 36, minHeight: 36, textAlign: 'center', width: 64 } : undefined}
+        className={compact ? 'h-9 min-h-9 w-16 text-center' : undefined}
         value={draftValue}
       />
     </TextField>

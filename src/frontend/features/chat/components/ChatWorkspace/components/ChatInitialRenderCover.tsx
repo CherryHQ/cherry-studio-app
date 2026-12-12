@@ -25,10 +25,9 @@ export function ChatInitialRenderCover({ isVisible }: ChatInitialRenderCoverProp
   // 新列表在遮罩后完成布局，进度指示器提供即时反馈，二者准备好后再一起淡出。
   return (
     <Animated.View
-      className="absolute inset-0 items-center justify-center bg-chat-background"
+      className="absolute inset-0 z-5 items-center justify-center bg-chat-background"
       exiting={coverExit}
       pointerEvents="none"
-      style={{ zIndex: 5 }}
     >
       <Spinner
         accessibilityLabel={t('chat.history.loading')}

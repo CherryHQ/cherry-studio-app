@@ -1,6 +1,7 @@
 import SettingsIcon from '@cherrystudio/app-icons/icons/settings';
 import TrashIcon from '@cherrystudio/app-icons/icons/trash-2';
 import { Spinner, Surface } from '@cherrystudio/ui/components';
+import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
@@ -86,13 +87,12 @@ export function SidebarFooter({
 
   return (
     <View
-      className="absolute right-0 bottom-0 left-0"
+      className="absolute right-0 bottom-0 left-0 z-2"
       pointerEvents="box-none"
       style={{
         paddingBottom: bottomPadding,
         paddingEnd: insetEnd,
         paddingStart: insetStart,
-        zIndex: 2,
       }}
     >
       {/* Tint the dock row through the bottom safe area, with a soft leading edge above it. */}
@@ -154,7 +154,7 @@ export function SidebarFooter({
                 height: appSidebar.dockHeight,
                 justifyContent: 'center',
                 opacity: isDeleting ? 0.4 : pressed ? 0.6 : 1,
-                paddingHorizontal: 20,
+                paddingHorizontal: layoutSpacing.sheetGutter,
               })}
               testID="sidebar-cancel-selection"
             >

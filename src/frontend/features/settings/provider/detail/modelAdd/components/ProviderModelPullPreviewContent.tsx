@@ -275,9 +275,7 @@ const PullSectionHeader = memo(function PullSectionHeader({
             : 'settings.provider.models.pullMissingSection',
         )}
       </Text>
-      <Text className="text-foreground-tertiary text-sm" style={styles.counter}>
-        {count}
-      </Text>
+      <Text className="text-foreground-tertiary text-sm tabular-nums">{count}</Text>
       <View className="flex-1" />
       <View className="shrink-0">
         <Button
@@ -339,9 +337,6 @@ const PullModelRow = memo(function PullModelRow({
 });
 
 const styles = StyleSheet.create({
-  counter: {
-    fontVariant: ['tabular-nums'],
-  },
   list: {
     flex: 1,
   },
