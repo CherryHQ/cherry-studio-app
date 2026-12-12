@@ -1,5 +1,7 @@
+import { DRAG_SLOP } from '../../utils/drag-slop';
+
 export const SORTABLE_LONG_PRESS_MS = 240;
-export const SORTABLE_DRAG_SLOP = 10;
+export const SORTABLE_DRAG_SLOP = DRAG_SLOP;
 export const SORTABLE_LIFT_SCALE = 1.024;
 export const SORTABLE_SIBLING_DIM_OPACITY = 0.48;
 export const SORTABLE_CHROME_DIM_OPACITY = 0.26;

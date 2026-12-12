@@ -65,13 +65,14 @@ const points: BarChartPoint[] = [
 const select = jest.fn();
 let renderer: ReactTestRenderer;
 
-function chart(selectedIndex?: number, data = points) {
+function chart(selectedIndex?: number, data = points, isEmpty = false) {
   return (
     <BarChart
       accessibilityLabel="Sales"
       accessibilityValueText="Last period"
       formatTick={String}
       height={100}
+      isEmpty={isEmpty}
       points={data}
       selectedIndex={selectedIndex}
       onSelectIndex={select}
@@ -112,15 +113,51 @@ test('taps clamp to the chart and a cancelled drag restores the externally selec
   expect(select).toHaveBeenLastCalledWith(1);
 });
 
-test('vertical motion yields to scrolling without changing selection', () => {
+test('a vertical drag rejects the tap even without a parent scroll view', () => {
   const { pan, tap } = gestures();
   const fail = jest.fn();
   pan.onTouchesDown({ allTouches: [{ x: 20, y: 5 }] });
   pan.onTouchesMove({ allTouches: [{ x: 21, y: 30 }] }, { fail });
   pan.onFinalize({}, false);
-  tap.onEnd({ x: 21 }, false);
+  // A failed pan leaves the tap eligible until its own travel limit is crossed.
+  const canTap = (distance: number) => distance <= (tap.maxDistance ?? Infinity);
+  tap.onEnd({ x: 21 }, canTap(25));
   expect(fail).toHaveBeenCalledTimes(1);
   expect(select).not.toHaveBeenCalled();
+  tap.onEnd({ x: 21 }, canTap(1));
+  expect(select).toHaveBeenCalledWith(0);
+});
+
+test('fractional segments fill the entire bar in proportion to their values', () => {
+  act(() =>
+    renderer.update(
+      chart(undefined, [
+        {
+          key: 'a',
+          label: 'A',
+          value: 0.5,
+          segments: [
+            { color: 1, value: 0.2 },
+            { color: 2, value: 0.3 },
+          ],
+        },
+      ]),
+    ),
+  );
+  const weights = renderer.root
+    .findAll((node) => typeof node.type === 'string' && node.props.style?.flex != null)
+    .map((node) => node.props.style.flex);
+  expect(weights).toEqual([0.4, 0.6]);
+});
+
+test('an empty state hides retained values, selection and scale', () => {
+  act(() => renderer.update(chart(2, points, true)));
+  expect(plot().accessibilityValue).toBeUndefined();
+  expect(renderer.root.findAllByProps({ children: '10' })).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.style?.flex != null)).toHaveLength(0);
+  expect(renderer.root.findAll((node) => node.props.className?.includes('border-x'))).toHaveLength(
+    0,
+  );
 });
 
 test('accessibility steps start at the last bar and empty data disables selection', () => {

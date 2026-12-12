@@ -3,6 +3,7 @@ import { Text, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import { useSharedValue } from 'react-native-reanimated';
 
+import { DRAG_SLOP } from '../../utils/drag-slop';
 import { useMeasuredWidth } from './use-measured-width';
 
 const barColors = {
@@ -47,7 +48,8 @@ export function BarChart({
   accessibilityValueText,
   testID,
 }: BarChartProps) {
-  const isEmpty = empty || points.length === 0;
+  const bars = empty ? [] : points;
+  const isEmpty = bars.length === 0;
   // The parent owns selection, including updates from other charts. Keep the gesture
   // stable while scrubbing and snapshot the committed selection at touch-down.
   const selection = useSharedValue(selectedIndex);
@@ -56,20 +58,19 @@ export function BarChart({
   }, [selectedIndex, selection]);
   const drag = useSharedValue({ x: 0, y: 0, previous: selectedIndex, active: false });
   const { ref, width, onLayout } = useMeasuredWidth();
-  const max = Math.max(0, ...points.map((point) => point.value ?? 0));
+  const max = Math.max(0, ...bars.map((point) => point.value ?? 0));
   const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) : 1;
   const ceiling = (Math.ceil((max / magnitude) * 2) * magnitude) / 2;
-  // Native recognizers own tap slop and pan activation. A vertical direction
-  // rejects chart panning before activation so the page can scroll. A cancelled
-  // pan restores its initial selection and cannot produce a trailing tap.
-  const pointCount = points.length;
+  const pointCount = bars.length;
   const gesture = useMemo(() => {
     const select = (x: number) => {
       if (width <= 0) return;
       const index = Math.max(0, Math.min(pointCount - 1, Math.floor((x / width) * pointCount)));
       onSelectIndex(index);
     };
+    // A vertical pan can fail before activation, leaving the tap eligible on release.
     const tap = Gesture.Tap()
+      .maxDistance(DRAG_SLOP)
       .enabled(!isEmpty)
       .runOnJS(true)
       .onEnd((event, success) => {
@@ -163,24 +164,32 @@ export function BarChart({
             ) : null}
             <View
               className="h-full flex-row items-end"
-              style={{ gap: points.length > 30 ? 1 : 3 }}
+              style={{ gap: pointCount > 30 ? 1 : 3 }}
               pointerEvents="none"
             >
-              {points.map((point, index) => (
-                <View className="h-full min-w-0 flex-1 justify-end" key={point.key}>
-                  {selectedIndex === index ? (
-                    <View className="absolute inset-0 border-x border-border-strong bg-secondary" />
-                  ) : null}
-                  <View
-                    className={`overflow-hidden rounded-t-sm ${point.segments?.length ? '' : barColors[color]}`}
-                    style={{ height: point.value ? (point.value / (ceiling || 1)) * height : 0 }}
-                  >
-                    {point.segments?.map(({ color, value }) => (
-                      <View key={color} className={barColors[color]} style={{ flex: value }} />
-                    ))}
+              {bars.map((point, index) => {
+                // Yoga leaves unused space when the sum of flex weights is below one.
+                const total = point.segments?.reduce((sum, segment) => sum + segment.value, 0) || 1;
+                return (
+                  <View className="h-full min-w-0 flex-1 justify-end" key={point.key}>
+                    {selectedIndex === index ? (
+                      <View className="absolute inset-0 border-x border-border-strong bg-secondary" />
+                    ) : null}
+                    <View
+                      className={`overflow-hidden rounded-t-sm ${point.segments?.length ? '' : barColors[color]}`}
+                      style={{ height: point.value ? (point.value / (ceiling || 1)) * height : 0 }}
+                    >
+                      {point.segments?.map(({ color, value }) => (
+                        <View
+                          key={color}
+                          className={barColors[color]}
+                          style={{ flex: value / total }}
+                        />
+                      ))}
+                    </View>
                   </View>
-                </View>
-              ))}
+                );
+              })}
             </View>
           </View>
         </GestureDetector>
