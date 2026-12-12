@@ -43,10 +43,13 @@ export function AnchoredDrawer({
   const height = useSharedValue<number | 'auto'>(isSettledOpen ? 'auto' : 0);
   const progress = useSharedValue(isSettledOpen ? 1 : 0);
   const pulse = useSharedValue(0);
+  const wasSettledOpenRef = useRef(isSettledOpen);
   const previousBounceKey = useRef(bounceKey);
   const direction = anchor === 'top' ? -1 : 1;
 
   useLayoutEffect(() => {
+    const wasSettledOpen = wasSettledOpenRef.current;
+    wasSettledOpenRef.current = isSettledOpen;
     if (isSettledOpen) {
       // Release the clip after React has put the measuring view back into normal flow.
       height.set('auto');
@@ -66,8 +69,7 @@ export function AnchoredDrawer({
         isCurrent = false;
       };
     } else if (!open) {
-      const currentHeight = height.get();
-      if (currentHeight === 'auto') height.set(measuredHeight ?? 0);
+      if (wasSettledOpen) height.set(measuredHeight ?? 0);
       height.set(withSpring(0, DRAWER_SPRING));
     }
   }, [height, isSettledOpen, measuredHeight, open, reducedMotion]);

@@ -38,7 +38,10 @@ const TRACK_CLASSES = 'min-h-14 justify-center overflow-hidden rounded-full px-1
 const THUMB_CLASSES =
   'absolute inset-y-0 start-0 w-12 items-center justify-center rounded-full border-4 border-secondary';
 
-/** Commits as the thumb crosses the track detent. Vertical movement yields to scrolling. */
+/**
+ * Queues confirmation and haptics once per drag at the first threshold crossing.
+ * Vertical movement yields to scrolling.
+ */
 export function SlideToConfirm({
   label,
   confirmAccessibilityLabel,

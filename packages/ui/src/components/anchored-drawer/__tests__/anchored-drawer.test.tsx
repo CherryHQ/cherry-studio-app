@@ -5,6 +5,8 @@ import { spring } from '../../../motion';
 import { AnchoredDrawer, type AnchoredDrawerProps } from '../index';
 
 let mockReducedMotion = false;
+const mockSharedRead = jest.fn();
+const mockSharedWrite = jest.fn();
 const mockWithSpring = jest.fn(
   (target: number, _config: object, _finish?: (finished: boolean) => void) => target,
 );
@@ -27,9 +29,11 @@ jest.mock('react-native-reanimated', () => ({
     jest.requireActual('react').useRef({
       value: initial,
       get() {
+        mockSharedRead();
         return this.value;
       },
       set(next: unknown) {
+        mockSharedWrite(next);
         this.value = next;
       },
     }).current,
@@ -88,7 +92,10 @@ describe('AnchoredDrawer', () => {
     expect(clip().props.style().height).toBe('auto');
     expect(mockWithSpring).not.toHaveBeenCalled();
 
+    jest.clearAllMocks();
     renderDrawer({ open: false });
+    expect(mockSharedRead).not.toHaveBeenCalled();
+    expect(mockSharedWrite).toHaveBeenNthCalledWith(1, 112);
     expect(mockWithSpring).toHaveBeenCalledWith(0, { ...spring.settle, reduceMotion: 'never' });
     expect(clip().props.style().height).toBe(0);
     expect(clip().props).toMatchObject({
@@ -101,12 +108,32 @@ describe('AnchoredDrawer', () => {
     });
   });
 
-  it('ignores an opening completion delivered after the drawer has closed', () => {
+  it('closes mid-opening without snapping to full height or accepting a stale completion', () => {
+    renderDrawer({ open: true });
+    mockWithSpring.mockReturnValueOnce(36);
+    measure(72);
+    expect(clip().props.style().height).toBe(36);
+    const completeOpening = finish();
+    jest.clearAllMocks();
+    renderDrawer({ open: false });
+    expect(mockSharedRead).not.toHaveBeenCalled();
+    expect(mockSharedWrite).not.toHaveBeenCalledWith(72);
+    act(() => completeOpening(true));
+    expect(clip().props.style().height).toBe(0);
+  });
+
+  it('does not reset a partially closed drawer to a new content height', () => {
     renderDrawer({ open: true });
     measure(72);
-    const completeOpening = finish();
+    act(() => finish()(true));
+    mockWithSpring.mockReturnValueOnce(36);
     renderDrawer({ open: false });
-    act(() => completeOpening(true));
+    expect(clip().props.style().height).toBe(36);
+
+    jest.clearAllMocks();
+    measure(96);
+    expect(mockSharedRead).not.toHaveBeenCalled();
+    expect(mockSharedWrite).not.toHaveBeenCalledWith(96);
     expect(clip().props.style().height).toBe(0);
   });
 
