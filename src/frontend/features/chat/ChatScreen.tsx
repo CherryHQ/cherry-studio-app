@@ -32,7 +32,7 @@ import { createComposerValue } from '@/frontend/components/Composer/ComposerDraf
 import { McpAppConversationProvider } from '@/frontend/components/McpApp';
 import type { MessageListItem } from '@/frontend/components/Message';
 import { PolicyScope } from '@/frontend/components/Policy';
-import { SubagentDock, SubagentProvider, useSubagents } from '@/frontend/components/Subagent';
+import { SubagentProvider } from '@/frontend/components/Subagent';
 import { queryKeys, useApiClient, useBackendModule } from '@/frontend/data';
 import { cacheService } from '@/frontend/data/CacheService';
 import { useAgentApiById } from '@/frontend/hooks/agent';
@@ -56,9 +56,9 @@ import {
   type ChatTurnNavigator,
   ChatWorkspace,
 } from './components/ChatWorkspace';
-import { ConversationInteractionHost } from './components/ConversationInteractionDock';
 import { FullScreenLayerHost } from './components/FullScreenLayer';
 import { LocalRuntimeStatus } from './components/LocalRuntimeStatus';
+import { LocalInteractionHost, SubagentDetail } from './components/SubagentActivity';
 import { ChatEditingProvider, useChatEditing } from './context/ChatEditingProvider';
 import { useChatComposerSession } from './hooks/useChatComposerSession';
 import { useInterruptedSessionTracker } from './hooks/useInterruptedSessionTracker';
@@ -98,6 +98,7 @@ function ChatRouteContent() {
   return target ? (
     <SubagentProvider
       sessionId={!preview && target.kind === 'session' ? target.sessionId : undefined}
+      Detail={SubagentDetail}
     >
       <ResolvedChatContent target={target} session={session} isRouteCommitted={isRouteCommitted} />
     </SubagentProvider>
@@ -144,7 +145,6 @@ function ResolvedChatContent({
   const { t } = useTranslation();
   const api = useApiClient();
   const ssh = useBackendModule('ssh');
-  const { current: childTask } = useSubagents();
   const isPreview = useIsPreview();
   const [focusSource] = useState(() => createComposerValue(false));
   const [subscriptionModelSource] = useState(() =>
@@ -415,20 +415,18 @@ function ResolvedChatContent({
     () => (
       <View pointerEvents="box-none">
         {sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
-        <SubagentDock>
-          <ChatInput
-            agentId={resolvedAgentId}
-            controls={controls}
-            contextUsage={contextUsage}
-            dismissKeyboardOnSend
-            imageResult={imageResult}
-            placeholder={inputPlaceholder}
-            sessionId={sessionId}
-            sshDraftId={sshDraftId}
-            selectionHandoff={selectionHandoff}
-            subscriptionModelSource={subscriptionModelSource}
-          />
-        </SubagentDock>
+        <ChatInput
+          agentId={resolvedAgentId}
+          controls={controls}
+          contextUsage={contextUsage}
+          dismissKeyboardOnSend
+          imageResult={imageResult}
+          placeholder={inputPlaceholder}
+          sessionId={sessionId}
+          sshDraftId={sshDraftId}
+          selectionHandoff={selectionHandoff}
+          subscriptionModelSource={subscriptionModelSource}
+        />
       </View>
     ),
     [
@@ -537,7 +535,7 @@ function ResolvedChatContent({
                           assistantAvatar={agent.agent?.avatar}
                           assistantAvatarUri={agent.agent?.avatarUri}
                           assistantName={agent.agent?.name}
-                          isAssistantToolbarEnabled={!isPreview && Boolean(sessionId) && !childTask}
+                          isAssistantToolbarEnabled={!isPreview && Boolean(sessionId)}
                           isArtifactsDrawerEnabled={!isPreview && Boolean(sessionId)}
                           artifactsMessages={liveResourceMessages}
                           contentBottomInset={contentBottomInset}
@@ -565,13 +563,13 @@ function ResolvedChatContent({
                   {!hasComposer && sessionId ? <LocalRuntimeStatus sessionId={sessionId} /> : null}
                   {hasComposer ? (
                     <ChatShareComposerGuard>
-                      <ConversationInteractionHost
+                      <LocalInteractionHost
                         composerDockProps={composerDockProps}
                         sessionId={sessionId}
                         snapshot={interactionSnapshot}
                       >
                         {composerChildren}
-                      </ConversationInteractionHost>
+                      </LocalInteractionHost>
                     </ChatShareComposerGuard>
                   ) : null}
                   <ChatShareSelectionControls />

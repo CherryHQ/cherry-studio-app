@@ -81,6 +81,13 @@ export function isSubagentToolPart(part: ToolMessagePart) {
   );
 }
 
+/** A copied answer can retain a successful tool call whose delegated work did not finish. */
+export function incompleteSubagentState(part: ToolMessagePart) {
+  if (part.state !== 'output-available' || !isRecord(part.output)) return;
+  const state = part.output.state;
+  if (state === 'failed' || state === 'interrupted' || state === 'stopped') return state;
+}
+
 export function isWebSearchToolPart(part: ToolMessagePart) {
   return WEB_SEARCH_TOOL_NAMES.has(getToolName(part));
 }

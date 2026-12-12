@@ -21,11 +21,8 @@ import type { UniqueModelId } from '@/shared/data/types/model';
 
 import { PreferenceSwitchItem } from '../components/PreferenceSwitchItem';
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
-import { SubagentLimitSetting } from './SubagentLimitSetting';
 
-const VISIBLE_MODEL_SETTING_KINDS = MODEL_SETTING_KINDS.filter(
-  (kind) => kind !== 'naming' && kind !== 'subagent',
-);
+const VISIBLE_MODEL_SETTING_KINDS = MODEL_SETTING_KINDS.filter((kind) => kind !== 'naming');
 
 function isNamingModelVisible(item: ModelPickerModelItem): boolean {
   return !item.provider.authMethods?.includes('external-cli');
@@ -49,7 +46,6 @@ export function useModelSettingsSelectedModels(
       translate: getGeneralTextModel(selections.translate),
       painting: getImageModel(selections.painting),
       naming: getGeneralTextModel(selections.naming),
-      subagent: getAgentTextModel(selections.subagent),
     }),
     [getAgentTextModel, getGeneralTextModel, getImageModel, selections],
   );
@@ -130,7 +126,6 @@ function ModelSettingsView() {
   );
   const selectedModelId = activeKind ? selections[activeKind] : null;
   const namingModelItem = selectedModels.naming;
-  const taskModel = selectedModels.subagent;
 
   return (
     <>
@@ -177,48 +172,19 @@ function ModelSettingsView() {
               />
             ) : null}
           </Section>
-          <Section title={t('chat.subagent.title')} footer={t('settings.model.subagent.hint')}>
+          <Section footer={t('settings.model.subagent.hint')}>
             <PreferenceSwitchItem
               preferenceKey="agent.subagents.enabled"
               labelKey="settings.model.subagent.enabled"
               failedKey="settings.model.saveFailed"
               testID="settings-subagents-enabled"
             />
-            <PolicySelectItem
-              field="defaultModel"
-              disabled={isSaving}
-              label={t('settings.model.subagent.title')}
-              onPress={() => setActiveKind('subagent')}
-              testID="settings-subagent-model"
-              value={
-                taskModel?.model.name ??
-                t(
-                  selections.subagent
-                    ? 'settings.model.unavailable'
-                    : 'settings.model.subagent.follow',
-                )
-              }
-              valueLeading={
-                taskModel ? (
-                  <ModelAvatar model={taskModel.model} provider={taskModel.provider} />
-                ) : undefined
-              }
-            />
-            {selections.subagent ? (
-              <Section.Item
-                disabled={isSaving}
-                label={t('settings.model.subagent.follow')}
-                onPress={() => saveModelSelection('subagent', null)}
-              />
-            ) : null}
-            <SubagentLimitSetting name="parallelism" />
-            <SubagentLimitSetting name="max_turns" />
           </Section>
         </PolicyGroup>
       </SettingsScrollPage>
       {activeKind ? (
         <ModelPickerDrawer
-          cloudUse={activeKind === 'default' || activeKind === 'subagent' ? 'agent' : 'general'}
+          cloudUse={activeKind === 'default' ? 'agent' : 'general'}
           isModelVisible={activeKind === 'naming' ? isNamingModelVisible : undefined}
           loginReturnTo="/settings/model"
           modelType={activeKind === 'painting' ? 'image' : 'text'}

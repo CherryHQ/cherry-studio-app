@@ -31,7 +31,7 @@ export function getToolActivityTitle(
       case 'retry_subagent':
         return t('common.retry');
       case 'message_subagent':
-        return t('chat.subagent.message');
+        return t('chat.subagent.continue');
       default:
         return readLabel(part.input.description);
     }

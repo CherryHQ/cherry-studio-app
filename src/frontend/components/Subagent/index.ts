@@ -1,3 +1,2 @@
-export { SubagentDetails, SubagentDock } from './SubagentDock';
-export { SubagentProvider, useSubagents } from './SubagentProvider';
-export { subagentStatus } from './subagentStatus';
+export { SubagentProvider, useSubagents, type SubagentDetailProps } from './SubagentProvider';
+export { subagentStatus, summarizeSubagents } from './subagentStatus';
