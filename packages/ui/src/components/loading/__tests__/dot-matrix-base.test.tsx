@@ -1,8 +1,12 @@
 import { StyleSheet, View } from 'react-native';
 import Animated, {
+  cancelAnimation,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
+  withRepeat,
+  withTiming,
 } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -17,10 +21,14 @@ jest.mock('../../../motion-preferences', () => ({
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: () => null },
-  Easing: { bezier: () => 'bezier' },
+  Easing: { bezier: () => 'bezier', linear: 'linear' },
+  ReduceMotion: { Never: 'never' },
+  cancelAnimation: jest.fn(),
   useAnimatedStyle: jest.fn(),
   useDerivedValue: jest.fn(),
-  useSharedValue: jest.fn(),
+  useSharedValue: jest.fn(() => ({ set: jest.fn() })),
+  withRepeat: jest.fn((value: number) => value),
+  withTiming: jest.fn((value: number) => value),
 }));
 
 describe('DotMatrixBase', () => {
@@ -30,6 +38,32 @@ describe('DotMatrixBase', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     jest.clearAllMocks();
+  });
+
+  it('starts the loop when Reduce Motion turns off and cancels it when it turns back on', () => {
+    const dots = () => (
+      <DotMatrixBase cycleDurationMs={500} frameOpacities={[]} idleOpacities={[0.75]} />
+    );
+    mockReducedMotion = true;
+    act(() => {
+      renderer = create(dots());
+    });
+    expect(withRepeat).not.toHaveBeenCalled();
+
+    mockReducedMotion = false;
+    act(() => renderer!.update(dots()));
+    expect(withTiming).toHaveBeenCalledWith(1, {
+      duration: 500,
+      easing: 'linear',
+      reduceMotion: ReduceMotion.Never,
+    });
+    expect(withRepeat).toHaveBeenCalledWith(1, -1, false, undefined, ReduceMotion.Never);
+    expect(renderer!.root.findAllByType(Animated.View)).toHaveLength(DOT_MATRIX_CELL_COUNT);
+
+    mockReducedMotion = true;
+    act(() => renderer!.update(dots()));
+    expect(cancelAnimation).toHaveBeenCalledTimes(1);
+    expect(renderer!.root.findAllByType(Animated.View)).toHaveLength(0);
   });
 
   it.each([

@@ -49,6 +49,17 @@ it('leaves the sampled content touchable unless the overlay opts into interactio
   expect(interactive.findByType(View).props.testID).toBe('action');
 });
 
+it('discards dynamically supplied blur methods before rendering the native view', () => {
+  Platform.OS = 'android';
+  const overrides = { blurMethod: 'none', experimentalBlurMethod: 'dimezisBlurView' };
+  act(() => {
+    renderer = create(<BlurBackdrop {...overrides} blurTarget={createRef<ViewInstance>()} />);
+  });
+  const { props } = renderer.root.findByType(BlurView);
+  expect(props.blurMethod).toBe('dimezisBlurViewSdk31Plus');
+  expect(props).not.toHaveProperty('experimentalBlurMethod');
+});
+
 it('leaves iOS blur selection to the platform even with a shared target', () => {
   Platform.OS = 'ios';
   act(() => {
