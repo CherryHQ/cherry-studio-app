@@ -64,6 +64,50 @@ test('replacing a program resets local bindings and uses its own formula', () =>
   expect(root.findByProps({ children: 120 })).toBeDefined();
 });
 
+test('a chart reads array bindings after the renderer initializes their defaults', () => {
+  const root = mount(`root = Card("Plan", [plot])
+$labels = ["Actual", "Target"]
+$amounts = [2, 5]
+plot = Bars("Units", $labels, $amounts)`);
+  expect(root.findByType('BarChart').props.accessibilityValueText).toBe('Target · 5');
+});
+
+test('a selection that disappears falls back to the current last bar', () => {
+  const root = mount(`root = Card("Plan", [count, plot])
+$n = 3
+count = Parameter("Count", $n, 2, 3)
+plot = Bars("Units", $n > 2 ? ["A", "B", "C"] : ["A", "B"], $n > 2 ? [1, 2, 3] : [1, 2])`);
+  const chart = () => root.findByType('BarChart').props;
+  act(() => chart().onSelectIndex(2));
+  expect(chart().selectedIndex).toBe(2);
+  act(() => root.findByType('Slider').props.onValueChange(2));
+  expect(chart().accessibilityValueText).toBe('B · 2');
+  expect(chart().selectedIndex).toBeUndefined();
+  act(() => root.findByType('Slider').props.onValueChange(3));
+  expect(chart().selectedIndex).toBeUndefined();
+});
+
+test.each(['-1, 5', '0.5, 10.5', '0, 1000001', '2, 2'])(
+  'rejects unsupported parameter bounds %s before showing the slider',
+  (bounds) => {
+    const root = mount(`root = Card("Plan", [count])
+$n = 2
+count = Parameter("Count", $n, ${bounds})`);
+    expect(root.findAllByType('Slider')).toHaveLength(0);
+    expect(root.findAllByType('Input')).toHaveLength(0);
+  },
+);
+
+test('out-of-range and fractional slider updates preserve the last valid calculation', () => {
+  const root = mount(video);
+  const slider = () => root.findAllByType('Slider')[0].props;
+  for (const value of [101, 2.5, NaN]) {
+    act(() => slider().onValueChange(value));
+    expect(slider().value).toBe(8);
+    expect(root.findByProps({ children: 60 })).toBeDefined();
+  }
+});
+
 test.each(['', 'root = Unknown("x")', 'root = Card("Bad", [missing])', 'x'.repeat(8193)])(
   'keeps the code fallback for unsupported programs %#',
   (program) => {
@@ -75,4 +119,6 @@ test('generates the model instructions from the same component definitions', () 
   const prompt = calculatorPrompt();
   for (const name of ['Card', 'Metric', 'Bars', 'Parameter']) expect(prompt).toContain(name + '(');
   expect(prompt).toContain('```openui-lang');
+  expect(prompt).not.toContain('ONLY the changed/new statements');
+  expect(prompt).toContain('complete, self-contained');
 });

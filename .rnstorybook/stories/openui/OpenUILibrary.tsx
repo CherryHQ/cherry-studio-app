@@ -10,21 +10,30 @@ import { type ReactElement, useState } from 'react';
 import { Text, View } from 'react-native';
 import { z } from 'zod';
 
+const parameterBounds = z.object({
+  min: z.number().int().nonnegative(),
+  max: z.number().int().positive().max(1_000_000),
+});
+
 const Parameter = defineComponent({
   name: 'Parameter',
   description: 'Editable integer. Bind value to a $variable. Use 0 <= min < max <= 1000000.',
   props: z.object({
     label: z.string(),
     value: reactive(z.number()),
-    min: z.number().int().nonnegative(),
-    max: z.number().int().positive().max(1_000_000),
+    ...parameterBounds.shape,
   }),
   component: function Parameter({ props: { label, value, min, max } }) {
     const field = useStateField(label, value);
     const [draft, setDraft] = useState<string>();
     const inRange = (amount: number) => Number.isInteger(amount) && amount >= min && amount <= max;
     const isValidInput = (text: string) => /^\d+$/.test(text) && inRange(Number(text));
-    if (!field.isReactive || !inRange(field.value) || min >= max) {
+    if (
+      !field.isReactive ||
+      !parameterBounds.safeParse({ min, max }).success ||
+      min >= max ||
+      !inRange(field.value)
+    ) {
       return <Text className="text-destructive">Invalid parameter: {label}</Text>;
     }
 
@@ -54,6 +63,7 @@ const Parameter = defineComponent({
           maximumValueLabel={String(max)}
           value={field.value}
           onValueChange={(next) => {
+            if (!inRange(next)) return;
             setDraft(undefined);
             field.setValue(next);
           }}
@@ -76,26 +86,32 @@ const Metric = defineComponent({
   ),
 });
 
+const barProps = z.object({
+  title: z.string(),
+  labels: z.array(z.string()).min(2).max(8),
+  values: z.array(z.number().nonnegative()).min(2).max(8),
+});
+
 const Bars = defineComponent({
   name: 'Bars',
   description:
     'Compare 2 to 8 nonnegative amounts. Use matching arrays of short labels and numbers.',
-  props: z.object({
-    title: z.string(),
-    labels: z.array(z.string()).min(2).max(8),
-    values: z.array(z.number().nonnegative()).min(2).max(8),
-  }),
-  component: function Bars({ props: { title, labels, values } }) {
+  props: barProps,
+  component: function Bars({ props }) {
     const [index, setIndex] = useState<number>();
-    if (
-      labels.length !== values.length ||
-      values.some((value) => !Number.isFinite(value) || value < 0)
-    ) {
+    const { title, labels, values } = props;
+    // The renderer evaluates array references once before installing their defaults.
+    if (labels === undefined || values === undefined) return null;
+    if (!barProps.safeParse(props).success || labels.length !== values.length) {
       return <Text className="text-destructive">Invalid series: {title}</Text>;
+    }
+    if (index !== undefined && index >= labels.length) {
+      setIndex(undefined);
+      return null;
     }
     const points = labels.map((label, i) => ({ key: String(i), label, value: values[i] }));
     const selected = points[index ?? points.length - 1];
-    const summary = selected ? `${selected.label} · ${selected.value}` : '';
+    const summary = `${selected.label} · ${selected.value}`;
     return (
       <View className="gap-2">
         <Text className="font-medium text-foreground">{title}</Text>

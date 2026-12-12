@@ -25,8 +25,8 @@ export function calculatorPrompt() {
   return generateSystemPrompt({
     library: library.toSpec(),
     promptOptions: {
-      preamble: 'Create an interactive calculator in a single openui-lang Markdown fence.',
-      inlineMode: true,
+      preamble:
+        'For every reply, including revisions, return one complete, self-contained calculator in a single openui-lang Markdown fence. Start with root = Card(...) and include all definitions.',
       bindings: true,
       toolCalls: false,
       additionalRules: [
