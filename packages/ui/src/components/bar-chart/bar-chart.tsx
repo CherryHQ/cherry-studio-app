@@ -53,10 +53,10 @@ export function BarChart({
   // The parent owns selection, including updates from other charts. Keep the gesture
   // stable while scrubbing and snapshot the committed selection at touch-down.
   const selection = useSharedValue(selectedIndex);
+  const beforeDrag = useSharedValue(selectedIndex);
   useLayoutEffect(() => {
     selection.set(selectedIndex);
   }, [selectedIndex, selection]);
-  const drag = useSharedValue({ x: 0, y: 0, previous: selectedIndex, active: false });
   const { ref, width, onLayout } = useMeasuredWidth();
   const max = Math.max(0, ...bars.map((point) => point.value ?? 0));
   const magnitude = max > 0 ? 10 ** Math.floor(Math.log10(max)) : 1;
@@ -76,29 +76,22 @@ export function BarChart({
       .onEnd((event, success) => {
         if (success) select(event.x);
       });
+    // Let the native recognizer reject vertical swipes before the chart captures scrolling.
     const pan = Gesture.Pan()
       .enabled(!isEmpty)
+      .activeOffsetX([-DRAG_SLOP, DRAG_SLOP])
+      .failOffsetY([-DRAG_SLOP, DRAG_SLOP])
       .runOnJS(true)
-      .onTouchesDown((event) => {
-        const touch = event.allTouches[0];
-        if (touch) drag.set({ x: touch.x, y: touch.y, previous: selection.get(), active: false });
+      .onBegin(() => {
+        beforeDrag.set(selection.get());
       })
-      .onTouchesMove((event, manager) => {
-        const touch = event.allTouches[0];
-        const start = drag.get();
-        if (!start.active && touch && Math.abs(touch.y - start.y) > Math.abs(touch.x - start.x))
-          manager.fail();
-      })
-      .onStart((event) => {
-        drag.set({ ...drag.get(), active: true });
-        select(event.x);
-      })
+      .onStart((event) => select(event.x))
       .onUpdate((event) => select(event.x))
-      .onFinalize((_event, success) => {
-        if (!success && drag.get().active) onSelectIndex(drag.get().previous);
+      .onEnd((_event, success) => {
+        if (!success) onSelectIndex(beforeDrag.get());
       });
     return Gesture.Race(pan, tap);
-  }, [drag, isEmpty, onSelectIndex, pointCount, selection, width]);
+  }, [beforeDrag, isEmpty, onSelectIndex, pointCount, selection, width]);
 
   return (
     <View className="gap-2">
