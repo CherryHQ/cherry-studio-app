@@ -1,9 +1,11 @@
+import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import type { ReactNode } from 'react';
-import { Text } from 'react-native';
-import { useSharedValue } from 'react-native-reanimated';
+import { AccessibilityInfo, StyleSheet, Text } from 'react-native';
+import Animated, { ReduceMotion, useSharedValue } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { ChatInputPrimaryAction } from '../ChatInputPrimaryAction';
+import { DictationCancelAction } from '../DictationCancelAction';
 
 let mockDraft = '';
 let mockAttachments: unknown[] = [];
@@ -11,24 +13,19 @@ let mockDictationState: 'idle' | 'starting' | 'listening' | 'finishing' = 'idle'
 let mockCanDictate = true;
 let mockIsSubmitting = false;
 
-jest.mock('@cherrystudio/ui/motion', () => ({
-  duration: { fast: 200 },
-  easing: {},
-  spring: { morph: {} },
-}));
 jest.mock('uniwind', () => ({ useResolveClassNames: () => ({ color: '#fff' }) }));
 jest.mock('react-native-reanimated', () => {
-  const { Fragment } = jest.requireActual('react');
-  const { View } = jest.requireActual('react-native');
+  const { Easing, View } = jest.requireActual('react-native');
   return {
     __esModule: true,
-    default: { View },
-    LayoutAnimationConfig: Fragment,
-    ReduceMotion: { System: 'system' },
-    useAnimatedStyle: () => ({}),
+    default: { View: (props: object) => <View {...props} /> },
+    Easing,
+    ReduceMotion: { Never: 'never', System: 'system' },
+    useAnimatedStyle: (read: () => object) => read(),
     useReducedMotion: () => true,
     useSharedValue: (value: unknown) => ({ value, get: () => value, set: jest.fn() }),
-    withTiming: (value: unknown) => value,
+    withSpring: (value: number, config: object) => ({ value, config }),
+    withTiming: (value: number, config: object) => ({ value, config }),
   };
 });
 jest.mock('@cherrystudio/ui/haptics', () => ({
@@ -43,6 +40,7 @@ jest.mock('@cherrystudio/ui/components', () => {
         <Pressable {...props}>{children}</Pressable>
       ),
     },
+    MorphSlot: ({ children }: { children: ReactNode }) => children,
     Spinner: (props: object) => <Pressable {...props} />,
   };
 });
@@ -52,7 +50,7 @@ jest.mock('@/frontend/components/Composer', () => ({
   useComposerState: () => ({ draft: mockDraft, attachments: mockAttachments }),
 }));
 
-function render(streaming = false) {
+function mountPrimaryAction(streaming = false) {
   let renderer!: ReactTestRenderer;
   function Probe() {
     const level = useSharedValue(0);
@@ -74,12 +72,19 @@ function render(streaming = false) {
   act(() => {
     renderer = create(<Probe />);
   });
+  return renderer;
+}
+
+function render(streaming = false) {
+  const renderer = mountPrimaryAction(streaming);
   const shows = (testID: string) => renderer.root.findAll((node) => node.props.testID === testID);
-  return {
+  const result = {
     dictation: shows('chat-composer-dictation').length > 0,
     send: shows('send').length > 0,
     transcribing: shows('chat-composer-dictation-transcribing').length > 0,
   };
+  act(() => renderer.unmount());
+  return result;
 }
 
 beforeEach(() => {
@@ -134,4 +139,75 @@ test('transcription keeps the slot and shows progress instead of the finish acti
   mockIsSubmitting = true;
   mockDictationState = 'finishing';
   expect(render()).toEqual({ dictation: true, send: false, transcribing: true });
+});
+
+describe('live Reduce Motion during dictation', () => {
+  let renderer: ReactTestRenderer;
+  const motionEvents: {
+    addEventListener(name: 'reduceMotionChanged', change: (enabled: boolean) => void): unknown;
+  } = AccessibilityInfo;
+
+  beforeEach(() => {
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
+    jest.spyOn(motionEvents, 'addEventListener');
+  });
+
+  afterEach(() => {
+    act(() => renderer.unmount());
+    jest.restoreAllMocks();
+  });
+
+  function changeMotion(enabled: boolean) {
+    const change = jest
+      .mocked(motionEvents.addEventListener)
+      .mock.calls.find(([event]) => event === 'reduceMotionChanged')![1];
+    act(() => change(enabled));
+  }
+
+  test('snaps the listening disc to full size and resumes following the input level', async () => {
+    mockDictationState = 'listening';
+    await act(async () => {
+      renderer = mountPrimaryAction();
+    });
+    const disc = renderer.root.findByType(Animated.View);
+    const scale = () => StyleSheet.flatten(disc.props.style).transform[0].scale;
+    const quiet = {
+      value: 0.86,
+      config: {
+        duration: duration.fast / 2,
+        easing: easing.settle,
+        reduceMotion: ReduceMotion.Never,
+      },
+    };
+    expect(scale()).toEqual(quiet);
+    changeMotion(true);
+    expect(scale()).toBe(1);
+    changeMotion(false);
+    expect(scale()).toEqual(quiet);
+  });
+
+  test('removes and restores both transitions on the mounted cancel action', async () => {
+    await act(async () => {
+      renderer = create(<DictationCancelAction onCancel={jest.fn()} />);
+    });
+    const cancel = renderer.root.findByType(Animated.View);
+    expect(cancel.props.entering).toBeDefined();
+    expect(cancel.props.exiting).toBeDefined();
+    changeMotion(true);
+    expect(cancel.props.entering).toBeUndefined();
+    expect(cancel.props.exiting).toBeUndefined();
+    changeMotion(false);
+    for (const transition of [cancel.props.entering, cancel.props.exiting]) {
+      const { opacity, transform } = transition().animations;
+      expect(opacity.config).toEqual({
+        duration: duration.fast,
+        easing: easing.settle,
+        reduceMotion: ReduceMotion.Never,
+      });
+      expect(transform[0].scale.config).toEqual({
+        ...spring.morph,
+        reduceMotion: ReduceMotion.Never,
+      });
+    }
+  });
 });

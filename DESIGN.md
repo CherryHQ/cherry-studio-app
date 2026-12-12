@@ -183,6 +183,10 @@ Do not wrap every section in a card or nest cards. The four border tiers (`borde
 
 In dark mode, temporary drawers use `sidebar` above `background`, and bottom sheets use `popover` with a `secondary` overlay and matching sheet footer fill. Scroll fades match their host surface. A full-screen single-image stage (such as the painting template stage) may blur that image behind a `background` scrim so `foreground` text stays readable; do not put it behind lists, forms, or other screens.
 
+#### Optical Material Constitution
+
+Scope animated optical material strictly to four bounded focal slots (`Composer` during interaction, `Voice` during capture/playback, `Active Thinking` while pending/reasoning, `Attention Frame` on the active perimeter). Light uses multiply blending and restrained refraction to avoid white clipping; Dark uses controlled emission preserving reading contrast. **Zero-Cost Default & Reduce Motion:** mount zero Skia canvases on settled rows, in default rendering, or under Reduce Motion. **Active Energy Signal:** `Composer → Voice → Thinking → Settled quiet prose` — each stage yields as the next takes over.
+
 ### Floating Chrome And Capsule Affordances
 
 High-frequency mobile controls — composers, primary action triggers, mode pills, and floating
@@ -237,30 +241,18 @@ When an interaction uses motion, that motion must be:
   refresh rate (**90Hz / 120Hz+**) on high-performance devices without artificial throttling. Dropped
   frames, micro-stutter, delayed feedback, and discontinuities are defects.
 
-### Four-Tier Motion Vocabulary
+### Motion Vocabulary & Choreography
 
-Cherry Studio Mobile aims for a warm, fluid, unhurried feel across four motion tiers:
+| Tier / Interaction | CherryUI primitive | Motion token | Semantic haptic frame | Reduce Motion fallback |
+|---|---|---|---|---|
+| **Tactile** (`~100–140ms`) | `TactilePressable` / `Button` | `pressMotion` | Optional `selection` or `light` on commit | Immediate pressed state without scale |
+| **Morph** (in-place swap) | `MorphSlot` | `spring.morph` + `duration.fast` | Optional haptic on initiating commit | Instant swap in the same slot |
+| **Spatial** (anchored drawer) | `AnchoredDrawer` | `spring.settle` | Optional `light` on committed toggle | Immediate reveal/collapse at anchor |
+| **Spatial** (detent gesture) | `SlideToConfirm` | `spring.settle` + `velocity` | One `medium` at confirming detent | Direct confirmation button |
+| **Ambient** (active progress) | Focal slots | `ambientMotion` | Silent | Static indicator without optical canvas |
+| **Ambient** (pending response) | `MessagePart.Pending` | Desktop dot loop (875 ms, middle dot delayed by half a cycle) | Silent | Static dots |
 
-1. **Tactile (`~100–140ms` perceived).** Immediate `press-in` feedback (`scale ~0.97` and subtle
-   surface response) on pointer down, with soft spring recovery on release or cancellation; never
-   waits for `onPress` to react.
-2. **Morph.** In-place role and state transitions — such as voice ↔ send ↔ stop, copy ↔ check, chip
-   activation, and anchored morph menus — using warm springs or smooth cross-fade and scale so
-   changing controls read as one continuous object (see the composer `+` morph menu in
-   [Composer README](src/frontend/components/Composer/README.md) and primary slot transitions).
-3. **Spatial.** While a finger or system keyboard controls a surface, derive its position directly
-   from the gesture displacement or native keyboard progress on the UI thread. After release, a
-   sheet or drawer can settle to its snap point with a critically damped spring that inherits the
-   release velocity. Programmatic transitions such as composer expansion and send-to-top anchoring
-   also yield to a new gesture from the current position.
-4. **Ambient.** Calm, breathing loops for pending, thinking, voice, and generation states that yield
-   immediately once content arrives, pause offscreen or in the background, and degrade to static
-   indicators under Reduce Motion.
-
-Repeated motion is reserved for communicating active progress or another changing state. It pauses
-when inactive and has a nonmoving presentation. Reject motion that competes with content, attracts
-attention without conveying new information, replays needlessly during frequent actions, obscures
-causality, or moves an interaction target unpredictably.
+Direct manipulations (sheet/drawer drags, keyboard progress) track displacement on the UI thread, inherit release `velocity`, and yield mid-flight to new gestures. Repeated motion pauses offscreen or in the background and never competes with reading or obscures causality.
 
 ### Implementation Guardrails
 
