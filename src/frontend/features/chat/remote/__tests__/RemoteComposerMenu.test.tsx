@@ -40,6 +40,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Error: () => null,
       Loading: () => null,
     },
+    TactilePressable: jest.requireActual('react-native').Pressable,
     useToast: () => ({ toast: { show: jest.fn() } }),
   };
 });

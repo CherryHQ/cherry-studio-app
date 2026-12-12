@@ -138,6 +138,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       ) : null,
     Button,
     ContentState: { Loading: () => null, Error: () => null, Empty: () => null },
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 

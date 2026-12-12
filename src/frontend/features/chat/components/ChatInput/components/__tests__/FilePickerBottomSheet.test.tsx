@@ -48,6 +48,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       Loading: () => null,
     },
     SelectionIndicator: (props: object) => React.createElement('SelectionIndicator', props),
+    TactilePressable: jest.requireActual('react-native').Pressable,
   };
 });
 

@@ -1,9 +1,9 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, TactilePressable } from '@cherrystudio/ui/components';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import { AgentAvatar } from '@/frontend/components/Avatar';
 import { EmptyIllustration } from '@/frontend/components/EmptyIllustration';
@@ -110,16 +110,17 @@ function LibraryPreview({
 
   return (
     <View className="mx-auto w-full max-w-[880px] gap-2 px-4" testID={testID}>
-      <Pressable
+      <TactilePressable
         accessibilityLabel={title}
         accessibilityRole="link"
-        className="min-h-11 flex-row items-center gap-1 self-start active:opacity-60"
+        className="self-start active:opacity-60"
+        contentClassName="min-h-11 flex-row items-center gap-1"
         onPress={onOpen}
         testID={`${testID}-open`}
       >
         <Text className="shrink text-base font-medium text-muted-foreground">{title}</Text>
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
-      </Pressable>
+      </TactilePressable>
       {items.length ? (
         <View className="flex-row gap-3">{items}</View>
       ) : (
@@ -156,10 +157,11 @@ function LibraryItem({
   testID: string;
 }) {
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={name}
       accessibilityRole="link"
-      className="max-w-24 min-w-0 flex-1 items-center gap-2 rounded-xl px-1 py-1 active:bg-secondary"
+      className="max-w-24 min-w-0 flex-1 rounded-xl active:bg-secondary"
+      contentClassName="items-center gap-2 px-1 py-1"
       onPress={onPress}
       testID={testID}
     >
@@ -169,6 +171,6 @@ function LibraryItem({
       <Text className="w-full text-center text-sm text-foreground" numberOfLines={2}>
         {name}
       </Text>
-    </Pressable>
+    </TactilePressable>
   );
 }

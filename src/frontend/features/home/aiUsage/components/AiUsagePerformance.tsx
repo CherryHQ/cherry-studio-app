@@ -1,9 +1,9 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { ActionMenu, Button, InfoPopover } from '@cherrystudio/ui/components';
+import { ActionMenu, Button, InfoPopover, TactilePressable } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type {
   AiUsageRecordAnalyticsResponse,
@@ -113,11 +113,11 @@ export function AiUsagePerformance({
         {models.map((model, index) => {
           const value = model[statistic];
           return (
-            <Pressable
+            <TactilePressable
               key={JSON.stringify([model.providerId, model.modelId])}
               accessibilityRole="button"
               accessibilityLabel={`${model.modelId ?? t('aiUsage.unknownModel')}, ${t('aiUsage.viewRecords')}`}
-              className="gap-2"
+              contentClassName="gap-2"
               onPress={() => onSelect(model)}
             >
               <View className="flex-row items-baseline justify-between gap-3">
@@ -148,7 +148,7 @@ export function AiUsagePerformance({
                   }}
                 />
               </View>
-            </Pressable>
+            </TactilePressable>
           );
         })}
         {models.length === 0 ? (

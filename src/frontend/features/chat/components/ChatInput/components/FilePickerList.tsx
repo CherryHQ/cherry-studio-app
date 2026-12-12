@@ -2,12 +2,17 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
 import FolderOpenIcon from '@cherrystudio/app-icons/icons/folder-open';
-import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  SelectionIndicator,
+  TactilePressable,
+} from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, Text, View } from 'react-native';
 
 import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
@@ -217,13 +222,14 @@ function FilePickerItem({
   return (
     <View>
       <View style={placement}>
-        <Pressable
+        <TactilePressable
           accessibilityLabel={t(expanded ? 'workspace.collapse' : 'workspace.expand', {
             name: folder.name,
           })}
           accessibilityRole="button"
           accessibilityState={{ expanded }}
-          className="min-h-18 flex-row items-center gap-4 py-3 active:opacity-60"
+          className="active:opacity-60"
+          contentClassName="min-h-18 flex-row items-center gap-4 py-3"
           onPress={() => data.onToggleFolder(folder.id)}
           testID={`file-picker-folder-${folder.id}`}
         >
@@ -249,7 +255,7 @@ function FilePickerItem({
               <ChevronRightIcon className="size-5 text-muted-foreground" />
             )}
           </View>
-        </Pressable>
+        </TactilePressable>
       </View>
       {expanded ? (
         <FilePickerFolderContents
@@ -334,15 +340,12 @@ function FilePickerFileRow({
       : t('chat.filePicker.modifiedAt', { date: modifiedDate });
 
   return (
-    <Pressable
+    <TactilePressable
       accessibilityLabel={`${item.libraryFile?.name ?? item.entry.filename}, ${description}`}
       accessibilityRole="checkbox"
       accessibilityState={{ checked: isAttached || isSelected, disabled: isDisabled }}
-      className={
-        isLimitDisabled
-          ? 'min-h-18 flex-row items-center gap-4 py-3 opacity-50 active:opacity-60'
-          : 'min-h-18 flex-row items-center gap-4 py-3 active:opacity-60'
-      }
+      className={isLimitDisabled ? 'opacity-50 active:opacity-60' : 'active:opacity-60'}
+      contentClassName="min-h-18 flex-row items-center gap-4 py-3"
       disabled={isDisabled}
       onPress={() => onToggle(item)}
       testID={`file-picker-entry-${item.entry.id}`}
@@ -378,7 +381,7 @@ function FilePickerFileRow({
         recyclingKey={item.entry.id}
         selected={isAttached || isSelected}
       />
-    </Pressable>
+    </TactilePressable>
   );
 }
 
