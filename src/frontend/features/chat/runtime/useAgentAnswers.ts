@@ -50,5 +50,10 @@ export function useAgentAnswers(sessionId: string | undefined, ids: readonly str
       toAgentMessageListItems([...messages.values()], projection).map((item) => [item.id, item]),
     );
   }, [ids, live, projection, settled.data]);
-  return { answers, isError: settled.isError, refetch: settled.refetch };
+  return {
+    answers,
+    isLoading: settled.isLoading,
+    isError: settled.isError,
+    refetch: settled.refetch,
+  };
 }

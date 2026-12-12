@@ -18,12 +18,14 @@ import { isReadFileToolPart, ReadFileToolPart } from './ReadFileToolPart';
 import { isRunJsToolPart, RunJsToolPart } from './RunJsToolPart';
 import { SkillToolPart } from './SkillToolPart';
 import { SshToolPart } from './SshToolPart';
+import { SubagentToolPart } from './SubagentToolPart';
 import {
   getToolName,
   isAgentMutationToolPart,
   isDesktopDispatchToolPart,
   isGeneratingImageToolPart,
   isProviderWebSearchToolPart,
+  isSubagentToolPart,
   isUserQuestionToolPart,
   isRecord,
   isWebSearchToolPart,
@@ -61,6 +63,8 @@ export function ToolPartRenderer({
     const store = use(MessageWebSearchContext);
     return <WebSearchToolPart messageParts={messageParts} part={part} store={store} />;
   }
+
+  if (isSubagentToolPart(part)) return <SubagentToolPart {...detailProps} />;
 
   if (isMetaToolPart(part)) {
     return <MetaToolPartRenderer {...detailProps} />;

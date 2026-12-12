@@ -1,6 +1,6 @@
 import type { useTranslation } from 'react-i18next';
 
-import { getToolName, isRecord, type ToolMessagePart } from './toolPartState';
+import { getToolName, isRecord, isSubagentToolPart, type ToolMessagePart } from './toolPartState';
 
 const PROJECT_CONFIG_FILES = new Set([
   'package.json',
@@ -24,6 +24,18 @@ export function getToolActivityTitle(
 ): string | undefined {
   if (!isRecord(part.input)) return undefined;
 
+  if (isSubagentToolPart(part)) {
+    switch (getToolName(part)) {
+      case 'stop_subagent':
+        return t('chat.subagent.stop');
+      case 'retry_subagent':
+        return t('common.retry');
+      case 'message_subagent':
+        return t('chat.subagent.continue');
+      default:
+        return readLabel(part.input.description);
+    }
+  }
   switch (getToolName(part)) {
     case 'read_file': {
       const target = readFilename(part.input.path);

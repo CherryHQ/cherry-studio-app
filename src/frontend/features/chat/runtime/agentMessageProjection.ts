@@ -92,6 +92,7 @@ function toToolPart(
 ): CherryMessagePart {
   const metadata = deferred ?? result;
   const base = {
+    ...(part.toolRef.source === 'meta' ? { toolRef: part.toolRef } : {}),
     ...(part.toolRef.source === 'builtin'
       ? { toolMetadata: { cherry: { tool: { type: 'builtin' as const } } } }
       : {}),

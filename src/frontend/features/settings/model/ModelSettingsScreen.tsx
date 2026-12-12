@@ -19,6 +19,7 @@ import { usePreference } from '@/frontend/data/hooks';
 import { capabilityPolicy } from '@/shared/data/managedPolicy';
 import type { UniqueModelId } from '@/shared/data/types/model';
 
+import { PreferenceSwitchItem } from '../components/PreferenceSwitchItem';
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 
 const VISIBLE_MODEL_SETTING_KINDS = MODEL_SETTING_KINDS.filter((kind) => kind !== 'naming');
@@ -170,6 +171,14 @@ function ModelSettingsView() {
                 testID="settings-session-naming-use-default"
               />
             ) : null}
+          </Section>
+          <Section footer={t('settings.model.subagent.hint')}>
+            <PreferenceSwitchItem
+              preferenceKey="agent.subagents.enabled"
+              labelKey="settings.model.subagent.enabled"
+              failedKey="settings.model.saveFailed"
+              testID="settings-subagents-enabled"
+            />
           </Section>
         </PolicyGroup>
       </SettingsScrollPage>

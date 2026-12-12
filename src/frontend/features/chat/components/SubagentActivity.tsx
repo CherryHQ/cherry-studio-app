@@ -1,0 +1,95 @@
+import { Button, ContentState, MessagePart } from '@cherrystudio/ui/components';
+import { type ComponentProps, useMemo, useState } from 'react';
+import { useTranslation } from 'react-i18next';
+
+import { AssistantMessage } from '@/frontend/components/Message';
+import {
+  type SubagentDetailProps,
+  useSubagents,
+  subagentStatus,
+} from '@/frontend/components/Subagent';
+
+import { useAgentAnswers, useAgentChatClient, useAgentSessionState } from '../runtime';
+import { createLocalConversationProjector } from '../runtime/localConversationView';
+import { ConversationInteractionHost } from './ConversationInteractionDock';
+
+// Keep the parent composer mounted. Only the decision card switches session and responder.
+export function LocalInteractionHost(props: ComponentProps<typeof ConversationInteractionHost>) {
+  const { waiting } = useSubagents();
+  const { client, onSessionChanged } = useAgentChatClient();
+  const [presentedAnswerId, setPresentedAnswerId] = useState<string>();
+  const { freshness, interactions } = props.snapshot;
+  const canShowChild =
+    (presentedAnswerId === waiting?.answerId && freshness.state !== 'retired') ||
+    (freshness.state === 'current' && !interactions.some((item) => item.state === 'pending'));
+  const sessionId = canShowChild ? waiting?.id : undefined;
+  const state = useAgentSessionState(sessionId);
+  const projector = useMemo(
+    () =>
+      sessionId
+        ? createLocalConversationProjector({ client, sessionId, onSessionChanged })
+        : undefined,
+    [client, sessionId, onSessionChanged],
+  );
+  const decision = projector?.snapshot(state, undefined);
+  const owner = decision?.interactions.some((item) => item.state === 'pending')
+    ? waiting
+    : undefined;
+  if (owner?.answerId !== presentedAnswerId) setPresentedAnswerId(owner?.answerId);
+  let snapshot = props.snapshot;
+  if (owner && decision) {
+    // Keep this keyed form mounted but read-only until both observations are current.
+    const source = freshness.state === 'current' ? decision.freshness : freshness;
+    snapshot = {
+      interactions: decision.interactions,
+      freshness: source.state === 'loading' ? { state: 'cached', reason: 'refreshing' } : source,
+    };
+  }
+  return (
+    <ConversationInteractionHost
+      {...props}
+      sessionId={owner?.id ?? props.sessionId}
+      snapshot={snapshot}
+    />
+  );
+}
+
+// Read only this answer. Navigating to the private conversation would replace the user's draft.
+export function SubagentDetail({ task, onClose }: SubagentDetailProps) {
+  const { t } = useTranslation();
+  const { waiting } = useSubagents();
+  const ids = useMemo(() => [task.answerId], [task.answerId]);
+  const { answers, isLoading, isError, refetch } = useAgentAnswers(
+    task.hasAnswer ? task.id : undefined,
+    ids,
+  );
+  const answer = answers.get(task.answerId);
+  const status = subagentStatus(task, waiting);
+  return (
+    <MessagePart.Detail
+      title={task.description}
+      onClose={onClose}
+      testID="subagent-detail"
+      footer={
+        waiting?.answerId === task.answerId ? (
+          <Button onPress={onClose}>{t('chat.subagent.respond')}</Button>
+        ) : undefined
+      }
+    >
+      {answer ? (
+        <AssistantMessage message={answer} />
+      ) : isError ? (
+        <ContentState.Error
+          title={t('chat.tool.callError')}
+          primaryAction={{ children: t('common.retry'), onPress: () => void refetch() }}
+        />
+      ) : isLoading ? (
+        <ContentState.Loading />
+      ) : status.active ? (
+        <MessagePart.Placeholder label={t(status.label)} />
+      ) : (
+        <ContentState.Empty title={t(status.label)} />
+      )}
+    </MessagePart.Detail>
+  );
+}
