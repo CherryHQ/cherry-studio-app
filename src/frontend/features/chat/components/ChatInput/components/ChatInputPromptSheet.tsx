@@ -1,9 +1,8 @@
 import MessageSquareTextIcon from '@cherrystudio/app-icons/icons/message-square-text';
-import { BottomSheet, Spinner, useToast } from '@cherrystudio/ui/components';
-import { useFocusEffect } from 'expo-router';
+import { useToast } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, ScrollView, Text, View, type ViewInstance } from 'react-native';
+import type { ViewInstance } from 'react-native';
 
 import { useComposerPickerSession } from '@/frontend/components/Composer';
 import { useMcpAppConversation } from '@/frontend/components/McpApp';
@@ -16,6 +15,7 @@ import {
   UserQuestionSheet,
 } from '../../UserQuestionSheet';
 import type { ChatInputMcpPrompt } from '../utils/chatInputMcpPrompts';
+import { ComposerPickerSheet, PickerOptionRow } from './ComposerPickerSheet';
 
 type PromptSelection = {
   id: number;
@@ -53,7 +53,6 @@ export function ChatInputPromptSheet({
   const mcp = useBackendModule('mcp');
   const files = useBackendModule('file');
   const conversation = useMcpAppConversation();
-  const initialFocusRef = useRef<ViewInstance>(null);
   const selected = useRef<PromptSelection | undefined>(undefined);
   const nextSelectionId = useRef(0);
   const [argumentRequest, setArgumentRequest] = useState<PromptSelection>();
@@ -81,15 +80,10 @@ export function ChatInputPromptSheet({
       selected.current = undefined;
     },
   });
-  useFocusEffect(
-    useCallback(
-      () => () => {
-        cancelSelection();
-        onClose();
-      },
-      [cancelSelection, onClose],
-    ),
-  );
+  const close = useCallback(() => {
+    cancelSelection();
+    onClose();
+  }, [cancelSelection, onClose]);
 
   function select(choice: ChatInputMcpPrompt) {
     if (
@@ -174,59 +168,35 @@ export function ChatInputPromptSheet({
     })) ?? [];
 
   const loadingKey = loading && promptKey(loading.choice);
-  const content = (
-    <ScrollView
-      className="min-h-0 flex-1"
-      contentContainerClassName="gap-1 px-5 py-2"
-      keyboardDismissMode="none"
-      keyboardShouldPersistTaps="always"
-    >
-      {prompts.map((choice, index) => (
-        <Pressable
-          accessibilityLabel={choice.prompt.title}
-          accessibilityHint={choice.serverName}
-          accessibilityRole="button"
-          accessibilityState={{ busy: loadingKey === promptKey(choice) }}
-          className="min-h-14 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active"
-          key={promptKey(choice)}
-          onPress={() => select(choice)}
-          ref={index === 0 ? initialFocusRef : undefined}
-          testID={`chat-prompt-${choice.serverId}-${choice.prompt.key}`}
-        >
-          <MessageSquareTextIcon className="size-5 text-foreground" />
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text className="text-base text-foreground">{choice.prompt.title}</Text>
-            <Text className="text-xs text-muted-foreground">{choice.serverName}</Text>
-          </View>
-          {loadingKey === promptKey(choice) ? <Spinner size="sm" /> : null}
-        </Pressable>
-      ))}
-    </ScrollView>
-  );
-
   return (
     <>
-      <BottomSheet
+      <ComposerPickerSheet
+        active={!argumentRequest}
+        onClose={close}
         onClosed={() => {
           cancelSelection();
           listIsClosed.current = true;
           if (!argumentIsPresented.current) onClosed?.();
         }}
-        active={!argumentRequest}
-        initialFocusRef={initialFocusRef}
-        onClose={() => {
-          cancelSelection();
-          onClose();
-        }}
         open={open}
-        presentation="overlay"
         returnFocusRef={returnFocusRef}
         size="full"
         testID="chat-prompt-sheet"
         title={t('plugins.mcp.title')}
       >
-        {content}
-      </BottomSheet>
+        {prompts.map((choice, index) => (
+          <PickerOptionRow
+            key={promptKey(choice)}
+            index={index}
+            accessibilityLabel={choice.prompt.title}
+            accessibilityState={{ busy: loadingKey === promptKey(choice) }}
+            description={choice.serverName}
+            icon={<MessageSquareTextIcon className="size-5 text-foreground" />}
+            onPress={() => select(choice)}
+            testID={`chat-prompt-${choice.serverId}-${choice.prompt.key}`}
+          />
+        ))}
+      </ComposerPickerSheet>
       {argumentRequest ? (
         <UserQuestionSheet
           key={argumentRequest.id}

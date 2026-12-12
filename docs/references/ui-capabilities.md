@@ -65,7 +65,14 @@ imports here remain available alongside the dedicated entry points below.
 | Small ordered preview stack | `CardStack` |
 | Locked control marking, grouping, and appearance | `LockedMark`, `LockedTrigger`, `LockedGroup`, `LockedGroupSlice`, `LockedAppearanceProvider`, `useIsInLockedGroup` |
 
-Use `Button` for standard actions and `TactilePressable` for custom rows, cards, and tiles.
+Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
+action with an error-colored label and a neutral outline, or `destructive` for a filled action.
+
+`RadioGroup` accepts `null` or `undefined` for an empty selection. Pressing the selected item is
+a no-op by default. With `allowDeselect`, it triggers selection feedback and calls
+`onValueChange(undefined)`. Pass `options` to constrain the allowed values and infer the callback type.
+
+Use `TactilePressable` for custom rows, cards, and tiles.
 The outer target owns accessibility, `testID`, `disabled`, `hitSlop`, handlers, and pressed classes.
 Use `contentClassName` for layout inside the scaled surface. A child function receives `pressed`
 and owns its visual feedback. Keep gesture-specific targets where cancellation depends on the

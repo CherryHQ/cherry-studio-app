@@ -7,7 +7,7 @@ import type { RadioGroupItemProps, RadioGroupProps, RadioGroupValue } from './ra
 const RadioGroupContext = createContext<{
   disabled?: boolean;
   select: (value: RadioGroupValue) => void;
-  value: RadioGroupValue;
+  value: RadioGroupValue | null | undefined;
 } | null>(null);
 
 function RadioGroupRoot(props: RadioGroupProps<string> & { options?: never }): ReactElement;
@@ -16,6 +16,7 @@ function RadioGroupRoot<TValue extends RadioGroupValue = string>(
   props: RadioGroupProps<TValue>,
 ): ReactElement;
 function RadioGroupRoot<TValue extends RadioGroupValue>({
+  allowDeselect,
   children,
   disabled,
   onValueChange,
@@ -27,7 +28,7 @@ function RadioGroupRoot<TValue extends RadioGroupValue>({
     function isOption(next: RadioGroupValue): next is TValue {
       return options
         ? options.some((option) => Object.is(option, next))
-        : typeof next === typeof value;
+        : value == null || typeof next === typeof value;
     }
 
     return {
@@ -35,11 +36,17 @@ function RadioGroupRoot<TValue extends RadioGroupValue>({
       value,
       select(next: RadioGroupValue) {
         if (!isOption(next)) return;
+        if (Object.is(next, value)) {
+          if (!allowDeselect) return;
+          haptics.selection();
+          onValueChange(undefined);
+          return;
+        }
         haptics.selection();
         onValueChange(next);
       },
     };
-  }, [disabled, onValueChange, options, value]);
+  }, [allowDeselect, disabled, onValueChange, options, value]);
 
   return (
     <View {...viewProps} accessibilityRole="radiogroup">
@@ -68,7 +75,7 @@ function RadioGroupItem<TValue extends RadioGroupValue = string>({
       accessibilityState={{ checked: selected, disabled: isDisabled }}
       disabled={isDisabled}
       onPress={() => {
-        if (isDisabled || selected) return;
+        if (isDisabled) return;
         group.select(value);
       }}
     >
