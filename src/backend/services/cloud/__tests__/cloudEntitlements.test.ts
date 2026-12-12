@@ -594,25 +594,22 @@ test('parses plan model allowances without requiring the new fields on older pay
         id: 'plus',
         display_name: 'Plus',
         is_free: false,
-        official_relay_included: true,
         models: [
           { id: 'display', display_name: '  Plan model  ', monthly_allowance: allowance },
           { id: 'legacy' },
           { id: 'invalid', display_name: 12, monthly_allowance: { ...allowance, limit_units: -1 } },
         ],
       },
-      { id: 'old', display_name: 'Old', is_free: false, official_relay_included: 'true' },
+      { id: 'old', display_name: 'Old', is_free: false },
     ],
   });
   expect(plans[0]).toMatchObject({
-    official_relay_included: true,
     models: [
       { id: 'display', display_name: 'Plan model', monthly_allowance: allowance },
       { id: 'legacy' },
       { id: 'invalid', display_name: undefined, monthly_allowance: undefined },
     ],
   });
-  expect(plans[1]?.official_relay_included).toBeUndefined();
   expect(plans[1]?.models).toBeUndefined();
 });
 

@@ -16,10 +16,7 @@ import {
   useSubscriptionSheetState,
 } from './subscriptionSheetStore';
 
-type SubscriptionPage = Omit<
-  ComponentProps<typeof SubscriptionSheet>,
-  'open' | 'onClose' | 'request'
-> & {
+type SubscriptionPage = Omit<ComponentProps<typeof SubscriptionSheet>, 'onClose' | 'request'> & {
   request: SubscriptionSheetRequest;
 };
 
@@ -89,7 +86,7 @@ export function CloudSubscriptionRoute() {
   );
 
   return request && currentPage?.request === request ? (
-    <SubscriptionSheet {...currentPage} onClose={goBack} open />
+    <SubscriptionSheet {...currentPage} onClose={goBack} />
   ) : (
     <View className="flex-1 bg-background" />
   );

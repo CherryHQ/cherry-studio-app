@@ -264,13 +264,6 @@ test('formats public money allowances from millionths and preserves sub-cent pre
     ),
   ).toBe('$0.123456');
   expect(formatPlanModelAllowance(allowance, 'en-US', i18n.t)).toBeUndefined();
-  expect(
-    formatPlanModelAllowance(
-      { ...allowance, display_limit_units: 60_000_000 },
-      'invalid_locale',
-      i18n.t,
-    ),
-  ).toBe('CNY 60');
 });
 
 test('uses the real request count for plural selection and formats it for the app language', () => {

@@ -105,7 +105,6 @@ export const PlanSchema = z.object({
     )
     .optional()
     .catch(undefined),
-  official_relay_included: z.boolean().optional().catch(undefined),
   display: PlanDisplaySchema.optional().catch(undefined),
   subscription_price: z
     .object({

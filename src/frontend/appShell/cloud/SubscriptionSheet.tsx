@@ -48,7 +48,6 @@ export type SubscriptionSheetActionProps = Readonly<{
 }>;
 
 type SubscriptionSheetProps = {
-  open: boolean;
   onClose: () => void;
   request: SubscriptionSheetRequest | null;
   summary: CloudSubscriptionSummary;
@@ -72,18 +71,14 @@ function getQuotaDetailsUrl(groups: readonly CloudPlanAllowanceGroup[], language
     : GLOBAL_QUOTA_DETAILS_URL;
 }
 
-export function SubscriptionSheet({ open, ...props }: SubscriptionSheetProps) {
-  return open ? <SubscriptionPageContent {...props} /> : null;
-}
-
-function SubscriptionPageContent({
+export function SubscriptionSheet({
   onClose,
   request,
   summary,
   selectedPlanId: controlledPlanId,
   onSelectPlan,
   actionProps: providedActions,
-}: Omit<SubscriptionSheetProps, 'open'>) {
+}: SubscriptionSheetProps) {
   const { t, i18n } = useTranslation();
   const insets = useSafeAreaInsets();
   const [entry, setEntry] = useState({ request, planId: request?.planId, agreed: false });
@@ -112,15 +107,7 @@ function SubscriptionPageContent({
       ? t('cloud.sheet.unlockModelSubtitle', { model: request.modelName })
       : undefined;
   const badge = display?.badge;
-  const highlights = display?.highlights.length
-    ? display.highlights
-    : isSubscribed
-      ? []
-      : [
-          t('cloud.sheet.benefitModels'),
-          ...(selectedPlan?.official_relay_included ? [t('cloud.sheet.benefitRemoteControl')] : []),
-        ];
-  const uniqueHighlights = [...new Set(highlights)];
+  const highlights = display?.highlights ?? [];
   const price =
     (!actionProps?.storeChannel || actionProps?.allowPlanPriceFallback) &&
     actionPlan?.subscription_price
@@ -130,7 +117,6 @@ function SubscriptionPageContent({
   const resolvedPriceLabel = isLoading
     ? undefined
     : (actionProps?.priceOverrideLabel ?? price?.combinedLabel);
-  const inlineBadge = Boolean(resolvedPriceLabel && badge && [...badge].length <= 10);
   const storeDescription =
     !isSubscribed && !contextualSubtitle ? actionProps?.storeDescription : undefined;
   const hasAllowance = summary.planAllowanceGroups.length > 0;
@@ -215,15 +201,7 @@ function SubscriptionPageContent({
               <View className="items-center gap-2 pt-2">
                 {badge ? (
                   <View className="max-w-full rounded-full bg-brand/10 px-2.5 py-0.5">
-                    <Text
-                      className="text-xs font-medium text-brand"
-                      numberOfLines={1}
-                      testID={
-                        inlineBadge
-                          ? 'subscription-sheet-inline-badge'
-                          : 'subscription-sheet-stacked-badge'
-                      }
-                    >
+                    <Text className="text-xs font-medium text-brand" numberOfLines={1}>
                       {badge}
                     </Text>
                   </View>
@@ -267,11 +245,11 @@ function SubscriptionPageContent({
               </View>
             ) : null}
 
-            {uniqueHighlights.length > 0 || hasAllowance ? (
+            {highlights.length > 0 || hasAllowance ? (
               <View className="gap-5">
-                {uniqueHighlights.length > 0 ? (
+                {highlights.length > 0 ? (
                   <View className="gap-3">
-                    {uniqueHighlights.map((text) => (
+                    {highlights.map((text) => (
                       <View className="flex-row items-start gap-2.5" key={text}>
                         <View className="h-6 justify-center">
                           <CheckIcon className="size-[18px] text-brand" />

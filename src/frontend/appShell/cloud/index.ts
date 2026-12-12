@@ -32,7 +32,6 @@ export { CloudStoreBillingBridge } from './CloudStoreBillingBridge';
 export type { CloudModelOffer } from './cloudModelOffers';
 export { toCloudModelPreview } from './cloudModelPreview';
 export {
-  formatPlanModelAllowance,
   formatQuotaPercent,
   formatQuotaResetLabel,
   formatQuotaWindow,
@@ -42,9 +41,7 @@ export {
   getQuotaRemainingRatio,
 } from './cloudQuotaFormatting';
 export type {
-  CloudPlanAllowanceGroup,
   CloudPlanEntitlementSummary,
-  CloudPlanModelAllowanceEntry,
   CloudPlanSummary,
   CloudQuotaWindowEntry,
   CloudSubscriptionSummary,

@@ -111,7 +111,6 @@ jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/chevron-left', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/lock', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/refresh-cw', () => () => null);
-jest.mock('@/frontend/appShell/branding', () => ({ getAppLogo: () => undefined }));
 jest.mock('@/frontend/components/Avatar', () => ({ ModelAvatar: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
@@ -199,7 +198,6 @@ const signedIn = {
 };
 let mockAccount = signedIn;
 const defaults = {
-  open: true,
   onClose: jest.fn(),
   request: null,
   summary: freeSummary,
@@ -299,7 +297,6 @@ test('shows live plan details and submits that plan through the default pill but
   expect(headers.map(({ props }) => flattenText(props.children))).toContain('Cherry Plus');
   expect(texts.filter((item) => item === 'Cherry Plus')).toHaveLength(1);
   expect(texts).not.toContain(en['cloud.subscription']);
-  expect(texts).not.toContain(en['cloud.sheet.modelColumn']);
   expect(texts).not.toContain(en['cloud.sheet.monthlyUsageColumn']);
 
   expect(primary.props.disabled).toBe(true);
@@ -744,7 +741,7 @@ test('pushes the subscription route once and clears the request when leaving it'
   await act(async () => openSubscriptionSheet({ source: 'settings' }));
   expect(mockRouterPush).toHaveBeenCalledTimes(1);
   expect(mockRouterPush).toHaveBeenCalledWith('/subscription');
-  expect(root.findByType(SubscriptionSheet).props.open).toBe(true);
+  expect(root.findByType(SubscriptionSheet)).toBeTruthy();
   acceptAgreement(root);
   await act(async () => openSubscriptionSheet({ source: 'usage' }));
   expect(mockRouterPush).toHaveBeenCalledTimes(1);

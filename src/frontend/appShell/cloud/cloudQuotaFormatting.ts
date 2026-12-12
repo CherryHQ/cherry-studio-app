@@ -95,30 +95,23 @@ export function formatPlanModelAllowance(
 ): string | undefined {
   if (allowance.measurement_kind === 'requests') {
     const count = allowance.limit_units;
-    let formattedCount: string;
-    try {
-      formattedCount = formatCloudNumber(count, language);
-    } catch {
-      formattedCount = String(count);
-    }
-    return t('cloud.sheet.requestCount', { count, formattedCount });
+    return t('cloud.sheet.requestCount', {
+      count,
+      formattedCount: formatCloudNumber(count, language),
+    });
   }
 
   const { currency, display_limit_units: units } = allowance;
   if (currency === undefined || units === undefined) return undefined;
   const amount = units / 1_000_000;
   const hasSubCent = units % 10_000 !== 0;
-  try {
-    return formatCloudNumber(amount, language, {
-      style: 'currency',
-      currency,
-      currencyDisplay: 'narrowSymbol',
-      minimumFractionDigits: 0,
-      maximumFractionDigits: hasSubCent ? 6 : 2,
-    });
-  } catch {
-    return `${currency} ${amount}`;
-  }
+  return formatCloudNumber(amount, language, {
+    style: 'currency',
+    currency,
+    currencyDisplay: 'narrowSymbol',
+    minimumFractionDigits: 0,
+    maximumFractionDigits: hasSubCent ? 6 : 2,
+  });
 }
 
 export function formatQuotaResetLabel(
