@@ -392,7 +392,7 @@ function QuestionDockView({
           <View className="min-w-0 flex-1">
             <Input
               accessibilityLabel={`${field.label} · ${customPlaceholder}`}
-              className="min-h-9 px-0 py-1 text-sm"
+              className="min-h-9 px-0 py-1 text-foreground text-sm rtl:text-right"
               variant="bare"
               disabled={locked}
               onChangeText={(text) => state.setCustomText(field, text)}
@@ -844,6 +844,7 @@ function StructuredFieldRow({
             allowDeselect={!isBoolean}
             className="flex-row rounded-lg bg-secondary p-0.5"
             disabled={disabled}
+            options={options.map((option) => option.value)}
             value={value}
             onValueChange={(next: string | undefined) => {
               // The form toggles the tapped option, including the one being cleared.
@@ -853,26 +854,29 @@ function StructuredFieldRow({
               else state.select(field, tapped);
             }}
           >
-            {options.map((option) => (
-              <RadioGroup.Item
-                key={option.value}
-                value={option.value}
-                accessibilityLabel={isBoolean ? `${field.label} · ${option.label}` : option.label}
-              >
-                {({ selected }) => (
-                  <View
-                    className={`min-h-7 items-center justify-center rounded-md px-2.5 ${selected ? 'bg-popover shadow-xs' : ''}`}
-                  >
-                    <Text
-                      className={`text-xs ${selected ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
-                      numberOfLines={1}
+            {(optionValue, index) => {
+              const { label } = options[index];
+              return (
+                <RadioGroup.Item
+                  key={optionValue}
+                  value={optionValue}
+                  accessibilityLabel={isBoolean ? `${field.label} · ${label}` : label}
+                >
+                  {({ selected }) => (
+                    <View
+                      className={`min-h-7 items-center justify-center rounded-md px-2.5 ${selected ? 'bg-popover shadow-xs' : ''}`}
                     >
-                      {option.label}
-                    </Text>
-                  </View>
-                )}
-              </RadioGroup.Item>
-            ))}
+                      <Text
+                        className={`text-xs ${selected ? 'font-medium text-foreground' : 'text-muted-foreground'}`}
+                        numberOfLines={1}
+                      >
+                        {label}
+                      </Text>
+                    </View>
+                  )}
+                </RadioGroup.Item>
+              );
+            }}
           </RadioGroup>
         </View>
         {error ? (

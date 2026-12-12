@@ -28,7 +28,7 @@ function RadioGroupRoot<TValue extends RadioGroupValue>({
     function isOption(next: RadioGroupValue): next is TValue {
       return options
         ? options.some((option) => Object.is(option, next))
-        : value == null || typeof next === typeof value;
+        : !allowDeselect && value != null && typeof next === typeof value;
     }
 
     return {

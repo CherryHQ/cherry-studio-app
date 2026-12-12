@@ -673,9 +673,11 @@ value and persistence. The default grouped `Section` supplies its surface and se
 `RadioGroup` provides single selection for cards and custom layouts. Its items expose the
 checked state to assistive technology and play a selection haptic when the choice changes.
 For a fixed set of strings or numbers, pass `options` and render one item per value. The
-group infers the controlled value and callback from the options. Give `RadioGroup.Item`
-the same type to check its value independently. For unrestricted strings or numbers,
-you can also place items directly inside the group without `options`.
+render function receives the value and its index. The group infers the controlled value
+and callback from the options. Give `RadioGroup.Item`
+the same type to check its value independently. Supply `options` whenever `value` can be
+`null` or `undefined` or when using `allowDeselect`. Direct children without `options` require
+a non-null string or number and do not support deselection.
 
 ```tsx
 const modes = ['system', 'light', 'dark'] as const;
