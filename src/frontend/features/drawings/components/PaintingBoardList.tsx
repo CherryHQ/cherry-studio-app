@@ -8,6 +8,7 @@ import {
   Spinner,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { layoutWidths, PageContainer } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { FlashList, type ListRenderItemInfo } from '@shopify/flash-list';
 import { useIsFocused, useRouter } from 'expo-router';
@@ -92,7 +93,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   const paddingBottom = isEditing ? selectionFooterHeight + 16 : effectiveBottomInset + 16;
   const isWideUnfolded = windowClass === 'wide' && !(fold && !isAcross(fold));
   const columns = isWideUnfolded ? 3 : 2;
-  const galleryWidth = Math.min(width, 880);
+  const galleryWidth = Math.min(width, layoutWidths.gallery);
   const horizontalInset =
     width > galleryWidth ? Math.max(pageEdge, Math.floor((width - galleryWidth) / 2)) : pageEdge;
   const contentWidth = Math.max(0, galleryWidth - pageEdge * 2);
@@ -151,7 +152,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
   );
 
   const header = (
-    <View className="mx-auto w-full max-w-[880px] gap-8 pt-2 pb-5">
+    <PageContainer className="gap-8 pt-2 pb-5" gutter="none" maxWidth="gallery">
       <PaintingTemplateStrip />
       <View className="gap-3">
         <GallerySectionHeader title={t('painting.home.boards')} />
@@ -184,7 +185,7 @@ export function PaintingBoardList({ bottomInset }: { bottomInset: number }) {
           )}
         </View>
       </View>
-    </View>
+    </PageContainer>
   );
 
   return (

@@ -58,12 +58,13 @@ Both accept `className`, `style`, `testID`, and children.
 | Prop | Default | Scale | Class map |
 | --- | --- | --- | --- |
 | `gutter` | `default` | `none` removes the gutter, `compact` uses `px-3`, `default` uses `px-4`, `wide` uses `px-6` | `PAGE_GUTTER_CLASSES` |
+| `maxWidth` | Unbounded | `compact`, `sheet`, `reading`, `wide`, or `gallery` centers the page and caps its width at the matching `layoutWidths` value | `CONTENT_WIDTH_CLASSES` |
 | `padding` | `md` | `none` removes padding, `sm` uses `p-3`, `md` uses `p-4`, `lg` uses `p-5` | `CARD_PADDING_CLASSES` |
 
 ```tsx
 import { CardContainer, PageContainer } from '@cherrystudio/ui/layout';
 
-<PageContainer flex gutter="compact">
+<PageContainer flex gutter="compact" maxWidth="reading">
   <CardContainer padding="lg">{content}</CardContainer>
 </PageContainer>;
 ```
@@ -79,7 +80,8 @@ by the container. The lift replaces that inset with `KEYBOARD_CLEARANCE_GAP` (12
 as the keyboard opens.
 
 In product code, `cherry-ui/no-arbitrary-spacing-radius` checks padding, margin, gap, and radius
-classes. `cherry-ui/no-numeric-border-radius` also checks individual physical and logical corners
+classes. `cherry-ui/no-arbitrary-pixel-size` checks sizing classes in product code and CherryUI.
+`cherry-ui/no-numeric-border-radius` also checks individual physical and logical corners
 in styles. See [UI enforcement](../../docs/references/ui-capabilities.md#enforcement) for scope
 and exceptions.
 

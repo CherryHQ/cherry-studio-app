@@ -1,3 +1,4 @@
+import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import { ScrollView, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
@@ -33,7 +34,7 @@ describe('FormPage', () => {
     const root = renderPage(34, {
       background: 'page',
       bottomClearance: 60,
-      contentContainerClassName: 'mx-auto w-full max-w-[720px] gap-8 px-6 py-6',
+      contentContainerClassName: `mx-auto ${CONTENT_WIDTH_CLASSES.reading} gap-8 px-6 py-6`,
       scrollProps: { testID: 'plugin-form' },
     });
     const keyboard = root.findByProps({ behavior: 'padding' });
@@ -42,7 +43,7 @@ describe('FormPage', () => {
     const scroll = page.findByType(ScrollView);
     expect(scroll.props).toMatchObject({
       className: 'flex-1',
-      contentContainerClassName: 'mx-auto w-full max-w-[720px] gap-8 px-6 py-6',
+      contentContainerClassName: 'mx-auto w-full max-w-180 gap-8 px-6 py-6',
       contentContainerStyle: { paddingBottom: 118 },
       keyboardDismissMode: 'on-drag',
       keyboardShouldPersistTaps: 'handled',
@@ -65,6 +66,7 @@ describe('FormPage', () => {
     expect(keyboard.findByType(Text).props.children).toBe('Field');
     expect(keyboard.findByType(ScrollView).props).toMatchObject({
       className: 'flex-1 bg-background',
+      contentContainerClassName: 'flex-grow gap-6 px-6 py-6',
       contentContainerStyle: { paddingBottom: 58 },
       contentInsetAdjustmentBehavior: 'never',
       testID: 'skill-form',

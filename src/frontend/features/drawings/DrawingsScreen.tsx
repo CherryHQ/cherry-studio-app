@@ -1,4 +1,5 @@
 import { Composer, useComposerExpansion } from '@cherrystudio/ui/components';
+import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -93,7 +94,7 @@ function DrawingsScreenBody() {
           style={{ opacity: isEditing ? 0 : 1 }}
         >
           <ComposerDock layoutMode="expandable" onHeightChange={measureDock}>
-            <View className={isExpanded ? 'w-full' : 'mx-auto w-full max-w-[720px]'}>
+            <View className={isExpanded ? 'w-full' : `mx-auto ${CONTENT_WIDTH_CLASSES.reading}`}>
               <PaintingWorkspaceInput
                 onCancel={noop}
                 onGenerate={handleGenerate}

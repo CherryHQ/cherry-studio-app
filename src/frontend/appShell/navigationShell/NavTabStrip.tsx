@@ -264,7 +264,7 @@ function NavHorizontalTabButton({
   }));
 
   const pill = (
-    <View className="h-[46px] w-full overflow-hidden rounded-full" collapsable={false}>
+    <View className="h-11.5 w-full overflow-hidden rounded-full" collapsable={false}>
       <Pressable
         accessibilityLabel={accessibilityLabel}
         accessibilityRole="tab"
@@ -475,7 +475,7 @@ export function NavTabStrip({
   const { t } = useTranslation();
   const isHorizontal = orientation === 'horizontal';
   const itemWrapperClassName = isHorizontal
-    ? 'flex-1 max-w-[100px] items-center justify-center'
+    ? 'flex-1 max-w-25 items-center justify-center'
     : undefined;
   const buttonSizeClass = 'h-11 w-11';
   const isDragOutUnpinning =
@@ -510,7 +510,7 @@ export function NavTabStrip({
             >
               {isHorizontal ? (
                 <View
-                  className={`${SELECTION_FILL} h-[46px] w-full items-center justify-center overflow-hidden rounded-full`}
+                  className={`${SELECTION_FILL} h-11.5 w-full items-center justify-center overflow-hidden rounded-full`}
                   collapsable={false}
                 >
                   <View

@@ -31,9 +31,7 @@ function PlatformTabs<TValue extends string>({
           size to their labels carry it correctly without extra work here. */}
       <HeroTabs.List
         className={
-          isHug
-            ? 'h-[34px] self-start rounded-[17px]'
-            : 'h-[34px] w-full self-stretch rounded-[17px]'
+          isHug ? 'h-8.5 self-start rounded-[17px]' : 'h-8.5 w-full self-stretch rounded-[17px]'
         }
       >
         <HeroTabs.Indicator />

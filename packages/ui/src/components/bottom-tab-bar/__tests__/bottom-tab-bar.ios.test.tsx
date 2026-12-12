@@ -326,7 +326,7 @@ describe('BottomTabBar.ios', () => {
     const row = renderer!.root.findByProps({ testID: 'dock-row' });
     expect(row.props.accessibilityRole).toBe('tablist');
     expect(row.props.className.split(' ')).toEqual(
-      expect.arrayContaining(['h-[48px]', 'w-full', 'flex-row', 'px-6']),
+      expect.arrayContaining(['h-12', 'w-full', 'flex-row', 'px-6']),
     );
     expect(row.props.className).not.toMatch(/\bborder\b/);
 
