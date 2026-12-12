@@ -1,8 +1,8 @@
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
-import { BottomSheet, Button } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, TactilePressable } from '@cherrystudio/ui/components';
 import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View, type ViewInstance } from 'react-native';
+import { Text, View, type ViewInstance } from 'react-native';
 
 import { useComposerActions, useComposerAttachments } from '@/frontend/components/Composer';
 import {
@@ -127,10 +127,11 @@ export function FilePickerBottomSheet({
       titleAlign="center"
     >
       <View className="px-5">
-        <Pressable
+        <TactilePressable
           accessibilityRole="button"
           accessibilityState={{ disabled: remainingSlots === 0 }}
-          className="min-h-14 flex-row items-center gap-4 py-2 active:opacity-60 disabled:opacity-40"
+          className="active:opacity-60 disabled:opacity-40"
+          contentClassName="min-h-14 flex-row items-center gap-4 py-2"
           disabled={remainingSlots === 0}
           onPress={onUpload}
           testID="file-picker-upload"
@@ -142,7 +143,7 @@ export function FilePickerBottomSheet({
           <Text className="min-w-0 flex-1 text-base text-foreground">
             {t('chat.filePicker.upload')}
           </Text>
-        </Pressable>
+        </TactilePressable>
         <Text
           accessibilityRole="header"
           className="pt-4 pb-1 text-sm font-medium text-muted-foreground"

@@ -1,7 +1,11 @@
-import { BackgroundPressExclusion, MessagePart } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  MessagePart,
+  TactilePressable,
+} from '@cherrystudio/ui/components';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
 
 import type { CitationSource } from '@/frontend/utils/messageCitations';
 import type { CherryMessagePart } from '@/shared/data/types/message';
@@ -46,10 +50,11 @@ export function SourceGroup({
   return (
     <>
       <BackgroundPressExclusion className="-mx-2 self-start">
-        <Pressable
+        <TactilePressable
           accessibilityLabel={label}
           accessibilityRole="button"
-          className="min-h-11 flex-row items-center gap-2 rounded-lg px-2 active:bg-secondary-active active:opacity-80"
+          className="rounded-lg active:bg-secondary-active"
+          contentClassName="min-h-11 flex-row items-center gap-2 px-2"
           onPress={() => setIsOpen(true)}
         >
           <View className="flex-row items-center">
@@ -63,7 +68,7 @@ export function SourceGroup({
             ))}
           </View>
           <Text className="font-medium text-foreground-tertiary text-sm">{label}</Text>
-        </Pressable>
+        </TactilePressable>
       </BackgroundPressExclusion>
       {isOpen ? (
         <MessagePart.Detail

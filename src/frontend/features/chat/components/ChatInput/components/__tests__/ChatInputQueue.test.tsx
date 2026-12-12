@@ -163,6 +163,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Button: host('QueueButton'),
     DisclosureChevron: host('DisclosureChevron'),
     DisclosureContent: host('DisclosureContent'),
+    TactilePressable: jest.requireActual('react-native').Pressable,
     Surface: ({ children, ...props }: { children?: ReactNode; testID?: string }) => {
       if (props.testID === 'chat-input-queue') mockQueueSurfaceRenders += 1;
       return React.createElement('Surface', props, children);
