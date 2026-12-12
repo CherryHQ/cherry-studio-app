@@ -1,5 +1,5 @@
 import { AccessibilityInfo, Text } from 'react-native';
-import Animated, { LayoutAnimationConfig } from 'react-native-reanimated';
+import Animated, { LayoutAnimationConfig, ReduceMotion } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import { duration, easing, spring } from '../../../motion';
@@ -16,7 +16,8 @@ jest.mock('react-native-reanimated', () => {
     },
     Easing: { bezier: () => 'bezier', linear: 'linear' },
     LayoutAnimationConfig: ({ children }: { children: React.ReactNode }) => children,
-    useReducedMotion: () => false,
+    ReduceMotion: { Never: 'never' },
+    useReducedMotion: () => true,
     withSpring: (value: number, config: unknown) => ({ value, config }),
     withTiming: (value: number, config: unknown) => ({ value, config }),
   };
@@ -46,6 +47,12 @@ function content() {
 }
 
 test('preserves content with the same key and morphs a replacement on key change', async () => {
+  const timingConfig = {
+    duration: duration.fast,
+    easing: easing.settle,
+    reduceMotion: ReduceMotion.Never,
+  };
+  const springConfig = { ...spring.morph, reduceMotion: ReduceMotion.Never };
   await act(async () => {
     renderer = create(slot('send', 'Send'));
   });
@@ -53,8 +60,8 @@ test('preserves content with the same key and morphs a replacement on key change
   expect(send.props.exiting()).toEqual({
     initialValues: { opacity: 1, transform: [{ scale: 1 }] },
     animations: {
-      opacity: { value: 0, config: { duration: duration.fast, easing: easing.settle } },
-      transform: [{ scale: { value: 0.9, config: spring.morph } }],
+      opacity: { value: 0, config: timingConfig },
+      transform: [{ scale: { value: 0.9, config: springConfig } }],
     },
   });
 
@@ -68,8 +75,8 @@ test('preserves content with the same key and morphs a replacement on key change
   expect(stop.props.entering()).toEqual({
     initialValues: { opacity: 0, transform: [{ scale: 0.9 }] },
     animations: {
-      opacity: { value: 1, config: { duration: duration.fast, easing: easing.settle } },
-      transform: [{ scale: { value: 1, config: spring.morph } }],
+      opacity: { value: 1, config: timingConfig },
+      transform: [{ scale: { value: 1, config: springConfig } }],
     },
   });
 });
@@ -109,4 +116,11 @@ test('swaps instantly after a live Reduce Motion change', async () => {
 
   expect(content().findByType(Text).props.children).toBe('Stop');
   expect(content().props.entering).toBeUndefined();
+  expect(content().props.exiting).toBeUndefined();
+
+  act(() => onMotionChange(false));
+  act(() => renderer.update(slot('send', 'Send')));
+  expect(content().props.entering().animations.opacity.config.reduceMotion).toBe(
+    ReduceMotion.Never,
+  );
 });
