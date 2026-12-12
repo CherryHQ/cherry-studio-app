@@ -27,6 +27,7 @@ import { useDockMetrics } from '../hooks/useDockMetrics';
 import { useSidebarDestination } from '../hooks/useSidebarDestination';
 import { useSidebarPresence } from '../hooks/useSidebarPresence';
 import { useSidebarSelection, useSidebarSelectionSnapshot } from '../SidebarSelectionProvider';
+import { getSidebarSurface } from '../sidebarSurface';
 import { SidebarProfileButton } from './SidebarProfileButton';
 import { SidebarSubscriptionButton } from './SidebarSubscriptionButton';
 
@@ -46,9 +47,10 @@ export function SidebarFooter({
   const { t } = useTranslation();
   const { bottomPadding, insetEnd, insetStart } = useDockMetrics();
   const { theme } = useUniwind();
-  const surfaceColor = useThemeColor(theme === 'dark' ? 'sidebar' : 'background');
+  const surface = getSidebarSurface(theme);
+  const surfaceColor = useThemeColor(surface.token);
   const { backgroundColor: transparentSurfaceColor } = useResolveClassNames(
-    theme === 'dark' ? 'bg-sidebar/0' : 'bg-background/0',
+    surface.transparentClassName,
   );
   // iOS needs the surface RGB at zero alpha to avoid interpolating through black.
   const fadeStartColor =

@@ -61,7 +61,6 @@ import {
 import { useMcpServersApi } from '@/frontend/hooks/mcp/useMcpServers';
 import { useAgentSkillsApi } from '@/frontend/hooks/skill';
 import { formatSshTarget, useSshProfiles } from '@/frontend/hooks/ssh';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import type { WriteAgentToolBinding } from '@/shared/data/api/schemas/agentToolBindings';
 import { agentPolicy } from '@/shared/data/managedPolicy';
 import type { Agent, AgentMode } from '@/shared/data/types/agent';
@@ -358,7 +357,6 @@ function AgentEditForm({
   const [hasPickedModel, setHasPickedModel] = useState(false);
   const [seededModelId, setSeededModelId] = useState<UniqueModelId | null>(null);
   const safeAreaInsets = useSafeAreaInsets();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
   const selectedModel = modelPickerData.getModelItem(form.model);
   // Resolving through the picker catalog keeps a stale preference (a model the
   // user has since removed) from being seeded, which the create endpoint would
@@ -693,7 +691,6 @@ function AgentEditForm({
                     onChangeText={(value) => updateForm('name', value)}
                     placeholder={t('agent.form.namePlaceholder')}
                     returnKeyType="done"
-                    selectionColor={mutedForegroundColor}
                     value={form.name}
                     variant="bare"
                   />

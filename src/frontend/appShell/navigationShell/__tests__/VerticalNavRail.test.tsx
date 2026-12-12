@@ -1,3 +1,4 @@
+import { TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import type { ReactNode } from 'react';
 import { StyleSheet, View } from 'react-native';
@@ -48,6 +49,7 @@ let mockShellState = {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    TactilePressable: 'TactilePressable',
     Surface: ({ children, ...props }: { children?: ReactNode }) =>
       createElement('Surface', props, children),
   };
@@ -249,8 +251,8 @@ describe('VerticalNavRail', () => {
     const inactiveAgentsTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-agents' });
     const inactiveMoreTab = renderer!.root.findByProps({ testID: 'vertical-rail-tab-more' });
 
-    expect(inactiveAgentsTab.props.className).toContain('active:scale-[0.97]');
-    expect(inactiveMoreTab.props.className).toContain('active:scale-[0.97]');
+    expect(inactiveAgentsTab.type).toBe(TactilePressable);
+    expect(inactiveMoreTab.type).toBe(TactilePressable);
 
     act(() => {
       activeChatTab.props.onPress();

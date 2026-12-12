@@ -14,14 +14,10 @@ import {
   type ViewInstance,
 } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  useAnimatedStyle,
-  useReducedMotion,
-  withSpring,
-  withTiming,
-} from 'react-native-reanimated';
+import Animated, { useAnimatedStyle, withSpring, withTiming } from 'react-native-reanimated';
 
 import { duration, easing, spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import {
   ContextMenuExclusionContext,
   useContextMenuTouch,
@@ -68,7 +64,7 @@ function SortableItemBase({
 }: InternalSortableItemProps) {
   const sortable = useSortableContext();
   const groupContext = useSortableGroupContext();
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
   const scrollInteraction = useScrollInteraction();
   const touch = useContextMenuTouch();
   const touchInteraction = touch.interaction;

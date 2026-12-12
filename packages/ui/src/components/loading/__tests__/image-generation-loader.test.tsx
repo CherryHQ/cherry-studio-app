@@ -1,12 +1,19 @@
 import { Canvas } from '@shopify/react-native-skia';
-import { AppState, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  AppState,
+  type AppStateStatus,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useFrameCallback } from 'react-native-reanimated';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { useCSSVariable } from 'uniwind';
 
 import { ImageGenerationLoader } from '../image-generation-loader';
 
-let mockReducedMotion = false;
+const initialState = AppState.currentState;
 const mockSetFrameActive = jest.fn();
 
 jest.mock('uniwind', () => ({
@@ -55,7 +62,7 @@ jest.mock('react-native-reanimated', () => {
       ref.current ??= { setActive: (active) => mockSetFrameActive(active) };
       return ref.current;
     }),
-    useReducedMotion: () => mockReducedMotion,
+    useReducedMotion: () => false,
     useSharedValue: useShared,
     withRepeat: (animation: unknown) => animation,
     withTiming: (value: unknown) => value,
@@ -66,21 +73,22 @@ describe('ImageGenerationLoader', () => {
   let renderer: ReactTestRenderer | undefined;
 
   beforeEach(() => {
-    mockReducedMotion = false;
+    jest.spyOn(AccessibilityInfo, 'isReduceMotionEnabled').mockResolvedValue(false);
     mockSetFrameActive.mockClear();
     jest.mocked(useFrameCallback).mockClear();
     jest.mocked(useCSSVariable).mockClear();
-    Object.defineProperty(AppState, 'currentState', { configurable: true, value: 'active' });
+    AppState.currentState = 'active';
   });
 
   afterEach(() => {
     act(() => renderer?.unmount());
     renderer = undefined;
+    AppState.currentState = initialState;
     jest.restoreAllMocks();
   });
 
-  it('renders the default image generation state', () => {
-    act(() => {
+  it('renders the default image generation state', async () => {
+    await act(async () => {
       renderer = create(<ImageGenerationLoader testID="loader" />);
     });
 
@@ -95,8 +103,8 @@ describe('ImageGenerationLoader', () => {
     expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
   });
 
-  it('accepts product copy and a custom preview size', () => {
-    act(() => {
+  it('accepts product copy and a custom preview size', async () => {
+    await act(async () => {
       renderer = create(
         <ImageGenerationLoader
           accessibilityLabel="Rendering cover image"
@@ -121,10 +129,10 @@ describe('ImageGenerationLoader', () => {
     expect(useCSSVariable).not.toHaveBeenCalled();
   });
 
-  it('skips the shader and clock when Reduce Motion is enabled', () => {
-    mockReducedMotion = true;
+  it('skips the shader and clock when Reduce Motion is enabled', async () => {
+    jest.mocked(AccessibilityInfo.isReduceMotionEnabled).mockResolvedValue(true);
 
-    act(() => {
+    await act(async () => {
       renderer = create(<ImageGenerationLoader testID="loader" />);
     });
 
@@ -135,8 +143,8 @@ describe('ImageGenerationLoader', () => {
     expect(useCSSVariable).not.toHaveBeenCalled();
   });
 
-  it('deactivates the clock when the animated preview is removed or unmounted', () => {
-    act(() => {
+  it('deactivates the clock when the animated preview is removed or unmounted', async () => {
+    await act(async () => {
       renderer = create(<ImageGenerationLoader />);
     });
     expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
@@ -154,16 +162,40 @@ describe('ImageGenerationLoader', () => {
     expect(mockSetFrameActive).toHaveBeenLastCalledWith(false);
   });
 
-  it('leaves the host to own the accessibility target when asked', () => {
+  it('stops the clock in the background and resumes only while active', async () => {
+    let changeState: (state: AppStateStatus) => void;
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((_event, listener) => {
+      changeState = listener;
+      return { remove: jest.fn() };
+    });
+    await act(async () => {
+      renderer = create(<ImageGenerationLoader />);
+    });
     act(() => {
+      AppState.currentState = 'background';
+      changeState('background');
+    });
+    expect(mockSetFrameActive).toHaveBeenLastCalledWith(false);
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(0);
+
+    act(() => {
+      AppState.currentState = 'active';
+      changeState('active');
+    });
+    expect(mockSetFrameActive).toHaveBeenLastCalledWith(true);
+    expect(renderer!.root.findAllByType(Canvas)).toHaveLength(1);
+  });
+
+  it('leaves the host to own the accessibility target when asked', async () => {
+    await act(async () => {
       renderer = create(<ImageGenerationLoader accessible={false} testID="loader" />);
     });
 
     expect(findHostRoot(renderer!).props.accessible).toBe(false);
   });
 
-  it('renders the foil surface at a requested non-square image size', () => {
-    act(() => {
+  it('renders the foil surface at a requested non-square image size', async () => {
+    await act(async () => {
       renderer = create(<ImageGenerationLoader height={224} testID="loader" width={128} />);
     });
 

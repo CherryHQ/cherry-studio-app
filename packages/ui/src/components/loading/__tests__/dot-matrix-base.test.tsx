@@ -10,13 +10,16 @@ import { DOT_MATRIX_CELL_COUNT, DotMatrixBase } from '../dot-matrix-base';
 
 let mockReducedMotion = false;
 
+jest.mock('../../../motion-preferences', () => ({
+  useAmbientMotion: (active: boolean) => active && !mockReducedMotion,
+}));
+
 jest.mock('react-native-reanimated', () => ({
   __esModule: true,
   default: { View: () => null },
   Easing: { bezier: () => 'bezier' },
   useAnimatedStyle: jest.fn(),
   useDerivedValue: jest.fn(),
-  useReducedMotion: () => mockReducedMotion,
   useSharedValue: jest.fn(),
 }));
 

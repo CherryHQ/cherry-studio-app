@@ -12,7 +12,6 @@ import { AvatarImagePicker, ProfileEditableAvatar } from '@/frontend/components/
 import { useBackendModule } from '@/frontend/data';
 import { usePreference } from '@/frontend/data/hooks';
 import { useTextCommitDraft } from '@/frontend/hooks/useTextCommitDraft';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 
 import { SettingsScrollPage } from '../components/SettingsScrollPage';
 import { CloudAccountClosureRow } from './CloudAccountClosureRow';
@@ -57,7 +56,6 @@ export default function ProfileSettingsScreen() {
     state,
     switchOrganization,
   } = useAccountActions({ returnTo: '/settings/profile' });
-  const mutedForegroundColor = useThemeColor('muted-foreground');
   const persistSelectedAvatar = useCallback(
     (sourceUri: string) => profile.persistAvatar(sourceUri),
     [profile],
@@ -185,7 +183,6 @@ export default function ProfileSettingsScreen() {
           ref={inputRef}
           returnKeyLabel="done"
           returnKeyType="done"
-          selectionColor={mutedForegroundColor}
           value={nameDraft}
           variant="bare"
         />

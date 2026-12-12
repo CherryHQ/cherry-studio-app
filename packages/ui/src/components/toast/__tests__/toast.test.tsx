@@ -23,7 +23,7 @@ jest.mock('react-native-keyboard-controller', () => ({
   KeyboardStickyView: ({ children }: { children: ReactNode }) => children,
 }));
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ bottom: 16 }) }));
-jest.mock('react-native-reanimated', () => ({ useReducedMotion: () => true }));
+jest.mock('../../../motion-preferences', () => ({ useLiveReducedMotion: () => true }));
 
 let toast: ReturnType<typeof useToast>['toast'];
 function Probe() {

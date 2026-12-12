@@ -22,7 +22,6 @@ import {
 } from '@/frontend/components/Message';
 import { useBackendModule } from '@/frontend/data';
 import { useQuery } from '@/frontend/data/hooks';
-import { useThemeColor } from '@/frontend/hooks/useThemeColor';
 import { keyboardBottomOffset } from '@/frontend/utils/constants';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import type { AgentMessageView } from '@/shared/contracts/agent';
@@ -248,7 +247,6 @@ function ReplySegment({
   value: string;
 }) {
   const { t } = useTranslation();
-  const mutedForegroundColor = useThemeColor('muted-foreground');
   const [focused, setFocused] = useState(false);
   return (
     <Section
@@ -267,7 +265,6 @@ function ReplySegment({
         onBlur={() => setFocused(false)}
         onChangeText={onChange}
         onFocus={() => setFocused(true)}
-        selectionColor={mutedForegroundColor}
         value={value}
         variant="bare"
       />

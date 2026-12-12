@@ -25,7 +25,6 @@ import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
-  useReducedMotion,
   useSharedValue,
   withDelay,
   withSequence,
@@ -37,6 +36,7 @@ import { useUniwind } from 'uniwind';
 
 import { haptics } from '../../haptics';
 import { easing, pressMotion, spring } from '../../motion';
+import { useLiveReducedMotion } from '../../motion-preferences';
 import { BottomTabBarLensFrame } from './bottom-tab-bar-lens-frame/bottom-tab-bar-lens-frame';
 import { getBottomTabBarLoupeEffect } from './bottom-tab-bar-lens-frame/bottom-tab-bar-loupe-shader';
 import {
@@ -285,6 +285,10 @@ const BottomTabBarSlot = memo(function BottomTabBarSlot<TValue extends string>({
 }: BottomTabBarSlotProps<TValue>) {
   const pressScale = useSharedValue(1);
 
+  useLayoutEffect(() => {
+    if (reducedMotion) pressScale.set(1);
+  }, [pressScale, reducedMotion]);
+
   const handlePressIn = useCallback(() => {
     if (!reducedMotion) {
       pressScale.set(withTiming(0.95, PRESS_IN_CONFIG));
@@ -345,7 +349,7 @@ export function BottomTabBar<TValue extends string>({
   testID,
   value,
 }: BottomTabBarProps<TValue>) {
-  const reducedMotion = useReducedMotion() ?? false;
+  const reducedMotion = useLiveReducedMotion();
   const { theme } = useUniwind();
   const isRTL = I18nManager.isRTL;
   const [rowWidth, setRowWidth] = useState(0);
