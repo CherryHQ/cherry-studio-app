@@ -61,6 +61,7 @@ const legacyUiAllowlist = {
   },
 };
 
+const productOnlyRules = new Set(['no-manual-press-scale', 'no-arbitrary-spacing-radius']);
 const namespaces = {
   'cherry-motion': [
     'no-inline-motion-config',
@@ -70,7 +71,12 @@ const namespaces = {
   ],
   'cherry-reanimated': ['no-native-deps-array'],
   'cherry-haptics': ['no-press-in-trigger'],
-  'cherry-ui': ['no-numeric-border-radius', 'no-numeric-font-weight', 'no-identical-ternary-style'],
+  'cherry-ui': [
+    'no-arbitrary-spacing-radius',
+    'no-numeric-border-radius',
+    'no-numeric-font-weight',
+    'no-identical-ternary-style',
+  ],
 };
 
 function uiRuleBlocks(files) {
@@ -84,11 +90,11 @@ function uiRuleBlocks(files) {
     },
     ...Object.entries(namespaces).flatMap(([namespace, names]) =>
       names
-        .filter((name) => name !== 'no-manual-press-scale' || isProduct)
+        .filter((name) => isProduct || !productOnlyRules.has(name))
         .map((name) => ({
           name: `${namespace}/${name}`,
           files:
-            namespace === 'cherry-ui'
+            namespace === 'cherry-ui' && !productOnlyRules.has(name)
               ? files.map((glob) => [glob, '{src/app,src/frontend,packages/ui/src}/**'])
               : files,
           ignores: [...uiIgnores, ...(legacyUiAllowlist.rules[name] ?? [])],
@@ -116,6 +122,7 @@ const sharedUiImportRestrictions = [
 
 const productUiReplacements = {
   Button: "Use Button from '@cherrystudio/ui/components'.",
+  Image: "Use Image from '@cherrystudio/ui/components'.",
   Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
   Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
   ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
@@ -131,6 +138,19 @@ const productUiImportRestrictions = [
     importNames: [name],
     message,
   })),
+  {
+    name: 'expo-image',
+    importNames: ['ImageProps', 'ImageSource'],
+    message: "Import ImageProps and ImageSource from '@cherrystudio/ui/components'.",
+  },
+  {
+    name: 'expo-blur',
+    message: "Use BlurBackdrop or ProgressiveBlur from '@cherrystudio/ui/materials'.",
+  },
+  {
+    name: 'expo-linear-gradient',
+    message: "Use EdgeScrim from '@cherrystudio/ui/materials'.",
+  },
   {
     name: 'react-native-gesture-handler',
     importNames: ['Switch'],
@@ -176,7 +196,14 @@ const symbolImportRestrictions = [
   },
 ];
 
-const productListRestrictions = [
+const productSymbolImportRestrictions = [
+  {
+    packageName: 'expo-image',
+    importName: 'Image',
+    // The preview decoder uses Image.loadAsync to validate image bytes without rendering.
+    exemptFiles: ['src/backend/services/file/filePreviewStorage.ts'],
+    message: productUiReplacements.Image,
+  },
   {
     packageName: 'react-native',
     importName: 'FlatList',
@@ -197,7 +224,7 @@ function uiImportBlocks({ name, files, paths = [], patterns = [] }) {
   const isProduct = files.every((file) => file.startsWith('src/'));
   const productPaths = isProduct ? productUiImportRestrictions : [];
   const symbols = isProduct
-    ? [...symbolImportRestrictions, ...productListRestrictions]
+    ? [...symbolImportRestrictions, ...productSymbolImportRestrictions]
     : symbolImportRestrictions;
   // Flat config replaces rule options. Every block carries its scope's full import policy.
   function block(matchingFiles, exemptFile) {

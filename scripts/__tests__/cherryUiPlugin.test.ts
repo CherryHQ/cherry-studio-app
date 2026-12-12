@@ -374,6 +374,48 @@ tester.run('no-press-in-trigger', rules['no-press-in-trigger'], {
   ],
 });
 
+it.each([
+  {
+    filename: 'src/frontend/components/Card.tsx',
+    code: '<View className="flex p-[9px] rounded-[18px]" />;',
+    rejected: ['p-[9px]', 'rounded-[18px]'],
+  },
+  {
+    filename: 'src/app/example.tsx',
+    code: '<View className={cn(active && "pl-[52px]", `gap-[2.5px] ${base} rounded-t-[22px]`)} />;',
+    rejected: ['pl-[52px]', 'gap-[2.5px]', 'rounded-t-[22px]'],
+  },
+  {
+    filename: 'src/frontend/components/Row.tsx',
+    code: '<View className={`${base} gap-y-[5px] ${active ? "rounded-br-[7px]" : "rounded-lg"}`} />;',
+    rejected: ['gap-y-[5px]', 'rounded-br-[7px]'],
+  },
+  {
+    filename: 'src/shared/fixture.ts',
+    code: 'cn("md:ps-[3px] -mt-[5px]", { "me-[6px]": active });',
+    rejected: ['md:ps-[3px]', '-mt-[5px]', 'me-[6px]'],
+  },
+  {
+    filename: 'src/frontend/components/Panel.tsx',
+    code: '<View accessibilityLabel="p-[9px]" className={cn("p-2.5 rounded-3xl", "w-[42px] max-w-[48%] border-[1.5px] text-[11px]")} />;',
+    rejected: [],
+  },
+  {
+    filename: 'packages/ui/src/layout/fixture.tsx',
+    code: '<View className="p-[9px] rounded-[18px]" />;',
+    rejected: [],
+  },
+])('checks arbitrary spacing and radius in $filename', ({ filename, code, rejected }) => {
+  const messages = new Linter({ cwd: root }).verify(code, eslintConfig, { filename });
+  expect(messages.filter((message) => message.fatal)).toEqual([]);
+  const violations = messages.filter(
+    ({ ruleId }) => ruleId === 'cherry-ui/no-arbitrary-spacing-radius',
+  );
+  expect(violations).toMatchObject(
+    rejected.map((name) => ({ severity: 2, message: expect.stringContaining(name) })),
+  );
+});
+
 const borderRadius =
   '[cherry-ui] Numeric borderRadius literal -> Use Uniwind token radius classes (rounded-sm..rounded-4xl, rounded-full) or useResolveClassNames(...) for style-object APIs -> See DESIGN.md#shape-and-spacing.';
 tester.run('no-numeric-border-radius', rules['no-numeric-border-radius'], {
@@ -532,6 +574,7 @@ describe('React Native UI imports', () => {
       TouchableWithoutFeedback:
         "Use Reanimated for animations. Standard actions use Button and custom press surfaces use TactilePressable from '@cherrystudio/ui/components'. Use Gesture Handler for custom gestures.",
       Button: "Use Button from '@cherrystudio/ui/components'.",
+      Image: "Use Image from '@cherrystudio/ui/components'.",
       Switch: "Use Switch or Section.SwitchItem from '@cherrystudio/ui/components'.",
       Alert: "Use useAlert() or Alert from '@cherrystudio/ui/components'.",
       ActivityIndicator: "Use Spinner from '@cherrystudio/ui/components'.",
@@ -549,6 +592,62 @@ describe('React Native UI imports', () => {
           `'${name}' import from 'react-native' is restricted. ${replacement}`,
       ),
     );
+  });
+
+  it.each([
+    ['expo-image', 'Image', '@cherrystudio/ui/components'],
+    ['expo-blur', 'BlurView', '@cherrystudio/ui/materials'],
+    ['expo-linear-gradient', 'LinearGradient', '@cherrystudio/ui/materials'],
+  ])('blocks %s in product UI', async (source, name, replacement) => {
+    const messages = await lintImports(productFiles[0], [name], source);
+    expect(messages).toMatchObject([
+      { ruleId: 'no-restricted-imports', message: expect.stringContaining(replacement) },
+    ]);
+  });
+
+  it.each([
+    'src/backend/services/file/filePreviewStorage.ts',
+    'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx',
+  ])('keeps expo-image display types restricted in %s', async (filePath) => {
+    const [result] = await eslint.lintText(
+      "import type { ImageProps, ImageSource } from 'expo-image'; export type { ImageProps, ImageSource };",
+      { filePath },
+    );
+    expect(result.messages).toMatchObject(
+      ['ImageProps', 'ImageSource'].map((name) => ({
+        ruleId: 'no-restricted-imports',
+        message: expect.stringContaining(`'${name}' import`),
+      })),
+    );
+  });
+
+  it('allows only the preview decoder to import the native expo-image Image', async () => {
+    const code = "import { Image } from 'expo-image'; export const decode = Image.loadAsync;";
+    const [owner] = await eslint.lintText(code, {
+      filePath: 'src/backend/services/file/filePreviewStorage.ts',
+    });
+    const [neighbor] = await eslint.lintText(code, {
+      filePath: 'src/backend/services/file/fileStorage.ts',
+    });
+    expect(owner.messages).toEqual([]);
+    expect(neighbor.messages).toMatchObject([{ ruleId: 'no-restricted-imports' }]);
+  });
+
+  it('allows painting canvas image loading without importing the display component', async () => {
+    const [result] = await eslint.lintText(
+      "import { useImage, type ImageRef } from 'expo-image'; export { useImage, type ImageRef };",
+      { filePath: 'src/frontend/features/paintings/components/PaintingFocusCanvas.tsx' },
+    );
+    expect(result.messages).toEqual([]);
+  });
+
+  it.each([
+    ['components/image/image.tsx', 'react-native', 'Image'],
+    ['components/image/image.tsx', 'expo-image', 'Image'],
+    ['materials/blur-backdrop/blur-backdrop.tsx', 'expo-blur', 'BlurView'],
+    ['materials/edge-scrim/edge-scrim.tsx', 'expo-linear-gradient', 'LinearGradient'],
+  ])('allows %s to import from %s', async (file, source, name) => {
+    expect(await lintImports(`packages/ui/src/${file}`, [name], source)).toEqual([]);
   });
 
   it.each(legacyUiAllowlist.imports.FlatList)(
