@@ -27,7 +27,7 @@ imports here remain available alongside the dedicated entry points below.
 | Labeled option selection | `SelectField` |
 | Controlled calendar range | `DateRangePicker` |
 | Groups and settings rows | `Section` |
-| Body text, descriptions, captions, and section titles | `Typography` |
+| Scalable body and compact text, descriptions, captions, headings, and titles with semantic tone and fitting | `Typography` |
 | Surface shape and tone (also in Materials) | `Surface` |
 | Horizontal navigation among peer views | `Tabs` |
 | Floating bottom navigation and its geometry | `BottomTabBar`, `BOTTOM_TAB_BAR_PILL_HEIGHT`, `BOTTOM_TAB_BAR_PILL_WIDTH`, `BOTTOM_TAB_BAR_ROW_HEIGHT` |
@@ -108,6 +108,7 @@ for measurements and native styles.
 
 | Use case | Public exports |
 | --- | --- |
+| Vertical groups and horizontal rows with shared gaps, alignment, wrapping, and available-space constraints | `ContentStack`, `Inline` |
 | Horizontal page gutters, optional fill and centered content width | `PageContainer`, `PAGE_GUTTER_CLASSES` |
 | Full-width columns with semantic maximum widths and matching numeric limits | `CONTENT_WIDTH_CLASSES`, `layoutWidths` |
 | Card surface, inner padding, and optional subtle border | `CardContainer`, `CARD_PADDING_CLASSES` |

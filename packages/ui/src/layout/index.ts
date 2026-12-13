@@ -1,5 +1,7 @@
 export { CARD_PADDING_CLASSES, CardContainer } from './card-container';
 export type { CardContainerProps, CardPadding } from './card-container';
+export { ContentStack, Inline } from './content-stack';
+export type { ContentStackProps, InlineProps, LayoutGap } from './content-stack';
 export { CONTENT_WIDTH_CLASSES, layoutWidths } from './content-width';
 export type { ContentWidth } from './content-width';
 export { computeKeyboardLift, KEYBOARD_CLEARANCE_GAP } from './keyboard-geometry';
