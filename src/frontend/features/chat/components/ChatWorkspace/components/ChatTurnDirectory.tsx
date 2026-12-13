@@ -5,9 +5,10 @@ import {
   Spinner,
   Surface,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { layoutWidths } from '@cherrystudio/ui/layout';
+import { layoutWidths, Inline } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
@@ -619,7 +620,7 @@ function ChatTurnDirectoryPanel({
       >
         <BackgroundPressExclusion className="shrink overflow-hidden rounded-3xl">
           <View className="flex-row items-center justify-between gap-2 border-border-subtle border-b py-2 pr-2.5 pl-4">
-            <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+            <Inline gap="snug" size="remaining">
               <Text
                 className="min-w-0 shrink font-semibold text-popover-foreground text-xs"
                 numberOfLines={1}
@@ -627,14 +628,11 @@ function ChatTurnDirectoryPanel({
                 {t('chat.turns.title')}
               </Text>
               {totalCount !== undefined && totalCount > 0 ? (
-                <Text
-                  className="shrink-0 text-muted-foreground text-xs tabular-nums"
-                  numberOfLines={1}
-                >
+                <Typography.Caption fit="fixed" format="numeric" numberOfLines={1}>
                   {totalCount.toLocaleString(i18n.resolvedLanguage)}
-                </Text>
+                </Typography.Caption>
               ) : null}
-            </View>
+            </Inline>
             <Pressable
               accessibilityLabel={t('common.close')}
               accessibilityRole="button"

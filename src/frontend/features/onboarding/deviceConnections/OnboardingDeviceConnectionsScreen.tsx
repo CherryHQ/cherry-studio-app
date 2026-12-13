@@ -1,6 +1,6 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useDesktopConnections } from '@/frontend/hooks/useDesktopConnections';
 
@@ -35,12 +35,12 @@ export function OnboardingDeviceConnectionsScreen() {
       {isLoading ? (
         <OnboardingMessage loading>{t('settings.deviceConnections.loading')}</OnboardingMessage>
       ) : error ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           <OnboardingMessage>{t('settings.deviceConnections.loadFailed')}</OnboardingMessage>
           <OnboardingButton onPress={() => void refetch()}>{t('common.retry')}</OnboardingButton>
-        </View>
+        </ContentStack>
       ) : (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {connections.map((connection) => {
             const canSync =
               connection.status === 'paired' && connection.capabilities.includes('configuration');
@@ -67,7 +67,7 @@ export function OnboardingDeviceConnectionsScreen() {
               />
             );
           })}
-        </View>
+        </ContentStack>
       )}
     </OnboardingPage>
   );

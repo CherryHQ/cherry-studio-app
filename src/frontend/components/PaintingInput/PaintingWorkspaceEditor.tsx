@@ -1,4 +1,5 @@
 import { Composer, Image, useComposerExpansion } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { type PropsWithChildren, type ReactNode } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
@@ -86,18 +87,14 @@ export function PaintingWorkspaceEditor({
         restingTrailingActionCount={trailingAction ? 2 : 1}
         testID="painting-composer"
       >
-        <View
-          className="min-w-0 flex-1 flex-row items-center gap-2"
-          onLayout={onLayout}
-          pointerEvents="box-none"
-        >
+        <Inline gap="compact" size="remaining" onLayout={onLayout} pointerEvents="box-none">
           {children}
           <Composer.EditorSecondary>{secondaryAction}</Composer.EditorSecondary>
           <View className="ml-auto flex-row items-center gap-2" pointerEvents="box-none">
             {trailingAction}
             <Composer.Send testID="painting-composer-send" />
           </View>
-        </View>
+        </Inline>
       </ComposerEditor>
     </>
   );

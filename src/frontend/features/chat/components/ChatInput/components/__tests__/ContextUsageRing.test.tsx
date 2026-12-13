@@ -44,6 +44,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { View: RNView } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     AnchoredInfoPopover: ({
       anchor,
       children,

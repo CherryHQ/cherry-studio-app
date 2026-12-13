@@ -1,4 +1,5 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Input, TextField } from '@cherrystudio/ui/shell';
 import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -119,40 +120,32 @@ function McpInteraction({
         contentContainerClassName="gap-4"
         keyboardShouldPersistTaps="handled"
       >
-        <Text className="text-sm text-muted-foreground" selectable>
+        <Typography.Description selectable>
           {new URL(pending.endpointUrl).host}
-        </Text>
+        </Typography.Description>
         {pending.toolApproval ? (
           <>
-            <Text className="text-base text-foreground">
+            <Typography.Body>
               {t('mcp.apps.toolApproval', { name: pending.toolApproval.name })}
-            </Text>
+            </Typography.Body>
             <MessagePart.ValueSection
               title={t('chat.mcpTool.arguments')}
               value={pending.toolApproval.arguments}
             />
           </>
         ) : (
-          <Text className="text-base text-foreground" selectable>
-            {request.message}
-          </Text>
+          <Typography.Body selectable>{request.message}</Typography.Body>
         )}
         {request.mode === 'url' ? (
-          <View className="gap-3">
-            <Text className="text-base text-foreground" selectable>
-              {new URL(request.url).host}
-            </Text>
-            <Text className="text-sm text-muted-foreground" selectable>
-              {request.url}
-            </Text>
+          <ContentStack gap="item">
+            <Typography.Body selectable>{new URL(request.url).host}</Typography.Body>
+            <Typography.Description selectable>{request.url}</Typography.Description>
             <Button onPress={() => void openUrl()}>{t('mcp.interaction.open')}</Button>
-          </View>
+          </ContentStack>
         ) : (
           <>
             {!pending.toolApproval && (
-              <Text className="text-sm text-muted-foreground">
-                {t('mcp.interaction.noSecrets')}
-              </Text>
+              <Typography.Description>{t('mcp.interaction.noSecrets')}</Typography.Description>
             )}
             {Object.entries(request.requestedSchema.properties).map(([name, field]) => {
               const title = typeof field.title === 'string' ? field.title : name;
@@ -207,10 +200,10 @@ function McpInteraction({
                     {request.requestedSchema.required?.includes(name) ? ' *' : ''}
                   </TextField.Label>
                   {typeof field.description === 'string' && (
-                    <Text className="text-sm text-muted-foreground">{field.description}</Text>
+                    <Typography.Description>{field.description}</Typography.Description>
                   )}
                   {choices ? (
-                    <View className="gap-2">
+                    <ContentStack gap="compact">
                       {choices.map((choice) => (
                         <Button
                           key={choice.value}
@@ -231,7 +224,7 @@ function McpInteraction({
                           {choice.label}
                         </Button>
                       ))}
-                    </View>
+                    </ContentStack>
                   ) : (
                     <Input
                       accessibilityLabel={title}

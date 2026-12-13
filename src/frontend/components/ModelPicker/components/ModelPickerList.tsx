@@ -1,5 +1,5 @@
-import { Button, ContentState, SelectionIndicator } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { Button, ContentState, SelectionIndicator, Typography } from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { BlurTargetView } from '@cherrystudio/ui/materials';
 import { cn } from '@cherrystudio/ui/utils';
 import {
@@ -283,7 +283,7 @@ export function ModelPickerList({
         )}
       >
         {isLoading ? (
-          <Text className="text-center text-sm text-muted-foreground">{loadingText}</Text>
+          <Typography.Description align="center">{loadingText}</Typography.Description>
         ) : (
           <ContentState.Empty
             description={emptyIcon ? undefined : emptyText}
@@ -297,7 +297,7 @@ export function ModelPickerList({
   }
 
   return (
-    <View className="flex-1" testID="model-picker-list">
+    <ContentStack size="fill" testID="model-picker-list">
       <BlurTargetView ref={blurTarget} style={styles.list}>
         <LegendList<ModelPickerListItem>
           ref={listRef}
@@ -339,7 +339,7 @@ export function ModelPickerList({
           onNavigate={handleFastScrollNavigate}
         />
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -365,7 +365,7 @@ function ModelPickerGroupHeader({
       )}
       style={children && trailingInset !== undefined ? { paddingRight: trailingInset } : undefined}
     >
-      <Text className="font-medium text-muted-foreground text-xs">{title}</Text>
+      <Typography.Caption emphasis="medium">{title}</Typography.Caption>
       {children}
     </View>
   );
@@ -429,7 +429,7 @@ const ModelPickerRow = memo(function ModelPickerRow({
           />
         ) : null}
       </View>
-      <View className="min-w-0 flex-1 gap-0.5">
+      <ContentStack gap="detail" size="remaining">
         <Text
           className={cn(
             isDisabled && item.description ? 'text-muted-foreground' : 'text-foreground',
@@ -442,21 +442,18 @@ const ModelPickerRow = memo(function ModelPickerRow({
           {item.name}
         </Text>
         {item.description ? (
-          <Text
-            className="text-xs text-muted-foreground"
-            numberOfLines={item.disabled ? undefined : 1}
-          >
+          <Typography.Caption numberOfLines={item.disabled ? undefined : 1}>
             {item.description}
-          </Text>
+          </Typography.Caption>
         ) : null}
         {item.badges?.length ? (
-          <View className="flex-row items-center gap-1">
+          <Inline gap="tight">
             {item.badges.map((badge) => (
               <ModelPickerBadge badge={badge} key={badge} variant="icon" />
             ))}
-          </View>
+          </Inline>
         ) : null}
-      </View>
+      </ContentStack>
       {item.trailing ? (
         item.trailing.content
       ) : (

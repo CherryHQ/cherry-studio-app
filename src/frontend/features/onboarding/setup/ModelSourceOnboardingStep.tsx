@@ -1,7 +1,7 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Redirect, useFocusEffect, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { useAccount } from '@/frontend/appShell/account';
 import { useQuery } from '@/frontend/data';
@@ -93,7 +93,7 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
       ) : failed ? (
         <OnboardingMessage>{t('settings.provider.models.management.loadFailed')}</OnboardingMessage>
       ) : (
-        <View className="gap-4">
+        <ContentStack gap="group">
           <OnboardingOption
             description={t('onboarding.source.providerDescription')}
             disabled={progress.isSaving}
@@ -108,7 +108,7 @@ export function ModelSourceOnboardingStep({ progress }: { progress: OnboardingPr
             testID="onboarding-desktop-sync"
             title={t('onboarding.welcome.desktopSync')}
           />
-        </View>
+        </ContentStack>
       )}
     </OnboardingPage>
   );

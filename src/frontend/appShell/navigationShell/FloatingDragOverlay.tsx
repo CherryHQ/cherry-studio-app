@@ -1,8 +1,8 @@
-import { Surface } from '@cherrystudio/ui/components';
+import { Surface, Typography } from '@cherrystudio/ui/components';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, useWindowDimensions, View } from 'react-native';
+import { useWindowDimensions, View } from 'react-native';
 import Animated, {
   ReduceMotion,
   useAnimatedStyle,
@@ -81,7 +81,7 @@ function FloatingDragOverlayContent({
             <View className="bg-secondary-active h-8 w-8 items-center justify-center rounded-full">
               <NavIcon color={foregroundColor} filled id={dragState.id} size={17} />
             </View>
-            <Text className="text-foreground text-sm font-semibold">{label}</Text>
+            <Typography.Compact emphasis="strong">{label}</Typography.Compact>
           </View>
         </Surface>
       </Animated.View>

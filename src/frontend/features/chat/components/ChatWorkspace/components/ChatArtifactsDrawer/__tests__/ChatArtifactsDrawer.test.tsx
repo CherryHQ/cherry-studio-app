@@ -98,6 +98,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const React = jest.requireActual('react');
   const { Pressable, Text, View } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => React.createElement(View, props),
     FileBrowserRow: ({ description, name, preview, ...props }: Record<string, unknown>) =>
       React.createElement(

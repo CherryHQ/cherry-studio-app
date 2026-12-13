@@ -1,4 +1,5 @@
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { Typography } from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 
@@ -31,16 +32,16 @@ export function FileToolContent({
     : [];
 
   return (
-    <View className="gap-2" testID="file-tool-content">
+    <ContentStack gap="compact" testID="file-tool-content">
       {content.name ? (
-        <Text
-          className="font-mono text-muted-foreground text-xs"
+        <Typography.Caption
+          format="code"
           ellipsizeMode="middle"
           numberOfLines={1}
           selectable={false}
         >
           {content.name}
-        </Text>
+        </Typography.Caption>
       ) : null}
       {content.isStreaming ? (
         <View
@@ -71,7 +72,7 @@ export function FileToolContent({
       ) : (
         <FileToolCompletedContent isCode={content.isCode} text={content.text} />
       )}
-    </View>
+    </ContentStack>
   );
 }
 

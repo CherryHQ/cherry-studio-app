@@ -1,6 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -53,11 +54,9 @@ export function DeviceConnectionPairingScreen() {
         />
       ) : (
         <>
-          <View className="gap-2">
-            <Text className="text-2xl font-semibold text-foreground" numberOfLines={2}>
-              {input.name}
-            </Text>
-            <Text accessibilityLiveRegion="polite" className="text-base text-muted-foreground">
+          <ContentStack gap="compact">
+            <Typography.SectionTitle numberOfLines={2}>{input.name}</Typography.SectionTitle>
+            <Typography.Body accessibilityLiveRegion="polite" tone="muted">
               {connection
                 ? t('settings.deviceConnections.pairing.complete')
                 : error
@@ -65,13 +64,13 @@ export function DeviceConnectionPairingScreen() {
                   : current?.stage === 'waiting'
                     ? t('settings.deviceConnections.scan.approveOnDesktop')
                     : t('settings.deviceConnections.pairing.inProgress')}
-            </Text>
-          </View>
+            </Typography.Body>
+          </ContentStack>
           {current?.stage === 'waiting' && !error && (
             <View className="items-center gap-2 rounded-2xl bg-card p-6">
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {t('settings.deviceConnections.scan.verificationCode')}
-              </Text>
+              </Typography.Description>
               <Text
                 accessibilityLabel={`${t('settings.deviceConnections.scan.verificationCode')}: ${current.claim.verificationCode.split('').join(' ')}`}
                 className="font-mono text-3xl text-foreground"
@@ -81,15 +80,15 @@ export function DeviceConnectionPairingScreen() {
               </Text>
             </View>
           )}
-          <View className="gap-4">
-            <Text accessibilityRole="header" className="text-sm font-medium text-muted-foreground">
+          <ContentStack gap="group">
+            <Typography.Description accessibilityRole="header" emphasis="medium">
               {t('settings.deviceConnections.pairing.progress')}
-            </Text>
+            </Typography.Description>
             {progress.map((event, index) => {
               const isComplete = Boolean(connection) || index < progress.length - 1;
               const hasFailed = Boolean(error) && !isComplete;
               return (
-                <View className="flex-row items-start gap-3" key={event.stage}>
+                <Inline align="start" gap="item" key={event.stage}>
                   {isComplete ? (
                     <CheckIcon accessible={false} className="size-5 shrink-0 text-foreground" />
                   ) : hasFailed ? (
@@ -105,22 +104,22 @@ export function DeviceConnectionPairingScreen() {
                       {index + 1}
                     </Text>
                   )}
-                  <View className="min-w-0 flex-1 gap-1">
-                    <Text className="text-base text-foreground">
+                  <ContentStack gap="tight" size="remaining">
+                    <Typography.Body>
                       {t(`settings.deviceConnections.pairing.step.${event.stage}`)}
-                    </Text>
-                    <Text className="text-sm text-muted-foreground">
+                    </Typography.Body>
+                    <Typography.Description>
                       {isComplete
                         ? t('common.done')
                         : hasFailed
                           ? t('settings.deviceConnections.pairing.failed')
                           : t('settings.deviceConnections.pairing.inProgress')}
-                    </Text>
-                  </View>
-                </View>
+                    </Typography.Description>
+                  </ContentStack>
+                </Inline>
               );
             })}
-          </View>
+          </ContentStack>
           {error ? (
             <ContentState.Error
               title={t('settings.deviceConnections.pairing.failed')}
@@ -131,7 +130,7 @@ export function DeviceConnectionPairingScreen() {
               }}
             />
           ) : (
-            <View className="flex-row flex-wrap items-center justify-center gap-3">
+            <Inline gap="item" justify="center" wrap>
               {connection ? (
                 <Button onPress={finish} size="sm">
                   {t('common.done')}
@@ -141,7 +140,7 @@ export function DeviceConnectionPairingScreen() {
                   {t('common.cancel')}
                 </Button>
               )}
-            </View>
+            </Inline>
           )}
         </>
       )}

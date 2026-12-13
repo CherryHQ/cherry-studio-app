@@ -5,10 +5,11 @@ import {
   Composer,
   type InfoPopoverAnchor,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure/aiFailureDetail';
@@ -101,7 +102,7 @@ export function ContextUsageRing({
         width={272}
       >
         <ContextUsageProgress usage={usage} />
-        {failure ? <Text className="text-xs text-error">{failure}</Text> : null}
+        {failure ? <Typography.Caption tone="error">{failure}</Typography.Caption> : null}
       </AnchoredInfoPopover>
     </View>
   );

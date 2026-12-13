@@ -1,4 +1,8 @@
-import { BackgroundPressExclusion, type FilePreviewTransfer } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  type FilePreviewTransfer,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text } from 'react-native';
 
@@ -62,9 +66,7 @@ export function FilePart({ excludeBackgroundPress = true, part }: FilePartProps)
     <FileEntryPreview
       badge={
         transcription ? (
-          <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-            {transcriptionLabel}
-          </Text>
+          <Typography.Caption numberOfLines={1}>{transcriptionLabel}</Typography.Caption>
         ) : ocr ? (
           <Text
             // Fixed-width page counts do not shift as recognition advances.

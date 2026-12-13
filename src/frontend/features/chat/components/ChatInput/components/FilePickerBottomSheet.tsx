@@ -1,5 +1,6 @@
 import UploadIcon from '@cherrystudio/app-icons/icons/upload';
-import { BottomSheet, Button, TactilePressable } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type RefObject, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View, type ViewInstance } from 'react-native';
@@ -94,9 +95,9 @@ export function FilePickerBottomSheet({
       onClosed={onClosed}
       footer={
         allowCreateFolder || selectedAttachments.length > 0 ? (
-          <View className="flex-row gap-3">
+          <Inline align="stretch" gap="item">
             {allowCreateFolder ? (
-              <View className="flex-1">
+              <ContentStack size="fill">
                 <Button
                   disabled={isCreating}
                   onPress={requestCreate}
@@ -105,16 +106,16 @@ export function FilePickerBottomSheet({
                 >
                   {t('library.folders.create')}
                 </Button>
-              </View>
+              </ContentStack>
             ) : null}
             {selectedAttachments.length > 0 ? (
-              <View className="flex-1">
+              <ContentStack size="fill">
                 <Button onPress={addSelectedFiles} testID="file-picker-add">
                   {t('chat.filePicker.addSelected', { count: selectedAttachments.length })}
                 </Button>
-              </View>
+              </ContentStack>
             ) : null}
-          </View>
+          </Inline>
         ) : undefined
       }
       onClose={onClose}
@@ -140,9 +141,7 @@ export function FilePickerBottomSheet({
           <View className="size-10 items-center justify-center">
             <UploadIcon className="size-6 text-foreground" />
           </View>
-          <Text className="min-w-0 flex-1 text-base text-foreground">
-            {t('chat.filePicker.upload')}
-          </Text>
+          <Typography.Body fit="remaining">{t('chat.filePicker.upload')}</Typography.Body>
         </TactilePressable>
         <Text
           accessibilityRole="header"

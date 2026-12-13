@@ -32,6 +32,7 @@ jest.mock('@/frontend/appShell/navigation/chat', () =>
 );
 jest.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, open, ...props }: { children: ReactNode; open: boolean }) =>
     jest.requireActual('react').createElement('Sheet', { ...props, open }, open ? children : null),
   Composer: {

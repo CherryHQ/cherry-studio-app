@@ -1,5 +1,6 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { ContentState, SelectField } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -49,7 +50,7 @@ export function AiUsageFilters({
 
   return (
     <>
-      <View className="flex-row items-center gap-5" testID="ai-usage-filters">
+      <Inline gap="panel" testID="ai-usage-filters">
         {FILTER_GROUPS.map((group) => {
           const selected = scopes[group];
           const label = t(GROUP_LABELS[group]);
@@ -95,7 +96,7 @@ export function AiUsageFilters({
             </View>
           );
         })}
-      </View>
+      </Inline>
       {field === 'model' ? (
         <ModelPickerDrawer
           modelType="all"

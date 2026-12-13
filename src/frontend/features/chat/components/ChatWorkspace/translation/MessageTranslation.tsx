@@ -11,13 +11,14 @@ import {
   DisclosureContent,
   MessagePart,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
 import { MorphSlot } from '@cherrystudio/ui/motion';
 import * as Clipboard from 'expo-clipboard';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { MarkdownText } from '@/frontend/components/MarkdownText';
 import type { MessageListItem } from '@/frontend/components/Message';
@@ -129,9 +130,9 @@ function VisibleMessageTranslation({
       <View className="w-full" testID="message-translation">
         <MessagePart.Translation>
           {state.status === 'running' && !state.content ? (
-            <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
+            <Typography.Description accessibilityLiveRegion="polite">
               {t('chat.translation.translating')}
-            </Text>
+            </Typography.Description>
           ) : null}
           {state.content ? (
             <MarkdownText
@@ -140,7 +141,7 @@ function VisibleMessageTranslation({
             />
           ) : null}
           {state.status === 'error' || state.status === 'cancelled' ? (
-            <Text className="text-muted-foreground text-sm" accessibilityLiveRegion="polite">
+            <Typography.Description accessibilityLiveRegion="polite">
               {t(
                 state.status === 'cancelled'
                   ? 'chat.translation.cancelled'
@@ -150,7 +151,7 @@ function VisibleMessageTranslation({
                       ? 'chat.errorPart.message.streamingRequired'
                       : 'translation.error.failed',
               )}
-            </Text>
+            </Typography.Description>
           ) : null}
           <View className="min-h-7 flex-row items-center gap-1">
             {state.status === 'running' ? (

@@ -1,6 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { ambientMotion, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 import Animated, { useAnimatedStyle } from 'react-native-reanimated';
 
 import { useElapsedTime } from '@/frontend/hooks/useElapsedTime';
@@ -46,13 +47,13 @@ export function DictationStatus({
       testID="chat-composer-dictation-status"
     >
       {listening ? <RecordingDot /> : null}
-      <Text className="text-base text-muted-foreground" numberOfLines={1}>
+      <Typography.Body tone="muted" numberOfLines={1}>
         {t(listening ? 'voice.dictation.listening' : 'voice.dictation.transcribing')}
-      </Text>
+      </Typography.Body>
       {listening ? (
-        <Text className="text-base text-foreground-tertiary tabular-nums">
+        <Typography.Body format="numeric" tone="subtle">
           {formatElapsed(elapsedMs)}
-        </Text>
+        </Typography.Body>
       ) : null}
     </View>
   );

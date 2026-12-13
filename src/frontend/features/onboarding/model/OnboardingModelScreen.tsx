@@ -1,8 +1,10 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery as useWorkflowQuery } from '@tanstack/react-query';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 
 import { queryKeys, useBackendModule } from '@/frontend/data';
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
@@ -254,12 +256,12 @@ function OnboardingModelSelection({
           selectedId={selectedModel?.id}
         >
           {data.pullError ? (
-            <View className="gap-2">
-              <Text className="text-sm text-muted-foreground">
+            <ContentStack gap="compact">
+              <Typography.Description>
                 {t('onboarding.model.savedFallback', {
                   reason: t(`onboarding.model.error.${data.pullError.reason}`),
                 })}
-              </Text>
+              </Typography.Description>
               <OnboardingButton
                 disabled={progress.isSaving}
                 onPress={data.pullError.action === 'editConnection' ? editConnection : data.retry}
@@ -267,7 +269,7 @@ function OnboardingModelSelection({
               >
                 {t('common.retry')}
               </OnboardingButton>
-            </View>
+            </ContentStack>
           ) : null}
         </OnboardingModelList>
       )}

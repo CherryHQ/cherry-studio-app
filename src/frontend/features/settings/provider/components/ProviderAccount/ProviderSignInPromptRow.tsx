@@ -1,7 +1,7 @@
-import { Button, Input } from '@cherrystudio/ui/components';
+import { Button, Input, Typography } from '@cherrystudio/ui/components';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { ProviderSignInPrompt } from '@/shared/contracts/providerAccounts';
 
@@ -18,17 +18,17 @@ export function ProviderSignInPromptRow({
   const enterprise = prompt.type === 'enterprise-domain';
   return (
     <View className="gap-3 p-4">
-      <Text className="text-base text-foreground">
+      <Typography.Body>
         {t(
           enterprise
             ? 'settings.provider.account.enterpriseDomain'
             : 'settings.provider.account.authorizationCode',
         )}
-      </Text>
+      </Typography.Body>
       {!enterprise ? (
-        <Text className="text-sm text-muted-foreground">
+        <Typography.Description>
           {t('settings.provider.account.authorizationCodeHint')}
-        </Text>
+        </Typography.Description>
       ) : null}
       <Input
         accessibilityLabel={t(

@@ -5,7 +5,9 @@ import {
   Composer,
   type ComposerInputProps,
   useComposerExpansion,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import MaskedView from '@react-native-masked-view/masked-view';
 import { type ReactNode, useCallback, useState } from 'react';
@@ -332,16 +334,16 @@ function PaintingInputControls({
           {attachmentsEnabled && visibleAttachments.length > 0 ? (
             <View className="gap-2 pb-2">
               {isReferenceVisible && input.referenceAttachment ? (
-                <View className="flex-row flex-wrap items-center justify-between gap-2">
-                  <Text className="text-sm text-muted-foreground">
+                <Inline gap="compact" justify="between" wrap>
+                  <Typography.Description>
                     {isUpscale ? t('painting.mode.upscale') : t('painting.input.editReference')}
-                  </Text>
+                  </Typography.Description>
                   {reference.images.length > 1 ? (
                     <Button onPress={reference.choose} size="sm" variant="ghost">
                       <Button.Label>{t('painting.input.changeReference')}</Button.Label>
                     </Button>
                   ) : null}
-                </View>
+                </Inline>
               ) : null}
               <ComposerAttachmentStrip
                 attachments={visibleAttachments}

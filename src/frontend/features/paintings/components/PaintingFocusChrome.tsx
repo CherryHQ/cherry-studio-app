@@ -2,6 +2,7 @@ import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
 import { ActionMenu, type MenuItem, Surface } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -158,7 +159,7 @@ export function PaintingFocusChrome({
         style={{ top: (isInPane ? 0 : insets.top) + 8 }}
         testID="painting-focus-immersive-chrome"
       >
-        <View className="min-w-0 flex-1 flex-row items-center gap-2" pointerEvents="box-none">
+        <Inline gap="compact" size="remaining" pointerEvents="box-none">
           <Surface interactive shape="circle" tone="chrome">
             <Pressable
               accessibilityLabel={backAccessibilityLabel}
@@ -190,7 +191,7 @@ export function PaintingFocusChrome({
               </Pressable>
             </Surface>
           </View>
-        </View>
+        </Inline>
         {menuItems.length > 0 ? (
           <Surface interactive shape="circle" tone="chrome">
             <ActionMenu items={menuItems}>

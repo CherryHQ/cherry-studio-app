@@ -1,7 +1,8 @@
-import { CardStack, ContentState } from '@cherrystudio/ui/components';
+import { CardStack, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 
 import { prepareSharedFile, shareFiles, useExportWatermark } from '@/frontend/appShell/fileExport';
 import { getShareRequest } from '@/frontend/appShell/sharing';
@@ -121,9 +122,9 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
               iconSize={(previewSize / 112) * 60}
               variant="icon"
             />
-            <Text className="text-center font-medium text-base text-foreground" numberOfLines={2}>
+            <Typography.Body align="center" emphasis="medium" numberOfLines={2}>
               {item.name}
-            </Text>
+            </Typography.Body>
           </View>
         );
       }
@@ -148,7 +149,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
       const fittedWidth = ratio ? Math.min(availWidth, availHeight * ratio) : availWidth;
       const fittedHeight = ratio ? fittedWidth / ratio : Math.min(availWidth, availHeight);
       return (
-        <View className="flex-1 items-center justify-center">
+        <ContentStack align="center" justify="center" size="fill">
           <View
             className={
               hasFailed
@@ -168,7 +169,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
               recyclingKey={item.uri}
             />
           </View>
-        </View>
+        </ContentStack>
       );
     },
     [aspectRatios, failedUris, format, previews.length, recordAspectRatio, recordFailure],
@@ -207,7 +208,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
       }
     >
       {(bottomInset) => (
-        <View className="min-h-0 flex-1">
+        <ContentStack size="viewport">
           <ScrollView
             accessibilityElementsHidden
             className="absolute inset-0"
@@ -234,9 +235,9 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
                 />
               </View>
             ) : isConverting ? (
-              <View className="flex-1 justify-center">
+              <ContentStack justify="center" size="fill">
                 <ContentState.Loading />
-              </View>
+              </ContentStack>
             ) : (
               <View
                 className="min-h-0 flex-1"
@@ -264,7 +265,7 @@ export function FileShareSheet({ request, onClose }: { request: Request; onClose
               </View>
             )}
           </View>
-        </View>
+        </ContentStack>
       )}
     </ShareSheet>
   );

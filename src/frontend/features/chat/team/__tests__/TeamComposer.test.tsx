@@ -16,6 +16,7 @@ const mockSetDraft = (next: SetStateAction<string>) => {
 };
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Button: () => null,
   useAlert: () => ({ alert: { confirm: mockConfirm } }),
   useToast: () => ({ toast: {} }),

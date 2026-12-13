@@ -1,9 +1,10 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
-import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
+import { Button, ContentState, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useLocalSearchParams, useNavigation, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -106,40 +107,40 @@ function AgentTemplatePage({ language, template }: { language: string; template:
           contentInsetAdjustmentBehavior="never"
           testID="template-details-content"
         >
-          <View className="gap-4">
-            <View className="flex-row items-center gap-4">
+          <ContentStack gap="group">
+            <Inline gap="group">
               <MarketplaceIcon
                 emoji={template.emoji}
                 kind="template"
                 name={template.name}
                 size="large"
               />
-              <View className="min-w-0 flex-1 gap-1">
-                <Text
+              <ContentStack gap="tight" size="remaining">
+                <Typography.SectionTitle
                   accessibilityRole="header"
-                  className="text-2xl font-semibold text-foreground"
+
                   selectable
                 >
                   {template.name}
-                </Text>
+                </Typography.SectionTitle>
                 {labels.length ? (
-                  <Text className="text-sm text-muted-foreground">{labels.join(' · ')}</Text>
+                  <Typography.Description>{labels.join(' · ')}</Typography.Description>
                 ) : null}
-              </View>
-            </View>
+              </ContentStack>
+            </Inline>
             {template.description ? (
-              <Text className="text-base text-muted-foreground" selectable>
+              <Typography.Body tone="muted" selectable>
                 {template.description}
-              </Text>
+              </Typography.Body>
             ) : null}
-          </View>
+          </ContentStack>
           {template.prompt ? (
-            <View className="gap-2">
-              <Text accessibilityRole="header" className="text-lg font-semibold text-foreground">
+            <ContentStack gap="compact">
+              <Typography.Heading accessibilityRole="header">
                 {t('agent.form.instructions')}
-              </Text>
+              </Typography.Heading>
               <MarkdownText markdown={template.prompt} />
-            </View>
+            </ContentStack>
           ) : null}
         </ScrollView>
         <View

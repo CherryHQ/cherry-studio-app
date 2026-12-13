@@ -1,7 +1,7 @@
-import { Button, useToast } from '@cherrystudio/ui/components';
+import { Button, useToast, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 export function ProviderRequestUrl({
   url,
@@ -26,9 +26,9 @@ export function ProviderRequestUrl({
   }
 
   return (
-    <View className="gap-1">
-      <View className="flex-row items-center justify-between gap-3">
-        <Text className="min-w-0 flex-1 text-muted-foreground text-xs">{title}</Text>
+    <ContentStack gap="tight">
+      <Inline gap="item" justify="between">
+        <Typography.Caption fit="remaining">{title}</Typography.Caption>
         <Button
           accessibilityLabel={t('settings.provider.apiService.copyUrl', { label: title })}
           disabled={disabled}
@@ -38,8 +38,8 @@ export function ProviderRequestUrl({
         >
           {t('common.copy')}
         </Button>
-      </View>
-      <Text className="font-mono text-muted-foreground text-xs">{url}</Text>
-    </View>
+      </Inline>
+      <Typography.Caption format="code">{url}</Typography.Caption>
+    </ContentStack>
   );
 }

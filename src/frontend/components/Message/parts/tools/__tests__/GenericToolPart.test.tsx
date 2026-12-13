@@ -17,6 +17,7 @@ jest.mock('@/frontend/components/MessageDetail', () => {
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     hasMessagePartValue: (value: unknown) => value !== undefined,
     MessagePart: {
       TextSection: (props: object) => createElement('TextSection', props),

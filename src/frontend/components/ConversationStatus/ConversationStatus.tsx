@@ -1,7 +1,7 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { Availability } from '@/frontend/appShell/conversation';
 
@@ -82,7 +82,7 @@ export function ConversationStatus({
         className,
       )}
     >
-      <Text className="min-w-0 flex-1 text-sm text-muted-foreground" numberOfLines={2}>
+      <Typography.Description fit="remaining" numberOfLines={2}>
         {t(
           connectionMessage ??
             (showRepair
@@ -93,7 +93,7 @@ export function ConversationStatus({
                   ? 'remoteAgent.connecting'
                   : 'remoteAgent.disconnected'),
         )}
-      </Text>
+      </Typography.Description>
       {hasActions ? (
         <View className="max-w-full shrink-0 flex-row flex-wrap items-center gap-1">
           {showRepair ? (

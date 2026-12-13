@@ -1,6 +1,7 @@
 import MonitorIcon from '@cherrystudio/app-icons/icons/monitor';
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { BackgroundPressExclusion, Button } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, Button, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -131,20 +132,20 @@ function LocalDraftContent({
   if (!canAddProvider) {
     return (
       <View className="w-full max-w-xs items-center gap-2">
-        <Text className="text-center font-semibold text-foreground text-xl" numberOfLines={2}>
+        <Typography.SubsectionTitle align="center" numberOfLines={2}>
           {t('chat.draft.noAvailableModel')}
-        </Text>
+        </Typography.SubsectionTitle>
       </View>
     );
   }
 
   return (
     <View className="w-full max-w-xs items-center gap-5">
-      <Text className="text-center font-semibold text-foreground text-xl" numberOfLines={2}>
+      <Typography.SubsectionTitle align="center" numberOfLines={2}>
         {t('chat.draft.noProviderTitle')}
-      </Text>
+      </Typography.SubsectionTitle>
       <BackgroundPressExclusion>
-        <View className="flex-row flex-wrap items-center justify-center gap-2.5">
+        <Inline gap="control" justify="center" wrap>
           <Button
             haptic="light"
             icon={<PlusIcon />}
@@ -172,7 +173,7 @@ function LocalDraftContent({
           >
             {t('settings.provider.desktopSync.title')}
           </Button>
-        </View>
+        </Inline>
       </BackgroundPressExclusion>
     </View>
   );

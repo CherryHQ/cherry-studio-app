@@ -98,6 +98,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   TextField.Label = TextFieldLabel;
 
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button,
     Chip: { Selectable: ChipSelectable },
     ContentState: {

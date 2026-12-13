@@ -20,6 +20,7 @@ jest.mock('@cherrystudio/ui/utils', () => ({ cn: (...classes: unknown[]) => clas
 jest.mock('@cherrystudio/ui/components', () => {
   const { Text: MockText, View: MockView } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: () => null,
     ContentState: { Loading: ({ title }: { title: string }) => <MockText>{title}</MockText> },
     SearchField: () => null,

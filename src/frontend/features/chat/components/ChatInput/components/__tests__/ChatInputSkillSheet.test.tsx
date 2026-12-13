@@ -15,6 +15,7 @@ import { ChatInputSkillSheet } from '../ChatInputSkillSheet';
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/tool-case', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   Button: () => null,
   BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
     open ? children : null,

@@ -1,7 +1,7 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useFeedbackActions } from '@/frontend/appShell/feedback';
 import { useStartNewChat } from '@/frontend/appShell/navigation/chat';
@@ -86,12 +86,9 @@ export const LocalRuntimeStatus = memo(function LocalRuntimeStatus({
       {failed ? (
         <LocalRuntimeErrorState error={state.error} sessionId={sessionId} />
       ) : (
-        <Text
-          accessibilityLiveRegion="polite"
-          className="text-center text-xs text-muted-foreground"
-        >
+        <Typography.Caption accessibilityLiveRegion="polite" align="center">
           {notice}
-        </Text>
+        </Typography.Caption>
       )}
     </View>
   );

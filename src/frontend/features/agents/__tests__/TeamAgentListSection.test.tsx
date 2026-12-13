@@ -16,6 +16,7 @@ jest.mock('@legendapp/list/react-native', () => ({
 
 jest.mock('@cherrystudio/app-icons/icons/info', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   ContentState: { Loading: () => null, Error: () => null, Empty: () => null },
 }));
 jest.mock('@cherrystudio/ui/utils', () => ({

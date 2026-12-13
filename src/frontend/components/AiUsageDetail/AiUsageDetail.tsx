@@ -1,4 +1,5 @@
-import { MessagePart } from '@cherrystudio/ui/components';
+import { MessagePart, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -80,25 +81,21 @@ export function AiUsageDetail({
 
   return (
     <MessagePart.Detail onClose={onClose} sizes={DETAIL_SIZES} testID={testID} title={title}>
-      <View className="gap-8">
-        <View className="gap-6">
+      <ContentStack gap="page">
+        <ContentStack gap="section">
           {model ? (
-            <View className="flex-row items-center gap-2.5">
+            <Inline gap="control">
               <ModelAvatar model={model} size={28} />
-              <View className="min-w-0 flex-1 gap-0.5">
-                <Text className="font-medium text-foreground text-sm" selectable>
+              <ContentStack gap="detail" size="remaining">
+                <Typography.Compact emphasis="medium" selectable>
                   {model.name}
-                </Text>
-                <Text className="text-muted-foreground text-xs" selectable>
-                  {providerName}
-                </Text>
-              </View>
-            </View>
+                </Typography.Compact>
+                <Typography.Caption selectable>{providerName}</Typography.Caption>
+              </ContentStack>
+            </Inline>
           ) : null}
-          <View className="gap-1">
-            <Text className="text-muted-foreground text-sm">
-              {t('chat.messageUsage.totalTokens')}
-            </Text>
+          <ContentStack gap="tight">
+            <Typography.Description>{t('chat.messageUsage.totalTokens')}</Typography.Description>
             <Text
               adjustsFontSizeToFit
               className="font-semibold text-4xl text-foreground tabular-nums"
@@ -109,9 +106,9 @@ export function AiUsageDetail({
               {detail.totalTokens === undefined ? '—' : numbers.format(detail.totalTokens)}
             </Text>
             {detail.totalTokens === undefined ? (
-              <Text className="text-muted-foreground text-xs">{unavailable}</Text>
+              <Typography.Caption>{unavailable}</Typography.Caption>
             ) : null}
-          </View>
+          </ContentStack>
           <AiUsageDetailRow
             label={t('chat.messageUsage.requests')}
             value={
@@ -124,7 +121,7 @@ export function AiUsageDetail({
               value={numbers.format(detail.imageCount)}
             />
           ) : null}
-          <View className="gap-4">
+          <ContentStack gap="group">
             {hasTokenDistribution ? (
               <View
                 accessibilityElementsHidden
@@ -147,37 +144,33 @@ export function AiUsageDetail({
             ) : null}
             <View className="flex-row flex-wrap gap-x-6 gap-y-5">
               <View className="min-w-32 flex-1 gap-3">
-                <View className="gap-1">
-                  <View className="flex-row items-center gap-1.5">
+                <ContentStack gap="tight">
+                  <Inline gap="snug">
                     <View className="size-1.5 rounded-full bg-foreground" />
-                    <Text className="text-muted-foreground text-sm">
-                      {t('chat.messageUsage.input')}
-                    </Text>
-                  </View>
+                    <Typography.Description>{t('chat.messageUsage.input')}</Typography.Description>
+                  </Inline>
                   <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
                     {formatTokens(detail.inputTokens)}
                   </Text>
-                </View>
-                <View className="gap-2">
+                </ContentStack>
+                <ContentStack gap="compact">
                   {inputDetails.map(([key, value]) =>
                     value === undefined ? null : (
                       <AiUsageDetailRow key={key} label={t(key)} value={numbers.format(value)} />
                     ),
                   )}
-                </View>
+                </ContentStack>
               </View>
               <View className="min-w-32 flex-1 gap-3">
-                <View className="gap-1">
-                  <View className="flex-row items-center gap-1.5">
+                <ContentStack gap="tight">
+                  <Inline gap="snug">
                     <View className="size-1.5 rounded-full bg-muted-foreground" />
-                    <Text className="text-muted-foreground text-sm">
-                      {t('chat.messageUsage.output')}
-                    </Text>
-                  </View>
+                    <Typography.Description>{t('chat.messageUsage.output')}</Typography.Description>
+                  </Inline>
                   <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
                     {formatTokens(detail.outputTokens)}
                   </Text>
-                </View>
+                </ContentStack>
                 {detail.reasoningTokens !== undefined ? (
                   <AiUsageDetailRow
                     label={t('chat.messageUsage.reasoning')}
@@ -186,26 +179,26 @@ export function AiUsageDetail({
                 ) : null}
               </View>
             </View>
-          </View>
-        </View>
+          </ContentStack>
+        </ContentStack>
 
         {visiblePerformance.length > 0 ? (
-          <View className="gap-4">
+          <ContentStack gap="group">
             <MessagePart.SectionTitle title={t('chat.messageUsage.performance')} />
             <View className="flex-row flex-wrap gap-x-6 gap-y-5">
               {visiblePerformance.map(([key, value]) => (
                 <View className="min-w-32 flex-1 gap-1" key={key}>
-                  <Text className="text-muted-foreground text-xs">{t(key)}</Text>
+                  <Typography.Caption>{t(key)}</Typography.Caption>
                   <Text className="font-medium text-foreground text-lg tabular-nums" selectable>
                     {value}
                   </Text>
                 </View>
               ))}
             </View>
-          </View>
+          </ContentStack>
         ) : null}
 
-        <View className="gap-3">
+        <ContentStack gap="item">
           <MessagePart.SectionTitle title={t('chat.messageUsage.cost')} />
           {(detail.costs ?? []).map((cost) => {
             const sourceKey =
@@ -222,8 +215,8 @@ export function AiUsageDetail({
                 key={cost.currency}
               >
                 <View className="min-w-0 shrink flex-row flex-wrap items-baseline gap-2">
-                  <Text className="font-medium text-foreground text-sm">{cost.currency}</Text>
-                  <Text className="text-muted-foreground text-xs">{t(sourceKey)}</Text>
+                  <Typography.Compact emphasis="medium">{cost.currency}</Typography.Compact>
+                  <Typography.Caption>{t(sourceKey)}</Typography.Caption>
                 </View>
                 <Text className="font-medium text-foreground text-xl tabular-nums" selectable>
                   {formatAiUsageCost(cost.amount, cost.currency, locale)}
@@ -232,28 +225,24 @@ export function AiUsageDetail({
             );
           })}
           {(detail.costs?.length ?? 0) === 0 ? (
-            <Text className="text-muted-foreground text-sm">{unavailable}</Text>
+            <Typography.Description>{unavailable}</Typography.Description>
           ) : null}
           {costDetails}
           {detail.hasUnpricedRecords && (detail.costs?.length ?? 0) > 0 ? (
-            <Text className="text-muted-foreground text-xs">
-              {t('chat.messageUsage.partialCost')}
-            </Text>
+            <Typography.Caption>{t('chat.messageUsage.partialCost')}</Typography.Caption>
           ) : null}
-        </View>
+        </ContentStack>
 
         {children}
         {formattedCreatedAt ? (
-          <View className="gap-1">
-            <Text className="text-muted-foreground text-xs">
-              {t('chat.messageUsage.createdAt')}
-            </Text>
-            <Text className="font-mono text-foreground text-xs" selectable>
+          <ContentStack gap="tight">
+            <Typography.Caption>{t('chat.messageUsage.createdAt')}</Typography.Caption>
+            <Typography.Caption format="code" tone="default" selectable>
               {formattedCreatedAt}
-            </Text>
-          </View>
+            </Typography.Caption>
+          </ContentStack>
         ) : null}
-      </View>
+      </ContentStack>
     </MessagePart.Detail>
   );
 }
@@ -261,7 +250,7 @@ export function AiUsageDetail({
 export function AiUsageDetailRow({ label, value }: { label: string; value: string }) {
   return (
     <View className="flex-row flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-      <Text className="text-muted-foreground text-xs">{label}</Text>
+      <Typography.Caption>{label}</Typography.Caption>
       <Text className="min-w-0 shrink text-foreground text-xs tabular-nums" selectable>
         {value}
       </Text>

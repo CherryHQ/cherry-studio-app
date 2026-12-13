@@ -1,6 +1,13 @@
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { BackgroundPressExclusion, Button, Dialog, Surface } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  Dialog,
+  Surface,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { randomUUID } from 'expo-crypto';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -347,7 +354,7 @@ export const ChatInput = memo(function ChatInput({
 
   return (
     <PaintingInputProvider result={latestImageResult}>
-      <View className="gap-2" pointerEvents="box-none">
+      <ContentStack gap="compact" pointerEvents="box-none">
         <ChatInputQueue sessionId={sessionId} />
         {/* The edit banner owns the session above the text/image switch, so
             it stays visible and cancellable in either presentation. */}
@@ -356,7 +363,7 @@ export const ChatInput = memo(function ChatInput({
             <View className="rounded-full shadow-sm">
               <Surface shape="pill" testID="chat-input-editing-banner">
                 <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                  <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                  <Inline gap="snug" size="remaining">
                     <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
                     <Text
                       className="min-w-0 shrink text-xs font-medium text-foreground"
@@ -366,12 +373,9 @@ export const ChatInput = memo(function ChatInput({
                     </Text>
                     {(editing.attachmentCount ?? 0) > 0 ? (
                       <>
-                        <Text
-                          accessibilityElementsHidden
-                          className="shrink-0 text-xs text-muted-foreground"
-                        >
+                        <Typography.Caption accessibilityElementsHidden fit="fixed">
                           ·
-                        </Text>
+                        </Typography.Caption>
                         <Text
                           className="min-w-0 shrink text-xs text-muted-foreground"
                           numberOfLines={1}
@@ -382,7 +386,7 @@ export const ChatInput = memo(function ChatInput({
                         </Text>
                       </>
                     ) : null}
-                  </View>
+                  </Inline>
                   <Button
                     accessibilityLabel={t('common.cancel')}
                     icon={<XIcon className="size-4 text-muted-foreground" />}
@@ -465,7 +469,7 @@ export const ChatInput = memo(function ChatInput({
             }}
           />
         ) : null}
-      </View>
+      </ContentStack>
     </PaintingInputProvider>
   );
 });
@@ -839,16 +843,16 @@ const TextChatInput = memo(function TextChatInput({
           }}
           title={t('ssh.restoreTarget.title')}
         >
-          <View className="gap-1">
-            <Text className="text-sm text-muted-foreground">
+          <ContentStack gap="tight">
+            <Typography.Description>
               {t('ssh.restoreTarget.description', { name: restoreSshTarget.profile.name })}
-            </Text>
-            <Text className="font-mono text-sm text-foreground">
+            </Typography.Description>
+            <Typography.Compact format="code">
               {formatSshTarget(restoreSshTarget.profile, t)}
-            </Text>
-            <Text className="text-sm text-muted-foreground">{t('ssh.permissions.chatNotice')}</Text>
-          </View>
-          <View className="gap-2">
+            </Typography.Compact>
+            <Typography.Description>{t('ssh.permissions.chatNotice')}</Typography.Description>
+          </ContentStack>
+          <ContentStack gap="compact">
             <Button onPress={() => restoreSshTarget.decide('restore')}>
               {t('ssh.restoreTarget.confirm')}
             </Button>
@@ -860,7 +864,7 @@ const TextChatInput = memo(function TextChatInput({
             <Button variant="ghost" onPress={() => restoreSshTarget.decide('cancel')}>
               {t('common.cancel')}
             </Button>
-          </View>
+          </ContentStack>
         </Dialog>
       ) : null}
       <ModelPickerDrawer

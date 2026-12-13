@@ -1,5 +1,5 @@
-import { Image } from '@cherrystudio/ui/components';
-import { Text, View } from 'react-native';
+import { Image, Typography } from '@cherrystudio/ui/components';
+import { View } from 'react-native';
 import { useUniwind } from 'uniwind';
 
 import { getBrandAvatarIconDisplayConfig } from '@/frontend/components/Avatar';
@@ -74,7 +74,9 @@ export function ModelPickerIcon({ model, provider, builtinOnly, size = 32 }: Mod
 
   return (
     <View className="items-center justify-center" style={frameStyle}>
-      <Text className="font-medium text-foreground text-xs">{avatarInitial}</Text>
+      <Typography.Caption emphasis="medium" tone="default">
+        {avatarInitial}
+      </Typography.Caption>
     </View>
   );
 }

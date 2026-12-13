@@ -1,7 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
 import XIcon from '@cherrystudio/app-icons/icons/x';
-import { Button, InfoPopover } from '@cherrystudio/ui/components';
+import { Button, InfoPopover, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, View } from 'react-native';
@@ -136,9 +137,9 @@ export function AiUsageTrend({
     : '';
 
   return (
-    <View className="gap-5">
+    <ContentStack gap="panel">
       <View className="gap-4 rounded-3xl bg-card p-5">
-        <View className="flex-row flex-wrap items-center justify-between gap-3">
+        <Inline gap="item" justify="between" wrap>
           <Text
             className={
               metric === 'cost'
@@ -155,17 +156,17 @@ export function AiUsageTrend({
                 : formatUsageNumber(requestCount, locale)}
           </Text>
           <AiUsageMetricSelect metric={metric} onChange={onMetricChange} />
-        </View>
+        </Inline>
         <View className="min-h-8 flex-row flex-wrap items-center justify-between gap-2">
           {selected ? (
             <>
-              <Text className="text-muted-foreground text-xs">
+              <Typography.Caption>
                 {dateFormatter.format(parseLocalDateKey(selected.date))}
-              </Text>
+              </Typography.Caption>
               <View className="min-w-0 shrink flex-row items-center gap-2">
-                <Text className="shrink text-right font-medium text-foreground text-xs">
+                <Typography.Caption align="right" emphasis="medium" fit="shrink" tone="default">
                   {selectionValue}
-                </Text>
+                </Typography.Caption>
                 <Button
                   size="xs"
                   variant="ghost"
@@ -179,18 +180,18 @@ export function AiUsageTrend({
               </View>
             </>
           ) : metric === 'tokens' && !isEmpty ? (
-            <View className="flex-row flex-wrap items-center gap-4">
+            <Inline gap="group" wrap>
               {[
                 [t('chat.messageUsage.input'), 'bg-chart-1'],
                 [t('chat.messageUsage.output'), 'bg-chart-2'],
                 ...(hasUnclassified ? [[t('aiUsage.unclassifiedTokens'), 'bg-chart-5']] : []),
               ].map(([label, color]) => (
-                <View key={label} className="flex-row items-center gap-1.5">
+                <Inline key={label} gap="snug">
                   <View className={`size-1.5 rounded-full ${color}`} />
-                  <Text className="text-muted-foreground text-xs">{label}</Text>
-                </View>
+                  <Typography.Caption>{label}</Typography.Caption>
+                </Inline>
               ))}
-            </View>
+            </Inline>
           ) : null}
         </View>
         {charts.map((chart, index) => (
@@ -199,12 +200,12 @@ export function AiUsageTrend({
             key={chart.key}
           >
             {chart.currency ? (
-              <View className="flex-row items-baseline justify-between gap-3">
-                <Text className="shrink font-semibold text-2xl text-foreground tabular-nums">
+              <Inline align="baseline" gap="item" justify="between">
+                <Typography.SectionTitle fit="shrink" format="numeric">
                   {formatUsageCost(chart.total, chart.currency, locale, 'narrowSymbol')}
-                </Text>
-                <Text className="text-muted-foreground text-xs">{chart.currency}</Text>
-              </View>
+                </Typography.SectionTitle>
+                <Typography.Caption>{chart.currency}</Typography.Caption>
+              </Inline>
             ) : null}
             <AiUsageChart
               points={chart.points}
@@ -225,13 +226,13 @@ export function AiUsageTrend({
       <View className="gap-1 px-1">
         {metrics.map(([label, amount]) => (
           <View className="min-h-9 flex-row items-center justify-between gap-4" key={label}>
-            <Text className="min-w-0 flex-1 text-muted-foreground text-sm">{label}</Text>
+            <Typography.Description fit="remaining">{label}</Typography.Description>
             <Text className="max-w-[60%] shrink text-right font-medium text-base text-foreground tabular-nums">
               {amount}
             </Text>
           </View>
         ))}
-        <View className="flex-row items-center justify-between gap-4">
+        <Inline gap="group" justify="between">
           <InfoPopover
             accessibilityLabel={
               unpricedCount > 0
@@ -250,43 +251,45 @@ export function AiUsageTrend({
               .join('\n')}
           >
             <View className="min-h-9 flex-row items-center gap-1.5">
-              <Text className="text-muted-foreground text-sm">
+              <Typography.Description>
                 {t(metric !== 'cost' && costs.length > 0 ? 'aiUsage.cost' : 'aiUsage.costInfo')}
-              </Text>
+              </Typography.Description>
               <InfoIcon className="size-3.5 text-muted-foreground" />
             </View>
           </InfoPopover>
           {metric !== 'cost' && costs.length > 0 ? (
             <View className="min-w-0 max-w-[60%] shrink items-end gap-1">
               {costs.map((cost) => (
-                <Text
-                  className="text-right font-medium text-base text-foreground tabular-nums"
+                <Typography.Body
+                  align="right"
+                  emphasis="medium"
+                  format="numeric"
                   key={cost.currency}
                 >
                   {formatUsageCost(cost.total, cost.currency, locale)}
-                </Text>
+                </Typography.Body>
               ))}
             </View>
           ) : null}
-        </View>
+        </Inline>
       </View>
       <Pressable
         accessibilityRole="button"
         onPress={() => onOpenRecords(selected)}
         className="min-h-14 flex-row items-center justify-between gap-3 border-t border-border-subtle px-1 py-3"
       >
-        <Text className="min-w-0 flex-1 text-foreground text-sm">{t('aiUsage.callDetails')}</Text>
-        <View className="flex-row items-center gap-1.5">
-          <Text className="text-muted-foreground text-xs">
+        <Typography.Compact fit="remaining">{t('aiUsage.callDetails')}</Typography.Compact>
+        <Inline gap="snug">
+          <Typography.Caption>
             {formatUsageNumber(
               selected ? (totalsByDate.get(selected.date)?.requestCount ?? 0) : requestCount,
               locale,
             )}
-          </Text>
+          </Typography.Caption>
           <ChevronRightIcon className="size-4 text-muted-foreground" />
-        </View>
+        </Inline>
       </Pressable>
-    </View>
+    </ContentStack>
   );
 }
 
@@ -389,8 +392,8 @@ function AiUsageChart({
   }, [drag, isEmpty, onSelectIndex, pointCount, selection, width]);
 
   return (
-    <View className="gap-2">
-      <View className="flex-row gap-2">
+    <ContentStack gap="compact">
+      <Inline align="stretch" gap="compact">
         <GestureDetector gesture={gesture}>
           <View
             ref={ref}
@@ -481,29 +484,27 @@ function AiUsageChart({
         </GestureDetector>
         <View className="justify-between" style={{ height: height }}>
           {[1, 0.5, 0].map((fraction) => (
-            <Text className="text-muted-foreground text-xs" key={fraction}>
+            <Typography.Caption key={fraction}>
               {max === 0 && fraction > 0
                 ? ''
                 : metric === 'cost'
                   ? formatUsageNumber(ceiling * fraction, locale, 4)
                   : formatCompactNumber(ceiling * fraction)}
-            </Text>
+            </Typography.Caption>
           ))}
         </View>
-      </View>
-      <View className="flex-row justify-between gap-2">
+      </Inline>
+      <Inline align="stretch" gap="compact" justify="between">
         {[
           points[0],
           points.length > 2 ? points[Math.floor(points.length / 2)] : undefined,
           points.length > 1 ? points.at(-1) : undefined,
         ].map((point) =>
           point ? (
-            <Text className="text-muted-foreground text-xs" key={point.date}>
-              {dateLabel(point)}
-            </Text>
+            <Typography.Caption key={point.date}>{dateLabel(point)}</Typography.Caption>
           ) : null,
         )}
-      </View>
-    </View>
+      </Inline>
+    </ContentStack>
   );
 }

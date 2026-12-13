@@ -1,4 +1,5 @@
 import { BottomSheet, Button, Input, TextField } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
 
@@ -46,7 +47,7 @@ export function ProviderApiKeySheet({
       avoidKeyboard
       closeAction={{ accessibilityLabel: t('common.cancel') }}
       footer={
-        <View className="gap-2">
+        <ContentStack gap="compact">
           <Button
             disabled={disabled || Boolean(error)}
             onPress={onSubmit}
@@ -64,7 +65,7 @@ export function ProviderApiKeySheet({
               {t('common.delete')}
             </Button>
           )}
-        </View>
+        </ContentStack>
       }
       onClose={onClose}
       open={state.open}

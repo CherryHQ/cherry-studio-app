@@ -1,7 +1,7 @@
-import { ContentState, Section, useIsInLockedGroup } from '@cherrystudio/ui/components';
+import { ContentState, Section, useIsInLockedGroup, Typography } from '@cherrystudio/ui/components';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import type { McpServer } from '@/shared/data/types/mcpServer';
@@ -39,12 +39,12 @@ function ToolsSection({
       <View className={nested ? 'px-4' : undefined}>
         <Section.Header title={t('settings.mcp.tools.title')}>
           {tools.length > 0 ? (
-            <Text className="text-sm text-muted-foreground">
+            <Typography.Description>
               {t('settings.mcp.tools.enabledSummary', {
                 enabled: enabledCount,
                 total: tools.length,
               })}
-            </Text>
+            </Typography.Description>
           ) : null}
         </Section.Header>
       </View>
@@ -91,17 +91,17 @@ function ToolsSection({
               density="compact"
               description={
                 tool.description ? (
-                  <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                  <Typography.Description numberOfLines={1}>
                     {tool.description}
-                  </Text>
+                  </Typography.Description>
                 ) : undefined
               }
               disabled={isDisabled}
               key={tool.name}
               label={
-                <Text className="font-mono text-sm text-foreground" numberOfLines={1}>
+                <Typography.Compact format="code" numberOfLines={1}>
                   {tool.name}
-                </Text>
+                </Typography.Compact>
               }
               onValueChange={(enabled) => onToggleTool(tool.name, enabled)}
               testID={`mcp-tool-${tool.name}`}

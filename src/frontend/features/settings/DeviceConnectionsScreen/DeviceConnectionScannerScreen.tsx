@@ -1,4 +1,5 @@
 import { Button, ContentState, useToast } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { CameraView } from 'expo-camera';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -93,14 +94,14 @@ export function DeviceConnectionScannerScreen() {
                 }
                 style={StyleSheet.absoluteFill}
               />
-              <View className="flex-1 items-center justify-center" pointerEvents="none">
+              <ContentStack align="center" justify="center" size="fill" pointerEvents="none">
                 <View className="aspect-square w-2/3">
                   <View className="absolute top-0 left-0 size-10 rounded-tl-3xl border-constant-white border-t-4 border-l-4" />
                   <View className="absolute top-0 right-0 size-10 rounded-tr-3xl border-constant-white border-t-4 border-r-4" />
                   <View className="absolute bottom-0 left-0 size-10 rounded-bl-3xl border-constant-white border-b-4 border-l-4" />
                   <View className="absolute right-0 bottom-0 size-10 rounded-br-3xl border-constant-white border-r-4 border-b-4" />
                 </View>
-              </View>
+              </ContentStack>
             </>
           ) : (
             <ContentState.Empty

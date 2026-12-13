@@ -6,12 +6,14 @@ import {
   BackgroundPressExclusion,
   ShimmerText,
   useTactilePress,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { Inline } from '@cherrystudio/ui/layout';
 import { pressMotion } from '@cherrystudio/ui/motion';
 import { use, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import Animated from 'react-native-reanimated';
 
 import { OpenRemoteSessionSheetContext } from '@/frontend/appShell/navigation/chat';
@@ -46,7 +48,7 @@ function DispatchRowStatus({
   status: string;
 }) {
   return (
-    <View className="shrink-0 flex-row items-center gap-1">
+    <Inline gap="tight" size="fixed">
       {state === 'running' ? (
         <ShimmerText className="font-medium text-xs" numberOfLines={1}>
           {status}
@@ -54,31 +56,29 @@ function DispatchRowStatus({
       ) : state === 'awaiting-approval' || state === 'pending-confirm' ? (
         <>
           <View className="size-1.5 shrink-0 rounded-full bg-warning" />
-          <Text className="font-medium text-xs text-warning" numberOfLines={1}>
+          <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
             {status}
-          </Text>
+          </Typography.Caption>
         </>
       ) : state === 'completed' ? (
         <>
           <CheckIcon className="size-3.5 shrink-0 text-success" />
-          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-            {status}
-          </Text>
+          <Typography.Caption numberOfLines={1}>{status}</Typography.Caption>
         </>
       ) : state === 'failed' ? (
         <>
           <TriangleAlertIcon className="size-3.5 shrink-0 text-destructive" />
-          <Text className="font-medium text-xs text-destructive" numberOfLines={1}>
+          <Typography.Caption emphasis="medium" tone="destructive" numberOfLines={1}>
             {status}
-          </Text>
+          </Typography.Caption>
         </>
       ) : (
-        <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
+        <Typography.Caption tone="subtle" numberOfLines={1}>
           {status}
-        </Text>
+        </Typography.Caption>
       )}
       {canOpen ? <ChevronRightIcon className="size-3.5 shrink-0 text-foreground-tertiary" /> : null}
-    </View>
+    </Inline>
   );
 }
 
@@ -127,24 +127,24 @@ function DesktopTaskPip({ input, output }: { input: unknown; output: unknown }) 
 
   const content = (
     <>
-      <View className="flex-row items-center justify-between gap-2.5">
-        <View className="min-w-0 flex-1 flex-row items-center gap-2">
+      <Inline gap="control" justify="between">
+        <Inline gap="compact" size="remaining">
           <MonitorIcon className="size-4 shrink-0 text-muted-foreground" />
-          <Text className="min-w-0 flex-1 font-medium text-sm text-foreground" numberOfLines={1}>
+          <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
             {title}
-          </Text>
-        </View>
+          </Typography.Compact>
+        </Inline>
         <DispatchRowStatus canOpen={canOpen} state={view.state} status={status} />
-      </View>
+      </Inline>
       <View className="pl-6">
         {awaitingApproval && view.pendingApprovalTitle ? (
-          <Text className="font-medium text-xs text-warning" numberOfLines={1}>
+          <Typography.Caption emphasis="medium" tone="warning" numberOfLines={1}>
             {t('desktopDispatch.pip.pendingApproval', { title: view.pendingApprovalTitle })}
-          </Text>
+          </Typography.Caption>
         ) : (
-          <Text className="text-xs text-foreground-tertiary" numberOfLines={1}>
+          <Typography.Caption tone="subtle" numberOfLines={1}>
             {metadata}
-          </Text>
+          </Typography.Caption>
         )}
       </View>
     </>

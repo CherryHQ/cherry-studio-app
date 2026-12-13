@@ -6,7 +6,9 @@ import {
   ShimmerText,
   Skeleton,
   Spinner,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
@@ -18,7 +20,6 @@ import {
   type NativeSyntheticEvent,
   Pressable,
   ScrollView,
-  Text,
   useWindowDimensions,
   View,
   type ScrollViewInstance,
@@ -343,24 +344,24 @@ const AnswerCard = memo(function AnswerCard({
       style={{ width }}
       testID={testID}
     >
-      <View className="flex-row items-center gap-1.5">
+      <Inline gap="snug">
         {model ? <ModelAvatar model={model.model} provider={model.provider} size={16} /> : null}
-        <Text className="min-w-0 flex-1 font-semibold text-foreground text-sm" numberOfLines={1}>
+        <Typography.Compact emphasis="strong" fit="remaining" numberOfLines={1}>
           {name}
-        </Text>
+        </Typography.Compact>
         {isRunning || status === 'error' ? (
           <AnswerStatus status={status} />
         ) : isFolded ? (
-          <View className="flex-row items-center">
-            <Text className="text-foreground-tertiary text-xs">
+          <Inline>
+            <Typography.Caption tone="subtle">
               {t('chat.branch.length', {
                 length: preview.length.toLocaleString(i18n.resolvedLanguage ?? i18n.language),
               })}
-            </Text>
+            </Typography.Caption>
             <ChevronRightIcon className="size-3.5 text-foreground-tertiary" />
-          </View>
+          </Inline>
         ) : null}
-      </View>
+      </Inline>
       {/* Keep streaming content out of a native mask, which can expose its black bitmap on mount. */}
       <View
         className="overflow-hidden"
@@ -389,7 +390,7 @@ const AnswerCard = memo(function AnswerCard({
               {t('chat.branch.answering')}
             </ShimmerText>
           ) : (
-            <Text className="text-base text-muted-foreground">
+            <Typography.Body tone="muted">
               {t(
                 status === 'error'
                   ? 'chat.branch.failed'
@@ -397,7 +398,7 @@ const AnswerCard = memo(function AnswerCard({
                     ? 'chat.message.stopped'
                     : 'chat.branch.noTextPreview',
               )}
-            </Text>
+            </Typography.Body>
           )}
         </View>
         {isFolded ? (
@@ -422,10 +423,10 @@ export function AnswerStatus({ status }: { status: MessageListItem['status'] | u
   const { t } = useTranslation();
   if (status === 'pending')
     return (
-      <View className="flex-row items-center gap-1">
+      <Inline gap="tight">
         <Spinner size="sm" />
-        <Text className="text-foreground-tertiary text-xs">{t('chat.branch.answering')}</Text>
-      </View>
+        <Typography.Caption tone="subtle">{t('chat.branch.answering')}</Typography.Caption>
+      </Inline>
     );
   if (status === 'error') return <CircleAlertIcon className="size-3.5 text-destructive" />;
   return null;
@@ -458,7 +459,7 @@ export function AnswerDots({
 }) {
   const { t } = useTranslation();
   return (
-    <View className="flex-row items-center justify-center gap-1.5">
+    <Inline gap="snug" justify="center">
       {Array.from({ length: count }, (_, dot) => (
         <Pressable
           accessibilityLabel={
@@ -483,6 +484,6 @@ export function AnswerDots({
           />
         </Pressable>
       ))}
-    </View>
+    </Inline>
   );
 }

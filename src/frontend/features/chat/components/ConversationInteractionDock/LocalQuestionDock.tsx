@@ -1,5 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { KeyboardController } from 'react-native-keyboard-controller';
 
 import {
@@ -75,7 +77,7 @@ export function LocalQuestionDock({
       avoidKeyboard={avoidKeyboard}
       footer={
         form.isReview ? (
-          <View className="gap-2.5">
+          <ContentStack gap="control">
             {form.question.options.map((option, index) => (
               <DockActionPill
                 key={option.id}
@@ -87,7 +89,7 @@ export function LocalQuestionDock({
                 tone={index === 0 ? 'primary' : 'secondary'}
               />
             ))}
-          </View>
+          </ContentStack>
         ) : (
           <InlineGuidanceRow
             accessibilityLabel={form.question.input?.label ?? t('chat.question.custom')}
@@ -138,9 +140,7 @@ export function LocalQuestionDock({
           showsVerticalScrollIndicator={false}
         >
           {form.question.description ? (
-            <Text className="text-muted-foreground text-xs" selectable>
-              {form.question.description}
-            </Text>
+            <Typography.Caption selectable>{form.question.description}</Typography.Caption>
           ) : null}
           {hasOptions ? (
             <View>
@@ -176,12 +176,12 @@ export function LocalQuestionDock({
             />
           ) : null}
           {form.answer.skipped ? (
-            <Text className="text-muted-foreground text-xs">{t('chat.question.skipped')}</Text>
+            <Typography.Caption>{t('chat.question.skipped')}</Typography.Caption>
           ) : null}
           {form.failed ? (
-            <Text accessibilityRole="alert" className="text-error text-xs">
+            <Typography.Caption accessibilityRole="alert" tone="error">
               {t('chat.question.failed')}
-            </Text>
+            </Typography.Caption>
           ) : null}
         </ScrollView>
       ) : null}

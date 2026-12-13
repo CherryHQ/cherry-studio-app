@@ -1,6 +1,6 @@
 import InfoIcon from '@cherrystudio/app-icons/icons/info';
-import { ContentState } from '@cherrystudio/ui/components';
-import { PageContainer } from '@cherrystudio/ui/layout';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
+import { PageContainer, ContentStack } from '@cherrystudio/ui/layout';
 import { cn } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
@@ -112,7 +112,7 @@ export function TeamAgentListSection({
                 testID={`team-agent-list-${item.id}`}
               >
                 <AgentAvatar name={item.name} uri={item.avatarUri} />
-                <View className="min-w-0 flex-1 gap-0.5">
+                <ContentStack gap="detail" size="remaining">
                   <View className="min-w-0 flex-row items-center gap-1.5">
                     <Text className="min-w-0 shrink text-base text-foreground" numberOfLines={1}>
                       {item.name}
@@ -120,12 +120,10 @@ export function TeamAgentListSection({
                     <CloudMark />
                   </View>
                   {subtitle ? (
-                    <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-                      {subtitle}
-                    </Text>
+                    <Typography.Description numberOfLines={1}>{subtitle}</Typography.Description>
                   ) : null}
-                  {status ? <Text className="text-sm text-muted-foreground">{status}</Text> : null}
-                </View>
+                  {status ? <Typography.Description>{status}</Typography.Description> : null}
+                </ContentStack>
               </Pressable>
               <Pressable
                 accessibilityLabel={t('teamAgent.details')}

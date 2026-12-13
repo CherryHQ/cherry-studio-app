@@ -1,3 +1,4 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { Trans, useTranslation } from 'react-i18next';
@@ -48,7 +49,7 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
             independently constrained flex item without fixing the locale's word order. */}
         <Trans
           components={{
-            label: <Text className="shrink-0 text-muted-foreground text-sm" numberOfLines={1} />,
+            label: <Typography.Description fit="fixed" numberOfLines={1} />,
             origin: (
               <Text
                 className="min-w-0 max-w-56 shrink text-foreground text-sm underline"
@@ -56,7 +57,7 @@ export function ChatForkOriginDivider({ sourceSessionId }: ChatForkOriginDivider
                 testID="chat-fork-origin-title"
               />
             ),
-            suffix: <Text className="shrink-0 text-muted-foreground text-sm" numberOfLines={1} />,
+            suffix: <Typography.Description fit="fixed" numberOfLines={1} />,
           }}
           i18nKey="chat.fork.origin"
           parent={null}

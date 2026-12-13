@@ -4,6 +4,7 @@ import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { AgentPickerSheet, type AgentPickerSheetProps } from '../AgentPickerSheet';
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   BottomSheet: ({ children, footer }: { children: React.ReactNode; footer?: React.ReactNode }) => (
     <>
       {children}

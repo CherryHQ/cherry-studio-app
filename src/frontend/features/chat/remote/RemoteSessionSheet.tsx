@@ -5,7 +5,9 @@ import {
   BottomSheetProvider,
   ContentState,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { ambientMotion } from '@cherrystudio/ui/motion';
 import { useAmbientMotion } from '@cherrystudio/ui/motion-preferences';
 import { router, useFocusEffect, usePathname } from 'expo-router';
@@ -208,7 +210,7 @@ function ModalContentState({
 
   return (
     <ModalHeaderContext value={header}>
-      <View className="flex-1">
+      <ContentStack size="fill">
         <ModalHeader />
         <View className="flex-1 justify-center px-8">
           {state === 'loading' ? (
@@ -237,7 +239,7 @@ function ModalContentState({
             />
           )}
         </View>
-      </View>
+      </ContentStack>
     </ModalHeaderContext>
   );
 }
@@ -384,29 +386,26 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
         >
           <XIcon className="size-6 text-foreground" />
         </TactilePressable>
-        <Text
+        <Typography.Body
           accessibilityRole="header"
-          className="min-w-0 flex-1 font-semibold text-base text-foreground"
+          emphasis="strong"
+          fit="remaining"
           numberOfLines={1}
         >
           {t('common.selection.count', { count: selection.selectedCount })}
-        </Text>
+        </Typography.Body>
       </View>
     );
   }
 
   return (
     <View className="min-h-14 flex-row items-center gap-2.5 px-5 py-1.5">
-      <View className="min-w-0 flex-1 flex-row items-center gap-2.5">
+      <Inline gap="control" size="remaining">
         <AgentAvatar emoji={agentEmoji} name={displayTitle} uri={agentAvatarUri} size={28} />
-        <View className="min-w-0 flex-1">
-          <Text
-            accessibilityRole="header"
-            className="font-semibold text-base text-foreground"
-            numberOfLines={1}
-          >
+        <ContentStack size="remaining">
+          <Typography.Body accessibilityRole="header" emphasis="strong" numberOfLines={1}>
             {displayTitle}
-          </Text>
+          </Typography.Body>
           {status ? (
             <View className="min-w-0 flex-row items-center gap-1.5">
               <BreathingStatusDot dotClassName={dotClassName} isRunning={isRunning} />
@@ -415,22 +414,22 @@ function ModalHeader({ selection }: { selection?: { selectedCount: number; onExi
                   <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
                     {connectionName}
                   </Text>
-                  <Text accessible={false} className="shrink-0 text-xs text-muted-foreground">
+                  <Typography.Caption accessible={false} fit="fixed">
                     ·
-                  </Text>
+                  </Typography.Caption>
                 </>
               ) : null}
-              <Text className="shrink-0 text-xs text-muted-foreground" numberOfLines={1}>
+              <Typography.Caption fit="fixed" numberOfLines={1}>
                 {status}
-              </Text>
+              </Typography.Caption>
             </View>
           ) : connectionName ? (
             <Text className="min-w-0 shrink text-xs text-muted-foreground" numberOfLines={1}>
               {connectionName}
             </Text>
           ) : null}
-        </View>
-      </View>
+        </ContentStack>
+      </Inline>
       {expandTarget && onExpand ? (
         <TactilePressable
           accessibilityLabel={t('desktopDispatch.modal.expand')}

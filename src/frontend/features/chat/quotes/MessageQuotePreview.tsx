@@ -1,8 +1,8 @@
-import { BackgroundPressExclusion, useToast } from '@cherrystudio/ui/components';
+import { BackgroundPressExclusion, useToast, Typography } from '@cherrystudio/ui/components';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Pressable, Text, View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { v7 as uuidv7 } from 'uuid';
 
 import type { QuoteFields } from '@/shared/contracts/agent';
@@ -41,9 +41,7 @@ function LegacyMessageQuotePreview({ fields }: { fields: QuoteFields }) {
           {...line.pressProps}
           className="min-w-0 rounded-lg bg-secondary px-2.5 py-1.5 active:opacity-70"
         >
-          <Text className="text-muted-foreground text-xs" numberOfLines={2}>
-            {line.text}
-          </Text>
+          <Typography.Caption numberOfLines={2}>{line.text}</Typography.Caption>
         </Pressable>
       </View>
     </BackgroundPressExclusion>

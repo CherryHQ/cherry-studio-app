@@ -1,11 +1,11 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import { useFocusEffect, useIsFocused } from 'expo-router';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { AppState, Text, View } from 'react-native';
+import { AppState, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { RouteHeader, type HeaderToolbarAction } from '@/frontend/appShell/header';
@@ -79,11 +79,9 @@ export function TrashScreen() {
           ListHeaderComponent={
             <View className="pt-2 pb-4">
               <View className="gap-1 rounded-xl border border-border px-4 py-3">
-                <Text className="text-base text-muted-foreground">{t('trash.retention')}</Text>
+                <Typography.Body tone="muted">{t('trash.retention')}</Typography.Body>
                 {summary.data?.files ? (
-                  <Text className="text-sm text-muted-foreground">
-                    {t('trash.fileBytes', { size })}
-                  </Text>
+                  <Typography.Description>{t('trash.fileBytes', { size })}</Typography.Description>
                 ) : null}
               </View>
             </View>

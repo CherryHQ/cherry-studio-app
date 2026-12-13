@@ -1,4 +1,5 @@
-import { Button } from '@cherrystudio/ui/components';
+import { Button, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { duration, easing, fadeFastEnter } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { cn } from '@cherrystudio/ui/utils';
@@ -174,14 +175,14 @@ export function OnboardingPage({
       style={{ flex: 1 }}
     >
       <View className="flex-1 bg-background" style={{ paddingTop: insets.top }} testID={testID}>
-        <View ref={root} className="flex-1" onLayout={measure}>
+        <ContentStack ref={root} size="fill" onLayout={measure}>
           <View
             className={cn(
               'flex-row items-center justify-between px-6 py-3',
               welcome ? 'min-h-20' : 'min-h-16',
             )}
           >
-            <View className="flex-row items-center gap-3">
+            <Inline gap="item">
               <View
                 ref={dock}
                 onLayout={measure}
@@ -189,10 +190,8 @@ export function OnboardingPage({
               >
                 {!hasHeroMotion ? <OnboardingMark size={DOCK_SIZE} /> : null}
               </View>
-              {!welcome ? (
-                <Text className="font-semibold text-lg text-foreground">Cherry Studio</Text>
-              ) : null}
-            </View>
+              {!welcome ? <Typography.Heading>Cherry Studio</Typography.Heading> : null}
+            </Inline>
             {!welcome ? (
               <View className="min-w-0 shrink">
                 {headerAction ??
@@ -226,7 +225,7 @@ export function OnboardingPage({
           {variant === 'content' ? (
             <>
               <View className={cn('px-6', description ? 'py-6' : 'pt-2 pb-4')}>{heading}</View>
-              <View className="min-h-0 flex-1">{children}</View>
+              <ContentStack size="viewport">{children}</ContentStack>
             </>
           ) : variant === 'list' ? (
             // Keep list actions at the page bottom while the keyboard resizes only the content.
@@ -253,13 +252,13 @@ export function OnboardingPage({
               showsVerticalScrollIndicator={false}
             >
               {welcome ? (
-                <View className="items-center">
+                <ContentStack align="center">
                   <View
                     ref={hero}
                     onLayout={measure}
                     style={{ height: HERO_SIZE, width: HERO_SIZE * LOGO_ASPECT_RATIO }}
                   />
-                </View>
+                </ContentStack>
               ) : null}
               {heading}
               {children}
@@ -287,7 +286,7 @@ export function OnboardingPage({
               )}
             </Animated.View>
           ) : null}
-        </View>
+        </ContentStack>
       </View>
     </KeyboardAvoidingView>
   );

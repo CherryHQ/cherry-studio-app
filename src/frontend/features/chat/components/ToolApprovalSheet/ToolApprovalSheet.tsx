@@ -1,6 +1,7 @@
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
-import { BottomSheet, Button, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -118,9 +119,9 @@ export function ToolApprovalSheet({
       onClose={ignoreClose}
       headerAction={
         approvals.length > 1 ? (
-          <Text className="text-foreground-tertiary text-sm">
+          <Typography.Compact tone="subtle">
             {t('chat.tool.approval.pendingCount', { count: approvals.length })}
-          </Text>
+          </Typography.Compact>
         ) : undefined
       }
       open={isOpen}
@@ -162,22 +163,16 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
     if (skill.success)
       return (
         <>
-          <Text className="text-sm text-muted-foreground">
-            {t('skills.approval.createDescription')}
-          </Text>
-          <View className="gap-1">
-            <Text className="font-medium text-base text-foreground" selectable>
+          <Typography.Description>{t('skills.approval.createDescription')}</Typography.Description>
+          <ContentStack gap="tight">
+            <Typography.Body emphasis="medium" selectable>
               {skill.data.name}
-            </Text>
-            <Text className="text-sm text-muted-foreground" selectable>
-              {skill.data.description}
-            </Text>
+            </Typography.Body>
+            <Typography.Description selectable>{skill.data.description}</Typography.Description>
             {skill.data.compatibility ? (
-              <Text className="text-sm text-muted-foreground" selectable>
-                {skill.data.compatibility}
-              </Text>
+              <Typography.Description selectable>{skill.data.compatibility}</Typography.Description>
             ) : null}
-          </View>
+          </ContentStack>
           <MarkdownText markdown={skill.data.instructions} />
           <ToolApprovalArguments value={approval.input} />
         </>
@@ -192,10 +187,8 @@ export function ToolApprovalContent({ approval }: { approval: PendingToolApprova
   )
     return (
       <>
-        <Text className="text-base text-foreground">{t('skills.approval.installDescription')}</Text>
-        <Text className="text-sm text-muted-foreground" selectable>
-          {approval.input.url}
-        </Text>
+        <Typography.Body>{t('skills.approval.installDescription')}</Typography.Body>
+        <Typography.Description selectable>{approval.input.url}</Typography.Description>
         <ToolApprovalArguments value={approval.input} />
       </>
     );
@@ -229,41 +222,47 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
           className="flex-row items-center gap-2 px-4 py-3"
         >
           <View className="size-1.5 shrink-0 rounded-full bg-primary" />
-          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
-            <Text className="shrink font-medium text-sm text-foreground" numberOfLines={1}>
+          <Inline gap="snug" size="remaining">
+            <Typography.Compact emphasis="medium" fit="shrink" numberOfLines={1}>
               {connectionName}
-            </Text>
-            <Text className="shrink-0 text-sm text-foreground-tertiary">›</Text>
-            <Text className="shrink text-sm text-foreground" numberOfLines={1}>
+            </Typography.Compact>
+            <Typography.Compact fit="fixed" tone="subtle">
+              ›
+            </Typography.Compact>
+            <Typography.Compact fit="shrink" numberOfLines={1}>
               {agentName}
-            </Text>
-            <Text className="shrink-0 text-sm text-foreground-tertiary">·</Text>
+            </Typography.Compact>
+            <Typography.Compact fit="fixed" tone="subtle">
+              ·
+            </Typography.Compact>
             <Text className="min-w-0 shrink text-sm text-muted-foreground" numberOfLines={1}>
               {resolvedWorkspace}
             </Text>
-          </View>
+          </Inline>
         </View>
       </Section>
       <Section>
         <View className="gap-3 p-4">
-          <View className="flex-row items-start justify-between gap-3">
-            <Text className="min-w-0 flex-1 font-semibold text-base text-foreground" selectable>
+          <Inline align="start" gap="item" justify="between">
+            <Typography.Body emphasis="strong" fit="remaining" selectable>
               {title}
-            </Text>
+            </Typography.Body>
             <Text className="shrink-0 pt-0.5 font-mono text-xs text-foreground-tertiary">
               {t('desktopDispatch.approval.characterCount', { count: textCharLength })}
             </Text>
-          </View>
+          </Inline>
           <MarkdownText markdown={preview} />
           {textCharLength > DESKTOP_DISPATCH_MAX_TEXT_LENGTH ? (
-            <Text className="text-xs text-muted-foreground">
+            <Typography.Caption>
               {t('desktopDispatch.approval.spillHint', { extension: '.md' })}
-            </Text>
+            </Typography.Caption>
           ) : null}
           {attachments.length ? (
-            <View
+            <Inline
               accessibilityLabel={t('desktopDispatch.approval.attachments')}
-              className="flex-row flex-wrap gap-2"
+              align="stretch"
+              gap="compact"
+              wrap
             >
               {attachments.map((file) => {
                 const Icon = file.mediaType.toLowerCase().startsWith('image/')
@@ -281,7 +280,7 @@ function DesktopDispatchApproval({ input }: { input: DesktopDispatchApprovalInpu
                   </View>
                 );
               })}
-            </View>
+            </Inline>
           ) : null}
         </View>
       </Section>
@@ -301,7 +300,7 @@ function ToolApprovalArguments({
   const { t } = useTranslation();
   const [expanded, setExpanded] = useState(false);
   return (
-    <View className="gap-2">
+    <ContentStack gap="compact">
       <View className="items-start px-1">
         <Button
           accessibilityState={{ expanded }}
@@ -317,7 +316,7 @@ function ToolApprovalArguments({
         </Button>
       </View>
       {expanded ? <MessageDetailValue title={t('chat.tool.arguments')} value={value} /> : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -337,13 +336,13 @@ function ToolApprovalSheetActions({
   onRespond: (approved: boolean) => void;
 }) {
   return (
-    <View className="flex-row gap-3">
-      <View className="flex-1">
+    <Inline align="stretch" gap="item">
+      <ContentStack size="fill">
         <Button disabled={!canRespond} onPress={() => onRespond(false)} variant="secondary">
           <Button.Label>{denyLabel}</Button.Label>
         </Button>
-      </View>
-      <View className="flex-1">
+      </ContentStack>
+      <ContentStack size="fill">
         <Button
           disabled={!canRespond || !canApprove}
           loading={isSubmitting}
@@ -352,7 +351,7 @@ function ToolApprovalSheetActions({
         >
           <Button.Label>{approveLabel}</Button.Label>
         </Button>
-      </View>
-    </View>
+      </ContentStack>
+    </Inline>
   );
 }

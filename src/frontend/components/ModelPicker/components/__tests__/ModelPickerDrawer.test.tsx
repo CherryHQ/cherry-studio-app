@@ -123,6 +123,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   };
 
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       bodyInset,
       children,

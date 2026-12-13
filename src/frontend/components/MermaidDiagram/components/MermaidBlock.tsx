@@ -1,5 +1,6 @@
 import CopyIcon from '@cherrystudio/app-icons/icons/copy';
 import { Button, Spinner, useToast } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
 import { router } from 'expo-router';
 import type { ReactElement } from 'react';
@@ -64,14 +65,14 @@ export function MermaidBlock({ source, fallback }: MermaidBlockProps) {
           className="flex-1"
           onPress={open}
         >
-          <View className="flex-1" pointerEvents="none">
+          <ContentStack size="fill" pointerEvents="none">
             <MermaidSvgView diagram={result} variant="preview" />
-          </View>
+          </ContentStack>
         </Pressable>
       ) : (
-        <View className="flex-1 items-center justify-center">
+        <ContentStack align="center" justify="center" size="fill">
           <Spinner accessibilityLabel={t('mermaid.rendering')} size="sm" />
-        </View>
+        </ContentStack>
       )}
     </View>
   );

@@ -1,5 +1,5 @@
-import { Button } from '@cherrystudio/ui/components';
-import { Text, View } from 'react-native';
+import { Button, Typography } from '@cherrystudio/ui/components';
+import { View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 /**
@@ -29,7 +29,7 @@ export function ProviderBottomAction({
         {label}
       </Button>
       {disabled && hint && !loading ? (
-        <Text className="text-center text-xs text-muted-foreground">{hint}</Text>
+        <Typography.Caption align="center">{hint}</Typography.Caption>
       ) : null}
     </View>
   );

@@ -1,4 +1,5 @@
 import { CardStack, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, Text, View } from 'react-native';
@@ -122,7 +123,7 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
       }
     >
       {(bottomInset) => (
-        <View className="min-h-0 flex-1" onLayout={onCaptureLayout}>
+        <ContentStack size="viewport" onLayout={onCaptureLayout}>
           <ScrollView
             accessibilityElementsHidden
             className="absolute inset-0"
@@ -213,7 +214,7 @@ export function DocumentShareSheet({ request, onClose }: { request: Request; onC
               </View>
             )}
           </View>
-        </View>
+        </ContentStack>
       )}
     </ShareSheet>
   );

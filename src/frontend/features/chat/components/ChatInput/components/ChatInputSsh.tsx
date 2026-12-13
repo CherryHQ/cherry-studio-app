@@ -1,6 +1,7 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
 import TerminalIcon from '@cherrystudio/app-icons/icons/terminal';
-import { BottomSheet, Button } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect } from 'expo-router';
 import { type RefObject, useCallback, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -137,11 +138,11 @@ export function ChatInputSshSheet({
       ) : null}
       {profiles.isLoading || profiles.error || profiles.data?.length === 0 ? (
         <View className="gap-2 px-3 py-2">
-          <Text className="text-sm text-muted-foreground">
+          <Typography.Description>
             {t(
               profiles.isLoading ? 'ssh.loading' : profiles.error ? 'ssh.loadFailed' : 'ssh.empty',
             )}
-          </Text>
+          </Typography.Description>
           {profiles.error ? (
             <Button size="sm" variant="ghost" onPress={() => void profiles.refetch()}>
               {t('common.retry')}
@@ -171,18 +172,16 @@ export function ChatInputSshSheet({
             testID={`chat-ssh-${profile.id}`}
           >
             <PluginIcon glyph={TerminalIcon} size="small" />
-            <View className="min-w-0 flex-1">
-              <Text className="text-base text-foreground" numberOfLines={2}>
-                {profile.name}
-              </Text>
-              <Text className="text-sm text-muted-foreground">
+            <ContentStack size="remaining">
+              <Typography.Body numberOfLines={2}>{profile.name}</Typography.Body>
+              <Typography.Description>
                 {!profile.isEnabled
                   ? t('ssh.disabled')
                   : !profile.fingerprint
                     ? t('ssh.untrusted')
                     : endpoint}
-              </Text>
-            </View>
+              </Typography.Description>
+            </ContentStack>
             {selected ? <CheckIcon className="size-5 text-primary" /> : null}
           </Pressable>
         );

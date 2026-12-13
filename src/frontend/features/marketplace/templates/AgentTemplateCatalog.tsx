@@ -1,8 +1,8 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { useRouter } from 'expo-router';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { useRootNavigationDockClearance } from '@/frontend/appShell/navigationShell/state';
@@ -50,9 +50,7 @@ export function AgentTemplateCatalog({
   const staleNote =
     error && catalog ? (
       <View className="flex-row items-center gap-2 px-4 pb-2">
-        <Text className="min-w-0 flex-1 text-xs text-muted-foreground">
-          {t('marketplace.templates.cached')}
-        </Text>
+        <Typography.Caption fit="remaining">{t('marketplace.templates.cached')}</Typography.Caption>
         <Button onPress={() => void refetch()} size="inline" variant="ghost">
           {t('common.retry')}
         </Button>

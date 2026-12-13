@@ -1,8 +1,10 @@
 import MessageCircleIcon from '@cherrystudio/app-icons/icons/message-circle';
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import * as Crypto from 'expo-crypto';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { chatHref } from '@/frontend/appShell/navigation/chat';
 import { type AppSearchRequest, useAppSearch } from '@/frontend/appShell/search';
@@ -105,7 +107,7 @@ function SessionSearchResultRow({
       <View className="size-11 items-center justify-center rounded-xl border border-border">
         <MessageCircleIcon className="size-6 text-foreground" />
       </View>
-      <View className="flex-1 gap-0.5">
+      <ContentStack gap="detail" size="fill">
         <HighlightedText
           className="text-base text-foreground"
           mode={result.kind === 'session' ? 'literal' : undefined}
@@ -121,11 +123,9 @@ function SessionSearchResultRow({
             text={subtitle}
           />
         ) : (
-          <Text className="text-muted-foreground text-sm" numberOfLines={2}>
-            {subtitle}
-          </Text>
+          <Typography.Description numberOfLines={2}>{subtitle}</Typography.Description>
         )}
-      </View>
+      </ContentStack>
     </View>
   );
 }

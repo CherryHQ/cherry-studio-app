@@ -34,6 +34,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Label: (props: object) => createElement('ButtonLabel', props),
   });
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BackgroundPressExclusion: (props: object) => createElement('BackgroundPressExclusion', props),
     Button,
   };

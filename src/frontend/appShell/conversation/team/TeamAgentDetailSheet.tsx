@@ -1,4 +1,4 @@
-import { BottomSheet, Chip, ContentState, Section } from '@cherrystudio/ui/components';
+import { BottomSheet, Chip, ContentState, Section, Typography } from '@cherrystudio/ui/components';
 import { cn } from '@cherrystudio/ui/utils';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
@@ -51,18 +51,15 @@ export function TeamAgentDetailSheet({
           <AgentAvatar name={agent.name} size={DETAIL_AVATAR_SIZE} uri={avatarUri} />
           <View className="items-center gap-1.5 self-stretch">
             <View className="max-w-full flex-row items-center gap-1.5 px-2">
-              <Text
-                accessibilityRole="header"
-                className="shrink text-center font-semibold text-2xl text-foreground"
-              >
+              <Typography.SectionTitle accessibilityRole="header" align="center" fit="shrink">
                 {agent.name}
-              </Text>
+              </Typography.SectionTitle>
               <CloudMark />
             </View>
             {groupLabel || statusLabel ? (
               <View className="flex-row flex-wrap items-center justify-center gap-1.5 px-2">
                 {groupLabel ? (
-                  <Text className="text-center text-sm text-muted-foreground">{groupLabel}</Text>
+                  <Typography.Description align="center">{groupLabel}</Typography.Description>
                 ) : null}
                 {statusLabel ? (
                   <Chip.Tag className="px-2.5 py-0.5">
@@ -84,13 +81,9 @@ export function TeamAgentDetailSheet({
                   <Section.Item
                     label={t('agent.form.model')}
                     trailing={
-                      <Text
-                        className="text-right text-base text-foreground"
-                        numberOfLines={2}
-                        selectable
-                      >
+                      <Typography.Body align="right" numberOfLines={2} selectable>
                         {detail.model}
-                      </Text>
+                      </Typography.Body>
                     }
                   />
                 </Section>

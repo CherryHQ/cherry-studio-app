@@ -1,5 +1,6 @@
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import { Image, ImageGenerationLoader } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Text, View } from 'react-native';
 
 import {
@@ -38,9 +39,9 @@ export function PaintingBoardCover({
       style={{ height, width }}
     >
       {cells.length === 0 ? (
-        <View className="flex-1 items-center justify-center">
+        <ContentStack align="center" justify="center" size="fill">
           <ImageIcon className="size-7 text-foreground-tertiary" strokeWidth={1.25} />
-        </View>
+        </ContentStack>
       ) : (
         cells.map((cell, index) => {
           const frame = frames[index];

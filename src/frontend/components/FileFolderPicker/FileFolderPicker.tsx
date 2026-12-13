@@ -1,10 +1,16 @@
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState, Section } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import {
+  BottomSheet,
+  Button,
+  ContentState,
+  Section,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useQuery } from '@/frontend/data/hooks';
 
@@ -53,14 +59,14 @@ export function FileFolderPicker({
       }
       dismissible={!isSaving}
       footer={
-        <View className="gap-3">
+        <ContentStack gap="item">
           {status ? (
-            <Text accessibilityLiveRegion="polite" className="text-sm text-muted-foreground">
+            <Typography.Description accessibilityLiveRegion="polite">
               {status}
-            </Text>
+            </Typography.Description>
           ) : null}
-          <View className="flex-row gap-3">
-            <View className="flex-1">
+          <Inline align="stretch" gap="item">
+            <ContentStack size="fill">
               <Button
                 disabled={isSaving || isCreating || isUnavailable}
                 onPress={requestCreate}
@@ -69,8 +75,8 @@ export function FileFolderPicker({
               >
                 {t('library.folders.create')}
               </Button>
-            </View>
-            <View className="flex-1">
+            </ContentStack>
+            <ContentStack size="fill">
               <Button
                 disabled={isSaving || isCreating || isUnavailable || isCurrentLocation}
                 loading={isSaving}
@@ -79,9 +85,9 @@ export function FileFolderPicker({
               >
                 {t(isCurrentLocation ? 'library.alreadyHere' : 'library.moveHere')}
               </Button>
-            </View>
-          </View>
-        </View>
+            </ContentStack>
+          </Inline>
+        </ContentStack>
       }
       onClose={onClose}
       open
@@ -123,9 +129,9 @@ export function FileFolderPicker({
             testID={`file-folder-picker-${item.id}`}
             trailing={
               selectedFolderId === item.id ? (
-                <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                <Typography.Description numberOfLines={1}>
                   {t('library.currentLocation')}
-                </Text>
+                </Typography.Description>
               ) : undefined
             }
           />

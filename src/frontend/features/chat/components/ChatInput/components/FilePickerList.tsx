@@ -7,12 +7,13 @@ import {
   ContentState,
   SelectionIndicator,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useCallback, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { FileEntrySkeleton, LoadedFileEntryPreview } from '@/frontend/components/FileEntryPreview';
 import { useQuery } from '@/frontend/data';
@@ -240,13 +241,9 @@ function FilePickerItem({
               <FolderIcon className="size-7 text-muted-foreground" />
             )}
           </View>
-          <Text
-            className="min-w-0 flex-1 text-base text-foreground"
-            ellipsizeMode="middle"
-            numberOfLines={1}
-          >
+          <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
             {folder.name}
-          </Text>
+          </Typography.Body>
           {/* Same column as the file rows' selection indicator. */}
           <View className="size-6 items-center justify-center">
             {expanded ? (
@@ -294,11 +291,11 @@ function FilePickerFolderContents({
             <ContentState.Loading layout="row" title={t('chat.filePicker.loading')} />
           </View>
         ) : directory.hasNext ? (
-          <View className="items-start">
+          <ContentStack align="start">
             <Button onPress={() => void directory.loadNext()} size="sm" variant="ghost">
               {t('workspace.loadMore')}
             </Button>
-          </View>
+          </ContentStack>
         ) : null}
       </View>
     </View>
@@ -368,14 +365,12 @@ function FilePickerFileRow({
           />
         )}
       </View>
-      <View className="min-w-0 flex-1 gap-1">
-        <Text className="text-base text-foreground" ellipsizeMode="middle" numberOfLines={1}>
+      <ContentStack gap="tight" size="remaining">
+        <Typography.Body ellipsizeMode="middle" numberOfLines={1}>
           {item.libraryFile?.name ?? item.entry.filename}
-        </Text>
-        <Text className="text-sm text-muted-foreground" numberOfLines={1}>
-          {description}
-        </Text>
-      </View>
+        </Typography.Body>
+        <Typography.Description numberOfLines={1}>{description}</Typography.Description>
+      </ContentStack>
       <SelectionIndicator
         disabled={isDisabled}
         recyclingKey={item.entry.id}

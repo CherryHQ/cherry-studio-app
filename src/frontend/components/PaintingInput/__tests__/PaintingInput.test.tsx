@@ -59,6 +59,7 @@ jest.mock('@cherrystudio/ui/materials', () => ({ EdgeScrim: () => null }));
 jest.mock('@cherrystudio/ui/components', () => {
   const children = ({ children }: { children?: ReactNode }) => children;
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: Object.assign(children, { Label: children }),
     Composer: { Action: children, EditorSecondary: children, Send: () => null, Toolbar: children },
     Image: () => null,

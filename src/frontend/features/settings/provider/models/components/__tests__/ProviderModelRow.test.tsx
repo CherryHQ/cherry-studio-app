@@ -8,7 +8,10 @@ import { ProviderModelRow } from '../ProviderModelRow';
 
 jest.mock('@cherrystudio/app-icons/icons/check', () => () => null);
 jest.mock('@cherrystudio/app-icons/icons/eye', () => () => null);
-jest.mock('@cherrystudio/ui/components', () => ({ SelectionIndicator: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  SelectionIndicator: () => null,
+}));
 
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),

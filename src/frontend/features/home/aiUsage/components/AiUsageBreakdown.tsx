@@ -8,7 +8,9 @@ import {
   InfoPopover,
   OptionPickerBottomSheet,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -92,16 +94,16 @@ export function AiUsageBreakdown({
   const [groupOpen, setGroupOpen] = useState(false);
   return (
     <View className="gap-5 px-1">
-      <View className="flex-row items-center justify-between gap-3">
-        <Text className="font-semibold text-base text-foreground">{t('aiUsage.distribution')}</Text>
+      <Inline gap="item" justify="between">
+        <Typography.Body emphasis="strong">{t('aiUsage.distribution')}</Typography.Body>
         <Button variant="ghost" size="inline" onPress={() => setGroupOpen(true)}>
-          <Text className="text-muted-foreground text-xs">{t(GROUP_LABELS[groupBy])}</Text>
+          <Typography.Caption>{t(GROUP_LABELS[groupBy])}</Typography.Caption>
           <ChevronDownIcon className="size-3.5 text-muted-foreground" />
         </Button>
-      </View>
-      <View className="items-end">
+      </Inline>
+      <ContentStack align="end">
         <AiUsageMetricSelect metric={metric} onChange={onMetricChange} />
-      </View>
+      </ContentStack>
       {metric === 'cost' && data.timeline.costTotals.length > 0 ? (
         data.timeline.costTotals.map(({ currency }) => (
           <AiUsageCurrencyBreakdown
@@ -163,8 +165,8 @@ function AiUsageCurrencyBreakdown({
     },
   });
   return (
-    <View className="gap-2">
-      <Text className="text-muted-foreground text-xs">{currency}</Text>
+    <ContentStack gap="compact">
+      <Typography.Caption>{currency}</Typography.Caption>
       {query.isLoading ? (
         <ContentState.Loading title={t('aiUsage.loading')} />
       ) : query.isError ? (
@@ -181,7 +183,7 @@ function AiUsageCurrencyBreakdown({
           onSelect={onSelect}
         />
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -219,7 +221,7 @@ function AiUsageRanking({
         );
   const other = usageKnownMetricValue(data.stats.other, metric);
   return (
-    <View className="gap-6">
+    <ContentStack gap="section">
       {buckets.length === 0 ? (
         <View
           className="flex-row justify-around py-6"
@@ -233,7 +235,7 @@ function AiUsageRanking({
           ))}
         </View>
       ) : null}
-      <View className="flex-row gap-3">
+      <Inline align="stretch" gap="item">
         {buckets.slice(0, 3).map((bucket, index) => {
           const value = usageKnownMetricValue(bucket, metric);
           const label = usageGroupLabel(bucket, t);
@@ -246,29 +248,27 @@ function AiUsageRanking({
               contentClassName="items-center gap-2"
               onPress={() => onSelect(bucket)}
             >
-              <Text className="font-semibold text-2xl text-foreground tabular-nums">
-                {percent(value)}
-              </Text>
+              <Typography.SectionTitle format="numeric">{percent(value)}</Typography.SectionTitle>
               <View className="h-24 w-9 justify-end overflow-hidden rounded-xl bg-secondary">
                 <View
                   className={`w-full rounded-t-sm ${SERIES_CLASSES[index]}`}
                   style={{ height: `${share(value) * 100}%` }}
                 />
               </View>
-              <Text className="text-center font-medium text-foreground text-xs" numberOfLines={2}>
+              <Typography.Caption align="center" emphasis="medium" tone="default" numberOfLines={2}>
                 {label}
-              </Text>
+              </Typography.Caption>
               {(bucket.groupBy === 'model' || bucket.groupBy === 'apiKey') &&
               bucket.providerName ? (
-                <Text className="text-center text-muted-foreground text-xs" numberOfLines={1}>
+                <Typography.Caption align="center" numberOfLines={1}>
                   {bucket.providerName}
-                </Text>
+                </Typography.Caption>
               ) : null}
-              <Text className="text-center text-muted-foreground text-xs">{format(value)}</Text>
+              <Typography.Caption align="center">{format(value)}</Typography.Caption>
             </TactilePressable>
           );
         })}
-      </View>
+      </Inline>
       {buckets.slice(3).map((bucket, index) => {
         const value = usageKnownMetricValue(bucket, metric);
         const label = usageGroupLabel(bucket, t);
@@ -280,17 +280,15 @@ function AiUsageRanking({
             contentClassName="gap-2"
             onPress={() => onSelect(bucket)}
           >
-            <View className="flex-row items-center justify-between gap-3">
-              <Text className="min-w-0 flex-1 text-foreground text-sm" numberOfLines={2}>
+            <Inline gap="item" justify="between">
+              <Typography.Compact fit="remaining" numberOfLines={2}>
                 {label}
-              </Text>
-              <Text className="text-muted-foreground text-xs">{format(value)}</Text>
+              </Typography.Compact>
+              <Typography.Caption>{format(value)}</Typography.Caption>
               <ChevronRightIcon className="size-4 text-muted-foreground" />
-            </View>
+            </Inline>
             {(bucket.groupBy === 'model' || bucket.groupBy === 'apiKey') && bucket.providerName ? (
-              <Text className="text-muted-foreground text-xs" numberOfLines={1}>
-                {bucket.providerName}
-              </Text>
+              <Typography.Caption numberOfLines={1}>{bucket.providerName}</Typography.Caption>
             ) : null}
             <View className="h-1 overflow-hidden rounded-full bg-secondary">
               <View
@@ -304,7 +302,7 @@ function AiUsageRanking({
       {(metric === 'cost' ? data.stats.other.costRecordCount : data.stats.other.recordCount) > 0 ? (
         <AiUsageValueRow label={t('aiUsage.other')} value={format(other)} />
       ) : null}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -386,10 +384,8 @@ export function AiUsageComposition({
   ];
   return (
     <View className="gap-5 rounded-3xl bg-card p-5">
-      <View className="flex-row items-center justify-between gap-3">
-        <Text className="font-semibold text-base text-foreground">
-          {t('aiUsage.tokenComposition')}
-        </Text>
+      <Inline gap="item" justify="between">
+        <Typography.Body emphasis="strong">{t('aiUsage.tokenComposition')}</Typography.Body>
         <InfoPopover
           accessibilityLabel={t('aiUsage.compositionInfo')}
           text={t('aiUsage.compositionHint')}
@@ -398,23 +394,23 @@ export function AiUsageComposition({
             <InfoIcon className="size-4 text-muted-foreground" />
           </View>
         </InfoPopover>
-      </View>
-      <View className="flex-row gap-6">
+      </Inline>
+      <Inline align="stretch" gap="section">
         {groups.map((group) => (
-          <View key={group.label} className="min-w-0 flex-1 gap-1">
-            <View className="flex-row items-center gap-1.5">
+          <ContentStack key={group.label} gap="tight" size="remaining">
+            <Inline gap="snug">
               <View className={`size-1.5 rounded-full ${group.color}`} />
-              <Text className="shrink text-muted-foreground text-xs">{group.label}</Text>
-            </View>
-            <Text
-              className="font-semibold text-3xl text-foreground tabular-nums"
+              <Typography.Caption fit="shrink">{group.label}</Typography.Caption>
+            </Inline>
+            <Typography.Title
+              format="numeric"
               accessibilityLabel={formatUsageNumber(isEmpty ? 0 : group.total, locale)}
             >
               {format(group.total)}
-            </Text>
-          </View>
+            </Typography.Title>
+          </ContentStack>
         ))}
-      </View>
+      </Inline>
       <View
         className="h-2.5 flex-row gap-0.5 overflow-hidden rounded-full bg-secondary"
         accessibilityElementsHidden
@@ -426,23 +422,23 @@ export function AiUsageComposition({
           <View className="bg-chart-5" style={{ flex: parts.unclassified }} />
         ) : null}
       </View>
-      <View className="flex-row gap-6">
+      <Inline align="stretch" gap="section">
         {groups.map((group) => (
-          <View key={group.label} className="min-w-0 flex-1 gap-3">
+          <ContentStack key={group.label} gap="item" size="remaining">
             {group.children.map(([label, value]) => (
-              <View key={label} className="flex-row flex-wrap items-baseline justify-between gap-1">
-                <Text className="shrink text-muted-foreground text-xs">{label}</Text>
-                <Text
-                  className="text-foreground text-xs"
+              <Inline key={label} align="baseline" gap="tight" justify="between" wrap>
+                <Typography.Caption fit="shrink">{label}</Typography.Caption>
+                <Typography.Caption
+                  tone="default"
                   accessibilityLabel={formatUsageNumber(isEmpty ? 0 : value, locale)}
                 >
                   {format(value)}
-                </Text>
-              </View>
+                </Typography.Caption>
+              </Inline>
             ))}
-          </View>
+          </ContentStack>
         ))}
-      </View>
+      </Inline>
       {parts.unclassified > 0 ? (
         <AiUsageValueRow
           label={t('aiUsage.unclassifiedTokens')}

@@ -436,9 +436,11 @@ callers use the public entries above.
 
 Message rows do not translate independently from the list: send positioning is one controller-owned
 scroll, which avoids a second animation writing geometry during layout. Scroll-button visibility
-uses the shared CherryUI motion vocabulary. Pending assistant and reasoning rows consume
-`PrismSweep` from the Cherry UI loading family. Running tool, tool-group, and reasoning rows sweep
-their label with the shared `ShimmerText` highlight instead of pulsing row opacity.
+uses the shared CherryUI motion vocabulary. While a reply has no visible content,
+`MessagePart.Pending` shows three dots and can name ongoing attachment recognition. The dots stay
+still in the background and with Reduce Motion. Running tool and tool-group rows use the shared
+`ShimmerText` highlight on their titles. `ReasoningPart` uses the same tool-group treatment while
+reasoning streams.
 File-input generation uses a static title while its adjacent content updates; the title resumes
 the normal running animation during tool execution.
 

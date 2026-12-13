@@ -2,7 +2,8 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronUpIcon from '@cherrystudio/app-icons/icons/chevron-up';
 import PencilIcon from '@cherrystudio/app-icons/icons/pencil';
-import { Button, Input, RadioGroup, Switch } from '@cherrystudio/ui/components';
+import { Button, Input, RadioGroup, Switch, Typography } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
@@ -233,7 +234,7 @@ function ApprovalDockView({
     const actionNotices = form.notices?.filter(({ actionId }) => actionId === action.id) ?? [];
     const label = remoteInteractionActionLabel(action, t);
     return (
-      <View key={action.id} className="gap-1">
+      <ContentStack key={action.id} gap="tight">
         <DockActionPill
           accessibilityHint={action.description}
           disabled={locked}
@@ -251,7 +252,7 @@ function ApprovalDockView({
             <DockNoticeLine notice={notice} />
           </View>
         ))}
-      </View>
+      </ContentStack>
     );
   });
   const scrollStackActions = stackActions.length > 2;
@@ -260,7 +261,7 @@ function ApprovalDockView({
     <DockCardSurface
       avoidKeyboard={avoidKeyboard}
       footer={
-        <View className="gap-2.5">
+        <ContentStack gap="control">
           {scrollStackActions ? (
             <ScrollView
               className="max-h-48 shrink"
@@ -300,7 +301,7 @@ function ApprovalDockView({
               />
             </InlineGuidanceRow>
           ) : null}
-        </View>
+        </ContentStack>
       }
       header={<DockHeader onCollapse={onCollapse} title={form.title} />}
       onHeightChange={onHeightChange}
@@ -320,9 +321,9 @@ function ApprovalDockView({
             <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
           ))}
           {failed ? (
-            <Text accessibilityRole="alert" className="text-error text-xs">
+            <Typography.Caption accessibilityRole="alert" tone="error">
               {t('chat.question.failed')}
-            </Text>
+            </Typography.Caption>
           ) : null}
         </ScrollView>
       ) : null}
@@ -386,10 +387,10 @@ function QuestionDockView({
 
   const footerActionsNode =
     field.customText && cancelAction && submitAction ? (
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <View className="min-w-0 flex-row items-center gap-2 pt-0.5">
           <PencilIcon className="size-4 shrink-0 text-foreground-tertiary" />
-          <View className="min-w-0 flex-1">
+          <ContentStack size="remaining">
             <Input
               accessibilityLabel={`${field.label} · ${customPlaceholder}`}
               className="min-h-9 px-0 py-1 text-foreground text-sm rtl:text-right"
@@ -401,9 +402,9 @@ function QuestionDockView({
               returnKeyType={isLastStep ? 'done' : 'next'}
               value={customText}
             />
-          </View>
+          </ContentStack>
         </View>
-        <View className="flex-row flex-wrap items-center justify-end gap-2">
+        <Inline gap="compact" justify="end" wrap>
           <DockCompactPill
             disabled={locked}
             label={remoteInteractionActionLabel(cancelAction, t)}
@@ -424,8 +425,8 @@ function QuestionDockView({
             }
             variant={hasCurrentAnswer ? 'default' : 'outline'}
           />
-        </View>
-      </View>
+        </Inline>
+      </ContentStack>
     ) : field.customText ? (
       <InlineGuidanceRow
         accessibilityLabel={`${field.label} · ${customPlaceholder}`}
@@ -462,7 +463,7 @@ function QuestionDockView({
         ) : null}
       </InlineGuidanceRow>
     ) : cancelAction || submitAction ? (
-      <View className="flex-row flex-wrap items-center justify-end gap-2">
+      <Inline gap="compact" justify="end" wrap>
         {cancelAction ? (
           <DockCompactPill
             disabled={locked}
@@ -487,14 +488,14 @@ function QuestionDockView({
             variant="default"
           />
         ) : null}
-      </View>
+      </Inline>
     ) : null;
 
   const questionFooter =
     extraActions.length || footerActionsNode ? (
-      <View className="gap-2.5">
+      <ContentStack gap="control">
         {extraActions.length ? (
-          <View className="flex-row flex-wrap gap-2">
+          <Inline align="stretch" gap="compact" wrap>
             {extraActions.map((action) => (
               <DockCompactPill
                 key={action.id}
@@ -506,10 +507,10 @@ function QuestionDockView({
                 variant={action.tone === 'destructive' ? 'destructive' : 'outline'}
               />
             ))}
-          </View>
+          </Inline>
         ) : null}
         {footerActionsNode}
-      </View>
+      </ContentStack>
     ) : undefined;
 
   const hasBody = Boolean(
@@ -552,9 +553,7 @@ function QuestionDockView({
           showsVerticalScrollIndicator={false}
         >
           {field.description ? (
-            <Text className="text-muted-foreground text-xs" selectable>
-              {field.description}
-            </Text>
+            <Typography.Caption selectable>{field.description}</Typography.Caption>
           ) : null}
           {previewNode}
           {globalNotices.map((notice, index) => (
@@ -577,14 +576,14 @@ function QuestionDockView({
             </View>
           ) : null}
           {error ? (
-            <Text accessibilityRole="alert" className="text-error text-xs">
+            <Typography.Caption accessibilityRole="alert" tone="error">
               {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-            </Text>
+            </Typography.Caption>
           ) : null}
           {failed ? (
-            <Text accessibilityRole="alert" className="text-error text-xs">
+            <Typography.Caption accessibilityRole="alert" tone="error">
               {t('chat.question.failed')}
-            </Text>
+            </Typography.Caption>
           ) : null}
         </ScrollView>
       ) : null}
@@ -644,7 +643,7 @@ function StructuredFormDockView({
     actions.every(({ action, notices }) => !action.description && notices.length === 0);
 
   const stackedFormActions = actions.map(({ action, label, notices }) => (
-    <View key={action.id} className="gap-1">
+    <ContentStack key={action.id} gap="tight">
       <DockActionPill
         accessibilityHint={action.description}
         disabled={locked}
@@ -662,12 +661,12 @@ function StructuredFormDockView({
           <DockNoticeLine notice={notice} />
         </View>
       ))}
-    </View>
+    </ContentStack>
   ));
 
   const formFooter = actions.length ? (
     compactFooter ? (
-      <View className="flex-row flex-wrap items-center justify-between gap-2">
+      <Inline gap="compact" justify="between" wrap>
         {dismissAction ? (
           <DockCompactPill
             disabled={locked}
@@ -680,7 +679,7 @@ function StructuredFormDockView({
         ) : (
           <View />
         )}
-        <View className="flex-row flex-wrap items-center justify-end gap-2">
+        <Inline gap="compact" justify="end" wrap>
           {footerActions.map(({ action, label }) => (
             <DockCompactPill
               key={action.id}
@@ -698,8 +697,8 @@ function StructuredFormDockView({
               }
             />
           ))}
-        </View>
-      </View>
+        </Inline>
+      </Inline>
     ) : actions.length > 2 ? (
       <ScrollView
         className="max-h-52 shrink"
@@ -711,7 +710,7 @@ function StructuredFormDockView({
         {stackedFormActions}
       </ScrollView>
     ) : (
-      <View className="gap-2.5">{stackedFormActions}</View>
+      <ContentStack gap="control">{stackedFormActions}</ContentStack>
     )
   ) : undefined;
 
@@ -751,8 +750,8 @@ function StructuredFormDockView({
         {globalNotices.map((notice, index) => (
           <DockNoticeLine key={index} notice={notice} testID="remote-interaction-notice" />
         ))}
-        <View
-          className="gap-4"
+        <ContentStack
+          gap="group"
           onLayout={(event) => {
             fieldsOffsetRef.current = event.nativeEvent.layout.y;
           }}
@@ -778,11 +777,11 @@ function StructuredFormDockView({
               />
             </View>
           ))}
-        </View>
+        </ContentStack>
         {failed ? (
-          <Text accessibilityRole="alert" className="text-error text-xs">
+          <Typography.Caption accessibilityRole="alert" tone="error">
             {t('chat.question.failed')}
-          </Text>
+          </Typography.Caption>
         ) : null}
       </ScrollView>
     </DockCardSurface>
@@ -832,13 +831,13 @@ function StructuredFieldRow({
 
     return (
       <View className="gap-1.5 py-1" testID={testID}>
-        <View className="flex-row items-center justify-between gap-3">
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text className="font-medium text-foreground text-sm">{field.label}</Text>
+        <Inline gap="item" justify="between">
+          <ContentStack gap="detail" size="remaining">
+            <Typography.Compact emphasis="medium">{field.label}</Typography.Compact>
             {field.description ? (
-              <Text className="text-muted-foreground text-xs">{field.description}</Text>
+              <Typography.Caption>{field.description}</Typography.Caption>
             ) : null}
-          </View>
+          </ContentStack>
           <RadioGroup
             accessibilityLabel={accessibilityLabel}
             allowDeselect={!isBoolean}
@@ -878,11 +877,11 @@ function StructuredFieldRow({
               );
             }}
           </RadioGroup>
-        </View>
+        </Inline>
         {error ? (
-          <Text accessibilityRole="alert" className="text-right text-error text-xs">
+          <Typography.Caption accessibilityRole="alert" align="right" tone="error">
             {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-          </Text>
+          </Typography.Caption>
         ) : null}
       </View>
     );
@@ -891,24 +890,24 @@ function StructuredFieldRow({
   if (field.kind === 'boolean') {
     return (
       <View className="gap-1 py-1" testID={testID}>
-        <View className="flex-row items-center justify-between gap-3">
-          <View className="min-w-0 flex-1 gap-0.5">
-            <Text className="font-medium text-foreground text-sm">{field.label}</Text>
+        <Inline gap="item" justify="between">
+          <ContentStack gap="detail" size="remaining">
+            <Typography.Compact emphasis="medium">{field.label}</Typography.Compact>
             {field.description ? (
-              <Text className="text-muted-foreground text-xs">{field.description}</Text>
+              <Typography.Caption>{field.description}</Typography.Caption>
             ) : null}
-          </View>
+          </ContentStack>
           <Switch
             accessibilityLabel={accessibilityLabel}
             disabled={disabled}
             onValueChange={(value) => state.setValue(field.id, value)}
             value={draft === true}
           />
-        </View>
+        </Inline>
         {error ? (
-          <Text accessibilityRole="alert" className="text-right text-error text-xs">
+          <Typography.Caption accessibilityRole="alert" align="right" tone="error">
             {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-          </Text>
+          </Typography.Caption>
         ) : null}
       </View>
     );
@@ -920,11 +919,9 @@ function StructuredFieldRow({
       field.customText?.mode === 'note' ? 'chat.question.custom' : 'remoteAgent.form.custom',
     );
     return (
-      <View className="gap-1.5" testID={testID}>
-        <Text className="font-medium text-foreground text-sm">{field.label}</Text>
-        {field.description ? (
-          <Text className="text-muted-foreground text-xs">{field.description}</Text>
-        ) : null}
+      <ContentStack gap="snug" testID={testID}>
+        <Typography.Compact emphasis="medium">{field.label}</Typography.Compact>
+        {field.description ? <Typography.Caption>{field.description}</Typography.Caption> : null}
         <View>
           {field.options.map((option, optIndex) => (
             <NumberedOptionRow
@@ -953,11 +950,11 @@ function StructuredFieldRow({
           />
         ) : null}
         {error ? (
-          <Text accessibilityRole="alert" className="text-error text-xs">
+          <Typography.Caption accessibilityRole="alert" tone="error">
             {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-          </Text>
+          </Typography.Caption>
         ) : null}
-      </View>
+      </ContentStack>
     );
   }
 
@@ -977,8 +974,8 @@ function StructuredFieldRow({
 
   if (collapsible) {
     return (
-      <View className="gap-2" testID={testID}>
-        <View className="items-start">
+      <ContentStack gap="compact" testID={testID}>
+        <ContentStack align="start">
           <Button
             accessibilityState={{ expanded }}
             disabled={disabled}
@@ -989,11 +986,11 @@ function StructuredFieldRow({
           >
             <Button.Label>{field.label}</Button.Label>
           </Button>
-        </View>
+        </ContentStack>
         {expanded ? (
           <>
             {field.description ? (
-              <Text className="text-muted-foreground text-xs">{field.description}</Text>
+              <Typography.Caption>{field.description}</Typography.Caption>
             ) : null}
             <Input
               accessibilityLabel={accessibilityLabel}
@@ -1009,22 +1006,20 @@ function StructuredFieldRow({
               value={stringValue}
             />
             {error ? (
-              <Text accessibilityRole="alert" className="text-error text-xs">
+              <Typography.Caption accessibilityRole="alert" tone="error">
                 {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-              </Text>
+              </Typography.Caption>
             ) : null}
           </>
         ) : null}
-      </View>
+      </ContentStack>
     );
   }
 
   return (
-    <View className="gap-1.5" testID={testID}>
-      <Text className="font-medium text-foreground text-sm">{field.label}</Text>
-      {field.description ? (
-        <Text className="text-muted-foreground text-xs">{field.description}</Text>
-      ) : null}
+    <ContentStack gap="snug" testID={testID}>
+      <Typography.Compact emphasis="medium">{field.label}</Typography.Compact>
+      {field.description ? <Typography.Caption>{field.description}</Typography.Caption> : null}
       <Input
         accessibilityLabel={accessibilityLabel}
         autoCapitalize={format ? 'none' : undefined}
@@ -1039,10 +1034,10 @@ function StructuredFieldRow({
         value={stringValue}
       />
       {error ? (
-        <Text accessibilityRole="alert" className="text-error text-xs">
+        <Typography.Caption accessibilityRole="alert" tone="error">
           {t(error === 'required' ? 'remoteAgent.form.required' : 'remoteAgent.form.invalid')}
-        </Text>
+        </Typography.Caption>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

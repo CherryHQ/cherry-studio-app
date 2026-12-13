@@ -11,8 +11,10 @@ import {
   useAlert,
   useComposerExpansion,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import * as Clipboard from 'expo-clipboard';
 import { Stack, useIsFocused } from 'expo-router';
@@ -662,7 +664,7 @@ function PaintingBoardContent({
     );
   } else if (mode === 'overview' && boardId && board.isLoading) {
     // The canvas positions itself from the first layout it sees, so it waits for the board.
-    canvas = <View className="flex-1" />;
+    canvas = <ContentStack size="fill" />;
   } else if (mode === 'overview' && boardId) {
     canvas = (
       <PaintingBoardOverview
@@ -785,9 +787,9 @@ function PaintingBoardContent({
   } else if (focusedNode) {
     canvas = (
       <View className="flex-1 items-center justify-center px-8">
-        <Text className="text-center text-muted-foreground text-sm">
+        <Typography.Description align="center">
           {t('painting.focus.imageUnavailable')}
-        </Text>
+        </Typography.Description>
       </View>
     );
   } else {
@@ -898,16 +900,16 @@ function PaintingBoardContent({
               style={overlayStyle}
             >
               {(focusedNode?.images.length ?? 0) > 1 && !hasAnnotations ? (
-                <View className="items-end" pointerEvents="none">
+                <ContentStack align="end" pointerEvents="none">
                   <View className="rounded-full bg-constant-black/55 px-3 py-1">
                     <Text className="text-constant-white text-xs">
                       {imageIndex + 1} / {focusedNode?.images.length}
                     </Text>
                   </View>
-                </View>
+                </ContentStack>
               ) : null}
               {hasAnnotations ? (
-                <View className="flex-row flex-wrap justify-center gap-1.5">
+                <Inline align="stretch" gap="snug" justify="center" wrap>
                   <AnnotationChip
                     label={t('painting.focus.wholeImage')}
                     onPress={() => annotation.selectAnnotation(null)}
@@ -922,7 +924,7 @@ function PaintingBoardContent({
                       selected={annotation.selectedId === item.id}
                     />
                   ))}
-                </View>
+                </Inline>
               ) : (
                 <PaintingLineageStrip
                   childNodes={childNodes}
@@ -951,7 +953,7 @@ function PaintingBoardContent({
                     <View className="rounded-full shadow-sm">
                       <Surface shape="pill" testID="painting-retry-banner">
                         <View className="flex-row items-center justify-between gap-2 rounded-full border border-border py-1.5 pr-1.5 pl-3.5">
-                          <View className="min-w-0 flex-1 flex-row items-center gap-1.5">
+                          <Inline gap="snug" size="remaining">
                             <PencilIcon className="size-3.5 shrink-0 text-muted-foreground" />
                             <Text
                               className="min-w-0 shrink font-medium text-foreground text-xs"
@@ -959,7 +961,7 @@ function PaintingBoardContent({
                             >
                               {t('painting.status.editingFailed')}
                             </Text>
-                          </View>
+                          </Inline>
                           <Button
                             accessibilityLabel={t('common.close')}
                             icon={<XIcon className="size-4 text-muted-foreground" />}

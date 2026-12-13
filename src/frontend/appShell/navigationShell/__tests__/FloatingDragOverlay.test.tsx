@@ -10,7 +10,10 @@ jest.mock('../state', () => ({
   useNavigationShellLayout: () => mockUseNavigationShellLayout(),
 }));
 jest.mock('../NavIcon', () => ({ NavIcon: () => null }));
-jest.mock('@cherrystudio/ui/components', () => ({ Surface: () => null }));
+jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
+  Surface: () => null,
+}));
 jest.mock('@cherrystudio/ui/motion', () => ({
   duration: { fast: 200 },
   easing: { settle: 'settle' },

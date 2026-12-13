@@ -4,6 +4,7 @@ import {
   Spinner,
   useSortableScrollController,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, View } from 'react-native';
@@ -55,7 +56,7 @@ export function ProviderConfiguration({
   );
 
   return (
-    <View className="flex-1" testID={testID}>
+    <ContentStack size="fill" testID={testID}>
       <Sortable.Root scrollController={scroll.controller}>
         {({ isDragging }) => (
           <ScrollInteractionBoundary>
@@ -92,7 +93,7 @@ export function ProviderConfiguration({
         )}
       </Sortable.Root>
       {bottomAction}
-    </View>
+    </ContentStack>
   );
 }
 

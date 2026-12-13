@@ -4,6 +4,7 @@ import {
   Button,
   SelectionIndicator,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { EdgeScrim } from '@cherrystudio/ui/materials';
 import { memo, type PropsWithChildren, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -76,7 +77,7 @@ function ActiveChatShareSelectionControls() {
         style={StyleSheet.absoluteFill}
       />
       <BackgroundPressExclusion>
-        <View className="flex-row items-center gap-3">
+        <Inline gap="item">
           <Button
             disabled={isSharing || isSelectingAll}
             loading={isSelectingAll}
@@ -87,7 +88,7 @@ function ActiveChatShareSelectionControls() {
           >
             {t(allSelected ? 'common.selection.deselectAll' : 'common.selection.selectAll')}
           </Button>
-          <View className="flex-1">
+          <ContentStack size="fill">
             <Button
               disabled={!count || isSharing || isSelectingAll}
               loading={isSharing}
@@ -97,8 +98,8 @@ function ActiveChatShareSelectionControls() {
             >
               {t('common.share')}
             </Button>
-          </View>
-        </View>
+          </ContentStack>
+        </Inline>
       </BackgroundPressExclusion>
     </View>
   );
@@ -182,13 +183,13 @@ function ActiveMessageSelection({
             <SelectionIndicator disabled={disabled} selected={selected} />
           </Pressable>
         </BackgroundPressExclusion>
-        <View className="min-w-0 flex-1">
+        <ContentStack size="remaining">
           {message.role === 'assistant' ? (
             <SelectionExcerpt selected={selected}>{children}</SelectionExcerpt>
           ) : (
             children
           )}
-        </View>
+        </ContentStack>
       </BackgroundPressArea>
     </View>
   );

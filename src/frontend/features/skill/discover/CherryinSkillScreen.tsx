@@ -5,11 +5,11 @@ import {
   SelectionIndicator,
   Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useBackendModule } from '@/frontend/data';
 import { openExternalUrl } from '@/frontend/utils/openExternalUrl';
@@ -113,12 +113,14 @@ function CherryinSkill({ id }: { id: string }) {
         ) : (
           <>
             {operationMessage ? (
-              <View accessibilityRole="alert" accessibilityLiveRegion="polite" className="gap-0.5">
-                <Text className="text-sm font-medium text-error">{operationMessage.title}</Text>
+              <ContentStack accessibilityRole="alert" accessibilityLiveRegion="polite" gap="detail">
+                <Typography.Compact emphasis="medium" tone="error">
+                  {operationMessage.title}
+                </Typography.Compact>
                 {operationMessage.description ? (
                   <Typography.Caption>{operationMessage.description}</Typography.Caption>
                 ) : null}
-              </View>
+              </ContentStack>
             ) : null}
             <Button
               size="lg"
@@ -166,9 +168,7 @@ function CherryinSkill({ id }: { id: string }) {
         <Section.Item label="CherryIN" onPress={() => void openExternalUrl(cherryinSkillUrl(id))} />
       </Section>
       {body && body !== description ? (
-        <Text className="text-sm text-foreground" selectable>
-          {body}
-        </Text>
+        <Typography.Compact selectable>{body}</Typography.Compact>
       ) : null}
       {members && isCollection ? (
         <Section title={t('skills.marketplace.contents')}>
@@ -217,7 +217,7 @@ function CherryinSkill({ id }: { id: string }) {
                       }
                 }
                 description={
-                  <View className="gap-1">
+                  <ContentStack gap="tight">
                     <Typography.Description numberOfLines={2}>
                       {item.description}
                     </Typography.Description>
@@ -227,14 +227,16 @@ function CherryinSkill({ id }: { id: string }) {
                       </Typography.Description>
                     ) : null}
                     {message ? (
-                      <View className="gap-0.5">
-                        <Text className="text-xs font-medium text-error">{message.title}</Text>
+                      <ContentStack gap="detail">
+                        <Typography.Caption emphasis="medium" tone="error">
+                          {message.title}
+                        </Typography.Caption>
                         {message.description ? (
                           <Typography.Caption>{message.description}</Typography.Caption>
                         ) : null}
-                      </View>
+                      </ContentStack>
                     ) : null}
-                  </View>
+                  </ContentStack>
                 }
               />
             );

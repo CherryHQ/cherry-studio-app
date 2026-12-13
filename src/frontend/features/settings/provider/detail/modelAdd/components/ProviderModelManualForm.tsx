@@ -1,6 +1,7 @@
-import { Button, Input, TextField } from '@cherrystudio/ui/components';
+import { Button, Input, TextField, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Keyboard, Text, View } from 'react-native';
+import { Keyboard, View } from 'react-native';
 import { KeyboardAwareScrollView } from 'react-native-keyboard-controller';
 
 import { RouteHeader } from '@/frontend/appShell/header';
@@ -53,7 +54,7 @@ export function ProviderModelManualForm({
           onConfigure={flow.openConfiguration}
         />
       ) : (
-        <View className="flex-1">
+        <ContentStack size="fill">
           <KeyboardAwareScrollView
             bottomOffset={16}
             contentContainerClassName="gap-6 px-4 pt-5 pb-8"
@@ -64,7 +65,7 @@ export function ProviderModelManualForm({
             mode="layout"
             showsVerticalScrollIndicator={false}
           >
-            <View className="gap-2">
+            <ContentStack gap="compact">
               <TextField
                 disabled={add.isSubmitting}
                 invalid={Boolean(add.fieldErrors.modelId)}
@@ -87,20 +88,20 @@ export function ProviderModelManualForm({
                 <TextField.Error>{add.fieldErrors.modelId}</TextField.Error>
               </TextField>
               {add.hasLookupError ? (
-                <View className="items-start gap-2">
-                  <Text className="text-error text-xs">
+                <ContentStack align="start" gap="compact">
+                  <Typography.Caption tone="error">
                     {t('settings.provider.models.addLookupFailed')}
-                  </Text>
+                  </Typography.Caption>
                   <Button onPress={() => void add.retryLookup()} size="inline" variant="ghost">
                     <Button.Label>{t('common.retry')}</Button.Label>
                   </Button>
-                </View>
+                </ContentStack>
               ) : add.isResolving ? (
-                <Text className="text-muted-foreground text-xs">
+                <Typography.Caption>
                   {t('settings.provider.models.addResolving')}
-                </Text>
+                </Typography.Caption>
               ) : null}
-            </View>
+            </ContentStack>
             <ProviderModelSettings value={settings} />
           </KeyboardAwareScrollView>
           <ProviderBottomAction
@@ -110,7 +111,7 @@ export function ProviderModelManualForm({
             onPress={() => void handleSubmit()}
             testID="model-add-submit"
           />
-        </View>
+        </ContentStack>
       )}
     </>
   );

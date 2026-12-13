@@ -1,4 +1,4 @@
-import { Button, useAlert, useToast } from '@cherrystudio/ui/components';
+import { Button, useAlert, useToast, Typography } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 
@@ -96,10 +96,10 @@ export function TeamComposer({
     <View>
       {state.unknown ? (
         <View className="gap-2 px-4 py-2">
-          <Text accessibilityLiveRegion="polite" className="text-sm text-foreground">
+          <Typography.Compact accessibilityLiveRegion="polite">
             {t('teamAgent.unknownTitle')}
-          </Text>
-          <Text className="text-sm text-muted-foreground">{t('teamAgent.unknownDescription')}</Text>
+          </Typography.Compact>
+          <Typography.Description>{t('teamAgent.unknownDescription')}</Typography.Description>
           <Button disabled={!ready || !draft.trim()} onPress={resend} size="sm" variant="secondary">
             {t('teamAgent.sendAgain')}
           </Button>

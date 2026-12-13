@@ -1,4 +1,5 @@
-import { Image } from '@cherrystudio/ui/components';
+import { Image, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useImage, type ImageRef } from 'expo-image';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -277,8 +278,8 @@ function PaintingFocusCanvasContent({
   ]);
 
   return (
-    <View
-      className="flex-1"
+    <ContentStack
+      size="fill"
       onLayout={({ nativeEvent: { layout } }) =>
         setSize((current) =>
           current.width === layout.width && current.height === layout.height
@@ -298,9 +299,9 @@ function PaintingFocusCanvasContent({
             >
               {isLoadingFailed || failedUri === uri ? (
                 <View className="flex-1 items-center justify-center px-8">
-                  <Text className="text-center text-muted-foreground text-sm">
+                  <Typography.Description align="center">
                     {t('painting.focus.imageUnavailable')}
-                  </Text>
+                  </Typography.Description>
                 </View>
               ) : (
                 <Image
@@ -350,6 +351,6 @@ function PaintingFocusCanvasContent({
           </View>
         </GestureDetector>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

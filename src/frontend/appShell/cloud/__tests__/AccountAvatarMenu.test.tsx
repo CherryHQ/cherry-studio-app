@@ -113,6 +113,7 @@ jest.mock('@cherrystudio/app-icons/icons/sparkles', () => () => null);
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual<typeof import('react')>('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     PopoverMenu: jest.fn((props: PopoverMenuProps) => {
       lastPopoverProps = props;
       return createElement('PopoverMenu', props, props.children, props.header);

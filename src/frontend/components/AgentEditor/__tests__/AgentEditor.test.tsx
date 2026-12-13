@@ -60,6 +60,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable, Text, TextInput } = jest.requireActual('react-native');
   const childrenOnly = ({ children }: { children: ReactNode }) => children;
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({ children, open }: { children: ReactNode; open: boolean }) =>
       open ? children : null,
     Button: () => null,

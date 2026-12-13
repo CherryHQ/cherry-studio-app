@@ -11,11 +11,12 @@ import ServerIcon from '@cherrystudio/app-icons/icons/server';
 import Settings2Icon from '@cherrystudio/app-icons/icons/settings-2';
 import ShieldIcon from '@cherrystudio/app-icons/icons/shield';
 import SparklesIcon from '@cherrystudio/app-icons/icons/sparkles';
-import { Button, Section } from '@cherrystudio/ui/components';
+import { Button, Section, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Platform, Pressable, ScrollView, Text, View } from 'react-native';
+import { Platform, Pressable, ScrollView, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { accountSignInHref, organizationLabel, useAccount } from '@/frontend/appShell/account';
@@ -62,17 +63,17 @@ export default function SettingsScreen() {
         : null;
   const displayName = userName.trim() || t('settings.profile.setPrompt');
   const profileLabel = (
-    <Text className="font-semibold text-base text-foreground" numberOfLines={1}>
+    <Typography.Body emphasis="strong" numberOfLines={1}>
       {displayName}
-    </Text>
+    </Typography.Body>
   );
   const avatar = <ProfileAvatarImage accessibilityLabel={displayName} size={40} />;
   const accountDetail = organization ? (
     <View className="max-w-full flex-row items-center gap-1.5">
       {DetailIcon ? <DetailIcon className="size-3.5 text-muted-foreground" /> : null}
-      <Text className="shrink text-sm text-muted-foreground" numberOfLines={1}>
+      <Typography.Description fit="shrink" numberOfLines={1}>
         {organization.label}
-      </Text>
+      </Typography.Description>
     </View>
   ) : account.isSignedIn ? (
     account.name || account.maskedIdentifier || t('account.signedIn')
@@ -105,7 +106,7 @@ export default function SettingsScreen() {
   );
 
   return (
-    <View className="flex-1">
+    <ContentStack size="fill">
       <RouteHeader />
       <ScrollView
         alwaysBounceVertical={false}
@@ -124,16 +125,16 @@ export default function SettingsScreen() {
                   onPress={openProfileSettings}
                 >
                   {avatar}
-                  <View className="min-w-0 flex-1">
+                  <ContentStack size="remaining">
                     {profileLabel}
                     {typeof accountDetail === 'string' ? (
-                      <Text className="text-sm text-muted-foreground" numberOfLines={1}>
+                      <Typography.Description numberOfLines={1}>
                         {accountDetail}
-                      </Text>
+                      </Typography.Description>
                     ) : (
                       accountDetail
                     )}
-                  </View>
+                  </ContentStack>
                 </Pressable>
                 <Button
                   onPress={() => router.push(accountSignInHref('/settings'))}
@@ -177,9 +178,9 @@ export default function SettingsScreen() {
                 showChevron
                 testID="settings-cloud-subscription"
                 trailing={
-                  <Text className="text-sm text-muted-foreground tabular-nums">
+                  <Typography.Description format="numeric">
                     {subscriptionTrailing}
-                  </Text>
+                  </Typography.Description>
                 }
               />
             ) : null}
@@ -261,6 +262,6 @@ export default function SettingsScreen() {
           </Section>
         </View>
       </ScrollView>
-    </View>
+    </ContentStack>
   );
 }

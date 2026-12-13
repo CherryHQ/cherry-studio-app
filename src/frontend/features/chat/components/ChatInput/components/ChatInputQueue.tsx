@@ -8,6 +8,7 @@ import {
   TactilePressable,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -340,14 +341,10 @@ const QueuedInputRow = memo(function QueuedInputRow({
         onPress={() => onPreview(input)}
         testID={`queue-preview-${input.turnId}`}
       >
-        <Text className="text-sm text-foreground" numberOfLines={1}>
+        <Typography.Compact numberOfLines={1}>
           {text || attachments || t('chat.queue.message')}
-        </Text>
-        {detail ? (
-          <Text className="text-xs text-muted-foreground" numberOfLines={1}>
-            {detail}
-          </Text>
-        ) : null}
+        </Typography.Compact>
+        {detail ? <Typography.Caption numberOfLines={1}>{detail}</Typography.Caption> : null}
       </TactilePressable>
       <Button
         accessibilityLabel={sendLabel}

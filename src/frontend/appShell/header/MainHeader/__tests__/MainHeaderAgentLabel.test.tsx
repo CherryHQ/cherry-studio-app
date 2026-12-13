@@ -155,6 +155,7 @@ jest.mock('@cherrystudio/ui/components', () => {
     Label: ({ children }: { children: React.ReactNode }) => children,
   });
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     BottomSheet: ({
       open,
       children,

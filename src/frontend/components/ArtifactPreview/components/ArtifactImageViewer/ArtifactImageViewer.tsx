@@ -1,4 +1,5 @@
 import { ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ComponentProps, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -25,8 +26,8 @@ export function ArtifactImageViewer({
 
   return (
     <ArtifactPreviewTarget>
-      <View
-        className="flex-1"
+      <ContentStack
+        size="fill"
         onLayout={({ nativeEvent: { layout } }) =>
           setSize((current) =>
             current.width === layout.width && current.height === layout.height
@@ -61,7 +62,7 @@ export function ArtifactImageViewer({
             width={width}
           />
         ) : null}
-      </View>
+      </ContentStack>
     </ArtifactPreviewTarget>
   );
 }

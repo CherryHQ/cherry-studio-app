@@ -1,6 +1,7 @@
 import CodeXmlIcon from '@cherrystudio/app-icons/icons/code-xml';
 import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import { Typography } from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { splitTextBlocks } from '@cherrystudio/ui/utils';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { type PropsWithChildren, useMemo } from 'react';
@@ -29,28 +30,28 @@ export function DocumentFilePreview({
   const size = `${new Intl.NumberFormat(i18n.resolvedLanguage, { maximumFractionDigits: 1 }).format(amount)} ${unit}`;
   const Icon = format === 'html' ? CodeXmlIcon : FileTextIcon;
   return (
-    <View className="min-h-0 flex-1">
+    <ContentStack size="viewport">
       <View className="flex-row items-center gap-2.5 border-border-subtle border-b px-4 py-3.5">
         <View className="size-9 items-center justify-center rounded-xl bg-secondary">
           <Icon className="size-5 text-foreground" />
         </View>
-        <View className="min-w-0 flex-1">
-          <Text className="font-semibold text-foreground text-sm" numberOfLines={1}>
+        <ContentStack size="remaining">
+          <Typography.Compact emphasis="strong" numberOfLines={1}>
             {filename}
-          </Text>
-          <Text className="text-muted-foreground text-xs">
+          </Typography.Compact>
+          <Typography.Caption>
             {messageCount === undefined
               ? size
               : `${t('sharing.messageCount', { count: messageCount })} · ${size}`}
-          </Text>
-        </View>
+          </Typography.Caption>
+        </ContentStack>
       </View>
       {format === 'markdown' ? (
         <MarkdownSourcePreview source={source} bottomInset={bottomInset} />
       ) : (
         children
       )}
-    </View>
+    </ContentStack>
   );
 }
 

@@ -1,6 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { TactilePressable } from '@cherrystudio/ui/components';
-import { Text, View } from 'react-native';
+import { TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { View } from 'react-native';
 
 /** A gallery section title, with an optional quiet "see all" action on the right. */
 export function GallerySectionHeader({
@@ -12,9 +12,7 @@ export function GallerySectionHeader({
 }) {
   return (
     <View className="min-h-8 flex-row items-center justify-between px-4">
-      <Text accessibilityRole="header" className="font-semibold text-foreground text-xl">
-        {title}
-      </Text>
+      <Typography.SubsectionTitle accessibilityRole="header">{title}</Typography.SubsectionTitle>
       {action ? (
         <TactilePressable
           accessibilityLabel={action.label}
@@ -25,7 +23,7 @@ export function GallerySectionHeader({
           onPress={action.onPress}
           testID={action.testID}
         >
-          <Text className="text-muted-foreground text-sm">{action.label}</Text>
+          <Typography.Description>{action.label}</Typography.Description>
           <ChevronRightIcon className="size-4 text-muted-foreground" />
         </TactilePressable>
       ) : null}

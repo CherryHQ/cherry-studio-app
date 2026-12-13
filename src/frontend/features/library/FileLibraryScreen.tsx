@@ -1,5 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { Chip, ContentState, Tabs } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
 import { useCallback, useMemo, useState } from 'react';
@@ -159,7 +160,7 @@ function FileLibraryScreenBody() {
               showsHorizontalScrollIndicator={false}
             >
               {/* A quiet single-choice filter under the browse tabs: only the selection gets a fill. */}
-              <View className="flex-row items-center gap-1">
+              <Inline gap="tight">
                 {filterOrder.map((value) => {
                   const selected = filter === value;
                   return (
@@ -185,7 +186,7 @@ function FileLibraryScreenBody() {
                     </Chip.Selectable>
                   );
                 })}
-              </View>
+              </Inline>
             </ScrollView>
             {isBrowsingFolders && folderId ? (
               <FileFolderBreadcrumbs

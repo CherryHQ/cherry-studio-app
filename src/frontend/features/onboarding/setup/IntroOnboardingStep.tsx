@@ -1,7 +1,7 @@
 import { useToast } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { View } from 'react-native';
 
 import { usePrivacyConsent } from '@/frontend/appShell/privacy';
 import { usePreference } from '@/frontend/data';
@@ -53,7 +53,7 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
       variant={welcome ? 'welcome' : 'step'}
     >
       {!welcome ? (
-        <View className="gap-8">
+        <ContentStack gap="page">
           <OnboardingChoice
             checked={shareAnalytics}
             description={t('onboarding.privacy.analyticsDescription')}
@@ -73,7 +73,7 @@ export function IntroOnboardingStep({ progress }: { progress: OnboardingProgress
           >
             {t('privacyConsent.readPolicy')}
           </OnboardingLink>
-        </View>
+        </ContentStack>
       ) : null}
     </OnboardingPage>
   );

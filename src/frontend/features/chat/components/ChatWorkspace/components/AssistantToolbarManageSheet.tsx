@@ -18,7 +18,9 @@ import {
   Section,
   Sortable,
   useSortableScrollController,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { ScrollView, type ScrollViewInstance, Text, View } from 'react-native';
@@ -96,12 +98,12 @@ export function AssistantToolbarManageSheet({
               >
                 <Sortable.Chrome>
                   <View className="gap-2.5 rounded-2xl border border-border-subtle bg-card p-3.5">
-                    <View className="flex-row items-center justify-between">
-                      <Text className="text-sm text-muted-foreground">
+                    <Inline justify="between">
+                      <Typography.Description>
                         {t('chat.messageActions.managePreview')}
-                      </Text>
-                      <Text className="text-sm text-muted-foreground tabular-nums">{counter}</Text>
-                    </View>
+                      </Typography.Description>
+                      <Typography.Description format="numeric">{counter}</Typography.Description>
+                    </Inline>
                     <View className="gap-2 py-1">
                       <View className="h-2 w-4/5 rounded-full bg-secondary" />
                       <View className="h-2 w-1/2 rounded-full bg-secondary" />
@@ -121,9 +123,9 @@ export function AssistantToolbarManageSheet({
                           );
                         })
                       ) : (
-                        <Text className="shrink text-xs text-muted-foreground">
+                        <Typography.Caption fit="shrink">
                           {t('chat.messageActions.managePinnedEmptyHint')}
-                        </Text>
+                        </Typography.Caption>
                       )}
                       <View className="p-1.5">
                         <EllipsisIcon className="text-muted-foreground" size={15} />
@@ -134,13 +136,13 @@ export function AssistantToolbarManageSheet({
                     </View>
                   </View>
                 </Sortable.Chrome>
-                <View className="gap-2">
+                <ContentStack gap="compact">
                   <Sortable.Chrome>
                     <View className="min-h-8 flex-row items-center justify-between px-3">
-                      <Text className="text-sm font-medium text-muted-foreground">
+                      <Typography.Description emphasis="medium">
                         {t('chat.messageActions.managePinnedSection')}
-                      </Text>
-                      <Text className="text-sm text-muted-foreground tabular-nums">{counter}</Text>
+                      </Typography.Description>
+                      <Typography.Description format="numeric">{counter}</Typography.Description>
                     </View>
                   </Sortable.Chrome>
                   <Sortable.Group
@@ -169,13 +171,13 @@ export function AssistantToolbarManageSheet({
                       )}
                     </Section>
                   </Sortable.Group>
-                </View>
-                <View className="gap-2">
+                </ContentStack>
+                <ContentStack gap="compact">
                   <Sortable.Chrome>
                     <View className="min-h-8 flex-row items-center justify-between px-3">
-                      <Text className="text-sm font-medium text-muted-foreground">
+                      <Typography.Description emphasis="medium">
                         {t('chat.messageActions.manageOverflowSection')}
-                      </Text>
+                      </Typography.Description>
                     </View>
                   </Sortable.Chrome>
                   <Sortable.Group
@@ -211,18 +213,18 @@ export function AssistantToolbarManageSheet({
                         description={t('chat.messageActions.manageDeleteLocked')}
                         label={t('common.delete')}
                         leading={
-                          <View className="flex-row items-center gap-2.5">
+                          <Inline gap="control">
                             <View className="size-7 items-center justify-center">
                               <LockIcon className="text-foreground-tertiary" size={14} />
                             </View>
                             <Trash2Icon className="text-destructive" size={16} />
-                          </View>
+                          </Inline>
                         }
                         testID="toolbar-manage-locked-delete"
                       />
                     </Section>
                   </Sortable.Group>
-                </View>
+                </ContentStack>
               </ScrollView>
             )}
           </ScrollInteractionBoundary>
@@ -291,14 +293,10 @@ function renderManageRow({
     >
       <Section.Item
         label={
-          isPinned ? (
-            actionLabel
-          ) : (
-            <Text className="text-base text-muted-foreground">{actionLabel}</Text>
-          )
+          isPinned ? actionLabel : <Typography.Body tone="muted">{actionLabel}</Typography.Body>
         }
         leading={
-          <View className="flex-row items-center gap-2.5">
+          <Inline gap="control">
             <Sortable.Exclusion>
               <Button
                 accessibilityLabel={t(
@@ -324,7 +322,7 @@ function renderManageRow({
               />
             </Sortable.Exclusion>
             <Icon className={isPinned ? 'text-foreground' : 'text-muted-foreground'} size={16} />
-          </View>
+          </Inline>
         }
       />
     </Sortable.Item>

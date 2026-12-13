@@ -1,7 +1,8 @@
 import { Sortable, Spinner, Switch } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { memo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { type AccessibilityProps, View, type ViewProps } from 'react-native';
+import { type AccessibilityProps, type ViewProps } from 'react-native';
 
 import { ProviderAvatar } from '@/frontend/components/Avatar';
 import { withPolicy } from '@/frontend/components/Policy';
@@ -69,7 +70,7 @@ const ProviderListRowView = memo(function ProviderListRow({
       showChevron={false}
       testID={`provider-row-${provider.id}`}
       trailingAction={
-        <View className="flex-row items-center gap-2">
+        <Inline gap="compact">
           {isPending ? (
             <Spinner accessibilityLabel={t('settings.provider.status.updating')} size="sm" />
           ) : null}
@@ -88,7 +89,7 @@ const ProviderListRowView = memo(function ProviderListRow({
               value={isEnabled}
             />
           </Sortable.Exclusion>
-        </View>
+        </Inline>
       }
     />
   );

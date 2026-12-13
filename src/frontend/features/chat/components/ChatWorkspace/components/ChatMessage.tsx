@@ -1,6 +1,12 @@
 import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { BackgroundPressExclusion, Button, InfoPopover } from '@cherrystudio/ui/components';
+import {
+  BackgroundPressExclusion,
+  Button,
+  InfoPopover,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing } from '@cherrystudio/ui/motion';
 import { memo, type ReactNode, useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -241,16 +247,16 @@ function AssistantMessageFooter({
       <MessageTranslationContent message={message} />
       {phase === 'settled' && subscriptionPrompt ? (
         <BackgroundPressExclusion>
-          <View className="flex-row flex-wrap items-center gap-2" testID="chat-subscription-prompt">
-            <Text className="text-xs text-muted-foreground">
+          <Inline gap="compact" wrap testID="chat-subscription-prompt">
+            <Typography.Caption>
               {t('chat.subscription.switchNotice', {
                 plan: subscriptionPrompt.planName || 'CherryAI',
               })}
-            </Text>
+            </Typography.Caption>
             <Button onPress={subscriptionPrompt.open} shape="pill" size="xs" variant="tonal">
               {t('cloud.subscription.useModel')}
             </Button>
-          </View>
+          </Inline>
         </BackgroundPressExclusion>
       ) : null}
       {showDisclaimer ? (
@@ -276,7 +282,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
   if (!siblings || siblings.length < 2 || !selectBranch) return null;
   const index = Math.max(0, siblings.indexOf(message.id));
   return (
-    <View className="flex-row items-center">
+    <Inline>
       <Button
         accessibilityLabel={t('chat.branch.previousQuestion')}
         disabled={index === 0}
@@ -292,16 +298,16 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
         testID="question-version-previous"
         variant="ghost"
       />
-      <Text
+      <Typography.Caption
         accessibilityLabel={t('chat.branch.questionPage', {
           index: index + 1,
           total: siblings.length,
         })}
         accessibilityLiveRegion="polite"
-        className="text-xs text-muted-foreground tabular-nums"
+        format="numeric"
       >
         {(index + 1).toLocaleString(locale)}/{siblings.length.toLocaleString(locale)}
-      </Text>
+      </Typography.Caption>
       <Button
         accessibilityLabel={t('chat.branch.nextQuestion')}
         disabled={index >= siblings.length - 1}
@@ -317,7 +323,7 @@ function UserQuestionBranch({ message }: { message: MessageListItem }) {
         testID="question-version-next"
         variant="ghost"
       />
-    </View>
+    </Inline>
   );
 }
 
@@ -384,7 +390,7 @@ export const ChatMessage = memo(function ChatMessage({
   const createdAt = shouldShowTimestamp ? formatMessageCreatedAt(message.createdAt) : undefined;
   const content =
     message.role === 'user' ? (
-      <View className="gap-1">
+      <ContentStack gap="tight">
         <UserMessage
           variant={isSelecting ? 'selection' : 'default'}
           editingContext={isSelecting ? undefined : editingContext}
@@ -394,7 +400,7 @@ export const ChatMessage = memo(function ChatMessage({
         />
         {accessories}
         <UserMessageFooter isMessageActionsEnabled={isMessageActionsEnabled} message={message} />
-      </View>
+      </ContentStack>
     ) : (
       <AssistantChatMessage
         accessories={accessories}
@@ -411,17 +417,14 @@ export const ChatMessage = memo(function ChatMessage({
     <View className="w-full gap-3" testID={`chat-message-${message.id}`}>
       <MessageQuoteHighlight messageId={message.id} />
       {startsEditingContinuation && !isSelecting ? (
-        <Text className="text-xs text-muted-foreground" testID="editing-original-continuation">
+        <Typography.Caption testID="editing-original-continuation">
           {t('chat.input.editing.continuation')}
-        </Text>
+        </Typography.Caption>
       ) : null}
       {createdAt ? (
-        <Text
-          className="text-center font-mono text-muted-foreground text-xs"
-          testID="chat-message-time"
-        >
+        <Typography.Caption align="center" format="code" testID="chat-message-time">
           {createdAt}
-        </Text>
+        </Typography.Caption>
       ) : null}
       <View>
         {/* Keep descendant body/attachment contrast intact. The grouping edge and quieter

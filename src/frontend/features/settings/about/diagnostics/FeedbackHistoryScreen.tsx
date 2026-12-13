@@ -7,12 +7,14 @@ import {
   Section,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useQueries } from '@tanstack/react-query';
 import { useIsFocused, useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { useBackendModule, usePersistCache } from '@/frontend/data';
 import type {
@@ -114,9 +116,9 @@ export function FeedbackHistoryScreen() {
         {records.length ? (
           <>
             {hasRefreshFailure && (
-              <Text className="text-sm text-muted-foreground">
+              <Typography.Description>
                 {t('settings.about.feedback.history.refreshFailed')}
-              </Text>
+              </Typography.Description>
             )}
             <Section>
               {visible.map((record) => (
@@ -129,14 +131,14 @@ export function FeedbackHistoryScreen() {
                   onPress={() => openReport(record.reportId)}
                   testID={`feedback-record-${record.reportId}`}
                   label={
-                    <Text className="font-medium text-base text-foreground" numberOfLines={1}>
+                    <Typography.Body emphasis="medium" numberOfLines={1}>
                       {record.description.replace(/\s+/g, ' ')}
-                    </Text>
+                    </Typography.Body>
                   }
                   description={
-                    <Text className="text-xs text-muted-foreground" numberOfLines={1}>
+                    <Typography.Caption numberOfLines={1}>
                       {dateFormatter.format(new Date(record.submittedAt))}
-                    </Text>
+                    </Typography.Caption>
                   }
                   trailing={
                     <View className="max-w-full flex-row items-center gap-2">
@@ -167,7 +169,7 @@ export function FeedbackHistoryScreen() {
               ))}
             </Section>
             {pageCount > 1 && (
-              <View className="flex-row items-center justify-between gap-3">
+              <Inline gap="item" justify="between">
                 <Button
                   size="sm"
                   variant="ghost"
@@ -176,12 +178,12 @@ export function FeedbackHistoryScreen() {
                 >
                   {t('settings.about.feedback.history.previous')}
                 </Button>
-                <Text className="text-sm text-muted-foreground">
+                <Typography.Description>
                   {t('settings.about.feedback.history.page', {
                     page: currentPage + 1,
                     pages: pageCount,
                   })}
-                </Text>
+                </Typography.Description>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -190,7 +192,7 @@ export function FeedbackHistoryScreen() {
                 >
                   {t('settings.about.feedback.history.next')}
                 </Button>
-              </View>
+              </Inline>
             )}
           </>
         ) : (

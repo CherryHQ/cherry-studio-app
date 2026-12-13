@@ -1,3 +1,4 @@
+import { ContentStack } from '@cherrystudio/ui/layout';
 import {
   createContext,
   type ContextType,
@@ -98,9 +99,9 @@ export function ChatShareDragSelection({
   }, [layout]);
   return (
     <SelectionLayoutContext value={layout}>
-      <View
+      <ContentStack
         ref={viewport}
-        className="min-h-0 flex-1"
+        size="viewport"
         collapsable={false}
         onLayout={handleViewportLayout}
       >
@@ -114,7 +115,7 @@ export function ChatShareDragSelection({
             bottomInset={bottomInset}
           />
         ) : null}
-      </View>
+      </ContentStack>
     </SelectionLayoutContext>
   );
 }

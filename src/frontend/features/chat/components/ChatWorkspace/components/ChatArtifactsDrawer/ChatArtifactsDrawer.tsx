@@ -7,9 +7,10 @@ import {
   ShimmerText,
   Skeleton,
   Surface,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
-import { layoutWidths } from '@cherrystudio/ui/layout';
+import { layoutWidths, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring, useBreathingOpacity } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useIsFocused } from 'expo-router';
@@ -504,9 +505,9 @@ function DrawerSections({
               sessions.length > 0 ? 'border-border-subtle border-t px-4 py-2' : 'px-4 py-2'
             }
           >
-            <Text accessibilityRole="header" className="font-medium text-xs text-muted-foreground">
+            <Typography.Caption accessibilityRole="header" emphasis="medium">
               {t('chat.artifactsDrawer.artifactsSection')}
-            </Text>
+            </Typography.Caption>
             {fileEntryIds.map((fileEntryId) => (
               <ArtifactFileRow
                 key={fileEntryId}
@@ -552,9 +553,9 @@ function RemoteSessionRow({
       onPress={() => target && onOpen?.(target)}
     >
       <MonitorIcon className="size-4 shrink-0 text-muted-foreground" />
-      <Text className="min-w-0 flex-1 font-medium text-sm text-foreground" numberOfLines={1}>
+      <Typography.Compact emphasis="medium" fit="remaining" numberOfLines={1}>
         {title}
-      </Text>
+      </Typography.Compact>
       {state === 'running' ? (
         <ShimmerText className="max-w-[50%] font-medium text-xs" numberOfLines={1}>
           {status}
@@ -593,10 +594,10 @@ function ArtifactFileRow({
     return (
       <View className="min-h-18 flex-row items-center gap-4 py-3">
         <FileEntrySkeleton size={FILE_PREVIEW_SIZE} variant="icon" />
-        <View className="min-w-0 flex-1 gap-2">
+        <ContentStack gap="compact" size="remaining">
           <Skeleton className="h-5 w-3/4 rounded-sm" />
           <Skeleton className="h-4 w-2/5 rounded-sm" />
-        </View>
+        </ContentStack>
       </View>
     );
   }

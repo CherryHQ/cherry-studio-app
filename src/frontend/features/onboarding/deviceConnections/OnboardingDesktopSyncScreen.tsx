@@ -1,7 +1,8 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { useDesktopProviderSync } from '@/frontend/hooks/useDesktopProviderSync';
 import type { DesktopImportUnavailableReason } from '@/shared/data/api/schemas/desktopConnections';
@@ -75,9 +76,9 @@ export function OnboardingDesktopSyncScreen({
       footer={
         loaded ? (
           <>
-            <Text className="text-center text-xs text-muted-foreground">
+            <Typography.Caption align="center">
               {t('settings.provider.desktopSync.credentialsNotice')}
-            </Text>
+            </Typography.Caption>
             <OnboardingButton
               disabled={selected.size === 0 || sync.isPreviewing}
               loading={sync.isImporting}
@@ -100,13 +101,13 @@ export function OnboardingDesktopSyncScreen({
         <OnboardingMessage loading>{t('settings.provider.desktopSync.fetching')}</OnboardingMessage>
       ) : null}
       {sync.error || error ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           <OnboardingMessage>{errorMessage(error ?? sync.error)}</OnboardingMessage>
           <OnboardingButton onPress={retry}>{t('common.retry')}</OnboardingButton>
-        </View>
+        </ContentStack>
       ) : null}
       {loaded ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {loaded.preview.providers.length === 0 ? (
             <OnboardingMessage>
               {t('settings.provider.desktopSync.emptyDescription')}
@@ -132,9 +133,9 @@ export function OnboardingDesktopSyncScreen({
               />
             ))
           )}
-        </View>
+        </ContentStack>
       ) : !sync.isLoading && !sync.error && !sync.isPreviewing ? (
-        <View className="gap-3">
+        <ContentStack gap="item">
           {available.length === 0 ? (
             <>
               <OnboardingMessage>
@@ -157,7 +158,7 @@ export function OnboardingDesktopSyncScreen({
               />
             ))
           )}
-        </View>
+        </ContentStack>
       ) : null}
     </OnboardingPage>
   );

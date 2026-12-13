@@ -1,3 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { Button, Dialog, Spinner, useToast } from '@cherrystudio/ui/shell';
 import * as Sharing from 'expo-sharing';
 import type { TFunction } from 'i18next';
@@ -149,11 +151,11 @@ function BackupProgress({
           <Spinner accessibilityLabel={label} size="sm" />
         </View>
       ) : (
-        <View
+        <Inline
           accessibilityLiveRegion="polite"
           accessibilityRole="progressbar"
           accessibilityValue={{ max: 100, min: 0, now: percent }}
-          className="flex-row items-center gap-3"
+          gap="item"
         >
           <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
             <View className="h-full rounded-full bg-foreground" style={{ width: `${percent}%` }} />
@@ -161,7 +163,7 @@ function BackupProgress({
           <Text className="w-10 text-right text-sm tabular-nums text-muted-foreground">
             {percent}%
           </Text>
-        </View>
+        </Inline>
       )}
       <Button onPress={onCancel} variant="secondary">
         {t('common.cancel')}
@@ -174,15 +176,12 @@ function BackupSummary({ rows }: { rows: readonly (readonly [string, string])[] 
   return (
     <View className="gap-2 rounded-xl bg-secondary px-4 py-3">
       {rows.map(([label, value]) => (
-        <View className="flex-row items-center justify-between gap-4" key={label}>
-          <Text className="text-sm text-muted-foreground">{label}</Text>
-          <Text
-            className="shrink text-right text-sm tabular-nums text-foreground"
-            numberOfLines={1}
-          >
+        <Inline gap="group" justify="between" key={label}>
+          <Typography.Description>{label}</Typography.Description>
+          <Typography.Compact align="right" fit="shrink" format="numeric" numberOfLines={1}>
             {value}
-          </Text>
-        </View>
+          </Typography.Compact>
+        </Inline>
       ))}
     </View>
   );
@@ -241,8 +240,8 @@ function BackupExportResult({
   return (
     <>
       <BackupSummary rows={rows} />
-      <Text className="text-sm text-muted-foreground">{t(backupContentNoticeKey())}</Text>
-      <View className="gap-2">
+      <Typography.Description>{t(backupContentNoticeKey())}</Typography.Description>
+      <ContentStack gap="compact">
         <Button disabled={isPending} loading={pendingAction === 'save'} onPress={onSave}>
           {saveLabel}
         </Button>
@@ -257,7 +256,7 @@ function BackupExportResult({
         <Button disabled={isPending} onPress={onDiscard} variant="ghost">
           {t('common.cancel')}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }
@@ -288,19 +287,19 @@ function BackupRestorePreview({
   return (
     <>
       <BackupSummary rows={rows} />
-      <Text className="text-sm text-muted-foreground">{t('backup.confirm.description')}</Text>
+      <Typography.Description>{t('backup.confirm.description')}</Typography.Description>
       {/* The restored profile opens only after its first sync, so a restore needs the network. */}
       {isEnterpriseProfile() ? (
-        <Text className="text-sm text-muted-foreground">{t('backup.confirm.enterpriseSync')}</Text>
+        <Typography.Description>{t('backup.confirm.enterpriseSync')}</Typography.Description>
       ) : null}
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <Button onPress={onRestore} variant="destructive">
           {t('backup.apply')}
         </Button>
         <Button onPress={onCancel} variant="secondary">
           {t('common.cancel')}
         </Button>
-      </View>
+      </ContentStack>
     </>
   );
 }

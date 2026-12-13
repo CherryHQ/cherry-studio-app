@@ -18,6 +18,7 @@ import { ModelPickerList } from '../ModelPickerList';
 jest.mock('@cherrystudio/ui/components', () => {
   const { Pressable: MockPressable, Text: MockText } = jest.requireActual('react-native');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
       <MockPressable onPress={onPress} testID="empty-action">
         <MockText>{children}</MockText>

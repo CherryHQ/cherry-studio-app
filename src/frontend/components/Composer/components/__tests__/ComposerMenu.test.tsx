@@ -72,6 +72,7 @@ jest.mock('@cherrystudio/ui/components', () => {
   }
 
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Composer: { Dock: MockDock, Menu: Object.assign(MockMenu, { Item: MockMenuItem }) },
     getComposerBottomPadding: (bottom: number) => Math.max(bottom, 8) + 4,
     useAlert: () => ({ alert: { confirm: mockAlertConfirm } }),

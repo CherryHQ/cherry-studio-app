@@ -160,6 +160,7 @@ jest.mock('@cherrystudio/ui/components', () => {
       return React.createElement(name, props, children);
     };
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     Button: host('QueueButton'),
     DisclosureChevron: host('DisclosureChevron'),
     DisclosureContent: host('DisclosureContent'),

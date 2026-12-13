@@ -71,6 +71,7 @@ jest.mock('@cherrystudio/ui/haptics', () => ({
 jest.mock('@cherrystudio/ui/components', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
     ActionMenu: (props: object) => createElement('ActionMenu', props),
     Button: (props: object) => createElement('Button', props),
     ContentState: {

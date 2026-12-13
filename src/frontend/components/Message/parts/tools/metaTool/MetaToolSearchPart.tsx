@@ -1,5 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { MessageDetailText, MessageDetailValue } from '@/frontend/components/MessageDetail';
 
@@ -24,18 +26,18 @@ function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
   return (
     <>
       {part.state === 'output-available' && namespaces.length === 0 ? (
-        <Text className="text-muted-foreground text-sm" selectable>
+        <Typography.Description selectable>
           {t('chat.metaToolSearch.noResults')}
-        </Text>
+        </Typography.Description>
       ) : null}
       {namespaces.map((group) => (
-        <View className="gap-1.5" key={group.namespace}>
+        <ContentStack gap="snug" key={group.namespace}>
           {group.namespace ? (
-            <Text className="font-medium text-muted-foreground text-sm" selectable>
+            <Typography.Description emphasis="medium" selectable>
               {group.namespace} ({group.tools.length})
-            </Text>
+            </Typography.Description>
           ) : null}
-          <View className="gap-1">
+          <ContentStack gap="tight">
             {group.tools.map((tool) => (
               <View
                 className="flex-row items-center gap-2 py-0.5"
@@ -43,13 +45,13 @@ function MetaToolSearchPartContent({ part }: { part: ToolMessagePart }) {
                 testID="meta-tool-search-result"
               >
                 <View className="size-1.5 shrink-0 rounded-full bg-muted-foreground" />
-                <Text className="min-w-0 flex-1 font-mono text-foreground text-sm" selectable>
+                <Typography.Compact fit="remaining" format="code" selectable>
                   {tool.name}
-                </Text>
+                </Typography.Compact>
               </View>
             ))}
-          </View>
-        </View>
+          </ContentStack>
+        </ContentStack>
       ))}
       {part.state === 'output-error' ? (
         <MessageDetailText tone="danger" title={t('chat.tool.error')} value={part.errorText} />

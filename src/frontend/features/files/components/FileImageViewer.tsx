@@ -6,6 +6,7 @@ import {
   type MenuItem,
   useToast,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useQuery } from '@tanstack/react-query';
 import { Stack } from 'expo-router';
 import { useHeaderHeight } from 'expo-router/react-navigation';
@@ -145,7 +146,7 @@ export function FileImageViewer({
         }
         onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       >
-        <View className="flex-1">
+        <ContentStack size="fill">
           {!isDocument ? (
             <ArtifactImageViewer
               accessibilityLabel={file.entry.filename}
@@ -185,7 +186,7 @@ export function FileImageViewer({
               <ContentState.Loading title={t('fileViewer.loading')} />
             </View>
           )}
-        </View>
+        </ContentStack>
       </View>
       {addToChat.returnsToSourceChat ? (
         <FileViewerFooter>

@@ -15,11 +15,13 @@ import {
   Section,
   Switch,
   TactilePressable,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { useMemo, useState, type ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import { aiFailureReasonTitleKey } from '@/frontend/components/AiFailure';
 import { ArtifactImageViewer } from '@/frontend/components/ArtifactPreview';
@@ -112,11 +114,11 @@ export function FeedbackFormFields({
     [context, language, t],
   );
   const placeholder = (
-    <Text className="text-base text-muted-foreground">{t('settings.select.placeholder')}</Text>
+    <Typography.Body tone="muted">{t('settings.select.placeholder')}</Typography.Body>
   );
   return (
     <>
-      <View className="gap-2">
+      <ContentStack gap="compact">
         <Section>
           <Section.SelectItem
             label={t('settings.about.feedback.form.feature')}
@@ -142,8 +144,8 @@ export function FeedbackFormFields({
             )}
           </Text>
         ) : null}
-      </View>
-      <View className="gap-2">
+      </ContentStack>
+      <ContentStack gap="compact">
         <Section title={t('settings.about.feedback.form.description')}>
           <Input
             accessibilityLabel={t('settings.about.feedback.form.description')}
@@ -166,7 +168,7 @@ export function FeedbackFormFields({
             )}
           </Text>
         ) : null}
-      </View>
+      </ContentStack>
       {context || diagnosis || screenshot || captureFailed ? (
         <Section title={t('settings.about.feedback.attachments')}>
           {context || diagnosis ? (
@@ -183,7 +185,7 @@ export function FeedbackFormFields({
               description={t('settings.about.feedback.screenshotConsent')}
               label={t('settings.about.feedback.screenshot')}
               trailing={
-                <View className="flex-row items-center gap-3">
+                <Inline gap="item">
                   <TactilePressable
                     accessibilityLabel={t('settings.about.feedback.previewScreenshot')}
                     accessibilityRole="imagebutton"
@@ -203,7 +205,7 @@ export function FeedbackFormFields({
                     testID="feedback-include-screenshot"
                     value={isScreenshotIncluded}
                   />
-                </View>
+                </Inline>
               }
             />
           ) : captureFailed ? (
@@ -260,12 +262,12 @@ export function FeedbackFormFields({
           testID="feedback-screenshot-preview"
           title={t('settings.about.feedback.screenshot')}
         >
-          <View className="flex-1">
+          <ContentStack size="fill">
             <ArtifactImageViewer
               accessibilityLabel={t('settings.about.feedback.screenshot')}
               uri={screenshot.uri}
             />
-          </View>
+          </ContentStack>
         </BottomSheet>
       ) : null}
     </>

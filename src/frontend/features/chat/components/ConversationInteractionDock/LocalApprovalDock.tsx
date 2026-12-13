@@ -1,7 +1,8 @@
-import { ContentState } from '@cherrystudio/ui/components';
+import { ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { getBuiltInToolTitleKey } from '@/shared/data/types/builtInToolTitles';
 
@@ -112,7 +113,7 @@ export function LocalApprovalDock({
     <DockCardSurface
       avoidKeyboard={avoidKeyboard}
       footer={
-        <View className="gap-2.5">
+        <ContentStack gap="control">
           <DockActionPill
             disabled={!canDecide || !canApprove}
             label={approveLabel}
@@ -128,7 +129,7 @@ export function LocalApprovalDock({
             testID="tool-approval-deny"
             tone="secondary"
           />
-        </View>
+        </ContentStack>
       }
       header={
         <DockHeader
@@ -147,9 +148,7 @@ export function LocalApprovalDock({
       {hasBody ? (
         <View className="min-h-0 shrink gap-3 px-5 pb-2">
           {consentText ? (
-            <Text className="text-muted-foreground text-sm" selectable>
-              {consentText}
-            </Text>
+            <Typography.Description selectable>{consentText}</Typography.Description>
           ) : null}
           {preview ? (
             <DockPreviewStrip

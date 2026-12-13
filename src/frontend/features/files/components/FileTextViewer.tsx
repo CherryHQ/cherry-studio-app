@@ -1,9 +1,15 @@
-import { Button, ContentState, type MenuItem, useToast } from '@cherrystudio/ui/components';
+import {
+  Button,
+  ContentState,
+  type MenuItem,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
 import { useQuery } from '@tanstack/react-query';
 import * as Clipboard from 'expo-clipboard';
 import { useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import type { ChatTarget } from '@/frontend/appShell/navigation/chat';
 import type { FileEntryKind } from '@/frontend/components/FileEntryPreview';
@@ -111,9 +117,9 @@ export function FileTextViewer({
             <>
               {content.isTruncated || hasHtmlFailed ? (
                 <View className="px-4 py-3">
-                  <Text accessibilityRole="alert" className="text-sm text-muted-foreground">
+                  <Typography.Description accessibilityRole="alert">
                     {t(content.isTruncated ? 'fileViewer.truncated' : 'fileViewer.htmlFailed')}
-                  </Text>
+                  </Typography.Description>
                 </View>
               ) : null}
               {displayText?.length === 0 ? (

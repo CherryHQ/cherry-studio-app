@@ -2,7 +2,7 @@ import ChevronLeftIcon from '@cherrystudio/app-icons/icons/chevron-left';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import PinIcon from '@cherrystudio/app-icons/icons/pin';
 import PinOffIcon from '@cherrystudio/app-icons/icons/pin-off';
-import { Surface } from '@cherrystudio/ui/components';
+import { Surface, Typography } from '@cherrystudio/ui/components';
 import { useTranslation } from 'react-i18next';
 import { Pressable, Text, useWindowDimensions, View } from 'react-native';
 
@@ -93,9 +93,9 @@ function NavPinPopoverContent({ popover }: { popover: NavPinPopoverState }) {
                     testID={`nav-popover-move-left-${popover.id}`}
                   >
                     <ChevronLeftIcon color={foregroundColor} size={14} />
-                    <Text className="text-foreground text-xs font-medium">
+                    <Typography.Caption emphasis="medium" tone="default">
                       {t('navigation.moveLeft')}
-                    </Text>
+                    </Typography.Caption>
                   </Pressable>
                 ) : null}
                 {canMoveRight ? (
@@ -108,9 +108,9 @@ function NavPinPopoverContent({ popover }: { popover: NavPinPopoverState }) {
                     }}
                     testID={`nav-popover-move-right-${popover.id}`}
                   >
-                    <Text className="text-foreground text-xs font-medium">
+                    <Typography.Caption emphasis="medium" tone="default">
                       {t('navigation.moveRight')}
-                    </Text>
+                    </Typography.Caption>
                     <ChevronRightIcon color={foregroundColor} size={14} />
                   </Pressable>
                 ) : null}
@@ -125,9 +125,9 @@ function NavPinPopoverContent({ popover }: { popover: NavPinPopoverState }) {
                     testID={`nav-popover-unpin-${popover.id}`}
                   >
                     <PinOffIcon color={foregroundColor} size={15} />
-                    <Text className="text-foreground text-xs font-medium">
+                    <Typography.Caption emphasis="medium" tone="default">
                       {t('navigation.unpinFromDock')}
-                    </Text>
+                    </Typography.Caption>
                   </Pressable>
                 ) : null}
               </>

@@ -3,7 +3,7 @@ import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleSlashIcon from '@cherrystudio/app-icons/icons/circle-slash';
 import FolderIcon from '@cherrystudio/app-icons/icons/folder';
-import { BottomSheet, Button, ContentState } from '@cherrystudio/ui/components';
+import { BottomSheet, Button, ContentState, Typography } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import { LegendList, type LegendListRenderItemProps } from '@legendapp/list/react-native';
 import { useIsFocused } from 'expo-router';
@@ -284,13 +284,9 @@ const WorkspaceOptionRow = memo(function WorkspaceOptionRow({
           ) : (
             <CircleSlashIcon className="size-6 text-muted-foreground" />
           )}
-          <Text
-            className="min-w-0 flex-1 text-base text-foreground"
-            ellipsizeMode="middle"
-            numberOfLines={1}
-          >
+          <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
             {name}
-          </Text>
+          </Typography.Body>
           {selected && folder ? <CheckIcon className="size-5 text-foreground" /> : null}
         </Pressable>
         {folder ? (
@@ -379,13 +375,9 @@ function WorkspaceFolderFiles({
                 />
               )}
             </View>
-            <Text
-              className="min-w-0 flex-1 text-base text-foreground"
-              ellipsizeMode="middle"
-              numberOfLines={1}
-            >
+            <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
               {name}
-            </Text>
+            </Typography.Body>
           </>
         );
         return allowFilePreview ? (

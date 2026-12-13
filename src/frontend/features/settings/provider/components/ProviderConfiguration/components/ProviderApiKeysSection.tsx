@@ -1,8 +1,9 @@
 import PlusIcon from '@cherrystudio/app-icons/icons/plus';
-import { type MenuItem, Section, Sortable, Switch } from '@cherrystudio/ui/components';
+import { type MenuItem, Section, Sortable, Switch, Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { Text } from 'react-native';
 
 import { withPolicy } from '@/frontend/components/Policy';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -177,12 +178,10 @@ function ApiKeysSection({
               accessibilityLabel={t('settings.provider.apiService.keys.add')}
               disabled={value.isBusy}
               label={
-                <View className="flex-row items-center gap-2">
+                <Inline gap="compact">
                   <PlusIcon className="size-5 text-foreground" />
-                  <Text className="text-base text-foreground">
-                    {t('settings.provider.apiService.keys.add')}
-                  </Text>
-                </View>
+                  <Typography.Body>{t('settings.provider.apiService.keys.add')}</Typography.Body>
+                </Inline>
               }
               onPress={sheet.startAdd}
               showChevron={false}

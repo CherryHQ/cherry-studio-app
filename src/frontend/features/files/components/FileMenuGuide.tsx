@@ -1,3 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { Text, View } from 'react-native';
 import Svg, { Path } from 'react-native-svg';
 
@@ -18,7 +20,7 @@ export function FileMenuGuide({ hint, title }: { hint: string; title: string }) 
   const stroke = useThemeColor('muted-foreground');
 
   return (
-    <View className="flex-1">
+    <ContentStack size="fill">
       <View
         className="absolute top-1 items-end gap-1"
         style={{ right: ARROW_TIP_INSET - (ARROW_WIDTH - ARROW_TIP_X) }}
@@ -51,8 +53,10 @@ export function FileMenuGuide({ hint, title }: { hint: string; title: string }) 
         <Text className="max-w-72 text-right text-sm text-muted-foreground">{hint}</Text>
       </View>
       <View className="flex-1 items-center justify-center p-6">
-        <Text className="text-center text-base font-medium text-foreground">{title}</Text>
+        <Typography.Body align="center" emphasis="medium">
+          {title}
+        </Typography.Body>
       </View>
-    </View>
+    </ContentStack>
   );
 }

@@ -1,6 +1,7 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
 import CircleAlertIcon from '@cherrystudio/app-icons/icons/circle-alert';
 import { Image, Spinner } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Pressable, ScrollView, View } from 'react-native';
 
@@ -42,7 +43,7 @@ export function PaintingLineageStrip({
   );
 
   return (
-    <View className="items-center">
+    <ContentStack align="center">
       <View className="max-w-full overflow-hidden rounded-2xl border-[0.5px] border-border-strong bg-card/95">
         <ScrollView
           contentContainerClassName="items-center gap-1.5 p-1.5"
@@ -56,7 +57,7 @@ export function PaintingLineageStrip({
           {childNodes.map((node) => cell(node, 'child'))}
         </ScrollView>
       </View>
-    </View>
+    </ContentStack>
   );
 }
 

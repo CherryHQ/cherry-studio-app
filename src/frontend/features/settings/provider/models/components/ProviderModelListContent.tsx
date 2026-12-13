@@ -6,6 +6,7 @@ import {
   ScrollInteractionBoundary,
   Sortable,
   useSortableScrollController,
+  Typography,
 } from '@cherrystudio/ui/components';
 import {
   LegendList,
@@ -15,7 +16,7 @@ import {
 import { useRouter } from 'expo-router';
 import { type ReactElement, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { StyleSheet, Text, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
 import { useListBottomInset } from '@/frontend/components/Selection';
 import { reorderLocally } from '@/frontend/data/utils/reorder';
@@ -176,14 +177,16 @@ export function ProviderModelListContent({
                   : 'flex-row items-center justify-between px-4 pt-5 pb-2'
               }
             >
-              <Text className="font-medium text-foreground-tertiary text-sm">
+              <Typography.Compact emphasis="medium" tone="subtle">
                 {t(
                   item.purpose === 'chat'
                     ? 'settings.provider.models.section.chat'
                     : 'settings.provider.models.section.painting',
                 )}
-              </Text>
-              <Text className="text-foreground-tertiary text-sm tabular-nums">{item.count}</Text>
+              </Typography.Compact>
+              <Typography.Compact format="numeric" tone="subtle">
+                {item.count}
+              </Typography.Compact>
             </View>
           </Sortable.Chrome>
         );

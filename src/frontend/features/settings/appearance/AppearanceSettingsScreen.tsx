@@ -1,10 +1,15 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { OptionPickerBottomSheet, Section, useToast } from '@cherrystudio/ui/components';
+import {
+  OptionPickerBottomSheet,
+  Section,
+  useToast,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { normalizeFontSizeStep } from '@cherrystudio/ui/utils';
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
 
 import { usePreference } from '@/frontend/data/hooks';
 
@@ -72,12 +77,12 @@ export default function AppearanceSettingsScreen() {
             label={t('settings.items.fontSize')}
             onPress={() => router.push('/settings/font-size')}
             trailing={
-              <View className="flex-row items-center gap-1">
-                <Text className="text-right text-base text-foreground">
+              <Inline gap="tight">
+                <Typography.Body align="right">
                   {t(FONT_SIZE_STEP_LABEL_KEYS[normalizedFontSizeStep])}
-                </Text>
+                </Typography.Body>
                 <ChevronRightIcon className="size-5 text-muted-foreground" />
-              </View>
+              </Inline>
             }
           />
         </Section>

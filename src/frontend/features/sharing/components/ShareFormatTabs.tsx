@@ -4,8 +4,9 @@ import HashIcon from '@cherrystudio/app-icons/icons/hash';
 import ImageIcon from '@cherrystudio/app-icons/icons/image';
 import PresentationIcon from '@cherrystudio/app-icons/icons/presentation';
 import { Tabs } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
-import { ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text } from 'react-native';
 
 export type ShareFormat = 'original' | 'image' | 'html' | 'markdown' | 'pptx';
 
@@ -75,7 +76,7 @@ function ShareFormatLabel({
   label: string;
 }) {
   return (
-    <View className="flex-row items-center gap-1.5">
+    <Inline gap="snug">
       <Icon className={selected ? 'size-4 text-foreground' : 'size-4 text-muted-foreground'} />
       <Text
         className={
@@ -86,6 +87,6 @@ function ShareFormatLabel({
       >
         {label}
       </Text>
-    </View>
+    </Inline>
   );
 }

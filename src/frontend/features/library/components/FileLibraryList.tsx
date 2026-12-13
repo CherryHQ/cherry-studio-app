@@ -1,6 +1,6 @@
 import EllipsisIcon from '@cherrystudio/app-icons/icons/ellipsis';
 import { ActionMenu, Button, ContentState, type MenuItem } from '@cherrystudio/ui/components';
-import { CONTENT_WIDTH_CLASSES } from '@cherrystudio/ui/layout';
+import { CONTENT_WIDTH_CLASSES, Inline, ContentStack } from '@cherrystudio/ui/layout';
 import {
   LegendList,
   type LegendListRef,
@@ -300,8 +300,8 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
       ? data.getMenuItems({ kind: 'file', file: item.libraryFile })
       : [];
   return (
-    <View className="flex-row items-center gap-2">
-      <View className="min-w-0 flex-1">
+    <Inline gap="compact">
+      <ContentStack size="remaining">
         <FileLibraryRow
           isActive={data.activeFileId === item.entry.id}
           isEditing={data.isEditing}
@@ -313,7 +313,7 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
           onOpen={data.onOpen}
           onToggle={data.onToggle}
         />
-      </View>
+      </ContentStack>
       {menuItems.length > 0 && item.libraryFile ? (
         <ActionMenu items={menuItems}>
           <Button
@@ -326,7 +326,7 @@ function FileItem({ item, data }: { item: FileLibraryEntry; data: FileLibraryLis
           />
         </ActionMenu>
       ) : null}
-    </View>
+    </Inline>
   );
 }
 

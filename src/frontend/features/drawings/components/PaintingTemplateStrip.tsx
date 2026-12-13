@@ -1,10 +1,16 @@
-import { ContentState, Image, Spinner, TactilePressable } from '@cherrystudio/ui/components';
-import { layoutSpacing } from '@cherrystudio/ui/layout';
+import {
+  ContentState,
+  Image,
+  Spinner,
+  TactilePressable,
+  Typography,
+} from '@cherrystudio/ui/components';
+import { layoutSpacing, ContentStack } from '@cherrystudio/ui/layout';
 import { LegendList } from '@legendapp/list/react-native';
 import { useRouter } from 'expo-router';
 import { useCallback, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View, type ViewInstance } from 'react-native';
+import { View, type ViewInstance } from 'react-native';
 
 import { isAcross, useFoldRegion, useWindowClass } from '@/frontend/appShell/layout';
 
@@ -40,7 +46,7 @@ export function PaintingTemplateStrip() {
   );
 
   return (
-    <View className="gap-3">
+    <ContentStack gap="item">
       <GallerySectionHeader
         action={{
           label: t('painting.templates.all'),
@@ -85,7 +91,7 @@ export function PaintingTemplateStrip() {
           />
         </View>
       )}
-    </View>
+    </ContentStack>
   );
 }
 
@@ -137,9 +143,9 @@ function TemplateCard({
           className="size-full"
         />
       </View>
-      <Text className="font-medium text-foreground text-sm" numberOfLines={1}>
+      <Typography.Compact emphasis="medium" numberOfLines={1}>
         {template.title}
-      </Text>
+      </Typography.Compact>
     </TactilePressable>
   );
 }

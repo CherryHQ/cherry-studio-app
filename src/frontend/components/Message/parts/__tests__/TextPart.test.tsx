@@ -11,6 +11,7 @@ import { splitTextReferences } from '../textReferences';
 type TextMessagePart = Extract<CherryMessagePart, { type: 'text' }>;
 
 jest.mock('@cherrystudio/ui/components', () => ({
+  Typography: jest.requireActual('@cherrystudio/ui/components').Typography,
   AnchoredInfoPopover: (props: object) =>
     jest.requireActual('react').createElement('AnchoredInfoPopover', props),
   Image: 'Image',

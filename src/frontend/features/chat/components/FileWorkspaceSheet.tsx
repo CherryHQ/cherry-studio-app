@@ -1,4 +1,4 @@
-import { Button, useToast } from '@cherrystudio/ui/components';
+import { Button, useToast, Typography } from '@cherrystudio/ui/components';
 import { type RefObject, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Text, View, type ViewInstance } from 'react-native';
@@ -59,9 +59,9 @@ export function FileWorkspaceSheet({
     <WorkspaceTaskNotice sessionId={address.sessionId} />
   ) : defaultFolderError ? (
     <View className="flex-row items-center gap-2 px-5 pb-2">
-      <Text className="min-w-0 flex-1 text-sm text-muted-foreground">
+      <Typography.Description fit="remaining">
         {t('workspace.defaultLoadFailed')}
-      </Text>
+      </Typography.Description>
       <Button onPress={() => void workspace.refetchDefaultFolder()} size="sm" variant="ghost">
         {t('common.retry')}
       </Button>

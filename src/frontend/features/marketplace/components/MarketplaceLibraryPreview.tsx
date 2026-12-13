@@ -1,6 +1,6 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { ContentState, TactilePressable } from '@cherrystudio/ui/components';
-import { PageContainer } from '@cherrystudio/ui/layout';
+import { ContentState, TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { PageContainer, Inline } from '@cherrystudio/ui/layout';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import type { ReactElement, ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -119,11 +119,15 @@ function LibraryPreview({
         onPress={onOpen}
         testID={`${testID}-open`}
       >
-        <Text className="shrink text-base font-medium text-muted-foreground">{title}</Text>
+        <Typography.Body emphasis="medium" fit="shrink" tone="muted">
+          {title}
+        </Typography.Body>
         <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
       </TactilePressable>
       {items.length ? (
-        <View className="flex-row gap-3">{items}</View>
+        <Inline align="stretch" gap="item">
+          {items}
+        </Inline>
       ) : (
         <View className="min-h-8 justify-center">
           {state.isLoading ? (

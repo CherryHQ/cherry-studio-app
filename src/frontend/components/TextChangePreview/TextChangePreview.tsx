@@ -1,3 +1,5 @@
+import { Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import type { TFunction } from 'i18next';
 import { Text, View } from 'react-native';
 
@@ -9,18 +11,16 @@ export function TextChangePreview({
   t: TFunction;
 }) {
   return (
-    <View className="gap-3">
-      <Text className="font-medium text-sm text-foreground" selectable>
+    <ContentStack gap="item">
+      <Typography.Compact emphasis="medium" selectable>
         {change.reason}
-      </Text>
+      </Typography.Compact>
       <View className="overflow-hidden rounded-xl border border-border-subtle">
         <View className="gap-1.5 bg-secondary p-3">
-          <Text className="font-medium text-xs text-muted-foreground" selectable>
+          <Typography.Caption emphasis="medium" selectable>
             {t('chat.question.before')}
-          </Text>
-          <Text className="text-sm text-foreground" selectable>
-            {change.before}
-          </Text>
+          </Typography.Caption>
+          <Typography.Compact selectable>{change.before}</Typography.Compact>
         </View>
         {change.after ? (
           <View className="gap-1.5 border-t border-border-subtle bg-success-subtle p-3">
@@ -33,15 +33,15 @@ export function TextChangePreview({
           </View>
         ) : (
           <View className="flex-row flex-wrap items-center justify-between gap-2 border-t border-border-subtle px-3 py-2.5">
-            <Text className="font-medium text-xs text-muted-foreground" selectable>
+            <Typography.Caption emphasis="medium" selectable>
               {t('chat.question.after')}
-            </Text>
-            <Text className="font-medium text-sm text-foreground" selectable>
+            </Typography.Caption>
+            <Typography.Compact emphasis="medium" selectable>
               {t('chat.question.removed')}
-            </Text>
+            </Typography.Compact>
           </View>
         )}
       </View>
-    </View>
+    </ContentStack>
   );
 }

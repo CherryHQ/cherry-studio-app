@@ -1,8 +1,8 @@
 import ChevronRightIcon from '@cherrystudio/app-icons/icons/chevron-right';
-import { TactilePressable } from '@cherrystudio/ui/components';
-import { PageContainer } from '@cherrystudio/ui/layout';
+import { TactilePressable, Typography } from '@cherrystudio/ui/components';
+import { PageContainer, ContentStack } from '@cherrystudio/ui/layout';
 import type { ReactNode } from 'react';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { type MarketplaceEntry, MarketplaceRow } from './MarketplaceRow';
 import { useMarketplaceColumns } from './useMarketplaceColumns';
@@ -37,9 +37,9 @@ export function MarketplaceSection({
   );
   const hasMoreEntries = preview.length < entries.length || hasNextPage;
   const heading = (
-    <Text accessibilityRole="header" className="shrink text-sm font-medium text-muted-foreground">
+    <Typography.Description accessibilityRole="header" emphasis="medium" fit="shrink">
       {title}
-    </Text>
+    </Typography.Description>
   );
 
   return (
@@ -81,7 +81,7 @@ export function MarketplaceSection({
                 <MarketplaceRow entry={entry} isCard={isCardLayout} />
               </View>
             ))}
-            {row.length < columns ? <View className="flex-1" /> : null}
+            {row.length < columns ? <ContentStack size="fill" /> : null}
           </View>
         ))}
       </View>

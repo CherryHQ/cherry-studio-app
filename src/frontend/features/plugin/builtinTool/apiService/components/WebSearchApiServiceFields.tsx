@@ -1,5 +1,6 @@
 import ActivityIcon from '@cherrystudio/app-icons/icons/activity';
 import { Button, Section, TextField } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useState } from 'react';
 import { View } from 'react-native';
 
@@ -63,10 +64,10 @@ function FieldRow({
   return (
     <TextField invalid={Boolean(error)}>
       <TextField.Label>{label}</TextField.Label>
-      <View className="flex-row items-center gap-2">
+      <Inline gap="compact">
         <View className="min-w-0 flex-1 overflow-hidden">{children}</View>
         {check}
-      </View>
+      </Inline>
       <TextField.Error>{error}</TextField.Error>
     </TextField>
   );
@@ -188,7 +189,7 @@ function BasicAuthSection() {
 
   return (
     <Section.Item>
-      <View className="gap-4">
+      <ContentStack gap="group">
         <FieldRow label={t('settings.websearch.provider.basicAuthUsername')}>
           <WebSearchApiServiceCommitInput
             accessibilityLabel={t('settings.websearch.provider.basicAuthUsername')}
@@ -221,7 +222,7 @@ function BasicAuthSection() {
             />
           </FieldRow>
         ) : null}
-      </View>
+      </ContentStack>
     </Section.Item>
   );
 }

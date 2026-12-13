@@ -1,6 +1,7 @@
 import ChevronDownIcon from '@cherrystudio/app-icons/icons/chevron-down';
 import { Spinner, TactilePressable } from '@cherrystudio/ui/components';
 import { haptics } from '@cherrystudio/ui/haptics';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import { useLayoutEffect } from 'react';
@@ -82,7 +83,7 @@ export function ProviderDetailHeaderTitle({
 
   const canToggleConfig = isConfigured && !isSyncMode;
   const titleRow = (
-    <View className="flex-row items-center justify-center gap-1.5">
+    <Inline gap="snug" justify="center">
       <ProviderAvatar
         logoKey={logoKey}
         presetProviderId={presetProviderId}
@@ -98,7 +99,7 @@ export function ProviderDetailHeaderTitle({
           <ChevronDownIcon className="size-4 text-muted-foreground" />
         </Animated.View>
       ) : null}
-    </View>
+    </Inline>
   );
 
   const handlePress = () => {
@@ -107,7 +108,7 @@ export function ProviderDetailHeaderTitle({
   };
 
   return (
-    <View className="items-center justify-center">
+    <ContentStack align="center" justify="center">
       {canToggleConfig ? (
         <TactilePressable
           accessibilityHint={t('settings.provider.detail.toggleConfigHint')}
@@ -143,6 +144,6 @@ export function ProviderDetailHeaderTitle({
           </Text>
         </Animated.View>
       ) : null}
-    </View>
+    </ContentStack>
   );
 }

@@ -1,8 +1,9 @@
-import { Button, ContentState } from '@cherrystudio/ui/components';
+import { Button, ContentState, Typography } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Text, View } from 'react-native';
+import { View } from 'react-native';
 
 import { getSingleRouteParam } from '@/frontend/utils/routeParams';
 import {
@@ -41,7 +42,7 @@ export function SkillCandidateScreen() {
   if (inspection.isLoading) {
     return (
       <SkillPage headerProps={{ title: name ?? t('skills.candidate.title') }}>
-        {description ? <Text className="text-base text-foreground">{description}</Text> : null}
+        {description ? <Typography.Body>{description}</Typography.Body> : null}
         <ContentState.Loading layout="row" title={t('skills.loading')} />
       </SkillPage>
     );
@@ -103,13 +104,11 @@ export function SkillCandidateScreen() {
 
   return (
     <SkillPage footer={installAction} headerProps={headerProps}>
-      <Text className="text-base text-foreground" selectable>
-        {candidate.description}
-      </Text>
-      <View className="gap-3">
-        <Text accessibilityRole="header" className="text-base font-semibold text-error">
+      <Typography.Body selectable>{candidate.description}</Typography.Body>
+      <ContentStack gap="item">
+        <Typography.Body accessibilityRole="header" emphasis="strong" tone="error">
           {t('skills.candidate.invalidPackage')}
-        </Text>
+        </Typography.Body>
         {issues.map((issue) => {
           const message = formatSkillIssue(issue, t, language);
           return (
@@ -117,19 +116,19 @@ export function SkillCandidateScreen() {
               className="gap-0.5 border-t border-border-subtle pt-3"
               key={`${issue.code}:${issue.subject ?? ''}`}
             >
-              <Text className="text-sm font-medium text-foreground">{message.title}</Text>
+              <Typography.Compact emphasis="medium">{message.title}</Typography.Compact>
               {message.subject ? (
-                <Text className="font-mono text-xs text-muted-foreground" selectable>
+                <Typography.Caption format="code" selectable>
                   {message.subject}
-                </Text>
+                </Typography.Caption>
               ) : null}
               {message.description ? (
-                <Text className="text-xs text-muted-foreground">{message.description}</Text>
+                <Typography.Caption>{message.description}</Typography.Caption>
               ) : null}
             </View>
           );
         })}
-      </View>
+      </ContentStack>
     </SkillPage>
   );
 }

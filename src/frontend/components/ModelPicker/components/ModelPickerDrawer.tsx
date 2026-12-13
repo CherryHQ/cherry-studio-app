@@ -1,5 +1,6 @@
 import EyeIcon from '@cherrystudio/app-icons/icons/eye';
 import { ActionMenu, Button, ContentState } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { View } from 'react-native';
@@ -421,7 +422,7 @@ function ModelPickerDrawerContent({
     );
 
   return (
-    <View className="min-h-0 flex-1">
+    <ContentStack size="viewport">
       <ModelPickerSearch value={searchText} onChange={onSearchTextChange} onFocus={onSearchFocus}>
         {showBadges ? (
           <ActionMenu
@@ -455,7 +456,7 @@ function ModelPickerDrawerContent({
           </ActionMenu>
         ) : null}
       </ModelPickerSearch>
-      <View className="min-h-0 flex-1">
+      <ContentStack size="viewport">
         {!waitingForCatalog && error && picker.listItems.length === 0 ? (
           <View className="flex-1 justify-center px-6 py-8">
             <ContentState.Error
@@ -489,7 +490,7 @@ function ModelPickerDrawerContent({
             selectedModelId={selectedModelId}
           />
         )}
-      </View>
-    </View>
+      </ContentStack>
+    </ContentStack>
   );
 }

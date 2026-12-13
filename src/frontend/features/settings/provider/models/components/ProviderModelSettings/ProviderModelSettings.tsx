@@ -4,6 +4,7 @@ import {
   OptionPickerBottomSheet,
   Section,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
 import { layoutSpacing } from '@cherrystudio/ui/layout';
 import * as Clipboard from 'expo-clipboard';
@@ -106,7 +107,9 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
         : undefined;
     return (
       <Section.Item
-        description={error ? <Text className="text-error text-sm">{error}</Text> : undefined}
+        description={
+          error ? <Typography.Compact tone="error">{error}</Typography.Compact> : undefined
+        }
         disabled={disabled}
         key={field}
         label={fieldLabel(field)}
@@ -174,7 +177,7 @@ export function ProviderModelSettings({ value }: { value: ProviderModelSettingsV
           accessibilityLabel={`${t('settings.provider.models.addEndpointTypeLabel')}, ${value.endpoint.label}`}
           description={
             value.endpoint.error ? (
-              <Text className="text-error text-sm">{value.endpoint.error}</Text>
+              <Typography.Compact tone="error">{value.endpoint.error}</Typography.Compact>
             ) : undefined
           }
           disabled={disabled || value.endpoint.disabled}

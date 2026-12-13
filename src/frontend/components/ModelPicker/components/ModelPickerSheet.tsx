@@ -1,4 +1,5 @@
 import { BottomSheet, type BottomSheetSize, SearchField } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { type ReactNode, useCallback, useLayoutEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Keyboard, View } from 'react-native';
@@ -98,7 +99,7 @@ export function ModelPickerSearch({
   const { t } = useTranslation();
   return (
     <View className="flex-row items-center gap-2 px-5 pb-2">
-      <View className="min-w-0 flex-1">
+      <ContentStack size="remaining">
         <SearchField
           accessibilityLabel={t('modelPicker.searchPlaceholder')}
           clearAccessibilityLabel={t('common.clear')}
@@ -111,7 +112,7 @@ export function ModelPickerSearch({
           value={value}
           variant="subtle"
         />
-      </View>
+      </ContentStack>
       {children}
     </View>
   );

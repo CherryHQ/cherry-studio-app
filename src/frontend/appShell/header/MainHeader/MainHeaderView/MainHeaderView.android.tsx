@@ -1,4 +1,5 @@
 import ArrowLeftIcon from '@cherrystudio/app-icons/icons/arrow-left';
+import { ContentStack, Inline } from '@cherrystudio/ui/layout';
 import { useTranslation } from 'react-i18next';
 import { Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,7 +44,7 @@ export function MainHeaderView({
         {/* The chat route is a drawer root, so the route policy resolves this
             leading action to the sidebar button, or to none when the file pane or a fold
             holds the column. */}
-        <View className="shrink-0 items-start">
+        <ContentStack align="start" size="fixed">
           <HeaderActionGroup
             actions={
               selection
@@ -62,8 +63,8 @@ export function MainHeaderView({
             }
             placement="left"
           />
-        </View>
-        <View className="min-w-0 flex-1 flex-row items-center gap-2" pointerEvents="box-none">
+        </ContentStack>
+        <Inline gap="compact" size="remaining" pointerEvents="box-none">
           {selection ? (
             <Text className="w-full text-center font-semibold text-base text-foreground">
               {t('common.selection.count', { count: selection.selectedCount })}
@@ -80,14 +81,14 @@ export function MainHeaderView({
               <MainHeaderAgentSwitch onPress={onAgentSwitch} />
             </View>
           ) : null}
-        </View>
-        <View className="shrink-0 items-end">
+        </Inline>
+        <ContentStack align="end" size="fixed">
           {selection ? (
             <View className="w-12" />
           ) : (
             <HeaderActionGroup actions={rightActions} placement="right" />
           )}
-        </View>
+        </ContentStack>
       </View>
     </View>
   );

@@ -1,4 +1,6 @@
 import TriangleAlertIcon from '@cherrystudio/app-icons/icons/triangle-alert';
+import { Typography } from '@cherrystudio/ui/components';
+import { Inline } from '@cherrystudio/ui/layout';
 import { memo, type ReactNode, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { StyleSheet, Text, View } from 'react-native';
@@ -55,16 +57,16 @@ export const UserMessage = memo(function UserMessage({
               <View className="w-full items-end gap-1">
                 {notices.map((notice) =>
                   notice.tone === 'neutral' ? (
-                    <Text className="text-right text-muted-foreground text-xs" key={notice.key}>
+                    <Typography.Caption align="right" key={notice.key}>
                       {notice.text}
-                    </Text>
+                    </Typography.Caption>
                   ) : (
-                    <View className="flex-row items-start gap-1.5" key={notice.key}>
+                    <Inline align="start" gap="snug" key={notice.key}>
                       <TriangleAlertIcon className="mt-0.5 size-3.5 shrink-0 text-warning" />
                       <Text className="min-w-0 shrink text-muted-foreground text-xs">
                         {notice.text}
                       </Text>
-                    </View>
+                    </Inline>
                   ),
                 )}
               </View>

@@ -1,6 +1,7 @@
+import { Typography } from '@cherrystudio/ui/components';
 import { LegendList } from '@legendapp/list/react-native';
 import { useMemo, useState } from 'react';
-import { PixelRatio, Text, View } from 'react-native';
+import { PixelRatio, View } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
@@ -79,7 +80,7 @@ export function ArtifactImagePages({
         return (
           <View className="self-center gap-2" style={{ width: pageWidth }}>
             {images.length > 1 ? (
-              <Text className="text-center text-muted-foreground text-sm">{item.label}</Text>
+              <Typography.Description align="center">{item.label}</Typography.Description>
             ) : null}
             <View className="overflow-hidden" style={{ width: pageWidth, height: pageHeight }}>
               <ZoomableImage

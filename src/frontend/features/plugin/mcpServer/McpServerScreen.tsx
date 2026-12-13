@@ -7,7 +7,9 @@ import {
   TextField,
   useAlert,
   useToast,
+  Typography,
 } from '@cherrystudio/ui/components';
+import { Inline, ContentStack } from '@cherrystudio/ui/layout';
 import { useQueryClient } from '@tanstack/react-query';
 import { clearInitialURL } from 'expo-linking';
 import {
@@ -189,19 +191,15 @@ function McpServerIdentity({
   const status = getServerStatus(server, summary);
 
   return (
-    <View className="flex-row items-center gap-4">
+    <Inline gap="group">
       <PluginIcon size="large" source={mcpIcon} />
-      <View className="min-w-0 flex-1 gap-1">
+      <ContentStack gap="tight" size="remaining">
         <View className="min-w-0 flex-row items-center gap-2">
-          <Text
-            accessibilityRole="header"
-            className="shrink text-2xl font-semibold text-foreground"
-            numberOfLines={1}
-          >
+          <Typography.SectionTitle accessibilityRole="header" fit="shrink" numberOfLines={1}>
             {server.name}
-          </Text>
+          </Typography.SectionTitle>
         </View>
-        <Text className="text-sm text-muted-foreground">
+        <Typography.Description>
           <Text
             className={
               status === 'connected'
@@ -216,9 +214,9 @@ function McpServerIdentity({
           {summary?.toolCount === undefined
             ? null
             : ` · ${t('settings.mcp.list.toolCount', { count: summary.toolCount })}`}
-        </Text>
-      </View>
-    </View>
+        </Typography.Description>
+      </ContentStack>
+    </Inline>
   );
 }
 
@@ -546,21 +544,21 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
         {server ? (
           <McpServerIdentity server={server} summary={summary} />
         ) : (
-          <View className="flex-row items-center gap-4">
+          <Inline gap="group">
             <PluginIcon size="large" source={mcpIcon} />
-            <View className="min-w-0 flex-1 gap-1">
-              <Text
+            <ContentStack gap="tight" size="remaining">
+              <Typography.SectionTitle
                 accessibilityRole="header"
-                className="text-2xl font-semibold text-foreground"
+
                 numberOfLines={1}
               >
                 {t('settings.mcp.defaultName')}
-              </Text>
-              <Text className="text-sm text-muted-foreground">{t('plugins.custom.summary')}</Text>
-            </View>
-          </View>
+              </Typography.SectionTitle>
+              <Typography.Description>{t('plugins.custom.summary')}</Typography.Description>
+            </ContentStack>
+          </Inline>
         )}
-        <View className="gap-4">
+        <ContentStack gap="group">
           <FormField label={t('settings.mcp.oauth.authentication')}>
             <Tabs
               items={[
@@ -583,11 +581,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                 value={form.clientId}
                 placeholder={t('settings.mcp.oauth.optional')}
               />
-              <Text className="text-xs text-muted-foreground">
-                {t('settings.mcp.oauth.clientIdHint')}
-              </Text>
+              <Typography.Caption>{t('settings.mcp.oauth.clientIdHint')}</Typography.Caption>
               {server?.origin !== 'builtin' && server?.oauth ? (
-                <View className="flex-row gap-3">
+                <Inline align="stretch" gap="item">
                   <Button disabled={isBusy} onPress={() => void handleSave(true)}>
                     {t('settings.mcp.oauth.reconnect')}
                   </Button>
@@ -598,7 +594,7 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
                   >
                     {t('settings.mcp.oauth.disconnect')}
                   </Button>
-                </View>
+                </Inline>
               ) : null}
             </FormField>
           ) : null}
@@ -623,7 +619,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               value={form.endpointUrl}
             />
             {showHttpWarning ? (
-              <Text className="text-warning text-xs">{t('settings.mcp.fields.httpWarning')}</Text>
+              <Typography.Caption tone="warning">
+                {t('settings.mcp.fields.httpWarning')}
+              </Typography.Caption>
             ) : null}
           </FormField>
           <FormField label={t('settings.mcp.fields.headers')}>
@@ -638,11 +636,9 @@ function McpServerEditor({ server, serverId }: { server?: McpServer; serverId?: 
               textAlignVertical="top"
               value={form.headers}
             />
-            <Text className="text-muted-foreground text-xs">
-              {t('settings.mcp.fields.headersHint')}
-            </Text>
+            <Typography.Caption>{t('settings.mcp.fields.headersHint')}</Typography.Caption>
           </FormField>
-        </View>
+        </ContentStack>
         {saveFailure ? (
           <ContentState.Error
             layout="leading"

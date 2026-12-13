@@ -6,6 +6,7 @@ import {
   Skeleton,
   useComposerExpansion,
 } from '@cherrystudio/ui/components';
+import { ContentStack } from '@cherrystudio/ui/layout';
 import { duration, easing, spring } from '@cherrystudio/ui/motion';
 import { useLiveReducedMotion } from '@cherrystudio/ui/motion-preferences';
 import {
@@ -168,9 +169,9 @@ export function ExpandedAnswerProvider({
     <ExpandAnswerContextProvider value={expand}>
       {/* Measure the unclipped workspace height here so a clipped frame can never overwrite the
           resting baseline used on subsequent opens. */}
-      <View
+      <ContentStack
         accessibilityElementsHidden={Boolean(request)}
-        className="flex-1"
+        size="fill"
         importantForAccessibility={request ? 'no-hide-descendants' : 'auto'}
         onLayout={(event) => {
           if (!request) setTranscriptHeight(event.nativeEvent.layout.height);
@@ -188,7 +189,7 @@ export function ExpandedAnswerProvider({
             {children}
           </View>
         </Animated.View>
-      </View>
+      </ContentStack>
       {expanded && row ? (
         <ExpandedAnswer
           row={row}
