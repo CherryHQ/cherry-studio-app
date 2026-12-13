@@ -176,11 +176,34 @@ export const BedrockExtension = ProviderExtension.create({
 export const PerplexityExtension = ProviderExtension.create({
   name: 'perplexity',
   supportsImageGeneration: false,
-  create: (settings) =>
+  create: (settings) => {
+    let isPerplexityHost = !settings.baseURL;
+    if (settings.baseURL) {
+      try {
+        isPerplexityHost = new URL(settings.baseURL).hostname.toLowerCase() === 'api.perplexity.ai';
+      } catch {
+        isPerplexityHost = false;
+      }
+    }
+    const existingHeaders = settings.headers ?? {};
+    const hasIntegrationHeader = Object.keys(existingHeaders).some(
+      (key) => key.toLowerCase() === 'x-pplx-integration',
+    );
+    const nextSettings =
+      isPerplexityHost && !hasIntegrationHeader
+        ? {
+            ...settings,
+            headers: {
+              ...existingHeaders,
+              'X-Pplx-Integration': 'cherry-studio-app',
+            },
+          }
+        : settings;
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- load this SDK only when creating its provider
-    (require('@ai-sdk/perplexity') as typeof import('@ai-sdk/perplexity')).createPerplexity(
-      settings,
-    ),
+    return (require('@ai-sdk/perplexity') as typeof import('@ai-sdk/perplexity')).createPerplexity(
+      nextSettings,
+    );
+  },
 } as const satisfies ProviderExtensionConfig<PerplexityProviderSettings, ProviderV3, 'perplexity'>);
 
 export const MistralExtension = ProviderExtension.create({
