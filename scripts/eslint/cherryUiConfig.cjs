@@ -18,6 +18,7 @@ const cherryUiLayoutClipPrimitives = [
   'packages/ui/src/components/drawer/use-branch-canvas.ts',
   'packages/ui/src/components/effort-picker/use-effort-clip.ts',
   'packages/ui/src/components/image-editor/image-crop-canvas.tsx',
+  'packages/ui/src/components/media-workspace/use-workspace-viewport.ts',
   'packages/ui/src/components/menu/anchored-menu-surface.tsx',
   'packages/ui/src/layout/keyboard-spacer.tsx',
 ];

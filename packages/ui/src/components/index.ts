@@ -486,3 +486,23 @@ export { PageControls } from './page-controls';
 export type { PageControlsProps } from './page-controls';
 export { TranscriptSelection } from './transcript-list/selection';
 export type { TranscriptSelectionControls } from './transcript-list/drag-selection';
+export { ExportPreview } from './export-preview';
+export { SelectionActions } from './selection-actions/selection-actions';
+export type { SelectionActionsProps } from './selection-actions/selection-actions';
+export { ImageSelectionGrid } from './selection-actions/image-selection-grid';
+export { Gallery } from './gallery';
+export type {
+  GalleryCardProps,
+  GalleryCell,
+  GalleryOrigin,
+  GalleryStageHandle,
+  GalleryStageItem,
+} from './gallery';
+export { ParameterTrigger } from './parameters/trigger';
+export { useParameterToolbar } from './parameters/use-parameter-toolbar';
+export { RatioPicker } from './parameters/ratio-picker';
+export { ParameterSheet } from './parameters/sheet';
+export { SurfaceStatusBar } from './surface-status-bar';
+export { MediaWorkspace } from './media-workspace/media-workspace';
+export { MediaToolbar } from './media-workspace/toolbar';
+export { MediaDetails } from './media-workspace/details';

@@ -107,6 +107,17 @@ imports here remain available alongside the dedicated entry points below.
 | User messages, author identity, reply actions, settlement and quoted context | `MessageBubble`, `MessageAuthor`, `MessageFooter`, `MessageActions`, `MessageQuote` |
 | Previous and next buttons with a spoken position | `PageControls` |
 | Drag or tap to select transcript rows, keep the editor mounted, and measure the action bar | `TranscriptSelection` |
+| Preview documents and attachments with floating formats, measured clearance and export actions | `ExportPreview` |
+| Measure multi-select actions and pick images in a two-column gallery | `SelectionActions`, `ImageSelectionGrid` |
+| Feature a recent mosaic above a virtualized grid and open a snapping stage from a measured thumbnail | `Gallery` |
+| Open parameters from a form or a measured action row with an invalid or active marker | `ParameterTrigger` |
+| Measure a primary choice and an optional settings summary in a constrained editor toolbar | `useParameterToolbar` |
+| Present a grouped, keyboard-aware configuration form and one reversible detail page | `ParameterSheet` |
+| Choose a dimension from measured cards or quick presets | `RatioPicker` |
+| Set platform status bar contrast from the active surface | `SurfaceStatusBar` |
+| Compose an image viewport with keyboard-aware progress, version preview and a measured editor | `MediaWorkspace` |
+| Navigate between a media overview and a focused item, including full-screen controls | `MediaToolbar` |
+| Show selectable source text, a copy action and grouped media properties | `MediaDetails` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -176,6 +187,7 @@ for measurements and native styles.
 | Elevate content over a composer and release screen chrome independently | `FullScreenLayerHost`, `FullScreenLayerProvider`, `useFullScreenLayer`, `useFullScreenLayerProgress`, `useIsFullScreenLayerCoveringChrome`, `useIsFullScreenLayerPresented` |
 | Keep an overlay header in sync with the reader and input | `ConversationFrame`, `useTranscriptInsets` |
 | Suspend off-screen streaming content and keep reading position across disclosures | `MessageListLiveTailProvider`, `useMessageListLiveTailVisible`, `useMessageListDisclosureToggle` |
+| Keep a mounted overlay hidden from touch and accessibility, or constrain absolute children to side safe areas | `OverlayLayer`, `SideSafeFrame` |
 
 ## Motion
 
