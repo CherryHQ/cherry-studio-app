@@ -1,4 +1,6 @@
 import type {
+  SubagentCommand,
+  SubagentSummary,
   AgentReplyPartEdit,
   AgentUserAnswers,
   AgentUserQuestions,
@@ -176,8 +178,23 @@ export type RuntimeImageProcessor = {
   ): Promise<RuntimePreparedImage | undefined>;
 };
 
+// The engine keeps these identifiers stable across replays of the same tool task.
+export type RuntimeSubagentCall = {
+  callId: string;
+  taskId: number;
+  sessionId: string;
+  userId: string;
+  answerId: string;
+};
+
 /** Callbacks are reconstructed for the current process; never serialized with a conversation. */
 export type RuntimeExecutionPorts = {
+  subagent?(
+    identity: RuntimeExecutionIdentity,
+    call: RuntimeSubagentCall,
+    command: SubagentCommand,
+    signal: AbortSignal,
+  ): Promise<SubagentSummary | SubagentSummary[]>;
   scriptSandbox?: RuntimeScriptSandbox;
   imageProcessor?: RuntimeImageProcessor;
   writeToolOutput?(
@@ -255,6 +272,8 @@ export type RuntimeConversationConfiguration = {
   /** Host-owned replaceable system sections, seeded once for this configuration. */
   initialInstructions?: readonly { key: string; text: string }[];
   options: RuntimeOptions;
+  /** Only standard, single-answer turns may delegate tasks. */
+  subagents?: boolean;
   /** The current offered schema/catalog; execution resolves the owning durable run through ports. */
   tools: readonly RuntimeTool[];
   mcpNamespaces?: readonly RuntimeMcpNamespace[];
@@ -264,6 +283,7 @@ export type RuntimeConversationConfiguration = {
 };
 
 export type RuntimeConversationSeed = {
+  ownerTaskId?: number;
   lane: RuntimeLane;
   /** Cherry-owned history revision. A different revision must never resume this working copy. */
   revision: number;

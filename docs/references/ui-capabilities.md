@@ -97,6 +97,7 @@ imports here remain available alongside the dedicated entry points below.
 | Render a deep-imported app icon with a semantic size and foreground tone, including the message toolbar and button slots | `Glyph` |
 | Display removable attachment previews and pending imports with native drag feedback | `AttachmentTray` |
 | Switch the primary action between send and recording, including live level, status and cancellation | `RecordingControl` |
+| Live audio voice visualizer and full-screen dictation overlay | `VoiceVisualizer` |
 | Display pending input order, preview and mutually exclusive submit and removal states | `InputQueue` |
 | Browse a collection, select attachments or choose folders | `FileCollection`, `FileTree` |
 | Jump within paginated history from a scroll-linked index | `TurnDirectory`, `useTurnDirectory` |
