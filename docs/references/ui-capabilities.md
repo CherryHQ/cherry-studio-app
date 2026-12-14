@@ -118,6 +118,12 @@ imports here remain available alongside the dedicated entry points below.
 | Compose an image viewport with keyboard-aware progress, version preview and a measured editor | `MediaWorkspace` |
 | Navigate between a media overview and a focused item, including full-screen controls | `MediaToolbar` |
 | Show selectable source text, a copy action and grouped media properties | `MediaDetails` |
+| Show playback state, a speed menu and optional return to the source | `PlaybackBar` |
+| Present a welcome screen and measured setup steps with a shared brand mark | `FirstUse` |
+| Frame a scanner, display a selectable verification code and summarize step progress | `Verification` |
+| Display an offer with optional consent, an order summary and comparative usage | `Offer`, `Order`, `Usage` |
+| Render nonnegative series, including stacks, gaps and controlled selection | `BarChart` |
+| Present coordinated trends, composition, ranked shares, sample metrics and selectable measurements | `Analytics` |
 
 Use `Button` for standard actions. Choose `destructive-outline` for a lower-emphasis destructive
 action with an error-colored label and a neutral outline, or `destructive` for a filled action.
@@ -188,6 +194,7 @@ for measurements and native styles.
 | Keep an overlay header in sync with the reader and input | `ConversationFrame`, `useTranscriptInsets` |
 | Suspend off-screen streaming content and keep reading position across disclosures | `MessageListLiveTailProvider`, `useMessageListLiveTailVisible`, `useMessageListDisclosureToggle` |
 | Keep a mounted overlay hidden from touch and accessibility, or constrain absolute children to side safe areas | `OverlayLayer`, `SideSafeFrame` |
+| Share reserved space below the header with the active playback overlay | `PlaybackInsetProvider`, `usePlaybackInset` |
 
 ## Motion
 
@@ -243,6 +250,9 @@ and success, warning, or error for a confirmed outcome.
 
 ## Utilities
 
+Use `useResetScrollOnChange` from `@cherrystudio/ui/utils` for a mounted result list.
+Pass the query or sort identity, excluding the page cursor, so pagination preserves position.
+
 Import `useThemeColor` and `ThemeColorName` from `@cherrystudio/ui/utils` for native color
 inputs such as SVG strokes. Token names come from the design contract. Prefer semantic props
 when a component already owns the color.
@@ -253,6 +263,11 @@ handler must read the latest committed callback without replacing the recognizer
 Use `useNextFrame` from `@cherrystudio/ui/utils` for cancellable layout work or
 `useAfterNextFrame` to react once when a condition becomes active. Both cancel pending work
 on unmount.
+
+Use `useTransientValue` from `@cherrystudio/ui/utils` with `feedbackDuration` for a copy
+confirmation, temporary highlight or delivery receipt. Pass the item identity as a reset key
+when the component can be reused for different content. Keep a shared selection store in the
+caller when multiple rows need to subscribe to the same action.
 
 ## Enforcement
 

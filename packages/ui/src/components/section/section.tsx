@@ -400,7 +400,9 @@ function SectionRoot({
             ? 'bg-transparent'
             : variant === 'grouped'
               ? 'overflow-hidden rounded-2xl bg-card'
-              : 'bg-transparent',
+              : variant === 'card'
+                ? 'overflow-hidden rounded-2xl bg-card py-1'
+                : 'bg-transparent',
           contentClassName,
         )}
         style={{ borderCurve: 'continuous' }}

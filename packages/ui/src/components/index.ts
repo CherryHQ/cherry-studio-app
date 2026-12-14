@@ -23,6 +23,7 @@ export type {
 } from './avatar';
 export { BackgroundPressArea, BackgroundPressExclusion } from './background-press';
 export type { BackgroundPressAreaProps } from './background-press';
+export { BarChart, type BarChartPoint, type BarChartProps } from './bar-chart';
 export { BottomSheet, BottomSheetBoundsProvider, BottomSheetProvider } from './bottom-sheet';
 export type {
   BottomSheetBackAction,
@@ -506,3 +507,11 @@ export { SurfaceStatusBar } from './surface-status-bar';
 export { MediaWorkspace } from './media-workspace/media-workspace';
 export { MediaToolbar } from './media-workspace/toolbar';
 export { MediaDetails } from './media-workspace/details';
+export { PlaybackBar } from './playback-bar/playback-bar';
+export { FirstUse } from './first-use/first-use';
+export type { FirstUseProps } from './first-use/first-use';
+export { Verification } from './verification/verification';
+export { Offer } from './offer/offer';
+export { Order } from './offer/order';
+export { Usage } from './offer/usage';
+export { Analytics } from './analytics/analytics';
