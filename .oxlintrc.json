@@ -37,9 +37,19 @@
     "unicorn/no-useless-spread": "off",
     "unicorn/no-new-array": "off",
     "eslint/no-control-regex": "off",
-    "unicorn/no-useless-fallback-in-spread": "warn"
+    "unicorn/no-useless-fallback-in-spread": "warn",
+    "react/immutability": "off",
+    "react/exhaustive-effect-dependencies": "off",
+    "react/capitalized-calls": "off"
   },
   "overrides": [
+    {
+      "files": ["**/*.stories.tsx"],
+      "rules": {
+        "react/set-state-in-effect": "off",
+        "react/refs": "off"
+      }
+    },
     {
       "files": [
         "src/frontend/appShell/conversation/__tests__/ConversationSourceBoundary.test.tsx",
