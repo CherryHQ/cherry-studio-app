@@ -24,7 +24,6 @@ const mockUpdate = {
 jest.mock('@/frontend/data/BackendProvider', () => ({ useBackendModule: () => mockUpdate }));
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
 jest.mock('@/frontend/utils/openExternalUrl', () => ({ openExternalUrl: jest.fn() }));
-jest.mock('@cherrystudio/ui/utils', () => ({ normalizeFontSizeStep: () => 0 }));
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({
     t: (key: string) => (key.startsWith('common.copy') ? `translated ${key}` : key),

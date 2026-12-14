@@ -39,7 +39,11 @@ it.each([
   act(() => {
     card = create(list.props.renderItem({ item, index: 0 }));
   });
-  const target = card!.root.findByProps({ testID: 'painting-template-sunrise' });
+  const target = card!.root.findByProps({
+    testID: 'painting-template-sunrise',
+    accessibilityRole: 'button',
+    accessibilityLabel: 'Sunrise',
+  });
   expect(target.props.style.width).toBe(width);
   const view = View as unknown as { prototype: ViewInstance };
   const measure = jest

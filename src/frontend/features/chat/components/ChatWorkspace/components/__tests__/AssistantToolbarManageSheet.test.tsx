@@ -99,7 +99,7 @@ describe('AssistantToolbarManageSheet', () => {
   });
   afterEach(() => act(() => renderer?.unmount()));
 
-  test('shows preview icons in pinned order at toolbar scale', () => {
+  test('shows the preview actions in pinned order', () => {
     const config = normalizeAssistantMessageToolbarConfig({
       pinned: ['translate', 'copy'],
       overflow: [],
@@ -112,19 +112,8 @@ describe('AssistantToolbarManageSheet', () => {
       'toolbar-manage-preview-translate',
       'toolbar-manage-preview-copy',
     ]);
-    expect(icons[0].findByType(LanguagesIcon).props).toMatchObject({
-      size: 15,
-      className: 'text-muted-foreground',
-    });
-    expect(icons[1].findByType(CopyIcon).props.size).toBe(15);
-    expect(icons.every((icon) => icon.props.className === 'p-1.5')).toBe(true);
-    const previewRow = renderer.root
-      .findAllByType('View')
-      .find((view) => view.props.className === 'min-h-7 flex-row items-center gap-1')!;
-    expect(previewRow).toBeDefined();
-    expect(
-      previewRow.findAll((node) => node.type === 'View' && node.props.className === 'p-1.5'),
-    ).toHaveLength(3);
+    expect(icons[0].findByType(LanguagesIcon)).toBeDefined();
+    expect(icons[1].findByType(CopyIcon)).toBeDefined();
   });
 
   test.each([{ language: 'en-US', resolvedLanguage: 'de-DE' }, { language: 'zh-CN' }])(

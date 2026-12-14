@@ -4,14 +4,7 @@ import {
   type PopoverMenuProps,
 } from '@cherrystudio/ui/components';
 import type { ReactNode } from 'react';
-import {
-  AccessibilityInfo,
-  AppState,
-  type AppStateStatus,
-  Platform,
-  Pressable,
-  Text,
-} from 'react-native';
+import { AccessibilityInfo, AppState, type AppStateStatus, Platform, Text } from 'react-native';
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 
 import {
@@ -203,11 +196,12 @@ beforeEach(() => {
 test('signed-out avatar opens sign-in directly without an account popover', () => {
   const { renderer } = renderMenu();
   expect(PopoverMenu).not.toHaveBeenCalled();
-  const trigger = renderer.root.findByType(Pressable);
-  expect(trigger.props).toMatchObject({
+  const trigger = renderer.root.findByProps({
     testID: 'account-avatar-menu',
-    accessibilityLabel: 'account.login.signIn',
     accessibilityRole: 'button',
+  });
+  expect(trigger.props).toMatchObject({
+    accessibilityLabel: 'account.login.signIn',
     accessibilityState: { disabled: false },
   });
   act(() => trigger.props.onPress());
@@ -218,7 +212,9 @@ test('signed-out avatar opens sign-in directly without an account popover', () =
 test('disables direct sign-in while the account is busy', () => {
   mockAccountState = { ...baseAccount, isBusy: true };
   const { renderer } = renderMenu();
-  expect(renderer.root.findByType(Pressable).props).toMatchObject({
+  expect(
+    renderer.root.findByProps({ testID: 'account-avatar-menu', accessibilityRole: 'button' }).props,
+  ).toMatchObject({
     disabled: true,
     accessibilityState: { disabled: true },
   });

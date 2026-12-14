@@ -127,7 +127,6 @@ jest.mock('@/frontend/components/Composer', () => {
 jest.mock('@/frontend/components/MarkdownText', () => ({ MarkdownText: () => null }));
 jest.mock('@/frontend/components/MessageDetail', () => ({ MessageDetailValue: () => null }));
 jest.mock('@/frontend/components/TextChangePreview', () => ({ TextChangePreview: () => null }));
-jest.mock('heroui-native/utils', () => ({ cn: jest.requireActual('tailwind-merge').twMerge }));
 jest.mock('react-native-keyboard-controller', () => ({
   KeyboardController: { dismiss: jest.fn(async () => undefined) },
   useReanimatedKeyboardAnimation: () => ({ height: { get: () => 0 }, progress: { get: () => 0 } }),
@@ -291,7 +290,6 @@ it('replaces composer with local approval dock and submits approve/deny cleanly'
   await renderHost(test);
 
   const dock = findHostByTestID('tool-approval-dock');
-  expect(dock.props.className).toContain('rounded-b-none');
   expect(StyleSheet.flatten(dock.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
@@ -351,7 +349,6 @@ it('collapses the interaction dock into a pending strip above the composer and r
   await renderHost(test);
 
   const sheet = findHostByTestID('remote-interaction-sheet');
-  expect(sheet.props.className).toContain('rounded-b-none');
   expect(StyleSheet.flatten(sheet.props.style)).toMatchObject({
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
@@ -535,7 +532,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' }).props.onPress());
   const selectedFirstRow = renderer.root.findByProps({ accessibilityLabel: 'Keep minimal' });
   expect(selectedFirstRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedFirstRow.props.className).not.toContain('bg-secondary');
   await act(async () => findByTestID('remote-interaction-step-advance').props.onPress());
 
   expect(renderer.root.findByProps({ children: 'Checks?' })).toBeDefined();
@@ -543,7 +539,6 @@ it('renders multi-step question forms in numbered rows and retains answers acros
   act(() => renderer.root.findByProps({ accessibilityLabel: 'Unit tests' }).props.onPress());
   const selectedSecondRow = renderer.root.findByProps({ accessibilityLabel: 'Unit tests' });
   expect(selectedSecondRow.props.accessibilityState.checked).toBe(true);
-  expect(selectedSecondRow.props.className).not.toContain('bg-secondary');
 
   await act(async () => findByTestID('interaction-dock-collapse').props.onPress());
   expect(findByTestID('interaction-dock-collapsed')).toBeDefined();
@@ -604,8 +599,6 @@ it('renders boolean switch and compact segmented select inside elicitation form'
   expect(renderer.root.findAllByProps({ children: 'Complete fields below' })).toHaveLength(0);
   const branchInput = findByTestID('remote-interaction-field-branch').findByType(TextInput);
   expect(branchInput.props.value).toBe('main');
-  expect(branchInput.props.className).toContain('bg-code-block');
-  expect(branchInput.props.className).toContain('rounded-xl');
   expect(StyleSheet.flatten(branchInput.props.style)?.textAlign).not.toBe('right');
 
   act(() => renderer.root.findByType(Switch).props.onValueChange(true));

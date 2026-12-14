@@ -141,6 +141,7 @@ jest.mock('../RemoteComposer', () => ({ RemoteComposer: () => null }));
 describe('remote composer session', () => {
   const source = {
     scope: 'source',
+    catalog: { listAgents: jest.fn(), listSessions: jest.fn() },
     draftScope: 'binding',
     ref: { kind: 'desktop', connectionId: 'desktop' },
   } as const;

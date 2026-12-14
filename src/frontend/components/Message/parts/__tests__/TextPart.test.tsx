@@ -22,6 +22,7 @@ jest.mock('@cherrystudio/ui/components', () => ({
 }));
 
 jest.mock('uniwind', () => ({
+  useUniwind: () => ({ theme: 'light' }),
   useCSSVariable: () => ['#000000'],
   useResolveClassNames: () => ({ fontSize: 16 }),
 }));

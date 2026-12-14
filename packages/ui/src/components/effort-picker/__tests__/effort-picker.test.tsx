@@ -5,6 +5,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { haptics } from '../../../haptics';
 import { duration, easing } from '../../../motion';
+import { findPressTarget } from '../../__tests__/_press-target';
 import { EffortBackdrop } from '../effort-backdrop';
 import { EffortPicker } from '../effort-picker';
 import { EffortSliderTrack } from '../effort-slider-track';
@@ -304,11 +305,11 @@ describe('EffortPicker motion', () => {
   }
 
   function pressGauge() {
-    act(() => renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props.onPress());
+    act(() => findPressTarget(renderer, 'chat-input-effort-gauge').props.onPress());
   }
 
   function reopen() {
-    act(() => renderer.root.findByProps({ testID: 'chat-input-effort-reopen' }).props.onPress());
+    act(() => findPressTarget(renderer, 'chat-input-effort-reopen').props.onPress());
   }
 
   function open() {
@@ -455,7 +456,7 @@ describe('EffortPicker motion', () => {
     });
     open();
     const { onAccessibilityAction } = node('chat-input-effort-slider-control').props;
-    const { onPress } = renderer.root.findByProps({ testID: 'chat-input-effort-gauge' }).props;
+    const { onPress } = findPressTarget(renderer, 'chat-input-effort-gauge').props;
     act(() =>
       renderer.update(
         <EffortPicker

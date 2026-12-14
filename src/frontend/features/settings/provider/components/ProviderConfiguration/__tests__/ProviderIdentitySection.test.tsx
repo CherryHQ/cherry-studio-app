@@ -8,6 +8,8 @@ import { ProviderIdentitySection } from '../components/ProviderIdentitySection';
 
 let mockCanEditProvider = true;
 
+jest.mock('@test/cherry-ui/input', () => ({ Input: 'Input' }));
+
 jest.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),
 }));

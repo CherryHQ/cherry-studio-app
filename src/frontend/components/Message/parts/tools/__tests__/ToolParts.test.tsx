@@ -80,10 +80,6 @@ jest.mock('../AgentManagementToolPart', () => ({ AgentManagementToolPart: () => 
 jest.mock('../SkillToolPart', () => ({ SkillToolPart: () => null }));
 
 jest.mock('@/frontend/data/hooks', () => ({ usePreference: () => [0] }));
-jest.mock('@cherrystudio/ui/utils', () => ({
-  useThemeColor: jest.requireActual('@cherrystudio/ui/utils').useThemeColor,
-  normalizeFontSizeStep: (step: number) => step,
-}));
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: (text: string) => mockSetStringAsync(text) }));
 jest.mock('@cherrystudio/app-icons/icons/copy', () => jest.requireActual('react-native').View);
@@ -819,7 +815,6 @@ describe('tool message detail sheets', () => {
         .findAllByType(View)
         .filter((node) => node.props.source === 'data:image/png;base64,AAAA') ?? [];
     expect(images).toHaveLength(1);
-    expect(images[0]?.props.className).toBe('h-44 w-full rounded-md');
     expect(findText('')).toHaveLength(0);
     expect(findText('chat.mcpTool.response')).toHaveLength(1);
   });

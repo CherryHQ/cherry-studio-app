@@ -23,6 +23,7 @@ jest.mock('@shopify/flash-list', () => ({
 jest.mock('react-native', () => {
   const { createElement } = jest.requireActual('react');
   return {
+    Platform: { OS: 'ios' },
     StyleSheet: { absoluteFill: { bottom: 0, left: 0, position: 'absolute', right: 0, top: 0 } },
     View: (props: object) => createElement('View', props),
   };
@@ -67,16 +68,9 @@ jest.mock('@/frontend/components/FileEntryPreview', () => ({
   FileEntryPreview: (props: object) =>
     jest.requireActual('react').createElement('FileEntryPreview', props),
 }));
-jest.mock('@/frontend/components/Selection', () => ({
-  orderedSelection: (selected: ReadonlySet<string>, order: readonly string[]) =>
-    order.filter((id) => selected.has(id)),
-  toggleSelection: (selected: ReadonlySet<string>, id: string) => {
-    const next = new Set(selected);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    return next;
-  },
-}));
+jest.mock('@/frontend/components/Selection', () =>
+  jest.requireActual('@/frontend/components/Selection/selection'),
+);
 jest.mock('@test/cherry-ui/use-layout-width', () => ({
   useLayoutWidth: () => ({ onLayout: jest.fn(), width: 390 }),
 }));
@@ -123,25 +117,25 @@ describe('PaintingImageSelection', () => {
     act(() => cells[0].props.onPress());
     expect(list.props.extraData).toEqual(new Set(['c', 'a']));
     expect(cells.map((cell) => cell.props.accessibilityState.checked)).toEqual([true, false, true]);
-    act(() => renderer.root.findAllByType('Button' as never)[1].props.onPress());
+    act(() => renderer.root.findByProps({ children: 'common.share' }).props.onPress());
     expect(onShare).toHaveBeenCalledWith(['a', 'c']);
   });
 
-  it('aligns bottom controls with chat share footer pills', () => {
+  it('selects all distinct images and disables sharing again after clearing the selection', () => {
+    const onShare = jest.fn();
     act(() => {
       renderer = create(
-        <PaintingImageSelection
-          fileIds={['img-1', 'img-2']}
-          onClose={jest.fn()}
-          onShare={jest.fn()}
-        />,
+        <PaintingImageSelection fileIds={['a', 'b', 'a']} onClose={jest.fn()} onShare={onShare} />,
       );
     });
 
-    const buttons = renderer.root.findAllByType('Button' as never);
-    expect(buttons).toHaveLength(2);
-    expect(buttons[0].props).toMatchObject({ shape: 'pill', size: 'footer', variant: 'tonal' });
-    expect(buttons[1].props).toMatchObject({ disabled: true, shape: 'pill', size: 'footer' });
-    expect(renderer.root.findAllByType('SelectionFooter' as never)).toHaveLength(1);
+    const action = (label: string) => renderer.root.findByProps({ children: label });
+    expect(action('common.share').props.disabled).toBe(true);
+    act(() => action('common.selection.selectAll').props.onPress());
+    expect(action('common.share').props.disabled).toBe(false);
+    act(() => action('common.share').props.onPress());
+    expect(onShare).toHaveBeenCalledWith(['a', 'b']);
+    act(() => action('common.selection.deselectAll').props.onPress());
+    expect(action('common.share').props.disabled).toBe(true);
   });
 });
