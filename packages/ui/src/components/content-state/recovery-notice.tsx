@@ -10,6 +10,7 @@ type RetryAction = { label: string; loading?: boolean; onPress: () => void };
 
 export type RecoveryNoticeProps = { message: string; testID?: string } & (
   | { variant: 'actions'; placement?: 'drawer' | 'page'; actions?: ReactNode; retry?: never }
+  | { variant: 'card'; tone: 'warning' | 'error'; actions: ReactNode; retry?: never }
   | { variant: 'error'; retry?: never }
   | { variant: 'inline' | 'banner'; retry?: RetryAction }
 );
@@ -37,6 +38,34 @@ export function RecoveryNotice(props: RecoveryNoticeProps) {
     );
   }
 
+  if (props.variant === 'card') {
+    return (
+      <View
+        className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-2.5 rounded-2xl border border-border border-continuous bg-card py-2.5 pl-3.5 pr-2.5 dark:bg-secondary"
+        testID={testID}
+      >
+        <View className="min-w-40 flex-1 flex-row items-start gap-2.5">
+          <CircleAlertIcon
+            accessible={false}
+            className={cn(
+              'mt-0.5 size-4 shrink-0',
+              props.tone === 'warning' ? 'text-warning' : 'text-error',
+            )}
+          />
+          <Typography.Compact
+            accessibilityLiveRegion="polite"
+            accessibilityRole="alert"
+            emphasis="medium"
+            fit="remaining"
+          >
+            {message}
+          </Typography.Compact>
+        </View>
+
+        {props.actions}
+      </View>
+    );
+  }
   if (variant === 'error') {
     return (
       <View

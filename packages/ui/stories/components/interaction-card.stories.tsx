@@ -1,4 +1,11 @@
-import { InteractionCard, RadioGroup, TextChange } from '@cherrystudio/ui/components';
+import FileTextIcon from '@cherrystudio/app-icons/icons/file-text';
+import {
+  InteractionCard,
+  PageControls,
+  Typography,
+  RadioGroup,
+  TextChange,
+} from '@cherrystudio/ui/components';
 import { ContentStack } from '@cherrystudio/ui/layout';
 import type { Meta, StoryObj } from '@storybook/react-native';
 import { useState } from 'react';
@@ -120,5 +127,66 @@ export const Form: Story = {
         }))}
       />
     </InteractionCard>
+  ),
+};
+
+function SheetAnswersExample() {
+  const [answer, setAnswer] = useState('');
+  const [team, setTeam] = useState(false);
+  return (
+    <ContentStack size="fill" gap="group">
+      <InteractionCard.SheetBody>
+        <InteractionCard.Answer
+          control="radio"
+          label="Individual"
+          description="Only me"
+          selected={!team}
+          disabled={false}
+          onPress={() => setTeam(false)}
+        />
+        <InteractionCard.Answer
+          control="radio"
+          label="Team"
+          selected={team}
+          disabled={false}
+          onPress={() => setTeam(true)}
+        />
+      </InteractionCard.SheetBody>
+      <InteractionCard.Response
+        placeholder="Or write an answer"
+        accessibilityLabel="Answer"
+        value={answer}
+        onChangeText={setAnswer}
+      />
+      <PageControls
+        placement="footer"
+        pageLabel="Question 1 of 2"
+        countLabel="1/2"
+        previousLabel="Previous"
+        nextLabel="Next"
+        onNext={fn()}
+      />
+    </ContentStack>
+  );
+}
+
+export const SheetAnswers: Story = { render: () => <SheetAnswersExample /> };
+
+export const RequestSummary: Story = {
+  render: () => (
+    <InteractionCard.SheetBody layout="approval">
+      <InteractionCard.Path
+        source="Studio"
+        target="Design"
+        detail="Team"
+        accessibilityLabel="Studio, Design, Team"
+      />
+      <InteractionCard.Summary title="Review brief" count="240 characters">
+        <InteractionCard.Attachment icon={FileTextIcon} label="Brief.md" />
+      </InteractionCard.Summary>
+      <InteractionCard.Details showLabel="Show details" hideLabel="Hide details">
+        <Typography.Body selectable>Use approved references.</Typography.Body>
+      </InteractionCard.Details>
+    </InteractionCard.SheetBody>
   ),
 };

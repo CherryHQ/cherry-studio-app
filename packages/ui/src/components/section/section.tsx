@@ -448,7 +448,18 @@ SectionRadioItem.displayName = 'Section.RadioItem';
 SectionSelectItem.displayName = 'Section.SelectItem';
 SectionSwitchItem.displayName = 'Section.SwitchItem';
 
+function Facts({ children, grouped }: { children: ReactNode; grouped?: boolean }) {
+  return grouped ? (
+    <SectionRoot variant="plain" className="pb-3" contentClassName="gap-2">
+      {children}
+    </SectionRoot>
+  ) : (
+    <View className="gap-2 pb-3">{children}</View>
+  );
+}
+
 export const Section = Object.assign(SectionRoot, {
+  Facts,
   Header: SectionHeader,
   IdentityItem: SectionIdentityItem,
   Item: SectionItem,

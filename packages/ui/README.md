@@ -1654,6 +1654,67 @@ items mounted when the query, scope or sort changes. Internally it resets the of
 `useResetScrollOnChange` from `@cherrystudio/ui/utils`, which other result lists can use
 with their own identity keys.
 
+Use `SearchPanel` for a bottom search field above the keyboard. Keep query resolution,
+filters and pagination in the caller. `SearchPanel.Results` retains the list during refresh,
+hides stale rows from accessibility and resets its offset only on a new settled identity.
+Pass the query that produced those rows to the content renderer and guard the selection
+handler while refreshing.
+
+Use `Dialog.Body` to bound long content independently of `Dialog.Actions`. Interactive
+bodies keep taps on controls when a keyboard is visible. Short nested notes can scroll
+inside the outer dialog. For a transfer in progress, `ProgressBar` with `layout="dialog"`
+keeps the label visible while the total is unknown and reserves space for a percentage.
+The caller owns cancellation, approval and whether the dialog closes.
+
+Use `IdentityList` for avatar rows where a secondary action must not open the item.
+`IdentityList.Ordered` and `IdentityList.Item` share a height estimate and drag boundaries.
+Supply a group only while reordering is allowed. The sortable row excludes its secondary
+action from the drag menu. During selection, supply the stable item ID and lock state
+instead. A split row keeps both actions independently reachable.
+
+Use `Profile` for an editable or read-only identity. Use `Profile.Name` for a controlled
+inline draft and `Profile.Rename` when opening a confirmation sheet. Keep validation,
+permissions, media selection and saving in the caller. When the keyboard appears,
+`Profile.Editor` assigns bottom clearance to a single owner. A sheet handles its own
+keyboard avoidance.
+
+Use `LongText.Preview` for a bounded summary and `LongText.Editor` inside the mounted sheet.
+`Picker.Options` centers empty states and keeps available choices near the top.
+
+Use `IndexedPicker` for an ordered collection with group anchors. Supply the list-index
+mapping and real option count without headers or inherited defaults. `IndexedPicker` owns
+the threshold, rail clearance, preview target, and once-per-open scroll to the selected row.
+Filter and pagination updates must not remount the component.
+
+Use `Picker.OverlayList` when the menu should leave the keyboard alone. The first
+`Picker.Option` participates in the overlay focus contract. Use `Picker.Radio` for
+mutually exclusive choices and `Picker.Feedback` for status and retry actions.
+`InputQueue.Preview` presents read-only parts. Its `Attachment` exposes one accessible
+action even if the preview normally supports multiple interactions.
+
+Use `InteractionCard.SheetBody` inside a bottom sheet. Key it by request or question
+to reset scrolling. `Answer` renders a radio or checkbox and `Response` stays above the
+keyboard. `Path`, `Summary`, `Attachment` and `Details` accept localized review content.
+`PageControls` uses compact inline arrows by default and larger buttons in a sheet footer.
+
+`ActionEditor` renders the two ordered groups and preview inside a sheet. Supply localized
+labels, allowed actions and callbacks. Keep limits, the locked action and persistence
+with the caller. `ContentStack` supports narrow prompts, `Inline` supports wrapped spacing
+and `StateRegion` supports a status strip.
+
+Use `FormPage` when focusing a field should scroll it into view. The footer stays
+outside the scroller. `FormPage.Sortable` coordinates drag ownership and keeps the
+same host while loading. `FormPage.Segments` uses interactive keyboard dismissal
+with `LongText.Segment` for separately editable passages. `KeyboardForm` remains
+the layout for pages that resize the entire form with the keyboard.
+
+`SheetContent` owns the scrollable body below a sheet header. Use `form` for
+interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
+`ValueRow` with `variant="fact"` keep selectable values aligned when labels wrap.
+`Chip.Note` offers a short annotation and a truncating row treatment. Use
+`BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
+independent from selection, including separate disabled states and accessibility labels.
+
 ## Motion
 
 Import motion tokens and reusable transitions from `@cherrystudio/ui/motion`. Components exported

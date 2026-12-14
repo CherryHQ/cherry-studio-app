@@ -1,4 +1,4 @@
-import { createContext, use, useRef } from 'react';
+import { createContext, type ReactNode, use, useRef } from 'react';
 import { ScrollView, type ViewInstance } from 'react-native';
 
 import type { BottomSheetProps } from '../bottom-sheet';
@@ -35,14 +35,22 @@ export function useOverlayPickerSheet({
     initialFocusRef,
     presentation: 'overlay',
     children: (
-      <ScrollView
-        className="min-h-0 flex-1"
-        contentContainerClassName="gap-1 px-5 py-2"
-        keyboardDismissMode="none"
-        keyboardShouldPersistTaps="always"
-      >
+      <OverlayList>
         <InitialFocusContext value={initialFocusRef}>{children}</InitialFocusContext>
-      </ScrollView>
+      </OverlayList>
     ),
   };
+}
+
+export function OverlayList({ children }: { children: ReactNode }) {
+  return (
+    <ScrollView
+      className="min-h-0 flex-1"
+      contentContainerClassName="gap-1 px-5 py-2"
+      keyboardDismissMode="none"
+      keyboardShouldPersistTaps="always"
+    >
+      {children}
+    </ScrollView>
+  );
 }

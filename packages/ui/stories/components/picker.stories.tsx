@@ -5,6 +5,7 @@ import {
   Button,
   IdentityChoice,
   IndexRail,
+  IndexedPicker,
   Picker,
   SearchField,
   useOverlayPickerSheet,
@@ -128,4 +129,71 @@ function RailDemo() {
 }
 
 export const Sheets: Story = { render: () => <PickerDemo /> };
+const groups = options.map((option, index) => ({ ...option, listIndex: index * 6 }));
+const rows = groups.flatMap((group) =>
+  Array.from({ length: 6 }, (_, index) => group.label + ' ' + (index + 1)),
+);
+
+export const Indexed: Story = {
+  render: () => (
+    <IndexedPicker
+      data={rows}
+      bottomInset={0}
+      density="default"
+      selectedIndex={2}
+      isOpen
+      rail={{
+        anchors: groups,
+        anchorIndexByListIndex: rows.map((_, i) => Math.floor(i / 6)),
+        itemCount: rows.length,
+        accessibilityLabel: 'Groups',
+        accessibilityHint: 'Move between groups',
+        accessibilityValueText: (anchor) => anchor.label,
+        renderIcon: (anchor) => <Text>{anchor.label[0]}</Text>,
+      }}
+      keyExtractor={(item) => item}
+      renderItem={({ item, index }) => (
+        <Picker.Result
+          contentInset="default"
+          label={item}
+          accessibilityLabel={item}
+          selected={index === 2}
+          multiple={false}
+          disabled={false}
+          density="default"
+          onPress={fn()}
+          indicator={<IndexedPicker.Indicator selected={index === 2} recyclingKey={item} />}
+        />
+      )}
+      empty={<Picker.Status loading={false} label="No matches" />}
+    />
+  ),
+};
+
 export const Index: Story = { render: () => <RailDemo /> };
+
+export const Targets: Story = {
+  render: () => (
+    <Picker.OverlayList>
+      <Picker.Help>Choose a destination</Picker.Help>
+      <Picker.Option
+        index={0}
+        label="Design"
+        numberOfLines={2}
+        accessibilityLabel="Design, personal space"
+        accessibilityState={{ selected: true }}
+        description="Personal space"
+        layout="compact"
+        icon={<CheckIcon />}
+        onPress={fn()}
+      />
+      <Picker.Radio
+        label="Shared workspace"
+        disabled={false}
+        selected={false}
+        icon={<CheckIcon />}
+        onPress={fn()}
+      />
+    </Picker.OverlayList>
+  ),
+};

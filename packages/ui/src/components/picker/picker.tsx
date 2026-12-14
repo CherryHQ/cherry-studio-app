@@ -1,13 +1,18 @@
 import CheckIcon from '@cherrystudio/app-icons/icons/check';
-import { type ReactNode, useMemo } from 'react';
+import { type ReactNode, use, useMemo } from 'react';
 import { type AccessibilityState, Platform, Pressable, ScrollView, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { layoutSpacing } from '../../layout/spacing';
 import { cn } from '../../utils';
+import { Image, type ImageProps } from '../image';
+import { Spinner } from '../loading/spinner';
+import { TactilePressable } from '../tactile-pressable';
 import { Typography } from '../typography';
-import { useOptionFocus } from './use-overlay-picker-sheet';
+import { AudioOptions } from './audio-options';
+import { PickerInset } from './picker-inset';
+import { OverlayList, useOptionFocus } from './use-overlay-picker-sheet';
 
 export type PickerSearchProps = { children: ReactNode } & (
   | { placement: 'toolbar'; trailing?: ReactNode }
@@ -99,6 +104,8 @@ function Notice({ children }: { children: ReactNode }) {
 }
 
 export type PickerOptionProps = {
+  layout?: 'default' | 'compact';
+  label?: string;
   accessibilityLabel: string;
   accessibilityState: Pick<AccessibilityState, 'busy' | 'disabled' | 'selected'>;
   description?: string;
@@ -112,6 +119,8 @@ export type PickerOptionProps = {
 
 function Option({
   accessibilityLabel,
+  label,
+  layout,
   accessibilityState,
   description,
   icon,
@@ -122,22 +131,34 @@ function Option({
   testID,
 }: PickerOptionProps) {
   const ref = useOptionFocus(index);
+  const compact = layout === 'compact';
   return (
     <Pressable
-      accessibilityHint={description}
+      accessibilityHint={compact ? undefined : description}
       accessibilityLabel={accessibilityLabel}
       accessibilityRole="button"
       accessibilityState={accessibilityState}
-      className="min-h-14 flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50"
+      className={cn(
+        'flex-row items-center gap-3 rounded-xl px-3 py-2 active:bg-secondary-active disabled:opacity-50',
+        compact ? 'min-h-12' : 'min-h-14',
+      )}
       disabled={accessibilityState.disabled}
       onPress={onPress}
       ref={ref}
       testID={testID}
     >
       {icon}
-      <ContentStack gap="detail" size="remaining">
-        <Typography.Body numberOfLines={numberOfLines}>{accessibilityLabel}</Typography.Body>
-        {description ? <Typography.Caption>{description}</Typography.Caption> : null}
+      <ContentStack gap={compact ? undefined : 'detail'} size="remaining">
+        <Typography.Body numberOfLines={numberOfLines}>
+          {label ?? accessibilityLabel}
+        </Typography.Body>
+        {description ? (
+          compact ? (
+            <Typography.Description>{description}</Typography.Description>
+          ) : (
+            <Typography.Caption>{description}</Typography.Caption>
+          )
+        ) : null}
       </ContentStack>
       {accessibilityState.selected ? <CheckIcon className="size-5 text-primary" /> : null}
       {accessibilityState.busy ? busyIndicator : null}
@@ -179,6 +200,7 @@ export type PickerGroupProps = GroupInsets & {
 };
 
 function Group({ children, contentInset, isFirstGroup, title, trailingInset }: PickerGroupProps) {
+  const inset = trailingInset ?? use(PickerInset);
   return (
     <View
       className={cn(
@@ -186,7 +208,7 @@ function Group({ children, contentInset, isFirstGroup, title, trailingInset }: P
         contentInset === 'default' && 'px-5',
         isFirstGroup ? 'pt-1' : 'pt-3',
       )}
-      style={children && trailingInset !== undefined ? { paddingRight: trailingInset } : undefined}
+      style={children && inset !== undefined ? { paddingRight: inset } : undefined}
     >
       <Typography.Caption emphasis="medium">{title}</Typography.Caption>
       {children}
@@ -227,6 +249,7 @@ function Result({
   trailing,
   trailingInset,
 }: PickerResultProps) {
+  const inset = trailingInset ?? use(PickerInset);
   const compact = density === 'compact';
   return (
     <Pressable
@@ -242,7 +265,7 @@ function Result({
       )}
       disabled={disabled}
       onPress={onPress}
-      style={trailingInset === undefined ? undefined : { paddingRight: trailingInset }}
+      style={inset === undefined ? undefined : { paddingRight: inset }}
     >
       <View className={cn('h-6 justify-center', compact ? 'w-6' : 'w-7')}>
         {renderIcon?.(compact ? 24 : 28)}
@@ -275,4 +298,103 @@ function Result({
   );
 }
 
-export const Picker = { Choice, Filters, Group, InsetList, List, Notice, Option, Result, Search };
+function Panel({ children }: { children: ReactNode }) {
+  return <View className="min-h-0 flex-1 gap-4 px-4 pt-2">{children}</View>;
+}
+
+function Options({ empty, children }: { empty: boolean; children: ReactNode }) {
+  return (
+    <ScrollView
+      contentContainerClassName={empty ? 'grow justify-center px-6 py-8' : 'pt-2'}
+      showsVerticalScrollIndicator={false}
+    >
+      {children}
+    </ScrollView>
+  );
+}
+
+function Artwork({ source, size }: Pick<ImageProps, 'source'> & { size?: 'menu' | 'panel' }) {
+  return (
+    <Image
+      className={size === 'menu' ? 'size-5' : 'size-12'}
+      contentFit="contain"
+      source={source}
+    />
+  );
+}
+
+function Status({ loading, label, testID }: { loading: boolean; label: string; testID?: string }) {
+  if (loading) {
+    return (
+      <View
+        accessibilityState={{ busy: true }}
+        className="min-h-11 flex-row items-center gap-2.5 py-2"
+        testID={testID}
+      >
+        <Spinner accessibilityLabel={label} accessibilityRole="progressbar" size="sm" />
+        <Typography.Description fit="remaining">{label}</Typography.Description>
+      </View>
+    );
+  }
+  return (
+    <View className="min-h-10 justify-center py-2" testID={testID}>
+      <Typography.Description>{label}</Typography.Description>
+    </View>
+  );
+}
+
+function Radio({
+  label,
+  icon,
+  disabled,
+  onPress,
+  selected,
+  testID,
+}: PickerChoiceProps & { disabled: boolean; testID?: string }) {
+  return (
+    <TactilePressable
+      accessibilityLabel={label}
+      accessibilityRole="radio"
+      accessibilityState={{ checked: selected, disabled }}
+      className="rounded-xl active:bg-secondary-active disabled:opacity-40"
+      contentClassName="min-h-14 flex-row items-center gap-3 px-3 py-2"
+      disabled={disabled}
+      onPress={onPress}
+      testID={testID}
+    >
+      {icon}
+      <Typography.Body fit="remaining" ellipsizeMode="middle" numberOfLines={1}>
+        {label}
+      </Typography.Body>
+      {selected ? <CheckIcon className="size-5 text-foreground" /> : null}
+    </TactilePressable>
+  );
+}
+
+function Feedback({ children }: { children: ReactNode }) {
+  return <View className="gap-2 px-3 py-2">{children}</View>;
+}
+function Help({ children }: { children: string }) {
+  return <Text className="px-3 py-2 text-sm text-muted-foreground">{children}</Text>;
+}
+
+export const Picker = {
+  AudioOptions,
+  OverlayList,
+  Radio,
+  Feedback,
+  Help,
+  Status,
+  Options,
+  Panel,
+  Artwork,
+  Choice,
+  Filters,
+  Group,
+  InsetList,
+  List,
+  Notice,
+  Option,
+  Result,
+  Search,
+};

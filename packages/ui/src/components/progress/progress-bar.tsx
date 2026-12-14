@@ -9,10 +9,10 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { Inline } from '../../layout/content-stack';
 import { useAmbientMotion, useLiveReducedMotion } from '../../motion-preferences';
 import { ambientMotion, duration, easing } from '../../motion/tokens';
 import { Spinner } from '../loading/spinner';
+import { Typography } from '../typography';
 
 const PROGRESS_TRACK_WIDTH = 248;
 const INDETERMINATE_PILL_WIDTH = 94;
@@ -22,7 +22,7 @@ export type ProgressBarProps = {
   /** A missing total shows an activity indicator. A known zero is a determinate value. */
   percent: number | null;
   label: string;
-} & ({ layout: 'panel'; preparingLabel: string } | { layout?: 'inline' });
+} & ({ layout: 'panel'; preparingLabel: string } | { layout?: 'inline' | 'dialog' });
 
 export function ProgressBar(props: ProgressBarProps) {
   const { label, percent } = props;
@@ -39,23 +39,32 @@ export function ProgressBar(props: ProgressBarProps) {
       </View>
     );
   }
+  const dialog = props.layout === 'dialog';
+  if (value === null && dialog) {
+    return (
+      <View className="h-6 flex-row items-center gap-3">
+        <Spinner size="sm" />
+        <Typography.Description>{label}</Typography.Description>
+      </View>
+    );
+  }
   return value === null ? (
     <View className="h-8 items-center justify-center">
       <Spinner accessibilityLabel={label} size="sm" />
     </View>
   ) : (
-    <Inline
+    <View
       accessibilityLabel={label}
-      accessibilityLiveRegion="polite"
+      accessibilityLiveRegion={dialog ? undefined : 'polite'}
       accessibilityRole="progressbar"
       accessibilityValue={{ max: 100, min: 0, now: value }}
-      gap="item"
+      className={dialog ? 'h-6 flex-row items-center gap-3' : 'flex-row items-center gap-3'}
     >
       <View className="h-1.5 flex-1 overflow-hidden rounded-full bg-secondary">
         <View className="h-full rounded-full bg-foreground" style={{ width: `${value}%` }} />
       </View>
       <Text className="w-10 text-right text-sm tabular-nums text-muted-foreground">{value}%</Text>
-    </Inline>
+    </View>
   );
 }
 

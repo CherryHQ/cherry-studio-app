@@ -12,7 +12,7 @@ export type SectionSliceProps = SectionListHeaderProps & {
 
 export type SectionSeparatorProps = {
   hidden?: boolean;
-  inset?: 'content' | 'leading' | 'row';
+  inset?: 'content' | 'leading' | 'row' | 'none';
   testID?: string;
 };
 
@@ -36,7 +36,7 @@ export function SectionSlice({ children, first, last, gutter = 'none' }: Section
   );
 }
 
-const insets = { content: 'mx-3', leading: 'ml-11 mr-3', row: 'mx-4' };
+const insets = { none: '', content: 'mx-3', leading: 'ml-11 mr-3', row: 'mx-4' };
 
 export function SectionSeparator({
   hidden,
