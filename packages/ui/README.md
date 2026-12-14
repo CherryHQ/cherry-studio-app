@@ -181,6 +181,14 @@ before resizing a row. Use `MessageListLiveTailProvider` for a separately hosted
 the scrolling content below it. Add `usePlaybackInset()` once to the route's existing top
 clearance. The overlay releases that space when it disappears or unmounts.
 
+Use `PageContainer` with `clip` to contain a scroll surface, and `safeArea` with
+`gutter="none"` where safe edges supply the padding. `useImageBalanceInset` accounts for
+the header only when the image has neither a footer nor paged content.
+
+`useComposerPresentation` tracks the current native field, editing state and keyboard.
+It handles interrupted drags, background returns and temporary field replacements.
+The caller decides whether a workspace retains editing and owns its draft.
+
 ## Components
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
@@ -1273,10 +1281,9 @@ Chat uses `layoutMode="expandable-overlay"` instead: there is no flow placeholde
 `useComposerExpansion().meta.contentInset` publishes the dock's measured height for the keyboard
 list's `contentInsetEndAdjustment`. Keyboard motion and editor growth then share one inset owner
 without resizing the list viewport or rerendering the screen for every height sample. The inset
-stays fixed through manual expansion and clears when the dock unmounts. Pass the page color as
-`backgroundClassName` so the compact dock paints a solid floor below the composer with a short soft
-fade into its bottom edge (keeping the composer's sides and glass body translucent over the
-transcript while hiding messages beneath the dock); it fades out as manual expansion presents.
+stays fixed through manual expansion and clears when the dock unmounts. Select `surface="conversation"` or `surface="page"` for a solid floor with
+a short fade below the compact input. The dock omits that floor on native glass and
+hides it during expansion. Omit `surface` when the host already supplies the backdrop.
 `useComposerExpansion()` exposes separate state/actions/meta for the header and feature controls,
 returning `null` outside that screen-local boundary. The dock follows live keyboard geometry,
 or only while an optional `keyboardTracking` shared value is true. The dock reads it on the UI
@@ -1714,6 +1721,39 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `Chip.Note` offers a short annotation and a truncating row treatment. Use
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
+
+`WebSurface` owns native document framing. Pass source, script settings, navigation,
+file permissions and events explicitly from the host. `Capture` preserves the native
+frame ref and layout callback used to synchronize pixels with the capture request.
+`ImagePages` owns page geometry and zoom arbitration. The caller provides the
+reader for one oversized image and retains its file access policy.
+
+`Citation` presents a site, title, excerpt and date. Keep result ordering, localized
+accessibility labels, candidate icon URLs and the external-open policy in the host.
+Key `Citation.Icon` by source. `Citation.Summary` stacks the first three marks.
+
+`InlineMention` and `Composer.Input` share raster artwork and tint semantics. Supply the
+editor's URL patterns in `mentions`, using `null` for text-only links. `Composer.Menu.Separator`
+divides attachment and tool actions. Use `BrandAvatar.Tile` for a catalog mark or fallback
+glyph on a rounded card.
+
+`TranscriptMarker` keeps the spoken label when a completed divider has no visible text.
+`TaskCard` presents a receipt. Provide `action` only for a reachable destination. Use
+`TaskCard.Result` for a saved entity with an edit action and optional primary action,
+and `TaskCard.Progress` to pair an operation label with its status above the details.
+`TaskCard.Operation` lists a selectable operation name, and `TaskCard.Preview`
+fits an image result without cropping. The caller resolves live data, approval state
+and navigation targets. Use `BackgroundPressExclusion fullWidth` to prevent a tap on
+a generated file from also activating the conversation background.
+
+`DocumentReader` keeps plain text and long source files virtualized. Supply formatted
+children when a host owns the renderer. `DocumentReader.Preview` shows four stable live
+lines, then scrolls complete source without normalizing characters. Dragging an inline
+preview detaches live following. The host retains original bytes, names and copy policy.
+
+`ComposerNotice` carries read-only, limit and failure messages. Pass a confirmed
+retry action to `ComposerNotice.Retry`. `Composer.SheetBackdrop` fills the safe
+edge behind the sheet input without capturing touches.
 
 ## Motion
 

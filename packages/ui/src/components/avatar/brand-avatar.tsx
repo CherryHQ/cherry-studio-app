@@ -1,9 +1,11 @@
+import type { LucideIconComponent } from '@cherrystudio/app-icons';
 import type { ReactNode } from 'react';
 import { View } from 'react-native';
 import { useResolveClassNames, useUniwind } from 'uniwind';
 
 import type { BrandIconSource } from '../../icons/types';
-import { Image, type ImageProps } from '../image';
+import { useThemeColor } from '../../utils/use-theme-color';
+import { Image, type ImageProps, type ImageSource } from '../image';
 import { Typography } from '../typography';
 import { getBrandAvatarFallback } from './brand-fallback';
 import { Avatar } from './components/avatar';
@@ -152,7 +154,52 @@ function Signature({ source, children }: Pick<ImageProps, 'source'> & { children
   );
 }
 
+const SIZES = {
+  small: { size: 24, radius: 'rounded-md' },
+  default: { size: 40, radius: 'rounded-xl' },
+  large: { size: 48, radius: 'rounded-2xl' },
+} as const;
+
+export type BrandTileProps = {
+  glyph: LucideIconComponent;
+  artwork?: { source: ImageSource | number; tint: boolean };
+  scale?: number;
+  size?: keyof typeof SIZES;
+};
+
+function BrandTile({ glyph: Glyph, artwork, scale = 0.6, size = 'default' }: BrandTileProps) {
+  const foreground = useThemeColor('foreground');
+  const dimensions = SIZES[size];
+  const { borderRadius } = useResolveClassNames(dimensions.radius);
+  return (
+    <Avatar
+      accessibilityElementsHidden
+      accessibilityLabel=""
+      accessible={false}
+      className={`${dimensions.radius} border-continuous bg-card`}
+      importantForAccessibility="no-hide-descendants"
+      radius={typeof borderRadius === 'number' ? borderRadius : undefined}
+      shape="rounded"
+      size={dimensions.size}
+    >
+      {artwork ? (
+        <Avatar.Image
+          accessible={false}
+          accessibilityIgnoresInvertColors
+          contentFit="contain"
+          scale={scale}
+          source={artwork.source}
+          tintColor={artwork.tint ? foreground : undefined}
+        />
+      ) : (
+        <Glyph className="text-foreground" size={dimensions.size * scale} />
+      )}
+    </Avatar>
+  );
+}
+
 export const BrandAvatar = Object.assign(BrandFrame, {
+  Tile: BrandTile,
   Logo,
   Signature,
   Icon: BrandAvatarIcon,
