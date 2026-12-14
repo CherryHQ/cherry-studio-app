@@ -43,6 +43,7 @@ export function resolveFloatingDockClearance(
 }
 
 export const dockMetrics = {
+  MASTER_COLUMN_WIDTH: 288,
   WIDE_RAIL_WIDTH,
   VERTICAL_RAIL_WIDTH,
   DEFAULT_FLOATING_DOCK_ROW_HEIGHT,

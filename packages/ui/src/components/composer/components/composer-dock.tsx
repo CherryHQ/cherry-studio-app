@@ -22,6 +22,7 @@ import { useResolveClassNames } from 'uniwind';
 import { supportsLiquidGlass } from '../../../materials/glass-capability';
 import {
   composerHorizontalScreenInset,
+  previewBottomInset,
   getComposerBottomPadding,
   getComposerKeyboardStickyOffset,
 } from '../utils/composer-dock-layout';
@@ -338,7 +339,7 @@ type ComposerClearanceProps = PropsWithChildren<{
 export function ComposerClearance({
   children,
   layout = 'fill',
-  contentBottomInset = 0,
+  contentBottomInset = layout === 'empty' ? previewBottomInset : 0,
 }: ComposerClearanceProps) {
   const composer = useComposerExpansion()?.meta;
   const composerInset = composer?.contentInset;

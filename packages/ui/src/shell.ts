@@ -60,3 +60,4 @@ export type {
   ToastVariant,
 } from './components/toast';
 export { SurfaceStatusBar } from './components/surface-status-bar';
+export { NavigationFrame } from './components/navigation-dock/frame';

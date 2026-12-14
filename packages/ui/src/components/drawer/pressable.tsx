@@ -55,6 +55,7 @@ export function DrawerPressable({
   const disabledOpacity = keepContrast || renderRow ? 1 : 0.4;
   return (
     <Pressable
+      hitSlop={variant === 'header' || variant === 'selection' ? 4 : undefined}
       {...props}
       disabled={disabled}
       style={({ pressed }) => [

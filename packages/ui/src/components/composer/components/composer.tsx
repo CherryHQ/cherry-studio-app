@@ -16,6 +16,8 @@ import {
   ComposerNote,
   ComposerActionDot,
   ComposerStackedIcon,
+  ComposerIconStack,
+  ComposerClear,
   ComposerEditorTrailing,
 } from './composer-accessories';
 import { ComposerAction } from './composer-action';
@@ -160,6 +162,8 @@ export const Composer = Object.assign(ComposerRoot, {
   Note: ComposerNote,
   ActionDot: ComposerActionDot,
   StackedIcon: ComposerStackedIcon,
+  IconStack: ComposerIconStack,
+  Clear: ComposerClear,
   EditorTrailing: ComposerEditorTrailing,
   Collapsible: ComposerCollapsible,
   Dock: ComposerDock,

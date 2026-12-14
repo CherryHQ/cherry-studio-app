@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ContentStack, Inline } from '../../layout/content-stack';
 import { toolbarMetrics } from '../../layout/toolbar-metrics';
+import { supportsLiquidGlass } from '../../materials/glass-capability';
 import type { HeaderActionTone } from './toolbar.types';
 
 export function ToolbarTitle({ children }: { children: ReactNode }) {
@@ -15,12 +16,12 @@ export function ToolbarTitle({ children }: { children: ReactNode }) {
 /** A native item may already share a system material with its neighbours. */
 export function ToolbarItem({
   children,
-  systemSurface,
+  systemSurface = supportsLiquidGlass(),
   tone,
   maxWidth,
 }: {
   children: ReactNode;
-  systemSurface: boolean;
+  systemSurface?: boolean;
   tone?: HeaderActionTone;
   maxWidth?: number;
 }) {

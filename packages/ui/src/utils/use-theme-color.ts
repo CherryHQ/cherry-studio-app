@@ -2,7 +2,12 @@ import type {
   CHERRY_PRODUCT_COLOR_TOKENS,
   SHADCN_PUBLIC_COLOR_TOKENS,
 } from '@cherrystudio/design-tokens/contract';
-import { useCSSVariable } from 'uniwind';
+import { useCSSVariable, useUniwind } from 'uniwind';
+
+/** Use the resolved app palette for theme-specific artwork and embedded content. */
+export function useProductColorScheme(): 'light' | 'dark' {
+  return useUniwind().theme === 'dark' ? 'dark' : 'light';
+}
 
 /**
  * Accept only product colour tokens. Bare HeroUI variables have no --color- counterpart.

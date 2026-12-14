@@ -1,11 +1,12 @@
 import type { ReactNode } from 'react';
 import { Pressable, ScrollView, Text, View } from 'react-native';
-import { GestureDetector, type GestureType } from 'react-native-gesture-handler';
+import type { GestureType } from 'react-native-gesture-handler';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { ColumnGrid } from '../../layout/column-grid';
 import { PageContainer } from '../../layout/page-container';
 import { layoutSpacing } from '../../layout/spacing';
+import { DockDragHandle } from '../navigation-dock/drag-handle';
 import type { ScrollInteractionHandlers } from '../scroll-interaction';
 import { Typography } from '../typography';
 
@@ -85,9 +86,8 @@ const tileStates = {
 };
 
 function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: ShortcutTileProps) {
-  // The detector attaches its ref and collapsable flag directly to this native target.
   return (
-    <GestureDetector gesture={gesture}>
+    <DockDragHandle gesture={gesture}>
       <Pressable
         accessibilityLabel={label}
         accessibilityRole="button"
@@ -100,7 +100,7 @@ function Tile({ gesture, icon, label, onPress, state = 'idle', testID }: Shortcu
           {label}
         </Typography.Body>
       </Pressable>
-    </GestureDetector>
+    </DockDragHandle>
   );
 }
 

@@ -3,6 +3,7 @@ import { View, type ViewProps, type ViewInstance } from 'react-native';
 import { WebView, type WebViewProps } from 'react-native-webview';
 import { withUniwind } from 'uniwind';
 
+import { useProductColorScheme } from '../../utils/use-theme-color';
 import { DiagramPreview } from './diagram-preview';
 
 const NativeSurface = withUniwind(WebView);
@@ -55,6 +56,25 @@ function Strip(props: NativeProps) {
   return <WebView {...props} containerStyle={stripContainer} style={stripStyle} />;
 }
 
+function Fragment({
+  html,
+  contentSecurityPolicy,
+  ...props
+}: Omit<NativeProps, 'source'> & {
+  html: string;
+  contentSecurityPolicy: string;
+}) {
+  const colorScheme = useProductColorScheme();
+  return (
+    <Strip
+      {...props}
+      source={{
+        html: `<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="${colorScheme}"><meta http-equiv="Content-Security-Policy" content="${contentSecurityPolicy}"><style>html,body{margin:0;padding:0;overflow:hidden;background:transparent}body{padding:2px 1px;box-sizing:border-box}</style></head><body>${html}</body></html>`,
+      }}
+    />
+  );
+}
+
 function Measure({ children }: PropsWithChildren) {
   return (
     <View
@@ -65,6 +85,14 @@ function Measure({ children }: PropsWithChildren) {
     >
       {children}
     </View>
+  );
+}
+
+function Renderer(props: NativeProps & { ref?: Ref<WebView> }) {
+  return (
+    <Measure>
+      <NativeSurface {...props} />
+    </Measure>
   );
 }
 
@@ -99,6 +127,8 @@ function Capture({
 export const WebSurface = Object.assign(Page, {
   Capture,
   Measure,
+  Renderer,
+  Fragment,
   Fixed,
   LongImage,
   Strip,

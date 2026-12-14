@@ -1,12 +1,14 @@
 import type { ReactElement, ReactNode } from 'react';
 import type { SharedValue } from 'react-native-reanimated';
 
-export type DockIcon = (props: {
+export type DockIconProps = {
   color: string;
   filled: boolean;
   size: number;
   strokeWidth?: number;
-}) => ReactElement;
+};
+
+export type DockIcon = (props: DockIconProps) => ReactElement;
 
 export type NavigationDockItem<Id extends string> = {
   value: Id;

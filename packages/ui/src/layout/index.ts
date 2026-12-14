@@ -20,7 +20,13 @@ export { PageFooter } from './page-footer';
 export { SelectionFooter } from './selection-footer';
 export type { SelectionFooterProps } from './selection-footer';
 export { drawerMetrics } from './drawer-metrics';
-export { toolbarMetrics, getSelectionListInset, useToolbarIdentityWidth } from './toolbar-metrics';
+export {
+  toolbarMetrics,
+  getSelectionListInset,
+  useToolbarIdentityWidth,
+  useHeaderInset,
+  useSelectionListInset,
+} from './toolbar-metrics';
 export {
   dockMetrics,
   resolveFloatingDockBottomPadding,
@@ -50,3 +56,40 @@ export { PlaybackInsetProvider, usePlaybackInset } from './playback-inset';
 export { useImageBalanceInset } from './image-balance';
 export { useComposerPresentation } from './use-composer-presentation';
 export { ScreenCover } from './screen-cover';
+export {
+  FoldRegionProvider,
+  FoldRegionReporter,
+  useFoldRegion,
+  useFoldRegionLayout,
+  useIsFoldRegionLayoutCurrent,
+  useWindowFoldRegion,
+  WindowFoldRegion,
+} from './fold-region';
+export type { FoldRegion, FoldRegionLayout } from './fold-region';
+export { isAcross, resolveFilePaneWidth, windowRegionWidths } from './window-class';
+export type { WindowClass } from './window-class';
+export { resolveNavigationShellMode, resolveMasterColumnWidth } from './navigation-mode';
+export type { NavigationShellMode } from './navigation-mode';
+export { useCanDockSidebar, useWindowClass } from './use-window-class';
+export { MasterDetail } from './master-detail';
+export type { MasterDetailProps } from './master-detail';
+export { IosTabDeck } from './tab-deck/ios-tab-deck';
+export type { IosTabDeckProps } from './tab-deck/ios-tab-deck';
+export { routeOptions } from './route-options';
+export {
+  useStackAppearance,
+  useNavigationTheme,
+  useNativeSearchAppearance,
+} from './stack-appearance';
+export { useDrawerAppearance } from './use-drawer-appearance';
+export { useSidebarLayout } from './use-sidebar-layout';
+export type { SidebarColumn, SidebarColumnContent, SidebarToggleAction } from './sidebar-column';
+export { useConversationLayout, useDockInsets } from './use-conversation-layout';
+export { useDrawerDismissal } from './use-drawer-dismissal';
+export {
+  useDocumentAppearance,
+  useWatermarkAppearance,
+  useExportAppearance,
+} from './document-appearance';
+export { useEmbeddedViewport } from './embedded-viewport';
+export { avatarMetrics } from './avatar-metrics';

@@ -14,7 +14,7 @@ Feature code supplies data, actions, and content. Choose the entry point that ow
 | `layout/` | `@cherrystudio/ui/layout` | Page gutters, card padding, numeric spacing, and keyboard clearance |
 | `motion/` | `@cherrystudio/ui/motion` | Shared motion tokens, presets, hooks, and transitions |
 | `motion-preferences.ts` | `@cherrystudio/ui/motion-preferences` | Live system motion settings and foreground activity |
-| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue` and `feedbackDuration`, text and scale helpers |
+| `utils/` | `@cherrystudio/ui/utils` | Typed `useThemeColor` lookups, `useCommittedCallback` for stable handlers, `useNextFrame` and `useAfterNextFrame`, `useTransientValue`, `feedbackDuration`, `useLoadingFeedback`, text and scale helpers |
 | `haptics.ts` | `@cherrystudio/ui/haptics` | Semantic feedback for committed actions |
 
 Existing material and motion components remain available through `@cherrystudio/ui/components`.
@@ -193,7 +193,52 @@ The caller decides whether a workspace retains editing and owns its draft.
 
 `ScreenCover` leaves the original subtree mounted and places a fallback over it. The host controls when to cover or restore access.
 
+Use `FoldRegionProvider` with `FoldRegionReporter` for a pane and `WindowFoldRegion` for the entire window. Discard stale snapshots when the current dimensions change. `useWindowClass` accounts for safe areas and text scaling. `resolveNavigationShellMode` selects dock or rail. `MasterDetail` consumes the top inset at both pane boundaries. Route ownership and the selected item stay in the app.
+
+`IosTabDeck` presents already-visited iOS tabs in host-supplied order. It tracks the foreground, the revealed layer and their gesture, including right-to-left and reduced-motion paths. The host supplies the history identity, validates pending commits against current navigation state and dispatches the return action.
+
+Use `useStackAppearance` for native header and scene surfaces. `routeOptions` holds static presets and the paired search transition and settle timings. `useNavigationTheme` applies the semantic palette to a native theme. Keep route declarations, history and destinations with the host.
+
+Use `useSidebarLayout` with the active route, rail visibility and saved collapse preference.
+Report its reserved width to the host. Use `useDrawerAppearance` for the native drawer, passing
+route eligibility and local back priority. The overlay stays mounted across compact route changes.
+The wide column owns the actual list while the native drawer stays off the layout row.
+
+Pass navigation clearance to `useDockInsets` for a dock or an empty region. For a conversation
+use `useConversationLayout` and forward its dock props, keyboard offset, feedback height and content
+inset together. A sheet owns its own keyboard motion. Pass `useTranscriptInsets` scroll progress to
+the list and its turn directory.
+
+Give `useDrawerDismissal` the live progress, visibility and commands from the native drawer.
+After `waitForClose` succeeds the caller may continue. Aborting, reopening or superseding the
+request cancels the pending continuation. The host remains responsible for the destination.
+
+Give `useHeaderInset` the router's reported height. Use the default for a native title, `overlay` for
+a custom toolbar and `selection` for a full-screen grid that always clears its actions. Spread
+`useNativeSearchAppearance` onto the router's search bar. `useSelectionListInset` keeps lists in place
+across mode changes and the searchable picker passes its origin's bottom inset to its content.
+
+Use `useEmbeddedViewport` to report the initial window dimensions and measured content area.
+`useDocumentAppearance` supplies preview CSS variables. `useExportAppearance` and
+`useWatermarkAppearance` define capture typography and palettes. The app provides file identity,
+locale, output limits, links, artwork and export preferences. Use `useProductColorScheme` from
+`@cherrystudio/ui/utils` when selecting a light or dark resource.
+
+Use `avatarMetrics` to size an identity by its role. An attribution sits within a line, an
+author leads a message and a record leads a row. Keep an account or menu image paired with its
+own ring. For measured slots use the size supplied to the renderer.
+
+`PopoverMenu` accepts `preferredWidth="identity"` for a two-line header. Use
+`AnchoredInfoPopover width="compact"` for a short readout above an editor. Both still clamp to
+the screen. An empty `Composer.Clearance` without an explicit inset uses the same resting space
+as a preview without a composer.
+
 ## Components
+
+Use `Button` with `touchTarget="control"` for a compact action that needs extra room around
+its visible box. For inline buttons use the label's `body`, `compact` or `caption` role to
+match the text height. Keep adjacent targets separate. Drawer header and selection actions
+reserve their own touch margins.
 
 `AnchoredDrawer` clips an inline panel while opening or closing from its top or bottom edge.
 Settled open content sizes naturally, and a changed `bounceKey` pulses an open drawer.
@@ -1442,7 +1487,8 @@ reopen. The host owns data, actions, route selection, matches and connection sta
 
 Supply actions, identity and selection labels. `Toolbar.Inline` centers titles between even sides.
 `Toolbar.Overlay` owns safe-area padding and keeps the same action clearance during selection.
-Use `Toolbar.Item` inside a native toolbar view. The routing adapter still provides native items,
+Use `Toolbar.iosOptions` for a transparent native toolbar that follows the window appearance.
+`Toolbar.Item` picks the system material or the fallback when mounted in a native toolbar view. The routing adapter still provides native items,
 platform availability, action order and template images. `Toolbar.Group` uses non-overlapping
 48-point targets. `HeaderIconButton` adds reach only when rendered outside a group.
 `Toolbar.Batch` accepts separately enabled actions when a native bottom toolbar is unavailable.
@@ -1450,6 +1496,9 @@ For connection errors with several valid remedies, pass them as `RecoveryNotice`
 page or drawer placement; which remedies are available belongs to the caller.
 
 ### NavigationDock
+
+`NavigationDock.DragHandle` keeps pinned tabs and shortcut tiles attached to their native targets
+through release or cancellation. Keep the keyed source mounted during a pending removal.
 
 `NavigationDock.Bottom` and `.Rail` measure visible, root-level destinations. Render one keyed item
 per destination, including a detached source until release. `.Wide` holds a permanent column with
@@ -1493,6 +1542,10 @@ beside fixed controls without claiming the remaining row.
 
 ### Composer accessories
 
+`Composer.IconStack` takes ordered IDs and an icon renderer. It shows the first three positions
+and keeps the leading edge flush when a resource is missing. Use `Composer.Clear` inside the
+pill for a separate labelled action and pass through the same disabled state.
+
 `AttachmentTray` displays staged items. Supply the actual preview as an `Item` child, keep import
 and deletion in the app, and unmount the entire `Group` when the last item leaves. `DropArea`
 accepts the platform target as a render function. `RecordingControl` displays the current capture
@@ -1502,7 +1555,7 @@ pending operations and the expanded state.
 
 Use `Composer.EditingBanner` above both text and image modes, `Composer.Note` for a compact
 explanation and action, and `Composer.EditorTrailing` for the fixed end of an editor row.
-`Composer.ActionDot` and `Composer.StackedIcon` handle status and overlapping identity marks.
+`Composer.ActionDot` and `Composer.IconStack` handle status and overlapping identity marks.
 `CapacityMeter.Failure` occupies the same fixed footprint as its arc during recovery.
 
 `FileCollection` keeps filters, recycled results, loading placeholders and contextual actions on the same columns as `FileBrowserRow`.
@@ -1726,6 +1779,8 @@ interactive fields and `reading` for uninterrupted prose. `Section.Facts` and
 `BrandAvatar.Logo` for app artwork or `BrandAvatar.Signature` with version details. `Picker.AudioOptions` keeps preview playback
 independent from selection, including separate disabled states and accessibility labels.
 
+`WebSurface.Renderer` measures a hidden document. `WebSurface.Fragment` fits a supplied HTML
+fragment into a short strip and takes the host's content security policy.
 `WebSurface` owns native document framing. Pass source, script settings, navigation,
 file permissions and events explicitly from the host. `Capture` preserves the native
 frame ref and layout callback used to synchronize pixels with the capture request.
@@ -1803,6 +1858,21 @@ Use `CompactList` for tall collections with small one-line identities. The list,
 
 `SignInPage` arranges the logo, current identity and form vertically or in split panes. The host owns server discovery and sign-in. `ProgressPage` tolerates missing safe-area data, passes the first layout to the host and uses the same panel progress indicator for unknown and measured work.
 
+`NavigationFrame.Root` anchors gestures once. Give `NavigationFrame` a rail only when it is visible. The frame consumes its leading safe area and reserves the current middle column for sheets.
+
+`useNavigationDockLayout` consumes the current window class, fold, ordered IDs and a removal rule.
+The shell passes a key for the active column and reports its width. Use the resulting dock clearance
+for layout even while the composer temporarily hides the dock. The host persists changes to pins.
+
+`useRecordingLevel` gives the host an update callback and the indicator a live level. Only forward
+samples from the active recording and reset the level when it finishes.
+
+For a sortable row with a title and description, use `Section.estimatedDescriptionHeight`
+for both the group and its items until the first layout. Pick the same `Analytics.series` role
+for each metric in the chart, its legend and the composition view. Transparent diagrams,
+renderers, captures and fixed fragments in `WebSurface` keep the document's own scale.
+For switching lists, `useLoadingFeedback` delays the loading indicator without delaying data.
+
 ## Motion
 
 Import motion tokens and reusable transitions from `@cherrystudio/ui/motion`. Components exported
@@ -1852,6 +1922,11 @@ own visibility or activity state through `active` and supply a static presentati
 
 The host app must configure Uniwind, scan `packages/ui/src`, and provide the shared semantic color
 tokens. This workspace does so in `src/frontend/styles/global.css`.
+
+Use `applyTheme` from `@cherrystudio/ui/utils` to install the initial mode and font step. For
+interactive changes, run `applyThemeMode` synchronously inside the callback returned by
+`useThemeTransition`. Use `applyFontSizeStep` for live type changes and apply the prior value
+directly if the save fails. The caller owns persistence and suppresses stale failures.
 
 ## Haptics
 

@@ -53,6 +53,8 @@ export type ButtonProps = Omit<PressableProps, 'children' | 'className' | 'style
   ref?: Ref<ViewInstance>;
   shape?: ButtonShape;
   size?: ButtonSize;
+  /** Extend the touch area to 44 points for a control or an inline text role. */
+  touchTarget?: 'control' | 'body' | 'compact' | 'caption';
   variant?: ButtonVariant;
 };
 
@@ -202,6 +204,18 @@ function toGestureHandler<Event>(
     : undefined;
 }
 
+// Match the text line height plus the inline button's vertical padding at default scale.
+// The control sizes already include their padding. Never change the visible box.
+const inlineTouchInsets = { body: 6, compact: 8, caption: 9 } as const;
+function buttonHitSlop(size: ButtonSize, iconOnly: boolean, target: ButtonProps['touchTarget']) {
+  if (target && target !== 'control') return inlineTouchInsets[target];
+  if (size === 'xs') return 8;
+  if (!target) return undefined;
+  if (size === 'sm') return iconOnly ? 6 : 4;
+  if (size === 'field' || (size === 'default' && iconOnly)) return 2;
+  return undefined;
+}
+
 function ButtonRoot({
   accessibilityRole = 'button',
   accessibilityState,
@@ -209,6 +223,7 @@ function ButtonRoot({
   disabled = false,
   haptic,
   hitSlop,
+  touchTarget,
   icon,
   loading = false,
   onPress,
@@ -233,7 +248,7 @@ function ButtonRoot({
     scaleTo: resolveButtonPressScale(variant),
   });
   const isIconOnly = icon !== undefined && children == null;
-  const resolvedHitSlop = hitSlop ?? (size === 'xs' ? 8 : undefined);
+  const resolvedHitSlop = hitSlop ?? buttonHitSlop(resolvedSize, isIconOnly, touchTarget);
   const labelStyle = useResolveClassNames(variantStyles[variant].label);
   const spinnerColor = typeof labelStyle.color === 'string' ? labelStyle.color : undefined;
   const iconElement = icon
